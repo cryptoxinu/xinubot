@@ -125,6 +125,24 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
   await assert.rejects(x.soon(threads.excerpt(ref(other.ts), TOKENS)), /no such message/);
 });
 
+test('slack.long_thread: without its first message, which was deleted, a draft still has what it answers and the newest', async (t) => {
+  const { x, account } = await linked(t);
+  const { root, replies } = longThread(x.there, x.clock.now());
+  Object.assign(root, { user: null, text: 'This message was deleted.', subtype: 'tombstone' });
+  const read = async (ts = '') => {
+    const ref = { channel: 'slack', account, conversation: 'C0TEAM', threadTs: root.ts, ts };
+    return (await x.soon(x.slackPort.threads.excerpt(ref, 20 * TOKENS))).text;
+  };
+  assert.match(
+    await read(replies.at(-1)?.ts),
+    /^\[\d+ messages are left out here\]\n\n\[[^]*\nReply 1499\.$/,
+  );
+  assert.match(
+    await read(replies[700]?.ts),
+    /^\[messages are left out here\]\n\n\[[^\n]*\]\nReply 700\.\n\n\[messages are left out here\]\n\n[^]*\nReply 1499\.$/,
+  );
+});
+
 test('slack.long_thread: a first message that is long gives way to the newest replies, but only as far as it must', async (t) => {
   const { x, account } = await linked(t);
   const now = x.clock.now();
@@ -166,4 +184,27 @@ test('slack.long_thread: the whole daemon drafts an answer to a long thread from
     ),
     'the writer had both ends of the thread',
   );
+});
+
+test('slack.one_reading: all that a draft asks of its thread costs one reading, and whatever comes after is seen', async (t) => {
+  const { x, account } = await linked(t);
+  const { threads } = x.slackPort;
+  const now = x.clock.now();
+  const root = x.there.say('D0DANA', DANA, 'Where is the key?', { at: now - HOUR });
+  const last = x.there.say('D0DANA', DANA, 'Are you a bot?', { thread: root.ts, at: now - MINUTE });
+  const ref = { channel: 'slack', account, conversation: 'D0DANA', threadTs: root.ts, ts: last.ts };
+  const of = { id: account, kind: 'slack', label: 'Slack' };
+  const waiting = async (): Promise<string[]> =>
+    ((await x.soon(Promise.resolve(threads.waiting?.(of, ['D0DANA'], ref)))) ?? []).map((w) => w.text);
+  const opened = (): number => x.there.asked.filter((a) => a.method === 'conversations.info').length;
+  const [before, openedBefore] = [repliesAsked(x), opened()];
+  await x.soon(threads.excerpt(ref, TOKENS));
+  await x.soon(threads.ownLast(of, ['D0DANA'], ref));
+  assert.deepEqual(await waiting(), ['Where is the key?', 'Are you a bot?']);
+  assert.deepEqual([repliesAsked(x) - before, opened() - openedBefore], [1, 1]);
+  x.there.say('D0DANA', DANA, 'Hello?', { thread: root.ts });
+  assert.deepEqual(await waiting(), ['Where is the key?', 'Are you a bot?', 'Hello?']);
+  assert.equal(repliesAsked(x) - before, 2);
+  x.there.say('D0DANA', OWNER, 'It is me.', { thread: root.ts });
+  assert.deepEqual(await waiting(), []);
 });

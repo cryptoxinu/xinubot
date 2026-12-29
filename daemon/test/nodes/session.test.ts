@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { NodeSocket } from '../../src/gateway/ports.ts';
 import { CLOSE } from '../../src/gateway/stream.ts';
+import { NodeHouse } from '../../src/nodes/house.ts';
 import { NodeSession } from '../../src/nodes/session.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -99,4 +100,28 @@ test('never_offered: no operation of the host itself is asked of a further Mac',
   for (const method of ['system.health', 'house.start'] as never[])
     await assert.rejects(l.session.call(method, {} as never), codeIs('invalid_argument'));
   assert.equal(l.sent.length, 1);
+});
+
+test('daemon.nodes: withdrawal closes the path even before the program has stopped', async () => {
+  const l = line();
+  l.greets();
+  let signed = true;
+  const house = new NodeHouse({
+    session: () => l.session,
+    isSigned: () => signed,
+    log: () => ({ info: () => undefined, error: () => undefined }),
+  });
+  const mark = 'm'.repeat(43);
+  house.moved({ mark: { mark, link: 'wifi', since: 1 } });
+  const starting = house.start(mark);
+  l.says({ id: l.sent.at(-1)?.['id'] ?? null, result: { ok: true } });
+  const { stream } = await starting;
+  stream.write('one\n');
+  signed = false;
+  stream.write('two\n');
+  assert.deepEqual(
+    l.sent.filter((m) => m['method'] === 'node.house_say').map((m) => (m['params'] as JsonObject)['line']),
+    ['one'],
+  );
+  l.session.end();
 });

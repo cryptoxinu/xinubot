@@ -1,4 +1,5 @@
 import DaemonHost
+import Foundation
 import HelperCore
 import XinuProtocol
 import XinuSync
@@ -68,5 +69,8 @@ struct HouseWork: HelperWork {
 
   func network() async -> NetworkSeen { isOn() ? house.seen() : NetworkSeen() }
   func ended() async { await house.ended() }
-  func forget() async { await house.forget() }
+  func forget() async throws { try await house.forget() }
+  func receiveTrust(_ body: Data, host: String) async throws {
+    try await house.receiveTrust(body, host: host)
+  }
 }

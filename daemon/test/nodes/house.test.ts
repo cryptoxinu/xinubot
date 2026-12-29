@@ -19,8 +19,11 @@ interface Two {
   lake: SimulatedHouse;
   laptop: FakeNode;
 }
-async function twoHouses(t: TestContext): Promise<Two> {
-  const { d, home } = await withHouse(t, [], undefined, { helpers: true });
+async function twoHouses(t: TestContext, lent = false): Promise<Two> {
+  const { d, home } = await withHouse(t, [], undefined, {
+    helpers: true,
+    ...(lent ? { lent: true as const } : {}),
+  });
   const lake = await simulatedHouse();
   t.after(() => lake.close());
   const laptop = await pairs(t, d, { network: 'the lake' });
@@ -83,7 +86,7 @@ test('daemon.house_node: a lamp in another house is added, shown there and switc
   // The house is named: only the lamp there goes off, and the card says where.
   const thread = await d.thread();
   await says(d, thread, 'Turn off the lamp at the lake house');
-  await until('the card says it', () => last(d).body.line === '"Lake house": Lamp: off.');
+  await until('the card says it', () => last(d).body.line === '"Lake house": “Lamp”: off.');
   assert.deepEqual([isOn(here), isOn(there)], [true, false]);
   assert.equal(d.server.calls().length, 0, 'a model was asked');
 
@@ -100,11 +103,20 @@ test('daemon.house_node: a lamp in another house is added, shown there and switc
   await d.phone.answer(asked, { action: 'house', home: id });
   await until(
     'the same card says it',
-    () => cards(d).find((c) => c.id === asked)?.body.line === '"Lake house": Lamp: on.',
+    () => cards(d).find((c) => c.id === asked)?.body.line === '"Lake house": “Lamp”: on.',
   );
   assert.equal(isOn(there), true);
 
+  await d.phone.change('POST', '/house/presence', { state: 'home', at: Date.now() - 100, home: id });
+  await d.phone.change('POST', '/house/presence', { state: 'unknown', at: Date.now(), home: id });
+  await says(d, await d.thread(), 'Turn off the lamp');
+  assert.equal(last(d).body.ask?.kind, 'house');
+
   // Where the owner is comes before what was spoken of.
+  await d.phone.change('POST', '/house/presence', { state: 'home', at: Date.now(), home: id });
+  d.store.tx((x) => x.prepare('UPDATE house_whereabouts SET at=0 WHERE home=?').run([id]));
+  await says(d, await d.thread(), 'Turn off the lamp');
+  assert.equal(last(d).body.ask?.kind, 'house');
   const at = Date.now();
   await d.phone.change('POST', '/house/presence', { state: 'home', at, home: id });
   await says(d, await d.thread(), 'Turn off the lamp');
@@ -115,6 +127,23 @@ test('daemon.house_node: a lamp in another house is added, shown there and switc
   await says(d, thread, 'Turn off the lamp');
   await until('the lamp here is off', () => isOn(here) === false);
   assert.equal(d.server.calls().length, 0);
+
+  const members = [partIn(d, undefined, 'Lamp'), far].map((part) => ({
+    part,
+    set: [{ ability: 'power', value: 'on' }],
+  }));
+  d.store.tx((t) =>
+    t
+      .prepare("INSERT INTO house_groups VALUES (?, ?, 'scene', ?, 1)")
+      .run(['grp_00000000000000000000000009', 'Dinner', JSON.stringify(members)]),
+  );
+  await says(d, thread, 'Dinner at the lake house');
+  await until('only the remote scene runs', () => isOn(there) === true);
+  assert.equal(isOn(here), false);
+  assert.deepEqual(
+    last(d).body.parts.map((p) => p.id),
+    [far],
+  );
 
   // The app touches the tile.
   const tap = await d.phone.change('POST', '/house/act', { part: far, ability: 'power', value: 'on' });
@@ -145,7 +174,7 @@ test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is a
 
   await laptop.comes();
   await until('it is done', () => isOn(there) === false, 40_000);
-  await until('the owner is told', () => /is back\. .*Lamp: off/.test(last(d).body.line));
+  await until('the owner is told', () => /is back\. .*“Lamp”: off/.test(last(d).body.line));
   assert.equal(isOn(here), true);
 
   // Of two orders the newest counts, and what is too late is not done.
@@ -153,6 +182,16 @@ test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is a
   await until('it is away', () => placeOf(d) === 'away');
   await says(d, thread, 'Turn on the lamp at the lake house');
   assert.match(last(d).body.line, /within 10 minutes/);
+  await says(d, thread, 'Turn off the lamp at the lake house');
+  assert.deepEqual(
+    d.rows('SELECT value FROM house_waiting').map((r) => r['value']),
+    ['"off"'],
+  );
+  await says(d, thread, 'Turn on the lamp at the lake house');
+  assert.deepEqual(
+    d.rows('SELECT value FROM house_waiting').map((r) => r['value']),
+    ['"on"'],
+  );
   d.later(11 * 60_000);
   await laptop.comes();
   await until('it is back', () => placeOf(d) === 'here');
@@ -165,8 +204,58 @@ test('offline_is_not_host, daemon.house_node: an order waits for a Mac that is a
   assert.equal(isOn(there), false, 'an order of eleven minutes ago was carried out');
 });
 
+test('daemon.house_node: a sent order without an answer is reported once and never repeated', async (t) => {
+  const { d, lake, laptop } = await twoHouses(t);
+  const lamp = await lake.lamp('Reading lamp');
+  await pairThere(d, laptop, lamp.code);
+  await laptop.goes();
+  await until('away', () => placeOf(d) === 'away');
+  await says(d, await d.thread(), 'Turn on the reading lamp at the lake house');
+  const { homes } = d.host.port('house');
+  await homes.end();
+  d.store.tx((t) => t.prepare("UPDATE house_waiting SET state='sent', dispatch=99999").run([]));
+  await homes.begin();
+  assert.match(last(d).body.line, /did not send it again/);
+  assert.deepEqual(d.rows('SELECT id FROM house_waiting'), []);
+  const before = cards(d).length;
+  await laptop.comes();
+  await until('back', () => placeOf(d) === 'here');
+  assert.equal(lamp.is('onOff')['onOff'], false);
+  assert.equal(cards(d).length, before);
+});
+
+test('daemon.house_node: a door waits for a new signature when its Mac comes back', async (t) => {
+  const { d, lake, laptop } = await twoHouses(t);
+  const door = await lake.lock('Front door');
+  await pairThere(d, laptop, door.code);
+  const part = partIn(d, laptop.device.id, 'Front door');
+  await d.phone.change('PATCH', '/house/parts/' + part, { name: 'Front door' });
+  await d.phone.change('POST', '/house/act', { part, ability: 'lock', value: 'locked' });
+  const bolt = (): unknown => door.is('doorLock')['lockState'];
+  await until('locked', () => bolt() === 1);
+  await laptop.goes();
+  await until('away', () => placeOf(d) === 'away');
+  await says(d, await d.thread(), 'Unlock the front door at the lake house');
+  assert.match(last(d).body.line, /ask for your signature.*12 hours/);
+  assert.equal(last(d).body.ask, undefined);
+  await laptop.comes();
+  await until('the notice asks for a signature', () => last(d).body.ask?.kind === 'sign', 40000);
+  assert.equal(bolt(), 1);
+  assert.deepEqual(d.rows('SELECT id FROM house_waiting'), []);
+  const authority = d.phone.own({
+    kind: 'house_act',
+    name: 'Front door',
+    part,
+    ability: 'lock',
+    value: 'unlocked',
+    at: d.host.clock.now(),
+  }) as unknown as JsonObject;
+  await d.phone.change('POST', '/house/act/signed', { authority, card: last(d).id });
+  await until('the tap opened it', () => bolt() === 2);
+});
+
 test('revocation, daemon.house_node: a Mac in another network does nothing there, and a removed one takes its house along', async (t) => {
-  const { d, home, lake, laptop } = await twoHouses(t);
+  const { d, home, lake, laptop } = await twoHouses(t, true);
   const [here, there] = [await home.lamp('Lamp'), await lake.lamp('Reading lamp')];
   await pair(d, here.code);
   await pairThere(d, laptop, there.code);
@@ -179,11 +268,27 @@ test('revocation, daemon.house_node: a Mac in another network does nothing there
   await laptop.moves('the lake');
   await until('it is there again', () => placeOf(d) === 'here');
 
+  await laptop.moves('a hotel');
+  await until('away with an order', () => placeOf(d) === 'away');
+  await d.thread();
+  const order = { part: partIn(d, laptop.device.id, 'Reading lamp'), ability: 'power', value: 'on' };
+  await d.phone.change('POST', '/house/act', order);
+  assert.equal(d.rows('SELECT id FROM house_waiting').length, 1);
+  // Lending a screen is a different permission on the very same Mac.
+  const desk = 'node:' + laptop.device.id + ':ns:desk';
+  await signs(d, desk, { v: 1 });
+  await signs(d, desk, null);
+  assert.equal(d.rows('SELECT id FROM house_waiting').length, 1);
   // The permission is taken back: nothing there is used, and the things are still the owner's.
   await signs(d, houseKey(laptop), null);
   await until('the program has ended', () => laptop.run === null);
   assert.match(now(d).homes?.[0]?.line ?? '', /may not help with "Lake house" now/);
   assert.equal(now(d).parts.length, 2);
+  assert.deepEqual(d.rows('SELECT id FROM house_waiting'), []);
+  assert.match(last(d).body.line, /permission/i);
+  await d.phone.change('POST', '/house/act', order);
+  assert.deepEqual(d.rows('SELECT id FROM house_waiting'), []);
+  await laptop.moves('the lake');
   await signsHouse(d, laptop, 'Lake house');
   await until('it is there again', () => placeOf(d) === 'here');
 

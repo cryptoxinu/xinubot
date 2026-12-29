@@ -226,7 +226,7 @@ public final class Secrets: Sendable {
   }
 
   /// With it the mark of a network is made (R-486): one network has another mark in each installation. It is made here,
-  /// once, and nothing reads it out.
+  /// once, and shared only with paired helpers in the signed house greeting.
   public func networkKey() throws -> Data {
     try turn.withLock { _ in
       if let key = try vault.read(Self.network) { return key }

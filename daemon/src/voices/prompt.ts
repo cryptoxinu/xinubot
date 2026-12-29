@@ -109,7 +109,11 @@ export function requestOf(q: Request): string {
     `NOW ${q.now}`,
     `CHANNEL ${q.channel}`,
     `TASK ${q.task}`,
-    `TO ${q.to.map(reader).join('; ')}`,
+    // Everybody reads a post, also one that answers somebody.
+    `TO ${q.channel === 'x' ? 'everybody, in public' : q.to.map(reader).join('; ')}`,
+    ...(q.channel === 'x'
+      ? ['POSTS one, or as many as the brief asks for, with a line --- between two']
+      : []),
     `LANGUAGE ${nameOfLanguage(q.language)}`,
     ...(q.subject === null
       ? []

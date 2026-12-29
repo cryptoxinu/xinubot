@@ -46,6 +46,12 @@ const GROUP_WINDOW_MS = 60_000;
 /** A follow-up has no event of its own. Keep new mail out of it, even while it waits for budget. */
 const BOOKING_RETRY = 'booking-retry:';
 const RETRY_AFTER_MS = 60_000;
+/** Whether a firing still holds has to be known within a day. After that it is over, and the owner is told. */
+const KNOWN_WITHIN_MS = 24 * 3_600_000;
+/** So often in a row, since this Mac woke up or came back to the network. */
+const FEWEST_TRIES = 3;
+/** It is asked about every hour at least. What lies further apart is time in which nobody asked. */
+const MOST_APART_MS = 2 * 3_600_000;
 const MAX_RETRY_MS = 15 * RETRY_AFTER_MS;
 export const retryOf = (o: Occurrence | undefined): string | undefined =>
   o?.key.startsWith(BOOKING_RETRY) === true ? o.key.slice(BOOKING_RETRY.length) : undefined;
@@ -321,18 +327,6 @@ export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
   o,
   ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
 ];
-/** No new firing can join a started check. A source can still retire some or all of its keys. */
-export function stillTogether(r: Reader, all: readonly Occurrence[]): boolean {
-  const [head] = all;
-  if (head === undefined) return false;
-  const row = r
-    .prepare(
-      `SELECT (SELECT count(*) FROM occurrences WHERE folded_into = o.id) AS others
-       FROM occurrences o WHERE o.id = ? AND o.state = 'due'`,
-    )
-    .get([head.id]);
-  return row?.['others'] === all.length - 1;
-}
 /**
  * Those of which nobody can say yet whether they hold wait by themselves from now on, as one, and the others go on without
  * them. The one that is at work keeps its row: where it is among those that wait, it takes the place of one that goes on.
@@ -344,13 +338,13 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
   if (first === undefined || stays === undefined || !all.some(waits)) return [...all];
   if (waits(first)) {
     const put = t.prepare(
-      `UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ?, unknown_since = ?, tapped = ?
-       WHERE id = ?`,
+      `UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ?, unknown_since = ?, unknown_at = ?,
+         unknown_tries = ?, tapped = ? WHERE id = ?`,
     );
     const lay = (id: string, o: Occurrence): void =>
       void put.run([
         ...[o.key, o.dueAt, o.eventBlob ?? null, o.labels === undefined ? null : JSON.stringify(o.labels)],
-        ...[o.unknownSince ?? null, o.tapped ?? null, id],
+        ...[o.unknownSince ?? null, o.unknownAt ?? null, o.unknownTries ?? null, o.tapped ?? null, id],
       ]);
     // A confirmed move may have updated the event while the group was being checked.
     const [current, waiting] = [readOccurrence(t, stays.id), readOccurrence(t, first.id)];
@@ -370,15 +364,66 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
   }
   return now.filter((o) => !waits(o));
 }
-/** Since when nobody can say whether these hold: for each the first time, whatever becomes of the others. */
-export function markUnknown(t: Tx, all: readonly Occurrence[], now: number): Occurrence[] {
-  const put = t.prepare('UPDATE occurrences SET unknown_since = ? WHERE id = ? AND unknown_since IS NULL');
-  for (const o of all) put.run([now, o.id]);
+/** Somebody was asked whether a firing holds, and could not say it. */
+export interface Tried {
+  now: number;
+  /** Since when this Mac is awake and this process there. */
+  awakeSince: number;
+  isOffline: boolean;
+}
+/**
+ * Writes since when nobody can say whether these hold, for each by itself. Only time in which it was really asked again
+ * and again counts. What this Mac slept, was off or had no network in between is taken out, by moving the beginning.
+ */
+export function markUnknown(t: Tx, all: readonly Occurrence[], tried: Tried): Occurrence[] {
+  const { now, awakeSince, isOffline } = tried;
+  const put = t.prepare(
+    'UPDATE occurrences SET unknown_since = ?, unknown_at = ?, unknown_tries = ? WHERE id = ?',
+  );
+  for (const { id } of all) {
+    const { unknownSince: since, unknownAt: at, unknownTries: tries = 0 } = readOccurrence(t, id);
+    if (since === undefined || at === undefined) {
+      put.run([now, now, isOffline ? 0 : 1, id]);
+      continue;
+    }
+    const goesOn = !isOffline && tries > 0 && at >= awakeSince && now >= at && now - at <= MOST_APART_MS;
+    put.run([goesOn ? since : now - (at - since), now, isOffline ? 0 : goesOn ? tries + 1 : 1, id]);
+  }
   return all.map((o) => readOccurrence(t, o.id));
 }
+/**
+ * One that waits for its sandbox can be full, or at work just when its next time comes. Then that one stands beside it, and
+ * waits for both, since the older one began to. False when there is none.
+ */
+export function handOn(t: Tx, id: AutomationId, all: readonly Occurrence[]): boolean {
+  const waited = all.filter((o) => o.unknownSince !== undefined);
+  if (waited.length === 0) return false;
+  const newer = occurrencesWhere(
+    t,
+    `bot = ? AND automation = ? AND state = 'due' AND due_at > ?
+       AND trigger_key NOT GLOB '${BOOKING_RETRY}*' AND trigger_key NOT GLOB '${LATER}*'`,
+    [id.bot, id.slug, Math.max(...all.map((o) => o.dueAt))],
+    'due_at DESC, id DESC LIMIT 1',
+  )[0];
+  if (newer === undefined) return false;
+  if (newer.unknownSince !== undefined) waited.push(newer);
+  // It goes on where the older one was, so its next try counts on from there.
+  t.prepare('UPDATE occurrences SET unknown_since = ?, unknown_at = ?, unknown_tries = ? WHERE id = ?').run([
+    Math.min(...waited.map((o) => o.unknownSince ?? Infinity)),
+    Math.max(...waited.map((o) => o.unknownAt ?? 0)),
+    Math.max(...waited.map((o) => o.unknownTries ?? 0)),
+    newer.id,
+  ]);
+  return true;
+}
+/** For a day nobody could say it. One failed try after a long sleep is no sign of that. */
+export const isUnknownTooLong = ({ unknownSince, unknownTries = 0 }: Occurrence, now: number): boolean =>
+  unknownSince !== undefined && now - unknownSince >= KNOWN_WITHIN_MS && unknownTries >= FEWEST_TRIES;
 /** Somebody could say it. */
 export function markKnown(t: Tx, all: readonly Occurrence[]): void {
-  const put = t.prepare('UPDATE occurrences SET unknown_since = NULL WHERE id = ?');
+  const put = t.prepare(
+    'UPDATE occurrences SET unknown_since = NULL, unknown_at = NULL, unknown_tries = NULL WHERE id = ?',
+  );
   for (const o of all) if (o.unknownSince !== undefined) put.run([o.id]);
 }
 /** Those that somebody started by hand when another version was in force. One from before this was written counts. */
@@ -392,6 +437,14 @@ export const begin = (p: Parts, t: Tx, id: string): boolean =>
   t
     .prepare("UPDATE occurrences SET started_at = ? WHERE id = ? AND state = 'due' AND started_at IS NULL")
     .run([p.clock.now(), id]).changes === 1;
+/** It waits for its turn again, with whatever is one with it. */
+export const giveBack = (t: Tx, id: string): void =>
+  void t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([id]);
+/** Its run counts for nothing: it waits for another one. */
+export const runAgain = (t: Tx, id: string): void =>
+  void t
+    .prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?")
+    .run([id]);
 /** What was at work when the daemon stopped begins again. */
 export function takeBack(t: Tx): void {
   t.prepare("UPDATE occurrences SET started_at = NULL WHERE state = 'due' AND started_at IS NOT NULL").run(

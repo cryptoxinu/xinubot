@@ -73,7 +73,7 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
   /** What is signed is the house that the Mac stands in at this moment, and none that somebody has written down. */
   async function beforeStage({ key, value }: ChangedItem): Promise<void> {
     const [of, house] = [nodeIn(key), houseIn(value)];
-    if (of === null || house === null) return;
+    if (of?.namespace !== 'house' || house === null) return;
     const seen = await registry.hostOf(of.device).mark();
     if (seen === null) throw new XinuError('node_offline', 'that Mac is not connected now');
     if (seen === 'unknown' || seen.mark !== house.mark)
@@ -87,11 +87,22 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     return name === null ? undefined : `your Mac "${insideQuotes(name)}"`;
   };
 
-  onPolicyChange('thing_setting', { check, beforeStage, called }, NODE_KEYS);
+  onPolicyChange('thing_setting', { check, beforeStage, beforeConfirm: beforeStage, called }, NODE_KEYS);
   onPolicyConfirm('thing_setting', NODE_KEYS, (t, item) => {
     const { key, value } = item as unknown as ChangedItem;
     const [of, house] = [nodeIn(key), houseIn(value)];
     if (of === null) return;
+    if (of.namespace !== 'house') {
+      openOf(t).afterCommit.push(() => registry.changed(of.device));
+      return;
+    }
+    if (house !== null) {
+      const seen = registry.hostOf(of.device).seen;
+      if (seen === null || seen === 'unknown' || seen.mark !== house.mark)
+        throw new XinuError('conflict', 'That Mac is in another network now.', { reason: 'moved' });
+    } else {
+      t.prepare("UPDATE house_waiting SET state='ended' WHERE home=? AND state='waiting'").run([of.device]);
+    }
     if (house !== null) keepHome(t, { id: of.device, name: house.name, at: clock.now() });
     openOf(t).afterCommit.push(() => registry.changed(of.device));
   });

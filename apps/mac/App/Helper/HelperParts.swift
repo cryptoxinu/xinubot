@@ -1,3 +1,4 @@
+import Foundation
 import HelperCore
 import XinuProtocol
 import XinuSync
@@ -36,8 +37,11 @@ struct HelperParts: HelperWork {
     await lent?.ended()
     await house.ended()
   }
-  func forget() async {
+  func receiveTrust(_ body: Data, host: String) async throws {
+    try await house.receiveTrust(body, host: host)
+  }
+  func forget() async throws {
     await lent?.ended()
-    await house.forget()
+    try await house.forget()
   }
 }

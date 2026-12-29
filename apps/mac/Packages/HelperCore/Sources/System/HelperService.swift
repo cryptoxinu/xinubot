@@ -1,6 +1,8 @@
 import Foundation
+import Installations
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 /// The operations of one namespace. The lane that owns it registers one.
 public protocol NamespaceHandling: Sendable {
@@ -44,6 +46,8 @@ public final class HelperService: Sendable {
     /// How the Mac is set and fed. Reading them changes nothing.
     public var readiness: @Sendable () async -> ReadinessResult
     public var power: any PowerReading
+    /// Whose computer this is.
+    public var installation: ThisInstallation
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -59,7 +63,8 @@ public final class HelperService: Sendable {
       signer: (any HostSigning)? = nil,
       network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() },
       readiness: @escaping @Sendable () async -> ReadinessResult = { .unread },
-      power: any PowerReading = UnreadPower()
+      power: any PowerReading = UnreadPower(),
+      installation: ThisInstallation = ThisInstallation()
     ) {
       self.state = state
       self.secrets = secrets
@@ -84,6 +89,7 @@ public final class HelperService: Sendable {
       self.network = network
       self.readiness = readiness
       self.power = power
+      self.installation = installation
     }
   }
 
@@ -95,6 +101,8 @@ public final class HelperService: Sendable {
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
   public var mac: any MacFacts { parts.mac }
+  public var installation: ThisInstallation { parts.installation }
+  public var appVersion: String { parts.appVersion }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
@@ -167,6 +175,7 @@ public final class HelperService: Sendable {
     let end = await peer.run()
     session.end()
     for handler in parts.handlers.values { handler.ended() }
+    parts.installation.letGo()
     noteEpoch(nil)
     await pairing.lost(peer)
     await offers.lost(peer)
@@ -215,6 +224,10 @@ final class HelperSession: Sendable {
       throw HelperFailure(.conflict, "the first call is system.health")
     }
     let name = method.rawValue
+    // Before any switch or permission is looked at: macOS gives some of them to an app for every account at once (R-250).
+    if service.installation.isHosted, HostedProfile.refuses(name) {
+      throw HelperFailure(.unsupported, "\(name) is not there on the computer of another person")
+    }
     let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
     if namespace == "system" { return try await system(method, params) }
     // No switch turns off the way back.
@@ -323,7 +336,10 @@ final class HelperSession: Sendable {
     case .systemSecretPut:
       let (name, value) = (params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
       let by = params.fields["by"]?.text
-      if let by {
+      // Nobody types it at this Mac, so it comes from a device of the owner (R-251).
+      if parts.installation.isHosted, by == nil, SecretName(name) == .backup {
+        try parts.secrets.keepBackupKey(try KeyBundle(sent: value))
+      } else if let by {
         try parts.secrets.putAside(name, value, by: by)
       } else {
         try parts.secrets.put(name, value)
@@ -360,6 +376,27 @@ final class HelperSession: Sendable {
       return .object(["ok": .bool(true)])
     case .systemReadiness: return try jsonValue(await parts.readiness())
     case .systemPower: return try jsonValue(parts.power.now())
+    case .systemHouseTrust:
+      let request = try fromJSON(HouseTrustRequest.self, params)
+      let state = parts.state.now
+      guard let device = state.devices[request.deviceId], device.kind == "node", !device.revoked,
+        let signer = parts.signer, UUID(uuidString: request.challenge) != nil
+      else { throw HelperFailure(.policyBlocked, "This Mac is not paired as a helper.") }
+      struct Trust: Encodable {
+        let kind = "house-trust-v1"
+        let deviceId: String
+        let challenge: String
+        let network: Data
+        let approvals: HouseApprovals
+      }
+      let trust = Trust(
+        deviceId: request.deviceId, challenge: request.challenge,
+        network: try parts.secrets.networkKey(), approvals: HouseApprovals(state))
+      let body = String(decoding: try JSONEncoder().encode(trust), as: UTF8.self)
+      return try jsonValue(
+        HouseTrustAnswer(
+          body: body, signature: try signer.sign(body),
+          hostPub: base64url(try signer.publicKey().x963Representation)))
     case .systemNetworkMark: return try jsonValue(await parts.network())
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices
@@ -367,6 +404,7 @@ final class HelperSession: Sendable {
       return .object(["ok": .bool(true)])
     case .systemLinkDial:
       let p = try fromJSON(DeviceEnrolParams.self, params)
+      try mayEnrol(p)
       // Kept only once the Mac has answered: a device that is stored and then taken back counts as revoked for good.
       try service.enrolment.check(p)
       guard let to = service.offered.take(p.offer, now: parts.clock.millis()) else {
@@ -381,7 +419,9 @@ final class HelperSession: Sendable {
       try service.enrolment.grantRevoked(try fromJSON(GrantRevokedParams.self, params).grantId)
       return .object(["recorded": .bool(true)])
     case .systemDeviceEnrol:
-      try service.enrolment.enrol(try fromJSON(DeviceEnrolParams.self, params))
+      let p = try fromJSON(DeviceEnrolParams.self, params)
+      try mayEnrol(p)
+      try service.enrolment.enrol(p)
       return .object(["stored": .bool(true)])
     case .systemPolicyKnown: return try jsonValue(service.policy.known)
     case .systemPolicySeen:
@@ -396,8 +436,32 @@ final class HelperSession: Sendable {
       let told = try fromJSON(PolicyTold.self, params).told
       let verdicts = try service.policy.told(told, now: parts.clock.now())
       return try jsonValue(PolicyVerdicts(verdicts: verdicts.map { PolicyVerdict(verdict: $0) }))
+    case .systemRecord:
+      return try jsonValue(RecordAnswer(record: parts.installation.seen(version: parts.appVersion)))
+    case .systemLevel:
+      let level = parts.installation.level(parts.clock.millis())
+      return try jsonValue(LevelAnswer(level: .init(rawValue: level.rawValue)))
+    case .systemOperatorActs:
+      let after = try fromJSON(OperatorActsAsked.self, params).after
+      return try jsonValue(OperatorActs(acts: parts.installation.acts(after: after)))
+    case .systemHeavyLock:
+      let on = try fromJSON(HeavyAsked.self, params).on
+      return try jsonValue(HeavyAnswer(state: parts.installation.heavy(on)))
+    case .systemInstallationReport:
+      parts.installation.report(try fromJSON(InstallationReport.self, params))
+      return .object(["ok": .bool(true)])
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
+  }
+
+  private func mayEnrol(_ p: DeviceEnrolParams) throws {
+    guard service.installation.isHosted,
+      HostedProfile.refuses(
+        deviceKind: p.offer.kind.rawValue, hostInstalled: p.offer.hostInstalled,
+        hasApprovalKey: p.offer.approvePub != nil)
+    else { return }
+    throw HelperFailure(
+      .unsupported, "this device cannot be added on the computer of another person")
   }
 
   /// A window that ends when the channel does.

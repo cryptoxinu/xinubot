@@ -5,17 +5,21 @@ import { PRESENT } from '../../../src/access/rows.ts';
 import type { Value } from '../../../src/house/model.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { houseOf } from '../../../src/house/rules/place.ts';
+import { keepPresenceSmall } from '../../../src/house/rules/presence.ts';
+import { pastOf, replay } from '../../../src/house/rules/replay.ts';
 import { sentence } from '../../../src/house/rules/sentence.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { accessCovers } from '../../../src/policy/access.ts';
 import { setAccessManifest } from '../../../src/policy/registries.ts';
+import { emptyRegistries } from '../../../src/registry.ts';
 import type { AutomationId } from '../../../src/scheduler/automation.ts';
 import type { Tx } from '../../../src/store/index.ts';
-import { automation } from '../../support/automations.ts';
+import { automation, every } from '../../support/automations.ts';
 import { manifests } from '../../support/full-access.ts';
 import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
 import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
-import { type FakeDriver, prt } from '../support/fake-house.ts';
+import { type FakeDriver, THERE, prt } from '../support/fake-house.ts';
 import { BERLIN, type RulesLab, rulesLab } from '../support/rules-lab.ts';
 
 const [HALL, READING, SENSOR, DOOR, FISH] = [1, 2, 3, 4, 5] as const;
@@ -31,6 +35,14 @@ const things = (d: FakeDriver): void => {
   d.has(FISH, { name: 'Fish tank', kind: 'plug', told: { power: 'on' } });
 };
 const lab = (t: TestContext): Promise<RulesLab> => rulesLab(t, things);
+const reportFrom =
+  (l: RulesLab) =>
+  (device: string, state: 'home' | 'away', at = l.b.clock.now()) =>
+    l.b.route(
+      'POST /house/presence',
+      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at } },
+      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+    );
 const power = (n: number, value: 'on' | 'off') => ({ part: prt(n), ability: 'power' as const, value });
 const MOTION = { sensor: prt(SENSOR), what: 'motion' as const, value: true };
 const moves = (motion: boolean): Value => ({ motion, temperature: 205 });
@@ -136,6 +148,21 @@ test('ST-310: a sensor that fires a hundred times a second starts a rule six tim
   assert.equal(l.notices().filter((n) => n.state === 'open').length, 1);
 });
 
+test('house.trouble: a routine does not repeat a remote send with no answer', async (t) => {
+  const l = await rulesLab(t, things, undefined, undefined, (d) => {
+    d.has(11, { name: 'Porch lamp', kind: 'light', told: { power: 'off' } }, THERE);
+  });
+  await l.on('Porch', { when: MOTION, do: [power(11, 'on')] });
+  l.lake.answers.set(prt(11), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  await l.passes(MINUTE, 1000);
+  assert.deepEqual(
+    l.lake.asked.filter((a) => a.startsWith('act ')),
+    ['act power "on"'],
+  );
+  assert.ok(l.houseCards().some((c) => c.line.includes('Porch lamp')));
+});
+
 test('house.trouble: a lock that does not answer is asked three times and rings, and a lamp is one quiet line', async (t) => {
   const l = await lab(t);
   await l.on('Night', {
@@ -224,12 +251,7 @@ test('K55: when the last of us leaves everything goes off but the fish tank, and
   const l = await lab(t);
   const mine = l.enrolled('My phone');
   const hers = l.enrolled('The other phone');
-  const says = (device: string, state: 'home' | 'away') =>
-    l.b.route(
-      'POST /house/presence',
-      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
-      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
-    );
+  const says = reportFrom(l);
   await says(mine, 'home');
   await says(hers, 'home');
   const rule: HouseRule = {
@@ -353,11 +375,44 @@ test('house.rules: what the owner turned on with a tap is theirs, and no bot put
   );
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.deepEqual(l.acts(), ['act power "on"'], 'the rule of the owner goes on');
+
+  // The part that brings the rules is missing. Nobody can say then that it took a tap, and it is the owner's still.
+  emptyRegistries();
+  assert.deepEqual([isFree('another'), isFree(slug)], [true, false]);
+});
+
+test('house.presence: the last of us leaves only when nobody is unknown, and the log of the rule says that it was in doubt', async (t) => {
+  const l = await lab(t);
+  const [mine, other] = [l.enrolled('My phone'), l.enrolled('The other phone')];
+  const says = reportFrom(l);
+  await says(mine, 'home');
+  await says(other, 'home');
+  const slug = await l.on('Leaving', { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] });
+  await l.b.clock.jump(20 * DAY);
+  await says(other, 'home');
+  await l.b.clock.jump(11 * DAY);
+  l.b.tx((x) => keepPresenceSmall(x, l.b.clock.now()));
+  assert.deepEqual(l.acts(), []);
+  // Mine has said nothing for 31 days, and the other one has said the same again.
+  await says(other, 'away');
+  await l.passes(5_000, 500);
+  assert.deepEqual(l.acts(), [], 'somebody may be at home');
+  assert.deepEqual(
+    l.lab.all(slug).map((o) => [o.state, o.reason]),
+    [['skipped', 'unseen']],
+  );
+  // One that says again where it is counts again.
+  await says(mine, 'home');
+  await l.passes(MINUTE);
+  await says(mine, 'away');
+  await l.passes(5_000, 500);
+  assert.deepEqual(l.acts(), ['act power "off"']);
 });
 
 for (const [how, stop] of [
   ['switched off', (l, x, id) => l.lab.versions.disable(x, id)],
   ['held', (l, x, id) => void l.b.port('holds').add(x, id, 'owner')],
+  ['removed', (l, x, id) => l.lab.versions.remove(x, id, { bot: 'primary', by: 'owner', labels: NO_LABELS })],
 ] as [string, (l: RulesLab, x: Tx, id: AutomationId) => void][])
   test(`house.trouble: a rule that is ${how} between two tries asks no more, and what may stand open is told`, async (t) => {
     const l = await lab(t);
@@ -373,6 +428,44 @@ for (const [how, stop] of [
     assert.equal(l.acts().length, 1, 'no further try');
     assert.equal(l.notices().filter((n) => n.code === 'house_not_safe').length, 1);
   });
+
+const LOCKS: HouseRule['do'] = [{ part: prt(DOOR), ability: 'lock', value: 'locked' }];
+const unsafe = (l: RulesLab): string[] =>
+  l
+    .notices()
+    .filter((n) => n.code === 'house_not_safe')
+    .map((n) => n.text);
+const ASKED = /[Ff]ront door.*“Night” asked for it\./;
+
+test('house.trouble: when everything is paused between two tries, what may stand open is told at once, and nothing is locked an hour later', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', { when: MOTION, do: LOCKS });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1);
+  await l.b.port('engine').pause('owner');
+  await l.passes(1_000);
+  assert.equal(unsafe(l).length, 1);
+  assert.match(unsafe(l).join(), ASKED);
+  await l.passes(HOUR, 10 * MINUTE);
+  await l.b.port('engine').resume('owner');
+  await l.passes(2 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, unsafe(l).length], [1, 1]);
+});
+
+test('house.trouble: a rule of the clock that a crash cut off, and that is too late afterwards, tells what may stand open', async (t) => {
+  const l = await lab(t);
+  const slug = await l.on('Night', { when: null, do: LOCKS }, every('0 23 * * *'));
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  const due = l.lab.stored(slug).nextDueAt ?? 0;
+  await l.passes(due - l.b.clock.now() - 1_000, 10 * MINUTE);
+  await l.passes(2_000);
+  assert.equal(l.acts().length, 1);
+  await l.dies(13 * HOUR);
+  await l.passes(2 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, unsafe(l).length], [1, 1]);
+  assert.match(unsafe(l).join(), ASKED);
+});
 
 test('house.trouble: a scene that a rule has set starts the rules that wait for it once, also when a restart cuts the rule off', async (t) => {
   const l = await lab(t);
@@ -449,7 +542,8 @@ test('house.rules: full access writes a rule for the home and turns none on, for
     setAccessManifest(all);
   });
   l.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
-  assert.ok(PRESENT.on.some((r) => r.rowId === 'house.rule'));
+  const covered = l.b.read((r) => accessCovers(r, 'primary', 'house', 'rule'));
+  assert.ok(covered, 'full access is in force');
   const { slug, id } = l.wishes('Evening', { when: MOTION, do: [power(HALL, 'on')] });
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [false, []], 'it waits for him');
@@ -458,3 +552,72 @@ test('house.rules: full access writes a rule for the home and turns none on, for
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [true, ['act power "on"']]);
 });
+
+for (const { days, delay, renew } of [
+  { days: 30, delay: 0 },
+  { days: 38, delay: 0 },
+  // Leave one second before the other phone expires, but report it one second after.
+  { days: 30, delay: 2_000 },
+  { days: 31, delay: 0, renew: 'before' },
+  { days: 31, delay: 0, renew: 'after' },
+])
+  test(`house.replay: last_leaves agrees with unseen after ${days} days of silence and a ${delay} ms delay${renew ? `, renewed ${renew} cleanup` : ''}`, async (t) => {
+    const l = await lab(t);
+    const mine = l.enrolled('Mine');
+    const other = l.enrolled('Other');
+    const says = reportFrom(l);
+    await l.tells(HALL, 'power', 'on', 'switch');
+    await says(mine, 'away');
+    l.b.clock.set(days * DAY - MINUTE);
+    await says(other, 'home');
+    const rule: HouseRule = { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] };
+    const slug = await l.on('Leaving', rule);
+    l.b.clock.set(MINUTE + 1_000);
+    await says(other, 'away', l.b.clock.now() - delay);
+    await l.passes(5_000, 500);
+    assert.deepEqual(l.acts(), []);
+    assert.deepEqual(
+      l.lab.all(slug).map((o) => [o.state, o.reason]),
+      [['skipped', 'unseen']],
+    );
+    const history = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+    assert.deepEqual(replay(rule, history), { looked: 7, runs: [] });
+    // A later report cannot tell us where this phone was when the other one left.
+    if (renew === 'before') await says(mine, 'home');
+    l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    if (renew === 'after') {
+      await says(mine, 'home');
+      l.b.clock.set(MINUTE);
+      l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    }
+    const kept = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+    assert.deepEqual(replay(rule, kept), { looked: 7, runs: [] });
+  });
+
+for (const day of [28, 31])
+  test(`house.replay: an arrival on day ${day} is not the first without a known empty house`, async (t) => {
+    const l = await lab(t);
+    const mine = l.enrolled('Mine');
+    const other = l.enrolled('Other');
+    const says = reportFrom(l);
+    await l.tells(HALL, 'power', 'on', 'switch');
+    await says(mine, 'home');
+    l.b.clock.set(27 * DAY);
+    await says(other, 'away');
+    const rule: HouseRule = { when: { presence: 'first_arrives' }, do: [power(READING, 'off')] };
+    await l.on('First home', rule);
+    l.b.clock.set((day - 27) * DAY);
+    const arrival = l.b.clock.now();
+    await says(other, 'home');
+    await l.passes(5_000, 500);
+    assert.deepEqual(l.acts(), []);
+    const check = (): void => {
+      const past = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+      assert.deepEqual(replay(rule, past).runs, []);
+      assert.deepEqual(replay({ ...rule, when: { presence: 'i_arrive' } }, past).runs, [arrival]);
+    };
+    check();
+    if (day < 31) l.b.clock.set((31 - day) * DAY);
+    l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    check();
+  });

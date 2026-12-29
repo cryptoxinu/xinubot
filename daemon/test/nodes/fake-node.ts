@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ChildProcess } from 'node:child_process';
 import type { TestContext } from 'node:test';
 import type { JsonObject, NodeNamespace, NodeView, NodesAnswer, PolicyPendingAnswer } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
-import type { Channel } from '../../src/house/ports.ts';
+import { sha256Hex, verifySignature } from '@xinu/proto/signing';
+import type { Channel, SaidKeys } from '../../src/house/ports.ts';
 import { startProgram } from '../../src/house/simulated-host.ts';
 import { until } from '../support/model-lab.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -16,7 +16,8 @@ import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 type Answer = (params: JsonObject) => JsonObject | Promise<JsonObject>;
 /** The hash of a network, as Xinu Host makes one. */
-export const markOf = (network: string): string => createHash('sha256').update(network).digest('base64url');
+export const markOf = (network: string): string =>
+  createHmac('sha256', Buffer.alloc(32, 7)).update(network).digest('base64url');
 const HELLO = { protocolVersion: 1, appVersion: '1.0.0', osVersion: '27.0', platform: 'mac' };
 export const HOUSE: NodeNamespace = {
   ...{ name: 'house', switchOn: true, permission: 'ok' },
@@ -36,6 +37,11 @@ export class FakeNode {
   /** The network it stands in, by a name that it never says. */
   network: string | null;
   hub = 0;
+  #networkKey: Uint8Array = randomBytes(32);
+  #keys: SaidKeys | null = null;
+  mark(network: string): string {
+    return createHmac('sha256', this.#networkKey).update(network).digest('base64url');
+  }
   namespaces: NodeNamespace[] = [HOUSE];
   /** What it was asked, in the order it came. The lines of the house are counted alone. */
   readonly asked: string[] = [];
@@ -64,7 +70,23 @@ export class FakeNode {
       (data) => void this.#hears(JSON.parse((data as Buffer).toString()) as JsonObject),
     );
     const before = this.#count('node.capabilities');
-    await this.says('node.hello', HELLO);
+    const challenge = randomUUID();
+    const hello = await this.says('node.hello', { ...HELLO, challenge });
+    const { body, signature, hostPub } = (hello['result'] as JsonObject)['approved'] as Record<
+      string,
+      string
+    >;
+    if (!body || !signature || !hostPub || !verifySignature(body, signature, hostPub))
+      throw new Error('missing host signature');
+    const trust = JSON.parse(body) as {
+      deviceId: string;
+      challenge: string;
+      network: string;
+      approvals: SaidKeys;
+    };
+    if (trust.deviceId !== this.device.id || trust.challenge !== challenge) throw new Error('wrong greeting');
+    this.#keys = trust.approvals;
+    this.#networkKey = Buffer.from(trust.network, 'base64');
     await until('the daemon has asked what it can do', () => this.#count('node.capabilities') > before);
   }
   /** The lid is shut, or the network is gone. Its program ends with its line. */
@@ -85,7 +107,7 @@ export class FakeNode {
     this.#send({ jsonrpc: '2.0', method: 'node.house_moved', params: this.seen() });
   }
   seen = (): JsonObject =>
-    this.network === null ? {} : { mark: { mark: markOf(this.network), link: 'wifi', since: 1 } };
+    this.network === null ? {} : { mark: { mark: this.mark(this.network), link: 'wifi', since: 1 } };
   #count = (method: string): number => this.asked.filter((m) => m === method).length;
   /** The number of the run that is going on. Null: the program does not run. */
   get run(): number | null {
@@ -117,7 +139,7 @@ export class FakeNode {
       'node.capabilities': () => ({ result: { namespaces: this.namespaces as unknown as JsonObject[] } }),
       'node.house_mark': () => ({ result: this.seen() }),
       'node.house_start': async ({ run, mark }) => {
-        if (this.network === null || markOf(this.network) !== mark) return failed('conflict');
+        if (this.network === null || this.mark(this.network) !== mark) return failed('conflict');
         await this.#start(Number(run));
         return { result: { ok: true } };
       },
@@ -131,7 +153,7 @@ export class FakeNode {
 
   async #start(run: number): Promise<void> {
     await this.#stop();
-    const { child, channel } = startProgram({
+    const { child, channel, approvals } = startProgram({
       ...{ dir: this.#dir, hub: this.hub },
       secrets: {
         secretStore: (name, value) => {
@@ -141,6 +163,7 @@ export class FakeNode {
         secretRead: (name) => Promise.resolve(this.#secrets.get(name) ?? null),
       },
     });
+    approvals(this.#keys);
     this.#program = { child, channel, run };
     createInterface({ input: channel.stream }).on('line', (line) =>
       this.#send({ jsonrpc: '2.0', method: 'node.house_said', params: { run, line } }),
@@ -188,12 +211,18 @@ export const nodeOf = async (d: WholeDaemon, n: FakeNode): Promise<NodeView> => 
 };
 
 /** The owner signs a change of what a Mac may do, on the phone. */
-export async function signs(d: WholeDaemon, key: string, value: JsonObject | null): Promise<string> {
+export async function signs(
+  d: WholeDaemon,
+  key: string,
+  value: JsonObject | null,
+  beforeConfirm?: () => Promise<void>,
+): Promise<string> {
   const items = [{ kind: 'thing_setting', key, value }];
   const asked = await d.phone.change('POST', '/policy/pending', { items });
   const { pendingId, policyVersion, diff, inForce } = asked as unknown as PolicyPendingAnswer;
   // Taking something back needs no signature.
   if (inForce === true) return diff;
+  await beforeConfirm?.();
   const body = { kind: 'policy' as const, pendingId, policyVersion, diffDigest: sha256Hex(diff) };
   await d.phone.change('POST', '/policy/confirm', { authority: d.phone.own(body) as unknown as JsonObject });
   return diff;

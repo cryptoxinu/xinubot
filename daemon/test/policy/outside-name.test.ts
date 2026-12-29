@@ -142,6 +142,9 @@ const KNOWN: Record<string, readonly string[]> = {
     'policy/mandates/index.ts m.bot',
     "tools/calendar/card.ts ANSWERS[aim.response ?? 'tentative']",
     'tools/tracker/extract.ts collection',
+    'vault/sinks/request.ts header',
+    "vault/sinks/request.ts into ?? ''",
+    'vault/sinks/request.ts scheme',
   ],
   'the owner wrote it': [
     'house/words.ts alias',

@@ -205,6 +205,22 @@ good(
 good('approval, empty list', 'ApprovalBody', approval({ despite: [] }));
 good('approval, largest safe integer', 'ApprovalBody', approval({ expiresAt: Number.MAX_SAFE_INTEGER }));
 
+const series = (extra: JsonObject = {}): JsonObject => ({
+  v: 1,
+  kind: 'approval_series',
+  seriesId: 'series-1',
+  members: [1, 2, 3].map((n) => ({ actionId: id('act', n), digest: digest(`action ${n}`) })),
+  decision: 'once',
+  expiresAt: NOW + 600,
+  epoch: NOW,
+  policyVersion: 7,
+  deviceId: id('dev'),
+  nonce: NONCE,
+  ...extra,
+});
+good('series, three in their order', 'SeriesApprovalBody', series());
+good('series, despite an earlier send', 'SeriesApprovalBody', series({ despite: [id('act', 9)] }));
+
 const grant = (extra: JsonObject = {}): JsonObject => ({
   v: 1,
   kind: 'grant',
@@ -310,6 +326,22 @@ good('owner, resume', 'OwnerBody', owner('resume'));
 good('owner, restart of the Mac', 'OwnerBody', owner('restart', { expectedBackAt: 1_767_000_600_000 }));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
+  'owner, what the one who runs the computer could do',
+  'OwnerBody',
+  owner('hosted_notice', {
+    version: 1,
+    textDigest: '3b'.repeat(32),
+    daemonKeyHash: '5c'.repeat(32),
+    host: '7d'.repeat(32),
+  }),
+);
+good(
+  'owner, leaves with a copy',
+  'OwnerBody',
+  owner('retire', { choice: 'copy', set: '20270115T030000Z-e1-s12' }),
+);
+good('owner, leaves and gives the data up', 'OwnerBody', owner('retire', { choice: 'discard' }));
+good(
   'owner, a relay of its own',
   'OwnerBody',
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
@@ -342,6 +374,11 @@ good(
     ...{ account: id('acc'), address: 'https://accounts.example/sign-in?next=/größe', attempt: 'try-1' },
     ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
   }),
+);
+good(
+  'owner, codes of one sender',
+  'OwnerBody',
+  owner('code_source', { account: id('acc'), source: id('acc'), sender: 'größe@shop.example' }),
 );
 const [KEY_LOCK, RECOVERY_LOCK] = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`];
 good(
@@ -383,6 +420,39 @@ good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
+);
+good(
+  'owner, a door that is unlocked once',
+  'OwnerBody',
+  owner('house_act', {
+    ...{ part: id('prt'), name: 'Haustür, “front”', ability: 'lock', value: 'unlocked' },
+    ...{ at: NOW, expiresAt: NOW + 30_000 },
+  }),
+);
+good(
+  'owner, a garage door that is opened once',
+  'OwnerBody',
+  owner('house_act', { part: id('prt'), name: 'Garage', ability: 'cover', value: 100, at: NOW }),
+);
+good(
+  'owner, a lock that a routine may open',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Haustür', choice: 'always' }),
+);
+good(
+  'owner, wider limits of the heating',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Heizung', min: 150, max: 260 }),
+);
+good(
+  'owner, the picture of a camera',
+  'OwnerBody',
+  owner('house_camera', { part: id('prt'), name: 'Tür, porch', on: true }),
+);
+good(
+  'owner, the sound of a camera taken back',
+  'OwnerBody',
+  owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
 );
 good(
   'owner, folder',
@@ -766,6 +836,18 @@ bad('refused, null for an absent field', 'ApprovalBody', approval({ despite: nul
 bad('refused, a grant for an approval', 'ApprovalBody', grant(), 'another kind of body');
 bad('refused, an owner body for a grant', 'GrantBody', owner('resume'), 'another kind of body');
 bad('refused, an approval for an owner body', 'OwnerBody', approval(), 'another kind of body');
+bad('refused, a series for an approval', 'ApprovalBody', series(), 'another kind of body');
+bad('refused, an approval for a series', 'SeriesApprovalBody', approval(), 'another kind of body');
+bad('refused, a series from now on', 'SeriesApprovalBody', series({ decision: 'always' }), 'not a decision');
+bad(
+  'refused, a series in another order',
+  'SeriesApprovalBody',
+  series({ members: [2, 1].map((n) => ({ actionId: id('act', n), digest: digest(`action ${n}`) })) }),
+  'not what was signed',
+  canonicalJson(
+    series({ members: [1, 2].map((n) => ({ actionId: id('act', n), digest: digest(`action ${n}`) })) }),
+  ),
+);
 bad(
   'refused, a folder whose choice about the search is no yes or no',
   'OwnerBody',

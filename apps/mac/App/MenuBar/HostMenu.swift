@@ -33,11 +33,11 @@ struct HostMenu: View {
     Button("Health…") { open(.health) }
     Button("Backup…") { open(.backup) }
     Button("Open an Export…") { open(.export) }
-    Button("The Bot’s Mac…") { open(.mac) }
+    if !model.isHosted { Button("The Bot’s Mac…") { open(.mac) } }
     if model.helper != nil {
       Button("Help Another Mac’s Bots…") { open(.helper) }.disabled(model.isStopped)
     }
-    Button("Permissions…") { open(.permissions) }
+    if !model.isHosted { Button("Permissions…") { open(.permissions) } }
     Button("Keys and Passwords…") { open(.secrets) }
     Button("Print the Page for Loss…") { open(.print) }
     Divider()

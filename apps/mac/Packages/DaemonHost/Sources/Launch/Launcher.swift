@@ -35,6 +35,16 @@ public struct LaunchPlan: Sendable, Equatable {
       data: data)
   }
 
+  public static func helperHouse(files: DaemonFiles, data: URL) throws -> LaunchPlan? {
+    let script = files.folder.appending(path: "xinu-house.mjs").path(percentEncoded: false)
+    guard FileManager.default.fileExists(atPath: script), files.areIntact() else { return nil }
+    let profile = try HouseSandbox.profile(program: files.runtime, script: script, data: data)
+    return LaunchPlan(
+      house: [files.runtime] + runtimeOptions + [
+        script, "--dir", Self.path(data.appending(path: "house")),
+      ], profile: profile, data: data)
+  }
+
   /// `xinu-house`. macOS counts what it does as done by this app, with every permission that this app has, so there is no
   /// other way to start it than inside its profile (R-462, point 8).
   init(house program: [String], profile: String, data: URL) {

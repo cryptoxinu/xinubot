@@ -42,6 +42,7 @@ export async function chatHouse(
     redactor: () => ({ redact: (text) => ({ text, hits: [], edits: [] }), isKept: () => false }),
     copy: () => undefined,
     thingAtHome: () => Promise.resolve({ shown: '' }),
+    code: () => null,
   });
   /** Stands for what makes the rules: it keeps what it was given, and finds wrong what a test says. */
   const rules = {
@@ -71,6 +72,13 @@ export async function chatHouse(
       ).run([id, space, JSON.stringify(NO_LABELS)]);
     });
   opens(THREAD, 'personal');
+  let threads = 1_000;
+  /** A talk in which nothing was said yet. */
+  const fresh = (): string => {
+    const id = `thr_${pad((threads += 1))}`;
+    opens(id, 'personal');
+    return id;
+  };
 
   /** A message of his with its run, as the engine has it once the run has taken it. */
   function wrote(words: string, blocks: MessageBlock[] = typed(words), threadId = THREAD) {
@@ -83,6 +91,17 @@ export async function chatHouse(
       return { id, runId, threadId };
     });
   }
+  /** The run has read what somebody else wrote, with this tool. */
+  const readsWith = (runId: string, name: string): void =>
+    h.store.tx((x) => {
+      const stepId = `stp_${pad(100 + n)}`;
+      const labels = { ...NO_LABELS, untrusted: true };
+      x.prepare(
+        `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
+         VALUES (?, ?, 1, 'tool', ?, 'fetch', ?, 'succeeded', 1, 1)`,
+      ).run([stepId, runId, name, JSON.stringify(labels)]);
+      read = { labels, sources: ['untrusted', 'outside'].map((label) => ({ label, tool: name, stepId })) };
+    });
   const cards = (): Shown[] =>
     h.store
       .readTx((r) => r.prepare('SELECT id, body, labels FROM cards ORDER BY rowid').all([]))
@@ -111,7 +130,7 @@ export async function chatHouse(
   };
   return {
     ...h,
-    ...{ talk, tool, rules, opens, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    ...{ talk, tool, rules, opens, fresh, wrote, readsWith, cards, last, ctxOf, effectOf, thread: THREAD },
     /** The owner writes. True: code has answered, and no model is asked. */
     says(words: string, o: { at?: ReturnType<typeof wrote>; space?: string } = {}): boolean {
       const { at = wrote(words) } = o;
@@ -137,9 +156,11 @@ export async function chatHouse(
     async calls(
       op: string,
       args: unknown,
-      o: { said?: string; attended?: boolean; stopping?: AbortSignal } = {},
+      /** `runId`: once more in a run that is there. */
+      o: { said?: string; attended?: boolean; stopping?: AbortSignal; reads?: string; runId?: string } = {},
     ) {
-      const { runId } = wrote(o.said ?? 'hello');
+      const runId = o.runId ?? wrote(o.said ?? 'hello').runId;
+      if (o.reads !== undefined) readsWith(runId, o.reads);
       const ctx = ctxOf(runId, {
         attended: o.attended ?? true,
         ...(o.stopping === undefined ? {} : { stopping: o.stopping }),

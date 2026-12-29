@@ -36,24 +36,19 @@ export class Membership {
     return true;
   }
 
-  /** Only the first negative after discovery needs to invalidate an unpositioned watch.
-   * Repeated checks of an absent DM must let the watcher finish its next look. */
-  left(id: string, order: number, end: (departed: string[]) => void): boolean {
+  /** False: a newer answer says that the room is there. */
+  left(id: string, order: number, end: () => void): boolean {
     if ((this.#present.get(id) ?? 0) > order) return false;
     if ((this.#absent.get(id) ?? this.#whole) > order) return true;
-    end(this.#absent.has(id) ? [] : [id]);
+    end();
     this.#present.delete(id);
     this.#absent.set(id, order);
     return true;
   }
 
   /** A missing room that a newer request found makes the list incomplete to callers.
-   * Other omissions can still be conclusive for settings and queued messages. */
-  inventory(
-    ids: Set<string>,
-    order: number,
-    end: (isThere: (id: string) => boolean, departed: string[]) => void,
-  ): boolean {
+   * Other omissions can still be conclusive for settings. */
+  inventory(ids: Set<string>, order: number, end: (isThere: (id: string) => boolean) => void): boolean {
     const departed: string[] = [];
     let whole = true;
     for (const [id, seen] of this.#present) {
@@ -62,7 +57,7 @@ export class Membership {
       else departed.push(id);
     }
     if (order < this.#whole) return whole;
-    end((id) => ids.has(id) || (this.#present.get(id) ?? 0) > order, departed);
+    end((id) => ids.has(id) || (this.#present.get(id) ?? 0) > order);
     for (const id of departed) this.#present.delete(id);
     for (const [id, seen] of this.#absent) if (seen < order) this.#absent.delete(id);
     this.#whole = order;

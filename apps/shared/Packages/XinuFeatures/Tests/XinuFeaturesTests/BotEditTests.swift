@@ -323,4 +323,113 @@ import XinuSync
     #expect(editor.picture == nil && editor.settings.conflict == nil)
     #expect(await file(demo, "mara") == renamed.replacing("  picture: \(old)\n", with: ""))
   }
+
+  // MARK: On its page, like the photo of a contact
+
+  /// The helper's answer for whatever is chosen, and a page whose list says the bot has `look`.
+  private func helper(_ demo: Demo, answers jpeg: Data) async {
+    let answer = BlobAnswer(sha256: sha256Hex(jpeg), size: jpeg.count)
+    await demo.daemon.turn { daemon in
+      daemon.keep(jpeg)
+      daemon.beside = { method, path, _ in
+        guard method == "POST", path == "/bot-pictures" else { return nil }
+        return try JSONEncoder().encode(answer)
+      }
+    }
+  }
+
+  @Test func aPictureChosenOnThePageStandsAtOnceAndTheDrawnFaceIsOneTapAway() async throws {
+    let (demo, workspace, stage, _) = try await opened("mara")
+    let before = "name: Mara\nlook:\n  shape: spark\n  colour: tangerine\n# Yours\n"
+    await demo.daemon.turn { $0.home.write(HomePath.settings("mara"), before, at: 1) }
+    let jpeg = DemoPictures.photo(2, width: 64, height: 64)
+    let digest = sha256Hex(jpeg)
+    await helper(demo, answers: jpeg)
+    let standing = BotFace(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine)
+    let choice = BotPictureChoice()
+    let change = BotPictureChange("mara", workspace: workspace, stage: stage)
+    #expect(change.face(standing) == standing && choice.before == nil)
+
+    choice.choose(PickedItem(PickedFile(data: jpeg, name: "Mine.jpg", type: .jpeg)))
+    var written: Task<Void, Never>?
+    try await choice.prepare(in: workspace) { written = change.set($0) }
+    #expect(change.face(standing).picture == digest, "before the Mac has written it")
+    await written?.value
+    let with = await file(demo, "mara")
+    #expect(
+      with == before.replacing("tangerine\n", with: "tangerine\n  picture: \(digest)\n")
+        && stage.problem == nil)
+    #expect(change.face(standing).picture == digest, "until the list says it too")
+    change.stands(digest)
+    #expect(change.face(standing) == standing)
+
+    // One tap back, and one tap to the picture again.
+    let drawn = choice.swap(digest)
+    #expect(drawn == nil && choice.before == digest)
+    await change.set(drawn).value
+    #expect(await file(demo, "mara") == before)
+    #expect(change.face(standing.with(picture: digest)).picture == nil)
+    #expect(choice.swap(nil) == digest && choice.before == nil)
+    await change.set(digest).value
+    #expect(await file(demo, "mara") == with)
+  }
+
+  /// Another device renames the bot while the picture is on its way. Both stay.
+  @Test func aChangeOfTheFileFromElsewhereIsKept() async throws {
+    let (demo, workspace, stage, _) = try await opened("mara")
+    let digest = String(repeating: "c", count: 64)
+    let theirs = await file(demo, "mara").replacing("name: Mara\n", with: "name: Marina\n")
+    let change = BotPictureChange("mara", workspace: workspace, stage: stage)
+    await demo.daemon.turn { $0.holdsAnswer = "/home/file" }
+    let written = change.set(digest)
+    try await eventually("the old file is on its way") { await demo.daemon.waiting == 1 }
+    await demo.daemon.turn { $0.home.write(HomePath.settings("mara"), theirs, at: 2) }
+    await demo.daemon.letGo()
+    await written.value
+    let now = await file(demo, "mara")
+    #expect(now.contains("name: Marina\n") && now.contains("picture: \(digest)"))
+    #expect(stage.problem == nil)
+  }
+
+  @Test func aPictureThatCouldNotBeWrittenDoesNotStand() async throws {
+    let (demo, workspace, stage, _) = try await opened("mara")
+    let change = BotPictureChange("nobody", workspace: workspace, stage: stage)
+    let standing = BotFace(slug: "nobody", name: "Nobody")
+    let written = change.set(String(repeating: "c", count: 64))
+    #expect(change.face(standing).picture != nil)
+    await written.value
+    #expect(change.face(standing) == standing && stage.problem != nil)
+    #expect(await file(demo, "nobody").isEmpty)
+  }
+
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  @Test(arguments: Self.sizes)
+  func theFaceOnThePage(size: DynamicTypeSize) async throws {
+    let (demo, workspace, _, _) = try await opened("mara")
+    let jpeg = DemoPictures.photo(2, width: 256, height: 256)
+    await helper(demo, answers: jpeg)
+    let choice = BotPictureChoice()
+    choice.choose(PickedItem(PickedFile(data: jpeg, name: "Mine.jpg", type: .jpeg)))
+    try await choice.prepare(in: workspace) { _ in }
+    let drawn = BotFace(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine)
+    let digest = sha256Hex(jpeg)
+    func head(_ picture: Sha256?, _ state: AvatarState, _ choice: BotPictureChoice) -> some View {
+      BotPicturePicker(
+        workspace: workspace, face: drawn.with(picture: picture), state: state,
+        size: Size.Avatar.page, picture: .constant(picture), choice: choice)
+    }
+    let page = VStack(spacing: Space.xl) {
+      head(nil, .idle, BotPictureChoice())
+      head(digest, .idle, choice)
+      head(digest, .working, choice)
+      head(digest, .needs, choice)
+    }
+    .frame(maxWidth: .infinity).padding(Space.page).background(Tint.canvas)
+    // In a window on the Mac too: without one the system draws a yellow block where something can be dropped.
+    let problems = LookPicture.check(
+      page, "bot-face-\(size == .large ? "usual" : "largest")", size: size, hasField: true)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
 }

@@ -8,7 +8,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { SWEEP_AGE_MS } from '../../src/store/blobs.ts';
 import { dataDir } from '../../src/store/datadir.ts';
-import { Eyes, copyOf } from '../pictures/support/eyes.ts';
+import { Eyes, copyOf, smallCopyOf } from '../pictures/support/eyes.ts';
 import { newMac } from '../support/new-mac.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -43,13 +43,18 @@ async function accept(phone: ScriptedDevice, { proposal }: NewBotAnswer): Promis
   await phone.change('POST', `/proposals/${proposal.id}/resolve`, { decision: 'accept', authority });
 }
 
+/** Both sizes of it. */
 async function checkCopy(phone: ScriptedDevice, blob: string): Promise<void> {
-  const copy = copyOf(blob);
-  const got = await phone.raw('GET', `/blobs/${sha256Hex(copy)}`);
-  assert.equal(got.status, 200);
-  assert.equal(got.headers['content-type'], 'image/jpeg');
-  assert.deepEqual(got.bytes, copy);
+  for (const copy of [copyOf(blob), smallCopyOf(blob)]) {
+    const got = await phone.raw('GET', `/blobs/${sha256Hex(copy)}`);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers['content-type'], 'image/jpeg');
+    assert.deepEqual(got.bytes, copy);
+  }
 }
+const lookWith = (blob: string) => ({
+  ...{ ...look, picture: sha256Hex(copyOf(blob)), small: sha256Hex(smallCopyOf(blob)) },
+});
 
 test('bot.picture: after an expired undo only a fresh preview on the editing device can restore identical bytes', async (t) => {
   const eyes = new Eyes();
@@ -94,7 +99,7 @@ test('bot.picture: after an expired undo only a fresh preview on the editing dev
   assert.equal((await other.raw('GET', `/blobs/${picture}`)).status, 404);
   assert.equal(refs(d, picture), 0);
   assert.equal((await save(phone))['commit'], undone.commit);
-  assert.deepEqual(shown(d, bot.slug), { ...look, picture });
+  assert.deepEqual(shown(d, bot.slug), lookWith(original.blob));
   assert.deepEqual(readFileSync(diskCopy(d, bot.slug)), copyOf(original.blob));
   await checkCopy(other, original.blob);
   await assert.rejects(propose(phone, 'Kitchen', picture), { code: 'not_found' });
@@ -139,7 +144,7 @@ test('bot.picture: a backup restores a saved photo and holds a second one until 
   const phone = await pairAgain(d, old.phone);
   await resume(phone);
   assert.equal(await d.host.need('bots'), 'ready');
-  assert.deepEqual(shown(d, pantry.slug), { ...look, picture: saved });
+  assert.deepEqual(shown(d, pantry.slug), lookWith(first.blob));
   assert.deepEqual(readFileSync(diskCopy(d, pantry.slug)), copyOf(first.blob));
   assert.equal(existsSync(diskCopy(d, kitchen.slug)), false);
   assert.deepEqual([refs(d, saved), refs(d, held)], [1, 1]);
@@ -148,7 +153,7 @@ test('bot.picture: a backup restores a saved photo and holds a second one until 
     assert.equal((await phone.raw('GET', `/blobs/${blob}`)).status, 404);
   }
   await accept(phone, kitchen);
-  assert.deepEqual(shown(d, kitchen.slug), { ...look, picture: held });
+  assert.deepEqual(shown(d, kitchen.slug), lookWith(second.blob));
   assert.deepEqual(readFileSync(diskCopy(d, kitchen.slug)), copyOf(second.blob));
   assert.deepEqual([refs(d, saved), refs(d, held)], [1, 1]);
 });

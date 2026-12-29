@@ -1,0 +1,229 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { MessageBlock } from '@xinu/proto';
+import { orderRun, runsOfOrder } from '../engine/again.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import { FORWARDED } from '../memory/pass/own-words.ts';
+import { saidIn } from '../runtime/history.ts';
+import { messageParts } from '../runtime/input.ts';
+import { GIVEN_BACK } from '../tools/labels.ts';
+import type { Target } from './acts.ts';
+import { houseCommands, languageOf } from './commands.ts';
+import { chosen, housesIn, readIn } from './far/which.ts';
+import { Phrases, type Words, wordsOf } from './grammar.ts';
+import type { House } from './house.ts';
+import { Names } from './names.ts';
+import { askedIn } from './results.ts';
+
+/**
+ * Whether the owner has ordered an act that needs their signature (R-709). `ordered`: one plain sentence of theirs names
+ * the thing and the act and nothing else, so what they have chosen for it counts. `perhaps`: anything less certain, and
+ * their signature on one card settles it. `not`: they have spoken of nothing at home, and something that was read beside
+ * their words may have asked for it.
+ */
+export type Order = 'ordered' | 'perhaps' | 'not';
+
+/** Of the owner's words, for finding the names in them. */
+const MOST_WORDS = 200;
+const LONGEST_NAME = 6;
+
+const phrases = (text: string): Phrases => new Phrases(text.split('|'));
+/** Words about a way in, or about warmth, beside the names, the rooms and the kinds of things that the house knows. */
+const OF_HOME = phrases(
+  'open|opened|opening|unlock|unlocked|unlocks|unlocking|disarm|disarmed|lock|locked|key|keys|door|doors|gate|gates|garage|entrance|shutter|alarm|home|house|heat|heating|heater|warm|warmer|hot|cold|routine|routines|rule|rules|automation|let me in|let us in|let him in|let her in|let them in',
+);
+/** These go on with what was said just before. */
+const GOES_ON = phrases('yes|yeah|yep|sure|ok|okay|please|go ahead|do it|do that|again|it|that|this|them');
+/** What tells somebody else's words, or begins something to be written down, wherever it stands. */
+const TELLS = /[:;"“”„«»‹›`>\n\r]|(?:^|[^\p{L}\p{N}])['‘’‚‛]|['‘’](?![\p{L}\p{N}])/u;
+
+export interface OrderAt {
+  house: House;
+  runId: string;
+  /** Whether text that is not the owner's has been read beside their words. */
+  isMarked: boolean;
+}
+
+/**
+ * The one place that says whether the owner has ordered something at home. What a device calls itself and what plays on it
+ * give no order here and take none away: only what the owner typed or spoke is read. It stands in for the port of the lock,
+ * `ownerOrder`, which takes its place. So it knows no more words: what it cannot read for certain is one card, no refusal.
+ */
+export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
+  const { said, isAbove } = wordsAround(r, at.runId);
+  // All that they typed: a message that also brings a mail along is no plain one.
+  const all = isAbove ? '' : ownWords(r, at.runId);
+  if (isPlainOrder(at.house, r, all, target) && !isCarriedOut(r, at.runId, target)) return 'ordered';
+  if (!at.isMarked) return 'perhaps';
+  if (said.trim() === '') return 'not';
+  const names = namesOf(at.house, r);
+  const isOfHome = (text: string): boolean => {
+    // Quoted with single marks, a word still is that word.
+    const words = wordsOf(text).map((word) => word.replace(/^'+|'+$/g, ''));
+    return OF_HOME.isIn(words) || speaksOfHouse(names, words);
+  };
+  const isMeant = isOfHome(said) || (GOES_ON.isIn(wordsOf(said)) && before(r, at.runId).some(isOfHome));
+  return isMeant ? 'perhaps' : 'not';
+}
+/** Whether a text can be somebody's own order at all: one line, and nothing in it is told or quoted. */
+export const isPlain = (said: string): boolean => !TELLS.test(said.trim());
+/** Whether the whole text is one sentence that code reads in full, and it asks for this and for nothing else. */
+function isPlainOrder(house: House, r: Reader, said: string, { part, ability, value }: Target): boolean {
+  if (!isPlain(said)) return false;
+  // Of two houses in which it means something nobody can say which one is meant, so it is no plain one.
+  const { readings } = readIn(said, housesIn(house.view(r)), (words, { view }) =>
+    houseCommands.read(words, view, 'en'),
+  );
+  const c = readings.length === 1 ? readings[0]?.means : undefined;
+  return (
+    c?.do === 'act' &&
+    !c.many &&
+    c.ability === ability &&
+    isDeepStrictEqual([...c.parts, ...c.same], [part]) &&
+    isDeepStrictEqual(c.value, value)
+  );
+}
+/** One order is one act: what this order has asked of the thing already is not asked of it again by itself. */
+function isCarriedOut(r: Reader, runId: string, { part, ability, value }: Target): boolean {
+  return r
+    .prepare(
+      `SELECT ability, value_to FROM house_log WHERE part_id = ?2 AND ability = ?3
+         AND result NOT IN ('refused', 'failed')
+         AND cause IN (SELECT 'bot:' || id FROM ${runsOfOrder(orderRun('?1'))})`,
+    )
+    .all([runId, part, ability])
+    .some((row) => isDeepStrictEqual(askedIn(row).asked, value));
+}
+
+/**
+ * Whether it is the owner whom a bot follows here, for what needs no signature: a light, music, a scene. Their message is
+ * enough, also one that names nothing, as "make it cosy" does. In a run that has read a page or a mail, or whose message
+ * brings a text along, that could be what asks for it: then their own words have to speak of something at home.
+ */
+export function isTheirWish(r: Reader, { house, runId }: Omit<OrderAt, 'isMarked'>): boolean {
+  const { said } = wordsAround(r, runId);
+  if (said.trim() === '') return false;
+  return !hasReadOther(r, runId) || speaksOfHouse(namesOf(house, r), wordsOf(said));
+}
+/**
+ * Whether this run, one above it or a helper of these has read what somebody else wrote. What a device calls itself does
+ * not count. Some of it comes as an input and not as the result of a step: what a computer shows that the owner has given
+ * back, and what a helper reports.
+ */
+function hasReadOther(r: Reader, runId: string): boolean {
+  const reads = r.prepare(
+    `WITH RECURSIVE at(id) AS (SELECT ?1 UNION SELECT x.id FROM runs x JOIN at ON x.parent_id = at.id)
+     SELECT 1 AS n FROM steps WHERE run_id IN (SELECT id FROM at) AND kind = 'tool' AND tool IS NOT 'house'
+       AND labels ->> '$.untrusted' = 1 AND ifnull(labels ->> '$.ownFiles', 0) = 0
+     UNION ALL
+     SELECT 1 FROM runs o JOIN threads t ON t.id = o.thread_id, json_each(t.taint_sources) s
+       JOIN steps x ON x.id = s.value ->> '$.stepId'
+     WHERE o.id = ?1 AND x.run_id = o.id AND s.value ->> '$.tool' = ?2 LIMIT 1`,
+  );
+  for (let run = findRun(r, runId); run !== null; run = findRun(r, run.parentId)) {
+    if (reads.get([run.id, GIVEN_BACK]) !== undefined || bringsOther(r, run.id)) return true;
+    if (run.parentId === undefined) break;
+  }
+  return false;
+}
+const bringsOther = (r: Reader, runId: string): boolean =>
+  messagesOf(r, runId).some((blocks) => {
+    const said = saidIn(messageParts(JSON.parse(blocks) as MessageBlock[]));
+    return said.some((s) => s.by === 'pasted') || FORWARDED.test(ownIn(blocks));
+  });
+/** Whether words name a thing, a room, a kind or a scene of the house. "Everything" can be anything. */
+function speaksOfHouse(names: Names, said: Words): boolean {
+  const words = said.slice(0, MOST_WORDS);
+  return words.some((_, from) =>
+    Array.from({ length: Math.min(LONGEST_NAME, words.length - from) }, (__, n) =>
+      words.slice(from, from + n + 1),
+    ).some((phrase) => {
+      const m = names.resolve(phrase);
+      return (m !== null && !('how' in m && m.how === 'everything')) || names.scene(phrase) !== null;
+    }),
+  );
+}
+
+/** What the owner typed or spoke in this run. */
+export const ownWords = (r: Reader, runId: string): string => messagesOf(r, runId).map(ownIn).join('\n');
+const messagesOf = (r: Reader, runId: string): string[] =>
+  r
+    .prepare(
+      `SELECT blocks FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n`,
+    )
+    .all([runId])
+    .map((m) => String(m['blocks']));
+function ownIn(blocks: string): string {
+  return saidIn(messageParts(JSON.parse(blocks) as MessageBlock[]))
+    .filter((s) => s.by === 'owner')
+    .map((s) => s.text)
+    .join('\n');
+}
+/** The same, or for a run that a bot was given by another one what began the work. */
+function wordsAround(r: Reader, runId: string): { said: string; isAbove: boolean } {
+  let isAbove = false;
+  for (let run = findRun(r, runId); run !== null; isAbove = true) {
+    const said = ownWords(r, run.id);
+    if (said.trim() !== '' || run.parentId === undefined) return { said: without(said), isAbove };
+    run = findRun(r, run.parentId);
+  }
+  return { said: '', isAbove };
+}
+/** Without a mail that they forwarded in what they typed. */
+function without(said: string): string {
+  const mail = FORWARDED.exec(said);
+  return mail === null ? said : said.slice(0, mail.index);
+}
+/** The last words of the bot and of the owner before this run. */
+function before(r: Reader, runId: string): string[] {
+  const last = r.prepare(
+    `SELECT blocks FROM messages WHERE role = ?2 AND thread_id = (SELECT thread_id FROM runs WHERE id = ?1)
+       AND n < (SELECT min(n) FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner')
+     ORDER BY n DESC LIMIT 1`,
+  );
+  const textOf = (blocks: string): string =>
+    (JSON.parse(blocks) as MessageBlock[]).flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+  const [bot, owner] = [last.get([runId, 'bot']), last.get([runId, 'owner'])];
+  return [
+    ...(bot === undefined ? [] : [textOf(String(bot['blocks']))]),
+    ...(owner === undefined ? [] : [without(ownIn(String(owner['blocks'])))]),
+  ];
+}
+
+/** The parts that a text of the owner's names: by their name, by a room with a kind, by a group, or as "all the lights". */
+export const namedIn = (house: House, r: Reader, said: string): Set<string> =>
+  namedBy(namesOf(house, r), wordsOf(said));
+/**
+ * The same of what the owner said in this run, in the one house of which it speaks. Where nobody can tell which house that
+ * is, it names none, and a card lists what would be done. `last`: the house that the talk was about before.
+ */
+export function namedByOwner(house: House, r: Reader, runId: string, last: string | null): Set<string> {
+  const { readings } = readIn(ownWords(r, runId), housesIn(house.view(r)), (words, { view }) => {
+    const found = namedBy(new Names(view, languageOf('en')), wordsOf(words));
+    return found.size === 0 ? null : [...found];
+  });
+  return new Set(chosen(r, readings, { device: deviceOf(r, runId), last })?.means);
+}
+/** The device on which the owner said it. */
+export const deviceOf = (r: Reader, runId: string): string =>
+  String(
+    r
+      .prepare(
+        `SELECT device_id FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n DESC LIMIT 1`,
+      )
+      .get([runId])?.['device_id'],
+  );
+const namesOf = (house: House, r: Reader): Names => new Names(house.view(r), languageOf('en'));
+const namedBy = (names: Names, said: Words): Set<string> => new Set(callsIn(names, said).flat());
+/** What each call in the words stands for. */
+function callsIn(names: Names, said: Words): (readonly string[])[] {
+  const words = said.slice(0, MOST_WORDS);
+  const found: (readonly string[])[] = [];
+  for (let from = 0; from < words.length; from++)
+    for (let n = 1; n <= LONGEST_NAME && from + n <= words.length; n++) {
+      const m = names.resolve(words.slice(from, from + n));
+      if (m === null || ('how' in m && m.how === 'room')) continue;
+      // A room by itself names none of the things in it.
+      found.push('ask' in m ? m.ask : m.parts);
+    }
+  return found;
+}

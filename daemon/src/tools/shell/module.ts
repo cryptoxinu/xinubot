@@ -13,11 +13,12 @@ import { type ShellParser, shellParser } from './parse.ts';
 import { ownRuntime } from './runtime.ts';
 import type { KeeperParts } from './keeper-link.ts';
 import { MacSandbox, type SandboxRunner, endLeftovers } from './runner.ts';
-import { commandSubjects, shellTool } from './tool.ts';
+import { type Commands, commandSubjects, shellTool } from './tool.ts';
 
 declare module '../../host.ts' {
   interface PortMap {
     sandbox: SandboxRunner;
+    commands: Commands;
   }
 }
 
@@ -28,6 +29,8 @@ export interface ShellTestParts {
   keeper?: KeeperParts['keeper'];
   /** In the place of a minute: between two looks for what could not be ended, and the unit of `UNFINISHED_AFTER`. */
   againMs?: number;
+  /** In the place of the sandbox, on a computer that has none. */
+  runner?: SandboxRunner;
 }
 
 /**
@@ -125,24 +128,30 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
       });
       sandbox = mac;
       h.provide('sandbox', mac);
+      let commands: Commands | null = null;
+      const known = (): Commands => commands ?? impossible();
+      h.provide('commands', {
+        wordsOf: (command) => known().wordsOf(command),
+        run: (args, input, ctx) => known().run(args, input, ctx),
+      });
       let parts: FileParts | null = null;
       h.extend('fileParts', (p) => (parts = p));
       // The extensions run in this order.
       h.extend('toolRegistry', (r) => {
         if (parts === null) throw new XinuError('conflict', 'the file tools are not wired');
-        r.register(
-          shellTool({
-            ...{ ...parts, sandbox: mac, developer },
-            ...{ parser: () => parse, redactor: () => h.port('redactor'), data: o.folder },
-            packages: () => h.optional('packageFetcher') ?? null,
-            atWork,
-            onAlive(runId, folder) {
-              mac.takeOver(folder);
-              h.port('workspace').hold(runId);
-              later(h, mac, stopping.signal);
-            },
-          }),
-        );
+        const tool = shellTool({
+          ...{ ...parts, sandbox: o.runner ?? mac, developer },
+          ...{ parser: () => parse, redactor: () => h.port('redactor'), data: o.folder },
+          packages: () => h.optional('packageFetcher') ?? null,
+          atWork,
+          onAlive(runId, folder) {
+            mac.takeOver(folder);
+            h.port('workspace').hold(runId);
+            later(h, mac, stopping.signal);
+          },
+        });
+        r.register(tool);
+        commands = tool.commands;
       });
       registerFacts('shell', '*', []);
       // What an install brings stays in the workspace, which is nobody's but the bot's.
@@ -169,6 +178,9 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   };
 }
 
+const impossible = (): never => {
+  throw new XinuError('sandbox_unavailable', 'commands are not wired');
+};
 const MINUTE_MS = 60_000;
 /** Minutes until the canary is tried again, so that the tries do not keep a busy Mac busy. The last one stays. */
 const UNFINISHED_AFTER = [1, 2, 5, 10];

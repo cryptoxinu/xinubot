@@ -41,7 +41,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   wiki_pages: { in: 'its own space, and its labels' },
   wiki_lines: { in: 'the space of its page' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
-  ...all(['vault_takes', 'vault_kept'], out(null, 'marks of the vault about other rows')),
+  ...all(['vault_takes', 'vault_kept', 'vault_uses'], out(null, 'marks of the vault about other rows')),
   ...all(
     ['vault_keys', 'vault_asks'],
     out(null, 'keys that only a device paired with this installation opens'),
@@ -65,7 +65,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     [
       ...['house', 'house_homes', 'house_rooms', 'house_links', 'house_devices', 'house_parts'],
-      ...['house_groups', 'house_names'],
+      ...['house_groups', 'house_names', 'house_habits'],
     ],
     out('permissions', 'how the things of the house are set up here'),
   ),
@@ -127,6 +127,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ],
     out(null, 'work under way'),
   ),
+  ...all(
+    ['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
+    out(null, 'which posts may stand on X, without their words'),
+  ),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
   ...all(
     ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods', 'plan_turns'],
@@ -134,13 +138,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ),
   ...all(
     [
-      'contacts_sent',
-      'host_state',
-      'house_seen',
-      'house_state',
-      'house_presence',
-      'house_whereabouts',
-      'pushes',
+      ...['contacts_sent', 'host_state', 'house_cameras', 'house_seen', 'house_state', 'house_presence'],
+      ...['house_whereabouts', 'pushes'],
     ],
     out(null, 'the state of this installation'),
   ),
@@ -162,7 +161,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
 const OTHERS = out('working_copies', 'copies, programs and what is under way');
 export const PATHS: Readonly<Record<string, Use>> = {
   'xinu.db': { in: 'the tables above' },
-  'blobs/': { in: 'the messages and cards that name them' },
+  'blobs/': { in: 'the messages and cards that name them, and the pictures of the bots' },
   'home/': { in: 'the folder, the first lines or the marks of each file' },
   'logs/': out('log', 'about this Mac'),
   'ledger/revocations.jsonl': out('log', 'what was purged, without its words'),

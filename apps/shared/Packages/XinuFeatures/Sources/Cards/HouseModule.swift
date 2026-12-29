@@ -51,6 +51,12 @@ public enum HouseModule: CardModule {
           CardAction(
             id: "do", title: "\(ask.verb ?? "Do it")", style: .main, effect: now("do")),
         ]
+      case .sign:
+        guard let (stay, open) = sign(model.body, ask) else { return [] }
+        return [
+          CardAction(id: "no", title: "\(stay)", style: .main, effect: now("no")),
+          CardAction(id: "open", title: "\(open.words)", effect: .openAtHome(open.what)),
+        ]
       default: return []
       }
     }
@@ -67,6 +73,24 @@ public enum HouseModule: CardModule {
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     // The same card may stand in the talk behind this page.
     HouseView(card: model.body, place: "\(model.card.id) whole", context: context)
+  }
+
+  /// The main answer leaves it as it is, and the quiet one is signed (R-478). Nil: this version cannot say what it is.
+  static func sign(
+    _ card: HouseCard, _ ask: HouseAsk
+  ) -> (stay: String, open: (words: String, what: HouseOpening))? {
+    guard ask.parts.count == 1, ask.set.count == 1, let setting = ask.set.first,
+      let part = card.parts.first(where: { $0.id == ask.parts[0] })
+    else { return nil }
+    let (stay, does) = HouseSigned.words(part.kind, setting)
+    return (
+      stay,
+      (
+        "\(does) once",
+        HouseOpening(
+          part: part.id, name: part.name, setting: setting, reason: "\(does) \(part.name)")
+      )
+    )
   }
 
   /// What can be taken back now.

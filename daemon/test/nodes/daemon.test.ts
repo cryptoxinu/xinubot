@@ -102,6 +102,21 @@ test('node_pairing: a fourth Mac is refused, and there is room again once one ha
   assert.deepEqual((await nodes(d)).nodes.map((n) => n.name).sort(), ['Four', 'Three', 'Two']);
 });
 
+test('namespace_needs_face_id: the Mac moved while the owner was reading the question', async (t) => {
+  const d = await wholeDaemon(t, [], OPEN);
+  const laptop = await pairs(t, d, { network: 'the lake' });
+  await laptop.comes();
+  await until('seen', () => stands(d, laptop));
+  await assert.rejects(
+    signs(d, houseKey(laptop), { v: 1, name: 'Lake house', mark: markOf('the lake') }, async () => {
+      await laptop.moves('a hotel');
+      await until('moved', () => stands(d, laptop));
+    }),
+    codeIs('conflict'),
+  );
+  assert.equal((await nodeOf(d, laptop)).house, undefined);
+});
+
 test('namespace_needs_face_id: only the house in which the Mac stands is signed, once, and taking it back needs nothing', async (t) => {
   const d = await wholeDaemon(t, [], OPEN);
   const laptop = await pairs(t, d, { network: 'the lake' });
@@ -121,7 +136,9 @@ test('namespace_needs_face_id: only the house in which the Mac stands is signed,
 
   // A second Mac cannot stand for the same house, and no other house has its name.
   const other = await pairs(t, d, { name: 'The other', network: 'the lake' });
+  assert.notEqual(laptop.mark('the lake'), other.mark('the lake'));
   await other.comes();
+  assert.equal(laptop.mark('the lake'), other.mark('the lake'));
   await until('it is there', () => stands(d, other));
   await assert.rejects(signsHouse(d, other, 'Cabin'), codeIs('invalid_argument'));
   await other.moves('the city');

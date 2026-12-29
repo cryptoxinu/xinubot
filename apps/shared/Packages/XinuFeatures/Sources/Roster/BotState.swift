@@ -34,7 +34,7 @@ extension LinkState {
     switch self {
     case .live, .connecting, .tooOld, .clock: false
     case .noInternet, .signInPage, .unreachable, .hostSilent, .notListed, .notVerified, .daemonDown,
-      .updateWaits, .paused, .revoked:
+      .updateWaits, .noticeWaits, .paused, .revoked:
       true
     }
   }

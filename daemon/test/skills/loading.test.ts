@@ -274,13 +274,14 @@ test('copies.export_read: the path that a bot gets for a saved bot is one that t
   assert.deepEqual(read.labels?.spaces, ['work']);
 });
 
-test('body: a long one is cut at a line and names the whole file; one that only the owner starts waits for that', async (t) => {
+test('body: a long one is cut at a line and names the whole file; one that comes only by its name does', async (t) => {
   const long = Array.from({ length: 900 }, (_, i) => `Line ${i} of a long skill.`).join('\n');
   const only = 'disable-model-invocation: true\n';
   const x = await skillsStart(t, {
     shipped: {
       long: { 'SKILL.md': skillText('long', 'x', long) },
       secret: { 'SKILL.md': skillText('secret', 'x', 'Hush.', only) },
+      'late-rounds': { 'SKILL.md': skillText('late-rounds', 'x', 'Late.', only) },
     },
   });
   const w = await x.atWork();
@@ -288,16 +289,18 @@ test('body: a long one is cut at a line and names the whole file; one that only 
   assert.deepEqual([said(r)['truncated'], said(r)['whole']], [true, 'skills/builtin.long/SKILL.md']);
   assert.ok(below(r).length <= 12_000 && /skill\.$/.test(below(r)));
 
-  refusedWith(await x.load(w, 'secret'), 'policy_blocked', /only the owner starts this skill/);
+  // It stands in no list and comes by no likeness. Whoever says its name has it, and loading it adds only words.
   assert.ok(!(await x.library.index('primary', 'work')).includes('secret'));
-  assert.deepEqual(await x.library.find('primary', 'work', 'the secret'), []);
-  x.say(w.run.threadId, [{ type: 'text', text: 'run /secret', inputKind: 'pasted' }]);
-  refusedWith(await x.load(w, 'secret'), 'policy_blocked', /only the owner/);
-  x.say(w.run.threadId, '/secret', x.device('a-program', { kind: 'cli' }));
-  refusedWith(await x.load(w, 'builtin:secret'), 'policy_blocked', /only the owner/);
-  x.say(w.run.threadId, 'now /secret please');
+  for (const said of ['the secret', 'a hush for the baby', 'the late round'])
+    assert.deepEqual(await x.library.find('primary', 'work', said), [], said);
+  for (const [said, name] of [
+    ['now /secret please', 'secret'],
+    ['Do the late rounds on my mail', 'late-rounds'],
+    ['run /late-rounds', 'late-rounds'],
+  ] as const)
+    assert.deepEqual(await x.library.find('primary', 'work', said), [{ name, named: true }], said);
   assert.equal(below(await x.load(w, 'secret')), 'Hush.');
-  assert.deepEqual(await x.library.find('primary', 'work', '/secret'), [{ name: 'secret', named: true }]);
+  assert.equal(below(await x.load(w, 'Late rounds')), 'Late.');
 });
 
 test('operations: teaching says what is missing, and the list tells why one is off', async (t) => {
@@ -310,7 +313,7 @@ test('operations: teaching says what is missing, and the list tells why one is o
   assert.equal(teach.code, 'unsupported');
   const list = said(await via('skill_admin', 'list'))['skills'] as { qualifiedName: string }[];
   assert.equal(list.length, 20);
-  refusedWith(await x.load(w, 'learn-loop'), 'policy_blocked', /only the owner starts this skill/);
+  assert.equal((await x.load(w, 'learn-loop')).isError, false);
   refusedWith(await x.load(w, 'inbox'), 'not_found', /Perhaps inbox-clean-up/);
 
   const index = await x.library.index('primary', 'work');

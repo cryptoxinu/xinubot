@@ -1,4 +1,4 @@
-import { putMeta } from '../backup/claim.ts';
+import { metaOf, newInstallId, putMeta } from '../backup/claim.ts';
 import { tellOnce } from '../backup/health.ts';
 import { noteTold } from '../backup/known.ts';
 import { endForRestore } from '../export/rows.ts';
@@ -6,11 +6,11 @@ import { nextDue } from '../engine/jobs.ts';
 import { EXPECTED_BACK, HELD_BY } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { forget } from '../house/adopting.ts';
 import { formerKeys } from '../gateway/meta.ts';
 import { forgetBundles } from '../connections/leftover.ts';
 import type { Grants } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { hearAgain, unheardIn } from '../ledger/clients.ts';
 import { afterRestore } from '../link/choice.ts';
@@ -72,6 +72,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     if (j.kind === 'restore') {
       endUndo(t);
       afterRestore(t, at);
+      // Whoever keeps a list of installations knows this one by its former id until it has read the new one (L70).
+      putMeta(t, 'restored_install', metaOf(t, 'install_id'), at);
       putMeta(t, 'install_id', newInstallId(), at);
       // Calls to the Xinu Host of the Mac that is gone, and what that Mac had copied.
       putMeta(t, 'host_calls', null, at);
@@ -115,6 +117,12 @@ function endDevices(t: Tx, at: number): string[] {
   t.prepare(
     "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE state <> 'retired'",
   ).run([at]);
+  // A restored Mac has a new identity. Its old links can never become local devices.
+  for (const { id } of t.prepare('SELECT id FROM house_links WHERE home IS NOT NULL').all([]))
+    forget(t, String(id));
+  t.prepare('DELETE FROM house_rooms WHERE home IS NOT NULL').run([]);
+  t.prepare('DELETE FROM house_doing WHERE home IS NOT NULL').run([]);
+  t.prepare('DELETE FROM house_homes').run([]);
   t.prepare('DELETE FROM push_tokens').run();
   return enrolled;
 }

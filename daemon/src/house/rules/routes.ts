@@ -22,7 +22,7 @@ export function mountRules(o: { maker: RuleMaker; starts: Starts; clock: Clock }
         writeWhereabouts(t, { device: c.deviceId, home, state, at: Math.min(at, now) }, now);
         return DONE;
       }
-      const before = readPhones(t);
+      const before = readPhones(t, now);
       const row = writePresence(t, { device: c.deviceId, state, at: Math.min(at, now) }, now);
       if (row !== null) o.starts.presence(t, row, before);
       return DONE;

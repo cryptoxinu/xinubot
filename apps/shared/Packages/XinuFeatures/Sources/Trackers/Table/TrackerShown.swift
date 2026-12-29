@@ -19,13 +19,18 @@ struct TrackerShown: Sendable {
     var ahead: [Trip] = []
     /// The latest first.
     var over: [Trip] = []
+    /// What comes next of each that lies ahead, by its id.
+    var next: [Trip.ID: String] = [:]
   }
 
   @concurrent nonisolated static func of(_ ask: Ask) async -> TrackerShown {
     let (copy, choice) = (ask.copy, ask.choice)
     if copy.head.slug == TripsSurface.tracker {
       let (ahead, over) = Trip.all(copy.rows, gaps: copy.head.gaps ?? [], now: ask.now)
-      return TrackerShown(choice: choice, trips: Trips(ahead: ahead, over: over))
+      let next = ahead.compactMap { trip in TripKit.next(trip, at: ask.now).map { (trip.id, $0) } }
+      return TrackerShown(
+        choice: choice,
+        trips: Trips(ahead: ahead, over: over, next: Dictionary(uniqueKeysWithValues: next)))
     }
     let rows = copy.shown(choice)
     let first = Array(rows.prefix(ask.most))

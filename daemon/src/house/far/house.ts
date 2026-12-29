@@ -315,7 +315,7 @@ export class FarHouse {
             added.map((p) => p.name),
             room ?? null,
           )
-        : words.handedOver(link.name, added.length),
+        : words.handedOver(words.label(link.name), added.length),
       ...(paired.unknownMaker ? [words.UNKNOWN_MAKER] : []),
     ].join(' ');
     this.#o.notice(

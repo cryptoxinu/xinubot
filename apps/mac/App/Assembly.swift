@@ -5,6 +5,7 @@ import Docs
 import Foundation
 import GuestCore
 import HelperCore
+import Installations
 import LentMac
 import PermissionGuide
 import Placer
@@ -31,6 +32,9 @@ struct Assembly {
     /// Nil for a service without a name.
     var offerService: String?
     var placer: any Placing = NoPlacer()
+    /// The records of a host that carries installations of other people, and the volume that is open for this account.
+    var host = HostPaths.standard
+    var volume: @Sendable () -> String? = { DataVolume()?.identity }
     /// Whether macOS starts this app at login: the login item is allowed, and launchd has its job.
     var startsAtLogin: @Sendable () async -> Bool = { false }
     /// Ends this app, whose build is about to be another one.
@@ -50,9 +54,9 @@ struct Assembly {
           service: config.placeService, requirement: config.place.requirement, clock: SystemClock())
         ?? NoPlacer()
       startsAtLogin = { [launchd] in
-        guard SMAppService.agent(plistName: HostConfig.agentFile).status == .enabled else {
-          return false
-        }
+        let login = LoginStart(
+          label: config.agentLabel, isHosted: HostConfig.isHostedCopy, launchd: launchd)
+        guard await login.status() == .enabled else { return false }
         // Launchd that does not answer now is asked again by the one who puts the build in place.
         return await launchd.isLoaded(config.agentLabel) != false
       }
@@ -64,6 +68,12 @@ struct Assembly {
   init(config: HostConfig, bundle: Bundle = .main, outside: Outside) throws {
     self.config = config
     let state = try StateBox(storage: outside.storage)
+    // Before anything is written: whose installation this is, or a fault that keeps it from starting (R-242).
+    let installation = try ThisInstallation.find(
+      state: state, volume: outside.volume(), paths: outside.host)
+    if let why = installation.rests(now: SystemClock().millis()) {
+      throw StartHold.Resting(why: why)
+    }
     let (clock, commands, code) = (SystemClock(), outside.commands, SystemCodeCheck())
     let (permissions, notices) = (SystemPermissions(), SystemNotices())
     let data = outside.data
@@ -83,7 +93,7 @@ struct Assembly {
       state: state, posture: posture, commands: commands, permissions: permissions, mac: mac,
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
-      profile: { try? Data(contentsOf: profile) })
+      profile: { try? Data(contentsOf: profile) }, installation: installation)
     // One key, so that what the vault says and what the code of a pairing names come from the same.
     let signer = EnclaveHostSigner(vault: outside.vault)
     let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
@@ -100,7 +110,9 @@ struct Assembly {
     let house = HouseKeeper(
       .init(
         plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
-        clock: clock, network: { network.now() }, log: { log.write($0) }))
+        clock: clock, network: { network.now() }, approvals: { HouseApprovals(state.now) },
+        log: { log.write($0) }))
+    state.onChange { Task { await house.approvalsChanged() } }
     // Off until the sitting of E25 has said yes three times (`L92-near-seam.md`). It needs the network read as well. On the
     // day it is turned on: a switch of its own, so that a release can take it back alone, and its file among those that
     // `isOurs` checks.
@@ -108,9 +120,8 @@ struct Assembly {
       .init(
         plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
         network: { network.now() }, log: { log.write($0) }))
-    // The house in which this Mac stands, for a bot on another Mac (R-683). It waits for the same profile, and until then
-    // this Mac says to that bot too that it knows no network.
-    let helperPlan: LaunchPlan? = nil
+    // The paired helper uses the bundled house program with a profile confined to its own folder.
+    let helperData = data.appending(path: "helper")
     let account = data.deletingLastPathComponent()
     let lent =
       LentWork.isOpen
@@ -127,10 +138,11 @@ struct Assembly {
       ? HelperDesk(
         config: config,
         house: HelperHouse(
-          data: data.appending(path: "helper"),
+          data: helperData,
           vault: KeychainVault(service: "\(HelperDesk.service(config)).house"),
-          plan: { helperPlan }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
-          network: helperPlan == nil ? NoNetwork() : SystemNetwork(), log: { log.write($0) }),
+          plan: { try LaunchPlan.helperHouse(files: files, data: helperData) }, isOurs: isOurs,
+          run: run, table: SystemProcesses(), clock: clock,
+          network: SystemNetwork(), log: { log.write($0) }),
         lent: lent)
       : nil
     let vault = VaultSealer(
@@ -146,7 +158,8 @@ struct Assembly {
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-vm")), data: data,
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
-        keepLogin: { try secrets.keepGuestLogin(of: $0, $1) }))
+        keepLogin: { try secrets.keepGuestLogin(of: $0, $1) },
+        host: { installation.host(now: clock.millis()) }))
     let handlers: [String: any NamespaceHandling] = [
       "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),
@@ -176,7 +189,7 @@ struct Assembly {
         state: state, placer: outside.placer, clock: clock, version: config.version,
         bundleId: config.hostId, repository: config.repository,
         staging: data.appending(path: "update/staging"), tryBuild: tryBuild, layer: layer,
-        startsAtLogin: outside.startsAtLogin))
+        startsAtLogin: outside.startsAtLogin, isHosted: installation.isHosted))
     let readiness = Readiness(commands: commands, lidClosed: { mac.session().lidClosed })
     let service = HelperService(
       .init(
@@ -187,7 +200,7 @@ struct Assembly {
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
         signer: signer, network: { network.seen() },
-        readiness: { await readiness.read() }, power: SystemPower()))
+        readiness: { await readiness.read() }, power: SystemPower(), installation: installation))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
@@ -229,7 +242,10 @@ struct Assembly {
       clock: clock)
     let model = HostModel(
       core: core, watch: watch, backup: backup, exports: exports,
-      mac: OwnMacModel(.init(core: core, service: service, machine: machine)), helper: helper)
+      mac: OwnMacModel(.init(core: core, service: service, machine: machine)),
+      login: LoginStart(
+        label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd),
+      helper: helper)
     self.model = model
     var installed = Set(handlers.keys)
     if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }

@@ -155,7 +155,7 @@ export function chosen<T extends { house: OneHouse }>(
   const [first, ...others] = among;
   if (first === undefined || others.length === 0) return first ?? null;
   const by = (id: string | null): T | undefined => among.find((x) => x.house.id === id);
-  return by(houseOfOwner(r, device)) ?? by(last) ?? null;
+  return by(houseOfOwner(r, device, first.house.view.asOf)) ?? by(last) ?? null;
 }
 
 /** The own words of a message, with the bot of its talk. Null: it is gone. */

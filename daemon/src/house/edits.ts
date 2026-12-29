@@ -1,14 +1,32 @@
-import type { HouseGroup, HouseGroupPatch, HouseMember, HousePartPatch, HouseRoomPatch } from '@xinu/proto';
+import type {
+  HouseGroup,
+  HouseGroupPatch,
+  HouseMember,
+  HousePartPatch,
+  HouseRoomPatch,
+  OwnerHouseChoice,
+  OwnerSigned,
+} from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { NewId } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { nameRoom, roomNamed } from './adopting.ts';
-import { classOf } from './classes.ts';
+import { classOf, hasChoice } from './classes.ts';
 import { languageOf } from './commands.ts';
 import { asWords } from './grammar.ts';
-import { type Ability, type Kind, LIGHT, asActs, isAct, shownText, stateOf } from './model.ts';
+import {
+  type Ability,
+  type Kind,
+  LIGHT,
+  type Limits,
+  TARGET_LIMITS,
+  asActs,
+  isAct,
+  shownText,
+  stateOf,
+} from './model.ts';
 import { MAX_ALIAS } from './names.ts';
 import { OWNER, type PartRow, readGroups, readNames, readPart, readParts, readRooms } from './rows.ts';
 import { movedBy, needsSignature } from './runs.ts';
@@ -61,6 +79,19 @@ export class Edits {
       row.limits = { ...row.limits, loudest: p.loudest };
       set('limits', JSON.stringify(row.limits));
     }
+    if (p.choice !== undefined) {
+      if (!hasChoice(row)) throw new XinuError('invalid_argument', 'this needs no choice');
+      if (p.choice === 'ask' && row.choice === 'never') throw new XinuError('house_refused', WIDER);
+      set('choice', p.choice);
+      set('choice_body', null);
+    }
+    if (p.limits !== undefined) {
+      const now = targetsBetween(row);
+      if (p.limits.min < now.min || p.limits.max > now.max || p.limits.min >= p.limits.max)
+        throw new XinuError('house_refused', WIDER);
+      row.limits = { ...row.limits, ...p.limits };
+      set('limits', JSON.stringify(row.limits));
+    }
     if (p.leaveAlone !== undefined) set('leave_alone', p.leaveAlone ? 1 : 0);
     if (p.order !== undefined) set('ord', p.order);
     // The one place that both ways to say it pass, the app's and the bot's.
@@ -81,6 +112,35 @@ export class Edits {
     if (p.room !== undefined || p.newRoom !== undefined) said.push(...this.#move(t, row.device, p));
     changedPart(t, id);
     return edited(said);
+  }
+  /**
+   * The owner lets bots and rules do more with one thing than before, by the name that they read (R-478): the words that they
+   * signed stay with it, because whoever speaks with the thing looks at them each time.
+   */
+  choose(t: Tx, body: OwnerHouseChoice, signed: OwnerSigned): Edited {
+    const row = readPart(t, body.part);
+    if (row === null) throw new XinuError('not_found', 'no such part in the house');
+    if (row.name !== body.name) throw new XinuError('conflict', 'this thing has another name now');
+    const { choice, min, max } = body;
+    if ((choice === undefined) === (min === undefined) || (min === undefined) !== (max === undefined))
+      throw new XinuError('invalid_argument', 'one signature is for a choice or for limits');
+    if (min !== undefined && max !== undefined) {
+      targetsBetween(row);
+      if (min >= max) throw new XinuError('invalid_argument', 'these are no limits');
+      t.prepare('UPDATE house_parts SET limits = ?, choice_body = ? WHERE id = ?').run([
+        ...[JSON.stringify({ ...row.limits, min, max }), JSON.stringify(signed), row.id],
+      ]);
+    } else {
+      if (!hasChoice(row)) throw new XinuError('invalid_argument', 'this needs no choice');
+      const isStanding = choice === 'always';
+      t.prepare('UPDATE house_parts SET choice = ?, choice_body = ? WHERE id = ?').run([
+        ...[choice ?? 'ask', isStanding ? JSON.stringify(signed) : null, row.id],
+      ]);
+    }
+    changedPart(t, row.id);
+    return min === undefined || max === undefined
+      ? {}
+      : { words: words.staysBetween(row.name, { min, max }) };
   }
   /** His signed word on one thing, by the name that he read: what it runs does not heat. The way back of `heats`. */
   doesNotHeat(t: Tx, id: string, name: string): void {
@@ -195,6 +255,13 @@ export class Edits {
     return edited(said);
   }
 
+  /** Forgets a scene or a group. Its things stay, and the names that were used for it mean nothing any more. */
+  removeGroup(t: Tx, id: string): void {
+    const { changes } = t.prepare('DELETE FROM house_groups WHERE id = ?').run([id]);
+    if (Number(changes) === 0) throw new XinuError('not_found', 'no such group in the house');
+    changed(t, { groups: [id] });
+  }
+
   /** What he called a part, so that the same words never ask again (R-470). */
   alias(t: Tx, said: string, part: string): void {
     const alias = bareOf(said);
@@ -242,6 +309,18 @@ export class Edits {
     if (parts.length === 0 || !parts.every((p) => all.has(p)))
       throw new XinuError('invalid_argument', 'no such part in the house');
   }
+}
+
+const WIDER = 'to allow more than before needs a signature';
+/** Between which targets it is set without one. Only a thing that keeps a room warm or cool has such limits. */
+export function targetsBetween({ kind, abilities, limits }: Pick<PartRow, 'kind' | 'abilities' | 'limits'>): {
+  min: number;
+  max: number;
+} {
+  if (kind !== 'thermostat' || !abilities.includes('target'))
+    throw new XinuError('invalid_argument', 'this keeps no temperature');
+  const { min = TARGET_LIMITS.min, max = TARGET_LIMITS.max }: Limits = limits;
+  return { min, max };
 }
 
 const edited = (said: readonly string[]): Edited => (said.length === 0 ? {} : { words: said.join(' ') });

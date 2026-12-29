@@ -140,6 +140,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),
     mandates: () => mandates,
+    vaultUse: () => h.optional('vaultUse'),
   });
   const checks = { clock, audit, log, labels, ...where };
   const readOrder = given ?? orderReader(callParts(h, 'background'));
@@ -187,7 +188,10 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   h.provide('policy', policy);
   h.provide('audit', auditLog);
   h.provide('auditLog', auditLog);
-  h.provide('decision', new Decisions({ clock, audit, states, newId, mandates }));
+  h.provide(
+    'decision',
+    new Decisions({ clock, audit, states, newId, mandates, vaultUse: () => h.optional('vaultUse') }),
+  );
   h.provide('hostApproval', { allowed: () => store().readTx(hostMayApprove) });
   h.provide('ownerAuthority', authority);
   h.provide('grants', grants);
@@ -241,6 +245,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
+    store,
     ...{ clock, log, audit, auditLog, authority, changes, grants, states },
     signals: () => h.port('signals'),
     async confirmed() {

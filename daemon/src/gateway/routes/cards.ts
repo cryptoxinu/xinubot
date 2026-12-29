@@ -1,5 +1,4 @@
 import type {
-  ApprovalBody,
   CardAnswerRequest,
   CardNotifyAnswer,
   CardRecord,
@@ -293,20 +292,22 @@ export function mountCards(p: Parts): void {
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
       p.devices.ownerActed(t, c.deviceId);
-      const { decision, authority, grant, selection } = body;
+      const { decision, authority, grant, selection, vaultWrap } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
       if (decision === 'deny') decided = port.deny(t, d);
       else {
         if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-        const signed: ApprovalBody = parseSignedBody(authority.body, ['approval']);
-        if (signed.actionId !== actionId || signed.decision !== decision) {
+        const signed = parseSignedBody(authority.body, ['approval', 'approval_series']);
+        const about = signed.kind === 'approval' ? signed.actionId : signed.members[0]?.actionId;
+        if (about !== actionId || signed.decision !== decision) {
           throw new XinuError('approval_mismatch', 'another decision was signed');
         }
         decided = port.decide(t, {
           ...{ ...d, decision, authority },
           ...(grant === undefined ? {} : { grant }),
           ...(selection === undefined ? {} : { selection }),
+          ...(vaultWrap === undefined ? {} : { vaultWrap }),
         });
       }
       const { undoUntil } = decided;

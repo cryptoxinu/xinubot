@@ -17,6 +17,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'tombstones',
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
+  // Without them a post whose outcome nobody knows could go out once more after a restore.
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
   // The totals of what expired, and which message has which file.
   ...['usage_months', 'file_refs'],
@@ -88,6 +90,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'house_homes',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence', 'house_whereabouts'],
+  'house_habits',
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
   ...[
     'vault_items',
@@ -95,6 +98,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'vault_takes',
     'vault_kept',
     'vault_files',
+    'vault_uses',
     'vault_keys',
     'vault_asks',
   ],
@@ -131,6 +135,8 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   house_waiting: {
     why: 'an order that waited for a house elsewhere makes no sense any more after a restore',
   },
+  // An old copy knows nothing of what was switched off since. After a restore every camera is off (R-639).
+  house_cameras: { why: 'which cameras the owner may look at, switched on anew after a restore' },
   host_state: { why: 'how this Mac is and when it started; read again at the next start' },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },

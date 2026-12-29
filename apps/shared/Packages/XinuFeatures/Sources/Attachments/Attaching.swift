@@ -167,9 +167,7 @@ extension ComposerState {
   }
 
   private func keep(_ file: PickedFile) async throws -> AttachmentBlock {
-    try await workspace.attach(
-      file.data, name: file.name,
-      mediaType: file.type.preferredMIMEType ?? "application/octet-stream")
+    try await workspace.attach(file)
   }
 
   private func know(_ picked: PickedOriginal) async throws {

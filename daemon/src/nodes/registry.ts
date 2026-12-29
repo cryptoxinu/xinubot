@@ -1,4 +1,4 @@
-import type { NodeCapabilities, NodeLentNow } from '@xinu/proto';
+import type { JsonObject, NodeCapabilities, NodeLentNow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { epochOf } from '../gateway/meta.ts';
@@ -41,6 +41,7 @@ const DEAF: DeskEars = {
   ...{ now: () => null, end: () => Promise.resolve() },
 };
 
+type Trust = (deviceId: string, challenge: string) => Promise<JsonObject>;
 interface Line {
   session: NodeSession;
   /** What it says that it can do and has switched on. Null: it has not said it yet, so it is not there yet. */
@@ -54,6 +55,7 @@ export class Registry implements Nodes, SocketHandler {
   readonly desks: NodeDesks;
   #ears: DeskEars = DEAF;
   readonly #clock: Clock;
+  readonly #trust: Trust | undefined;
   readonly #log: () => Logger;
   readonly #store: () => Store;
   readonly #lines = new Map<string, Line>();
@@ -62,6 +64,7 @@ export class Registry implements Nodes, SocketHandler {
   readonly #listeners: ((deviceId: string) => void)[] = [];
 
   constructor(o: {
+    trust?: Trust;
     isOpen: boolean;
     /** Whether bots may use one of them for a piece of work (R-730). */
     isLent: boolean;
@@ -70,6 +73,7 @@ export class Registry implements Nodes, SocketHandler {
     store: () => Store;
   }) {
     this.isOpen = o.isOpen;
+    this.#trust = o.trust;
     this.#clock = o.clock;
     this.#log = o.log;
     this.#store = o.store;
@@ -113,6 +117,7 @@ export class Registry implements Nodes, SocketHandler {
     this.#listeners.push(fn);
   }
   changed(deviceId: string): void {
+    this.#houses.get(deviceId)?.check();
     for (const fn of this.#listeners) {
       try {
         fn(deviceId);
@@ -204,10 +209,16 @@ export class Registry implements Nodes, SocketHandler {
     const session: NodeSession = new NodeSession({
       ...{ deviceId, socket, clock: this.#clock, log: this.#log() },
       heard: {
-        'node.hello': () => {
-          // Its answer goes first.
-          queueMicrotask(() => void this.#ask(deviceId, line));
-          return { epoch: this.#store().readTx(epochOf), approved: {}, approvers: [] };
+        'node.hello': async ({ challenge }) => {
+          const approved =
+            challenge === undefined || this.#trust === undefined
+              ? {}
+              : await this.#trust(deviceId, challenge);
+          if (this.#lines.get(deviceId) !== line) throw offline();
+          setImmediate(() => {
+            if (this.#lines.get(deviceId) === line) void this.#ask(deviceId, line);
+          });
+          return { epoch: this.#store().readTx(epochOf), approved, approvers: [] };
         },
         'node.house_said': (p) => {
           house.said(p);
@@ -271,6 +282,9 @@ export class Registry implements Nodes, SocketHandler {
     this.#houses.delete(deviceId);
   }
 
+  refreshApprovals(): void {
+    for (const { session } of [...this.#lines.values()]) session.end(CLOSE.shutdown);
+  }
   close(): void {
     for (const { session } of [...this.#lines.values()]) session.end(CLOSE.shutdown);
   }
