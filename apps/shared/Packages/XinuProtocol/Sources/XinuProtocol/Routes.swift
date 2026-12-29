@@ -13193,17 +13193,124 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct FolderFilesQuery: Codable, Sendable, Equatable {
+  public var space: Slug?
+  public var q: String?
+  public var folderId: FolderId?
+  public var file: String?
+  public var version: String?
+  public var offset: Int?
+
+  public init(space: Slug? = nil, q: String? = nil, folderId: FolderId? = nil, file: String? = nil, version: String? = nil, offset: Int? = nil) {
+    self.space = space
+    self.q = q
+    self.folderId = folderId
+    self.file = file
+    self.version = version
+    self.offset = offset
+  }
+}
+
+public struct FolderMatch: Codable, Sendable, Equatable {
+  public var folderId: FolderId
+  public var label: String
+  public var file: String
+  public var size: Int
+  public var modifiedAt: Millis
+  public var version: String
+
+  public init(folderId: FolderId, label: String, file: String, size: Int, modifiedAt: Millis, version: String) {
+    self.folderId = folderId
+    self.label = label
+    self.file = file
+    self.size = size
+    self.modifiedAt = modifiedAt
+    self.version = version
+  }
+}
+
+public struct FolderFilesPage: Codable, Sendable, Equatable {
+  public var files: [FolderMatch]
+  public var choices: [FolderInfo]?
+  public var chunk: String?
+  public var sha256: Sha256?
+
+  public init(files: [FolderMatch], choices: [FolderInfo]? = nil, chunk: String? = nil, sha256: Sha256? = nil) {
+    self.files = files
+    self.choices = choices
+    self.chunk = chunk
+    self.sha256 = sha256
+  }
+}
+
+public struct SentItem: Codable, Sendable, Equatable {
+  public var id: String
+  public var space: Slug
+  public var bot: Slug
+  public var threadId: ThreadId
+  public var cardId: CardId?
+  public var what: String
+  public var recipient: String
+  public var at: Millis
+  public var authority: String
+  public var result: String
+  public var receipt: String?
+  public var undoUntil: Millis?
+
+  public init(id: String, space: Slug, bot: Slug, threadId: ThreadId, cardId: CardId? = nil, what: String, recipient: String, at: Millis, authority: String, result: String, receipt: String? = nil, undoUntil: Millis? = nil) {
+    self.id = id
+    self.space = space
+    self.bot = bot
+    self.threadId = threadId
+    self.cardId = cardId
+    self.what = what
+    self.recipient = recipient
+    self.at = at
+    self.authority = authority
+    self.result = result
+    self.receipt = receipt
+    self.undoUntil = undoUntil
+  }
+}
+
 public struct ErrandsQuery: Codable, Sendable, Equatable {
   public var space: Slug?
   public var before: Millis?
   public var beforeId: ErrandId?
+  public var sent: Sent?
+  public var cursor: String?
+  public var q: String?
   public var limit: Int?
 
-  public init(space: Slug? = nil, before: Millis? = nil, beforeId: ErrandId? = nil, limit: Int? = nil) {
+  public init(space: Slug? = nil, before: Millis? = nil, beforeId: ErrandId? = nil, sent: Sent? = nil, cursor: String? = nil, q: String? = nil, limit: Int? = nil) {
     self.space = space
     self.before = before
     self.beforeId = beforeId
+    self.sent = sent
+    self.cursor = cursor
+    self.q = q
     self.limit = limit
+  }
+
+  public enum Sent: OpenEnum {
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -13271,10 +13378,12 @@ public struct ErrandEntry: Codable, Sendable, Equatable {
 
 public struct ErrandsAnswer: Codable, Sendable, Equatable {
   public var errands: [ErrandEntry]
+  public var sent: [SentItem]?
   public var more: Bool
 
-  public init(errands: [ErrandEntry], more: Bool) {
+  public init(errands: [ErrandEntry], sent: [SentItem]? = nil, more: Bool) {
     self.errands = errands
+    self.sent = sent
     self.more = more
   }
 }
@@ -14181,6 +14290,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/{id}/shrink", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/folders", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/folders/{id}/close", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/limits/raise", auth: .device, approvalKey: ["limit"], mutation: true, transient: false),
     Route(method: "GET", path: "/audit", auth: .device, approvalKey: nil, mutation: false, transient: false),

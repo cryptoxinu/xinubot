@@ -121,6 +121,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /policy/pending/{id}/decline': 'less',
   'POST /policy/confirm': 'key',
   'GET /memory/search': 'read',
+  'GET /folders': 'read',
   'POST /folders/{id}/close': 'less',
   'POST /memory/forget': 'write',
   'POST /memory/audience': 'write',

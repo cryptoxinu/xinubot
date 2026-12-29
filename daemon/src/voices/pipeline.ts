@@ -164,7 +164,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        ...{ old, files: this.#filesHere(r, a, by.threadId) },
+        ...{ old, files: this.#filesHere(r, a, by) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -383,9 +383,9 @@ export class Pipeline {
     return d;
   }
   /** The files of this chat that go along. Of a picture for X the owner's description and who made it are signed too. */
-  #filesHere(r: Reader, a: DraftArgs, threadId: string): SignedAttachment[] {
+  #filesHere(r: Reader, a: DraftArgs, by: Asker): SignedAttachment[] {
     const asked = a.attachments ?? [];
-    const files = filesHere(r, asked, threadId);
+    const files = filesHere(r, asked, by);
     if (a.channel !== 'x') return files;
     return files.map((file, n) => {
       const description = asked[n]?.description?.trim();

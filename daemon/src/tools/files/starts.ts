@@ -111,7 +111,7 @@ const SHOWN = new Set([
   ],
   ...['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.tif', '.tiff', '.bmp', '.ics', '.vcf'],
   ...['.mp3', '.m4a', '.wav', '.aac', '.ogg', '.flac', '.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'],
-  // Scripts and whatever a page loads are taken out of it once a stranger had a word in it.
+  // What a page loads is taken out of it once a stranger had a word in it, and its scripts reach nobody.
   ...['.html', '.htm', '.log', '.srt', '.vtt', '.bib'],
 ]);
 

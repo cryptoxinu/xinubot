@@ -70,6 +70,8 @@ export type RefStart =
   | 'vlu:'
   | 'dfl_'
   | 'dce_'
+  | 'doc_'
+  | 'dvr:'
   | 'fjb_'
   | 'fpk_'
   | 'fnd_'

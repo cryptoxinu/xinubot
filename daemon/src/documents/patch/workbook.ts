@@ -206,7 +206,9 @@ export function contentOf(
     return number(serial);
   }
   if (value.startsWith('=') && !o.formulasAsText)
-    throw needsApp(`the new value of ${ref} is a formula, and only the app can work one out`);
+    throw needsApp(
+      `the new value of ${ref} is a formula, and none can be written into a file that is there yet. A new file can hold it (\`create\`, {formula: "=…"}). For a text that begins so, put ' before it`,
+    );
   checkText(value, ref);
   return {
     type: ' t="inlineStr"',
@@ -247,10 +249,10 @@ function targetsOf(main: Main, cells: readonly OneCell[]): Target[] {
 export function patchWorkbook(
   bytes: Buffer,
   cells: readonly OneCell[],
-  o: { formulasAsText: boolean; onSigned?: OwnersWord },
+  o: { formulasAsText: boolean; onSigned?: OwnersWord; signs?: true },
 ): Patched {
   const parts = new Parts(bytes);
-  const unsigned = new Unsigned(parts, o.onSigned);
+  const unsigned = new Unsigned(parts, o.onSigned, o.signs);
   const main = readMain(parts);
   const all = unsigned.cells(cells);
   const targets = targetsOf(main, all);

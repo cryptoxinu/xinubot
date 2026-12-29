@@ -204,6 +204,9 @@
             "files",
             "screen_help",
             "call",
+            "redact_review",
+            "file_handoff",
+            "document",
             "find"
           ],
           "mark": "metadata"
@@ -397,6 +400,7 @@
         "inputs": { "type": "json", "mark": "metadata" },
         "recoveries": { "type": "integer", "mark": "metadata" },
         "step_limit": { "type": "integer", "mark": "metadata" },
+        "file_searches": { "type": "integer", "mark": "metadata" },
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "until_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "limit_seq": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -1501,6 +1505,49 @@
       },
       "primaryKey": ["id"]
     },
+    "documents": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["letter", "report", "one_pager", "contract", "deck", "form"],
+          "mark": "metadata"
+        },
+        "title": { "type": "text", "mark": "content" },
+        "template": { "type": "text", "optional": true, "mark": "metadata" },
+        "template_digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "template_body": { "type": "json", "optional": true, "mark": "content" },
+        "form_sha": { "type": "text", "optional": true, "mark": "metadata" },
+        "form_body": { "type": "json", "optional": true, "mark": "content" },
+        "style_digest": { "type": "text", "mark": "metadata" },
+        "current": { "type": "integer", "mark": "metadata" },
+        "state": { "type": "text", "values": ["draft", "finished", "delivered"], "mark": "metadata" },
+        "given_out": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "doc_versions": {
+      "columns": {
+        "doc_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "parent": { "type": "integer", "optional": true, "mark": "metadata" },
+        "made_by": { "type": "text", "mark": "metadata" },
+        "sha256": { "type": "text", "optional": true, "mark": "metadata" },
+        "format": { "type": "text", "values": ["pdf", "docx", "pptx"], "mark": "metadata" },
+        "finished": { "type": "flag", "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "tree": { "type": "json", "mark": "content" },
+        "fields": { "type": "json", "mark": "content" },
+        "findings": { "type": "json", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["doc_id", "n"]
+    },
     "online_reads": {
       "columns": {
         "thread_id": { "type": "text", "mark": "metadata" },
@@ -1520,7 +1567,15 @@
         "space": { "type": "text", "mark": "metadata" },
         "kind": {
           "type": "text",
-          "values": ["pdf.pages", "pdf.ocr", "pdf.to_images", "pdf.compare"],
+          "values": [
+            "pdf.pages",
+            "pdf.ocr",
+            "pdf.to_images",
+            "pdf.compare",
+            "pdf.redact",
+            "pdf.to_word",
+            "pdf.to_workbook"
+          ],
           "mark": "metadata"
         },
         "route": { "type": "text", "values": ["library", "owner"], "mark": "metadata" },
@@ -2145,20 +2200,46 @@
       },
       "primaryKey": ["space", "kind", "class"]
     },
-    "apple_lists":{"columns":{
-      "device_id":{"type":"text","mark":"metadata"},
-      "snapshot":{"type":"json","mark":"content"},
-      "pending":{"type":"json","mark":"content"},
-      "created_at":{"type":"integer","mark":"metadata"}
-    },"primaryKey":["device_id"]},
+    "apple_lists": {
+      "columns": {
+        "device_id": { "type": "text", "mark": "metadata" },
+        "snapshot": { "type": "json", "mark": "content" },
+        "pending": { "type": "json", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["device_id"]
+    },
     "finds": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["promise", "waits_for_you", "no_answer", "bill", "renewal", "delivery", "birthday", "expiry", "conflict", "meeting", "change", "repeat", "prepare", "travel"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": [
+            "promise",
+            "waits_for_you",
+            "no_answer",
+            "bill",
+            "renewal",
+            "delivery",
+            "birthday",
+            "expiry",
+            "conflict",
+            "meeting",
+            "change",
+            "repeat",
+            "prepare",
+            "travel"
+          ],
+          "mark": "metadata"
+        },
         "subject": { "type": "text", "mark": "metadata" },
         "class": { "type": "text", "mark": "metadata" },
-        "state": { "type": "text", "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"], "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"],
+          "mark": "metadata"
+        },
         "stage": { "type": "text", "values": ["found", "soon", "due"], "mark": "metadata" },
         "worth": { "type": "integer", "mark": "metadata" },
         "title": { "type": "text", "mark": "content" },
@@ -2184,8 +2265,16 @@
       "columns": {
         "n": { "type": "integer", "mark": "metadata" },
         "find_id": { "type": "text", "mark": "metadata" },
-        "state": { "type": "text", "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"], "mark": "metadata" },
-        "before": { "type": "text", "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"], "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"],
+          "mark": "metadata"
+        },
+        "before": {
+          "type": "text",
+          "values": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"],
+          "mark": "metadata"
+        },
         "by": { "type": "text", "values": ["code", "owner", "bot"], "mark": "metadata" },
         "device_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -2659,6 +2748,7 @@
         "label": { "type": "text", "mark": "content" },
         "path": { "type": "text", "mark": "content" },
         "opened_by": { "type": "text", "values": ["daemon", "helper"], "mark": "metadata" },
+        "host_choice": { "type": "text", "optional": true, "mark": "metadata" },
         "access": { "type": "text", "values": ["read", "write"], "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
         "body": { "type": "text", "mark": "content" },

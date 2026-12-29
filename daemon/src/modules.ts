@@ -10,6 +10,7 @@ import { importerModule } from './bots/import/module.ts';
 import { botsModule } from './bots/module.ts';
 import { type BrowserOptions, browserModule } from './browser/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { composeModule } from './compose/module.ts';
 import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
@@ -27,7 +28,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
 import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
-import { cloudFilesModule } from './connections/files/module.ts';
+import { GOOGLE_PICKED, cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import { codesModule } from './credentials/codes-module.ts';
 import { credentialsModule } from './credentials/module.ts';
@@ -155,7 +156,7 @@ export const modules = (o: {
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
   /** Only a test gives it: the services that the build knows, and where our own document is published. */
-  connections?: { directory?: unknown; document?: string };
+  connections?: { directory?: unknown; document?: string; googlePicked?: true };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
   /** Only a test gives it: what is known of the things outside that end one day. */
@@ -203,6 +204,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
     // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
     ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
+    // Letters, reports and contracts in versions, each value with its source (L51a), on the makers above.
+    ...(o.waits === undefined ? [{ module: composeModule({ folder: o.dir.root }) }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
     ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
@@ -277,6 +280,7 @@ export const modules = (o: {
           {
             module: cloudFilesModule({
               ...{ folder: o.dir.root },
+              ...((o.connections?.googlePicked ?? GOOGLE_PICKED.open) && { picks: true }),
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },

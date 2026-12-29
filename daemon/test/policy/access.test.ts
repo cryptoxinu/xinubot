@@ -77,7 +77,7 @@ test('access.words: the sheet keeps apart what asks and what stays off, and leav
   const { diff } = await stage(p, setting({ choice: 'on', manifest: digestOf(PRESENT) }, 'full_access'));
   const [asks, off] = [under(diff, 'What still asks you first:'), under(diff, 'What stays off:')];
   // No tool of a bot does these, or a block stops them, whatever the owner answers.
-  const blocked = ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'];
+  const blocked = ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'];
   assert.deepEqual([...off].sort(), blocked.map((what) => wordsOfNever(what)).sort());
   assert.deepEqual([...asks, ...off].sort(), [...lists.sheet().off].sort());
   assert.ok(asks.some((l) => l.startsWith('Sending a message') && l.includes('from outside')));

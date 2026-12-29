@@ -117,6 +117,16 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DocId = string;
+
+/** A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left. */
+export interface PageArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export type FindId = string;
 
 export type NoticedId = string;
@@ -1920,6 +1930,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** A document that a bot composes (L51) has a new version or another state. */
+export interface DocumentChanged {
+  docId: DocId;
+  version: number;
+  state: "draft" | "finished" | "delivered" | "unknown";
+}
+
 /** Something the bot noticed changed. Ids and codes, and no text. */
 export interface FindChanged {
   findId: NoticedId;
@@ -2075,7 +2092,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "find" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "redact_review" | "file_handoff" | "document" | "find" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -2115,6 +2132,7 @@ export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cros
 export interface RecipientName {
   handle: string;
   name?: string;
+  kind?: "to" | "cc" | "bcc" | "unknown";
 }
 
 /** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
@@ -2292,6 +2310,7 @@ export interface FileCard {
   blob: Sha256;
   name: string;
   preview?: string;
+  note?: string;
   lost?: boolean;
 }
 
@@ -2732,6 +2751,76 @@ export interface ScreenHelpCard {
   computer: ComputerId;
   question: string;
   at?: LeaseId;
+}
+
+export interface RedactPage {
+  page: number;
+  picture: Sha256;
+}
+
+/** by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place. */
+export interface RedactPlace {
+  page: number;
+  area: PageArea;
+  by: "text" | "picture" | "owner" | "unknown";
+}
+
+/** Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it. */
+export interface RedactReviewCard {
+  jobId: FileJobId;
+  name: string;
+  digest: Sha256;
+  pages: RedactPage[];
+  places: RedactPlace[];
+  look?: number[];
+  answer?: "all" | "unknown";
+}
+
+/** A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made. */
+export interface FileHandoffCard {
+  jobId: FileJobId;
+  blob: Sha256;
+  name: string;
+  wanted: string;
+  why?: string;
+  app?: "acrobat" | "office" | "unknown";
+  opens: boolean;
+  returned?: ReturnedFile;
+  checked?: "passed" | "failed" | "none" | "unknown";
+  failed?: string[];
+}
+
+export interface ReturnedFile {
+  blob: Sha256;
+  name: string;
+}
+
+export interface DocumentFinding {
+  check: string;
+  page?: number;
+  detail: string;
+}
+
+/** A value that code took from its source. from: the source in words. */
+export interface DocumentField {
+  name: string;
+  value: string;
+  from: string;
+}
+
+/** One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed. */
+export interface DocumentCard {
+  docId: DocId;
+  version: number;
+  title: string;
+  finished: boolean;
+  digest?: Sha256;
+  format?: "pdf" | "docx" | "pptx" | "unknown";
+  note?: string;
+  comparedWith?: number;
+  pages: Sha256[];
+  findings: DocumentFinding[];
+  fields: DocumentField[];
 }
 
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
@@ -7319,10 +7408,53 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+export interface FolderFilesQuery {
+  space?: Slug;
+  q?: string;
+  folderId?: FolderId;
+  file?: string;
+  version?: string;
+  offset?: number;
+}
+
+export interface FolderMatch {
+  folderId: FolderId;
+  label: string;
+  file: string;
+  size: number;
+  modifiedAt: Millis;
+  version: string;
+}
+
+export interface FolderFilesPage {
+  files: FolderMatch[];
+  choices?: FolderInfo[];
+  chunk?: string;
+  sha256?: Sha256;
+}
+
+export interface SentItem {
+  id: string;
+  space: Slug;
+  bot: Slug;
+  threadId: ThreadId;
+  cardId?: CardId;
+  what: string;
+  recipient: string;
+  at: Millis;
+  authority: string;
+  result: string;
+  receipt?: string;
+  undoUntil?: Millis;
+}
+
 export interface ErrandsQuery {
   space?: Slug;
   before?: Millis;
   beforeId?: ErrandId;
+  sent?: "all" | "unknown";
+  cursor?: string;
+  q?: string;
   limit?: number;
 }
 
@@ -7347,6 +7479,7 @@ export interface ErrandEntry {
 
 export interface ErrandsAnswer {
   errands: ErrandEntry[];
+  sent?: SentItem[];
   more: boolean;
 }
 
@@ -7735,16 +7868,17 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
-/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone. */
 export interface DocsStartParams {
   jobId: FileJobId;
   step: string;
-  op: "render" | "read" | "ocr" | "print" | "unknown";
+  op: "render" | "read" | "ocr" | "print" | "rebuild" | "unknown";
   files: string[];
   pages?: DocsPage[];
   dpi?: number;
   edge?: number;
   form?: "raw" | "png" | "unknown";
+  places?: boolean;
   languages?: string[];
 }
 
@@ -7752,6 +7886,7 @@ export interface DocsPage {
   file: number;
   page: number;
   turn?: number;
+  areas?: PageArea[];
 }
 
 export interface DocsJobParams {
@@ -8388,6 +8523,8 @@ export interface FileStat {
   kind: string;
   size: number;
   modifiedAt: Millis;
+  version?: string;
+  mode?: number;
   sha256?: Sha256;
 }
 
@@ -8395,6 +8532,7 @@ export interface FileStat {
 export interface FileListParams {
   place?: Place;
   depth?: number;
+  offset?: number;
   limit?: number;
 }
 
@@ -9356,6 +9494,7 @@ export type EventFrame =
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
+  | (EventFields & { type: "document.changed"; payload: DocumentChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "find.changed"; payload: FindChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -9411,6 +9550,9 @@ export type CardRecord =
   | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
   | (CardFields & { kind: "call"; body: CallCard })
+  | (CardFields & { kind: "redact_review"; body: RedactReviewCard })
+  | (CardFields & { kind: "file_handoff"; body: FileHandoffCard })
+  | (CardFields & { kind: "document"; body: DocumentCard })
   | (CardFields & { kind: "find"; body: FindCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
@@ -9457,6 +9599,8 @@ export interface ReceivedTypes {
   "ExportState": ExportState;
   "DocEditId": DocEditId;
   "FileJobId": FileJobId;
+  "DocId": DocId;
+  "PageArea": PageArea;
   "FindId": FindId;
   "NoticedId": NoticedId;
   "NoticedKind": NoticedKind;
@@ -9810,6 +9954,7 @@ export interface ReceivedTypes {
   "AutomationChanged": AutomationChanged;
   "SystemChanged": SystemChanged;
   "FileJobChanged": FileJobChanged;
+  "DocumentChanged": DocumentChanged;
   "FindChanged": FindChanged;
   "RecordChanged": RecordChanged;
   "VaultSaved": VaultSaved;
@@ -9914,6 +10059,14 @@ export interface ReceivedTypes {
   "HouseCard": HouseCard;
   "FindCard": FindCard;
   "ScreenHelpCard": ScreenHelpCard;
+  "RedactPage": RedactPage;
+  "RedactPlace": RedactPlace;
+  "RedactReviewCard": RedactReviewCard;
+  "FileHandoffCard": FileHandoffCard;
+  "ReturnedFile": ReturnedFile;
+  "DocumentFinding": DocumentFinding;
+  "DocumentField": DocumentField;
+  "DocumentCard": DocumentCard;
   "ViewCard": ViewCard;
   "ReminderCard": ReminderCard;
   "ErrandFromAnswer": ErrandFromAnswer;
@@ -10527,6 +10680,10 @@ export interface ReceivedTypes {
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
+  "FolderFilesQuery": FolderFilesQuery;
+  "FolderMatch": FolderMatch;
+  "FolderFilesPage": FolderFilesPage;
+  "SentItem": SentItem;
   "ErrandsQuery": ErrandsQuery;
   "ErrandEntry": ErrandEntry;
   "ErrandsAnswer": ErrandsAnswer;

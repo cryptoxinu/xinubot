@@ -32,6 +32,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
   ...['expected', 'given', 'pasted', 'wrote'],
+  // What the owner is asked to do with a file.
+  'wanted',
   // Of a form on the web: what it asks, what the owner and the site say, and what is typed there.
   ...[
     'address',
@@ -120,6 +122,8 @@ export const FORM: ReadonlySet<string> = new Set([
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
+  // Names of the checks of a file, which are ours.
+  ...['check', 'failed'],
   // The ids of what the owner has signed for in the Notes. Their names never stand in the question.
   ...['accounts', 'folders'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.

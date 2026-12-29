@@ -12,6 +12,8 @@ const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const COMPOSE =
+  'Write letters, reports and contracts for you in versions, with the source of each value, and save a finished one in the folders you opened for writing. A document of yours becomes a template only after your yes. It replaces no file and signs nothing';
 const ONLINE =
   'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
@@ -140,6 +142,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'filejobs.status': PAGES,
   'filejobs.cancel': PAGES,
   'filejobs.save': PAPERS,
+  'compose.start': COMPOSE,
+  'compose.write': COMPOSE,
+  'compose.set_field': COMPOSE,
+  'compose.render': COMPOSE,
+  'compose.versions': COMPOSE,
+  'compose.compare': COMPOSE,
+  'compose.restore': COMPOSE,
+  'compose.deliver': COMPOSE,
+  'compose.propose_template': COMPOSE,
+  'compose.returned': COMPOSE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -289,6 +301,7 @@ const NEVER: Readonly<Record<string, string>> = {
     'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
+  files: 'Opening a Mac folder you have not chosen and signed for this space',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   house:
@@ -344,7 +357,7 @@ export const neverWords = (what: string): string => said(wordsOfNever(what), wha
 
 /** What no bot does, whatever the owner answers: a block stops it, or no tool has a way there. All else of `NEVER` asks. */
 const OFF: ReadonlySet<string> = new Set(
-  ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
+  ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
 );
 /** Whether this sentence of `neverWords` tells of something that stays off, and not of something that asks. */
 export const staysOff = (sentence: string): boolean => OFF.has(sentence);

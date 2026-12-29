@@ -94,6 +94,16 @@ const ON: OnRow[] = [
   op('filejobs.status', 'file_job.status', 'read', 'L50a'),
   op('filejobs.cancel', 'file_job.cancel', 'internal_write', 'L50a'),
   op('filejobs.save', 'file_job.save', 'by_call', 'L50a'),
+  op('compose.start', 'document.start', 'internal_write', 'L51a'),
+  op('compose.write', 'document.write', 'internal_write', 'L51a'),
+  op('compose.set_field', 'document.set_field', 'internal_write', 'L51a'),
+  op('compose.render', 'document.render', 'read', 'L51a'),
+  op('compose.versions', 'document.versions', 'read', 'L51a'),
+  op('compose.compare', 'document.compare', 'read', 'L51a'),
+  op('compose.restore', 'document.restore', 'internal_write', 'L51a'),
+  op('compose.deliver', 'document.deliver', 'by_call', 'L51a'),
+  op('compose.propose_template', 'document.propose_template', 'internal_write', 'L51a'),
+  op('compose.returned', 'document.returned', 'internal_write', 'L51b'),
   op('files.write', 'files_write.write', 'by_call', 'L07'),
   op('files.edit', 'files_write.edit', 'by_call', 'L07'),
   op('files.move', 'files_write.move', 'by_call', 'L07'),
@@ -249,6 +259,8 @@ const NEVER: NeverRow[] = [
   { what: 'vm', rule: 'R-222' },
   // The worker for files. It has no switch, needs no right and opens no app: what a bot may ask of it are its tools.
   { what: 'docs', rule: 'R-192' },
+  // Only the owner can choose a folder on the Mac and sign for it in this space.
+  { what: 'files', rule: 'R-723' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
   // The house has rows of its own above. This is the program behind them, which only the owner's house starts.

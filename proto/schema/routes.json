@@ -7010,6 +7010,61 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "FolderFilesQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "q": { "type": "string", "maxLength": 255 },
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "file": { "type": "string", "maxLength": 4096 },
+        "version": { "type": "string", "maxLength": 160 },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 52428800 }
+      }
+    },
+    "FolderMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folderId", "label", "file", "size", "modifiedAt", "version"],
+      "properties": {
+        "folderId": { "$ref": "common.json#/$defs/FolderId" },
+        "label": { "type": "string" },
+        "file": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" }
+      }
+    },
+    "FolderFilesPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/FolderMatch" }, "maxItems": 30 },
+        "choices": { "type": "array", "items": { "$ref": "helper.json#/$defs/FolderInfo" } },
+        "chunk": { "type": "string" },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "SentItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "bot", "threadId", "what", "recipient", "at", "authority", "result"],
+      "properties": {
+        "id": { "type": "string" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "what": { "type": "string" },
+        "recipient": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "authority": { "type": "string" },
+        "result": { "type": "string" },
+        "receipt": { "type": "string" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "ErrandsQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -7018,6 +7073,9 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "before": { "$ref": "common.json#/$defs/Millis" },
         "beforeId": { "$ref": "common.json#/$defs/ErrandId" },
+        "sent": { "type": "string", "enum": ["all"] },
+        "cursor": { "type": "string", "maxLength": 64 },
+        "q": { "type": "string", "maxLength": 255 },
         "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
       }
     },
@@ -7065,6 +7123,7 @@
       "required": ["errands", "more"],
       "properties": {
         "errands": { "type": "array", "items": { "$ref": "#/$defs/ErrandEntry" }, "maxItems": 200 },
+        "sent": { "type": "array", "items": { "$ref": "#/$defs/SentItem" }, "maxItems": 50 },
         "more": { "type": "boolean" }
       }
     },
@@ -7921,6 +7980,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/MandateChangeAnswer" }
+    },
+    "GET /folders": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/FolderFilesQuery" },
+      "response": { "$ref": "#/$defs/FolderFilesPage" }
     },
     "POST /folders/{id}/close": {
       "auth": "device",

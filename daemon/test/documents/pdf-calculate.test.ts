@@ -85,8 +85,9 @@ test('pdf.calculate: a script of another kind is not run, and its field and what
 test('pdf.calculate: a text, a mark that can mean two numbers and a share stay unread', async () => {
   const sum = calculation('SUM', ['a', 'b']);
   for (const [b, isRead] of [
-    ...[['n/a', false] as const, ['1,234', false] as const, ['5%', false] as const],
-    ...[['1,234.50', true] as const, ['', true] as const, ['$5.00', true] as const],
+    ...[['n/a', false] as const, ['1.234', false] as const, ['5%', false] as const],
+    ...[['1,234', true] as const, ['$4,500', true] as const, ['1,234.50', true] as const],
+    ...[['', true] as const, ['$5.00', true] as const],
   ]) {
     const old = await madeForm(
       withFields({ a: { value: '1' }, b: { value: b }, sum: { value: '8', c: sum } }),
@@ -151,7 +152,7 @@ test('pdf.calculate: a subtotal of 15,375 in a German form is fifteen and not fi
   const later = await filled(next, { extra: '20' });
   assert.equal((await valuesIn(later.next)).get('total'), '35.375');
   // Whoever gives it a value in place of the form can mean both, so it is asked for again.
-  await refuses(filled(next, { line: '15.375' }), /can be 15375 or 15,375\. Give it as one of these/);
+  await refuses(filled(next, { line: '15.375' }), /can be 15375 or 15,3750\. Give it as one of these/);
 });
 
 test('pdf.calculate: the check reads the number that is shown, and does not take the word of who wrote it', async () => {
@@ -159,7 +160,7 @@ test('pdf.calculate: the check reads the number that is shown, and does not take
   const old = await madeForm(
     withFields({ a: { value: '1', f }, sum: { value: '1', c: calculation('SUM', ['a']), f } }),
   );
-  const { next } = await filled(old, { a: '15,375' });
+  const { next } = await filled(old, { a: '15,3750' });
   const wrong = async (held: string, shown: string): Promise<Buffer> => {
     const pdf = await PDFDocument.load(next, { updateMetadata: false });
     const field = pdf.getForm().getTextField('sum');
@@ -169,7 +170,7 @@ test('pdf.calculate: the check reads the number that is shown, and does not take
     return Buffer.from(await pdf.save({ updateFieldAppearances: false }));
   };
   const l = await library();
-  const [was, asked] = [await loaded(l, old, false), { a: '15,375' }];
+  const [was, asked] = [await loaded(l, old, false), { a: '15,3750' }];
   assert.deepEqual(totalsIn(l, was, await loaded(l, next, false), asked, {}), { sum: '15.375' });
   for (const [held, shown, says] of [
     ...[['15.375', '15.375,00', /shows "15\.375,00" for 15\.375/] as const],
