@@ -74,6 +74,7 @@ for (const name of ['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest', 'navi
 const OPEN = new Set([
   'fs', 'fs/promises', 'path', 'path/posix', 'url', 'util', 'assert', 'assert/strict', 'test', 'buffer',
   'string_decoder', 'events', 'querystring', 'timers', 'timers/promises', 'stream', 'stream/promises',
+  'zlib',
 ]);
 const bare = (name) => (name.startsWith('node:') ? name.slice(5) : name);
 const real = process.getBuiltinModule.bind(process);

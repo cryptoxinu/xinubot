@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
 import { selectTests } from '../../src/run-tests.ts';
-import { partOf } from '../../src/test-parts.ts';
+import { partOf, weight } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
 import {
   NO_LANE_FILE,
@@ -418,7 +418,7 @@ const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
 test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
   assert.deepEqual(rulesOf('mac.yml', MAC), []);
   const condition = ' && github.event.pull_request.draft != true';
-  assert.equal(MAC.split(condition).length, 6, 'host, phone, shared, the Mac app and daemon');
+  assert.equal(MAC.split(condition).length, 7, 'host, distribution, phone, shared, the Mac app and daemon');
   const changes: [string, string][] = [
     [condition, ''],
     [condition, `${condition} || true`],
@@ -514,7 +514,7 @@ test('workflows.draft: the job that tells for all is green only for what was tri
   const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean => {
     const isTried = CHANGED === 'true' && DRAFT === 'false';
     const PHONE = isTried ? PHONE_PARTS : '  ';
-    const SHARED = isTried ? 'mac phone' : ' ';
+    const SHARED = isTried ? 'mac phone mac_views phone_views' : ' ';
     const DAEMON = isTried ? DAEMON_PARTS : '  ';
     const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
@@ -621,12 +621,12 @@ test(
     };
     assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
     assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
-    const ten = Array.from({ length: 10 }, (_, i) => `part_${String(i + 1)}`);
+    const twelve = Array.from({ length: 12 }, (_, i) => `part_${String(i + 1)}`);
     assert.deepEqual(
       jobs.test.outputs,
-      Object.fromEntries(ten.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+      Object.fromEntries(twelve.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
     );
-    assert.equal(said(last(jobs.test), { PART: '10/10' }).output, 'part_10=10/10\n');
+    assert.equal(said(last(jobs.test), { PART: '12/12' }).output, 'part_12=12/12\n');
 
     assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
     assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
@@ -634,15 +634,15 @@ test(
     assert.equal(count?.id, 'count');
     assert.deepEqual(count.env, {
       STATIC: '${{ needs.static.outputs.passed }}',
-      TESTS: ten.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+      TESTS: twelve.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
     });
     const passed = (STATIC: string, parts: readonly string[]): boolean => {
-      const TESTS = ten.map((_, i) => parts[i] ?? '').join(' ');
+      const TESTS = twelve.map((_, i) => parts[i] ?? '').join(' ');
       const { status, output } = said(count.run ?? '', { STATIC, TESTS });
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [8, 10]) {
+    for (const many of [10, 12]) {
       const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
       assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
@@ -699,7 +699,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
 
   const green = (PHONE: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { SHARED: 'mac phone', DAEMON: DAEMON_PARTS };
+    const others = { SHARED: 'mac phone mac_views phone_views', DAEMON: DAEMON_PARTS };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -732,6 +732,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
     }
   ).jobs;
   const places = shared.strategy.matrix.place;
+  assert.deepEqual(places, ['mac', 'phone', 'mac_views', 'phone_views']);
   assert.deepEqual(
     shared.outputs,
     Object.fromEntries(places.map((p) => [p, `\${{ steps.passed.outputs.${p} }}`])),
@@ -762,8 +763,8 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
-  assert.equal(green(places.join(' ')), true, 'both');
-  for (const some of ['mac ', ' phone', ' ', ''])
+  assert.equal(green(places.join(' ')), true, 'all four parts');
+  for (const some of [...places.map((_, i) => places.with(i, '').join(' ')), 'mac phone', ' ', ''])
     assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
 });
 
@@ -830,7 +831,7 @@ test('workflows.draft: every part of the daemon is counted, and together they ru
 
   const green = (DAEMON: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { PHONE: PHONE_PARTS, SHARED: 'mac phone' };
+    const others = { PHONE: PHONE_PARTS, SHARED: 'mac phone mac_views phone_views' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -875,7 +876,7 @@ test(
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply', 'ci.yml/relay'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
-      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
+      ...['mac.yml/host', 'mac.yml/distribution', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],
     ]);
   },
@@ -923,11 +924,15 @@ test('workflows.trial: only a small trial, which has a lane.yml of its own, leav
 
 test('workflows.checks: what only a Mac can answer has a step on one', () => {
   const { jobs } = parsed(MAC) as {
-    jobs: Record<string, { steps: { run?: string; env?: Record<string, string> }[] }>;
+    jobs: Record<string, { steps: { run?: string; uses?: string; env?: Record<string, string> }[] }>;
   };
   const step = (job: string, run: string) => jobs[job]?.steps.find((s) => s.run === run);
   // On Linux these tests of the command line are skipped, and a skipped test is green there.
   assert.ok(step('host', 'pnpm --filter @xinu/cli test -- stop.elsewhere'));
+  assert.ok(step('distribution', 'pnpm test:area install'));
+  assert.ok(jobs['distribution']?.steps.some((s) => s.uses === './.github/actions/host-app'));
+  assert.ok(step('distribution', 'pnpm test:area owner-setup'));
+  assert.ok(jobs['distribution']?.steps.some((s) => s.run?.includes('apps/ios/Tools/take-project.sh')));
   const source = readFileSync(join(ROOT, 'cli/test/cli/stop-program.test.ts'), 'utf8');
   assert.equal(source.match(/'stop\.elsewhere: [^']+',\s*\{ skip \}/g)?.length, 2);
   // A Swift package that no project lists has its tests run by a step of its own, or by nobody.
@@ -962,6 +967,57 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
 });
 
 test(
+  'workflows.lane: retry a stalled checkout at the exact commit without history or tags',
+  { skip: NO_LANE_FILE },
+  (t) => {
+    const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/lane.yml'), 'utf8')) as {
+      jobs: { test: { 'timeout-minutes': number; steps: { run?: string }[] } };
+    };
+    assert.equal(jobs.test['timeout-minutes'], 25);
+    const script = jobs.test.steps[0]?.run ?? '';
+    const source = scratchRepo(t);
+    source.commit('first');
+    source.write('proof', 'pinned');
+    const sha = source.commit('second');
+    source.git('tag', 'not-needed');
+    source.write('proof', 'newer');
+    source.commit('third');
+    const dir = scratchDir(t);
+    const env = cleanEnv({
+      GITHUB_SERVER_URL: 'file://' + dirname(source.dir),
+      GITHUB_REPOSITORY: basename(source.dir),
+      GITHUB_SHA: sha,
+      GITHUB_REF_NAME: 'lane/desk-build',
+    });
+    const simulate = `calls=0
+timeout() {
+  calls=$((calls + 1))
+  [ "$3" = 90s ] || exit 99
+  if [ "$calls" -lt 3 ]; then return 124; fi
+  shift 3
+  "$@"
+}
+`;
+    const result = spawnSync('bash', ['-c', simulate + script], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const read = (...args: string[]): string =>
+      execFileSync('git', args, { cwd: dir, env, encoding: 'utf8' }).trim();
+    assert.equal(read('rev-parse', 'HEAD'), sha);
+    assert.equal(read('rev-list', '--count', 'HEAD'), '1');
+    assert.equal(read('tag'), '');
+    assert.equal(readFileSync(join(dir, 'proof'), 'utf8'), 'pinned');
+    const stalled = 'timeout() { echo stalled; return 124; }\n';
+    const failed = spawnSync('bash', ['-c', stalled + script], {
+      cwd: scratchDir(t),
+      env,
+      encoding: 'utf8',
+    });
+    assert.equal(failed.status, 1);
+    assert.equal(failed.stdout.trim(), 'stalled\nstalled\nstalled');
+  },
+);
+
+test(
   'workflows.parts: every test file is in one part, and what the desk joins takes the most machines',
   { skip: NO_LANE_FILE },
   () => {
@@ -978,11 +1034,19 @@ test(
     const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [10, 8],
+      [12, 10],
     );
     const files = selectTests(ROOT, {});
-    for (const list of [...lists, partsOf('ci.yml') as string[]])
-      assert.deepEqual(list.flatMap((part) => partOf(files, part)).sort(), files, list.join(' '));
+    for (const list of [...lists, partsOf('ci.yml') as string[]]) {
+      const parts = list.map((part) => partOf(files, part));
+      assert.deepEqual(parts.flat().sort(), files, list.join(' '));
+      // On Dec 28 slow machines did 180 seconds of the files in a minute, three at once. Keep the original 16-minute test budget,
+      // leaving the extra checkout allowance for network delays.
+      for (const [i, part] of parts.entries()) {
+        const minutes = part.reduce((sum, file) => sum + weight(file), 0) / 180;
+        assert.ok(minutes < 20 * 0.8, `${list[i] ?? ''} takes about ${String(Math.round(minutes))} minutes`);
+      }
+    }
   },
 );
 

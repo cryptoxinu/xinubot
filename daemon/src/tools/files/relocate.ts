@@ -1,5 +1,6 @@
 import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
-import { cp } from 'node:fs/promises';
+import { fromHost, placeOf, requireHost } from './host-folder.ts';
+import { cp, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { Quoted, XinuError, diskError } from '../../errors.ts';
@@ -15,7 +16,7 @@ import { removeTree, requireNoStop } from './copy-tree.ts';
 import { readWhole, sha256 } from './hash.ts';
 import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
-import { countInside, isSameEntry, moveTo, sizeInside } from './move.ts';
+import { acrossVolumes, countInside, isSameEntry, moveTo, sizeInside } from './move.ts';
 import type { Brought } from './outside.ts';
 import {
   type FileParts,
@@ -45,9 +46,21 @@ export interface TrashArgs {
   paths: string[];
 }
 
+// A rename or Trash needs both names checked against the local journal. Copies only read the source.
+function journalPlace(p: FileParts, input: string, ctx: ToolContext): Resolved {
+  const at = readable(p, input, ctx.runId);
+  if (!at.hostChoice) return at;
+  if (at.zone !== 'folder_write')
+    throw new XinuError('permission_missing', 'This folder is open for reading only.');
+  requireHost(p.host);
+  const local = p.guard.resolve(input, ctx.runId);
+  if (local.folderId !== at.folderId || local.hostChoice !== at.hostChoice) throw folderClosed();
+  return local;
+}
+
 /** The path of something that is to go from where it is; the folders that the owner opened stay, wherever they lie. */
 function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
-  const at = readable(p, input, ctx.runId);
+  const at = journalPlace(p, input, ctx);
   requireWhole(p, input, at, ctx);
   const opened = p.folders.list().filter((f) => isIn(f.path, at.real));
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp' || opened.some((f) => f.path === at.real))
@@ -79,7 +92,7 @@ function requireWhole(p: FileParts, input: string, at: Resolved, ctx: ToolContex
  */
 function takeable(p: FileParts, input: string, ctx: ToolContext): Resolved {
   const at = readable(p, input, ctx.runId);
-  requireWhole(p, input, at, ctx);
+  if (!at.hostChoice) requireWhole(p, input, at, ctx);
   return at;
 }
 
@@ -103,11 +116,15 @@ interface Quiet {
 const AS_IT_IS: Quiet = { removed: 0, unread: [] };
 
 export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): Promise<Move> {
-  const found = readable(p, args.to, ctx.runId);
+  const found = journalPlace(p, args.to, ctx);
   const isCopy =
-    found.inWorkspace !== undefined && p.guard.resolve(args.from, ctx.runId).inWorkspace === undefined;
+    found.inWorkspace !== undefined && readable(p, args.from, ctx.runId).inWorkspace === undefined;
   const from = isCopy ? takeable(p, args.from, ctx) : movable(p, args.from, ctx);
   const to = inOtherCapitals(from, found, args.to);
+  if (from.hostChoice) {
+    const stat = await requireHost(p.host)().call('files.stat', { place: placeOf(from) });
+    if (stat.kind !== 'file') throw new XinuError('invalid_argument', 'Choose the files in this folder.');
+  }
   const there = lstatSync(to.real, { throwIfNoEntry: false });
   if (there !== undefined && !isSameEntry(from.real, to.real))
     throw new XinuError(
@@ -118,6 +135,10 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
     );
   if (to.real.startsWith(`${from.real}/`))
     throw new XinuError('invalid_argument', 'a folder cannot be moved into itself');
+  if (isCopy && from.hostChoice) {
+    const file = await fromHost(requireHost(p.host), placeOf(from));
+    return { from, to, files: 1, isCopy, quiet: AS_IT_IS, starts: undefined, tree: file.sha256 };
+  }
   const files = countInside(from.real);
   const isDelivery = from.inWorkspace !== undefined && to.inWorkspace === undefined;
   const quiet = isDelivery ? await makeQuiet(p, from, ctx) : AS_IT_IS;
@@ -240,7 +261,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   if (!m.isCopy || !isFree(m.from)) requireAllowed(ctx, [m.from, m.to], thingsMoved(m));
   p.room();
   // The labels stand under the new names before the files do.
-  if (m.to.inWorkspace !== undefined)
+  if (m.to.inWorkspace !== undefined && !m.from.hostChoice)
     for (const real of filesUnder(m.from.real)) {
       const digest = sha256((await readWhole(real)).data);
       const known = await knownAt(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
@@ -275,7 +296,13 @@ async function carryOut(
     // To say where the files come from can take a while.
     requireGoing(ctx);
     requireOpen(hold);
-    await moveTo(m.from.real, m.to.real, stop);
+    if (m.from.hostChoice && m.to.hostChoice && !isSameEntry(m.from.real, m.to.real)) {
+      const device = p.deviceOf ?? ((path: string) => Promise.resolve(lstatSync(path).dev));
+      const [source, destination] = await Promise.all([device(m.from.real), device(dirname(m.to.real))]);
+      requireOpen(hold);
+      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop);
+      else await requireHost(p.host)().call('files.move', { from: placeOf(m.from), to: placeOf(m.to) });
+    } else await moveTo(m.from.real, m.to.real, stop);
   };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
@@ -325,20 +352,29 @@ async function takeCopy(
   { ctx, hold }: { ctx: ToolContext; hold: FolderHold },
 ): Promise<ToolResult> {
   const files: { path: string; sha256: string }[] = [];
-  for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
+  if (m.from.hostChoice && m.to.inWorkspace !== undefined) {
+    const known = await knownAt(p, m.from, m.tree, ctx.runId);
+    p.workspaces.note(ctx.runId, { relPath: m.to.inWorkspace, sha256: m.tree, ...known });
+    files.push({ path: m.from.real, sha256: m.tree });
+  } else for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
   p.workspaces.take(ctx.runId, files);
   // Something else can have come to stand at the new place, and only what this copy has made may go again.
   const beside = temporaryFor(m.to.real);
   try {
     requireOpen(hold);
     // A link in it could lead anywhere.
-    await cp(m.from.real, beside, {
-      ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
-      ...{
-        mode: constants.COPYFILE_FICLONE,
-        filter: (path) => !hold.signal.aborted && !lstatSync(path).isSymbolicLink(),
-      },
-    });
+    if (m.from.hostChoice) {
+      const file = await fromHost(requireHost(p.host), placeOf(m.from));
+      if (file.sha256 !== m.tree) throw new XinuError('conflict', 'The file changed. Copy it again.');
+      await writeFile(beside, file.data, { flag: 'wx' });
+    } else
+      await cp(m.from.real, beside, {
+        ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
+        ...{
+          mode: constants.COPYFILE_FICLONE,
+          filter: (path) => !hold.signal.aborted && !lstatSync(path).isSymbolicLink(),
+        },
+      });
     // Closed meanwhile: what was copied by then goes, too.
     requireOpen(hold);
     await moveTo(beside, m.to.real);
@@ -346,7 +382,7 @@ async function takeCopy(
     await removeTree(beside);
     throw diskError(e);
   }
-  const links = thingsUnder(m.from.real).length - files.length;
+  const links = m.from.hostChoice ? 0 : thingsUnder(m.from.real).length - files.length;
   const left = links === 0 ? '' : ` ${links} ${links === 1 ? 'link was' : 'links were'} left out.`;
   const note = `This is a copy; the original stays where it is.${left}`;
   return { origin: 'system', content: facts({ from: nameOf(m.from), to: nameOf(m.to), copied: true, note }) };
@@ -458,7 +494,7 @@ export const targetOfTrash = (t: Trashing): JsonObject => ({ ...thingsOf(t), kee
 export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext): Promise<ToolResult> {
   const plan = await planTrash(p, args, ctx);
   requireAllowed(ctx, plan.all, thingsOf(plan));
-  if (saysKept(ctx.approved?.target) && !plan.isKept)
+  if ((saysKept(ctx.approved?.target) || plan.all.some((at) => at.hostChoice)) && !plan.isKept)
     throw new XinuError(
       'conflict',
       'there is no room to keep a copy for Undo any more. Nothing was moved; try again, and the owner is asked',
@@ -484,7 +520,8 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
         await requireSame(at.real, tree);
         requireOpen(hold);
         requireNoStop(stop);
-        await p.toTrash(at.real, signal);
+        if (at.hostChoice) await requireHost(p.host)().call('files.trash', { place: placeOf(at) });
+        else await p.toTrash(at.real, signal);
       };
       try {
         if (at.folderId === undefined || !plan.isKept) await act();

@@ -8,7 +8,7 @@ import { wordsOfItem } from './signed-words.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';
 import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
-import { isLocalOnlyKey, isSetting, mcpServer } from './settings.ts';
+import { SECOND_LOOK, isBrake, isLocalOnlyKey, isSetting, mcpServer } from './settings.ts';
 import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } from './signed-items.ts';
 import { refusedWhom } from './untold.ts';
 
@@ -29,6 +29,7 @@ export type SettingItem = { kind: (typeof ITEM_KINDS)[number]; key: string; valu
 export type FolderItem = {
   kind: 'folder';
   folderId: string;
+  hostChoice?: string;
   path: string;
   access: 'read' | 'write';
   space: string;
@@ -36,7 +37,7 @@ export type FolderItem = {
   place?: 'own' | 'copied' | 'shared' | 'unknown';
   copiedBy?: string;
 } & JsonObject;
-export type FoundPlace = Pick<FolderItem, 'place' | 'copiedBy'>;
+export type FoundPlace = Pick<FolderItem, 'place' | 'copiedBy' | 'hostChoice'>;
 const SPACE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const wrong = (why: string): never => {
   throw new XinuError('invalid_argument', why);
@@ -75,8 +76,8 @@ export function settingItem(v: Json): SettingItem {
   if (known === undefined || typeof key !== 'string' || !ITEM_KEY.test(key) || value === undefined)
     return wrong('this is no item');
   checkValue(known, key, value);
-  // Off is how a space begins, so no row has to go on saying it.
-  return { kind: known, key, value: isLocalOnlyKey(key) && value === false ? null : value };
+  // Off is how each of these begins, so no row has to go on saying it.
+  return { kind: known, key, value: isBrake(key) && value === false ? null : value };
 }
 
 /**
@@ -126,6 +127,10 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
       if (value !== null && typeof value !== 'boolean') wrong('"This Mac only" is on or off');
       return;
     }
+    if (key === SECOND_LOOK) {
+      if (value !== null && typeof value !== 'boolean') wrong('the second look is on or off');
+      return;
+    }
     if (isAccessKey(key) || SEND_KEY.test(key)) return checkAccess(key, value);
     if (key === HOST_APPROVAL) {
       if (value !== null && value !== 'allow') wrong('this is allowed or not set');
@@ -154,7 +159,13 @@ export function folderItem(given: readonly Json[], newId: () => string, found?: 
   if (access !== 'read' && access !== 'write') return wrong('a folder is for reading or writing');
   if (Object.hasOwn(v, 'place') || Object.hasOwn(v, 'copiedBy'))
     return wrong('who else has a folder is found out here');
-  return { ...v, kind: 'folder', folderId: newId(), path, access, space, ...found };
+  if (v['hostChoice'] !== undefined && v['hostChoice'] !== found?.hostChoice)
+    return wrong('Choose this folder again in Xinu Host.');
+  // ULIDs start with 0..7. H and a prefix of the random host choice bind the signed id to that choice,
+  // even if a restored row says daemon. The suffix distinguishes signatures for the same folder.
+  const id = newId();
+  const folderId = found?.hostChoice ? 'fld_H' + found.hostChoice.slice(4, 19) + id.slice(-10) : id;
+  return { ...v, kind: 'folder', folderId, path, access, space, ...found };
 }
 
 /** What each item changes: the line that is signed letter by letter, and what it means in sentences of code. */

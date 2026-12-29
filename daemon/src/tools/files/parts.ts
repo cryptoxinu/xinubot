@@ -1,5 +1,6 @@
 import { isAbsolute, normalize } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Helper } from '../../helper/client.ts';
 import { XinuError } from '../../errors.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import type { KnownFile } from '../../store/file-records.ts';
@@ -8,7 +9,7 @@ import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
 import { bearing } from '../outcome.ts';
 import type { FolderHold, Folders } from '../paths/folders.ts';
-import type { PathGuard, Resolved } from '../paths/guard.ts';
+import { type PathGuard, type Resolved, forRead } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
 import type { DiskOf } from './local-volume.ts';
@@ -18,6 +19,8 @@ import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
 export interface FileParts {
+  deviceOf?: (path: string) => Promise<number>;
+  host?: () => Pick<Helper, 'call'>;
   guard: PathGuard;
   folders: Folders;
   workspaces: Workspace;
@@ -117,7 +120,7 @@ export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels
 
 /** The path of something that may be read, or why it may not. `outside` still needs the owner's word. */
 export function readable(p: FileParts, input: string, runId: string): Resolved {
-  const at = p.guard.resolve(input, runId);
+  const at = forRead(p.guard, input, runId);
   if (at.zone === 'sensitive')
     throw new XinuError(
       'policy_blocked',
@@ -158,8 +161,8 @@ export function holdOf(p: FileParts, all: readonly Resolved[], ctx: ToolContext)
   const theirs = all.filter((at) => at.folderId !== undefined);
   try {
     const isSame = (at: Resolved): boolean => {
-      const now = p.guard.zoneOf(at.real, ctx.runId);
-      return now.zone === at.zone && now.folderId === at.folderId;
+      const now = at.hostChoice ? forRead(p.guard, at.real, ctx.runId) : p.guard.zoneOf(at.real, ctx.runId);
+      return now.zone === at.zone && now.folderId === at.folderId && now.hostChoice === at.hostChoice;
     };
     if (theirs.every(isSame))
       return p.folders.hold(ctx.space, [...new Set(theirs.flatMap((at) => at.folderId ?? []))]);

@@ -35,6 +35,17 @@ test('limits: the numbers of rules 28 to 30, and smaller ones for a smaller wind
     }
 });
 
+test('limits: with long texts of the owner before it a compaction keeps less, and still does not call for the next', () => {
+  for (const contextTokens of [32_000, 64_000, 200_000]) {
+    const model = { contextTokens, maxOutputTokens: 64_000 };
+    const usual = contextLimits(model, 'attended');
+    assert.deepEqual(contextLimits(model, 'attended', 7_000), usual, 'a short prefix changes nothing');
+    const l = contextLimits(model, 'attended', 18_000);
+    assert.ok(18_000 + l.log + l.owner + l.recent < l.betweenTurns, `${contextTokens}`);
+    assert.equal(l.betweenTurns, usual.betweenTurns);
+  }
+});
+
 test('limits: the largest texts of new input are cut to what is left, and each names its whole', () => {
   const small = [user('short'), result('c1', 'also short')];
   assert.deepEqual(fit(small, 1_000), { entries: small, wholes: [] });

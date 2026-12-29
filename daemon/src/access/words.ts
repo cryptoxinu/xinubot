@@ -25,6 +25,9 @@ const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const NUMBERS =
+  'Tell you your steps, sleep, resting pulse and training from Apple Health, once you have switched them on yourself. Only a model on your own host may read them';
+const ON_X = 'Read your posts on X, the answers to them and a conversation there, for what X charges you';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
@@ -39,6 +42,9 @@ const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const WIKI = 'Read the wiki that it keeps of your people, matters and subjects, and where each line is from';
+const WIKI_ORDERS =
+  'Start a page of that wiki when you say so, and add to it what you name. It writes no line there by itself';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
@@ -63,7 +69,8 @@ const LOOKING_UP = 'looking something up on a site where you told it to look or 
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
-const BOTS = 'Read and export your bots, and suggest changes to them';
+const BOTS =
+  'Read and export your bots, suggest changes to them, and give one the picture that you sent for it';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
 const SYSTEMS =
   'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
@@ -100,10 +107,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
+  'skills.learned': TOOLS,
   'skills.propose':
     'Show you a better way to do something it does for you, which it keeps only when you say so',
   'skills.learn':
     'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
+  'plug_ins.add': 'Look at a plug-in from a link and put it before you. Only you install it and turn it on',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,
@@ -151,6 +160,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.close': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
+  'health.read': NUMBERS,
   'mail.search': MAIL,
   'find.search': FIND,
   'find.hand_over': FIND,
@@ -182,15 +192,26 @@ const ROWS: Readonly<Record<string, string>> = {
   'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
   'bots.propose': BOTS,
+  'bots.picture': BOTS,
   'bots.export': BOTS,
+  'bots.bring_over':
+    'Turn the text of an old bot that you put into the chat into a draft, which makes no bot by itself',
   'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
+  'memory.risk': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
+  'wiki.index': WIKI,
+  'wiki.page': WIKI,
+  'wiki.source': WIKI,
+  'wiki.start': WIKI_ORDERS,
+  'wiki.name': WIKI_ORDERS,
+  'wiki.add': WIKI_ORDERS,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'vault.find': 'See the names of what is in your vault, never a value',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -244,6 +265,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'systems.pause': SYSTEMS,
   'systems.rollback': SYSTEMS,
   'systems.remove': SYSTEMS,
+  'x.mine': ON_X,
+  'x.replies': ON_X,
+  'x.conversation': ON_X,
+  'x.hand_off':
+    'Make a card with a button that opens a page of X, filled in, for what X lets no program do. You press there yourself',
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -252,8 +278,11 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault:
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
+  'vault.use':
+    'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
+  files: 'Opening a Mac folder you have not chosen and signed for this space',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   house:
@@ -290,6 +319,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'mail.leave_list': 'Asking a mailing list to take you off',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
+  'x.delete_own': 'Deleting a post of yours on X',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };
@@ -307,7 +337,7 @@ export const neverWords = (what: string): string => said(wordsOfNever(what), wha
 
 /** What no bot does, whatever the owner answers: a block stops it, or no tool has a way there. All else of `NEVER` asks. */
 const OFF: ReadonlySet<string> = new Set(
-  ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
+  ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
 );
 /** Whether this sentence of `neverWords` tells of something that stays off, and not of something that asks. */
 export const staysOff = (sentence: string): boolean => OFF.has(sentence);

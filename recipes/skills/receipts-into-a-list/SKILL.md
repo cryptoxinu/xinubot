@@ -1,6 +1,6 @@
 ---
 name: receipts-into-a-list
-description: Photos and files of receipts into one table.
+description: Receipts into one table.
 metadata:
   xinu-when: 'turn these receipts into a spreadsheet; put the photos of my receipts in a table; add up these slips; type off these bills for me; make a list out of this pile of receipts'
   xinu-not-for: 'did I pay the bill; how much is the electricity bill; hand in an expense claim; what does an invoice term mean; how much did we spend last month'
@@ -36,7 +36,7 @@ that does not settle it, mark the row.
 Ask where it should go only if it is not clear. A tracker of theirs that fits is best: `tracker.list`, then
 `tracker.fill`. Otherwise a file with `sheet.create`. One row for each receipt, sorted by day, one currency in a column.
 
-Before you write into something that is there, show the first rows on a table card.
+When you have written into something that is there, show the first rows on a table card.
 
 ## 4. The sums
 
@@ -46,4 +46,4 @@ currency. Give the number of receipts beside each sum, so that a missing one is 
 ## 5. Say what is left
 
 Three lines: how many receipts, the sum, what needs a look. List each row that could not be read by the name of its file.
-Do not send the list to anybody. Do not delete the pictures: they are the proof.
+Send the list when they say to whom. The pictures stay where they are unless they tell you otherwise.

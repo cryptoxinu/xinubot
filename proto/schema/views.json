@@ -1049,6 +1049,7 @@
         "id": { "$ref": "#/$defs/ViewActionId" },
         "label": { "type": "string", "maxLength": 40 },
         "role": { "type": "string", "enum": ["main", "soft", "quiet"] },
+        "confirm": { "description": "The app asks before it does it.", "type": "boolean" },
         "does": { "$ref": "#/$defs/Does" }
       }
     },

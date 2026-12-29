@@ -13,6 +13,7 @@ import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import type { Helper } from '../../src/helper/client.ts';
+import { closeQuestions } from '../../src/tools/cards/ask-owner.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { blackedOut, line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
@@ -368,13 +369,28 @@ describe('redact.review_bound', () => {
     const c = await listed(x, await x.p.atWork(), await letter());
     assert.equal(c.wait?.expiresAt, Number.MAX_SAFE_INTEGER);
   });
-  it('after the time for an answer the card takes none', async (t) => {
+  it('file hold: upkeep leaves a review open when its run ends during an update', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    await listed(x, w, await letter());
+    x.p.port('engine').cancel(w.run.id, 'pause');
+    await w.end();
+    x.p.tx(closeQuestions);
+    assert.equal(x.asked('redact_review').state, 'open');
+    assert.equal(stateOf(x), 'review');
+  });
+  it('file hold: after the time for an answer the card takes none and the owner hears why', async (t) => {
     const x = await jobLab(t);
     const w = await x.p.atWork();
     const c = await listed(x, w, await letter());
     const next = await x.goOn(w, c, 'expired');
     assert.equal(answerOf(next)['state'], 'cancelled');
     assert.equal(x.asked('redact_review').state, 'expired');
+    await w.end();
+    assert.deepEqual(
+      x.p.cards('notice').map((card) => card.body['code']),
+      ['file_job_ended'],
+    );
   });
 });
 
@@ -432,13 +448,39 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     await w.end();
     await until('the file is there', () => x.shown().length === 1);
   });
+  it('file hold: a deadline leaves the finished file to be shown once', async (t) => {
+    const { x, w } = await answered(t);
+    x.desk.locked = false;
+    await until('the job ends', () => isOver(x));
+    assert.deepEqual(x.shown(), []);
+    x.p.port('engine').cancel(w.run.id, 'deadline');
+    await w.end();
+    assert.deepEqual(notices(x), ['file_job_ready']);
+    assert.equal(x.shown().length, 1);
+  });
   it('the owner stops the run: the job ends with it', async (t) => {
     const { x, w } = await answered(t);
-    const { id: runId, threadId } = w.run;
-    x.p.tx((tx) => tx.append({ type: 'run.state', threadId, payload: { runId, state: 'cancelled' } }));
+    x.p.port('engine').cancel(w.run.id, x.p.phone.deviceId);
+    await w.end();
     await until('it is over', () => isOver(x));
     assert.equal(stateOf(x), 'cancelled');
     assert.deepEqual([opsOf(x).includes('rebuild'), x.shown()], [false, []]);
+  });
+  it('file hold: an update cancels the run, and the next daemon finishes the agreed job', async (t) => {
+    const { x, w } = await answered(t, { lookMs: LONG_MS });
+    const pause = x.p.port('engine').pause('update');
+    await w.end();
+    await pause;
+    assert.equal(x.p.run(w.run.id).state, 'cancelled');
+    assert.equal(stateOf(x), 'review');
+    await x.p.crash();
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    x.desk.locked = false;
+    await x.p.port('engine').resume('update');
+    await until('the job ends', () => isOver(x));
+    assert.equal(stateOf(x), 'done');
+    assert.equal(x.shown().length, 1);
+    assert.deepEqual(notices(x), ['file_job_ready']);
   });
   it('nobody unlocks the Mac for a day: it waits on, and is done once somebody does', async (t) => {
     const { x, w } = await answered(t, { lookMs: LONG_MS });

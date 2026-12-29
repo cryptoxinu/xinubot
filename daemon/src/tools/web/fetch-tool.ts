@@ -18,7 +18,7 @@ import { LOCAL_ONLY } from './search-tool.ts';
 
 export const FETCH_TOOL = 'web_fetch';
 /** Of one page (rule 24), and of all pages of a call, which share it. */
-const PAGE_CHARS = 24_000;
+export const PAGE_CHARS = 24_000;
 const CALL_CHARS = 48_000;
 /** With the facts of each page and its boundary. */
 const MOST_CHARS = CALL_CHARS + 16_000;
@@ -92,11 +92,14 @@ export function fetchTool(p: FetchParts): Tool {
       if (d.answer === 'ask')
         return refused('needs_approval', 'the owner has to allow this one: open it in a call of its own');
       const rule = d.rules.at(-1)?.ruleId ?? 'unknown';
-      const why = p.policy().refusalText(d) ?? `this is not allowed (rule ${rule})`;
+      const why = p.policy().refusalText(d) ?? `a rule stops this address (${rule}). Take another source`;
       return refused(p.policy().refusalCode(d), why);
     } catch (e) {
       if (e instanceof XinuError) return refused(e.code, e.message);
-      return refused('policy_blocked', 'this could not be judged, so it is not opened');
+      return refused(
+        'policy_blocked',
+        'this could not be judged just now, so it was not opened. Try it once more later',
+      );
     }
   };
 
@@ -295,10 +298,12 @@ export type FetchItem =
       status: 'error';
       requestedUrl: string;
       error: { code: string; message: string; retryable: boolean };
+      /** With `sameHost`: the address at another site to which this one sends on. Nobody asked there. */
+      sentTo?: string;
     };
 /**
  * `maxAgeMs`: how old a kept copy may be at most. `whole`: all of its text, for code that compares it. `select`: the places
- * that are wanted by themselves, as a CSS selector. `by`: the automation that looks, whose threads say who may be told of
+ * that are wanted by themselves, as a CSS selector. `sameHost`: a page that sends on to another host is not followed. `by`: the automation that looks, whose threads say who may be told of
  * it. Of `owner` nobody knows from which device, so no card is made.
  */
 export type FetchPage = (
@@ -307,7 +312,7 @@ export type FetchPage = (
   by: 'owner' | { bot: string; slug: string },
   signal?: AbortSignal,
   maxAgeMs?: number,
-  how?: { whole?: true; select?: string },
+  how?: { whole?: true; select?: string; sameHost?: true },
 ) => Promise<FetchItem>;
 
 export const pageForOwner =
@@ -317,7 +322,17 @@ export const pageForOwner =
     const { select } = how;
     const audience = by === 'owner' ? 'nobody' : p.store().readTx((r) => audienceOfAutomation(r, by));
     const order = { space, url, audience, signal, maxAgeMs, ...(select === undefined ? {} : { select }) };
-    const x = await p.pages.open({ ...order, ...(reader === undefined ? {} : { reader }) });
+    const sent: { sentTo?: string } = {};
+    const mayGo = (next: URL): void => {
+      if (next.hostname === URL.parse(url)?.hostname) return;
+      sent.sentTo = next.href;
+      throw new XinuError('policy_blocked', 'the site sends to another site');
+    };
+    const x = await p.pages.open({
+      ...order,
+      ...(reader === undefined ? {} : { reader }),
+      ...(how.sameHost === true ? { mayGo } : {}),
+    });
     if (x.status === 'not_read')
       return {
         ...{ status: 'not_read', requestedUrl: url, reason: x.reason, browser: p.hasBrowser() },
@@ -325,7 +340,7 @@ export const pageForOwner =
       };
     if (x.status === 'error') {
       const { code, message, retryable } = x.error;
-      return { status: 'error', requestedUrl: url, error: { code, message, retryable } };
+      return { status: 'error', requestedUrl: url, error: { code, message, retryable }, ...sent };
     }
     const { finalUrl, title, via, text, note, publishedAt, author, parts } = x.page;
     const { piece, nextOffset } = pieceOf(text, 0, how.whole === true ? Infinity : CALL_CHARS);

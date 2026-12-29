@@ -20,7 +20,7 @@ import { requireSight } from '../trackers/store.ts';
 import type { FieldDef } from '../trackers/types.ts';
 import { shown } from '../trackers/values.ts';
 import { withoutUnseen } from '../documents/make/letters.ts';
-import { isOwnWork, readBefore } from './read-before.ts';
+import { type History, historyOf } from './read-before.ts';
 import type { FieldType } from './template.ts';
 
 /** Where a value comes from. A model names the place, and code reads the value there (rule 4). */
@@ -96,6 +96,13 @@ export interface Read {
   /** Of the owner's words: the whole message that holds the quote. */
   message?: string;
 }
+
+/** Nothing is read for a document whose fields all come from trackers or the owner. */
+export function previous(p: SourceParts, ctx: ToolContext, sources: readonly SourceRef[]): () => History {
+  const refs = new Set(sources.flatMap((s) => ('read' in s ? [s.read.ref] : [])));
+  let history: History | undefined;
+  return () => (history ??= p.store().readTx((r) => historyOf(r, ctx.blobs, ctx.threadId, refs)));
+}
 /**
  * `type`: what the template says of the field. Without one the value itself says it. `before`: what the field holds now. A date
  * without a year keeps the year of that.
@@ -105,6 +112,7 @@ export async function readSource(
   ref: SourceRef,
   ctx: ToolContext,
   o: { type?: FieldType; before?: Field },
+  history: () => History,
 ): Promise<Read> {
   if ('tracker' in ref) return p.store().readTx((r) => cell(r, ref.tracker, ctx, o.type));
   if ('ownerWords' in ref) {
@@ -118,9 +126,8 @@ export async function readSource(
   }
   const { quote } = ref;
   if ('read' in ref) {
-    const asked = { threadId: ctx.threadId, ref: ref.read.ref, holds: (text: string) => holds(text, quote) };
-    const found = p.store().readTx((r) => readBefore(r, ctx.blobs, asked));
-    if (found === null)
+    const found = history().read(ref.read.ref, (text) => holds(text, quote));
+    if (found === undefined)
       return wrong('no page or mail with this ref that was read in this conversation holds the quote');
     const field = {
       ...formed(quote, found.text, o),
@@ -141,7 +148,7 @@ export async function readSource(
   if (text === undefined || !holds(text, quote)) return wrong('the quote does not stand in this file');
   const tag = tags.input ?? '';
   const { labels, origin } = await file.knownOf(tag);
-  if (origin === 'agent' || p.store().readTx((r) => isOwnWork(r, ctx.blobs, ctx.threadId, tag)))
+  if (origin === 'agent' || history().isOwnWork(tag))
     return wrong('you wrote this file yourself, so it proves nothing. Name the place that its value is from');
   const name = plainName(file.name, tag);
   return {

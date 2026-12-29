@@ -109,6 +109,8 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * without a word (rule 39). `unknown` is for one that cannot say it: that is never taken for gone.
    */
   recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  /** This source manages its own outage reminder and retries. A missing answer never expires its firing. */
+  keepsPending?: true;
   /**
    * The same for a source that has to ask its service, right before the work: outside any transaction, for 30 seconds at
    * most. If it throws or is late, all of them are asked for again.

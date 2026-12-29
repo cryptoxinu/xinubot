@@ -20,6 +20,10 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   SIM_OS: '27.2'
   SIM_DEVICE: iPhone 17
+  # Two of ten machines waited more than five minutes for the first byte of the checkout, and their tests were cut off. Git
+  # gives up a connection that brings nothing for a minute, and the checkout tries again.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 
 jobs:
   # At most five jobs on a Mac run at once, for all lanes together. So a lane asks only for those it can break, and only
@@ -108,15 +112,15 @@ jobs:
   # What several finished lanes are joined in is waited for by all of them, so it takes more machines.
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         part: >-
           ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
-          && '["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]'
-          || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}
+          && '["1/12", "2/12", "3/12", "4/12", "5/12", "6/12", "7/12", "8/12", "9/12", "10/12", "11/12", "12/12"]'
+          || '["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]') }}
     # Each part says so when its tests have passed; `linux` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
@@ -129,12 +133,31 @@ jobs:
       part_8: ${{ steps.passed.outputs.part_8 }}
       part_9: ${{ steps.passed.outputs.part_9 }}
       part_10: ${{ steps.passed.outputs.part_10 }}
+      part_11: ${{ steps.passed.outputs.part_11 }}
+      part_12: ${{ steps.passed.outputs.part_12 }}
     env:
       PART: ${{ matrix.part }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # Fetching one commit took 461s in part 6 of train 28. Retry a stalled transfer
+      # in a fresh directory, up to two retries of 90 seconds each.
+      - name: Check out the public commit
+        run: |
+          set -eu
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          for attempt in 1 2 3; do
+            repo="$dir/$attempt"
+            git init --quiet "$repo"
+            git -C "$repo" remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            if timeout -k 10s 90s git -C "$repo" fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"; then
+              git -C "$repo" update-ref "refs/remotes/origin/$GITHUB_REF_NAME" "$GITHUB_SHA"
+              mv "$repo/.git" .
+              git switch --quiet -c "$GITHUB_REF_NAME" --track "origin/$GITHUB_REF_NAME"
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              exit 0
+            fi
+          done
+          exit 1
       - uses: ./.github/actions/setup
       - run: pnpm test --part "$PART"
       - id: passed
@@ -164,13 +187,15 @@ jobs:
             ${{ needs.test.outputs.part_8 }}
             ${{ needs.test.outputs.part_9 }}
             ${{ needs.test.outputs.part_10 }}
+            ${{ needs.test.outputs.part_11 }}
+            ${{ needs.test.outputs.part_12 }}
         run: |
           # shellcheck disable=SC2086
           tests="$(echo $TESTS)"
           echo "static: $STATIC; test: $tests"
           [ "$STATIC" = yes ] || { echo '::error::static has not passed; no Mac is asked'; exit 1; }
           case "$tests" in
-            '1/8 2/8 3/8 4/8 5/8 6/8 7/8 8/8' | '1/10 2/10 3/10 4/10 5/10 6/10 7/10 8/10 9/10 10/10') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
+            '1/10 2/10 3/10 4/10 5/10 6/10 7/10 8/10 9/10 10/10' | '1/12 2/12 3/12 4/12 5/12 6/12 7/12 8/12 9/12 10/12 11/12 12/12') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::not every part of the tests has passed: $tests; no Mac is asked"; exit 1 ;;
           esac
 
@@ -278,6 +303,8 @@ jobs:
         part: ['1/9', '2/9', '3/9', '4/9', '5/9', '6/9', '7/9', '8/9', '9/9']
     env:
       PART: ${{ matrix.part }}
+      # With Siri, the share menu and the widgets, which a release has only when the owner says so.
+      XINU_SURFACES: 'YES'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

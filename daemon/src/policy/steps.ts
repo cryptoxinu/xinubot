@@ -23,7 +23,9 @@ import {
 import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
+import { isAlsoAsked } from './owners-run.ts';
 import { bareSubject } from './readers.ts';
+import { holdsHealth, ofHealthRun } from '../tools/labels.ts';
 import { automationForbidsTools, isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
 import { refusalFor } from './untold.ts';
@@ -35,6 +37,16 @@ const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId })
 const TO_OWNER = new Set(['ask_owner', 'ask_secret', 'send_card', 'vault_catch']);
 /** Looking for a tool gives none. */
 const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
+/** A run below takes the label along, and what it answers has it too. */
+const BELOW = new Set(['consult_bot', 'spawn_task']);
+/**
+ * What only looks on this host. A search of a mailbox or of a page would carry the number out in its words, so a tool that
+ * is not here is closed to a run that has one, and so is every new tool until somebody puts it here (R-642).
+ */
+const LOOKS_HERE = new Set([
+  ...['health_numbers', 'memory', 'session_search', 'files', 'doc', 'sheet', 'look', 'file_job', 'find_file'],
+  ...['skill', 'task', 'tracker', 'schedule'],
+]);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({
@@ -73,6 +85,7 @@ function settingBlock(c: Case): Fired | null {
   const { a, t, run, external } = c;
   const { tool, operation } = a;
   const sink = sinkOf(c)?.kind;
+  if (isOfHealth(c) && !staysWithNumbers(c)) return fired(3, 'health.stays');
   if ((sink === 'listed_search' || sink === 'listed_reader') && staysHere(c))
     return fired(3, 'setting.local_only');
   if (settingOf(t, { bot: run.bot, space: run.space, tool, operation }) === 'block')
@@ -93,17 +106,38 @@ function settingBlock(c: Case): Fired | null {
   return null;
 }
 
+/** Whether this run has a number from Apple Health before it, or something that was made with one (R-642). */
+const isOfHealth = ({ a, t, run }: Case): boolean =>
+  holdsHealth(a.labels) || holdsHealth(ofHealthRun(t, run.id));
+/** Such a run looks things up in here and speaks to the owner. It saves nothing and asks nobody outside. */
+const staysWithNumbers = (c: Case): boolean =>
+  ALWAYS_THERE.has(c.a.tool) ||
+  BELOW.has(c.a.tool) ||
+  (LOOKS_HERE.has(c.a.tool) &&
+    !c.external &&
+    c.a.effect === 'read' &&
+    c.account === null &&
+    sinkOf(c) === null);
+
 /** Whether anything in this context belongs to a space whose text goes to no search and no page reader (R-266). */
 const staysHere = (c: Case): boolean =>
   [c.run.space, ...c.a.labels.spaces].some((space) => isLocalOnly(c.t, space));
 
-/** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
+/**
+ * What an automation began has the tools that its version names, what tells the owner, and the little that the owner can ask
+ * for while it is at work. So has all below it.
+ */
 function inAutomation(c: Case): boolean {
   const { a, t, run } = c;
   if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
-  return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);
+  return (
+    work === null ||
+    ALWAYS_THERE.has(a.tool) ||
+    names(work.tools, a.tool, a.operation) ||
+    isAlsoAsked(t, run.id, a.tool, a.operation)
+  );
 }
 
 /** A server's tools are the bot's only when it may use the server, reads included (L28a). */
@@ -177,7 +211,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture'],
+  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture', 'plug_in.add'],
 ]);
 
 /**

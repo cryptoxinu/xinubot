@@ -29,6 +29,7 @@ import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { ReadOrder } from '../../src/policy/order-reader.ts';
+import type { SecondLook } from '../../src/policy/second-look.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -46,7 +47,7 @@ import { Tools } from '../../src/tools/registry.ts';
 import type { Health } from '../../src/works.ts';
 import { type Call, fixtureSpecs, fixtureSubjects } from '../fakes/fixture-tools.ts';
 import { Counting } from './counting.ts';
-import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.ts';
+import { type AtWork, type EngineTest, GB, atWork, queueRun, rest } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { signEveryday, signSheet } from './mandates.ts';
@@ -136,6 +137,8 @@ export interface PolicyTest {
   atWork(
     o?: { thread?: string; device?: string; words?: string } & Record<string, SqlValue>,
   ): Promise<AtWork>;
+  /** The same for work that a time began: nobody watches it, and the owner has said nothing in it. */
+  onTime(thread?: string): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
   judge(ctx: { run: Run }, call: Call, more?: Partial<ProposedAction>): Promise<Decision>;
@@ -217,6 +220,8 @@ export async function policyStart(
     dir?: DataDir;
     /** Plays the model that reads an order of the owner. */
     readOrder?: ReadOrder;
+    /** Plays the second model that looks at an act before it goes. */
+    secondLook?: SecondLook;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -289,6 +294,7 @@ export async function policyStart(
         module: policyModule({
           dir: f.dir,
           ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+          ...(o.secondLook === undefined ? {} : { secondLook: o.secondLook }),
         }),
         whenPaused: true,
       },
@@ -393,6 +399,18 @@ export async function policyStart(
       if (mode === 'run_everything') p.everything(w.run.bot);
       return w;
     },
+    onTime: (thread = p.thread()) =>
+      atWork(p as unknown as EngineTest, () => {
+        const id = queueRun({ ...p, e: { newId } } as unknown as EngineTest, { thread });
+        tx((t) =>
+          t
+            .prepare(
+              'UPDATE runs SET (bot, space) = (SELECT bot, space FROM threads WHERE id = ?) WHERE id = ?',
+            )
+            .run([thread, id]),
+        );
+        engine().notify(thread);
+      }),
     device(name, more = {}) {
       const s = newSigner(newId('dev'));
       tx((t) => enrol(t, s, { at: clock.now(), ...more }));

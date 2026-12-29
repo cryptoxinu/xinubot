@@ -83,31 +83,33 @@ function mailOf(facts: JsonObject, id: string): string {
   ].join(', ');
 }
 
-/**
- * The page or the mail with this name in which the words stand, the newest first. `ref`: the address of a page or the mark
- * that it is cited with, or the id of a mail.
- */
-export function readBefore(
-  r: Reader,
-  blobs: Blobs,
-  o: { threadId: string; ref: string; holds: (text: string) => boolean },
-): ReadBefore | null {
-  for (const { text, labels } of callsIn(r, blobs, o.threadId)) {
-    if (!text.includes(o.ref)) continue;
-    const facts = factsOf(text);
-    for (const [, what = '', , of, said = ''] of text.matchAll(SAID)) {
-      const mark = what.split(' ').at(-1) ?? '';
-      const url = of === 'the site' ? pageOf(facts, mark) : null;
-      if ((o.ref !== mark && o.ref !== url) || !o.holds(said)) continue;
-      return { name: url === null ? mailOf(facts, mark) : `The page ${url}`, text: said, labels };
-    }
-  }
-  return null;
+export interface History {
+  read(ref: string, holds: (text: string) => boolean): ReadBefore | undefined;
+  isOwnWork(sha256: string): boolean;
 }
 
-/** Whether a bot wrote this file here out of its own words. Such a file proves nothing that stands in it. */
-export function isOwnWork(r: Reader, blobs: Blobs, threadId: string, sha256: string): boolean {
-  for (const { tool, operation, text } of callsIn(r, blobs, threadId))
-    if (WRITES[tool]?.includes(operation) === true && text.includes(sha256)) return true;
-  return false;
+/** One pass per document. Keep only the cited pages and mails, newest first, and results of file writers. */
+export function historyOf(r: Reader, blobs: Blobs, threadId: string, refs: ReadonlySet<string>): History {
+  const byRef = new Map<string, ReadBefore[]>();
+  const writes: string[] = [];
+  for (const { tool, operation, text, labels } of callsIn(r, blobs, threadId)) {
+    if (WRITES[tool]?.includes(operation) === true) writes.push(text);
+    if (refs.size === 0) continue;
+    let facts: JsonObject | undefined;
+    for (const [, what = '', , of, said = ''] of text.matchAll(SAID)) {
+      facts ??= factsOf(text);
+      const mark = what.split(' ').at(-1) ?? '';
+      const url = of === 'the site' ? pageOf(facts, mark) : null;
+      for (const ref of [mark, url]) {
+        if (ref === null || !refs.has(ref) || !text.includes(ref)) continue;
+        const all = byRef.get(ref) ?? [];
+        all.push({ name: url === null ? mailOf(facts, mark) : `The page ${url}`, text: said, labels });
+        byRef.set(ref, all);
+      }
+    }
+  }
+  return {
+    read: (ref, holds) => byRef.get(ref)?.find((source) => holds(source.text)),
+    isOwnWork: (sha256) => writes.some((text) => text.includes(sha256)),
+  };
 }

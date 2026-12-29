@@ -15,6 +15,7 @@ import { registerLinks } from '../web/address-record.ts';
 import { DocsWorker } from './docs.ts';
 import { handoffAnswer } from './handoff.ts';
 import { FileJobs, type JobParts } from './job.ts';
+import { ownerPause } from './rows.ts';
 import { reviewAnswer } from './review.ts';
 import { type ToolParts, fileJobTool } from './tool.ts';
 import { Ways } from './way.ts';
@@ -41,7 +42,11 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
 
   function saw(events: readonly EventRow[]): void {
     for (const e of events) {
-      if (e.type === 'system.paused') jobs?.stopAll();
+      if (e.type === 'system.paused') {
+        const { by } = e.payload as { by: string };
+        if (ownerPause(by)) jobs?.stopAll();
+        else jobs?.park();
+      }
       if (e.type === 'system.resumed') void jobs?.look();
       // The owner has answered, and perhaps no run is left that would go on with it.
       if (e.type === 'filejob.changed' && (e.payload as { state?: string } | null)?.state === 'review')

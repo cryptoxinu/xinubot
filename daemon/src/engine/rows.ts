@@ -1,4 +1,4 @@
-import type { ActionState, JsonObject, Labels, Mode, Needs, Receipt, RunState } from '@xinu/proto';
+import type { ActionState, CardKind, JsonObject, Labels, Mode, Needs, Receipt, RunState } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Decision, StoredFacts } from '../policy/types.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
@@ -184,3 +184,14 @@ export function expectedBackAt(r: Reader, now: number): number | null {
 
 /** A purge took the content of this action and left a marker. */
 export const isBlanked = (a: Action): boolean => 'purged' in a.target;
+
+/** The kinds of cards that such a wait is for. */
+export const CARDS_OF: Readonly<
+  Record<'question' | 'challenge' | 'sign_in' | 'unlock', readonly CardKind[]>
+> = {
+  // A bot that asked for the owner at its computer goes on when it was given back (L54).
+  question: ['question', 'files', 'screen_help', 'secret_form', 'redact_review', 'file_handoff'],
+  challenge: ['challenge'],
+  sign_in: ['sign_in'],
+  unlock: ['notice'],
+};

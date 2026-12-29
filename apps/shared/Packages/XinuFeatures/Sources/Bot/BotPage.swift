@@ -22,7 +22,7 @@ struct BotPage: View {
     ScrollView {
       if let entry = model.entry(bot) {
         LazyVStack(alignment: .leading, spacing: 0) {
-          Hero(entry.face, state: model.state(entry), title: Text(verbatim: entry.face.name))
+          BotHead(entry: entry, model: model, stage: stage)
           cards(entry).padding(.top, Space.page)
           if let kept {
             KeptViewRows(
@@ -103,6 +103,9 @@ struct BotPage: View {
       PageCard(
         "repeat", "Routines", line: RoutineWords.card(entry.face.name), id: "bot.routines"
       ) { go(.surface(RoutinesSurface.route(bot))) }
+      PageCard(
+        SystemWords.symbol, "Systems", line: SystemWords.card(entry.face.name), id: "bot.systems"
+      ) { go(.surface(SystemsSurface.route(bot))) }
       if entry.bot.state == .active {
         PageCard(
           "lightbulb", "Ideas", line: IdeaWords.card(entry.face.name), id: "bot.ideas"

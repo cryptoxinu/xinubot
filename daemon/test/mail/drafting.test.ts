@@ -49,6 +49,15 @@ both('thread.excerpt: the newest whole, without secrets, and who wrote it', asyn
   box.sent({ id: 'm-4', thread: 't-1', subject: 'Re: The offer', text: 'Fine.' });
   const after = await inTime(x, threads.excerpt(thread, 500));
   assert.deepEqual([after.newest.own, after.newestIncomingId], [true, 'm-3']);
+  // What nobody has answered yet, which a question about who writes is looked for in.
+  assert.equal(e.unanswered.length, 1);
+  assert.match(e.unanswered[0]?.text ?? '', /^Eleven\./);
+  // Who wrote it, and where they want the answer.
+  assert.deepEqual(
+    e.unanswered.map(({ id, from }) => [id, from]),
+    [['m-3', ['dana@firm.example', 'dana@firm-mail.example']]],
+  );
+  assert.deepEqual(after.unanswered, []);
   assert.deepEqual(await inTime(x, targets.answersTo(thread)), ['dana@firm-mail.example']);
   // Whichever mail of the thread is named, the newest one says it.
   assert.deepEqual(await inTime(x, targets.answersTo(threadOf(id, 't-1', 'm-1'))), [
@@ -96,6 +105,29 @@ both(
     assert.deepEqual(await last([DANA]), []);
   },
 );
+
+both('thread.waiting: what somebody wrote that has no answer, in whatever thread', async (x, _, id) => {
+  const box = x.box(sam);
+  const { threads } = x.mailPort;
+  const waiting = async (to = [DANA]): Promise<string[]> =>
+    ((await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), to)))) ?? []).map((w) => {
+      // Each says who wrote it and in which conversation, so an answer finds its place.
+      assert.deepEqual([w.from, w.thread.channel, w.thread.account], [DANA, 'mail', id]);
+      return w.text.trim();
+    });
+  assert.deepEqual(await waiting(), []);
+  const now = x.clock.now();
+  box.put({ id: 'm-1', thread: 't-1', at: now - 5 * DAY, subject: 'The offer', text: 'Twelve?' });
+  box.sent({ id: 'm-2', thread: 't-1', at: now - 4 * DAY, subject: 'Re: The offer', text: 'Eleven.' });
+  box.put({ id: 'm-3', thread: 't-2', at: now - 3 * DAY, subject: 'Hello', text: 'Are you a bot?' });
+  box.put({ id: 'm-4', thread: 't-3', at: now - DAY, subject: 'Lunch', text: 'At one?' });
+  box.put({ id: 'm-5', thread: 't-4', at: now - DAY, from: 'Kim <kim@other.example>', text: 'And me?' });
+  assert.deepEqual(await waiting(['dana@FIRM.example']), ['Are you a bot?', 'At one?']);
+  box.sent({ id: 'm-6', thread: 't-2', at: now, subject: 'Re: Hello', text: 'It is me.' });
+  assert.deepEqual(await waiting(), ['At one?']);
+  x.mails.refuse({ status: 503, body: 'later' }, { times: 40 });
+  await assert.rejects(waiting());
+});
 
 both('mail.signature_block: as plain text where the service keeps one', async (x, p, id) => {
   const box = x.box(sam);

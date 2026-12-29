@@ -7,7 +7,7 @@ import type { JSONSchema } from '../models/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { effectOf, writeFacts, writeOnce } from '../tools/files/document-writes.ts';
 import { type FileParts, facts, joined } from '../tools/files/parts.ts';
-import { forAnswer } from '../tools/cards/for-answer.ts';
+import { untilAnswer } from '../tools/cards/for-answer.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { MadeBody, Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { whyOf } from './handoff.ts';
@@ -158,20 +158,21 @@ export function fileJobTool(p: ToolParts): Tool {
   function waiting(
     row: JobRow,
     ctx: ToolContext,
-    { expiresAt }: { expiresAt: number } = forAnswer(ctx),
+    { expiresAt }: { expiresAt: number } = { expiresAt: untilAnswer(ctx) },
   ): ToolResult {
     const { id, review, handoff } = row;
-    if (review?.card === undefined && handoff?.card === undefined) {
+    let card = review?.card ?? handoff?.card;
+    if (card === undefined) {
       const make = (t: Tx): MadeBody => {
         const own = JobRows.in(t, id);
         if (own?.state !== 'review') throw new XinuError('conflict', 'this job is over');
         const { body, words: fallback } = askingCard(own);
-        return { body, fallback, then: (card) => noteCard(t, own, card) };
+        return { body, fallback, then: (made) => noteCard(t, own, made) };
       };
-      ctx.cards.create(askingCard(row).kind, make, labelsOfCard(row));
+      card = ctx.cards.create(askingCard(row).kind, make, labelsOfCard(row));
     }
     // The wait carries its job, as one answer may wake several calls of a run.
-    return { ...told(row), wait: { needs: 'question', shown: id, expiresAt } };
+    return { ...told(row), wait: { needs: 'question', card, shown: id, expiresAt } };
   }
 
   /** What the owner has said, or that there was no answer. Also right for a job that is over, and when it is called again. */

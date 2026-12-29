@@ -1,6 +1,6 @@
 ---
 name: follow-up
-description: Who has not answered, and a short reminder to each.
+description: Who has not answered, and a reminder.
 metadata:
   xinu-when: 'who still owes me an answer; I never heard back from them; chase them up about my mail; nudge the people who did not reply; which of my requests are still unanswered'
   xinu-not-for: 'remind me at six; answer this mail; reply with yes; did somebody write; what do I still have to do; send it now'
@@ -44,7 +44,7 @@ stand in one line below it, with the day on which they are due.
 
 ## 4. The reminder
 
-For the ones they choose, `draft_message` in the same thread. Three sentences:
+For the ones they choose, or all that they told you to chase, `draft_message` in the same thread. Three sentences:
 
 1. what it was about, so that nobody has to search;
 2. the one thing that is needed, as a question that can be answered in a line;
@@ -52,9 +52,9 @@ For the ones they choose, `draft_message` in the same thread. Three sentences:
 
 No blame and no "just checking in". In the owner's voice for this person. Do not make up a reason to hurry.
 
-The owner sends it. If they want to wait, offer `schedule.remind` for the day on which it is due.
+The owner sends it, unless they told you to: then you send it. If they want to wait, offer `schedule.remind` for the day on which it is due.
 
 ## Never
 
-- An open thread alone is no order to write. The list comes first.
-- Never remind several people in one mail, and copy nobody in who was not there before.
+- An open thread alone is no order to write. The list comes first, unless they told you to chase somebody.
+- Unless told, never remind several people in one mail, and copy nobody in who was not there before.

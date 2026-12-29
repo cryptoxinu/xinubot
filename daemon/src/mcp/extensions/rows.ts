@@ -102,6 +102,14 @@ export const spoilPlugIn = (t: Tx, p: Pick<PlugIn, 'id' | 'digest'>, at: number)
     )
     .run([at, p.id, p.digest]).changes > 0;
 
+/** Whether the owner was shown this commit of it before, whatever they said to it. */
+export const wasShown = (r: Reader, id: string, commit: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM imports WHERE kind = 'extension' AND report ->> '$.id' = ? AND report ->> '$.git.commit' = ?`,
+    )
+    .get([id, commit]) !== undefined;
+
 /** What its import said of it, or null when that is gone. */
 export function reportOf(r: Reader, importId: string): TrustReport | null {
   const row = r.prepare("SELECT report FROM imports WHERE id = ? AND kind = 'extension'").get([importId]);

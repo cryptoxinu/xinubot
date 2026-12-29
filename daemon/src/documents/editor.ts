@@ -1,3 +1,4 @@
+import { forRead } from '../tools/paths/guard.ts';
 import { lstatSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
@@ -8,6 +9,7 @@ import { Quoted, XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { placeAttachments } from '../tools/files/attachments.ts';
+import { placeOf, requireHost } from '../tools/files/host-folder.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { type Seen, saysKept } from '../tools/files/kept.ts';
 import {
@@ -23,7 +25,7 @@ import {
 } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
-import { present, replaceFile } from '../tools/files/safe-write.ts';
+import { present, presentAt, replaceFile } from '../tools/files/safe-write.ts';
 import type { Starts } from '../tools/files/starts.ts';
 import { judged } from '../tools/files/unasked-document.ts';
 import { isFromOutside } from '../tools/labels.ts';
@@ -283,7 +285,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   isOutside(ask: EditAsk, ctx: ToolContext): boolean {
     const { guard } = this.#p.files();
     const zoneOf = (path: string): string =>
-      isDigest(path) ? 'workspace' : guard.resolve(path, ctx.runId).zone;
+      isDigest(path) ? 'workspace' : forRead(guard, path, ctx.runId).zone;
     if ('to' in ask) return zoneOf(ask.to) !== 'workspace';
     if (ask.op === 'undo') {
       const row = this.#p.journal.read(ask.editId, ctx.threadId);
@@ -344,9 +346,9 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();
     if (row.state !== 'staged') return 'applied';
-    const now = await digestAt(row);
+    const now = await this.#digestAt(row);
     if (now === undefined) return 'unknown';
-    return (await journal.settle(row.id, digestAt))
+    return (await journal.settle(row.id, this.#digestAt))
       ? 'applied'
       : now === row.beforeTag || now === null
         ? 'not_applied'
@@ -373,7 +375,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
     if (ask.op === 'given') {
       const { to, tag, kind, origin, isAltered } = ask;
-      const at = this.#newPlace(to, kind, ctx);
+      const at = await this.#newPlace(to, kind, ctx);
       return this.#placed(ask, ctx, {
         ...{ kind: 'new', at, beforeTag: null, origin, isAltered, lines: [], ownFlag: false, pictures: [] },
         ...{
@@ -386,7 +388,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     }
     if (ask.op === 'make') {
       const { file, to } = ask;
-      const at = this.#newPlace(to, file.kind, ctx);
+      const at = await this.#newPlace(to, file.kind, ctx);
       const given = 'sheets' in file ? file.sheets.flatMap((s) => s.rows.flat()) : [];
       const change: Change = {
         ...{ op: 'make', file, ...signsOf(ask) },
@@ -442,7 +444,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       isAltered: change.op !== 'pages' || isOfAltered,
     };
     if ('to' in ask)
-      return this.#placed(ask, ctx, { ...draft, kind: 'new', at: this.#newPlace(ask.to, 'pdf', ctx) });
+      return this.#placed(ask, ctx, { ...draft, kind: 'new', at: await this.#newPlace(ask.to, 'pdf', ctx) });
     return this.#besideOrIn(ask, ctx, {
       ...draft,
       source,
@@ -464,7 +466,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       // The owner closes it sooner or later. Everything else stays as it is until they do something about it.
       if (byCode !== undefined) throw new XinuError(why === IS_OPEN ? 'conflict' : 'unsupported', why ?? '');
       return this.#placed(ask, ctx, {
-        ...{ ...draft, kind: 'copy', at: this.#copyOf(at, source.file.name, 'edited', ctx) },
+        ...{ ...draft, kind: 'copy', at: await this.#copyOf(at, source.file.name, 'edited', ctx) },
         ...(why === undefined ? {} : { why }),
       });
     };
@@ -473,7 +475,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (ask.isCopy) return beside();
     if (draft.told['takenOut'] !== undefined) return beside(WAS_SIGNED);
     if (isUnsure) return beside(MAY_BE_SIGNED);
-    const now = await present(at.real);
+    const now = await presentAt(at, this.#p.files().host);
     if (now?.sha256 !== draft.beforeTag) throw changedSince();
     const why = await this.#whyNot(at, now);
     if (why !== null) return beside(why);
@@ -499,7 +501,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const isOfOther = row.runId !== ctx.runId && this.#isOfWorkspace(row);
     const at = isOfOther ? null : this.#stillOpen(row.path, ctx);
     const next = await this.#earlier(row.earlier ?? row.beforeTag ?? '', ctx);
-    const now = at === null ? null : await present(at.real);
+    const now = at === null ? null : await presentAt(at, this.#p.files().host);
     if (now !== null && now.sha256 === row.beforeTag)
       throw new XinuError('conflict', 'the file holds the version before this edit already');
     const draft: Draft = {
@@ -523,13 +525,23 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       return this.#placed(ask, ctx, { ...draft, kind: 'in_place', at, old: now, undoes: editId });
     return this.#placed(ask, ctx, {
       ...{ ...draft, kind: 'copy', why: why ?? '' },
-      at: this.#copyOf(at, basename(row.path), 'before', ctx),
+      at: await this.#copyOf(at, basename(row.path), 'before', ctx),
     });
   }
 
+  readonly #digestAt = async (row: EditRow): Promise<string | null | undefined> => {
+    try {
+      const p = this.#p.files();
+      const at = forRead(p.guard, row.path, row.runId);
+      if (at.hostChoice) return (await presentAt(at, p.host))?.sha256 ?? null;
+      return digestAt(row);
+    } catch {
+      return undefined;
+    }
+  };
   #isOfWorkspace({ path, runId }: EditRow): boolean {
     try {
-      return this.#p.files().guard.zoneOf(path, runId).zone === 'workspace';
+      return forRead(this.#p.files().guard, path, runId).zone === 'workspace';
     } catch (e) {
       if (e instanceof XinuError) return false; // it lies in a folder of another space
       throw e;
@@ -607,7 +619,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       return 'other people can open it, and two of you could save at the same time';
     if (place.state === 'unknown')
       return 'it could not be told whether a service keeps a copy of this folder';
-    const lock = lockBeside(at.real);
+    const lock = at.hostChoice ? null : lockBeside(at.real);
     if (lock !== null) return IS_OPEN;
     if ((now.mode & 0o200) === 0) return 'the file is protected against changes';
     return p.kept.hasRoomFor(now.data.length) ? null : 'there is no room to keep the version before';
@@ -639,18 +651,33 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     return row === undefined ? undefined : String(row['name']);
   }
 
+  async #exists(at: Resolved): Promise<boolean> {
+    if (!at.hostChoice) return isThere(at.real);
+    try {
+      await requireHost(this.#p.files().host)().call('files.stat', { place: placeOf(at) });
+      return true;
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return false;
+      throw e;
+    }
+  }
   /** A place for a file that is not there yet. `create` writes over nothing (rule 24). */
-  #newPlace(path: string, kind: string, ctx: ToolContext): Resolved {
+  async #newPlace(path: string, kind: string, ctx: ToolContext): Promise<Resolved> {
     if (extname(path).toLowerCase() !== `.${kind}`)
       throw new XinuError('invalid_argument', `the name of the new file must end in .${kind}`);
     const at = readable(this.#p.files(), path, ctx.runId);
-    if (isThere(at.real))
+    if (await this.#exists(at))
       throw new XinuError('conflict', `${path} is there already. Give the new file another name`);
     return at;
   }
 
   /** `Budget (edited 2027-01-15).xlsx`, beside the file, or in the workspace where nothing may be written beside it. */
-  #copyOf(at: Resolved | null, name: string, word: 'edited' | 'before', ctx: ToolContext): Resolved {
+  async #copyOf(
+    at: Resolved | null,
+    name: string,
+    word: 'edited' | 'before',
+    ctx: ToolContext,
+  ): Promise<Resolved> {
     const p = this.#p.files();
     const isBeside =
       at !== null &&
@@ -672,15 +699,15 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         named.startsWith(head) &&
         named.endsWith(tail) &&
         /^\d{4}-\d\d-\d\d(?: \d+)?$/.test(named.slice(head.length, -tail.length));
-      if (isOne && !isThere(allowed)) {
+      if (isOne) {
         const copy = readable(p, isBeside ? join(dirname(at.real), named) : named, ctx.runId);
-        if (copy.real === allowed) return copy;
+        if (copy.real === allowed && !(await this.#exists(copy))) return copy;
       }
     }
     for (let n = 1; ; n++) {
       const file = `${stem} (${word} ${day}${n === 1 ? '' : ` ${n}`})${kind}`;
       const copy = readable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId);
-      if (!isThere(copy.real)) return copy;
+      if (!(await this.#exists(copy))) return copy;
     }
   }
 
@@ -748,7 +775,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       }
     } catch (e) {
       if (!(e instanceof XinuError) || e.code !== 'conflict' || plan.kind !== 'in_place') {
-        await journal.settle(id, digestAt);
+        await journal.settle(id, this.#digestAt);
         throw e;
       }
       state = 'conflict';
@@ -763,7 +790,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const isCopy = plan.kind === 'copy' || state !== 'settled' || closed !== null;
     if (state !== 'settled' || closed !== null) {
       try {
-        at = this.#copyOf(
+        at = await this.#copyOf(
           plan.at,
           basename(plan.at.real),
           plan.undoes === undefined ? 'edited' : 'before',
@@ -773,7 +800,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         FAULT: await faultAt('doc_to_copy');
         seen = await this.#put({ ...plan, old: null }, at, ctx);
       } catch (e) {
-        await journal.settle(id, digestAt);
+        await journal.settle(id, this.#digestAt);
         throw e;
       }
     }
@@ -825,7 +852,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       mayGo();
       // Without room for the version before, only a new file is written, and the owner has said yes to it.
       if (!plan.keeps) {
-        if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
+        if (old !== null || at.hostChoice)
+          throw new XinuError('conflict', 'There is no room for Undo. Nothing was written.');
         await p.kept.write(change);
         return 'written';
       }
@@ -838,7 +866,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   tidy(): Promise<void> {
     // One that is still wanted is worked out again.
     this.#plans.clear();
-    return this.#p.journal.tidy(digestAt);
+    return this.#p.journal.tidy(this.#digestAt);
   }
 }
 

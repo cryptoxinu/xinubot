@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { CardKind, Json, JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
@@ -8,17 +8,19 @@ import { cameBack, workStands } from '../policy/onward.ts';
 import type { ProposedAction } from '../policy/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
-import type { BlobStore, Store, Tx } from '../store/index.ts';
+import type { BlobStore, CardContent, Store, Tx } from '../store/index.ts';
 import { threadOfRun } from '../store/talks.ts';
 import { unionLabels } from '../store/tx.ts';
 import { TOOL_CALL } from './call.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
 import type { CallLimits } from './limits.ts';
-import { type Outcome, called, refused, targetOf } from './outcome.ts';
-import { type JsonBlob, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
+import type { CardsOfCall } from './bot-cards.ts';
+import { type Outcome, called, cardOf, refused, targetOf } from './outcome.ts';
+import { type JsonBlob, type MadeCard, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Tools } from './registry.ts';
 import type { Called, LabelStore, Operation, ToolResult, ToolWait, Unsupported } from './types.ts';
+import type { VaultUsePort } from '../vault/use/port.ts';
 import { askedOf, noteWish } from './wish/rows.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
@@ -38,6 +40,11 @@ export interface At {
   late?: StoredCall['late'];
   /** The files that the step keeps with its result. */
   holds?: string[];
+  /** The cards that this call has waited for. */
+  asked?: string[];
+  /** Those that it has made in this go, and those that a crash has left of the go before it. */
+  made?: MadeCard[];
+  left?: MadeCard[];
   /** What was judged. Not of an effect that has a row of its own, which says itself how it ended. */
   judged?: ProposedAction;
 }
@@ -51,7 +58,12 @@ export interface RecordParts {
   labels: LabelStore;
   tools: Pick<Tools, 'all'>;
   newId: (p: IdPrefix) => string;
+  vaultUse?: () => Pick<VaultUsePort, 'holds'> | null;
 }
+
+/** The cards that wait for the owner. One of them that nobody waits for takes no answer. */
+const ASKS: ReadonlySet<CardKind> = new Set(['question', 'files', 'screen_help', 'secret_form']);
+const digestOf = ({ kind, body }: CardContent): string => sha256Hex(JSON.stringify([kind, body]));
 
 /** Writes what a tool step holds: the call while it waits, then its result. */
 export class StepRecords {
@@ -119,6 +131,49 @@ export class StepRecords {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
   }
+
+  /**
+   * The cards of a call, each known by its place and its digest. A call that waited goes on from its last wait after a
+   * crash, and comes by the same cards again: one that says the same is the same card, with whatever the owner has said
+   * on it, and one that says something else is asked anew.
+   */
+  cardsOf(at: At): CardsOfCall {
+    return {
+      again: (t, content) => {
+        const made = at.made ?? [];
+        const there = at.left?.[made.length];
+        if (there === undefined) return null;
+        if (there.digest === digestOf(content) && stateOf(t, there.id) !== null) {
+          at.made = [...made, there];
+          return there.id;
+        }
+        this.withdraw(t, at.left?.slice(made.length) ?? []);
+        at.left = [];
+        return null;
+      },
+      keep: (t, id, content) => {
+        // A first go is not done again, so of its cards only those matter that somebody might still answer.
+        if (!at.old && !ASKS.has(content.kind)) return;
+        at.made = [...(at.made ?? []), { id, digest: digestOf(content) }];
+        const { labels } = this.#p.labels.read(at.ctx.run.threadId);
+        this.replace(t, at, { ...(this.#kept(t, at) ?? this.of(at)), made: at.made }, labels);
+      },
+    };
+  }
+  /** What the step holds now, which somebody may have cleaned since this call read it. */
+  #kept(t: Tx, { stepId }: At): StoredCall | null {
+    const blob = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    const bytes = typeof blob === 'string' ? this.#p.blobs().readNow(blob) : null;
+    return bytes === null ? null : (JSON.parse(new TextDecoder().decode(bytes)) as StoredCall);
+  }
+  /** Nobody waits for these any more. */
+  withdraw(t: Tx, cards: readonly MadeCard[]): void {
+    for (const { id } of cards) {
+      const kind = t.prepare("SELECT kind FROM cards WHERE id = ? AND state = 'open'").get([id])?.['kind'];
+      if (ASKS.has(kind as CardKind)) t.updateCard(id, { state: 'superseded' });
+    }
+  }
+
   replace(t: Tx, at: Pick<At, 'stepId'>, value: StoredCall, labels: Labels): void {
     this.#swap(t, at, jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels }));
   }
@@ -136,7 +191,7 @@ export class StepRecords {
     if (given.ours === true && wait.needs !== 'owner_takeover') return { ...given, wait, stepId: at.stepId };
     const { out, flags } = this.#cleaned(at, op, given);
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
-    const value = { ...this.of(at), wait, ...lateOf(at) };
+    const value = { ...this.of(at), ...waitOf(at, wait), ...lateOf(at) };
     FAULT: fault('before_park_commit');
     at.ctx.commit((t) => {
       this.replace(t, at, value, unionLabels(labels, flags));
@@ -152,12 +207,16 @@ export class StepRecords {
    */
   together(at: At, op: Operation, fn: (t: Tx) => ToolResult): ToolResult {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
+    // Xinu Host looks for what this work was given only after this transaction, and then `close` writes the rest.
+    const isUnread = this.#p.vaultUse?.()?.holds(at.ctx.run) === true;
     let given: ToolResult | null = null;
     at.ctx.commit((t) => {
       const { out, flags } = this.#cleaned(at, op, fn(t));
       const { wait } = out;
       const kept =
-        wait === undefined ? { ...this.over(at), result: resultOf(out, flags) } : { ...this.of(at), wait };
+        wait === undefined
+          ? { ...this.over(at), result: resultOf(isUnread ? { ...out, content: UNREAD } : out, flags) }
+          : { ...this.of(at), ...waitOf(at, wait) };
       const own = wait === undefined ? flags : unionLabels(labels, flags);
       this.replace(t, at, { ...kept, ...lateOf(at) }, own);
       this.#mark(t, at, flags);
@@ -285,6 +344,20 @@ const resultOf = (out: Outcome, labels: Labels): StoredResult => ({
   ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
   ...(out.ends === true && out.isError !== true ? { ends: true as const } : {}),
 });
+const stateOf = (t: Tx, cardId: string): unknown =>
+  t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId])?.['state'] ?? null;
+function waitOf(at: At, wait: ToolWait): Pick<StoredCall, 'wait' | 'asked'> {
+  const { asked = [] } = at;
+  const card = cardOf(wait);
+  const all = card === undefined || asked.at(-1) === card ? asked : [...asked, card];
+  return { wait, ...(all.length === 0 ? {} : { asked: all }) };
+}
+const UNREAD: Outcome['content'] = [
+  {
+    type: 'text',
+    text: '[it was done; its result was held back, as a login of the owner was used in this work]',
+  },
+];
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

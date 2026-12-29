@@ -87,6 +87,21 @@
     public static let askDo = HouseAsk(
       kind: .do, parts: [housePart(3), housePart(4), housePart(7)],
       set: [HouseSetting(ability: .power, value: .string("off"))])
+    /// What a bot may not do by itself: the owner signs it on the card.
+    public static func opening(
+      _ name: String = "Front door", _ kind: HouseKind = .lock, icon: String = "lock",
+      now: HouseSetting = HouseSetting(ability: .lock, value: .string("locked")),
+      to setting: HouseSetting = HouseSetting(ability: .lock, value: .string("unlocked")),
+      line: String = "Unlock Front door?"
+    ) -> CardRecord.Body {
+      .house(
+        HouseCard(
+          line: line,
+          parts: [
+            HouseCardPart(
+              id: housePart(2), name: name, kind: kind, icon: icon, room: "Hall", state: now)
+          ], ask: HouseAsk(kind: .sign, parts: [housePart(2)], set: [setting])))
+    }
     /// The thing with this number in `SampleHouse.design`.
     public static func housePart(_ number: Int) -> PartId {
       "prt_01JZ000000000000000000000\(number)"
@@ -380,6 +395,36 @@
         DraftFact(kind: .firstPost, text: first, place: place),
         DraftFact(kind: .readers, text: "14 other people read \(place).", count: 14, place: place),
       ]
+      return .draft(body)
+    }
+
+    /// A post on X, or several in one draft, as the daemon shows them.
+    public static func onX(
+      _ texts: [String] = ["The garden opens on Friday."], replyTo: XAnswered? = nil,
+      act: XByHand? = nil, was: XAnswered? = nil, states: [XPostState] = [], says: [String] = [],
+      price: Int? = nil, mustLook: Bool? = nil, state: DraftState = .open,
+      canSend: CanSend? = nil, action: ActionId? = nil, handoff: Handoff? = nil,
+      settles: Settles? = nil, byHand: ByHand? = nil
+    ) -> CardRecord.Body {
+      let target = XTarget(
+        account: "acc_01JZ0000000000000000000009",
+        replyTo: replyTo.map { XReplyTo(postId: $0.postId, author: $0.author) },
+        edits: was?.postId, byHand: act, attachments: [])
+      guard
+        case .draft(var body) = draft(
+          texts.joined(separator: "\n\n---\n\n"), target: .x(target), state: state, flags: [],
+          canSend: canSend, action: action, handoff: handoff, settles: settles, byHand: byHand)
+      else { return draft() }
+      body.recipients = []
+      body.withSignature = false
+      body.voiceReason = ""
+      body.x = DraftOnX(
+        handle: "@sam_acorn",
+        posts: texts.enumerated().map { at, text in
+          XPostView(
+            text: text, length: text.count, limit: 280, links: [], names: [], cashtags: [],
+            state: at < states.count ? states[at] : .waits)
+        }, answers: replyTo, was: was, says: says, priceMicro: price, mustLook: mustLook)
       return .draft(body)
     }
 
@@ -708,6 +753,43 @@
           proposalId: "prp_01JZ0000000000000000000001", diff: diff, contradicts: nil,
           oneLine: oneLine, fullAccess: fullAccess))
     }
+
+    /// A rule for the house. `offer`: nobody asked for it. `presence`: whether a phone says who is home.
+    public static func rule(
+      offer: String? = nil, presence: ProposedRule.Presence? = nil, version: Int? = 1,
+      overlaps: [String] = [], name: String = "Hall light"
+    ) -> CardRecord.Body {
+      func choices(_ words: [String]) -> [RuleChoice] {
+        words.map { RuleChoice(text: $0, value: .string($0)) }
+      }
+      let when = presence == nil ? "it is 23:00" : "the last of us leaves"
+      return .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000003",
+          diff: "+ When \(when), turn off \(name).",
+          rule: ProposedRule(
+            bot: "primary", slug: "hall-light", version: version, name: name,
+            spans: [
+              RuleSpan(text: "When "),
+              RuleSpan(
+                text: when, field: "when", value: .string(when),
+                choices: presence == nil
+                  ? nil : choices([when, "I leave", "I come home", "the first of us comes home"])),
+              RuleSpan(text: ", "), RuleSpan(text: "turn "),
+              RuleSpan(
+                text: "off", field: "do.0", value: .string("off"), choices: choices(["off", "on"])),
+              RuleSpan(text: " "),
+              RuleSpan(
+                text: name, field: "do.0", value: .string(name),
+                choices: choices(["everything", name, "Reading lamp"])),
+              RuleSpan(text: "."),
+            ],
+            tested: "In the last 7 days it would have run 5 times.",
+            changes: "Now it would turn off \(name).", overlaps: overlaps, isTapEnough: true,
+            offer: offer, presence: presence)))
+    }
+    public static let offerOfRule =
+      "You turned off Hall light at about 23:00 on three days. Shall I do that?"
 
     /// A better way to do something, as a bot asks for it. One that is given up is shown as it is, as the daemon does.
     public static func betterWay(
@@ -1296,7 +1378,9 @@
           Self.proposal(), Self.proposal(long), Self.proposal(""),
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
           Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
-          Self.offered([trick, ""]),
+          Self.offered([trick, ""]), Self.rule(), Self.rule(offer: Self.offerOfRule),
+          Self.rule(presence: .untold, overlaps: [long]), Self.rule(version: nil, name: long),
+          Self.rule(offer: "", name: trick), Self.rule(presence: .told, name: ""),
         ]
       case .screenHelp:
         return [

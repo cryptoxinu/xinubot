@@ -13,7 +13,8 @@ type Asking = Pick<ToolContext, 'clock' | 'attended'>;
 export const untilAnswer = ({ clock, attended }: Asking): number =>
   attended ? NO_END : clock.now() + UNATTENDED_MS;
 /** The wait of a run for the answer to its question. */
-export const forAnswer = (ctx: Asking): ToolWait & { needs: 'question' } => ({
+export const forAnswer = (ctx: Asking, card: string): ToolWait & { needs: 'question' } => ({
   needs: 'question',
+  card,
   expiresAt: untilAnswer(ctx),
 });

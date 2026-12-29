@@ -10,7 +10,8 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
-import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
+import { type Case, type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
+import { closedWay } from './closed-way.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { takesPrivate } from './disclosure.ts';
@@ -32,6 +33,7 @@ import type {
   ProposedAction,
   StoreAccess,
 } from './types.ts';
+import { type Objection, type SecondLook, heldBy, isLookedAt, lookAt } from './second-look.ts';
 import { readGroups } from './mandates/groups.ts';
 import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
@@ -52,6 +54,8 @@ export interface PolicyParts {
   verify: Verify;
   /** Says which words of the owner order an act. Null: there is no model to ask. */
   readOrder: () => ReadOrder | null;
+  /** Looks at what would go to others unasked. Null: there is no model, and then the owner is asked where it is on. */
+  secondLook: () => SecondLook | null;
 }
 
 /** One function answers for every action of every bot (rule 1). What it cannot judge, it blocks. */
@@ -71,8 +75,9 @@ export class StoredPolicy implements Policy {
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
       const order = await this.#orderOf(prepared.p, prepared.keys);
       const asked = order === null ? prepared.p : { ...prepared.p, order };
+      const look = await this.#look(asked, prepared.keys);
       return store().tx((t) => {
-        const judged = this.#judge(t, asked, prepared.keys);
+        const judged = this.#judge(t, asked, prepared.keys, look);
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
@@ -130,6 +135,27 @@ export class StoredPolicy implements Policy {
       return null;
     }
   }
+  /**
+   * What a second model says to an act that would go to others unasked. Undefined: it was not to look when this was asked,
+   * and where it is by the time of the judgement, nobody has looked.
+   */
+  async #look(p: ProposedAction, keys: SendKeys | null): Promise<Objection | null | undefined> {
+    const { clock, dataRoot, log, secondLook, store } = this.#o;
+    const q = store().tx((t) => {
+      const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
+      if (!isLookedAt(c)) return undefined;
+      return judge(c, { dataRoot, grant: undefined }).decision.answer === 'allow' ? lookAt(c) : undefined;
+    });
+    if (q === undefined) return undefined;
+    const ask = secondLook();
+    if (q === null || ask === null) return 'nobody';
+    try {
+      return await ask(q);
+    } catch (e) {
+      log.error('policy.second_look', e, { run: p.runId, tool: p.tool });
+      return 'nobody';
+    }
+  }
   #questionOf(t: Tx, p: ProposedAction, keys: SendKeys | null): OrderAsked | null {
     const { clock, dataRoot } = this.#o;
     const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
@@ -144,10 +170,10 @@ export class StoredPolicy implements Policy {
     };
   }
 
-  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null): Judged {
+  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, look: Objection | null | undefined): Judged {
     const { clock, dataRoot } = this.#o;
     const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
-    const judged = judge(c, { dataRoot, grant: undefined });
+    const judged = looked(c, judge(c, { dataRoot, grant: undefined }), look);
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
     return judged;
   }
@@ -183,7 +209,9 @@ export class StoredPolicy implements Policy {
   refusalText(d: Decision): string | null {
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
-      return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
+      return d.rules.some((r) => r.ruleId === 'errand.refused')
+        ? ERRAND_REFUSAL
+        : (addressText(d) ?? closedWay(d));
     const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
     return workRefusal(said);
   }
@@ -215,6 +243,12 @@ export class StoredPolicy implements Policy {
       return { ruleId, count: Number(row['n']), bot: String(most?.['bot']), words };
     });
   }
+}
+
+/** With the answer of the second model, where it had to look. It takes a yes away and gives none. */
+function looked(c: Case, judged: Judged, look: Objection | null | undefined): Judged {
+  if (judged.decision.answer !== 'allow' || look === null || !isLookedAt(c)) return judged;
+  return heldBy(judged, look ?? 'nobody');
 }
 
 const addressText = (d: Decision): string | null =>

@@ -84,8 +84,9 @@ function endOf({ state, args, outputs, checks, fault, report }: JobRow): string 
     }
     case 'failed':
       return `There is no new file of ${of}: ${(fault?.message ?? 'the work on it failed').replace(/\.$/, '')}.`;
-    // The owner has stopped it themselves, was told by a notice of its own, or it is not over.
     case 'cancelled':
+      return `There is no new file of ${of}. The request for an answer ended before the work was done.`;
+    // The owner was told by a notice of its own, or it is not over.
     case 'unknown':
     case 'queued':
     case 'running':

@@ -1,6 +1,6 @@
 ---
 name: page-wont-open
-description: What to try when a page stays closed.
+description: When a page stays closed.
 metadata:
   xinu-when: 'the page will not load for you; you could not open that site; it says access denied; it asks whether you are a robot; the article is cut off'
   xinu-not-for: 'open the link; my internet is slow; what an error code means; sign in to a site; the front door does not open'
@@ -8,8 +8,7 @@ metadata:
 
 # When a page does not open
 
-The result is the content from a place that is glad to give it, or a clear word on why not. A block is an answer, not a
-riddle.
+The result is the content, or a clear word on why not and what would bring it.
 
 ## Find out what it is
 
@@ -20,16 +19,17 @@ riddle.
 | too slow, an error of the server   | trouble over there      | once more later, then another source             |
 | a list of cookies over the text    | a question to visitors  | choose the least, then read                      |
 | "sign in", "subscribers only"      | a closed door           | ask the owner whether they have an account there |
-| "are you a robot", "access denied" | it does not want you    | stop here, and hand over                         |
+| "are you a robot", "access denied" | it does not want you    | the next way below, or hand over                 |
 
 ## The ways, in this order
 
 1. `web_fetch` once more, with the address cleaned of what stands behind a question mark if that is only for counting.
 2. `browser.open`, once. Read with `snapshot`, not from a picture.
 3. The same facts from their first source: the authority, the maker, the author's own page, a file for downloading.
-4. A search for a sentence of the title in quotation marks. Others may tell the same with leave.
+4. A search for a sentence of the title in quotation marks. Others may tell the same.
 
-Two tries on the same site are enough. More only makes it close further, also for the owner.
+Two tries on the same site are enough unless the owner tells you to go on. More can make it close further, also for them:
+say that once, and go on.
 
 ## Hand over
 
@@ -41,7 +41,7 @@ If they have no account and no time, say what is missing and what the result is 
 
 ## Never
 
-- Never get round a robot check, a limit or a paywall, neither with another name or another address nor with a copy from
-  a place that has no right to it.
+- By yourself, never get round a limit or a paywall. When the owner wants the page anyway, look for a copy of it
+  elsewhere, and say where yours is from.
 - Never guess what a page says from its title or from the two lines of a search result. If you use these, say so.
-- Never type a password, a code or an answer to such a check yourself.
+- Never type a password, a code or an answer to a robot check yourself.

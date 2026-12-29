@@ -93,7 +93,8 @@ final class BotEditor {
       return digest
     }
     set {
-      // Only the picker's verified preview assigns a digest. Keep the original YAML on reselection.
+      // The picker assigns a verified preview, or the digest that stood here before. Keep the original YAML on
+      // reselection.
       settings.setNeedsResave(newValue != nil)
       guard newValue != picture else { return }
       settings.set(["look", "picture"], to: newValue.map(JSONValue.string))
@@ -104,9 +105,11 @@ final class BotEditor {
     func field(_ key: String) -> String? {
       if case .string(let value)? = settings.value("look", key) { value } else { nil }
     }
+    let look = detail?.bot.look
     return BotFace(
-      slug: bot, name: name, shape: field("shape") ?? detail?.bot.look?.shape,
-      colour: field("colour") ?? detail?.bot.look?.colour, picture: picture)
+      slug: bot, name: name, shape: field("shape") ?? look?.shape,
+      colour: field("colour") ?? look?.colour, picture: picture,
+      small: picture == look?.picture ? look?.small : nil)
   }
 
   var attention: Attention {

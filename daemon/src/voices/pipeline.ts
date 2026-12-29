@@ -1,21 +1,23 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Json, JsonObject, Labels, SendTarget } from '@xinu/proto';
+import type { Json, JsonObject, Labels, SendTarget, SignedAttachment } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { SpaceContext } from '../bots/space-context.ts';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { sourceRef } from '../connections/registry.ts';
+import { isLooked } from '../connectors/x/looked.ts';
 import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { ModelChoice } from '../model-control/module.ts';
+import { heldFor } from '../outbound/words.ts';
 import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
-import { isOnlyChosen } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
+import { filesHere } from './chat-files.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
@@ -26,13 +28,29 @@ import { samplesIn } from './from-samples.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
-import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
+import {
+  type TargetBuilder,
+  type ThreadSource,
+  type Waiting,
+  isBuilt,
+  targetBuilder,
+  threadSource,
+} from './ports.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
 import type { Named } from './who.ts';
+import {
+  type WhoAsks,
+  askNoMore,
+  askOwner,
+  askedSince,
+  asksWhoIn,
+  isTakenOver,
+  readWithAnswer,
+} from './who-asks.ts';
 import { without } from './without.ts';
 
 const THREAD_TOKENS = 1_500;
@@ -47,7 +65,7 @@ export interface DraftArgs {
   verbatim?: string[];
   subject?: string;
   thread?: ThreadRef;
-  attachments?: Attachment[];
+  attachments?: (Attachment & { description?: string })[];
   replaces?: { draftId: string; rev: number };
   intent?: 'review' | 'send_if_allowed';
   desk?: string;
@@ -111,7 +129,8 @@ export class Pipeline {
     const { thread } = a;
     const source = threadSource(account.kind);
     if (thread !== undefined && source === null) throw new NoWay('thread');
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, by)) ?? null);
     const conversation = excerpt?.conversation ?? null;
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
@@ -124,7 +143,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by) },
+        ...{ old, files: this.#filesHere(r, a, by) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -135,6 +154,7 @@ export class Pipeline {
     this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
+    const waiting = await this.#waiting(source, account, handles, thread);
     const recipients = await withNames(builder, account, place.recipients);
     const isNamedThere = recipients.some((p, n) => p.name !== place.recipients[n]?.name);
     const labels = around(
@@ -180,6 +200,7 @@ export class Pipeline {
           ask,
           wrote,
           answersTo,
+          asked: asksWhoIn(excerpt, waiting, thread),
         },
         ...{ channel: builder.channel, subject, block },
       }),
@@ -345,32 +366,37 @@ export class Pipeline {
     this.#p.drafts.mustBeAt(r, d, q.rev);
     return d;
   }
-  /**
-   * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
-   * and whatever the call says of that counts for nothing. That the owner once chose it for another run is no permission for
-   * one without them.
-   */
-  #filesHere(
-    r: Reader,
-    files: readonly Attachment[],
-    { runId, threadId }: Pick<Asker, 'runId' | 'threadId'>,
-  ): Attachment[] {
-    return files.map((f, n) => {
-      const there = r
-        .prepare(
-          `SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND body ->> 'blob' = ?2
-           UNION ALL SELECT 1 FROM messages m, json_each(m.blocks) b WHERE m.thread_id = ?1 AND b.value ->> 'blob' = ?2`,
-        )
-        .get([threadId, f.sha256]);
-      const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
-      if (there === undefined || kept === undefined || isOnlyChosen(r, f.sha256, { runId, threadId }))
-        // By its place and not by its name, which can be a stranger's word and would stand in the log.
-        throw new XinuError(
-          'not_found',
-          `this chat has no such file as attachments[${n}]; show it on a card first`,
-        );
-      return { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
+  /** The files of this chat that go along. Of a picture for X the owner's description and who made it are signed too. */
+  #filesHere(r: Reader, a: DraftArgs, by: Asker): SignedAttachment[] {
+    const asked = a.attachments ?? [];
+    const files = filesHere(r, asked, by);
+    if (a.channel !== 'x') return files;
+    return files.map((file, n) => {
+      const description = asked[n]?.description?.trim();
+      if (!description || description.length > 1000)
+        throw new XinuError('invalid_argument', 'give each X picture a short description');
+      const kept = r.prepare('SELECT origin FROM blobs WHERE sha256 = ?').get([file.sha256]);
+      return { ...file, xPicture: { description, madeWithAi: kept?.['origin'] === 'agent' } };
     });
+  }
+
+  /**
+   * What the people of a draft have written that nobody has answered for the owner. Null: it could not be read, or this
+   * channel cannot say it of a message that answers nothing.
+   */
+  async #waiting(
+    source: ThreadSource | null,
+    account: Account,
+    to: string[],
+    thread: ThreadRef | undefined,
+  ): Promise<Waiting[] | null> {
+    if (source?.waiting === undefined) return thread === undefined ? null : [];
+    try {
+      return await source.waiting(account, to, thread);
+    } catch (e) {
+      this.#p.log().error('voices.waiting', e, { account: account.id });
+      return null;
+    }
   }
 
   /** With no model that may write it, the owner is asked which may, and the bot is told (R-148). */
@@ -402,6 +428,7 @@ export class Pipeline {
       ask: DraftContext['ask'];
       wrote: string[];
       answersTo: string[];
+      asked: WhoAsks;
       subject: string | undefined;
       block: string | null;
     },
@@ -413,11 +440,14 @@ export class Pipeline {
     // An answer that stays in the room where it was asked goes to nobody whom a text has named.
     const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
     const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
+    const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
+    const isSeen = isSeenFirst(t, by.threadId) || place.old?.context.seeFirst === true;
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
       ...(a.thread === undefined ? {} : { thread: a.thread }),
       ...(excerpt === null ? {} : { conversation: excerpt.conversation }),
+      ...(excerpt?.shown === undefined ? {} : { shown: excerpt.shown }),
       ...(q.subject === undefined ? {} : { subject: q.subject }),
       ...(place.same === null ? {} : { samePerson: place.same }),
       ...(q.block === null ? {} : { signature: q.block }),
@@ -426,11 +456,19 @@ export class Pipeline {
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
       ...samplesIn(w, place.old),
-      ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
+      ...q.asked,
+      ...(isTaken ? { takenOver: true as const } : {}),
+      ...(a.intent === 'send_if_allowed' ? heldFor({ ...q.asked, takenOver: isTaken }) : {}),
+      ...(isSeen
+        ? { seeFirst: true as const }
+        : a.intent === 'send_if_allowed'
+          ? { toGo: { since: this.#p.clock.now() } }
+          : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
     const { claims, context, needs } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
+      askOwner(t, this.#p, d);
       const [what] = needs;
       if (what === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
       const now = this.#p.clock.now();
@@ -566,6 +604,7 @@ export class Pipeline {
       d.state === 'open' && d.context.stale === true && d.context.untouched;
     const now = store().readTx((r) => {
       const d = drafts.read(r, id);
+      if (!isDue(d) || refreshPaused(r, d)) return null;
       const account = accountOf(r, d.accountId);
       return {
         d,
@@ -574,11 +613,12 @@ export class Pipeline {
         resolved: placing.voiceFor(r, d, d.context.recipients),
       };
     });
+    if (now === null) return;
     const { d, account, resolved, labels } = now;
-    if (!isDue(d)) return;
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, forStep(d))) ?? null);
     const handles = recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
@@ -630,49 +670,82 @@ export class Pipeline {
     });
   }
 
-  /** Reads the thread of a draft again, for the flags on its card (R-109). `whole`: also where it goes. */
-  async look(id: string, whole = false): Promise<void> {
+  /**
+   * Reads the thread of a draft again, for the flags on its card (R-109). `also`: where it goes, for the owner's yes, or
+   * what its people have written elsewhere, for a send that nobody is asked about.
+   */
+  async look(id: string, also?: 'place' | 'people'): Promise<void> {
     const { store, drafts } = this.#p;
-    const { d, account } = store().readTx((r) => {
-      const found = drafts.read(r, id);
-      return { d: found, account: accountOf(r, found.accountId) };
+    const now = store().readTx((r) => {
+      const d = drafts.read(r, id);
+      if (refreshPaused(r, d)) return null;
+      return { d, account: accountOf(r, d.accountId) };
     });
+    if (now === null) return;
+    const { d, account } = now;
     const { thread, recipients, subject } = d.context;
+    const replyOnX = d.channel === 'x' && thread !== undefined && thread['as'] !== 'correction';
     const failed =
       (what: string) =>
       (e: unknown): null => {
+        if (replyOnX) throw e;
         this.#p.log().error(`voices.${what}`, e, { draftId: id });
         return null;
       };
     const excerpt =
       thread === undefined
         ? undefined
-        : await Promise.resolve(threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS) ?? null).catch(
-            failed('thread'),
-          );
+        : await Promise.resolve(
+            threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d)) ?? null,
+          ).catch(failed('thread'));
+    const handles = recipients.map((x) => x.handle);
+    const waiting =
+      also === 'people'
+        ? await this.#waiting(threadSource(account.kind), account, handles, thread)
+        : undefined;
     const files = (d.target as { attachments?: Attachment[] }).attachments ?? [];
-    const target = whole
-      ? await Promise.resolve(
-          targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
-        ).catch(failed('target'))
-      : null;
+    const target =
+      also === 'place' || replyOnX
+        ? await Promise.resolve(
+            targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
+          ).catch(failed('target'))
+        : null;
     store().tx((t) => {
-      let there = drafts.read(t, id);
-      if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
-      const context = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      const stored = drafts.read(t, id);
+      if (!['open', 'prepared'].includes(drafts.stateOf(t, stored))) return;
+      if (replyOnX && stored.rev !== d.rev) return;
+      let there = excerpt === undefined ? stored : readWithAnswer(t, stored, excerpt);
+      const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      const { asks, isRead } = askedSince(there.context, excerpt, waiting);
+      const context = {
+        ...without(read, 'asksWho', 'askedIn', 'unread'),
+        ...asks,
+        ...(excerpt?.shown === undefined ? {} : { shown: excerpt.shown }),
+      };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
-      const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
+      // While writing, a parallel lookup may have put a newer target beside an older question.
+      const newQuestion = replyOnX && !isDeepStrictEqual(context.shown, there.context.shown);
+      const isMoved = there.rev === d.rev && (newQuestion || !isDeepStrictEqual(place, there.target));
       if (isMoved) there = drafts.changes(t, there, 'edit');
       const next = {
         ...{ ...there, context },
         ...(isMoved ? { target: place, rev: there.rev + 1 } : {}),
       };
-      if (JSON.stringify(next) !== JSON.stringify(there)) drafts.save(t, next);
+      if (JSON.stringify(next) !== JSON.stringify(stored)) drafts.save(t, next);
+      // Only what was read just now: a question that was kept from before can have its answer since.
+      if (isRead && asks.asksWho === undefined) askNoMore(t, there.context);
+      else if (isRead) askOwner(t, this.#p, drafts.read(t, id));
     });
   }
 }
 
+/** Both the card refresh and a later rewrite can pay X to read the thread. */
+const refreshPaused = (r: Reader, d: Draft): boolean =>
+  d.channel === 'x' && d.context.thread !== undefined && !isLooked(r, d.accountId);
+
+/** Under which a reading for a draft counts that its run has not asked for. */
+const forStep = (d: Draft): { runId: string; stepId: string } => ({ runId: d.runId, stepId: d.id });
 const reasonOf = (text: string, learnt: Composed['learnt']): string =>
   learnt === null
     ? text

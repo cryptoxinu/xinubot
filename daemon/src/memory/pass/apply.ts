@@ -6,7 +6,7 @@ import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
-import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
+import { amountsIn, secondOf, spokenToOwner, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
@@ -413,7 +413,7 @@ export const REPLACE = 'Replace';
 const LEAVE = 'Leave it';
 /** The one question that a statement of the owner can bring (R-305): outside text was read before they said it. */
 function doubted(t: Tx, ledger: Ledger, g: Group, there: Fact, fact: NewFact, m: Said): Result {
-  const what = `${there.subject === 'owner' ? 'your' : `${there.subject},`} ${spoken(there.predicate)}`;
+  const what = `${there.subject === 'owner' ? 'your' : `${there.subject},`} ${spokenToOwner(there.predicate)}`;
   const prompt =
     fact.value === NONE_VALUE
       ? `I know of ${what}: "${there.value}". Is that no longer so?`

@@ -219,5 +219,10 @@ export function pathOf(folders: Folders, { folderId, relPath }: Place, space: st
   const folder = folders.list(space).find((f) => f.id === folderId);
   if (folder === undefined)
     throw new XinuError('not_found', 'this folder is not open in this space', { field: 'folder' });
+  if (
+    folder.hostChoice ||
+    folders.layers(space).some((l) => l.folder?.hostChoice && l.path.startsWith(folder.path + '/'))
+  )
+    throw new XinuError('permission_missing', 'Use the file tools for Mac folders.');
   return join(folder.path, relPath);
 }

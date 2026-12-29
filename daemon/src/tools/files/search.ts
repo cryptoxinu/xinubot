@@ -15,6 +15,9 @@ export interface Found {
 export interface Entry {
   real: string;
   path: string;
+  version?: string;
+  modifiedAt?: number;
+  size?: number;
   kind: 'file' | 'folder' | 'link' | 'other';
 }
 
@@ -110,7 +113,14 @@ export async function* walk(
 export async function search(
   root: string,
   q: { query: string; in: 'content' | 'name'; regex: boolean; glob?: string; limit: number },
-  o: { clock: Clock; mayEnter: (real: string) => boolean; signal: AbortSignal; most?: number },
+  o: {
+    entries?: (cut: () => void) => AsyncGenerator<Entry>;
+    read?: (real: string) => Promise<Buffer>;
+    clock: Clock;
+    mayEnter: (real: string) => boolean;
+    signal: AbortSignal;
+    most?: number;
+  },
 ): Promise<Searched> {
   const matcher = q.regex ? new RegexWorker(q.query, o.clock) : null;
   const plain = q.query.toLowerCase();
@@ -133,7 +143,11 @@ export async function search(
     else skipped++;
   };
   try {
-    for await (const e of walk(root, { ...o, depth: Infinity, quiet: QUIET, leftOut })) {
+    let reads = 0;
+    const entries =
+      o.entries?.(() => leftOut('rest')) ?? walk(root, { ...o, depth: Infinity, quiet: QUIET, leftOut });
+    for await (const e of entries) {
+      o.signal.throwIfAborted();
       const name = e.path.split('/').at(-1) ?? '';
       if (q.glob !== undefined && !matchesGlob(q.glob.includes('/') ? e.path : name, q.glob)) continue;
       const left = q.limit + 1 - matches.length;
@@ -143,7 +157,21 @@ export async function search(
         continue;
       }
       if (e.kind !== 'file') continue;
-      const text = await textOf(e.real);
+      if (o.read && ++reads > 200) {
+        isCut = true;
+        break;
+      }
+      if (o.read && (e.size ?? 0) > MAX_FILE_BYTES) {
+        skipped++;
+        continue;
+      }
+      const data = await o.read?.(e.real);
+      const text =
+        data === undefined
+          ? await textOf(e.real)
+          : data.subarray(0, 8000).includes(0)
+            ? null
+            : data.toString('utf8');
       if (text === null) {
         skipped++;
         continue;

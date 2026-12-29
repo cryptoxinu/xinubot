@@ -30,11 +30,6 @@ interface PlacesArgs {
 
 export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
   const asked = { service: 'places', tool: PLACES_TOOL, operation: 'find' } as const;
-  const phone = async (args: PlacesArgs, ctx: ToolContext): Promise<Point | null> => {
-    if (args.nearMe !== true || args.near !== undefined) return null;
-    const { runId, threadId, signal } = ctx;
-    return (await p.ownerPlace()?.now({ runId, threadId, signal })) ?? null;
-  };
 
   /** Every text of the question as it leaves, and nothing else of the conversation. */
   const leaving = (
@@ -83,7 +78,7 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
     return answerWith(
       p,
       {
-        ...{ service: 'places', facts, view, readAt: looked.readAt },
+        ...{ service: 'places', facts, view, readAt: looked.readAt, isAroundOwner: here !== null },
         ...(more === '' ? {} : { more }),
         ...(all.length === 1 && only !== undefined ? { url: only.url } : {}),
       },
@@ -91,12 +86,18 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
     );
   }
 
-  /** Asks what has to be asked first, and then the map. */
+  /** Asks for the yes to the map first, then the phone when the place is still open, and then the map. */
   async function goOn(args: PlacesArgs, ctx: ToolContext): Promise<ToolResult> {
-    const here = await phone(args, ctx);
-    const lacks = args.nearMe === true && args.near === undefined && here === null;
-    const first = askFirst(p, { ...asked, ...(lacks ? { place: NEAR_WHAT } : {}) }, ctx);
-    return first ?? look(args, ctx, here);
+    const { runId, threadId, signal } = ctx;
+    const isOpen = args.nearMe === true && args.near === undefined;
+    const withPlace = { ...asked, place: NEAR_WHAT };
+    // Both questions stand on one card, unless a phone can say the place after the yes.
+    const lacks = isOpen && p.ownerPlace()?.canAsk({ runId, threadId }) !== true;
+    const first = askFirst(p, lacks ? withPlace : asked, ctx);
+    if (first !== null || !isOpen) return first ?? look(args, ctx, null);
+    const here = (await p.ownerPlace()?.now({ runId, threadId, purpose: 'places', signal })) ?? null;
+    if (here !== null) return look(args, ctx, here);
+    return askFirst(p, withPlace, ctx);
   }
 
   return {
@@ -138,7 +139,7 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
     },
     run: (_, given, ctx) => goOn(given as PlacesArgs, ctx),
     async resume(_, given, ctx, end) {
-      const said = answered(p, 'places', ctx, end);
+      const said = answered(p, 'places', end);
       if ('stop' in said) return said.stop;
       const { place } = said.go;
       return goOn({ ...(given as PlacesArgs), ...(place === undefined ? {} : { near: place }) }, ctx);

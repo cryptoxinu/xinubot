@@ -21,6 +21,19 @@ export interface StepInput {
   inputs: Record<string, string>;
   /** Of a system with a book: what it holds before this step. */
   book?: JsonObject;
+  /** Of a step that a form started: what the owner typed. It is data, and never an instruction to anybody. */
+  form?: FormInput;
+  /** Only its page is wanted again, as after a change of the version. Nothing else of the result is kept. */
+  redraw?: true;
+}
+export interface FormInput {
+  /** The id of the action that was tapped. */
+  id: string;
+  /** What stood in the controls of the page, by their ids. */
+  values: JsonObject;
+  /** The row whose action it was. */
+  row?: string;
+  at: number;
 }
 export interface Mark {
   instrument: string;
@@ -41,7 +54,7 @@ export interface Fill {
   at: number;
 }
 export type Action = { instrument: string; at: number } & (
-  { kind: 'split'; ratio: number } | { kind: 'dividend'; amount: number }
+  { kind: 'split'; gives: number; for: number } | { kind: 'dividend'; amount: number }
 );
 export interface Reason {
   field: string;
@@ -63,6 +76,8 @@ export interface StepResult {
   actions?: Action[];
   because?: Reason[];
   asOf?: string;
+  /** The pages that it wrote. It may leave this out: what lies in `out/pages/` counts. */
+  pages?: string[];
   state?: Json;
 }
 export const RESULT_BYTES = 64 * 1024;
@@ -76,6 +91,8 @@ const only = (properties: JsonObject, ...optional: string[]): JsonObject => ({
 /** Below it every amount in millionths is a whole number that JavaScript holds exactly. */
 const PRICE: JsonObject = { type: 'number', minimum: 0.000001, maximum: 1_000_000_000 };
 const AT: JsonObject = { type: 'integer', minimum: 1, maximum: 8_640_000_000_000_000 };
+/** Of a split: 2 for 1, or 1 for 3. */
+const SHARES: JsonObject = { type: 'integer', minimum: 1, maximum: 1_000_000 };
 const VALUE: JsonObject = { type: ['string', 'number'], maxLength: 500 };
 const SHAPE: JSONSchema = only(
   {
@@ -101,20 +118,20 @@ const SHAPE: JSONSchema = only(
       only(
         {
           ...{ instrument: text(20), kind: { type: 'string', enum: ['split', 'dividend'] } },
-          ...{ ratio: { type: 'number', minimum: 0.001, maximum: 1000 }, amount: PRICE, at: AT },
+          ...{ gives: SHARES, for: SHARES, amount: PRICE, at: AT },
         },
-        ...['ratio', 'amount'],
+        ...['gives', 'for', 'amount'],
       ),
       50,
     ),
     because: list(only({ field: text(100), value: VALUE }), 6),
-    asOf: text(40),
+    ...{ asOf: text(40), pages: list(text(20), 8) },
     state: {},
   },
-  ...['text', 'table', 'rows', 'orders', 'fills', 'marks', 'actions', 'because', 'asOf', 'state'],
+  ...['text', 'table', 'rows', 'orders', 'fills', 'marks', 'actions', 'because', 'asOf', 'pages', 'state'],
 );
 /** Of the brief, and of no build yet. A step that gives one is told so, and nothing of it is kept. */
-const LATER = ['files', 'pages', 'wake'] as const;
+const LATER = ['files', 'wake'] as const;
 
 /** Words that say what will be. A book on paper shows what was (rule 30), and its past was tried by nobody (entry 1277). */
 const FORECAST =
@@ -171,8 +188,12 @@ function checkBook(r: StepResult, { book }: System, now: number): void {
     if (!book.instruments.includes(m.instrument))
       bad(`${m.instrument} is no instrument of this book`, 'not_on_list');
   for (const a of r.actions ?? [])
-    if ((a.kind === 'split') !== 'ratio' in a || (a.kind === 'dividend') !== 'amount' in a)
-      bad('a split has a ratio, and a dividend has an amount');
+    if (
+      (a.kind === 'split') !== 'gives' in a ||
+      (a.kind === 'split') !== 'for' in a ||
+      (a.kind === 'dividend') !== 'amount' in a
+    )
+      bad('a split says how many shares it "gives" "for" how many, and a dividend has an amount');
 }
 /** Rule 45: an old or empty answer is a failure and never "nothing to tell". */
 function checkExpected(r: StepResult, { expects = {} }: Step, now: number): void {

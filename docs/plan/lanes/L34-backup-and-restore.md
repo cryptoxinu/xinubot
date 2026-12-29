@@ -279,7 +279,7 @@ differ.
 ## Files
 
 ```
-daemon/src/backup/{module,service,snapshot,set,manifest,seal,destination,folder-destination,retention,index}.ts
+daemon/src/backup/{module,service,snapshot,set,manifest,seal,destination,retention,index}.ts
 daemon/src/backup/{jobs,health,may-connect,claim,loss-list}.ts   daemon/src/ledger/{module,ledger,port,trust}.ts
 daemon/src/restore/{module,place,transaction,report,test}.ts   daemon/test/{backup,ledger,restore}/**
 daemon/src/gateway/routes/backup.ts   cli/src/commands/{backup,restore}.ts   daemon/test/support/fake-destination.ts

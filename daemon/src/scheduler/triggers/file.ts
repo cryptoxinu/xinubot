@@ -4,7 +4,6 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import { NONE } from '../../tools/labels.ts';
-import { readWhole, sha256 } from '../../tools/files/hash.ts';
 import type { Trigger } from '../automation.ts';
 import type { Parts } from '../parts.ts';
 import { FolderEars, type WatchFolder, watchFolder } from './folder-ears.ts';
@@ -18,6 +17,8 @@ interface Change {
   change: 'new' | 'changed' | 'gone';
 }
 interface Was {
+  warned?: boolean;
+
   /** How often it has fired, so that a file that goes and comes back as it was fires again. */
   n: number;
   /** Since when nothing has fired. */
@@ -71,12 +72,19 @@ export class FileSource implements TriggerSource<FileTrigger> {
 
   async poll(w: Watch<FileTrigger>, state: Json | null) {
     const { clock, places } = this.#p;
-    let found = places.look(w.space, w.trigger.path);
+    let found = await places.look(w.space, w.trigger.path);
     // Looked at once more when somebody listens there, so that nothing falls between the two.
-    if (this.#ears.follow(placeOf(w), found.folder)) found = places.look(w.space, w.trigger.path);
+    if (!found.hosted && this.#ears.follow(placeOf(w), found.folder))
+      found = await places.look(w.space, w.trigger.path);
     const now = clock.now();
     const was = state as unknown as Was | null;
-    const answer = (firings: FoundFiring[], next: Was) => ({ firings, state: next as unknown as Json });
+    const answer = (firings: FoundFiring[], next: Was) => ({
+      firings,
+      state: { ...next, warned: was?.warned || !!found.truncated } as unknown as Json,
+      ...(found.truncated && !was?.warned
+        ? { tells: ['I can watch only the first 5,000 items in this folder. The routine will keep running.'] }
+        : {}),
+    });
     const { entries } = found;
     if (was === null) return answer([], { n: 0, since: now, entries });
     const { n, since, seen, at = now } = was;
@@ -85,7 +93,12 @@ export class FileSource implements TriggerSource<FileTrigger> {
     if (seen !== mark) return answer([], { n, since, entries: was.entries, seen: mark, at: now });
     if (Math.abs(now - at) < QUIET_MS) return answer([], was);
     const by = Map.groupBy(
-      await this.#behind(w, found, changesIn(was.entries, entries), { since, at }),
+      await this.#behind(
+        w,
+        found,
+        changesIn(was.entries, entries).filter((c) => !found.truncated || c.change !== 'gone'),
+        { since, at },
+      ),
       (c) => c.run,
     );
     const key = `f:${sha256Hex(found.real).slice(0, 16)}:${mark.slice(0, 16)}:${n + 1}`;
@@ -101,7 +114,7 @@ export class FileSource implements TriggerSource<FileTrigger> {
   /** Each change with the run of ours that made it, so that nobody is started by their own work. */
   async #behind(
     w: Watch,
-    { folder, entries }: Looked,
+    { folder, entries, hosted }: Looked,
     changes: readonly Change[],
     { since, at }: { since: number; at: number },
   ) {
@@ -111,7 +124,10 @@ export class FileSource implements TriggerSource<FileTrigger> {
       // When it was written; of what is gone only when somebody saw that.
       const when = Number(entries[c.name]?.split(':')[1] ?? at);
       const found = this.#p.store().readTx((r) => keptBy(r, path, since) ?? commandAt(r, w.space, when));
-      const isOurs = found === null || c.change === 'gone' || (await stillAs(path, found.digest));
+      const isOurs =
+        found === null ||
+        c.change === 'gone' ||
+        (await this.#p.places.stillAs(w.space, path, found.digest, !!hosted));
       all.push({ ...c, run: found !== null && isOurs ? found.run : null });
     }
     return all;
@@ -155,13 +171,4 @@ function commandAt(r: Reader, space: string, at: number): { run: string; digest:
     )
     .get([space, at, at - NEAR_MS]);
   return row === undefined ? null : { run: String(row['run_id']), digest: null };
-}
-/** The owner may have changed it after the bot did. */
-async function stillAs(path: string, digest: string | null): Promise<boolean> {
-  if (digest === null) return true;
-  try {
-    return sha256((await readWhole(path)).data) === digest;
-  } catch {
-    return true;
-  }
 }

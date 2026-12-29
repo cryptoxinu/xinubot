@@ -33,6 +33,18 @@ enum TripKit {
       .compactMap { TrackerWords.tag($0.origin) }.first
   }
 
+  /// "Next: New York → Lisbon. Leaves 26 March, 21:30, New York time", for the head of a trip.
+  static func next(_ trip: Trip, at now: Date) -> String? {
+    guard let (part, isEnd) = trip.next(at: now), let time = isEnd ? part.end : part.start
+    else { return nil }
+    let word = isEnd ? end(part.kind) : start(part.kind)
+    let isDay = isEnd ? part.endsSomeTime : part.startsSomeTime
+    let hour = isDay ? "" : ", \(time.hourWords), \(String(localized: "\(time.town) time"))"
+    let when = "\(word) \(time.dayWords())\(hour)"
+    let said = String(localized: "Next: \(TrackerWords.seen(title(part))). \(when)")
+    return TrackerWords.tag(part.origin).map { "\(said) \u{B7} \($0)" } ?? said
+  }
+
   static func event(_ part: TripPart) -> TimelineEvent {
     let time = part.start ?? part.end
     let hasHour = part.start != nil && !part.startsSomeTime

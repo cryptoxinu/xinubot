@@ -6,6 +6,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 /** The rows of `meta` that the gateway keeps, each a JSON value. */
 export type MetaKey =
   | 'owner_nonces'
+  /** What the owner lets the phone read of Apple Health (R-642). */
+  | 'health_kinds'
   | 'spent_offers'
   | 'enrol_notes'
   | 'host_calls'
@@ -20,11 +22,17 @@ export type MetaKey =
   | `alarms_said:${string}`
   /** The newest list of reminders from which a device has said what it holds. */
   | `held_seq:${string}`
+  /** The reminders that a device was given to hold and has not spoken of since. */
+  | `list_given:${string}`
   | 'link'
   | 'successors'
+  /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */
+  | 'owner_place'
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`
+  /** The sheet of a rule that opens something, as the owner has signed it: `<bot>/<slug>` (R-709). */
+  | `house_rule:${string}`
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
@@ -38,8 +46,12 @@ export type MetaKey =
   | `blob_upload:${string}`
   /** Which conversation a chat was opened to answer (L13b). */
   | `reply_to:${string}`
+  /** The owner answers this person themself, since when (R-547). By a digest of the account and the address. */
+  | `taken_over:${string}`
   /** Whatever is drafted in this chat the owner sees first (L13b). */
-  | `see_first:${string}`;
+  | `see_first:${string}`
+  /** The risks that a run at work was told to name to the owner. They are known once its answer stands (R-699). */
+  | `risk_said:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

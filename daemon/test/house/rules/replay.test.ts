@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Ability, Value } from '../../../src/house/model.ts';
-import { isSomebodyHome, meansOf } from '../../../src/house/rules/presence.ts';
+import { type Known, isSomebodyHome, meansOf } from '../../../src/house/rules/presence.ts';
 import { type Change, type Past, replay, replayWords } from '../../../src/house/rules/replay.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
 import { ID, PLACE } from './support.ts';
@@ -110,13 +110,73 @@ test('house.presence: the first word starts nothing, and the last leaves only wh
   ] as const);
   assert.deepEqual(meansOf(nobody, 'a', 'home'), ['i_arrive', 'first_arrives']);
   assert.deepEqual(meansOf(nobody, 'a', 'away'), []);
+  // In doubt nobody has left.
+  const doubt = new Map([
+    ['a', 'unknown'],
+    ['b', 'home'],
+  ] as const);
+  assert.deepEqual(meansOf(doubt, 'b', 'away'), ['i_leave']);
+  assert.deepEqual(meansOf(doubt, 'a', 'away'), [], 'nobody saw it go');
+  assert.equal(isSomebodyHome(new Map<string, Known>([...doubt, ['b', 'away']])), null);
   const presence = [
-    { id: 1, device: 'a', state: 'away' as const, at: at(1, '09:00') },
-    { id: 2, device: 'a', state: 'home' as const, at: at(1, '18:00') },
+    { id: 1, device: 'a', state: 'away' as const, at: at(1, '09:00'), receivedAt: at(1, '09:00') },
+    { id: 2, device: 'a', state: 'home' as const, at: at(1, '18:00'), receivedAt: at(1, '18:00') },
   ];
   const found = replay(
     { when: { presence: 'last_leaves' }, do: ON },
-    past({ presence, phones: new Map([['a', 'home']]) }),
+    past({
+      presence,
+      phones: new Map([['a', { id: 0, device: 'a', state: 'home', at: MONDAY - 1, receivedAt: MONDAY - 1 }]]),
+    }),
   );
   assert.deepEqual(found.runs, [at(1, '09:00')]);
+});
+
+test('house.replay: a phone expires between events and a repeated report renews it', () => {
+  const deadline = MONDAY + 30 * DAY;
+  const renewed = deadline + DAY;
+  const history = past({
+    now: renewed + DAY,
+    presence: [
+      { id: 1, device: 'a', state: 'away', at: MONDAY, receivedAt: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: renewed, receivedAt: renewed },
+    ],
+    times: [deadline, deadline + 1, renewed + 1],
+  });
+  const rule: HouseRule = { when: null, onlyIf: [{ home: 'nobody' }], do: ON };
+  assert.deepEqual(replay(rule, history).runs, [deadline, renewed + 1]);
+});
+
+test('house.replay: a late report changes what is known only on arrival', () => {
+  const left = at(1, '09:00');
+  const receivedAt = left + 301_000;
+  const history = past({
+    presence: [
+      { id: 1, device: 'a', state: 'home', at: MONDAY, receivedAt: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: left, receivedAt },
+    ],
+    times: [left + 1, receivedAt + 1],
+  });
+  assert.deepEqual(replay({ when: null, onlyIf: [{ home: 'nobody' }], do: ON }, history).runs, [
+    receivedAt + 1,
+  ]);
+  const departure: HouseRule = { when: { presence: 'last_leaves' }, do: ON };
+  const untimed = { ...history, times: [] };
+  assert.deepEqual(replay(departure, untimed).runs, []);
+  assert.deepEqual(replay({ ...departure, window: 301 }, untimed).runs, [left]);
+});
+
+test('house.replay: time conditions use receipt while a departure keeps its own time', () => {
+  const nine = at(1, '09:00');
+  const history = past({
+    presence: [
+      { id: 1, device: 'a', state: 'home', at: MONDAY, receivedAt: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: nine - 1_000, receivedAt: nine + 1_000 },
+    ],
+  });
+  const rule: HouseRule = { when: { presence: 'last_leaves' }, do: ON };
+  assert.deepEqual(replay({ ...rule, onlyIf: [{ between: ['08:00', '09:00'] }] }, history).runs, []);
+  assert.deepEqual(replay({ ...rule, onlyIf: [{ between: ['09:00', '10:00'] }] }, history).runs, [
+    nine - 1_000,
+  ]);
 });

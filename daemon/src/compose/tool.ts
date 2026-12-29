@@ -25,6 +25,7 @@ import {
   type SourceRef,
   UNREAD,
   ownMessages,
+  previous,
   readSource,
   refOf,
   requireMeant,
@@ -321,7 +322,13 @@ export function documentTool(p: ComposeParts): Tool {
         },
       );
     const values = new Map<string, { field: Field; labels: Labels }>();
-    for (const { name: field, source } of asked) {
+    const sources = asked.map(({ name, source }) => ({ name, ref: refOf(source) }));
+    const history = previous(
+      p,
+      ctx,
+      sources.map(({ ref }) => ref),
+    );
+    for (const { name: field, ref } of sources) {
       if (!isName(field) || !used.includes(field))
         throw new XinuError(
           'invalid_argument',
@@ -330,7 +337,7 @@ export function documentTool(p: ComposeParts): Tool {
             : `the file has no field ${field}. It has: ${used.join(', ')}`,
         );
       if (values.has(field)) throw new XinuError('invalid_argument', `the field ${field} has two sources`);
-      values.set(field, await valueOf(refOf(source), ctx, { field, used, types, fields: old?.fields ?? {} }));
+      values.set(field, await valueOf(ref, ctx, { field, used, types, fields: old?.fields ?? {} }, history));
     }
     const fields: Fields = {
       ...old?.fields,
@@ -357,12 +364,19 @@ export function documentTool(p: ComposeParts): Tool {
       /** The call is for this field alone, so its value is always held against the others. */
       isAlone?: true;
     },
+    history = previous(p, ctx, [ref]),
   ): Promise<{ field: Field; labels: Labels }> {
     const [type, before] = [o.types?.[o.field], o.fields[o.field]];
-    const { field, labels, message } = await readSource(p, ref, ctx, {
-      ...(type === undefined ? {} : { type }),
-      ...(before === undefined ? {} : { before }),
-    });
+    const { field, labels, message } = await readSource(
+      p,
+      ref,
+      ctx,
+      {
+        ...(type === undefined ? {} : { type }),
+        ...(before === undefined ? {} : { before }),
+      },
+      history,
+    );
     const isChange = o.isAlone === true || (before !== undefined && before.value !== field.value);
     if (isChange && message !== undefined && 'ownerWords' in ref) {
       const typeOf = (f: string): Field['type'] => o.types?.[f] ?? o.fields[f]?.type ?? field.type;

@@ -392,20 +392,28 @@ extension Rules {
 
   static func half(_ n: Double) -> Double { (n + 0.5).rounded(.down) }
 
-  /// What is less is the dust of a sum such as 0.1 + 0.2 - 0.3.
-  private static let least = 1e-9
+  /// All of them together. What is left of 0.1 + 0.2 - 0.3 is dust and no amount, and how much of it there can be depends
+  /// on the size of the numbers: beside small ones a billionth is a real value.
+  static func sum(_ list: [Double]) -> Double {
+    let all = list.reduce(0, +)
+    let size = list.reduce(0) { $0 + abs($1) }
+    return abs(all) <= size * Double(list.count) * Double.ulpOfOne ? 0 : tidy(all)
+  }
+
+  /// Less than this nobody has written down: it is what a computer leaves of a zero.
+  private static let least = 1e-15
 
   /// 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere. What is not nothing never reads as 0.
   public static func sayNumber(_ n: Double, unit: String = "", decimals: Int? = nil) -> String {
     let size = abs(n)
     let money = unit.firstMatch(of: /^(?:[€$£¥]|[A-Z]{3})/) != nil
     let whole = tidy(size) == tidy(size).rounded()
-    let isSmall = decimals == nil && size >= least && size < 0.005
+    let isSmall = size >= least && half(tidy(size * pow(10, Double(decimals ?? 2)))) == 0
     // Two digits of it, wherever they begin.
     let places = isSmall ? 1 - Int(log10(size).rounded(.down)) : decimals ?? (whole ? 0 : 2)
     let scale = pow(10, Double(places))
     var text = String(format: "%.\(places)f", half(tidy(size * scale)) / scale)
-    if decimals == nil, !money || isSmall, text.contains(".") {
+    if isSmall || (decimals == nil && !money), text.contains(".") {
       while text.hasSuffix("0") { text.removeLast() }
       if text.hasSuffix(".") { text.removeLast() }
     }
@@ -418,6 +426,12 @@ extension Rules {
     }
     let zero = Double(text) == 0
     return (n < 0 && !zero ? "−" : "") + grouped + (parts.count > 1 ? ".\(parts[1])" : "")
+  }
+
+  /// A share or a change in percent: with one decimal, and more only where it would read as nothing.
+  static func sayPercent(_ n: Double) -> String {
+    let tenth = half(n * 10) / 10
+    return sayNumber(tenth == 0 ? n : tenth) + "%"
   }
 
   /// The number with its unit: "26%", "10,412.60 EUR", "€12".

@@ -15,10 +15,13 @@ import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
-import { systemRows } from '../../systems/purge.ts';
+import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
+import { wikiRows } from '../../wiki/purge.ts';
+import { removePeople } from '../people.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
+import type { RefStart } from './starts.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
 
 export type Digest = (text: string) => string;
@@ -29,8 +32,8 @@ export interface RowPlace {
   name: string;
   table: string;
   kind: string;
-  /** How its refs begin. */
-  ids: string;
+  /** How its refs begin. `shown.ts` says of each start which device may hear of it. */
+  ids: RefStart;
   /** The rest of the ref: an expression, or for what is content itself a digest of it. */
   key: string | ((row: Row, digest: Digest) => string);
   at: string;
@@ -244,6 +247,15 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT 'vlf:' || source || ':' || item_id AS ref FROM vault_files WHERE item_id IN ${REFS}`,
     remove: "DELETE FROM vault_files WHERE source || ':' || item_id = :key",
   },
+  // Where a kept item was used. The row itself stays without it: by it the value is looked for until that work is over,
+  // and a login goes once to an account that is still here.
+  {
+    ...{ name: 'vault_uses.place', table: 'vault_uses', kind: 'vault', ids: 'vlu:', key: 'x.id' },
+    at: 'x.created_at',
+    goes: `SELECT 'vlu:' || id AS ref FROM vault_uses WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
+    remove: `UPDATE vault_uses SET place = '{}',
+               account_id = (SELECT a.id FROM accounts a WHERE a.id = vault_uses.account_id) WHERE id = :key`,
+  },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
@@ -262,7 +274,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'view_revs.body view_revs.change', table: 'view_revs', kind: 'view', ids: 'vwr:' },
     ...{ key: "x.view_id || ':' || x.rev", at: 'x.created_at' },
-    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}`,
+    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}
+             UNION ${PAGES_SHOWN}`,
     within: (row) => filesOf(JSON.parse(String(row['body'])) as View),
     remove: "DELETE FROM view_revs WHERE view_id || ':' || rev = :key",
   },
@@ -411,10 +424,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.at', remove: (t, keys, id) => o.audit(t, keys.map(Number), id) },
   },
   {
-    ...{ name: 'entities.name entities.handles entities.card_names' },
+    ...{ name: 'entities.name entities.handles entities.card_names entities.own_record' },
     ...{ table: 'entities', kind: 'person', ids: 'ent_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE entities SET name = '', handles = '[]', card_names = '{}' WHERE id = :key",
+    // The one at hand of several who are one shows all of them, so they go with it.
+    goes: `SELECT id AS ref FROM entities WHERE merged_into IN ${REFS}`,
+    remove: (t, keys) => removePeople(t, keys),
   },
   {
     ...{ name: 'contacts_sent.handle', table: 'contacts_sent', kind: 'person', ids: 'sent:' },
@@ -432,21 +447,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...systemRows,
   ...foundRows,
   ...pictureRows,
-  // Pages about people and matters (L38 brings a place of its own).
-  {
-    ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },
-    ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE wiki_pages SET title = '', aliases = '[]', title_key = id WHERE id = :key",
-  },
-  {
-    ...{ name: 'wiki_sources.ref wiki_sources.title wiki_sources.blob wiki_sources.text' },
-    ...{ table: 'wiki_sources', kind: 'page', ids: 'wks_', key: 'x.id', at: 'x.at', blobs: ['blob'] },
-    remove: `UPDATE wiki_sources SET ref = NULL, title = NULL, blob = NULL, text = NULL, state = 'gone' WHERE id = :key`,
-  },
-  {
-    ...{ name: 'wiki_lines.text', table: 'wiki_lines', kind: 'page', ids: 'wkl_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'DELETE FROM wiki_lines WHERE id = :key' },
-  },
+  ...wikiRows,
   // What came in from outside.
   {
     ...{ name: 'imports.source_blob imports.report', table: 'imports', kind: 'import', ids: 'imp_' },

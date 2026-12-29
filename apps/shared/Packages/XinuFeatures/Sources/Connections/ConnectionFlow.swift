@@ -109,6 +109,14 @@ final class ConnectionFlow {
   var conversations: ConversationChoices?
   /// Back and a second tap can open the same account before the first answer arrives.
   @ObservationIgnored private var conversationVisit = 0
+  /// Slack is asked for what the owner types. The answer to earlier words is for nobody.
+  private(set) var isSearching = false
+  /// The words that Slack has answered, and why it did not answer the last ones.
+  private(set) var searched: String?
+  private(set) var searchProblem: String?
+  /// There are more than the Mac goes through, so the one that is looked for may be missing.
+  private(set) var isSearchCut = false
+  @ObservationIgnored private var searches = 0
   var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
@@ -324,6 +332,15 @@ final class ConnectionFlow {
     }
   }
 
+  /// Codes for a sign-in at this site are read here no more.
+  func stopCodes(for site: AccountId) async {
+    await run {
+      _ = try await self.host.now(
+        Mutation(kind: .other, route: "DELETE /accounts/\(site)/code-source"))
+      await self.model.load()
+    }
+  }
+
   /// To read again takes the owner's signature. The sheet for it comes when this one is gone.
   func resume(_ part: AccountId? = nil) async {
     guard let id = part ?? id else { return }
@@ -361,22 +378,32 @@ final class ConnectionFlow {
     }
   }
 
-  func findConversation(_ words: String) async {
-    guard let id, page == .conversations, conversations != nil else { return }
-    let visit = conversationVisit
-    do {
-      let found = try await host.connections(choicesOf: id, conversation: words)
-      guard isCurrentConversationVisit(visit, account: id) else { return }
-      let places = ConversationChoices(found.choices ?? []).places
-      for place in places {
-        if conversations?.places.contains(where: { $0.id == place.id }) == true { continue }
-        conversations?.places.append(place)
-      }
-      missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
-    } catch is CancellationError {} catch {
-      guard isCurrentConversationVisit(visit, account: id) else { return }
-      missing = Words.problem(error)
+  /// Looks for what stands in the field, once the owner has stopped typing for a moment. Other words end it.
+  func search(_ words: String, after pause: Duration = .milliseconds(400)) async {
+    endSearch()
+    guard let id, page == .conversations, let wanted = conversations?.search(for: words) else {
+      return
     }
+    let (visit, mine) = (conversationVisit, searches)
+    func isWanted() -> Bool {
+      mine == searches && isCurrentConversationVisit(visit, account: id)
+    }
+    isSearching = true
+    defer { if mine == searches { isSearching = false } }
+    do {
+      try await clock.sleep(for: pause)
+      let found = try await host.connections(choicesOf: id, conversation: wanted)
+      guard isWanted() else { return }
+      conversations?.add(ConversationChoices(found.choices ?? []).places)
+      searched = wanted
+      isSearchCut = found.choicesIncomplete == true && ConversationChoices.linked(words) == nil
+    } catch is CancellationError {} catch {
+      if isWanted(), !Task.isCancelled { searchProblem = Words.problem(error) }
+    }
+  }
+  private func endSearch() {
+    searches += 1
+    (isSearching, searched, searchProblem, isSearchCut) = (false, nil, nil, false)
   }
 
   private func isCurrentConversationVisit(_ visit: Int, account: AccountId) -> Bool {
@@ -557,6 +584,7 @@ final class ConnectionFlow {
 
   func show(_ page: Page) {
     if page == .conversations { conversationVisit += 1 }
+    endSearch()
     (missing, found) = (nil, nil)
     self.page = page
   }

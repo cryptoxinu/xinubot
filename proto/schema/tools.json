@@ -107,6 +107,15 @@
         "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
     },
+    "vault": {
+      "load": "always",
+      "lane": "L82b",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "find": { "effect": "read" },
+        "use": { "effect": "external_effect", "floor": "when a stored credential is released" }
+      }
+    },
     "earlier_assistant": {
       "load": "deferred",
       "lane": "L15",
@@ -120,7 +129,8 @@
       "operations": {
         "search": { "effect": "read" },
         "save": { "effect": "internal_write" },
-        "forget_request": { "effect": "internal_write" }
+        "forget_request": { "effect": "internal_write" },
+        "risk": { "effect": "internal_write" }
       }
     },
     "find_file": {
@@ -142,7 +152,10 @@
       "operations": {
         "index": { "effect": "read" },
         "page": { "effect": "read" },
-        "source": { "effect": "read" }
+        "source": { "effect": "read" },
+        "start": { "effect": "internal_write" },
+        "name": { "effect": "internal_write" },
+        "add": { "effect": "internal_write" }
       }
     },
     "task": {
@@ -402,7 +415,9 @@
       "labels": [],
       "operations": {
         "propose_edit": { "effect": "internal_write" },
+        "set_picture": { "effect": "internal_write" },
         "export": { "effect": "internal_write" },
+        "bring_over": { "effect": "internal_write" },
         "create": { "effect": "external_effect", "floor": "always" }
       }
     },
@@ -413,6 +428,8 @@
       "operations": {
         "list": { "effect": "read" },
         "show": { "effect": "read" },
+        "learned": { "effect": "read" },
+        "learn": { "effect": "internal_write" },
         "propose": { "effect": "internal_write" }
       }
     },
@@ -471,6 +488,12 @@
         "save": { "effect": "internal_write" },
         "rule": { "effect": "internal_write" }
       }
+    },
+    "health_numbers": {
+      "load": "deferred",
+      "lane": "L25e",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" } }
     }
   }
 }

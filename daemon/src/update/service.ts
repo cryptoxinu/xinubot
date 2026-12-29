@@ -12,7 +12,6 @@ import type {
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
 import { forMorning, notInMorning } from '../attention/morning.ts';
-import { join } from 'node:path';
 import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
@@ -30,7 +29,6 @@ import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
-import { rulesEdits } from '../policy/rules-files.ts';
 import { RestoreFiles } from '../restore/journal.ts';
 import { RESTORE_UNREAD, restoreToRead } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
@@ -44,12 +42,14 @@ import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
 import { layToTry } from './lay.ts';
+import { leftOrAll } from './left.ts';
 import { type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
   type Left,
   dropEarlier,
+  dropOlder,
   dropSnapshot,
   keepSnapshotOf,
   leftBehind,
@@ -60,7 +60,7 @@ import {
 } from './snapshot.ts';
 import * as rows from './state.ts';
 import { type TakeAgain, TakesAgain } from './take-again.ts';
-import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
+import { ALL, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 import { wentWords } from './went.ts';
 
@@ -634,7 +634,11 @@ export class Updates {
   async #still(): Promise<void> {
     const { clock } = this.#h;
     // The pause cancels a run. One that is almost done may say its last word first.
-    await this.#none("SELECT count(*) AS n FROM runs WHERE state = 'running'", LAST_WORD_MS);
+    await this.#none(
+      `SELECT EXISTS (SELECT 1 FROM runs WHERE state = 'running')
+          OR EXISTS (SELECT 1 FROM file_jobs WHERE ended_at IS NULL AND state = 'running') AS n`,
+      LAST_WORD_MS,
+    );
     FAULT: await faultAt('before_update_paused');
     await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
     await this.#none("SELECT count(*) AS n FROM actions WHERE state = 'dispatched'", DISPATCH_MS);
@@ -679,6 +683,10 @@ export class Updates {
     await backups.run('pre_update');
   }
 
+  /** On the computer of another person nothing here changes the build, but its way back needs the same copy (R-254). */
+  makeWayBack(): Promise<void> {
+    return this.#copy();
+  }
   async #copy(): Promise<void> {
     await this.#h.need('bots');
     try {
@@ -984,15 +992,8 @@ export class Updates {
   #leftBy(dataFrom: number | undefined): Left {
     const { waits, root } = this.#p;
     const { store, clock } = this.#h;
-    const since = dataFrom ?? clock.now();
-    if (waits === null) return store.readTx((r) => leftNow(r, root, store.head().epoch, since));
-    const known = leftBehind(waits.root, waits.database, since);
-    if (known !== null) return known;
-    const rules = rulesEdits(null, null, join(waits.root, 'home'));
-    return {
-      ...{ epoch: waits.note.epoch, accounts: null, added: {}, went: null, shown: [], ...rules },
-      ...{ taken: { features: [ALL] }, unread: TAKEN_KINDS },
-    };
+    if (waits !== null) return leftOrAll(waits.root, waits.database, waits.note);
+    return store.readTx((r) => leftNow(r, root, store.head().epoch, dataFrom ?? clock.now()));
   }
 
   /** The owner's way back was not taken, and what runs goes on. */
@@ -1149,7 +1150,11 @@ export class Updates {
         .catch((e: unknown) => this.#h.log.error('update.resume', e));
     }
     const isNeeded = [files.kept(), files.journal(), files.back()].some((j) => j !== null);
-    if (this.#p.waits === null && !isNeeded) dropSnapshot(files.root);
+    if (this.#p.waits === null && !isNeeded) {
+      // No journal here says when the operator puts the next build in place, so there the copy has its week.
+      if (this.#isHosted()) dropOlder(files.root, clock.now() - KEPT_MS);
+      else dropSnapshot(files.root);
+    }
     const kept = store.readTx((r) => rows.keptIn(r));
     if (kept === null || kept.until > clock.now()) return;
     if (snapshotNote(this.#p.root)?.version === kept.version) dropSnapshot(this.#p.root);
@@ -1209,8 +1214,9 @@ export class Updates {
       return;
     }
     const kept = files.kept();
-    if (kept === null || !isNewSchema(kept)) return;
+    if (!this.#isHosted() && (kept === null || !isNewSchema(kept))) return;
     dropSnapshot(files.root);
+    if (kept === null) return;
     this.#wayGone();
     this.#tell('update_new_key', NEW_KEY);
   }
@@ -1223,6 +1229,9 @@ export class Updates {
         this.#h.log.error('update.purge', e);
       }
     });
+  }
+  #isHosted(): boolean {
+    return this.#h.optional('installation')?.hosted() === true;
   }
   /** Without its copy a build that reads another schema cannot come back by itself. */
   #wayGone(): void {

@@ -1,4 +1,5 @@
 import Foundation
+import Installations
 import XinuProtocol
 
 /// What the helper knows by itself and takes from nobody. It lies in one Keychain item of the app.
@@ -66,6 +67,7 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// By key id. A record is never removed once the key was active, so no id comes back.
   public var keys: [String: ApprovalKey] = [:]
   public var switches: Set<String> = []
+  var chosenFolders: [ChosenFolders.Choice]?
   /// By `UsedApproval` name: key id and nonce.
   public var used: [String: UsedApproval] = [:]
   public var grantUses: [String: Int] = [:]
@@ -116,6 +118,19 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var alarmDevices: [AlarmDevice]?
   /// They were told that it is down, and not yet that it works again.
   public var alarmRung: Bool?
+
+  /// The record that this installation stands on, where the computer is another person's. No other will do (R-242).
+  public var binding: Binding?
+  /// The build that the owner has signed for and that the operator may put in place (R-254).
+  public var agreed: Agreed?
+  public struct Agreed: Codable, Sendable, Equatable {
+    public var version: String
+    public var digest: String
+    public init(version: String, digest: String) {
+      self.version = version
+      self.digest = digest
+    }
+  }
 
   public init() {}
 

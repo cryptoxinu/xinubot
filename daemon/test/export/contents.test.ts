@@ -91,6 +91,32 @@ test('export.contents: newer cards keep their words without the live computer, f
   assert.doesNotMatch(everythingIn(files), /OUT-/);
 });
 
+test('export.contents: the picture that the owner gave a bot of this space goes along, and that of another bot does not', async (t) => {
+  const lab = await exportLab(t);
+  const [mine, others] = ['IN-FACE', 'OUT-FACE'].map((data) =>
+    lab.store.tx((tx) => {
+      const file = lab.blobs.putIn(tx, Buffer.from(data), {
+        ...{ mediaType: 'image/jpeg', origin: 'owner', labels: NO_LABELS },
+      });
+      // As whoever gives a bot its picture does. A file that nobody holds is in no copy.
+      lab.blobs.addRef(tx, file.sha256);
+      return file;
+    }),
+  );
+  // The second one works in no space.
+  for (const bot of ['primary', 'ada']) await lab.edit({ path: `bots/${bot}/BOT.yaml`, text: 'name: One\n' });
+  insert(lab.store, 'meta', [
+    { key: 'bot_picture:primary', value: mine?.sha256 ?? '', created_at: 0 },
+    { key: 'bot_picture:ada', value: others?.sha256 ?? '', created_at: 0 },
+  ]);
+  const { files } = await lab.export('work');
+  const [path, ...more] = [...files.keys()].filter((name) => name.startsWith('Files/'));
+  assert.match(path ?? '', /Picture of primary\.jpg$/);
+  assert.deepEqual(more, []);
+  assert.equal(files.get(path ?? ''), 'IN-FACE');
+  assert.doesNotMatch(everythingIn(files), /OUT-FACE/);
+});
+
 test('export.contents: all of one space, and nothing of the other, of the vault or of what was forgotten', async (t) => {
   const lab = await exportLab(t);
   const mill = Buffer.from('the plan of the mill');

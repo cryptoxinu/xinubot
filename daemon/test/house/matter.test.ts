@@ -106,14 +106,14 @@ test('house.matter.conformance: each kind of thing, and what is dropped', async 
 
   assert.equal((await act(r, first(w), 'white', 4000)).result, 'confirmed');
   assert.equal(white.is('colorControl')['colorTemperatureMireds'], 250);
-  // A lock is locked on its own word, and never opened.
+  // A lock is locked on its own word, and opened only with the owner's signature.
   assert.notEqual((await act(r, first(l), 'lock', 'locked')).result, 'refused');
   await r.event('state', (e) => e.state.ability === 'lock' && e.state.value === 'locked');
   assert.equal((await act(r, first(l), 'lock', 'unlocked')).result, 'refused');
   assert.equal(lock.is('doorLock')['lockState'], 1);
 });
 
-test('house.matter.map: a door that moves is shown and not moved, and a valve closes on its own word (R-476)', () => {
+test('house.matter.map: a door that cannot say what is in its way is shown and not moved, and a valve opens and closes (R-476)', () => {
   const view = (type: number, clusters: Record<string, Record<string, unknown>>): View => ({
     ...{ number: 1, types: [type] },
     state: (cluster) => clusters[cluster],
@@ -126,10 +126,37 @@ test('house.matter.map: a door that moves is shown and not moved, and a valve cl
   const part = describePart(door, prt(1), { name: 'Garage' }, null);
   assert.deepEqual([part.abilities, part.limits], [['cover'], { tellsOnly: ['cover'] }]);
   for (const value of [0, 100, 'stop']) assert.equal(askOf(door, 'cover', value), null);
+  // One that is told where to go, and says what is wrong with it, is opened and closed.
+  const garage = (mainState: number, wrong: number[]): Thing =>
+    thing(
+      view(0x0230, {
+        closureControl: {
+          ...{ featureMap: { positioning: true }, currentErrorList: wrong, mainState },
+          overallCurrentState: { position: 1 },
+        },
+      }),
+    );
+  assert.equal(describePart(garage(0, []), prt(1), { name: 'Garage' }, null).limits, undefined);
+  const moves = (position: number) => ({
+    ...{ endpoint: 1, cluster: 'closureControl', command: 'moveTo', args: { position } },
+  });
+  assert.deepEqual(
+    [0, 100].map((v) => askOf(garage(0, []), 'cover', v)),
+    [moves(0), moves(1)],
+  );
+  assert.equal(askOf(garage(0, []), 'cover', 50), null, 'never half open');
+  for (const [state, wrong] of [
+    [1, []],
+    [4, []],
+    [0, [1]],
+  ] as const)
+    assert.equal(askOf(garage(state, [...wrong]), 'cover', 100), null, `${state} ${wrong.join()}`);
   const blind = thing(view(0x0202, { windowCovering: { currentPositionLiftPercent100ths: 0 } }));
   assert.equal(describePart(blind, prt(2), { name: 'Blind' }, null).limits, undefined);
   const valve = thing(view(0x0042, { valveConfigurationAndControl: { currentState: 1 } }));
-  assert.equal(askOf(valve, 'power', 'on'), null);
+  assert.deepEqual(askOf(valve, 'power', 'on'), {
+    ...{ endpoint: 1, cluster: 'valveConfigurationAndControl', command: 'open', args: {} },
+  });
   assert.deepEqual(askOf(valve, 'power', 'off'), {
     ...{ endpoint: 1, cluster: 'valveConfigurationAndControl', command: 'close' },
   });
@@ -356,8 +383,13 @@ test('house.matter.conformance: what a bridge cannot reach is not asked with suc
   const [door, lamp] = [of('lock'), of('light')];
   assert.equal((await act(r, door.part, 'lock', 'locked')).result, 'confirmed', 'the bridge says yes');
   for (const [child, { device }] of [['doorChild', door] as const, ['child1', lamp] as const]) {
+    const at = Date.now();
     await bridge.set('bridgedDeviceBasicInformation', { reachable: false }, child);
-    await r.event('reach', (e) => e.reach.device === device && e.reach.state === 'no_answer');
+    const { reach } = await r.event(
+      'reach',
+      (e) => e.reach.device === device && e.reach.state === 'no_answer',
+    );
+    assert.ok(reach.since >= at, 'it is silent since then, and not since the bridge was added');
   }
   const from = r.events.length;
   // The bridge takes both, and what it stores is as they were asked to be.

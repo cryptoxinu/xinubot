@@ -53,7 +53,7 @@ export interface Workbooks {
   /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
   rows(from: DocSource | PlainText, o: WholeArgs & { separator?: Separator }, ctx: RowsFor): Promise<Whole>;
   /** The facts of a file in a folder of the owner, for code that waits for it to change. Nothing of it is read. */
-  look(space: string, at: FolderPlace): Looked;
+  look(space: string, at: FolderPlace): Looked | Promise<Looked>;
   /** `rows` of such a file when no run has asked. Null: it cannot be read now. */
   rowsAt(at: FolderPlace, o: WholeArgs, w: { space: string; signal: AbortSignal }): Promise<Whole | null>;
   /** The same of a file online, as the service has just told of it. */
@@ -135,7 +135,7 @@ export class DocumentReader implements Workbooks, DocText {
           ...(got.online === undefined ? {} : { online: { ...got.online, name: got.path } }),
         };
   }
-  look(space: string, at: FolderPlace): Looked {
+  look(space: string, at: FolderPlace): Promise<Looked> {
     return lookIn(this.#p.files(), space, at);
   }
   async rowsAt(
@@ -143,7 +143,7 @@ export class DocumentReader implements Workbooks, DocText {
     o: WholeArgs,
     { space, signal }: { space: string; signal: AbortSignal },
   ): Promise<Whole | null> {
-    const file = folderFile(this.#p.files(), space, at);
+    const file = await folderFile(this.#p.files(), space, at);
     if (file === null) return null;
     const got = await this.#whole(file, o, signal);
     return 'fault' in got ? got : { ...got, place: at };

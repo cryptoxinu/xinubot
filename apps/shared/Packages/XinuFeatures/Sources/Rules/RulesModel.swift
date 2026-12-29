@@ -8,6 +8,7 @@ import XinuSync
 @MainActor @Observable
 final class RulesModel {
   private(set) var rights: BotDetail.Rights?
+  private(set) var mailboxes: [Mailbox] = []
   private(set) var isBusy = false
   let bot: Slug?
   let access: AccessModel
@@ -22,7 +23,75 @@ final class RulesModel {
 
   func read() async {
     await access.load()
-    if let bot, let detail = try? await workspace.bot(bot) { rights = detail.rights }
+    guard let bot else { return }
+    if let detail = try? await workspace.bot(bot) { rights = detail.rights }
+    if let answer = try? await workspace.connections() {
+      mailboxes = answer.accounts.flatMap(Mailbox.all(of:))
+    }
+  }
+
+  // MARK: A mailbox of its own
+
+  struct Mailbox: Identifiable, Equatable {
+    let id: AccountId
+    let name: String
+    let space: Slug
+    /// Not there while its service has not said whose it is.
+    let address: String?
+    var key: String { "mail:\(id):of_bot" }
+
+    /// The mail of one connection, which is a part of it or the whole.
+    static func all(of row: ConnectionView) -> [Mailbox] {
+      let mail = (row.parts ?? []).filter { $0.service.hasSuffix("_mail") }.map(\.id)
+      let ids = row.service.hasSuffix("_mail") ? [row.id] : mail
+      let address = [row.address, row.label].compactMap(\.self).first { $0.contains("@") }
+      return ids.map {
+        Mailbox(id: $0, name: row.address ?? row.label, space: row.space, address: address)
+      }
+    }
+  }
+  /// Whose mailbox it is, and the addresses of which the owner says that nobody but them writes from there.
+  struct Owner: Equatable {
+    let bot: Slug
+    var from: [String]
+
+    init(bot: Slug, from: [String]) { (self.bot, self.from) = (bot, from) }
+    init?(_ value: JSONValue?) {
+      guard case .object(let parts)? = value, case .string(let bot)? = parts["bot"],
+        case .array(let from)? = parts["from"]
+      else { return nil }
+      self.init(
+        bot: bot,
+        from: from.compactMap { if case .string(let address) = $0 { address } else { nil } })
+    }
+    var value: JSONValue {
+      .object(["bot": .string(bot), "from": .array(from.map(JSONValue.string))])
+    }
+    /// With this address, or without it if it is one of them.
+    func turning(_ address: String) -> Owner {
+      Owner(
+        bot: bot,
+        from: from.contains(address) ? from.filter { $0 != address } : from + [address])
+    }
+  }
+
+  func owner(of box: Mailbox) -> Owner? {
+    guard let item = item("thing_setting", box.key), item.counts else { return nil }
+    return Owner(item.value)
+  }
+  var ownMailboxes: [Mailbox] {
+    guard let bot else { return [] }
+    return mailboxes.filter { owner(of: $0)?.bot == bot }
+  }
+  /// The addresses from which the owner may say that only they write: those of the mailboxes that are no bot's.
+  func addresses(for box: Mailbox) -> [String] {
+    let theirs = mailboxes.filter { $0.id != box.id && owner(of: $0) == nil }.compactMap(\.address)
+    let named = owner(of: box)?.from ?? []
+    return Set(theirs + named).subtracting([box.address].compactMap(\.self)).sorted()
+  }
+  /// Those that are no bot's yet, where this one works.
+  func freeMailboxes(in spaces: [Slug]) -> [Mailbox] {
+    mailboxes.filter { spaces.contains($0.space) && owner(of: $0) == nil }
   }
 
   // MARK: What is set
@@ -82,6 +151,12 @@ final class RulesModel {
   }
   static let usualUndo = 10
   static let undoChoices = [0, 5, 10, 20, 30]
+
+  /// A second model looks at what may go to others, and can only make a question of it.
+  var looksTwice: Bool {
+    guard let item = item("thing_setting", "second_look"), item.counts else { return false }
+    return item.value == .bool(true)
+  }
 
   func staysHere(_ space: Slug) -> Bool {
     item("thing_setting", "local_only.\(space)")?.value == .bool(true)

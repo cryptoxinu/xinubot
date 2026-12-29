@@ -129,6 +129,11 @@ public enum VaultBox {
     return zip(e.fields, values).map { .init(name: $0.name, secret: $0.secret, value: $1) }
   }
 
+  /// Of a key that is wrapped for one use: the same item for another act does not open with it.
+  public static func releaseHeader(_ e: VaultEnvelope, digest: String) -> Data {
+    pack([Data("xinu-vault-release/1".utf8), Data(digest.utf8), header(e)])
+  }
+
   private static func saidHeader(_ header: Data) -> Data {
     pack([Data("xinu-vault-said/1".utf8), header])
   }

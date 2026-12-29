@@ -5,6 +5,7 @@ import type { JobParts } from '../../../src/file-jobs/job.ts';
 import { fileJobsModule } from '../../../src/file-jobs/module.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
 import { watch } from '../../documents/support/talk.ts';
+import { onPlain } from '../../support/plain-runner.ts';
 import { ON_MAC } from '../../support/sandbox-lab.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import { typed } from '../../support/temp-store.ts';
@@ -17,7 +18,14 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export async function started(
   t: TestContext,
   turns: Turn[],
-  o: { kinds?: JobParts['kinds']; without?: string[]; root?: string; desk?: Desk; lookMs?: number } = {},
+  o: {
+    kinds?: JobParts['kinds'];
+    without?: string[];
+    root?: string;
+    desk?: Desk;
+    lookMs?: number;
+    holdMs?: number;
+  } = {},
 ): Promise<WholeDaemon> {
   const { desk = new Desk() } = o;
   const session = (): Json => ({
@@ -30,12 +38,13 @@ export async function started(
     swap: (m, folder) => {
       desk.root = folder;
       if (m.name === 'documents' && ON_MAC.skip)
-        return documentsModule({ folder, sandbox: new PlainRunner() });
+        return onPlain((sandbox) => documentsModule({ folder, sandbox }), new PlainRunner());
       // The routes are for the macOS of the host, and this test also runs where there is none.
       if (m.name === 'file-jobs')
         return fileJobsModule({
           folder,
           version: '27.3.0',
+          ...(o.holdMs === undefined ? {} : { holdMs: { start: o.holdMs } }),
           ...(o.kinds === undefined ? {} : { kinds: o.kinds }),
           ...(o.lookMs === undefined ? {} : { lookMs: o.lookMs }),
         });
