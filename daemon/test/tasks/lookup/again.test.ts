@@ -68,8 +68,9 @@ test('member-prices: whose prices these are is what the bot was told, and those 
   d.chooses(() => {
     throw new XinuError('unsupported', 'connections to sites are not open yet');
   });
-  const open = await d.does(off, 'open', { source: 'Larkwing', signIn: true });
-  assert.match(JSON.stringify(open.content), /not open yet.*prices for everyone/);
+  const open = d.does(off, 'open', { source: 'Larkwing', signIn: true });
+  await assert.doesNotReject(open, 'when connections are off the guest search must still open');
+  assert.match(JSON.stringify((await open).content), /not open yet.*prices for everyone/);
   assert.equal(await reads(off), 'Done · 1 flight, prices for everyone');
 
   // "Do not sign in there" holds although there is an account. Without a word of it the open search is enough.
@@ -179,7 +180,7 @@ test('go-on: a site that refused is asked again when the owner wants it, and not
   assert.equal(d.visits.length, 1);
   d.guests.set('farefinch.example', () => FARE);
   d.goesOn(run);
-  await d.does(run, 'open', { source: 'Farefinch' });
+  await assert.doesNotReject(d.does(run, 'open', { source: 'Farefinch' }), 'the owner asked to try again');
   await d.does(run, 'read', { source: 'Farefinch', ...READS });
   assert.match(d.said(run), /^Flights: Farefinch, 241 EUR/);
 });

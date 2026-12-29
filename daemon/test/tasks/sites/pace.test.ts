@@ -67,10 +67,11 @@ test('pace: the looks of all runs make one count, and each run has a row of its 
     end(id, NOON + i * GAP_MS);
   }
   assert.equal(take(runs[0] ?? '', NOON + PER_DAY * GAP_MS), 'day');
-  const rows = store.readTx((r) => r.prepare('SELECT run_id, count, in_work FROM site_pace').all());
+  const rows = store.readTx((r) => r.prepare('SELECT * FROM site_pace').all());
+  assert.equal(rows.length, runs.length, 'each run must have its own pace row');
   assert.deepEqual(
     rows
-      .map((x) => ({ ...x }))
+      .map(({ run_id, count, in_work }) => ({ run_id, count, in_work }))
       .toSorted((x, y) => runs.indexOf(String(x['run_id'])) - runs.indexOf(String(y['run_id']))),
     runs.map((run_id) => ({ run_id, count: PER_DAY / 2, in_work: 0 })),
   );

@@ -194,7 +194,7 @@ test('lifecycle.solved: what the owner solved stays for the run until it has loo
   // Past the two-minute idle time, within the run's own deadline.
   await x.pass(10 * MINUTE);
   assert.equal(x.p.run(x.w.run.id).state, 'running');
-  assert.equal(o.pin?.why, 'solved');
+  assert.equal(o.pin?.why, 'solved', 'the solved tab must remain pinned while the run is busy');
   assert.equal(x.tabs.get(o.id), o);
   await x.browser.isStillUnsolved(o);
   assert.equal(o.pin, null);
