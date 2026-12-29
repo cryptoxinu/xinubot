@@ -69,7 +69,7 @@ interface Refusal {
 }
 /** What came of asking outside. Of a refusal and of a change there only the owner's words are kept. */
 type Prepared = { noted: Noted; signature?: string } & (
-  | { frozen: Frozen[] }
+  | { frozen: Frozen[]; waits?: CanSend }
   | { refused: Refusal; canSend?: CanSend }
   /** Who gets it, from whom it goes, or the signature block, is not what the card says any more. */
   | { live: SendTarget }
@@ -214,7 +214,9 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     target: SendTarget,
     text: string,
   ): Promise<
-    { frozen: Frozen[] } | { refused: Refusal; canSend?: CanSend } | { live: SendTarget; signature?: string }
+    | { frozen: Frozen[]; waits?: CanSend }
+    | { refused: Refusal; canSend?: CanSend }
+    | { live: SendTarget; signature?: string }
   > {
     if (account.why !== null) return { refused: refusal(account.why) };
     const ways = waysOf(account.kind);
@@ -236,6 +238,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       if (no !== null) return { refused: refusal(no), canSend: can };
     }
     const live = await read('the service', async () => (await ways?.liveTarget?.(target, by)) ?? target);
+    const waits = await read('the service', async () => (await ways?.waitsFor?.(target)) ?? null);
     const builder = targetBuilder(account.kind);
     const block = d.withSignature
       ? await read('the service', async () => (await builder?.signature?.(account)) ?? null)
@@ -255,7 +258,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       frozen.push(done.frozen);
       before = id ?? null;
     }
-    return { frozen };
+    return { frozen, ...(waits === null ? {} : { waits }) };
   }
 
   async function judgedOne(
@@ -362,7 +365,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     if (ids.length > 1) putSeries(t, { seriesId: randomUUID(), draftId, actionIds: ids, at: clock.now() });
     // Once all of them are there, for what each may be answered with goes by the series that it is in.
     for (const id of ids) o.policy().offer(t, id);
-    o.drafts().save(t, { ...d, state: 'prepared', actionId });
+    const context = p.waits === undefined ? d.context : { ...d.context, canSend: p.waits };
+    o.drafts().save(t, { ...d, context, state: 'prepared', actionId });
     return { draftId, actionId };
   }
 

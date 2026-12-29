@@ -298,6 +298,8 @@ export class Graph implements MailBackend {
       out.push({
         ...{ id: textIn(a, 'id'), name: name === '' ? nameless(mediaType) : name, mediaType },
         size: Number(a['size'] ?? 0),
+        // It says `inline` of any file that a program has put there so. Only a picture stands in a text.
+        ...(a['isInline'] === true && mediaType.startsWith('image/') ? { isInline: true as const } : {}),
       });
     }
     return out;

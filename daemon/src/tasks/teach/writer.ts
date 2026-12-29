@@ -22,8 +22,9 @@ export interface WriterParts {
   redactor: () => Redactor;
   client: () => ModelClient;
   allowed: () => AllowedChain;
-  budget: () => Budget;
-  chain: (of: { bot: string; threadId: string; space: string }) => Promise<ModelRef[]>;
+  budget: () => Pick<Budget, 'reserve' | 'settle' | 'ratio' | 'quiet'>;
+  /** `id`: of a run that nobody waits for, which has fewer models than a talk. */
+  chain: (of: { id?: string; bot: string; threadId: string; space: string }) => Promise<ModelRef[]>;
 }
 /** All that the writer sees (R-371, point 3). There is no field for anything that somebody else wrote. */
 export interface Brief {

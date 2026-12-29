@@ -271,11 +271,20 @@ export interface EffectSpec {
    * What it did can show itself late, so its look-up may say `not_yet` and `unsure`. One whose card is out is looked at
    * again with growing pauses for a week, also after a start and after a pause of everything.
    */
-  comesLate?: true;
+  comesLate?: true | ((a: Action) => boolean);
   /** What the outcome card calls the subject of the change, e.g. `your mail`. */
   about?: string;
   costMicro?(a: Action): number;
 }
+
+export const comesLate = (spec: EffectSpec | null | undefined, a: Action): boolean =>
+  typeof spec?.comesLate === 'function' ? spec.comesLate(a) : spec?.comesLate === true;
+
+/**
+ * Thrown by a `precheck` when nothing is wrong but the moment, as with a Mac that is locked. What the owner has approved stays
+ * so, and the engine tries it again until its approval ends.
+ */
+export class NotNow extends XinuError {}
 
 /** Thrown by an effect only when it is proved that nothing happened outside. */
 export class EffectNotApplied extends Error {
@@ -333,8 +342,11 @@ export type Gen = { run: number; runId?: string } | { actionLease: string } | nu
 export type Authority = 'policy' | `grant:${string}` | `approval:${string}` | `answer:${string}`;
 /** The only writer of `actions.state`. Any other transition throws `conflict`. */
 export interface ActionStates {
-  /** `answer:`: the words that the owner has typed on the card of a question, for those whom it names. */
-  approve(t: Tx, id: string, by: Authority, gen: Gen): void;
+  /**
+   * `answer:`: the words that the owner has typed on the card of a question, for those whom it names. `waits`: a send of a bot
+   * that the owner can take back for as long as one of theirs (R-164).
+   */
+  approve(...a: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]): void;
   refuse(t: Tx, id: string, reason: string, gen: Gen): void;
   expire(t: Tx, id: string): void;
   supersede(t: Tx, id: string, reason: string): void;

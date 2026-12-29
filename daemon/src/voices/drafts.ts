@@ -13,7 +13,7 @@ import type { ClaimState } from './claims.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { cardPart } from './ports.ts';
 import { statedOf } from './stated.ts';
-import { lastEvent } from './owner-acts.ts';
+import { isOwners, lastEvent } from './owner-acts.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { sayWhatWaits } from './who-waits.ts';
@@ -21,7 +21,7 @@ import { without } from './without.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
 export const KEEPS_FOR = 7 * 86_400_000;
-export { isOwners } from './owner-acts.ts';
+export { isOwners };
 /** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
 export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
   c.toGo !== undefined &&
@@ -78,6 +78,8 @@ export interface Drafts {
     file: StoredFile,
     labels: Labels,
   ): { rev: number };
+  /** Tells the other parts first, which may refuse it. The draft as they leave it: a send that waited is taken back. */
+  changes(t: Tx, d: Draft, change: Change): Draft;
   /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
   mayGoAgain(t: Tx, accountId: string): void;
   /** Ends a held draft after the owner answered its thread elsewhere. */

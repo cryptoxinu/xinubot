@@ -62,6 +62,12 @@ export interface Job {
   input?: Uint8Array;
   /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
   background?: true;
+  /** After it the command does not begin any more. One that has begun goes on until its signal ends it. */
+  stopping?: AbortSignal;
+  /** Recheck approved files after the keeper is ready and immediately before launch. */
+  beforeStart?: () => Promise<void>;
+  /** The sandbox has actually handed control to the command. */
+  onStart?: () => void;
 }
 export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -74,6 +80,8 @@ export interface JobResult {
   durationMs: number;
   /** The most that the looks have seen, and with `isPeakBound` the most that the system knows of. */
   used: Used;
+  /** The names of what was still at work when the command had ended by itself. It was ended then. */
+  leftRunning?: string[];
 }
 export interface Used {
   memoryBytes: number;
@@ -311,6 +319,7 @@ class RunningJob {
   /** Until it is proved that nothing is left. */
   isAlive = false;
   readonly #used: Used = { memoryBytes: 0, cpuMs: 0 };
+  #leftRunning: string[] = [];
   /** What its processes had done at the last look. */
   #work = '';
 
@@ -373,6 +382,7 @@ class RunningJob {
       output: join(this.#job.folder, 'output'),
       durationMs: this.#p.clock.now() - this.#began,
       used: { ...this.#used },
+      ...(this.isAlive || this.#leftRunning.length === 0 ? {} : { leftRunning: this.#leftRunning }),
     };
   }
 
@@ -385,6 +395,15 @@ class RunningJob {
     // The job cannot change this folder, so the name leads where it should.
     const node = join(folder, 'node');
     if (runtime !== null) symlinkSync(runtime.program, node);
+    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
+    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
+    // It must be there before the job, so that at no moment a job runs which nobody would end.
+    const kept = await KeeperLink.start(this.#mark, this.#p);
+    if (kept === null) throw unavailable();
+    this.#keeper = kept.keeper;
+    // The keeper can take seconds to come up. Use the file origins from the final check in the profile.
+    await this.#job.beforeStart?.();
+    if (signal.aborted || this.#job.stopping?.aborted === true) return false;
     const seen = { ...reach, readFiles: [...reach.readFiles, start, commandFile, node] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
     writeFileSync(
@@ -396,14 +415,6 @@ class RunningJob {
       }),
       { mode: 0o600 },
     );
-    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
-    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
-    // It must be there before the job, so that at no moment a job runs which nobody would end.
-    const kept = await KeeperLink.start(this.#mark, this.#p);
-    if (kept === null) throw unavailable();
-    this.#keeper = kept.keeper;
-    // The keeper can take seconds to come up.
-    if (signal.aborted) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
     const isPeakBound = limits.isPeakBound === true && this.#up === null;
@@ -436,7 +447,10 @@ class RunningJob {
       this.#gone(name === null ? code : name === 'SIGKILL' ? null : 128 + constants.signals[name]);
     });
     const ready = child.stdio[3] as Readable;
-    ready.once('data', () => this.#ready.resolve(true));
+    ready.once('data', () => {
+      this.#job.onStart?.();
+      this.#ready.resolve(true);
+    });
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
     if (isPeakBound) this.#told = text(child.stdio[4] as Readable).catch(() => '');
@@ -565,7 +579,8 @@ class RunningJob {
         await pause(clock, 100);
         left = await this.#keeper?.ask('look');
       }
-    }
+    } else if (this.#up === null)
+      this.#leftRunning = (await this.#keeper?.ask('look'))?.members.map((p) => p.name) ?? [];
     const end = await this.#keeper?.ask('end');
     if (end != null) return end.members.length === 0;
     return endByMark(this.#mark, this.#p);

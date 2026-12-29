@@ -605,6 +605,33 @@
       "lane": "L37a"
     },
     {
+      "rowId": "texts.chats",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "chats",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
+      "rowId": "texts.search",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
+      "rowId": "texts.history",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "history",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
       "rowId": "notes.find",
       "kind": "operation",
       "tool": "notes",
@@ -1397,6 +1424,33 @@
       "lane": "L25d"
     },
     {
+      "rowId": "finds.list",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "finds.why",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "why",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "finds.act",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "act",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L91b"
+    },
+    {
       "rowId": "systems.list",
       "kind": "operation",
       "tool": "system",
@@ -1581,6 +1635,10 @@
     {
       "what": "cred",
       "rule": "R-619"
+    },
+    {
+      "what": "apple.messages",
+      "rule": "R-668"
     },
     {
       "what": "connect",

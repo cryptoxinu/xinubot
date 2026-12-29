@@ -119,6 +119,34 @@ export type FileJobId = string;
 
 export type FindId = string;
 
+export type NoticedId = string;
+
+/** What the bot notices by itself (R-432). */
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "unknown";
+
+/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes. */
+export type NoticedAct = "draft" | "remind" | "hold" | "done" | "unknown";
+
+export interface NoticedChoice {
+  act: NoticedAct;
+  label: string;
+}
+
+export interface NoticedSource {
+  kind: "mail" | "event" | "reminder" | "unknown";
+  label: string;
+  accountId?: AccountId;
+  threadId?: string;
+  messageId?: string;
+  url?: string;
+}
+
+export interface NoticedPrepared {
+  kind: "reminder" | "draft" | "hold" | "unknown";
+  text: string;
+  threadId?: ThreadId;
+}
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -1891,6 +1919,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** Something the bot noticed changed. Ids and codes, and no text. */
+export interface FindChanged {
+  findId: NoticedId;
+  space: Slug;
+  state: "found" | "told" | "yes" | "closed" | "ended" | "not_right" | "dismissed" | "unknown";
+}
+
 export interface RecordChanged {
   space: Slug;
   collection: Slug;
@@ -2039,7 +2074,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "find" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -2673,6 +2708,22 @@ export interface HouseCard {
   undo?: HouseUndo;
   ask?: HouseAsk;
   taintSource?: string;
+}
+
+/** Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less. */
+export interface FindCard {
+  findId: NoticedId;
+  kind: NoticedKind;
+  title: string;
+  why: string;
+  quote?: string;
+  lines?: string[];
+  clock?: Millis;
+  from: NoticedSource[];
+  prepared: NoticedPrepared[];
+  choices: NoticedChoice[];
+  extra?: NoticedChoice[];
+  more: ("later" | "not_right" | "less" | "open_source" | "undo" | "unknown")[];
 }
 
 /** A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back. */
@@ -6042,6 +6093,29 @@ export interface AlarmsAnswer {
   alarms: AlarmView[];
 }
 
+export interface ActivityQuery {
+  days?: number;
+}
+
+/** Something a bot did outside without a tap. waiting: it goes at undoUntil, and the answer undo on the card with this actionId takes it back. sent: it is out, and nobody has confirmed it yet. unknown: nobody could find out. text: what was sent, or what the thing is called. */
+export interface ActivityRow {
+  actionId: ActionId;
+  title: string;
+  text?: string;
+  why: string;
+  state: "waiting" | "sent" | "confirmed" | "unknown";
+  at: Millis;
+  undoUntil?: Millis;
+  threadId: ThreadId;
+  cardId?: CardId;
+  bot: Slug;
+  space: Slug;
+}
+
+export interface ActivityAnswer {
+  rows: ActivityRow[];
+}
+
 export interface HeldBackQuery {
   days?: number;
 }
@@ -6054,7 +6128,7 @@ export interface HeldBackRow {
   threadId: ThreadId;
   bot: Slug;
   space: Slug;
-  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "unknown";
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "learned_less" | "first_days" | "unknown";
 }
 
 export interface HeldBackAnswer {
@@ -6073,7 +6147,7 @@ export interface DayPartAnswer {
   time: string;
 }
 
-/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated, automation.changed or find.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
 export interface Today {
   asOf: Millis;
   quiet: boolean;
@@ -6083,7 +6157,7 @@ export interface Today {
 
 /** In the order in which they are shown. One without a row is not there. */
 export interface TodayPart {
-  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
+  name: "needs_you" | "now" | "due" | "coming" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
   space?: Slug;
   rows: TodayRow[];
 }
@@ -6095,26 +6169,30 @@ export interface TodayRow {
   title: string;
   why?: string;
   at?: Millis;
+  wholeDay?: boolean;
   private?: boolean;
   actions: TodayAction[];
+  says?: string[];
   more: TodayMore[];
   on?: TodayPlace;
 }
 
-/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
-export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "unknown";
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "undo" | "unknown";
 
 export type TodayMore = "not_right" | "less" | "open_source" | "unknown";
 
-/** What a row stands for. inbox, held_back and wiki are screens; itemId is the space of a wiki. */
+/** What a row stands for. inbox, held_back, activity and wiki are screens. itemId is the space of a wiki. */
 export interface TodayPlace {
-  screen?: "inbox" | "held_back" | "wiki" | "unknown";
+  screen?: "inbox" | "held_back" | "activity" | "wiki" | "unknown";
   threadId?: ThreadId;
   cardId?: CardId;
   itemId?: string;
   bot?: Slug;
   slug?: Slug;
   firingId?: string;
+  findId?: NoticedId;
+  url?: string;
 }
 
 export interface AttentionLessRequest {
@@ -6181,6 +6259,53 @@ export interface AttentionLessAnswer {
 
 /** What the owner says about things alike that nobody asked for. more: as it was at the start. */
 export type AttentionWord = "less" | "never" | "more" | "unknown";
+
+export interface FindsQuery {
+  space?: Slug;
+  state?: "open" | "all" | "unknown";
+}
+
+export interface Noticed {
+  id: NoticedId;
+  kind: NoticedKind;
+  space: Slug;
+  state: "found" | "told" | "yes" | "closed" | "ended" | "not_right" | "dismissed" | "unknown";
+  title: string;
+  why: string;
+  quote?: string;
+  lines?: string[];
+  clock?: Millis;
+  from: NoticedSource[];
+  prepared: NoticedPrepared[];
+  choices: NoticedChoice[];
+  extra?: NoticedChoice[];
+  more: ("later" | "not_right" | "less" | "open_source" | "undo" | "unknown")[];
+  at: Millis;
+}
+
+export interface FindsAnswer {
+  finds: Noticed[];
+}
+
+export interface FindStateRequest {
+  clientOpId: ClientOpId;
+  state: "yes" | "later" | "not_right" | "dismissed" | "undo" | "unknown";
+  act?: NoticedAct;
+}
+
+export interface NoticingRequest {
+  clientOpId: ClientOpId;
+  on: boolean;
+}
+
+export interface NoticingAnswer {
+  on: boolean;
+}
+
+export interface FindStateAnswer {
+  find: Noticed;
+  threadId?: ThreadId;
+}
 
 export interface AccountsQuery {
   choices?: AccountId;
@@ -8128,6 +8253,46 @@ export interface TextMessage {
 
 export interface TextMessages {
   messages: TextMessage[];
+  lookedBackTo?: Millis;
+}
+
+/** handles: only chats with exactly these people. chat: only this one. */
+export interface TextChatsParams {
+  handles?: string[];
+  chat?: string;
+  limit: number;
+}
+
+/** own: the chat that the owner has with their own number or address. */
+export interface TextChat {
+  chat: string;
+  group: boolean;
+  members: string[];
+  name?: string;
+  service: "imessage" | "sms" | "rcs" | "other" | "unknown";
+  lastAt: Millis;
+  own: boolean;
+}
+
+export interface TextChats {
+  chats: TextChat[];
+}
+
+/** What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS. */
+export interface TextState {
+  reading: "ok" | "permission_missing" | "no_store" | "unknown_layout" | "unknown";
+  sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read" | "unknown";
+}
+
+export interface TextSentParams {
+  actionId: ActionId;
+  chat: string;
+}
+
+/** What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt. */
+export interface TextSent {
+  state: "sent" | "waiting" | "not_delivered" | "not_found" | "unknown";
+  receipt?: Receipt;
 }
 
 export interface TextNewResult {
@@ -9119,6 +9284,7 @@ export type EventFrame =
   | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "find.changed"; payload: FindChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
@@ -9172,6 +9338,7 @@ export type CardRecord =
   | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
   | (CardFields & { kind: "call"; body: CallCard })
+  | (CardFields & { kind: "find"; body: FindCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -9218,6 +9385,12 @@ export interface ReceivedTypes {
   "DocEditId": DocEditId;
   "FileJobId": FileJobId;
   "FindId": FindId;
+  "NoticedId": NoticedId;
+  "NoticedKind": NoticedKind;
+  "NoticedAct": NoticedAct;
+  "NoticedChoice": NoticedChoice;
+  "NoticedSource": NoticedSource;
+  "NoticedPrepared": NoticedPrepared;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
   "PartId": PartId;
@@ -9564,6 +9737,7 @@ export interface ReceivedTypes {
   "AutomationChanged": AutomationChanged;
   "SystemChanged": SystemChanged;
   "FileJobChanged": FileJobChanged;
+  "FindChanged": FindChanged;
   "RecordChanged": RecordChanged;
   "VaultSaved": VaultSaved;
   "VaultChanged": VaultChanged;
@@ -9665,6 +9839,7 @@ export interface ReceivedTypes {
   "HouseAsk": HouseAsk;
   "HouseAskStep": HouseAskStep;
   "HouseCard": HouseCard;
+  "FindCard": FindCard;
   "ScreenHelpCard": ScreenHelpCard;
   "ViewCard": ViewCard;
   "ReminderCard": ReminderCard;
@@ -10119,6 +10294,9 @@ export interface ReceivedTypes {
   "AlarmPhone": AlarmPhone;
   "AlarmView": AlarmView;
   "AlarmsAnswer": AlarmsAnswer;
+  "ActivityQuery": ActivityQuery;
+  "ActivityRow": ActivityRow;
+  "ActivityAnswer": ActivityAnswer;
   "HeldBackQuery": HeldBackQuery;
   "HeldBackRow": HeldBackRow;
   "HeldBackAnswer": HeldBackAnswer;
@@ -10139,6 +10317,13 @@ export interface ReceivedTypes {
   "WaysRequest": WaysRequest;
   "AttentionLessAnswer": AttentionLessAnswer;
   "AttentionWord": AttentionWord;
+  "FindsQuery": FindsQuery;
+  "Noticed": Noticed;
+  "FindsAnswer": FindsAnswer;
+  "FindStateRequest": FindStateRequest;
+  "NoticingRequest": NoticingRequest;
+  "NoticingAnswer": NoticingAnswer;
+  "FindStateAnswer": FindStateAnswer;
   "AccountsQuery": AccountsQuery;
   "ConnectionStep": ConnectionStep;
   "ConnectionDeadline": ConnectionDeadline;
@@ -10412,6 +10597,12 @@ export interface ReceivedTypes {
   "NotRead": NotRead;
   "TextMessage": TextMessage;
   "TextMessages": TextMessages;
+  "TextChatsParams": TextChatsParams;
+  "TextChat": TextChat;
+  "TextChats": TextChats;
+  "TextState": TextState;
+  "TextSentParams": TextSentParams;
+  "TextSent": TextSent;
   "TextNewResult": TextNewResult;
   "Place": Place;
   "FileStatParams": FileStatParams;

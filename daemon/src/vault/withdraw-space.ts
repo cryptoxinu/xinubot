@@ -252,6 +252,12 @@ export const OF_SPACE = {
     ...{ columns: ['what', 'before'], from: `aims x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => void rewrite(t, 'aims', x, ['what', 'before'], swaps),
   },
+  // It is read out of a mail, which still has it, and is not made once more.
+  finds: {
+    columns: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],
+    ...{ from: `finds x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x) => void t.prepare('DELETE FROM finds WHERE rowid = ?').run([Number(x['n'])]),
+  },
   sheet_base: {
     ...{
       columns: ['key', 'data', 'was', 'sent', 'marks'],

@@ -16,13 +16,21 @@ public enum ReminderModule: CardModule {
     var route: String { "POST /reminders/\(body.bot)/\(body.slug)/state" }
 
     func answer(_ state: ReminderStateRequest.State, until: String? = nil) -> ActionEffect {
-      var fields: JSONObject = [
-        "state": .string(state.rawValue), "firingId": .string(body.firingId),
-      ]
-      if let until { fields["until"] = .string(until) }
-      return .queue(
-        Mutation(kind: .answer, route: route, body: fields, threadId: thread, cardId: card))
+      .queue(
+        ReminderModule.said(
+          state, until: until, route: route, firing: body.firingId, thread: thread, card: card))
     }
+  }
+
+  /// The same from a card and from a row of the day.
+  static func said(
+    _ state: ReminderStateRequest.State, until: String? = nil, route: String, firing: String?,
+    thread: ThreadId?, card: CardId?
+  ) -> Mutation {
+    var fields: JSONObject = ["state": .string(state.rawValue)]
+    fields["firingId"] = firing.map(JSONValue.string)
+    fields["until"] = until.map(JSONValue.string)
+    return Mutation(kind: .answer, route: route, body: fields, threadId: thread, cardId: card)
   }
 
   public static func model(_ card: CardRecord) throws -> Model {
@@ -68,76 +76,5 @@ public enum ReminderModule: CardModule {
     let due = Words.moment(Date(millis: body.dueAt), now: now)
     let when = body.late == true ? "It was due \(due), when your Mac could not tell you" : due
     return [when, body.every].compactMap(\.self).joined(separator: " · ")
-  }
-}
-
-/// Another text or time for one reminder. The rest is changed by saying so to the bot.
-public enum ReminderSurface: Surface {
-  public static let id = "reminder"
-
-  public static func screen(
-    _ parameters: [String: String], _ context: SurfaceContext
-  ) -> some View {
-    ReminderScreen(
-      stage: context.stage, route: parameters["route"] ?? "",
-      firing: parameters["firing"] ?? "", text: parameters["text"] ?? "")
-  }
-}
-
-struct ReminderScreen: View {
-  static let longestText = 500
-
-  let stage: Stage
-  let route: String
-  let firing: String
-  @State var text: String
-  @State private var date = Date().addingTimeInterval(3600)
-  @State private var newTime = false
-
-  var body: some View {
-    AskSheet(alignment: .leading) {
-      Text("Change the reminder").titleLetters().accessibilityAddTraits(.isHeader)
-      TextField("What to remind you of", text: $text, axis: .vertical).entryLook()
-        .accessibilityIdentifier("reminder.text")
-      if newTime {
-        DatePicker("When", selection: $date, in: Date()...).font(Letters.message)
-          .accessibilityIdentifier("reminder.time")
-      } else {
-        QuietAction(to: Text("Another time"), id: "reminder.other_time") { newTime = true }
-          .frame(minHeight: Size.touch)
-      }
-    } buttons: {
-      Pill("Save", size: .large, id: "reminder.save") {
-        let effect = ActionEffect.queue(change)
-        stage.surface = nil
-        Task { await stage.perform(effect, card: nil) }
-      }
-      .disabled(!canSave)
-      SheetWord("Cancel", id: "reminder.cancel") { stage.surface = nil }
-    }
-  }
-
-  private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var canSave: Bool { !words.isEmpty && words.count <= Self.longestText }
-
-  private var change: Mutation {
-    var fields: JSONObject = [
-      "state": .string("edit"), "firingId": .string(firing), "text": .string(words),
-    ]
-    if newTime {
-      fields["at"] = .string(Self.local(date, in: .current))
-      fields["tz"] = .string(TimeZone.current.identifier)
-    }
-    return Mutation(kind: .other, route: route, body: fields)
-  }
-
-  /// `2027-03-14T09:30`, as a clock in that zone shows it.
-  static func local(_ date: Date, in zone: TimeZone) -> String {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = zone
-    let part = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-    return String(
-      format: "%04d-%02d-%02dT%02d:%02d", part.year ?? 0, part.month ?? 0, part.day ?? 0,
-      part.hour ?? 0, part.minute ?? 0)
   }
 }
