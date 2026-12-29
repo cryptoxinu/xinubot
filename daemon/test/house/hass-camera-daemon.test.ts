@@ -60,7 +60,7 @@ async function lab(t: TestContext) {
       d.phone.change('POST', `/house/parts/${yard().id}/camera`, {
         authority: d.phone.own({ kind, part: yard().id, name: 'Yard', on }) as unknown as JsonObject,
       }),
-    async asks(words: string, ...played: Turn[]): Promise<void> {
+    asks: async (words: string, ...played: Turn[]): Promise<void> => {
       turns.splice(0, turns.length, ...played);
       assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-8).join(''));
       assert.deepEqual(turns, [], `all of it was asked: ${told().slice(-900)}`);
@@ -132,9 +132,11 @@ test('daemon.house_stills_keep: a picture is in the chat when the owner has aske
   assert.deepEqual(cards(d, 'file'), []);
   await asks('Keep a photo from the yard camera', looks({ keep: true }), says(SEEN), says('It is here.'));
   const [file, ...more] = cards(d, 'file');
+  const blob = file?.body['blob'];
+  assert.ok(typeof blob === 'string');
   assert.deepEqual([file?.body['name'], more], ['Yard.jpg', []]);
   assert.deepEqual(
-    readFileSync(join(dataDir(d.root).blobs, String(file?.body['blob']))),
+    readFileSync(join(dataDir(d.root).blobs, blob)),
     picture.bare,
     'and it does not say who took it',
   );

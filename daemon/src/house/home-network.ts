@@ -48,16 +48,16 @@ function put(t: Tx, notes: NetworkNotes, now: number): void {
 
 /** The owner has signed it. */
 export function callHome(t: Tx, mark: string, isPassing: boolean, now: number): void {
-  const { passing: _, on: __, no = [], ...rest } = notesOf(t);
+  const { hadPassing, no = [] } = notesOf(t);
   const others = no.filter((m) => m !== mark);
-  const kept = { ...rest, ...(others.length === 0 ? {} : { no: others }) };
+  const kept: NetworkNotes = others.length === 0 ? {} : { no: others };
   if (isPassing) return put(t, { ...kept, passing: mark, hadPassing: true }, now);
   const marks = [mark, ...lastingOf(t).filter((m) => m !== mark)].slice(0, MOST_MARKS);
   t.prepare(
     `INSERT INTO house (id, name, marks, created_at) VALUES (1, 'Home', ?1, ?2)
      ON CONFLICT (id) DO UPDATE SET marks = excluded.marks`,
   ).run([JSON.stringify(marks), now]);
-  put(t, kept, now);
+  put(t, { ...kept, ...(hadPassing === undefined ? {} : { hadPassing }) }, now);
 }
 
 export function saidNo(t: Tx, mark: string, now: number): void {

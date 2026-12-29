@@ -25,7 +25,7 @@ async function lab(t: TestContext) {
   const maker = {
     asked: [] as string[],
     isHome: true,
-    gives: (_: AbortSignal): Promise<Uint8Array> => Promise.resolve(Buffer.from('still')),
+    gives: (() => Promise.resolve(Buffer.from('still'))) as (signal: AbortSignal) => Promise<Uint8Array>,
   };
   const looks = new Looks({
     ...{ clock: l.clock, log: () => l.log, store: () => l.store, keeper: () => l.house.keeper },

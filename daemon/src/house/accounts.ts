@@ -688,9 +688,9 @@ export class Accounts {
       return picture;
     } catch (e) {
       const reason = reasonOf(e);
+      if (reason === null || !(e instanceof Error)) throw e;
       // Its key says something of the account. One camera that is silent does not.
       if (reason === 'expired') return this.#met(account, () => Promise.reject(e));
-      if (reason === null) throw e;
       throw new XinuError('house_no_answer', 'the camera gave no picture');
     }
   }

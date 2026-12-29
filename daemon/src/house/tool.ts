@@ -379,15 +379,16 @@ export function houseTool(p: HouseToolParts): Tool {
     const jpeg = await house.still(part, ctx.signal);
     requireGoing(ctx);
     const labels = { ...labelsOf([row]), untrusted: true };
-    const kept = keep ? keepStill(jpeg, row.name, labels, ctx) : {};
+    const kept = keep ? keepStill(jpeg, row.name, labels, ctx) : null;
     const { runId, stepId, threadId, bot, space, signal } = ctx;
     const seen =
       (await p.eyes()?.glimpse(jpeg, { runId, stepId, threadId, bot, space, signal, question, labels })) ??
       NO_SIGHT;
     const said = 'none' in seen ? { notLookedAt: seen.none } : { text: seen.text, readBy: seen.by };
     return {
-      ...answer({ camera: row.name, ...said, ...kept }, labels),
-      ...{ origin: 'untrusted', ...('blob' in kept ? { files: [kept.blob] } : {}) },
+      ...answer({ camera: row.name, ...said, ...(kept ?? {}) }, labels),
+      origin: 'untrusted',
+      ...(kept === null ? {} : { files: [kept.blob] }),
       ...('none' in seen && !keep ? { isError: true } : {}),
     };
   }
