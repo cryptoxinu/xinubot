@@ -35,19 +35,29 @@ export interface UndoneChange {
   left: number;
 }
 
+/** `rows`: those that went back. What was changed since is not among them. */
+export type UndoneHearer = (t: Tx, changeId: string, rows: ReadonlySet<string>) => void;
+/** What an Undo of many rows could not take back, for the notice that offered it. Null: all of it went back. */
+export const whatStayed = ({ left }: UndoneChange): string | null =>
+  left === 0
+    ? null
+    : left === 1
+      ? 'One row was changed since and stays as it is.'
+      : `${left} rows were changed since and stay as they are.`;
+
 /** Undo of rows (rule 6). Only a device of the owner takes something back. */
 export class Undo {
   readonly #store: RecordStore;
   /** Takes the file of a tracker away that was made for rows which are gone again (rule 44). */
   readonly #unmake: (t: Tx, c: Collection, by: By) => void;
-  readonly #heard: ((t: Tx, changeId: string) => void)[] = [];
+  readonly #heard: UndoneHearer[] = [];
   constructor(store: RecordStore, unmake: (t: Tx, c: Collection, by: By) => void) {
     this.#store = store;
     this.#unmake = unmake;
   }
 
   /** Told after a change was taken back as a whole, in the same transaction. */
-  onChange(fn: (t: Tx, changeId: string) => void): void {
+  onChange(fn: UndoneHearer): void {
     this.#heard.push(fn);
   }
 
@@ -72,7 +82,7 @@ export class Undo {
   }
 
   /** Takes the newest change of a row back with every other row that it wrote. */
-  together(t: Tx, w: { id: string; rev: number; deviceId: string }): Written {
+  together(t: Tx, w: { id: string; rev: number; deviceId: string }): Written & { left?: number } {
     const row = findRow(t, w.id);
     if (row === null) throw new XinuError('not_found', 'there is no such row');
     if (row.rev !== w.rev) throw inTheWay(row, 'changed_since');
@@ -80,12 +90,13 @@ export class Undo {
     // Something was changed and taken back since, so this row would be left as it is.
     if (last?.rev !== row.rev)
       throw new XinuError('conflict', 'there is nothing left to undo', { reason: 'nothing_to_undo' });
-    this.change(t, last.changeId, w.deviceId);
+    const { left } = this.change(t, last.changeId, w.deviceId);
     const rev = findRow(t, w.id)?.rev ?? row.rev;
     return {
       id: w.id,
       rev,
       change: last.before === null ? 'removed' : last.after === null ? 'added' : 'changed',
+      ...(left === 0 ? {} : { left }),
     };
   }
 
@@ -96,7 +107,7 @@ export class Undo {
     const undo = this.#store.newChange();
     // The key of each row is looked for among all of them, so that is read once.
     const keys = new Map<string, Keys>();
-    let undone = 0;
+    const back = new Set<string>();
     const touched = new Map<string, RowOf>();
     for (const last of all) {
       const row = findRow(t, last.recordId);
@@ -105,14 +116,14 @@ export class Undo {
       if (row.rev !== last.rev || nextToUndo(revisions)?.id !== last.id || holdsGone(last)) continue;
       this.#back(t, { row, revisions, last, changeId: undo, deviceId, keys });
       touched.set(row.collection, row);
-      undone++;
+      back.add(row.id);
     }
     if (touched.size === 0)
       throw new XinuError('conflict', 'all of it was changed since', { reason: 'nothing_to_undo' });
     // One file can have begun two trackers.
     for (const row of touched.values()) this.#emptied(t, row, changeId, { deviceId });
-    for (const fn of this.#heard) fn(t, changeId);
-    return { undone, left: all.length - undone };
+    for (const fn of this.#heard) fn(t, changeId, back);
+    return { undone: back.size, left: all.length - back.size };
   }
 
   #back(

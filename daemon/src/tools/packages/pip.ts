@@ -143,6 +143,8 @@ export async function pipSet(
     const asked = new Map<string, Asked[]>();
     const extras = new Map<string, Set<string>>();
     const seen = new Set<string>();
+    /** By the name of each package: the one of the command that brought it here first. */
+    const along = new Map<string, string>();
     const ask = (r: Requirement, by: string): string => {
       asked.set(r.name, [...(asked.get(r.name) ?? []), { specifiers: r.specifiers, by }]);
       extras.set(r.name, new Set([...(extras.get(r.name) ?? []), ...r.extras]));
@@ -150,6 +152,7 @@ export async function pipSet(
     };
     // Whoever is reached from the command with the versions of the last round. What nobody asks for any more falls out.
     let open = roots.filter((r) => r.counts(env, [])).map((r) => ask(r, COMMAND));
+    for (const name of open) along.set(name, name);
     while (open.length > 0) {
       const names = [...new Set(open)].filter((name) => {
         const key = `${name}[${[...(extras.get(name) ?? [])].sort().join(',')}]`;
@@ -166,7 +169,10 @@ export async function pipSet(
       open = [];
       for (const { name, one } of here)
         for (const r of await needsOf(name, one.version))
-          if (r.counts(env, [...(extras.get(name) ?? [])])) open.push(ask(r, `${name} ${one.version}`));
+          if (r.counts(env, [...(extras.get(name) ?? [])])) {
+            open.push(ask(r, `${name} ${one.version}`));
+            if (!along.has(r.name)) along.set(r.name, along.get(name) ?? name);
+          }
     }
 
     const now = new Map<string, Wheeled>();
@@ -192,7 +198,7 @@ export async function pipSet(
     }
     const isSame =
       now.size === picked.size && [...now].every(([name, x]) => picked.get(name)?.version === x.version);
-    if (isSame) return told(now);
+    if (isSame) return told(now, along);
     picked = now;
   }
   throw (
@@ -215,12 +221,17 @@ function noneFits(name: string, all: readonly Wheeled[], asked: readonly Asked[]
   );
 }
 
-function told(picked: ReadonlyMap<string, Wheeled>): Coming {
+function told(picked: ReadonlyMap<string, Wheeled>, along: ReadonlyMap<string, string>): Coming {
   const all = [...picked].map(([name, x]) => ({ name, x }));
+  const withWhom = (name: string): Pick<ApprovedPackage, 'along'> => {
+    const root = along.get(name) ?? name;
+    return root === name ? {} : { along: `${root} ${picked.get(root)?.version ?? ''}` };
+  };
   return {
     packages: all.map(({ name, x }): ApprovedPackage => ({
       ...{ manager: 'pip', name, version: x.version, source: PIP_SOURCE },
       ...{ integrity: x.integrity, published: dayOf(x.published) },
+      ...withWhom(name),
     })),
     young: all.filter(({ x }) => !x.isOld).map(({ name, x }) => `${name} ${x.version}`),
   };

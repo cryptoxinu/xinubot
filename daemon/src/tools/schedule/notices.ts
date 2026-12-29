@@ -61,17 +61,19 @@ type Where = { ctx: Pick<ToolContext, 'threadId' | 'runId'>; labels: Labels };
 
 /**
  * The line of ours that says when it comes and what it will say, with Undo (rule 48, R-689). From outside text it says what
- * was being read. `text`: that of the reminder, so that the owner sees at once what was taken for it.
+ * was being read. `text`: that of the reminder, so that the owner sees at once what was taken for it. `isWish`: the owner
+ * asked for one, and only its words are from outside.
  */
 export function tellMade(
   t: Tx,
   clock: Clock,
   made: ReminderAnswer,
-  o: Where & { text: Json | undefined; source?: string },
+  o: Where & { text: Json | undefined; source?: string; isWish?: boolean },
 ): void {
   const isUnasked = o.source !== undefined;
+  const why = o.isWish === true ? 'Its words were read in' : 'Nobody asked for it: it was made while reading';
   const line = typeof o.text === 'string' ? `${made.line} It says: “${o.text.trim()}”.` : made.line;
-  const text = isUnasked ? `${line} Nobody asked for it: it was made while reading ${o.source}.` : line;
+  const text = isUnasked ? `${line} ${why} ${o.source}.` : line;
   const card = putNotice(t, {
     ...{ code: isUnasked ? REMINDER_UNASKED : REMINDER_MADE, text },
     ...(made.other === undefined

@@ -41,6 +41,17 @@ import XinuProtocol
     #expect(house.look("Big lamp").spoken == "Big lamp. On, 62 percent. Living room")
   }
 
+  /// Nothing that needs a signature goes through a program that a bot wrote, so it is not offered (R-537).
+  @Test func aProgramOfABotOpensNothing() throws {
+    var house = SampleHouse.design()
+    house.change("Coffee machine") { $0.class = .guarded }
+    let ours = try #require(house.view.parts.first { $0.name == "Coffee machine" })
+    #expect(ours.opener != nil && ours.hasChoice)
+    house.change("Coffee machine") { $0.built = true }
+    let built = try #require(house.view.parts.first { $0.name == "Coffee machine" })
+    #expect(built.opener == nil && !built.hasChoice)
+  }
+
   /// What is reached through a description asks for one act of his, and says so until then.
   @Test func whatNobodyHasTriedSaysSo() {
     var house = SampleHouse.design()
