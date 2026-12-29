@@ -14,6 +14,7 @@ final class ShareDesk {
   private(set) var shown: ShareEnvelope?
   private(set) var bots: [BotRecord] = []
   private(set) var isSending = false
+  let pin = PinPresenter()
   /// What went without being sent, or why sending did not work.
   var note: String?
   /// What the owner should know before this one goes. The next tap on Send is the answer.
@@ -216,7 +217,7 @@ final class ShareDesk {
       if doubts.contains(.photo) { defaults.set(true, forKey: PhotoWarning.confirmed) }
       let thread =
         try await workspace.knows(message: envelope.id)
-        ? nil : workspace.share(blocks, with: bot, in: space, id: envelope.id)
+        ? nil : workspace.share(blocks, with: bot, in: space, id: envelope.id, pin: pin)
       let isKept = try await workspace.knows(message: envelope.id)
       isSending = false
       guard isKept else {
@@ -231,7 +232,9 @@ final class ShareDesk {
       isSending = false
       await workspace.forget(files)
       note =
-        if case WorkspaceError.messageTooLong = error {
+        if case WorkspaceError.notOpened = error {
+          "Not sent. You can try again or choose Later."
+        } else if case WorkspaceError.messageTooLong = error {
           "This is too long for one message. It was not sent."
         } else {
           "This did not work. It stays here until you send it."

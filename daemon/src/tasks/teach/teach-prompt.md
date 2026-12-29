@@ -35,3 +35,7 @@ When a part `done` is there, the owner did not teach: they asked for these thing
 is to be kept for another time. Then `when` is their words for what they asked, as short as it can be, and what will be
 another one next time (a place, days, an amount, a name) is an input and stands in no other part. The sites in `done`
 are added by code: name a source only where the owner named it.
+
+When a part `missed` is there, you have answered once, and these words of the owner stood nowhere in your answer, or not
+all of them. Answer anew with the whole job, and put them where they belong: a step, a rule, the `label` of a place, an
+input. What is done at a place ("with my codes") is a step of its own with that place as its `source`.

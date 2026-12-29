@@ -95,14 +95,13 @@ async function away(
     ...{ kind: 'message', account },
     filter: [{ field: 'from', op: 'equals', value: VENDOR }],
   };
-  const made = await app.put(
+  await app.on(
     automation({
       ...{ slug: 'vendor', name: 'Mail of the vendor', prompt: 'Answer what the vendor asks, and send it.' },
       ...{ tools: ['mail', 'draft_message'], budget: { perRunMicro: 1_000_000, perDayMicro: 5_000_000 } },
       ...(o.byHand === true ? { trigger: every('0 9 * * *'), why: WHY } : { trigger: arrives }),
     }),
   );
-  if (!made.free) await app.enable(made.ref);
   const looked = (): boolean =>
     /"at":[1-9]/.test(
       String(d.rows("SELECT state FROM watches WHERE source = 'message:mail'")[0]?.['state']),

@@ -7,7 +7,9 @@ import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { spaceOf, taskOf } from '../teach/files.ts';
-import { saidIn } from '../teach/said.ts';
+import { type Said, saidIn } from '../teach/said.ts';
+import { taughtOf } from '../teach/taught.ts';
+import { meant } from '../teach/words.ts';
 import { taskRunsOf } from './runs.ts';
 
 const NOT_THIS =
@@ -39,14 +41,27 @@ export function lastTaskRun(
   const words = wordsThatBegan(r, runId);
   return run === undefined || words === null ? null : { runId, task: run.task, words };
 }
-/** What the owner said first in a run, as `notFor` keeps it; null for a run in which they said nothing. */
-export function wordsThatBegan(r: Reader, runId: string): string | null {
+function saidFirst(r: Reader, runId: string): Said | null {
   const first = r
     .prepare("SELECT id, blocks FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n LIMIT 1")
     .get([runId]);
-  if (first === undefined) return null;
-  const { words } = saidIn(String(first['id']), JSON.parse(String(first['blocks'])) as MessageBlock[]);
-  return words.replace(/\s+/g, ' ').trim().slice(0, LIMITS.text);
+  return first === undefined
+    ? null
+    : saidIn(String(first['id']), JSON.parse(String(first['blocks'])) as MessageBlock[]);
+}
+/** What the owner said first in a run, as `notFor` keeps it; null for a run in which they said nothing. */
+export const wordsThatBegan = (r: Reader, runId: string): string | null =>
+  saidFirst(r, runId)?.words.replace(/\s+/g, ' ').trim().slice(0, LIMITS.text) ?? null;
+/** Whether all that the owner said first in a run taught something: that orders no work, whatever the bot does beside it. */
+export function hasOnlyTaught(r: Reader, runId: string): boolean {
+  const first = saidFirst(r, runId);
+  if (first === null) return false;
+  const taught = taughtOf(r, [first.messageId]).filter((x) => !x.isPickedUp && x.state !== 'left');
+  const rest = taught.reduce(
+    (words, { start, end }) => `${words.slice(0, start)}${' '.repeat(end - start)}${words.slice(end)}`,
+    first.words,
+  );
+  return taught.length > 0 && meant(rest).size === 0;
 }
 
 /** Keeps the words with the task as a case that it is not for; the oldest of twenty goes. */

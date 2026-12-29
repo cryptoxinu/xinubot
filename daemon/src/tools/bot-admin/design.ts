@@ -175,13 +175,13 @@ export function designing(o: { store: () => Store; clock: Clock; redactor: () =>
     }));
     return {
       ...{ origin: 'system', content: facts({ interview: id, cardId, status: 'waiting' }) },
-      wait: forAnswer(ctx),
+      wait: forAnswer(ctx, cardId),
     };
   }
 
   /** The answer belongs to the interview, and the model reads out of it what it says. */
   function resume(ctx: ToolContext, end: WaitEnd): ToolResult {
-    const { answer, told } = questionEnded(o.store(), ctx, end);
+    const { answer, told } = questionEnded(o.store(), end);
     const { cardId } = told;
     const asked =
       typeof cardId === 'string' ? o.store().readTx((r) => askedBy(r, cardId, here(ctx))) : undefined;

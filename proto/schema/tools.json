@@ -86,6 +86,18 @@
       "labels": ["per_result", "untrusted"],
       "operations": { "check": { "effect": "read" } }
     },
+    "feeds": {
+      "load": "deferred",
+      "lane": "W41",
+      "labels": ["untrusted"],
+      "operations": { "find": { "effect": "read" } }
+    },
+    "transcript": {
+      "load": "deferred",
+      "lane": "W37",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "link": { "effect": "read" }, "file": { "effect": "read" } }
+    },
     "browser": {
       "load": "always",
       "lane": "L17",
@@ -262,7 +274,8 @@
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
         "define": { "effect": "internal_write" },
-        "fill": { "effect": "internal_write" }
+        "fill": { "effect": "internal_write" },
+        "aim": { "effect": "internal_write" }
       }
     },
     "schedule": {
@@ -359,7 +372,11 @@
       "load": "deferred",
       "lane": "L23",
       "labels": ["private", "untrusted"],
-      "operations": { "search": { "effect": "read" }, "history": { "effect": "read" } }
+      "operations": {
+        "chats": { "effect": "read" },
+        "search": { "effect": "read" },
+        "history": { "effect": "read" }
+      }
     },
     "telegram": {
       "load": "deferred",
@@ -456,6 +473,16 @@
       "labels": ["per_result"],
       "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
     },
+    "finds": {
+      "load": "deferred",
+      "lane": "L91b",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "why": { "effect": "read" },
+        "act": { "effect": "internal_write" }
+      }
+    },
     "house": {
       "load": "deferred",
       "lane": "L92a",
@@ -473,6 +500,12 @@
         "save": { "effect": "internal_write" },
         "rule": { "effect": "internal_write" }
       }
+    },
+    "health_numbers": {
+      "load": "deferred",
+      "lane": "L25e",
+      "labels": ["per_result"],
+      "operations": { "read": { "effect": "read" } }
     }
   }
 }

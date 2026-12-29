@@ -9,6 +9,7 @@ import type { Tool } from '../tools/types.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
+import { hasActed } from './acts.ts';
 import { keepsPending } from './triggers/kinds.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
@@ -36,6 +37,7 @@ import {
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import {
+  type Over,
   type StillTrue,
   awayOf,
   findJob,
@@ -154,7 +156,8 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...kept });
+      const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
     if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
@@ -175,6 +178,8 @@ export class Outcomes {
       const notGiven = cards.length > 0 ? before : [];
       const still = atDelivery(t, f, notGiven);
       if (still.unknown === true && hasRun) {
+        // What is free finds the same again. Any other would do twice what it has done.
+        if (found.state !== undefined && !mayRepeat(f.a)) saveState(this.#p, t, f.s, found.state);
         this.#keptBack(t, f);
         return null;
       }
@@ -214,13 +219,21 @@ export class Outcomes {
     }
     const ids = deliver(this.#p, t, f, cards);
     if (found.over !== undefined) {
-      move(this.#p, t, o.id, 'skipped', { reason: found.over });
-      if (found.over === 'missed') this.#endOnce(t, f);
+      this.#over(t, f, found.over);
       return null;
     }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
+  }
+
+  /** It ends here, and its cards have said what there is to say. */
+  #over(t: Tx, f: Fired, why: Over): void {
+    if (why === 'failed' || why === 'not_known')
+      return this.#badly(t, f, why, { mayAgain: false, isTold: true });
+    const [o] = f.all;
+    if (o !== undefined) move(this.#p, t, o.id, why === 'changed' ? 'gated_out' : 'skipped', { reason: why });
+    if (why === 'missed') this.#endOnce(t, f);
   }
 
   /**
@@ -312,9 +325,11 @@ export class Outcomes {
     this.#badly(t, f, NO_SANDBOX, { isTold: true });
   }
   #unconfirmed(t: Tx, f: Fired): void {
+    const [o] = f.all;
+    const hasBegun = o !== undefined && findJob(f.a.job?.runner ?? '')?.hasBegun?.(t, o) === true;
     this.tell(
       ...([t, f.s, 'automation_failed'] as const),
-      `“${f.a.name}” did not start: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” did not ${hasBegun ? 'go on' : 'start'}: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#badly(t, f, 'not_known', { isTold: true });
@@ -524,7 +539,9 @@ export class Outcomes {
     if (still !== null && (still.isGone || (isAnswered && still.unknown === true))) {
       // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
-      if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      // What it did outside stays done, whatever has changed since.
+      if (still.isGone)
+        return move(this.#p, t, o.id, hasActed(t, e.runId) ? 'done' : 'gated_out', { reason: CHANGED });
       // The run is paid for. Without this the check before it would ask for the same one again.
       if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
@@ -554,10 +571,10 @@ export class Outcomes {
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
-        return this.#well(
-          ...([t, f, results > 0 || leftWaiting(t, e.runId) ? 'done' : 'nothing_to_do'] as const),
-          ...([results, pending] as const),
-        );
+        // An act outside is nothing that the owner could open, so it counts for the state and not as a result unread.
+        if (results > 0 || hasActed(t, e.runId) || leftWaiting(t, e.runId))
+          return this.#well(t, f, 'done', results, pending);
+        return this.#well(t, f, 'nothing_to_do', 0, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.

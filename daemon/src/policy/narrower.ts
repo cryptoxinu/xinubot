@@ -1,7 +1,16 @@
 import type { Json } from '@xinu/proto';
 import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 import { sameJson } from './case.ts';
-import { DEFAULT_UNDO_SECONDS, MODES, SETTING_KEY, isListOfFirst, isBrake, isWidening } from './host-view.ts';
+import {
+  DEFAULT_REPLIES,
+  DEFAULT_UNDO_SECONDS,
+  MODES,
+  REPLIES_PER_DAY,
+  SETTING_KEY,
+  isListOfFirst,
+  isBrake,
+  isWidening,
+} from './host-view.ts';
 
 const LISTS = /\.(?:spaces|tools\.allow|tools\.pinned|peers_readable)$/;
 /** From the least to the most. */
@@ -55,6 +64,8 @@ function narrowerSetting(key: string, before: Value, after: Value): Value {
     return before === ASK_FIRST || after === ASK_FIRST ? ASK_FIRST : after === undefined ? undefined : before;
   if (key === 'undo_seconds')
     return Math.max(Number(before ?? DEFAULT_UNDO_SECONDS), Number(after ?? DEFAULT_UNDO_SECONDS));
+  if (key === REPLIES_PER_DAY)
+    return Math.min(Number(before ?? DEFAULT_REPLIES), Number(after ?? DEFAULT_REPLIES));
   if (key.startsWith('skill:')) return isOff(after) ? after : isOff(before) ? before : undefined;
   return undefined;
 }

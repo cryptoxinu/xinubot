@@ -1,6 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { untyped } from './bundle.ts';
+import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import { beginning, descriptorOf, guideOf } from './registry.ts';
 import { type Access, draftOf } from './renewal.ts';
@@ -38,6 +39,37 @@ export class Guides {
       if (a === null || a.state === 'removing' || stateOf(a).guide === id) return;
       changeRow(t, this.#p.clock, rootId, { connection: { guide: id, setupStep: 0 } });
     });
+  }
+  /**
+   * Whether the service turns away the sign-in with this registration, for a guide that has it tried first. Then the guide
+   * stands where the owner reads what to change. One that does not answer now is left to the sign-in itself.
+   */
+  async isTurnedAway(
+    rootId: string,
+    id: string | undefined,
+    registration: Readonly<Record<string, string>>,
+  ): Promise<boolean> {
+    const guide = guideOf(id);
+    if (guide?.triesFirst !== true) return false;
+    try {
+      if (((await guide.check?.(registration, this.#p.tokens)) ?? null) === null) return false;
+    } catch (e) {
+      if (!(e instanceof ConnectionError)) throw e;
+      this.#p.log().error('connections.tried_first', e, { account: rootId });
+      return false;
+    }
+    this.#p.store().tx((t) => {
+      const a = findRow(t, rootId);
+      if (a === null || a.state === 'removing') return;
+      const setupStep = Math.max(
+        0,
+        guide.steps.findIndex((s) => s.kind === 'enter'),
+      );
+      // A connection that works keeps working, and says nothing of it.
+      const reason = a.state === 'ok' ? {} : { reason: 'client_not_accepted' as const };
+      changeRow(t, this.#p.clock, rootId, { connection: { guide: guide.id, setupStep, ...reason } });
+    });
+    return true;
   }
 
   /** Another account of the same service was set up meanwhile. A guide that repairs something stays. */

@@ -6,6 +6,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 /** The rows of `meta` that the gateway keeps, each a JSON value. */
 export type MetaKey =
   | 'owner_nonces'
+  /** What the owner lets the phone read of Apple Health (R-642). */
+  | 'health_kinds'
   | 'spent_offers'
   | 'enrol_notes'
   | 'host_calls'
@@ -13,6 +15,8 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** How the owner has set the lock of their apps (R-703). */
+  | 'owner_lock'
   /** What parts that were missing have still to take back of devices that were never the owner's (R-665). */
   | 'take_back_owed'
   /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
@@ -20,8 +24,12 @@ export type MetaKey =
   | `alarms_said:${string}`
   /** The newest list of reminders from which a device has said what it holds. */
   | `held_seq:${string}`
+  /** The reminders that a device was given to hold and has not spoken of since. */
+  | `list_given:${string}`
   | 'link'
   | 'successors'
+  /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */
+  | 'owner_place'
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`

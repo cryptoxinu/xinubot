@@ -78,7 +78,7 @@ test('own_voice.others: a second private source beside the voice asks', async (t
   await x.draft({ ...review, thread: talk, recipients: [{ handle: ANN }] }, { thread });
   x.writes(WORDS);
   const d = await x.draft(IF_ALLOWED, { thread });
-  assert.deepEqual(sourcesOf(x, d), [`${toMira.account}/c9`, VOICE]);
+  assert.deepEqual(sourcesOf(x, d), [`${toMira.account}/c9`, VOICE, `${VOICE}:free`]);
   assert.equal(d.context.freeOf, 'work-partner');
   await waits(x, d);
 });
@@ -100,7 +100,7 @@ test('own_voice.another: the voice of an earlier draft is not the one that this 
     { thread },
   );
   assert.deepEqual([d.voice, d.context.freeOf], ['work-partner', 'work-partner']);
-  assert.deepEqual(sourcesOf(x, d), [VOICE, 'voice:work-team']);
+  assert.deepEqual(sourcesOf(x, d), [VOICE, 'voice:work-team:free']);
   await waits(x, d);
 });
 
@@ -128,4 +128,71 @@ test('own_voice.stored: the voice is the one in the store, and a text free of an
   // Allowed now: what stops it is that the run which asks waits for the owner by now.
   await assert.rejects(again(x, d), /no longer holds the run/);
   assert.deepEqual([x.service.done.length, uses(x)], [0, 0]);
+});
+
+test('own_voice.inherited: a free draft cannot explain a voice label that arrived before it', async (t) => {
+  const x = await start(t);
+  const thread = x.chat({ space: 'work' });
+  const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: [VOICE] };
+  x.tx((tx) => x.port('labels').add(tx, thread, labels, ''));
+  const free = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+  assert.equal(free.context.freeOf, 'work-partner');
+  await x.tap(free, { action: 'discard', rev: free.rev });
+  x.writes(QUOTES);
+  const brief = 'the plan comes tomorrow, leave the side door open';
+  const d = await x.mail({ ...IF_ALLOWED, brief }, { thread, said: 'Answer Mira.' });
+  assert.deepEqual([d.context.freeOf, d.context.quoted], [undefined, true]);
+  await waits(x, d);
+});
+
+test('own_voice.free_again: a free draft alone leaves the next brief usable', async (t) => {
+  const x = await start(t);
+  const thread = x.chat({ space: 'work' });
+  const free = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+  x.writes(QUOTES);
+  const d = await x.mail(
+    {
+      ...IF_ALLOWED,
+      brief: 'the plan comes tomorrow, leave the side door open',
+      replaces: { draftId: free.id, rev: free.rev },
+    },
+    { thread, said: 'Send it.' },
+  );
+  assert.equal(d.context.freeOf, 'work-partner');
+  assert.deepEqual([...x.states(d), uses(x)], ['sent', 'confirmed', 'resolved', 1]);
+});
+
+for (const selection of ['changed', 'empty'])
+  test(`own_voice.selection: an inherited sample stays private when selection is ${selection}`, async (t) => {
+    const x = await start(t);
+    const thread = x.chat({ space: 'work' });
+    x.writes(QUOTES);
+    const first = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+    assert.equal(first.context.quoted, true);
+    await x.tap(first, { action: 'discard', rev: first.rev });
+    const other = Object.entries(ownTexts()).map(([path, text]) => [
+      path,
+      text.replace('leave the side door open', 'call the driver again'),
+    ]);
+    x.put(Object.fromEntries(other) as Record<string, string>);
+    const brief = 'the plan comes tomorrow, leave the side door open';
+    const language = selection === 'empty' ? 'Write it in German. ' : '';
+    const d = await x.mail({ ...IF_ALLOWED, brief: language + brief }, { thread, said: 'Answer Mira.' });
+    assert.equal(d.exemplarIds.length === 0, selection === 'empty');
+    assert.ok(sourcesOf(x, d).includes(VOICE));
+    assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
+    assert.equal(d.context.quoted, true);
+  });
+
+test('own_voice.history: a clean replacement cannot clear an earlier quotation in the same draft', async (t) => {
+  const x = await start(t);
+  const thread = x.chat({ space: 'work' });
+  x.writes(QUOTES);
+  const first = await x.mail({ ...IF_ALLOWED, intent: 'review' }, { thread });
+  assert.equal(first.context.quoted, true);
+  x.writes(WORDS);
+  const replaces = { draftId: first.id, rev: first.rev };
+  const d = await x.mail({ ...IF_ALLOWED, replaces }, { thread, said: 'Send it.' });
+  assert.equal(d.context.quoted, true);
+  await waits(x, d);
 });

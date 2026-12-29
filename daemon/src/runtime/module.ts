@@ -1,3 +1,4 @@
+import { onAfterBreak } from '../engine/after-break.ts';
 import { BROKE, NOT_SENT, lostText } from '../engine/again.ts';
 import { LONG_WORK } from '../engine/go-on.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
@@ -57,6 +58,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const blobs = (): BlobStore => h.port('blobs');
       const redactor = () => h.port('redactor');
       const { tools, labels, executor } = wireTools(h);
+      onAfterBreak();
       const isOn = (module: string): boolean =>
         h.health().some((x) => x.module === module && x.state !== 'degraded');
       h.provide('promptSources', builtInSources({ clock, tools, store, log, texts, isOn }));
@@ -105,7 +107,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         allowed: () => h.port('allowedChain'),
         resolveModels,
       };
-      const asking = { ...common, ...asks, tools, control };
+      const asking = { ...common, ...asks, tools, control, ownModels: () => h.port('ownModels')() };
       const judging = new Judging({ ...common, ...asks, late: (l) => verdicts.add(l) });
       h.provide('judging', judging);
       const chosenAt = (r: Reader, run: Run): number => choice()?.chosenAt(r, run) ?? 0;
@@ -214,6 +216,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           // The plan that would answer now, else the one that stands first, whose own words then say what is wrong. What
           // answers now can also be no plan any more: the plans before it are used up, or the owner chose another model
           // while the run waited for them.
+          allowed: asks.allowed,
+          healthWords: () => h.optional('healthWords'),
           plan: (run, chain) => {
             const now = laneModel(run);
             if (now !== null && planOf(now) === null) return null;

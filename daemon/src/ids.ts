@@ -6,6 +6,7 @@ export const ID_PREFIXES = [
   ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
   ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
   ...(['trn', 'dfl', 'dce', 'fjb', 'itm', 'vw', 'wsh', 'mnd', 'ern', 'fpk', 'pic', 'och', 'exp'] as const),
+  'fnd',
   ...(['mpc'] as const),
   // The house.
   ...(['rm', 'hl', 'prt', 'grp'] as const),

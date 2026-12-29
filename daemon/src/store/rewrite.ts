@@ -32,8 +32,27 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   }
 }
 
-/** Why a message is read twice: its words came back into it, or what was held back of it has its name now. */
-export type ReadBefore = 'words' | 'name';
+/** `held:<session>:<way>`, `denied:<way>` or `over:<way>`. */
+export type ClosedAnswer = `held:${string}:${string}` | `denied:${string}` | `over:${string}`;
+
+/**
+ * What the owner says of words that came while their app was closed (R-704): they were theirs, or they were not, or their
+ * talk was put away. A message with any other mark keeps it, so nothing becomes the owner's word by this that was not asked
+ * about. What they have called theirs they can still take back, and nothing else.
+ */
+export function answerClosed(o: Open, id: string, proof: ClosedAnswer): void {
+  const row = o.db
+    .prepare(
+      `SELECT 1 AS n FROM messages WHERE id = ?1
+         AND (proof GLOB 'closed:*' OR (proof GLOB 'held:*:*' AND ?2 NOT GLOB 'held:*'))`,
+    )
+    .get([id, proof]);
+  if (row === undefined) return fail('conflict', 'this message waits for no answer');
+  o.db.prepare('UPDATE messages SET proof = ? WHERE id = ?').run([proof, id]);
+}
+
+// A vault change is noted on the message. A closed app request already has its own continuation note.
+export type ReadBefore = 'words' | 'name' | 'closed';
 /**
  * Gives a message of the owner to a run once more. Null in a thread that is archived, where nothing runs. `starts: false`:
  * no run begins with it, and the next one that somebody starts reads it. Whoever reads it is told when a run had it before
@@ -52,7 +71,7 @@ export function readAgain(
   // SQLite reads the old `run_id` on both sides: one that no run had is only read later.
   o.db
     .prepare(
-      `UPDATE messages SET run_id = NULL, read_before = iif(run_id IS NULL, read_before, ?) WHERE id = ?`,
+      `UPDATE messages SET run_id = NULL, read_before = iif(run_id IS NULL OR ?1 = 'closed', read_before, ?1) WHERE id = ?2`,
     )
     .run([why, id]);
   return starts ? runFor(o, threadId) : null;

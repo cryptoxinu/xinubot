@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { Language, type Node, Parser } from 'web-tree-sitter';
+import { Directories } from './directories.ts';
 
 /** One word of a command. `sure`: it is exactly `text` when the command runs. A variable that nobody can know is ''. */
 export interface Word {
@@ -13,6 +14,8 @@ export type Input = { from: 'pipe' } | { from: 'file'; path: Word } | { from: 't
 export interface SimpleCommand {
   words: Word[];
   input: Input | null;
+  /** Relative to the beginning of this shell. Omitted when unchanged. */
+  directory?: string | null;
 }
 export interface ParsedCommand {
   /** Every simple command in it, also those inside loops, functions and substitutions. */
@@ -62,12 +65,25 @@ function read(root: Node, text: string): ParsedCommand {
     ...{ commands: [], plain: true, single: false },
     unread: root.hasError || JOINED.test(text),
   };
+  let folders = new Directories();
+  const apart = (run: () => void): void => {
+    const parent = folders;
+    folders = parent.copy();
+    run();
+    folders = parent;
+  };
   const visit = (node: Node, input: Input | null): void => {
     if (node.type === 'comment') return;
+    if (node.type === 'subshell') {
+      out.plain = false;
+      return apart(() => {
+        for (const child of node.namedChildren) visit(child, input);
+      });
+    }
     if (node.type === 'pipeline') {
       const [first, ...rest] = node.namedChildren;
-      if (first !== undefined) visit(first, input);
-      for (const n of rest) visit(n, { from: 'pipe' });
+      if (first !== undefined) apart(() => visit(first, input));
+      for (const n of rest) apart(() => visit(n, { from: 'pipe' }));
       return;
     }
     if (node.type === 'redirected_statement') {
@@ -95,7 +111,9 @@ function read(root: Node, text: string): ParsedCommand {
       return;
     }
     if (/^(command|process)_substitution$/.test(node.type))
-      for (const n of node.namedChildren) visit(n, null);
+      apart(() => {
+        for (const n of node.namedChildren) visit(n, null);
+      });
     else for (const n of node.namedChildren) visitInside(n, input);
   };
   const command = (node: Node, given: Input | null): void => {
@@ -111,7 +129,10 @@ function read(root: Node, text: string): ParsedCommand {
       if (n.type !== 'variable_assignment') words.push(wordOf(n.type === 'command_name' ? n.child(0) : n));
       visitInside(n, null);
     }
-    if (words.length > 0) out.commands.push({ words, input });
+    if (words.length > 0) {
+      out.commands.push({ words, input, ...(folders.here === '.' ? {} : { directory: folders.here }) });
+      folders.after(words, () => conditional(node));
+    }
   };
   visit(root, null);
   const [only, ...more] = root.namedChildren;
@@ -123,6 +144,23 @@ function read(root: Node, text: string): ParsedCommand {
     out.commands.length === 1 &&
     !/&\s*$/.test(text);
   return out;
+}
+
+/** A move on the right of && or ||, or in a conditional body, need not happen at all. */
+function conditional(command: Node): boolean {
+  let child = command;
+  for (let n = child.parent; n !== null; n = n.parent) {
+    if (n.type === 'list' && n.firstNamedChild?.id !== child.id) return true;
+    if (
+      ['if_statement', 'case_statement', 'while_statement', 'for_statement', 'function_definition'].includes(
+        n.type,
+      )
+    )
+      return true;
+    if (n.type === 'subshell' || n.type === 'command_substitution') break;
+    child = n;
+  }
+  return false;
 }
 
 /** A redirect that writes no file: into nothing, or into another open output. */

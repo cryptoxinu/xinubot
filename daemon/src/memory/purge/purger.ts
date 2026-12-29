@@ -32,9 +32,11 @@ import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
 import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { endReplies, letGoOfReplies } from '../../voices/reply-to.ts';
+import { ALL_NUMBERS, countOn } from '../../health-days/kinds.ts';
+import { HEALTH } from '../../tools/labels.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, endsOf, matchOf, openPurges, putTombstone } from '../tombstones.ts';
+import { type Match, digests, endsOf, matchOf, openPurges, putTombstone, twinsOf } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
@@ -43,10 +45,11 @@ import {
   cameFrom,
   letGoOfInvitations,
   letGoOfReads,
-  letGoOfThreads,
+  letGoOfTries,
   runsOf,
   writtenBy,
 } from './accounts.ts';
+import { letGoOfThreads } from './came.ts';
 import { copiesOf } from './copies.ts';
 import {
   BLOBS,
@@ -299,7 +302,9 @@ export class DataPurger implements Purger {
     const facts = said.filter((x) => x.isValue).map((x) => x.said);
     // It is there to be named, also when its row has gone already or nothing was read.
     for (const id of accounts)
-      theirs.set(`from:${id}`, { ref: `from:${id}`, kind: 'account', at: 0, preview: '' });
+      theirs.set(`from:${id}`, {
+        ...{ ref: `from:${id}`, kind: id === HEALTH ? 'health' : 'account', at: 0, preview: '' },
+      });
     // What another place says goes with it has no other text than what it shows, unless it is read there.
     const unread = new Set(theirs.keys());
     for (const p of this.#given)
@@ -562,17 +567,15 @@ export class DataPurger implements Purger {
   /** Rows of ours that go with these, without the events, which are found when all is known. */
   #with(r: Reader, refs: readonly string[]): string[] {
     const ids = JSON.stringify(refs);
+    const facts = r.prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))').all([ids]);
     return [
       ...this.#mine()
         .filter((p) => p.goes !== undefined && p.table !== 'events')
         .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
         .map((x) => String(x['ref'])),
       ...checkpointsWith(r, refs),
-      // "I no longer live there" says it as well.
-      ...endsOf(
-        r,
-        r.prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))').all([ids]),
-      ).map((x) => String(x['id'])),
+      // "I no longer live there" says it as well, and so does the same row from before an end that was taken back.
+      ...[...endsOf(r, facts), ...twinsOf(r, facts)].map((x) => String(x['id'])),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];
@@ -647,6 +650,7 @@ export class DataPurger implements Purger {
       notSearched: [
         ...['binary_files', 'linked_files', 'short_values'],
         ...['sent_copies', 'sent_folder', 'provider_logs'],
+        ...(refs.includes(ALL_NUMBERS) ? ['apple_health', 'silent_devices'] : []),
         ...(await this.#outOfReach()),
       ],
       notOpened: store().readTx((r) => {
@@ -706,6 +710,8 @@ export class DataPurger implements Purger {
     }
     for (const fn of this.#recorded) fn(t, match.refs);
     this.#note(t, 'purge', id);
+    // What the phone has read before this and sends later is refused, from this very transaction on.
+    if (match.refs.includes(ALL_NUMBERS)) countOn(t, clock.now());
     // The line is in the ledger already.
     if (o.as !== undefined) this.#note(t, 'purge_ledger', id, '0');
     return id;
@@ -913,6 +919,7 @@ export class DataPurger implements Purger {
       endReplies(t, talks);
       letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
+      letGoOfTries(t, accountsIn(refs));
       letGoOfGroups(t, accountsIn(refs), clock.now());
       endLeavesForPurge(t, accountsIn(refs), clock.now());
       clearState(t, refs);

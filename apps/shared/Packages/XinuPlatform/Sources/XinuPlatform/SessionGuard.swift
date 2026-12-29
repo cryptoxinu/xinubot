@@ -39,6 +39,8 @@ public struct Platform: Sendable {
   public let notes: (any OwnerNotes)?
   /// Nil on a device that has no alarms of its own.
   public let alarms: (any AlarmSetter)?
+  /// Nil where there is no Apple Health, as on a Mac.
+  public let health: (any DayNumbers)?
   /// Nil on a device that stays where it is, as a Mac.
   public let home: HomeWatch?
 
@@ -46,7 +48,7 @@ public struct Platform: Sendable {
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
     session: any SessionGuard, buildEnds: Date? = nil,
     whereabouts: (any Whereabouts)? = nil, notes: (any OwnerNotes)? = nil,
-    alarms: (any AlarmSetter)? = nil, home: HomeWatch? = nil
+    alarms: (any AlarmSetter)? = nil, health: (any DayNumbers)? = nil, home: HomeWatch? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
@@ -57,6 +59,7 @@ public struct Platform: Sendable {
     self.whereabouts = whereabouts
     self.notes = notes
     self.alarms = alarms
+    self.health = health
     self.home = home
   }
 }

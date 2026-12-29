@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { changeFind, insertFind } from '../../src/finders/rows.ts';
+import { cardOf } from '../../src/finders/shown.ts';
 import { digests } from '../../src/memory/tombstones.ts';
 import { blobRef, homeRef, lineRef, pathRef } from '../../src/memory/purge/files.ts';
 import { type RowPlace, rowPlaces } from '../../src/memory/purge/rows.ts';
@@ -220,4 +222,42 @@ test('purge.whose: a file of an automation of a private talk is named on its own
     ['aut:primary/shop', 'wat:primary/shop/one', 'aut:primary/tide'],
     ['aut:primary/tide'],
   ]);
+});
+
+test('purge.whose: a find follows its card, and a row of Today has no private talk', async (t) => {
+  const x = await memoryStart(t);
+  const threadId = x.chat({ privateTo: PHONE });
+  const [privateFind, row] = [id('fnd', 1), id('fnd', 2)] as const;
+  x.tx((tx) => {
+    const labels = { spaces: ['work'], private: true, untrusted: true, privateSources: [] };
+    for (const key of [privateFind, row]) {
+      const f = insertFind(
+        tx,
+        {
+          kind: 'bill',
+          space: 'work',
+          key,
+          alike: 'power.example',
+          title: 'Power bill',
+          why: 'Due tomorrow.',
+          showsAt: 1,
+          endsAt: 100,
+          fields: {},
+          from: [],
+          labels,
+        },
+        { id: key, now: 1 },
+      );
+      if (key === row) continue;
+      const cardId = tx.putCard({
+        kind: 'find',
+        threadId,
+        createdBy: 'engine',
+        labels,
+        body: cardOf(f, { draft: false, remind: false, hold: false }),
+      });
+      changeFind(tx, key, { cardId });
+    }
+  });
+  assert.deepEqual(both(x, [privateFind, row]), [[privateFind, row], [row]]);
 });

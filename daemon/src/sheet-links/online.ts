@@ -27,13 +27,15 @@ const ANSWER_MS = 45_000;
 /** What is known of a sheet online by its facts alone. `later`: nobody can say it now, and nothing is wrong with it. */
 export type Sight =
   { is: 'there'; file: CloudFile; seen: string } | { is: 'gone' } | { is: 'signed_out' } | { is: 'later' };
+/** `written`: nobody else can open it now, and somebody else has written in it since it was read last. */
+export type Opened = Exclude<WhoCanOpen, 'only_owner'> | 'written';
 /**
  * `whole`: the owner alone could open it, before it was read and after that. `isShared`: or they and the people whom they
  * have signed for, so what stands in it is not only theirs.
  */
 export type Taken =
   | { is: 'whole'; got: Whole; isShared: boolean }
-  | { is: 'open_to_others'; access: Exclude<WhoCanOpen, 'only_owner'> }
+  | { is: 'open_to_others'; access: Opened }
   | { is: 'refused'; says: string }
   | { is: 'later' };
 
@@ -192,10 +194,12 @@ export class OnlineSheets {
       books: Pick<Workbooks, 'rowsOnline'>;
       /** Those whom the owner has signed for. Null: there are none. */
       readers: readonly string[] | null;
+      /** The state in which it was read last. Left out: what was written until now is shown to the owner anyway. */
+      since?: string;
       signal: AbortSignal;
     },
   ): Promise<Taken> {
-    const { file, ask, books, readers, signal } = w;
+    const { file, ask, books, readers, since, signal } = w;
     const cloud = await this.#p.cloud();
     if (cloud === null) return { is: 'later' };
     const a = { id: at.account, space };
@@ -204,6 +208,12 @@ export class OnlineSheets {
       const who = await this.#soon(signal, (s) => cloud.people(a, at.fileId, s));
       if (typeof who === 'string') return who === 'open' ? 'shared' : who;
       return who.people.every((x) => readers.includes(x)) ? 'named' : 'shared';
+    };
+    // Whoever was let in and out again since then is in no list of people any more. What they wrote names them.
+    const isWritten = async (): Promise<boolean> => {
+      if (since === undefined) return false;
+      const who = await this.#soon(signal, (s) => cloud.writers(a, at.fileId, since, s));
+      return typeof who === 'string' ? who === 'open' : who.people.some((x) => readers?.includes(x) !== true);
     };
     let got: Whole;
     try {
@@ -221,13 +231,22 @@ export class OnlineSheets {
       return this.#later(at, new XinuError(code, message), signal);
     }
     let after: WhoCanOpen | 'named' = 'unknown';
+    let isInLine = false;
     try {
-      after = await access();
+      after = await cloud.telling((w) => (isInLine ||= w !== null), access);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
-      if (signal.aborted || e.code === 'paused') return this.#later(at, e, signal);
+      // Our own requests of this account stand in line: nobody was asked, so nobody has failed to answer.
+      const isUnasked = isInLine && e.code === 'timeout';
+      if (signal.aborted || e.code === 'paused' || isUnasked) return this.#later(at, e, signal);
     }
     if (after === 'shared' || after === 'unknown') return { is: 'open_to_others', access: after };
+    try {
+      if (await isWritten()) return { is: 'open_to_others', access: 'written' };
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      return this.#later(at, e, signal);
+    }
     // What stands in it is the owner's, as in a file of a folder that they opened.
     const { origin, labels } = got.known;
     if (readers !== null) return { is: 'whole', got, isShared: true };

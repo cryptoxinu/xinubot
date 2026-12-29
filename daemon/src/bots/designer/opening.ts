@@ -10,6 +10,7 @@ import type { idMaker } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
 import type { LabelStore } from '../../tools/types.ts';
+import { goesOnThere } from '../../voices/reply-to.ts';
 import type { HomeRepo } from '../home-repo.ts';
 import type { BotCreated } from '../new-bot.ts';
 import { openingOf } from '../recipe.ts';
@@ -69,6 +70,7 @@ export function openTalk(t: Tx, o: OpeningParts, e: BotCreated): void {
     // What only one device may see stays with it.
     ...[above?.['private_to'] ?? null, o.clock.now()],
   ]);
+  goesOnThere(t, threadId, from.threadId, o.clock.now());
   const isOutside = o.home().lastChange(t, `bots/${e.slug}/BOT.yaml`)?.origin === 'untrusted';
   if (isOutside) o.labels().add(t, threadId, { ...none, spaces: [space], untrusted: true }, '');
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([threadId]) ?? {});

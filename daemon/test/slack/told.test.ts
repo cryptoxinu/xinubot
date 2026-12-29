@@ -299,7 +299,7 @@ test('digest.cancel_lookup: a late departure in a cancelled run ends the signed 
   const result = gathers();
   try {
     await until('membership lookup in the run', () => waiting);
-    assert.equal(saved().length, 2);
+    assert.equal(saved().length, 3, 'with what the check has found, and what its run alone reads of it');
     room.members = [DANA];
     await cancelDuringLookup(d, release.resolve);
     assert.equal(await result, 'skipped');

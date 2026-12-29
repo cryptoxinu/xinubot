@@ -646,7 +646,7 @@
     public static let access = """
       thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
       Full access for every bot. It works without asking about your own things, also when you are away.
-      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
+      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
       What this turns on:
       • Ask you things and show you cards, files and progress in your chats
       • Show you tables, charts and small screens it puts together, and change them
@@ -691,7 +691,7 @@
       thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
       Full access for every bot, with what is new in this version:
       • Search the web and read pages
-      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
+      In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.
       """
 
     public static func proposal(
@@ -1097,6 +1097,23 @@
           dueAt: 1_800_000_000_000, late: late, every: every, source: source))
     }
 
+    /// Something the bot noticed by itself.
+    public static func find(
+      _ title: String = "You promised Dana the plan by Friday",
+      why: String = "You wrote it on Monday, 4 January.", quote: String? = nil,
+      kind: NoticedKind = .promise, lines: [String]? = nil, prepared: [NoticedPrepared] = [],
+      choices: [NoticedChoice] = [
+        NoticedChoice(act: .draft, label: "Draft it"), NoticedChoice(act: .done, label: "Done"),
+      ], extra: [NoticedChoice]? = nil, more: [FindCard.More] = [.later, .notRight, .less]
+    ) -> CardRecord.Body {
+      .find(
+        FindCard(
+          findId: "fnd_01JZ0000000000000000000001", kind: kind, title: title, why: why,
+          quote: quote, lines: lines, clock: 1_800_000_000_000,
+          from: [NoticedSource(kind: .mail, label: "Dana, 4 January")],
+          prepared: prepared, choices: choices, extra: extra, more: more))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -1330,6 +1347,26 @@
           Self.offered([trick, ""]), Self.rule(), Self.rule(offer: Self.offerOfRule),
           Self.rule(presence: .untold, overlaps: [long]), Self.rule(version: nil, name: long),
           Self.rule(offer: "", name: trick), Self.rule(presence: .told, name: ""),
+        ]
+      case .find:
+        return [
+          Self.find(
+            quote: "I'll send you the plan by Friday.",
+            extra: [NoticedChoice(act: .remind, label: "Remind me")]),
+          Self.find(
+            "Weekly review at 15:00", why: "It starts in two hours.", kind: .meeting,
+            lines: ["With Dana Reed", "Where: Room 4", long],
+            choices: [NoticedChoice(act: .done, label: "I am ready")]),
+          Self.find(
+            prepared: [
+              NoticedPrepared(
+                kind: .draft, text: "A draft is being written, in a talk of its own",
+                threadId: "thr_01JZ0000000000000000000001"),
+              NoticedPrepared(kind: .hold, text: "Two free hours before then"),
+            ], choices: [NoticedChoice(act: .done, label: "Done")]),
+          Self.find(choices: [], more: [.undo]), Self.find(long, why: long, quote: long),
+          Self.find("", why: "", choices: [], more: []),
+          Self.find(trick, why: Self.lookAlike, quote: trick, lines: [trick, ""]),
         ]
       case .screenHelp:
         return [

@@ -36,7 +36,7 @@ test('daemon.telegram: connected along the guide, a friend starts work once, is 
   const link = await connectTelegram(x);
   const { bot, id, connection } = link;
   const app = automationApp(d.phone);
-  const made = await app.put(
+  await app.on(
     automation({
       ...{ slug: 'lee', name: 'When Lee writes', prompt: 'Say in one line what Lee wants.' },
       trigger: {
@@ -45,7 +45,6 @@ test('daemon.telegram: connected along the guide, a friend starts work once, is 
       },
     }),
   );
-  if (!made.free) await app.enable(made.ref);
   const states = (): unknown[] =>
     d.rows("SELECT state FROM occurrences WHERE automation = 'lee' ORDER BY id").map((o) => o['state']);
   await until(

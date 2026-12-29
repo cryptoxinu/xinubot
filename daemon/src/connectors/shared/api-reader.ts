@@ -4,6 +4,7 @@ import type { ConnectionReason, Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type Got, type Http, retryAfter } from '../../web/http.ts';
+import { RecentLook } from './recent-look.ts';
 
 const ANSWER_MS = 30_000;
 /** Of one answer: a file of 20 MB in the letters that Gmail writes it with, and what stands around it. */
@@ -86,7 +87,7 @@ export class ApiReader {
     const url = this.address(path, query);
     const signal = c.signal ?? new AbortController().signal;
     for (let n = 0; ; n += 1) {
-      const wait = AGAIN_MS[n];
+      const wait = c instanceof RecentLook ? undefined : AGAIN_MS[n];
       let got: Got;
       try {
         got = await this.#once(c, url, signal, maxBytes);

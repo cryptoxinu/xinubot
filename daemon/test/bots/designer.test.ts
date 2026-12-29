@@ -382,6 +382,27 @@ test('design.provenance: only what the owner typed or answered in this interview
   assert.deepEqual([saidIn(later).people, later.questionsLeft], ['Nobody but me', 3]);
 });
 
+test('design.own_answer: the interview goes on with the answer to its own question', async (t) => {
+  const x = await designerLab(t);
+  const wish = 'I want a bot for trips';
+  const w = await x.atWork({ words: wish });
+  const { interview } = await filled(x, w, { wish, fields: { outcome: heard('trips') } });
+  const waits = await asks(x, w, interview, 'Whom may it write to?', 'people');
+  const cardId = said(waits)['cardId'] as string;
+  reply(x, 'Nobody but me');
+  x.tx((tx) =>
+    tx.putCard({
+      ...{ kind: 'question', threadId: w.run.threadId, runId: w.run.id, createdBy: 'bot' },
+      labels: { ...FROM_OUTSIDE, untrusted: false },
+      body: { prompt: 'Who comes to dinner?', allowFreeText: true },
+    }),
+  );
+  reply(x, 'Only my sister');
+  w.ctx = { ...w.ctx, resumed: { ref: cardId, by: 'answer' } };
+  const told = said(await x.goOn(w, waits.stepId));
+  assert.deepEqual([told['interview'], told['cardId'], told['text']], [interview, cardId, 'Nobody but me']);
+});
+
 test('design.ask: refused are the space of the chat and the seventh turn, and a question of its own is never held back', async (t) => {
   const x = await designerLab(t);
   const thread = x.thread('work');

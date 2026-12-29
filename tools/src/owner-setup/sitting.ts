@@ -10,6 +10,8 @@ import { type Outside, appears, wait } from './outside.ts';
 import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
 
 const TIME_SENSITIVE = 'com.apple.developer.usernotifications.time-sensitive';
+/** Four numbers a day go from the phone to its owner's own Mac (R-642). The app only reads. */
+const HEALTH = 'com.apple.developer.healthkit';
 const PORTAL = 'https://developer.apple.com/account/resources';
 
 /** What needs a name at Apple now: how its list calls each, and how the identifier ends. */
@@ -90,6 +92,12 @@ async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
   const add = (capabilityType: string): Promise<Item> =>
     apple.create('bundleIdCapabilities', { capabilityType }, { bundleId: phone });
   if (!has.includes('PUSH_NOTIFICATIONS')) await add('PUSH_NOTIFICATIONS');
+  if (has.includes('HEALTHKIT')) o.say('  HealthKit: was on already');
+  else {
+    // Apple calls the profiles of this name invalid with that, and new ones are made below.
+    await add('HEALTHKIT');
+    o.say(`  HealthKit: switched on for "${NAMES.phone.name}", so that it may ask to read Apple Health`);
+  }
   if (has.includes('USERNOTIFICATIONS_TIMESENSITIVE')) return;
   try {
     // Apple's list of names for its API does not have this one, so it may be refused.
@@ -285,7 +293,9 @@ async function profile(
     const paper = Buffer.from(content(x), 'base64');
     return (p.needs ?? []).filter((need) => !paper.includes(need.word));
   };
-  const isGood = (x: Item): boolean => isWhole(x) && lacks(x).length === 0;
+  const hasHealth = (x: Item): boolean =>
+    p.name !== NAMES.phone.name || Buffer.from(content(x), 'base64').includes(HEALTH);
+  const isGood = (x: Item): boolean => isWhole(x) && hasHealth(x) && lacks(x).length === 0;
 
   let n = 0;
   let last: Item | undefined;
@@ -294,7 +304,8 @@ async function profile(
     [last, n] = [next, n + 1];
   }
   for (let isSure = true; n < PROFILES;) {
-    if (last !== undefined && isWhole(last)) isSure = await ticked(o, p, lacks(last), async () => called(n));
+    if (last !== undefined && isWhole(last) && lacks(last).length > 0)
+      isSure = await ticked(o, p, lacks(last), async () => called(n));
     n++;
     last = await apple.create(
       'profiles',
@@ -313,6 +324,8 @@ async function profile(
     if (last === undefined)
       throw new Error(`Apple made a profile for "${p.name}" that is not valid. Start again in some minutes`);
     if (isGood(last)) return content(last);
+    if (!hasHealth(last))
+      throw new Error(`Apple made a profile for "${p.name}" without HealthKit. Start again in some minutes`);
     if (!isSure)
       throw new Error(`"${p.name}" lacks ${labels(lacks(last))}: tick it at Apple, then start again`);
   }

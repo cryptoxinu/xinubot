@@ -1,6 +1,8 @@
 /** How the refs of a purge begin: one for each kind of thing. Who may hear of each stands in `whose.ts`. */
 export type RefStart =
   | 'msg_'
+  | 'try_'
+  | 'sto:'
   | 'act_'
   | 'drf_'
   | 'prp_'
@@ -71,6 +73,7 @@ export type RefStart =
   | 'dce_'
   | 'fjb_'
   | 'fpk_'
+  | 'fnd_'
   | 'pic_'
   | 'mpc_'
   | 'pnt:'
@@ -83,6 +86,7 @@ export type RefStart =
   | 'rec_'
   | 'rch:'
   | 'col:'
+  | 'aim:'
   | 'ctm:'
   | 'xit:'
   | 'shb:'

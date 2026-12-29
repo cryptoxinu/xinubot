@@ -27,6 +27,7 @@ import { unionLabels } from '../../store/tx.ts';
 import type { Drafts } from '../../voices/drafts.ts';
 import { placedName } from '../files/attachments.ts';
 import { NONE } from '../labels.ts';
+import { cardOf as waitedFor } from '../outcome.ts';
 import type { MadeBody, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
 export const FIND_TOOL = 'find_file';
@@ -165,15 +166,15 @@ export function findFileTool(p: FindToolParts): Tool {
     };
     // The owner may have tapped it while the places were asked. Then that card is settled, and there is a new one.
     const now = p.store().readTx((r) => p.picks().openOf(r, runId));
-    const cardId = now?.id === before?.id ? (before?.cardId ?? null) : null;
-    if (cardId === null) ctx.cards.create('files', body, labels);
-    else ctx.cards.update(cardId, body, labels);
+    const open = now?.id === before?.id ? (before?.cardId ?? null) : null;
+    if (open !== null) ctx.cards.update(open, body, labels);
+    const cardId = open ?? ctx.cards.create('files', body, labels);
     return {
       content: [{ type: 'text', text: JSON.stringify(told(found, looked, zone, goal)) }],
       // A name is a text of whoever gave it.
       origin: labels.untrusted ? 'untrusted' : 'system',
       labels,
-      ...(isAwaited(goal, candidates) ? { wait: waitFrom(ctx) } : {}),
+      ...(isAwaited(goal, candidates) ? { wait: waitFrom(ctx, cardId) } : {}),
     };
   }
 
@@ -191,7 +192,8 @@ export function findFileTool(p: FindToolParts): Tool {
       const isPath = typeof at === 'string';
       const where: JsonObject = at === undefined ? {} : isPath ? { path: at } : { source: { ...at } };
       const said = { handedOver: false, why: e.message, ...where };
-      if (isOver || !askedAnew(s, e, ctx))
+      const anew = isOver ? null : askedAnew(s, e, ctx);
+      if (anew === null)
         return {
           ...plainly({
             ...said,
@@ -199,40 +201,39 @@ export function findFileTool(p: FindToolParts): Tool {
           }),
           labels: at === undefined ? ownLabels(ctx) : s.labels,
         };
-      return { ...plainly({ ...said, status: 'waiting' }), labels: ownLabels(ctx), wait: waitFrom(ctx) };
+      return {
+        ...plainly({ ...said, status: 'waiting' }),
+        labels: ownLabels(ctx),
+        wait: waitFrom(ctx, anew),
+      };
     }
   }
-  /** Any change refuses the hand-over and draws the card again (rule 14). False: nothing is left on it. */
-  function askedAnew(s: Search, e: NotHad, ctx: ToolContext): boolean {
-    let isThere = false;
+  /** Any change refuses the hand-over and draws the card again (rule 14). Null: nothing is left on it. */
+  function askedAnew(s: Search, e: NotHad, ctx: ToolContext): string | null {
     const make = (t: Tx): MadeBody => {
       const next = p.hands().anew(t, s, e);
       if (next === null) throw new Nothing();
-      isThere = true;
       return {
         ...{ body: asJson(next.body), fallback: next.fallback },
         then: (id) => p.picks().shownOn(t, next.search.id, id),
       };
     };
     try {
-      ctx.cards.create('files', make, s.labels);
+      return ctx.cards.create('files', make, s.labels);
     } catch (x) {
       if (!(x instanceof Nothing)) throw x;
+      return null;
     }
-    return isThere;
   }
 
   /** The tap, or that there was none. The card of a wait that is over takes no answer any more. */
-  function resume(ctx: ToolContext, { by }: WaitEnd): ToolResult {
+  function resume(ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
     const s = p.store().tx((t) => {
-      const last = p.picks().lastOf(t, ctx.runId, ctx.threadId);
-      const cardId = last?.cardId ?? null;
-      if (cardId !== null) {
-        const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId]);
-        if (row?.['state'] === 'open')
-          t.updateCard(cardId, { state: by === 'expired' ? 'expired' : 'superseded' });
-      }
-      return last;
+      const cardId = waitedFor(wait) ?? '';
+      const row = t.prepare('SELECT state FROM cards WHERE id = ?').get([cardId]);
+      if (row?.['state'] === 'open')
+        t.updateCard(cardId, { state: by === 'expired' ? 'expired' : 'superseded' });
+      return p.picks().ofCard(t, cardId);
     });
     const labels = s?.labels ?? ownLabels(ctx);
     const picked = s?.picked ?? null;
@@ -261,7 +262,7 @@ export function findFileTool(p: FindToolParts): Tool {
       },
       hand_over: {
         schema: object({ pickId: { ...TEXT, description: 'That a tap of the owner gave' } }, ['pickId']),
-        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: HAND_MS },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', timeoutMs: HAND_MS },
       },
     },
     run: (op, args, ctx) =>
@@ -284,8 +285,8 @@ const NEXT: Partial<Record<NotHad['why'], string>> = {
   only_there: 'Say so to the owner, with the place where it lies.',
   draft_changed: 'Look at the draft as it is now, and search again with its rev if it still needs the file.',
 };
-const waitFrom = (ctx: ToolContext): NonNullable<ToolResult['wait']> => ({
-  ...{ needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+const waitFrom = (ctx: ToolContext, card: string): NonNullable<ToolResult['wait']> => ({
+  ...{ needs: 'question', card, expiresAt: ctx.clock.now() + ANSWER_MS },
 });
 const plainly = (o: JsonObject): Pick<ToolResult, 'content' | 'origin'> => ({
   ...{ content: [{ type: 'text', text: JSON.stringify(o) }], origin: 'system' },
