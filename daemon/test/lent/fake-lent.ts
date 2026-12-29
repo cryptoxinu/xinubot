@@ -48,7 +48,7 @@ export class LentMac {
       const app = this.guest.programs.find((x) => x.name === p['app'] || x.id === p['app']);
       if (p['app'] !== undefined && app === undefined) throw new XinuError('not_found', 'no such program');
       const lent = { width: 1440, height: 900, ...(app === undefined ? {} : { app: { ...app } }) };
-      return { ...lent, ...(p['folder'] === undefined ? {} : { folder: String(p['folder']) }) };
+      return { ...lent, ...(typeof p['folder'] === 'string' ? { folder: p['folder'] } : {}) };
     });
     this.#answers('node.desk_end', (p) => {
       this.ended.push(Number(p['lend']));
@@ -56,7 +56,8 @@ export class LentMac {
     });
     this.#answers('node.shell_start', (p) => {
       this.#mustBeLent(p);
-      this.commands.push(String(p['command']));
+      if (typeof p['command'] !== 'string') throw new XinuError('invalid_argument', 'missing command');
+      this.commands.push(p['command']);
       return { ok: true };
     });
     this.#answers('node.shell_look', (p) => {
@@ -83,9 +84,13 @@ export class LentMac {
   }
   async shows(words: string): Promise<void> {
     for (const look of [...this.guest.looks.keys()]) {
-      const { attempt, ...frame } = this.guest.frame(look, words);
+      const { attempt, cursor, ...frame } = this.guest.frame(look, words);
       void attempt;
-      await this.node.says('node.desk_frame', { lend: this.lend, ...frame });
+      await this.node.says('node.desk_frame', {
+        lend: this.lend,
+        ...frame,
+        ...(cursor === undefined ? {} : { cursor: { ...cursor } }),
+      });
     }
   }
 
@@ -107,7 +112,7 @@ export class LentMac {
       throw new XinuError('stale_control', 'somebody is here');
     const { lend, ...rest } = p;
     void lend;
-    return (await this.guest.call(like, { ...rest, attempt: 1 } as never)) as unknown as JsonObject;
+    return (await this.guest.call(like, { ...rest, attempt: 1 })) as unknown as JsonObject;
   }
 }
 

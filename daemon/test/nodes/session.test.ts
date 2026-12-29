@@ -34,6 +34,7 @@ function line() {
     ...{ deviceId: 'dev_x', socket, clock },
     log: { info: () => undefined, error: () => undefined },
     heard: {
+      ...{ 'node.desk_held': ok, 'node.desk_frame': ok, 'node.desk_over': ok },
       'node.hello': () => ({ epoch: 1, approved: {}, approvers: [] }),
       ...{ 'node.house_said': ok, 'node.house_ended': ok, 'node.house_moved': ok },
     },

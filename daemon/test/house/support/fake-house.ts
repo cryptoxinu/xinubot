@@ -296,6 +296,7 @@ function oneMac(host: FakeHost): Nodes {
   return {
     isOpen: true,
     list: () => [{ id: LAKE, name: 'A laptop', online: host.seen !== null, lastSeenAt: 0 }],
+    desks: { isOpen: false, may: none, can: none, call: none, end: none, hears: none },
     files: { macs: () => [], folders: none, list: none, find: none, read: none },
     onChange: () => undefined,
     houseOf: (_, id) => (id === LAKE ? signed : null),

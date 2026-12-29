@@ -111,7 +111,7 @@ export function lentTool(p: LentToolParts): Tool {
       const what = lentWords(wish, loan.app?.name ?? null).join(' and ');
       const out = said(mac.id, ctx.space, { lent: true, next }, `${mac.name}: ${what}`);
       if (ctx.key === undefined) return out;
-      return { ...out, receipt: { level: 'confirmed', ref: { mac: mac.id }, at: ctx.clock.now() } };
+      return { ...out, receipt: { level: 'read_back', ref: { mac: mac.id }, at: ctx.clock.now() } };
     } catch (e) {
       // Nothing of the work has begun there, and what was lent in vain is given back. A wrong name ends no work that goes on.
       if (loans.of(ctx.runId) !== before) await loans.end(ctx.runId, 'failed');

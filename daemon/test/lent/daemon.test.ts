@@ -58,6 +58,12 @@ async function lab(
     ...{ app: STOCK, window: 'Stock' },
     things: [thing('field', 'Name'), thing('button', 'Export'), thing('checkbox', 'With sums')],
   };
+  t.after(() => {
+    if (!t.passed)
+      t.diagnostic(
+        JSON.stringify({ asked: mac.node.asked, steps: mac.guest.steps, turns: n, tail: tail(d) }),
+      );
+  });
   return { d, mac, read };
 }
 const there = (operation: string, args: Record<string, unknown> = {}): Turn =>
