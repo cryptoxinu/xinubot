@@ -17,7 +17,7 @@ import { askingMeaning } from './meaning.ts';
 type Cleaner = Pick<TestContext, 'after'>;
 
 /** Something outside of the bot broke. The name alone: a message could quote what a provider or a page said. */
-const broken = (id: string, why: string): TaskResult => ({
+export const broken = (id: string, why: string): TaskResult => ({
   ...{
     id,
     outcome: 'unmeasured',

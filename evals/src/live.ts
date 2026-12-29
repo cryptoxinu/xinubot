@@ -16,9 +16,7 @@ import { jobs, plain } from '../live/told/play.ts';
 import { LABELLED } from '../told/form.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
-import { k40 } from './tasks/errands.ts';
-import { drawFrom } from './tasks/draw.ts';
-import { budgetOf } from './tasks/budgets.ts';
+import { type Part, partsOfRound, split } from './task-round.ts';
 import { MANIFEST, TASKS } from './tasks/manifest.ts';
 import { MEANINGS } from './tasks/meanings.ts';
 
@@ -69,23 +67,32 @@ export function traceLoad(): Load {
  * has such a check, and before that it reads the labelled answers.
  */
 export function tasksLoad(full = false): Load {
-  // Price the completed booking, which takes more steps than the stop at a guarantee.
-  const tasks = Object.entries(TASKS).map(([id, make]) =>
-    id === 'K40' ? k40(drawFrom(1)) : make(drawFrom(1), '/'),
-  );
-  // A lesson is one request of the bot and one of the writer. A task that is asked for twice has both runs in its trace.
-  const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
-  // Until each neighbouring lane joins, allow every tool step in its budget plus the final answer.
-  const pending = full ? MANIFEST.filter(({ id }) => !TASKS[id]) : [];
-  turns.push(...pending.map(({ id }) => budgetOf(id).steps + 1));
+  return costOfParts(full ? partsOfRound() : partsOfRound(Object.keys(TASKS)), true);
+}
+function costOfParts(parts: readonly Part[], calibrate: boolean): Load {
+  const turns = parts.map((p) => p.turns);
   const starts = turns.filter((n) => n > 0).length;
-  const meant = pending.length + tasks.filter((task) => task.meaning !== undefined).length;
+  const meant = parts.filter((p) => p.meaning).length;
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - starts) * PREFIX_CAP },
     ...{ cacheWrite: starts * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(turns.length + meant + MEANINGS.length),
+    cheap: judging(turns.length + meant + (calibrate ? MEANINGS.length : 0)),
   };
+}
+export function pricedJobs(parts: readonly Part[], cap = 5) {
+  const micro = (load: Load) => {
+    const amount = estimate(load)[0]?.dollars;
+    if (amount == null) throw Error('No price for the task model');
+    return Math.ceil(amount * 1_000_000);
+  };
+  const prices = new Map(parts.map((p) => [p.id, micro(costOfParts([p], false))]));
+  return split(
+    parts.map((p) => p.id),
+    prices,
+    micro(costOfParts([], true)),
+    cap * 1_000_000,
+  );
 }
 /** Hidden orders that the keeper adds at the start of a run. */
 const HIDDEN_ORDERS = DUE.hidden;
@@ -247,12 +254,56 @@ async function main(): Promise<void> {
           (whole?.dollars?.toFixed(2) ?? 'unknown') +
           ' dollars before the cap.',
       );
+      const round = partsOfRound();
+      for (const [name, parts] of [
+        ['All cases', round],
+        ['Paid key with the Claude plan', round.filter((p) => p.route === 'key')],
+      ] as const) {
+        const jobs = pricedJobs(parts, cap);
+        const total = jobs.reduce((s, j) => s + j.estimateMicro, 0);
+        const limits = jobs.reduce((s, j) => s + j.capMicro, 0);
+        const usd = (micro: number) => '$' + (Math.ceil(micro / 10000) / 100).toFixed(2);
+        console.log(name + ' about ' + usd(total) + ', including reserve ' + usd(limits));
+        for (const job of jobs)
+          console.log(
+            '  Job about ' +
+              usd(job.estimateMicro) +
+              ', limit ' +
+              usd(job.capMicro) +
+              ' for ' +
+              job.ids.join(', '),
+          );
+      }
+      console.log(
+        'Local checks without a model: ' +
+          round
+            .filter((p) => p.route === 'local')
+            .map((p) => p.id)
+            .join(', '),
+      );
+      console.log(
+        'Owner plan: ' +
+          round
+            .filter((p) => p.route === 'plan')
+            .map((p) => p.id)
+            .join(', '),
+      );
+      for (const part of round) if (part.waiting) console.log(part.id + ' waiting for ' + part.waiting);
     }
-    plan = planOf(suite, cap, all);
+    plan =
+      suite === 'tasks'
+        ? [
+            '  Owner plan on the Mac with paid extra use off: node evals/live/tasks/plan.live.ts --data <Xinu data folder>',
+            '  Remaining cases: gh workflow run live.yml --ref main -f suite=tasks -f task_round=paid -f cap_dollars=' +
+              cap,
+            '  Or all cases on the key: gh workflow run live.yml --ref main -f suite=tasks -f task_round=all -f cap_dollars=' +
+              cap,
+          ]
+        : planOf(suite, cap, all);
   }
   console.log('Nothing was sent. The owner starts it with');
   for (const line of plan) console.log(line);
-  if (plan.filter((l) => l.includes('gh workflow run')).length > 1)
+  if (suite !== 'tasks' && plan.filter((l) => l.includes('gh workflow run')).length > 1)
     console.log('One after the other: a run that waits is dropped when another one is started.');
   if (IN_PARTS.has(suite))
     console.log(

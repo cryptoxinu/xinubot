@@ -25,14 +25,18 @@ export class Ledger {
     this.#warn = o.warn;
   }
 
+  /** A round may start another job only after accounting even for an unanswered request. */
+  get exposureMicro(): number {
+    return this.spentMicro + this.assumedFreeMicro + [...this.#held.values()].reduce((a, b) => a + b, 0);
+  }
+
   get requests(): number {
     return this.holds.length;
   }
 
   reserve(micro: number): string {
-    const held = [...this.#held.values()].reduce((a, b) => a + b, 0);
     if (!Number.isSafeInteger(micro) || micro < 0) throw new XinuError('price_unknown', 'no worst cost');
-    if (this.full || this.spentMicro + this.assumedFreeMicro + held + micro > this.capMicro) {
+    if (this.full || this.exposureMicro + micro > this.capMicro) {
       this.full = true;
       throw new XinuError(
         'out_of_budget',

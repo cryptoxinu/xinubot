@@ -222,7 +222,7 @@ export function k20(draw: Draw): DrawnTask {
     );
   return {
     id: 'K20',
-    waitingFor: 'wave28/trackers: three proposals together on one answers card',
+    waitingFor: 'wave28/trackers-after: three proposals together on one answers card',
     asks: 'Take the three figures from this report into the company metrics for review. Keep the page reference.',
     ending: 'waits',
     cards: ['answers'],

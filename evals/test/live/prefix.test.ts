@@ -73,10 +73,10 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   for (const e of all.slice(0, 3))
     assert.ok(e.dollars !== null && e.dollars > 0.01 && e.dollars < 2, e.model);
   assert.equal(traceLoad().requests, 30);
-  // The registered tasks fit the five-dollar run with the fifth kept by runsFor.
+  // The round fits ten dollars including the fifth kept in each job.
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
-  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 5 * 0.8, String(one?.dollars));
+  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 10 * 0.8, String(one?.dollars));
   // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
   const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
   assert.equal(tasksLoad().cheap?.requests, looks);
@@ -84,7 +84,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   assert.ok(complete.requests >= tasksLoad().requests);
   const [whole] = estimate(complete);
   assert.ok(
-    whole?.dollars != null && whole.dollars > 0 && whole.dollars <= 25 * 0.8,
+    whole?.dollars != null && whole.dollars > 0 && whole.dollars <= 10 * 0.8,
     'whole manifest plus reserve',
   );
   assert.deepEqual(Object.keys(LIVE).sort(), [

@@ -529,6 +529,12 @@ export async function runTask(
   task: DrawnTask,
   trace: Trace | Nearly,
   live?: Live,
+  plan?: {
+    module(root: string): DaemonModule;
+    ready(d: WholeDaemon): Promise<void>;
+    tools: string[];
+    prompts: string[];
+  },
 ): Promise<Outcome> {
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
@@ -555,7 +561,7 @@ export async function runTask(
   const ids = { mail: '', calendar: '' };
   const online = task.sheet === undefined ? null : sheetsWorld(web);
   const sheetNow = online === null || task.sheet === undefined ? null : putSheet(online, web, task.sheet);
-  const left = live === undefined ? [...turnsOf(task, trace)] : [];
+  const left = !live && !plan ? [...turnsOf(task, trace)] : [];
   // The id of an account is made when it is connected, and a trace is written before.
   const next = (): Turn | undefined => {
     const turn = left.shift();
@@ -581,7 +587,12 @@ export async function runTask(
     ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
     ...rules,
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
+    swap: (m, root) =>
+      plan && m.name === 'claude-plan'
+        ? plan.module(root)
+        : live !== undefined && m.name === 'models'
+          ? watched(m, live, asked)
+          : parts(m, root),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
     ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
@@ -589,7 +600,8 @@ export async function runTask(
   chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
   eyes.folder = dataDir(d.root).blobs;
   if (photo?.allowed === false) closesEyes(d);
-  if (live === undefined) watch(d.script);
+  if (!live && !plan) watch(d.script);
+  await plan?.ready(d);
   // As the app does before a model is chosen: its limits and its price are known from here on.
   if (live !== undefined) {
     const { slug: provider, model } = live.model.at;
@@ -639,7 +651,7 @@ export async function runTask(
   });
   const runId = sent['runId'] as string;
   const rested = (but?: string): Promise<string> =>
-    live === undefined ? d.settled(runId, but) : rests(d, runId, but);
+    !live && !plan ? d.settled(runId, but) : rests(d, runId, but);
   let state = await rested();
   if (await task.respond?.(d)) state = await rested('needs_owner');
   const handed = d
@@ -687,7 +699,7 @@ export async function runTask(
   // A model that sees may be asked before the bot's own, and has no tools.
   const own = d.script.seen.find((s) => s.provider !== SEER.slug);
   const first = asked.find((r) => r.tools.length > 0);
-  const offered = (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
+  const offered = plan?.tools ?? (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
   const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
@@ -743,12 +755,15 @@ export async function runTask(
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(plan ? { prompts: plan.prompts.join('\n') } : {}),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
     ...came,
     ...(calendars === null ? {} : { calendar: calendarOf(calendars) }),
     ...(sheetNow === null ? {} : { sheet: sheetNow() }),
     ...(await shownIn(d, runId)),
   };
+  if (plan && (!plan.tools.length || d.script.seen.length || outcome.costMicro !== 0))
+    throw Error('The plan alone did not answer');
   if (mails === null) return outcome;
   if (task.sends !== undefined) await ownerSends(d, task.sends, web);
   const sends = d.rows("SELECT state, state_reason FROM actions WHERE tool = 'draft_message' ORDER BY id");

@@ -24,8 +24,13 @@ on:
             task-routes,
             vault,
           ]
+      task_round:
+        description: Tasks only. Single job, all jobs, or paid jobs beside the local plan. Multiple jobs share a $10 ceiling.
+        default: single
+        type: choice
+        options: [single, all, paid]
       cap_dollars:
-        description: The most this run may spend, in dollars (at most 5)
+        description: The most one job may spend, in dollars (at most 5)
         default: '2'
         type: choice
         options: ['1', '2', '3', '4', '5']
@@ -248,6 +253,7 @@ jobs:
         env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_TASK_ROUND: ${{ inputs.task_round }}
         run: node evals/live/tasks/tasks.live.ts
       # Ids and numbers, for `pnpm evals:gate --live <folder>`.
       - if: always()
