@@ -14,23 +14,60 @@ import { BACKGROUND } from '../support/whole-daemon.ts';
 // What the owner says of a thing that an import had with more words is theirs, and holds once the import is taken back
 // (L15, rule 39).
 
+const statement = (kind: string, name: string, amount = ''): JsonObject => ({
+  kind,
+  whose: 'owner',
+  name,
+  name_words: name,
+  only: false,
+  amount,
+  schedule: '',
+  is: 'now',
+  how: 'all',
+});
+
+// The second reader sees the message alone. Its answer must not come from the first reader's items.
+const second = new Map([
+  ['I take ramipril.', statement('medication', 'ramipril')],
+  ['I take the ramipril with breakfast.', statement('medication', 'ramipril')],
+  ['I take 5 mg of ramipril.', statement('medication', 'ramipril', '5 mg')],
+  ['I take 10 mg of ramipril.', statement('medication', 'ramipril', '10 mg')],
+  ['I am allergic to peanuts.', statement('allergic_to', 'peanuts')],
+  ['I have asthma.', statement('condition', 'asthma')],
+]);
+
 /** An import on a daemon that reads what the owner says. `say`: a message, and what the reading finds in it. */
 async function talking(t: TestContext) {
   let found: JsonObject[] = [];
+  const judged: (string | undefined)[] = [];
   const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
   const answers = (seen: Seen): Turn => {
     if (seen.model !== BACKGROUND) return says('Fine.');
-    const isRead = seen.blocks.some((b) => b.text?.includes('<owner_said>') === true);
-    return says(JSON.stringify({ items: isRead ? found : [] }));
+    const body = seen.blocks.map((b) => b.text ?? '').join('\n');
+    const words = /<owner_said>\n([\s\S]*?)\n<\/owner_said>/.exec(body)?.[1];
+    // The provider can receive the schema natively or in a final text block.
+    if ((seen.schema === null ? body : JSON.stringify(seen.schema)).includes('"statements"')) {
+      judged.push(words);
+      const answer = second.get(words ?? '');
+      return says(JSON.stringify({ statements: answer === undefined ? [] : [answer] }));
+    }
+    return says(JSON.stringify({ items: words === undefined ? [] : found }));
   };
   const x = await importStart(t, { background: true, answers });
   const { d } = x;
   const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-  const say = async (words: string, reading: JsonObject): Promise<string> => {
-    found = [item({ sensitive: true, ...reading })];
+  const say = async (words: string, reading: JsonObject, dose?: string): Promise<string> => {
+    const first = item({ sensitive: true, ...reading });
+    const asksTwice = Object.hasOwn(first, 'care');
+    // In "5 mg of ramipril", "of" is not a schedule.
+    found = [
+      asksTwice && dose !== undefined ? { ...first, care: statement('medication', 'ramipril', dose) } : first,
+    ];
+    judged.length = 0;
     const run = (await d.phone.send((thread as { id: string }).id, words))['runId'] as string;
     assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
     await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
+    assert.deepEqual(judged, asksTwice ? [words] : []);
     found = [];
     return run;
   };
@@ -131,7 +168,7 @@ for (const dose of ['5 mg', '10 mg'])
     const id = await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
     const [brought] = holding(x, 'ramipril');
     const value = `${dose} of ramipril`;
-    const run = await say(`I take ${value}.`, { ...RAMIPRIL, value, span: value });
+    const run = await say(`I take ${value}.`, { ...RAMIPRIL, value, span: value }, dose);
     const now = holding(x, 'ramipril');
     assert.equal(now.length, 2, JSON.stringify(now));
     assert.ok(now.some(([v]) => v === brought?.[0]) && now.some(([v, own]) => own && v.startsWith(dose)));
