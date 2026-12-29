@@ -448,7 +448,7 @@ public struct DocsCancelled: Codable, Sendable, Equatable {
   }
 }
 
-/// photo: keep a bot photo in one frame and omit takenAt. By default a long screenshot is laid out in columns for a model.
+/// photo: the picture of a bot, cut to the square around the face in it, or else around what is seen first, in two sizes and without takenAt. By default a long screenshot is laid out in columns for a model.
 public struct MediaConvertParams: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var photo: Bool?
@@ -480,7 +480,7 @@ public struct MediaTextParams: Codable, Sendable, Equatable {
   }
 }
 
-/// A JPEG for a model or a bot photo, at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.
+/// A JPEG for a model, at most 1,568 pixels long, or the square of a bot photo, at most 828, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.
 public struct MediaCopy: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var size: Int
@@ -488,14 +488,27 @@ public struct MediaCopy: Codable, Sendable, Equatable {
   public var height: Int
   public var takenAt: String?
   public var pages: Int?
+  public var small: MediaSmall?
 
-  public init(blob: Sha256, size: Int, width: Int, height: Int, takenAt: String? = nil, pages: Int? = nil) {
+  public init(blob: Sha256, size: Int, width: Int, height: Int, takenAt: String? = nil, pages: Int? = nil, small: MediaSmall? = nil) {
     self.blob = blob
     self.size = size
     self.width = width
     self.height = height
     self.takenAt = takenAt
     self.pages = pages
+    self.small = small
+  }
+}
+
+/// The same picture for the small places, at most 256 pixels wide. It lies beside the large one in the same way.
+public struct MediaSmall: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var size: Int
+
+  public init(blob: Sha256, size: Int) {
+    self.blob = blob
+    self.size = size
   }
 }
 

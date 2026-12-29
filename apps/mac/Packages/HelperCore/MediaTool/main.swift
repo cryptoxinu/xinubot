@@ -8,6 +8,7 @@ import MediaWork
 // `skim` find the words, with care or quickly; the reader of the system works in no such sandbox, so it is only ever
 // given what `draw` has made, and takes a JPEG alone. The same goes for sound (W37): `sound` opens a recording in the
 // sandbox and gives plain samples, and `hear` has the recogniser of the system write down what is said in those.
+// `frame` crops the JPEG from `photo` around a face. `middle` takes the centre without looking for a face.
 
 /// Frameworks print what they like, so the answer has an end of its own.
 let answer = FileHandle(fileDescriptor: dup(1))
@@ -27,6 +28,8 @@ struct Said: Encodable {
   var state: Heard.State?
   var lines: [HeardLine]?
   var language: String?
+  /// Where the first of two pictures ends.
+  var split: Int?
 }
 func say(_ said: Said, _ bytes: Data = Data()) throws {
   try answer.write(contentsOf: JSONEncoder().encode(said) + Data([10]) + bytes)
@@ -56,7 +59,8 @@ do {
         width: drawn.image.width, height: drawn.image.height, takenAt: drawn.takenAt,
         pages: drawn.pages),
       jpeg(
-        drawn.image, quality: purpose == .words ? MediaLimits.readingQuality : MediaLimits.quality))
+        // A photo is cut and written once more.
+        drawn.image, quality: purpose == .model ? MediaLimits.quality : MediaLimits.readingQuality))
   case "read", "skim":
     let found = try words(in: openOwn(data), quick: arguments.first == "skim")
     try say(
@@ -70,6 +74,18 @@ do {
     let named = arguments.dropFirst().first { $0 != "load" }
     let heard = try await hear(data, language: named, load: arguments.contains("load"))
     try say(Said(state: heard.state, lines: heard.lines, language: heard.language))
+  case "frame", "middle":
+    let photo = try openOwn(data)
+    let part = square(
+      for: arguments.first == "frame" ? try seen(in: photo) : Seen(),
+      in: CGSize(width: photo.width, height: photo.height))
+    let image = try cut(photo, to: part, side: FrameLimits.side)
+    let large = try jpeg(image)
+    // One that is small itself is the same for all places.
+    let small =
+      image.width > FrameLimits.smallSide
+      ? try jpeg(cut(photo, to: part, side: FrameLimits.smallSide)) : Data()
+    try say(Said(width: image.width, height: image.height, split: large.count), large + small)
   default: exit(2)
   }
 } catch let fault as MediaFault {

@@ -432,6 +432,32 @@ test('protected.proposal: what a mail wants to change in a protected field is as
   assert.equal(x.row(id).data['stage'], 'diligence');
 });
 
+test('origin.confirmed: a value that the owner types is their word, also when somebody else has just written the same', async (t) => {
+  let step = 'Send the deck';
+  const x = await trackerLab(t, { tools: [mailWith(() => `Please: ${step}.`)] });
+  x.tracker('pipeline');
+  const { id } = (await x.edit(byHand({ firm: 'Birch' }))) as { id: string };
+  const reads = () =>
+    x.does(
+      x.chat(),
+      'Note the mail.',
+      ['mail', { op: 'get' }],
+      ['tracker', { op: 'upsert', ...upsert({ firm: 'Birch' }, { next_step: step }, MAIL_ID) }],
+    );
+  await reads();
+  assert.deepEqual([x.row(id).data['next_step'], x.row(id).rev, x.row(id).origin], [step, 2, 'untrusted']);
+  const types = (rev: number) =>
+    x.edit({ type: 'upsert', recordId: id, rev, values: { next_step: 'Send the deck' } });
+  assert.deepEqual(await types(2), { id, rev: 3, change: 'changed' });
+  assert.equal(x.row(id).origin, 'owner');
+  // It is theirs already.
+  assert.deepEqual(await types(3), { id, rev: 3, change: 'unchanged' });
+
+  step = 'Send it to somebody else';
+  await reads();
+  assert.deepEqual([x.row(id).data['next_step'], x.proposals().length], ['Send the deck', 1]);
+});
+
 const PIPELINE_WITH_PAGE = `
 fields:
   - { name: firm, type: text }

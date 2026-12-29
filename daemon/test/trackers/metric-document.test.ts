@@ -173,6 +173,25 @@ test('document.again: a second read renews the card, and a tap on what stood the
   assert.deepEqual([rowOf(x, 'Staff').data['value'], rowOf(x, 'Margin').data['value']], [70, 17]);
 });
 
+test('document.selection: answering a correction by row cannot approve another figure on its card', async (t) => {
+  const { x, says, reads } = await lab(t);
+  const talk = x.chat();
+  await reads(talk);
+  await x.accept(theCard(x).proposal);
+  says.now = [
+    { metric: 'Staff', value: 70, unit: 'people' },
+    { metric: 'Offices', value: 4, unit: 'sites' },
+  ];
+  await reads(talk);
+  const card = theCard(x);
+  assert.equal(card.items.length, 2);
+  const staff = rowOf(x, 'Staff');
+  await assert.rejects(x.accept(card.proposal, { records: [staff.id] }), codeIs('invalid_argument'));
+  assert.deepEqual(theCard(x), card);
+  assert.equal(rowOf(x, 'Staff').data['value'], 61);
+  assert.notEqual(rowOf(x, 'Offices').data['status'], 'approved');
+});
+
 test('document.corrected: a figure that the owner puts right stands on the card as they wrote it', async (t) => {
   const { x, reads } = await lab(t);
   await reads(x.chat());

@@ -726,7 +726,14 @@
       "properties": {
         "shape": { "type": "string" },
         "colour": { "type": "string" },
-        "picture": { "description": "Of the owner, cut to the shape.", "$ref": "common.json#/$defs/Sha256" },
+        "picture": {
+          "description": "A picture that the owner chose. It is square and is shown round. The drawn figure stands wherever it is missing or still loads.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
+        "small": {
+          "description": "The same picture, at most 256 pixels wide, for places of up to 85 points. Without it `picture` is for all of them.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
         "gone": { "description": "Of a bot that was removed: drawn greyed.", "type": "boolean" }
       }
     },

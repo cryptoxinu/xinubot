@@ -115,7 +115,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         tellSource();
       });
       h.provide('sheetLinks', follower);
-      h.extend('trackers', (x) => x.onUndone((t, change) => follower.undone(t, change)));
+      h.extend('trackers', (x) => x.onUndone((t, change, rows) => follower.undone(t, change, rows)));
       h.extend('devices', (d) =>
         d.onDisowned((t, { devices, runs }) => follower.takeBack(t, [...devices, ...runs])),
       );
@@ -133,7 +133,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
       });
       onNoticeAction(STEPPED, (t, card, action, c) => {
         if (action !== 'undo') throw noButton();
-        h.port('trackers').undoChange(t, card.id, c.deviceId);
+        h.port('trackers').undoCard(t, card, c.deviceId);
         return 'final';
       });
       for (const code of [HELD, REVIEW])

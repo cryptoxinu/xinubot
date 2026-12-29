@@ -334,9 +334,64 @@ test('daemon.people_as_seen: what the owner says of people holds for those whom 
 
   // As they are now it is done, and an app that names nobody is served as before.
   await post(anna, 'split', { handles: addresses, ...seen(await person(anna)) });
-  const both = await post(anna, 'merge', { from: cleo, ...seen(await person(anna), await person(cleo)) });
+  // The owner gave both of them their names, so nothing happens before they say which one stands.
+  const two = { from: cleo, ...seen(await person(anna), await person(cleo)) };
+  await assert.rejects(post(anna, 'merge', two), { code: 'invalid_argument' });
+  const both = await post(anna, 'merge', { ...two, name: 'from' });
+  assert.equal(both['name'], 'Cleo Moss');
   assert.equal((both['handles'] as unknown[]).length, 3);
   await post(anna, 'voice', { voice: null });
+});
+
+test('daemon.people_seen_inside: what changed in one of several who are one is another state, though all that shows is the same', async (t) => {
+  const { d, ids, post, list, person } = await threeKnown(t);
+  const { anna, ben, cleo } = ids;
+  await post(anna, 'merge', { from: ben });
+  const was = await person(anna);
+  // On another device they are parted, Ben gets another voice, and they are joined again.
+  await post(anna, 'split', { handles: ['ben@post.example'] });
+  await post(ben, 'voice', { voice: 'personal-neutral' });
+  await post(anna, 'merge', { from: ben });
+  const now = await person(anna);
+  assert.deepEqual({ ...now, state: '' }, { ...was, state: '' });
+  const before = await list();
+  for (const [what, body] of [
+    ['split', { handles: ['ben@post.example'] }],
+    ['voice', { voice: null }],
+    ['merge', { from: cleo, name: 'into' }],
+  ] as [string, JsonObject][])
+    await assert.rejects(post(anna, what, { ...body, ...seen(was, await person(cleo)) }), {
+      code: 'conflict',
+    });
+  assert.deepEqual(await list(), before);
+
+  // A book says the name that a bot had written down, so it counts for more in a join from now on.
+  const people = d.host.port('people');
+  const bots = d.store.tx((tx) =>
+    people.ensure(tx, { space: 'personal' }, handleFrom('dora@post.example'), 'Dora', 'agent'),
+  );
+  const dora = await person(bots?.entityId ?? '');
+  const card = { id: 'c', name: 'Dora', emails: ['dora@post.example'], phones: [] };
+  d.store.tx((tx) => people.ofCard(tx, { space: 'personal', account: `acc_${'0'.repeat(26)}` }, card));
+  await assert.rejects(
+    post(cleo, 'merge', { from: bots?.entityId ?? '', ...seen(await person(cleo), dora) }),
+    { code: 'conflict' },
+  );
+});
+
+test('daemon.people_unsure: where nobody wrote down what one of two was, the owner reads it before a split', async (t) => {
+  const { d, ids, post, person, parts } = await threeKnown(t);
+  const { anna, ben } = ids;
+  await post(anna, 'merge', { from: ben });
+  const picked = ['ben@post.example'];
+  assert.equal('isUnsure' in (await parts(anna, picked)).rest, false);
+  // As a daemon of before CHANGES 1370 left it once a removal had taken its note.
+  d.store.tx((tx) => tx.prepare('UPDATE entities SET own_record = NULL, join_state = NULL').run());
+  const said = await parts(anna, picked);
+  assert.deepEqual([said.rest['isUnsure'], said.picked['isUnsure']], [true, undefined]);
+  assert.deepEqual(wordsOf(said.picked), ['Ben Berg', 'family', 'personal-family']);
+  await post(anna, 'split', { handles: picked, ...seen(await person(anna)) });
+  assert.deepEqual(wordsOf(await person(anna)), wordsOf(said.rest));
 });
 
 test('daemon.people_given_back: a split gives both what they had, whichever of them is picked, and the owner reads it before', async (t) => {
@@ -439,10 +494,15 @@ test('daemon.calendar_names: the phone reads where a name comes from and which o
   });
 
   assert.deepEqual((await beside())[0], ['K. Vale', 'owner', { name: 'K. Vale', because: 'source' }]);
-  await d.phone.change('POST', `/entities/${kim}/merge`, { from: other });
+  // The owner has called them so, and an "@" makes it no less their name.
+  const own = 'K. @ the mill';
+  d.store.tx((tx) => tx.prepare('UPDATE entities SET name = ? WHERE id = ?').run([own, other]));
+  const theirs = (await read(`&into=${other}`)).people.find((p) => p['entityId'] === kim);
+  assert.deepEqual(theirs?.['joined'], { name: own, because: 'source' });
+  await d.phone.change('POST', `/entities/${other}/merge`, { from: kim });
   assert.deepEqual(
     (await read()).people.map((p) => [p['name'], p['nameFrom']]),
-    [['K. Vale', 'owner']],
+    [[own, 'owner']],
   );
 });
 
@@ -451,7 +511,12 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   const { d, calendars, next } = x;
   assert.equal(await d.host.need('voices'), 'ready');
   await x.book('google', sam);
-  calendars.book(sam).people.push({ name: 'Kim Vale', mails: ['kim@firm.example'] });
+  calendars
+    .book(sam)
+    .people.push(
+      { name: 'Kim Vale', mails: ['kim@firm.example'] },
+      { name: 'Dana Reed', mails: ['dana@firm.example'] },
+    );
   const entityId = (): string => /ent_\w+/.exec(x.heard())?.[0] ?? '';
   next.push(
     () => use('contacts', 'search', { query: 'kim' }),
@@ -468,12 +533,63 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
     d.lines.slice(-8).join(''),
   );
   const kim = async (): Promise<JsonObject | undefined> =>
-    ((await d.phone.call('GET', '/entities?space=personal'))['people'] as JsonObject[])[0];
+    ((await d.phone.call('GET', '/entities?space=personal&q=kim'))['people'] as JsonObject[])[0];
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], [null, false]);
   const [asked, ...more] = (await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[];
   assert.deepEqual([asked?.['kind'], more], ['audience', []], x.heard());
   await d.phone.change('POST', `/proposals/${asked?.['id'] as string}/resolve`, { decision: 'accept' });
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], ['friend', true]);
+
+  // What the owner says themself needs no yes, and the question that is still open goes with it.
+  const suggests = (audience: string, more: JsonObject = {}) => {
+    const ids = x.heard().match(/ent_\w+/g) ?? [];
+    return use('contacts', 'set_audience_proposal', {
+      entityId: ids.at(-1) ?? '',
+      audience,
+      reason: 'You said so',
+      ...more,
+    });
+  };
+  const open = async (): Promise<JsonObject[]> =>
+    ((await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[]).filter(
+      (p) => p['kind'] === 'audience' && p['state'] === 'open',
+    );
+  const dana = async (): Promise<unknown[]> => {
+    const { people } = await d.phone.call('GET', '/entities?space=personal&q=dana');
+    const [one] = people as JsonObject[];
+    return [one?.['audience'], one?.['audienceConfirmed'], (await open()).length];
+  };
+  next.push(
+    () => use('contacts', 'search', { query: 'dana' }),
+    () => suggests('logistics'),
+    () => says('Are they?'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'Who is Dana?'), 'succeeded');
+  assert.deepEqual(await dana(), [null, false, 1], x.heard());
+  const [before] = await open();
+  next.push(
+    () => use('contacts', 'search', { query: 'dana' }),
+    () => suggests('family', { ownerWords: 'We are married' }),
+    () => says('Noted.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'Dana? We are married since May'), 'succeeded');
+  assert.deepEqual(await dana(), ['family', true, 0], x.heard());
+
+  // Taken back, the same question is open again, on a card that the owner can answer.
+  const [line] = d.rows("SELECT id FROM cards WHERE state = 'open' AND body ->> 'code' = 'person_audience'");
+  await d.phone.answer(String(line?.['id']), { action: 'undo' });
+  assert.deepEqual(await dana(), [null, false, 1]);
+  const [again] = await open();
+  const id = again?.['id'] as string;
+  assert.notEqual(id, before?.['id']);
+  assert.equal(again?.['diff'], before?.['diff']);
+  const cards = d.rows(
+    "SELECT id FROM cards WHERE state = 'open' AND kind = 'proposal' AND body ->> 'proposalId' = ?",
+    id,
+  );
+  assert.equal(cards.length, 1);
+  await d.phone.change('POST', `/proposals/${id}/resolve`, { decision: 'accept' });
+  assert.deepEqual(await dana(), ['logistics', true, 0]);
 });
 
 test('daemon.calendar_suite: beside a mail that works a calendar is added, and a refused address book takes nothing with it', async (t) => {

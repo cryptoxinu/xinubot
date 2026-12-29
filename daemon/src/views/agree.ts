@@ -7,7 +7,7 @@ import {
   canonical,
   momentOf,
   sayAmount,
-  tidy,
+  sumOf,
 } from './numbers.ts';
 import type { Report } from './report.ts';
 import {
@@ -65,7 +65,7 @@ function columnsOf(view: View): Column[] {
       const [only = ''] = units;
       const years = only === '' && found.every((a) => Number.isInteger(a.n) && a.n > 1900 && a.n < 2100);
       if (units.size !== 1 || years) return [];
-      const n = tidy(found.reduce((s, a) => s + a.n, 0));
+      const n = sumOf(found.map((a) => a.n));
       const whole = complete && found.length === rows.length;
       const said = totals.flatMap((r) => amountOf(r[key])?.n ?? []);
       return [{ block: b.id, field: key, n, unit: only, whole, totals: said }];
@@ -262,7 +262,7 @@ function lookAtStat(
   const of = amountsIn(words).find((a) => a.unit === unit);
   const one = of === undefined ? undefined : columnFor(columns, unit);
   if (of === undefined || one === undefined) return;
-  const rest = tidy(of.n - one.n);
+  const rest = sumOf([of.n, -one.n]);
   if (!agrees(typed.n, b.value, rest))
     report.lookAt(
       `${at}.value says ${sayAmount(typed.n, unit)}, and ${sayAmount(of.n, unit)} less the rows of ${one.block} is ${sayAmount(rest, unit)}. The rule \`left\` works it out.`,
@@ -315,7 +315,7 @@ function lookAtShares(view: View, report: Report): void {
       const whole = b.type === 'list';
       const read = list.map((v) => (whole ? shareIn(textOf(v)) : (amountOf(v)?.n ?? null)));
       if (read.length < 2 || read.some((n) => n === null || n < 0)) continue;
-      const sum = tidy(read.reduce<number>((s, n) => s + (n ?? 0), 0));
+      const sum = sumOf(read.map((n) => n ?? 0));
       if (Math.abs(sum - 100) > Math.max(1, read.length / 2))
         report.lookAt(`the shares in blocks.${b.id}, ${key}, make ${sayAmount(sum, '%')} and not 100%.`);
     }
