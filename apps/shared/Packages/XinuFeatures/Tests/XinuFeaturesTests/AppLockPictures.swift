@@ -1,11 +1,11 @@
 import Foundation
-import Look
 import SwiftUI
 import Testing
 import XinuDemo
 import XinuProtocol
 import XinuSync
 
+@testable import Look
 @testable import XinuCards
 @testable import XinuFeatures
 
