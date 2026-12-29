@@ -155,6 +155,7 @@ const ORDINARY = [
   ['play some music', 'house'],
   ['do I need an umbrella', 'weather'],
   ['pharmacy near me', 'places'],
+  ['which flights are cheapest', 'lookup'],
   ['find my lease', 'find_file'],
   ['find a document', 'find_file'],
   ['find a document of the owner, a lease', 'find_file'],
@@ -170,10 +171,13 @@ const ORDINARY = [
   ['make a new bot', 'bot_admin'],
   ['read my slack messages', 'slack'],
   ['search my telegram chats', 'telegram'],
+  ['show my Twitter mentions', 'x'],
   ['save this password', 'vault_catch'],
   ['my notes about the garden', 'notes'],
   ['check the quotes and numbers', 'web_check'],
   ['watch a stock price', 'system'],
+  ['how many steps did I walk this week', 'health_numbers'],
+  ['what does my wiki say about the garden', 'wiki'],
 ] as const;
 
 test('tool_search.ordinary: ordinary requests find their tool among all those that ship, each tool once', async (t) => {

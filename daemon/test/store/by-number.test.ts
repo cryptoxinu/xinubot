@@ -89,6 +89,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
   },
+  'daemon/src/mcp/extensions/leans.ts': {
+    'b.created_at >=': 'a run of an older automation with the same name does not count for this one',
+  },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',
     'max(ended_at)': 'how long nobody listened',
