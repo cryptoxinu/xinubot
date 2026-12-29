@@ -2493,18 +2493,20 @@ public struct ViewActRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+/// Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits.
 public struct ViewActAnswer: Codable, Sendable, Equatable {
   public var messageId: MessageId?
   public var runId: RunId?
   public var seq: Int?
   public var held: ViewHeld?
+  public var fired: String?
 
-  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil, fired: String? = nil) {
     self.messageId = messageId
     self.runId = runId
     self.seq = seq
     self.held = held
+    self.fired = fired
   }
 }
 
@@ -6464,6 +6466,42 @@ public struct SystemBook: Codable, Sendable, Equatable {
   }
 }
 
+/// A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back.
+public struct SystemPagePlace: Codable, Sendable, Equatable {
+  public var name: String
+  public var title: String
+  public var step: String
+  public var viewId: ViewId?
+  public var removed: Bool?
+  public var writtenAt: Millis?
+
+  public init(name: String, title: String, step: String, viewId: ViewId? = nil, removed: Bool? = nil, writtenAt: Millis? = nil) {
+    self.name = name
+    self.title = title
+    self.step = step
+    self.viewId = viewId
+    self.removed = removed
+    self.writtenAt = writtenAt
+  }
+}
+
+/// One page as the version in force has drawn it last.
+public struct SystemPage: Codable, Sendable, Equatable {
+  public var name: String
+  public var title: String
+  public var digest: Sha256
+  public var writtenAt: Millis?
+  public var view: KitView?
+
+  public init(name: String, title: String, digest: Sha256, writtenAt: Millis? = nil, view: KitView? = nil) {
+    self.name = name
+    self.title = title
+    self.digest = digest
+    self.writtenAt = writtenAt
+    self.view = view
+  }
+}
+
 /// A system that a bot has built (L41).
 public struct SystemView: Codable, Sendable, Equatable {
   public var bot: Slug
@@ -6481,11 +6519,13 @@ public struct SystemView: Codable, Sendable, Equatable {
   public var inputs: [String]
   public var steps: [SystemStep]
   public var book: SystemBook?
+  public var pages: [SystemPagePlace]?
+  public var closedBooks: [SystemBook]?
   public var canRollBack: Bool
   public var threadId: ThreadId?
   public var removedAt: Millis?
 
-  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, pages: [SystemPagePlace]? = nil, closedBooks: [SystemBook]? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -6501,6 +6541,8 @@ public struct SystemView: Codable, Sendable, Equatable {
     self.inputs = inputs
     self.steps = steps
     self.book = book
+    self.pages = pages
+    self.closedBooks = closedBooks
     self.canRollBack = canRollBack
     self.threadId = threadId
     self.removedAt = removedAt
@@ -6667,10 +6709,12 @@ public struct SystemAnswer: Codable, Sendable, Equatable {
 public struct SystemStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
+  public var evenSo: Bool?
 
-  public init(clientOpId: ClientOpId, state: State) {
+  public init(clientOpId: ClientOpId, state: State, evenSo: Bool? = nil) {
     self.clientOpId = clientOpId
     self.state = state
+    self.evenSo = evenSo
   }
 
   public enum State: OpenEnum {
@@ -10991,6 +11035,58 @@ public struct VaultUseRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way.
+public struct VaultEdgeRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+  public var reads: Reads
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil, reads: Reads) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+    self.reads = reads
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId, reads
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.reads = try values.decode(Reads.self, forKey: .reads)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+
+  public enum Reads: OpenEnum {
+    case shorter
+    case longer
+    case unknown(String)
+
+    public static let known: [Self] = [.shorter, .longer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "shorter": self = .shorter
+      case "longer": self = .longer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .shorter: "shorter"
+      case .longer: "longer"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
   public var runId: RunId?
 
@@ -12847,6 +12943,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/systems/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/steps/{step}/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/systems/{bot}/{slug}/pages/{page}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations/ready", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/automations/ready/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -12941,6 +13038,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/use", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/edge", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/vault/items", auth: .device, approvalKey: nil, mutation: false, transient: false),

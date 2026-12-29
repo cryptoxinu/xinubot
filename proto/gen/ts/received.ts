@@ -830,6 +830,7 @@ export interface Action {
   id: ViewActionId;
   label: string;
   role?: "main" | "soft" | "quiet" | "unknown";
+  confirm?: boolean;
   does: Does;
 }
 
@@ -902,6 +903,8 @@ export interface VaultHint {
   brand?: string;
   ending?: string;
   doubtful?: boolean;
+  edge?: "sign" | "words" | "unknown";
+  reads?: "shorter" | "longer" | "unknown";
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -3902,12 +3905,13 @@ export interface ViewActRequest {
   digest?: Sha256;
 }
 
-/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+/** Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits. */
 export interface ViewActAnswer {
   messageId?: MessageId;
   runId?: RunId;
   seq?: number;
   held?: ViewHeld;
+  fired?: string;
 }
 
 export interface ViewHeld {
@@ -5249,6 +5253,25 @@ export interface SystemBook {
   note: string;
 }
 
+/** A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back. */
+export interface SystemPagePlace {
+  name: string;
+  title: string;
+  step: string;
+  viewId?: ViewId;
+  removed?: boolean;
+  writtenAt?: Millis;
+}
+
+/** One page as the version in force has drawn it last. */
+export interface SystemPage {
+  name: string;
+  title: string;
+  digest: Sha256;
+  writtenAt?: Millis;
+  view?: View;
+}
+
 /** A system that a bot has built (L41). */
 export interface SystemView {
   bot: Slug;
@@ -5266,6 +5289,8 @@ export interface SystemView {
   inputs: string[];
   steps: SystemStep[];
   book?: SystemBook;
+  pages?: SystemPagePlace[];
+  closedBooks?: SystemBook[];
   canRollBack: boolean;
   threadId?: ThreadId;
   removedAt?: Millis;
@@ -5293,6 +5318,7 @@ export interface SystemAnswer {
 export interface SystemStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore" | "unknown";
+  evenSo?: boolean;
 }
 
 export interface SystemStateAnswer {
@@ -6478,6 +6504,14 @@ export interface VaultUseRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
+}
+
+/** Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way. */
+export interface VaultEdgeRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  reads: "shorter" | "longer" | "unknown";
 }
 
 export interface VaultPutBackAnswer {
@@ -9641,6 +9675,8 @@ export interface ReceivedTypes {
   "SystemHolding": SystemHolding;
   "SystemReason": SystemReason;
   "SystemBook": SystemBook;
+  "SystemPagePlace": SystemPagePlace;
+  "SystemPage": SystemPage;
   "SystemView": SystemView;
   "SystemsAnswer": SystemsAnswer;
   "SystemRun": SystemRun;
@@ -9792,6 +9828,7 @@ export interface ReceivedTypes {
   "CancelAnswer": CancelAnswer;
   "VaultPutBackRequest": VaultPutBackRequest;
   "VaultUseRequest": VaultUseRequest;
+  "VaultEdgeRequest": VaultEdgeRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;
   "VaultForgetAnswer": VaultForgetAnswer;
   "VaultInBackups": VaultInBackups;

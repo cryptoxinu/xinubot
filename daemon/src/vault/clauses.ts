@@ -68,9 +68,15 @@ export const isColumn = (value: string): boolean =>
   /^[a-z]+(?:_[a-z]+)*_(?:hash|digest|salt|id|at|min|max|count|len|length|type|field|column|name|reset|policy)$/i.test(
     value,
   );
+/** "Hers", "somewhere (I think)", "unterwegs", "ours is gone": whose it is, where it is, and that it is gone. */
+const NOWHERE_TO_READ =
+  /^(?:(?:mine|yours|his|hers|ours|theirs|meins|deins|seins|ihres|unseres|(?:el|la) (?:mía|suya|nuestra|nuestro)|(?:le|la) (?:mien|sien|nôtre)|(?:il|la) (?:mio|suo|sua|nostro|nostra))(?:$|\s(?:is|ist|es|est|è)\s+(?:gone|lost|missing|weg|verschwunden|verloren|perdid[oa]|perdu|spari\p{L}+|pers[oa])$)|(?:somewhere|nowhere|irgendwo|nirgendwo|nirgends|unterwegs|(?:en )?(?:algún|ningún) (?:sitio|lugar|lado)|quelque part|nulle part|da qualche parte)(?!\p{L}))/iu;
 /** What somebody says of a password in the place where it could stand. */
 export const isRemark = (value: string): boolean =>
-  REMARKS.test(value) || isColumn(value) || tokens(value).every((t) => NAMES_THEM.has(bare(t.text)));
+  NOWHERE_TO_READ.test(value) ||
+  REMARKS.test(value) ||
+  isColumn(value) ||
+  tokens(value).every((t) => NAMES_THEM.has(bare(t.text)));
 const FIRST =
   /^(?:always|never|still|now|just|only|also|immer|nie|noch|siempre|nunca|toujours|jamais|sempre|mai)$/;
 const isJudged = (w: string): boolean =>
