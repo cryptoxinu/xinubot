@@ -65,9 +65,14 @@ import CoreGraphics
     (hasNews, rest, coming) = (false, 0, nil)
   }
 
+  /// The page is in its place. What the rows said last is how they lie now.
+  private func release() { (isHolding, before, since) = (false, since, [:]) }
+
   /// Older messages are about to be given to the list.
   func comes(_ page: Int) {
     guard coming == nil else { return }
+    // The page before is in its place, and nobody has scrolled since. A step in this very frame is the reader's.
+    if isHolding, hasLanded, !isDue, !hasNews { release() }
     // The last move from here was for another layout, and no word of this one is measured against it.
     (coming, left) = ((page, scroller.y), .infinity)
   }
@@ -196,11 +201,7 @@ import CoreGraphics
     }
     if hasLanded {
       repairs += 1
-      // What the rows said last is how they lie now.
-      if isMoved || repairs > Self.most {
-        (isHolding, before, since) = (false, since, [:])
-        return
-      }
+      if isMoved || repairs > Self.most { return release() }
     }
     move(by: owed)
   }
