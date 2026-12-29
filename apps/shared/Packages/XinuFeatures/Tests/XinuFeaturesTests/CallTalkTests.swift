@@ -11,7 +11,7 @@ import XinuSync
 
 /// A call in front of the owner: its text without a gap or a doubled line, and their own place on the line (R-697).
 @MainActor @Suite struct CallTalkTests {
-  private static let id = Samples.callId
+  nonisolated private static let id = Samples.callId
   private let samples = Samples()
   private let sound = FakeCallSound()
 
