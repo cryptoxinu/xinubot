@@ -5,6 +5,7 @@ import { HANDOVER_MAX_CHARS, handoverWouldCut } from './claude-plan/handover.ts'
 import type { NoteHere } from './pictures.ts';
 import { type CompactionParts, Compactor } from './compaction.ts';
 import { type Entry, tokensOf } from './history.ts';
+import { prefixTokens } from '../prompt/estimate.ts';
 import { type ContextLimits, contextLimits } from './limits.ts';
 import type { ResolveModels } from './resolve-models.ts';
 import type { Session } from './session.ts';
@@ -65,7 +66,7 @@ export function planCompactor(
       if (first === undefined) return null;
       const info = infoOf(known, first);
       if (info === undefined) return null;
-      const limits = contextLimits(info, kind);
+      const limits = contextLimits(info, kind, prefixTokens(session.prefix));
       const want = needsPlanCompaction(history, limits, {
         now: p.clock.now(),
         maxChars: HANDOVER_MAX_CHARS,

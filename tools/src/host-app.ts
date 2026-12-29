@@ -168,6 +168,8 @@ export function signApp(
     sign(join(app, 'Contents/MacOS/xinu-place'), `${o.prefix}.place`);
     sign(join(app, 'Contents/MacOS/xinu-link'), `${o.prefix}.link`);
     sign(join(app, 'Contents/MacOS/xinu-guest'), `${o.prefix}.guest`);
+    sign(join(app, 'Contents/MacOS/xinu-install'), `${o.prefix}.install`);
+    sign(join(app, 'Contents/MacOS/xinu-warden'), `${o.prefix}.warden`);
     sign(join(app, 'Contents/MacOS/xinu-vm'), `${o.prefix}.vm`, 'VM.entitlements');
     sign(app, `${o.prefix}.host`, o.profile === undefined ? undefined : 'XinuHost.entitlements');
     run('/usr/bin/codesign', ['--verify', '--strict', '--deep', app]);

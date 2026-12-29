@@ -17,7 +17,7 @@ import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { isBlind, spaceOf } from '../accept.ts';
-import { actOnAnswer } from '../asked.ts';
+import { WHO_WRITES, actOnAnswer, askedAs } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
@@ -209,7 +209,17 @@ export function mountCards(p: Parts): void {
         if (before !== undefined) refuseSettled({ ...card, resolvedBy: before.by, resolvedAt: before.at });
       }
       p.devices.ownerActed(t, c.deviceId);
-      const outcome = fn(t, card, answer, c);
+      const proof =
+        card.kind === 'question' && askedAs(t, card.id) === WHO_WRITES && body.session !== undefined
+          ? h().optional('ownerSessions')?.proofOf(t, {
+              deviceId: c.deviceId,
+              op: body.clientOpId,
+              threadId: card.id,
+              words: body.answer,
+              session: body.session,
+            })
+          : null;
+      const outcome = fn(t, card, answer, proof?.startsWith('session:') ? { ...c, provedAnswer: true } : c);
       const settles = typeof outcome === 'object' && 'settles' in outcome;
       const isFinal =
         outcome === 'final' ||
@@ -293,7 +303,7 @@ export function mountCards(p: Parts): void {
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
       p.devices.ownerActed(t, c.deviceId);
-      const { decision, authority, grant, selection } = body;
+      const { decision, authority, grant, selection, vaultWrap } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
       if (decision === 'deny') decided = port.deny(t, d);
@@ -307,6 +317,7 @@ export function mountCards(p: Parts): void {
           ...{ ...d, decision, authority },
           ...(grant === undefined ? {} : { grant }),
           ...(selection === undefined ? {} : { selection }),
+          ...(vaultWrap === undefined ? {} : { vaultWrap }),
         });
       }
       const { undoUntil } = decided;

@@ -32,6 +32,8 @@ final class TalkFind {
   private(set) var hit: Hit?
   /// The words that `hits` belongs to.
   private(set) var looked = ""
+  /// So many times it gave the keyboard back to the talk.
+  private(set) var ends = 0
 
   func open() {
     isOpen = true
@@ -42,6 +44,9 @@ final class TalkFind {
     guard isOpen || !words.isEmpty else { return }
     (isOpen, words, looked, hits, at, hit) = (false, "", "", [], 0, nil)
   }
+
+  /// The owner is done with it, and goes on writing.
+  func giveBack() { ends += 1 }
 
   /// Further up, and from the first message to the last one again.
   func next() {
@@ -121,6 +126,11 @@ struct FindBar: View {
     find.close()
     done()
   }
+}
+
+extension EnvironmentValues {
+  /// Of a talk in a window of its own. In the main window it is the one of the desk.
+  @Entry var ownFind: TalkFind?
 }
 
 /// Behind the message that was found.

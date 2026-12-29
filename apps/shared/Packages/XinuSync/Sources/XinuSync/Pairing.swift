@@ -32,6 +32,10 @@ public enum PairingFailure: Error, Equatable {
   case unreachable
   /// Declined on one of the two screens, or the time ran out.
   case declined
+  /// The code is not that of the bot that this device was invited to, or that bot has its owner already.
+  case notInvited
+  /// The bot has an owner and no recovery key yet, so no new device can show that it is theirs.
+  case noRecoveryKey
   case noFaceID
   case tooOld(LinkState.TooOld)
   case refused
@@ -53,18 +57,31 @@ struct FormerMac: Sendable {
 @MainActor @Observable
 public final class Pairing {
   public enum Step: Equatable {
+    /// Somebody else runs the computer, and what that means comes before everything else (R-255).
+    case notice(HostedNotice)
     case scan, claiming
     /// The code names another Mac than the one this device belongs to, and that Mac could not prove that it is the same
     /// one come back from a backup. It was told nothing, and the owner decides whether this device begins anew there.
     case unproven
     case match(digits: String)
+    /// The bot lies with somebody else and has an owner. Only the recovery key shows that this is them (R-252).
+    case recovery(RecoveryFault?)
     /// This side said yes; the Mac has not yet.
     case waiting
     case done
     case failed(PairingFailure)
   }
 
-  public private(set) var step: Step = .scan
+  public enum RecoveryFault: Error, Equatable {
+    /// Something was typed that is no key.
+    case typing
+    /// A key, and not the one of this bot.
+    case other
+  }
+
+  public private(set) var step: Step
+  /// Who runs the computer, when that is somebody else. Nil: the owner's own Mac.
+  public private(set) var host: String?
   public private(set) var reason: PairingReason
   /// After a restore: the messages that wait here, and whether the earlier Mac still answers.
   public private(set) var waiting = 0
@@ -74,6 +91,12 @@ public final class Pairing {
   /// The same Mac signs with another key than the one this device knows.
   public private(set) var hasNewSigningKey = false
 
+  /// From the one who runs the computer. Only the code of that bot is taken then.
+  @ObservationIgnored private let invitation: Invitation?
+  /// The new device has to show that it is the owner's.
+  @ObservationIgnored private var needsRecovery = false
+  @ObservationIgnored private var hasReadNotice = false
+  @ObservationIgnored private var digits = ""
   @ObservationIgnored private let vault: any KeyVault
   /// The pairing that gets new keys. Nil for the first one.
   @ObservationIgnored private let current: Identity?
@@ -122,7 +145,8 @@ public final class Pairing {
   }
 
   init(
-    _ reason: PairingReason, current: Identity?, former: FormerMac?, vault: any KeyVault,
+    _ reason: PairingReason, invitation: Invitation? = nil, current: Identity?,
+    former: FormerMac?, vault: any KeyVault,
     transport: @escaping Ways, clock: any Clock<Duration>,
     now: @escaping @Sendable () -> Date,
     onKeys: @escaping @MainActor (Pairing, KeyRef) throws -> Void,
@@ -130,6 +154,9 @@ public final class Pairing {
     onDone: @escaping @MainActor (Pairing, Identity) async throws -> Void
   ) {
     self.reason = reason
+    self.invitation = invitation
+    host = invitation?.operatorName
+    step = invitation.map { .notice(HostedNotice(host: $0.operatorName)) } ?? .scan
     self.current = current
     self.former = former
     self.vault = vault
@@ -152,6 +179,13 @@ public final class Pairing {
     step = .scan
   }
 
+  /// The person knows who runs the computer, and goes on. What they sign of it comes once this device is paired.
+  public func hasRead() {
+    guard case .notice = step else { return }
+    hasReadNotice = true
+    step = claim == nil ? .scan : .match(digits: digits)
+  }
+
   /// Takes the text the camera read. No link, picture or clipboard leads here.
   public func scanned(_ text: String, deviceName: String, kind: DeviceKind = .phone) async {
     guard step == .scan else { return }
@@ -160,6 +194,11 @@ public final class Pairing {
         place, LinkKeys.secret(ofCode: bytes(ofBase64url: code.code) ?? Data()))
     else {
       step = .failed(.notACode)
+      return
+    }
+    // Before a word goes to anybody.
+    guard invitation?.names(code) ?? true else {
+      step = .failed(.notInvited)
       return
     }
     step = .claiming
@@ -319,7 +358,32 @@ public final class Pairing {
     claim = Claim(
       daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash,
       hostSignPub: code.hostSignPub)
-    step = .match(digits: digits)
+    self.digits = digits
+    try await look(whoRuns: answer)
+  }
+
+  /// The six digits come only after the person knows whose computer it is.
+  private func look(whoRuns answer: PairCompleteAnswer) async throws {
+    let isHosted = answer.hosted == true
+    let isFresh = answer.fresh == true
+    if let claim, invitation != nil, !(isHosted && isFresh) {
+      // The one who opened that window stood at another bot. Nobody is paired with it.
+      try? await tell(
+        claim,
+        signed(
+          PairingAnswer(deviceId: claim.deviceId, daemonKeyHash: claim.keyHash, match: false),
+          by: claim.daemon.signer))
+      throw PairingFailure.notInvited
+    }
+    guard isHosted else {
+      step = .match(digits: digits)
+      return
+    }
+    needsRecovery = !isFresh
+    let name = answer.operatorName ?? invitation?.operatorName ?? ""
+    guard !name.isEmpty else { throw PairingFailure.refused }
+    host = name
+    step = hasReadNotice ? .match(digits: digits) : .notice(HostedNotice(host: name))
   }
 
   private func look(at former: FormerMac) {
@@ -393,11 +457,74 @@ public final class Pairing {
         deviceId: claim.deviceId, daemonKeyHash: claim.keyHash, match: match)
       try await tell(claim, signed(reply, by: claim.daemon.signer))
       guard match else { throw PairingFailure.declined }
+      if needsRecovery {
+        step = .recovery(nil)
+        return
+      }
       try await finish(claim, waitForTheMac(claim))
       closeWays()
     } catch {
       closeWays()
       fail(error)
+    }
+  }
+
+  /// The recovery key as the person types it from their paper. It stays here: what goes out answers one question of the
+  /// host and is worth nothing for another.
+  public func prove(typed: String) async {
+    guard case .recovery = step, let claim else { return }
+    guard let key = try? RecoveryKey(typed: typed), let bundle = try? key.derive() else {
+      step = .recovery(.typing)
+      return
+    }
+    step = .waiting
+    do {
+      let asked = try await proof(claim, nil)
+      if asked.needed {
+        guard let challenge = asked.challenge, let macKey = bytes(ofBase64url: bundle.macKey) else {
+          throw PairingFailure.refused
+        }
+        let answer = try recoveryProof(
+          macKey, challenge: challenge, daemonKeyHash: claim.keyHash,
+          signPub: claim.daemon.signer.publicKey)
+        guard try await !proof(claim, answer).needed else {
+          step = .recovery(.other)
+          return
+        }
+      }
+      try await finish(claim, waitForTheMac(claim))
+      closeWays()
+    } catch let error as DaemonError where Self.isAnotherKey(error) {
+      step = .recovery(.other)
+    } catch {
+      closeWays()
+      fail(error)
+    }
+  }
+
+  private struct RecoveryWord: Encodable {
+    var v = 1
+    var kind = "recovery_proof"
+    let daemonKeyHash, signPub: String
+    let proof: String?
+  }
+
+  private func proof(_ claim: Claim, _ proof: String?) async throws -> RecoveryProofAnswer {
+    let signer = claim.daemon.signer
+    let word = RecoveryWord(
+      daemonKeyHash: claim.keyHash, signPub: signer.publicKey, proof: proof)
+    let request = RecoveryProofRequest(
+      signPub: signer.publicKey, proof: proof,
+      signature: try signer.sign(Data(try canonicalJson(word).utf8)))
+    return try await ask(twice: proof == nil) {
+      try await claim.daemon.call("POST", "/recovery/proof", request)
+    }
+  }
+
+  private static func isAnotherKey(_ error: DaemonError) -> Bool {
+    switch error {
+    case .refused(let body), .unsigned(let body): body.code == .unauthenticated
+    default: false
     }
   }
 
@@ -460,6 +587,8 @@ public final class Pairing {
       identity.earlier = EarlierPairing(
         current, linkSecret: try? vault.linkSecret(current.keys), since: now().millis)
     }
+    // Nothing but the notice is shown until it is signed.
+    if let host { (identity.awaitsNotice, identity.hostedBy) = (true, host) }
     try await onDone(self, identity)
     step = .done
   }
@@ -473,6 +602,8 @@ public final class Pairing {
     (claim, keys, offer) = (nil, nil, nil)
     looking?.cancel()
     (waiting, unsent, earlier, hasNewSigningKey) = (0, 0, .quiet, false)
+    (needsRecovery, digits) = (false, "")
+    if invitation == nil { (host, hasReadNotice) = (nil, false) }
     step = .failed(Self.failure(error))
   }
 
@@ -483,7 +614,11 @@ public final class Pairing {
     case DaemonError.notVerified: .wrongKey
     case DaemonError.tooOld(let side): .tooOld(side)
     case DaemonError.refused(let body), DaemonError.unsigned(let body):
-      body.code == .notFound ? .declined : .refused
+      if body.details?["reason"] == .string("no_recovery_key") {
+        .noRecoveryKey
+      } else {
+        body.code == .notFound ? .declined : .refused
+      }
     // The code was used, or its time ran out.
     case TransportError.notListed: .declined
     case is TransportError, DaemonError.down: .unreachable
@@ -493,6 +628,8 @@ public final class Pairing {
 
   /// The owner left the screen before the end.
   public func cancel() async {
+    // The notice of a bot that has claimed already comes in the place of its digits.
+    if case .notice = step, claim != nil { step = .match(digits: digits) }
     if case .match = step { await answer(match: false) }
     abandon()
   }

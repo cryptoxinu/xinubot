@@ -14,6 +14,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
 import { type Case, type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
+import { closedWay } from './closed-way.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { takesPrivate } from './disclosure.ts';
@@ -433,7 +434,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (d.which !== undefined) return d.which === 'asker' ? WHICH_ASKER : whichWords(d.which);
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
-      return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
+      return d.rules.some((r) => r.ruleId === 'errand.refused')
+        ? ERRAND_REFUSAL
+        : (addressText(d) ?? closedWay(d));
     const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
     return workRefusal(said);
   }

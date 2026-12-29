@@ -56,6 +56,9 @@ export function settingsOf(
     case 'lock':
     case 'unlock':
       return facts.length === 0 ? one('lock', verb === 'lock' ? 'locked' : 'unlocked') : null;
+    case 'arm':
+    case 'disarm':
+      return armed(verb === 'arm');
     case 'off':
       return only('power') && power !== 'on' ? one('power', 'off') : null;
     case 'shut':
@@ -110,6 +113,17 @@ export function settingsOf(
     return way === 'up' && isFully && all('level') ? one('level', 100) : null;
   }
   return power === undefined || !only('power') ? null : one('power', power);
+
+  /** One alarm, by the word that it has itself for this. With two ways to arm it nobody has said which. */
+  function armed(isOn: boolean): Setting[] | null {
+    const [alarm, ...more] = parts;
+    if (alarm?.kind !== 'alarm' || more.length > 0 || facts.length > 0) return null;
+    const { modes = [] } = alarm.limits;
+    if (modes.length === 0)
+      return alarm.abilities.includes('power') ? one('power', isOn ? 'on' : 'off') : null;
+    const mine = modes.filter((m) => (isOn ? m === 'armed' : m === 'disarmed' || m === 'off'));
+    return mine.length === 1 ? one('mode', mine[0] ?? null) : null;
+  }
 
   /** Open, closed, or as far as he says. "Close them to 40" can be meant both ways. */
   function covered(to: 0 | 100): Setting[] | null {

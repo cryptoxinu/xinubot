@@ -82,15 +82,14 @@ test('codex.leave_meant: with no leave the routine sends nothing to the Codex pl
 const rid = (name: string): string => `run_${name.padEnd(26, '0')}`;
 /** The id of a thread the device just made. */
 const tid = (x: Record<string, unknown>): string => String((x['thread'] as { id: string }).id);
-/** Whether the routine took the sign-in: a prompt reached the Codex plan or a turn was marked on it. Polled for a spell
- * so a routine that would run on the plan has every chance to; a routine held back by the owner-first wait never does. */
-const tookSignIn = async (d: Lab, ms: number): Promise<boolean> => {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (markedOn(d, d.account) > 0 || d.codex.heard.includes('Look at the shop.')) return true;
-    await new Promise((go) => setTimeout(go, 100));
-  }
-  return false;
+/** Whether the routine has come to rest on the busy sign-in: a real `needs_owner` with the `plan_busy` wait ref. With
+ * the flap repaired the end of the wait asks the same queued-owner question as its start, so a routine held off a sign-in
+ * the owner is queued on parks there and STAYS — it does not wake, get refused and park again at the lease loop's pace. */
+const parkedOnSignIn = (d: Lab): boolean => {
+  const run = d.rows(
+    'SELECT state, wait_ref FROM runs WHERE automation IS NOT NULL ORDER BY created_at DESC LIMIT 1',
+  )[0];
+  return run !== undefined && run['state'] === 'needs_owner' && run['wait_ref'] === 'plan_busy';
 };
 
 /** Inserts a bare run row with only the columns the queue and the planner read; the rest default to null. */
@@ -175,11 +174,16 @@ test('codex.leave_meant: a routine waits while the owner sits QUEUED on the sign
   await app.run('shop');
 
   // Without the wiring the routine reaches the plan in a beat (as the leave-lets-it test above shows); with it, the
-  // owner-first wait holds it off the sign-in and it never does. A generous spell to be sure the chance was there.
-  assert.equal(
-    await tookSignIn(d, 8_000),
-    false,
-    `the routine must not take the sign-in while the owner is queued on it: ${d.lines.slice(-12).join('')}`,
+  // owner-first wait holds it off the sign-in. It comes to rest on the busy sign-in (a definite state, not a timed hope)
+  // and, since the wait's end asks the same queued-owner question as its start, it stays there with no churn — so having
+  // parked is proof enough it took nothing: parking and reaching the plan are the gate's two exclusive outcomes.
+  await until(
+    'the routine parked on the busy sign-in or reached the Codex plan',
+    () => parkedOnSignIn(d) || d.codex.heard.includes('Look at the shop.') || markedOn(d, d.account) > 0,
+  );
+  assert.ok(
+    parkedOnSignIn(d),
+    `the routine must park on the sign-in while the owner is queued, not take it: ${d.lines.slice(-12).join('')}`,
   );
   assert.equal(markedOn(d, d.account), 0, 'no turn was marked beside the owner’s queued message');
 });

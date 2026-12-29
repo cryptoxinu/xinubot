@@ -261,6 +261,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   const pairing: PairingService = {
     begin: () => ({ pairingId: 'code-1', code: 'c', qr: 'q', expiresAt: 5 }),
     reachable: () => Promise.resolve(),
+    prove: () => assert.fail('no phone proves anything here'),
     cancel: (id) => void done.push(`cancel ${id}`),
     openOffer: () => {
       const pairingId = `offer-${String(++shown)}`;

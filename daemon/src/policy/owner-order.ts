@@ -63,7 +63,7 @@ const ANSWERS: ReadonlySet<string> = new Set([
   ...['automation', 'first_contact', 'several_people', 'group', 'invitation', 'text', 'same_text', 'new_bot'],
   ...['desktop_commit', 'bulk_trash', 'bulk_move', 'shared_calendar', 'permanent_delete'],
   ...['answers_invitation', 'whole_series', 'many_events', 'no_way_back', 'books_room', 'leaves_list'],
-  'telegram',
+  ...['telegram', 'house_guarded', 'speaks_of_itself'],
 ]);
 /** These only where code has stated which site it is, or what is told. */
 const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login']);

@@ -139,6 +139,8 @@ export interface Sources {
   answers?: string;
   /** Names of the people it goes to, and of the owner. */
   names: readonly string[];
+  /** How the owner signs, when that is known. */
+  owner?: string;
 }
 
 export interface LintFailure {
@@ -210,6 +212,8 @@ export interface Excerpt {
   people?: string[];
   /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
   newestIncomingId: string | null;
+  /** What the others have written since the owner last did, the newest last. */
+  unanswered: string[];
 }
 
 export type DraftState = 'open' | 'prepared' | 'handed_off' | 'sending' | 'sent' | 'discarded' | 'expired';
@@ -247,6 +251,27 @@ export interface Was {
   to?: string;
 }
 
+/** Where the question who writes stands. */
+export interface AskedIn {
+  thread: ThreadRef;
+  /** Who may get an answer there. Without it the thread alone says who does. */
+  who?: string[];
+}
+/** What the owner has typed on the card of that question. By digests, as the words stand on the cards. */
+export interface OwnAnswer {
+  /** The owner typed these words in an open app. */
+  proved?: true;
+  card: string;
+  /** The question, and the conversation in which it stands. */
+  asked: string;
+  place: string;
+  /** Of the data when they typed it. After a restore it may have gone already. */
+  epoch: number;
+  /** It was tried once. What became of it is on its card, and nothing tries it again by itself. */
+  tried?: true;
+  /** The owner knows that a stop has kept it from going. */
+  told?: true;
+}
 /** `drafts.context`: what a draft must know to be resolved again. */
 export interface DraftContext {
   recipients: Recipient[];
@@ -299,10 +324,24 @@ export interface DraftContext {
   canSend?: CanSend;
   /** Why the last Send, of the owner or of a bot, did not go, for the card. An edit ends it, and so does the next Send. */
   notSent?: string;
+  /**
+   * They ask outright whether a person or a program writes here, so only the owner sends this answer (R-547, point 6). It is
+   * the question as they wrote it.
+   */
+  asksWho?: string;
+  askedIn?: AskedIn;
+  /** The owner has said "Take over" to that question, so whatever a bot writes to these people waits for them. */
+  takenOver?: true;
+  /**
+   * A bot is to send it by itself, since then. `held`: it was tried, and nothing but that question or "Take over" keeps it.
+   * Once the owner has answered the question it goes, and it stands in the way of no other draft.
+   */
+  toGo?: { since: number; held?: true; toSign?: number };
+  ownAnswer?: OwnAnswer;
+  /** What they wrote last could not be read, so nobody knows whether they ask that, and only the owner sends it. */
+  unread?: true;
   /** What stood in its way: the ids of earlier copies that may have gone. It ends with `notSent`. */
   copies?: string[];
-  /** The owner ordered this very revision to go, and only the signature for Xinu Host is missing. Any answer ends it. */
-  toSign?: number;
   /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
   mayHaveGone?: true;
   /** The messages that it was at each restore. Nothing that is done with the draft changes them, and only a purge ends them. */

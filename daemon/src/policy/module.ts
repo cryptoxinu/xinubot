@@ -144,6 +144,7 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),
     mandates: () => mandates,
+    vaultUse: () => h.optional('vaultUse'),
   });
   const checks = { clock, audit, log, labels, ...where };
   const readOrder = given ?? orderReader(callParts(h, 'background'));
@@ -195,7 +196,10 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
   h.provide('ownerOrder', policy);
   h.provide('audit', auditLog);
   h.provide('auditLog', auditLog);
-  h.provide('decision', new Decisions({ clock, audit, states, newId, mandates }));
+  h.provide(
+    'decision',
+    new Decisions({ clock, audit, states, newId, mandates, vaultUse: () => h.optional('vaultUse') }),
+  );
   h.provide('hostApproval', { allowed: () => store().readTx(hostMayApprove) });
   h.provide('ownerAuthority', authority);
   h.provide('grants', grants);

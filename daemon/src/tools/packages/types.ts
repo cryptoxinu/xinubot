@@ -23,6 +23,10 @@ export interface ApprovedPackage {
   published: string;
   /** Of npm: the folders that it goes into. */
   at?: string[];
+  /** The package that it comes along with, as `<name> <version>`. Missing: the command or a list asks for it itself. */
+  along?: string;
+  /** Of npm: the other name under which it was asked for, and under which programs find it. */
+  calledAs?: string;
 }
 
 export interface Coming {

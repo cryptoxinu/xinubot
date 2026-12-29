@@ -928,6 +928,7 @@ describe('typing a login', { skip: noChrome }, () => {
           'call'
         >,
       audit: () => x.p.port('audit'),
+      codes: () => null,
       tabOf: (card) => browser.tabs.all.find((o) => o.id === browser.challenges.ofCard(card)) ?? null,
       siteOf: (tab) => browser.siteOf(tab),
       lighten: (tab, { back }) => {

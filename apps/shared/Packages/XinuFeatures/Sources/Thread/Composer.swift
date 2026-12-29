@@ -26,6 +26,7 @@ struct Composer: View {
   @State private var returns = 0
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(\.ownFind) private var ownFind
   @Environment(\.saidHere) private var saidHere
   @Environment(\.voice) private var voice
 
@@ -206,7 +207,7 @@ struct Composer: View {
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
           text: $composer.text, label: asks,
-          maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
+          maxLines: Size.fieldLines, focus: desk?.writes ?? ownFind?.ends, calls: model.calls,
           onChange: edited, onSubmit: send, onFiles: take
         )
         .overlay(alignment: .topLeading) {

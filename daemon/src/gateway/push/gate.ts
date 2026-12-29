@@ -8,6 +8,7 @@ import type {
   PushLevel,
 } from './types.ts';
 import { XinuError } from '../../errors.ts';
+import { WHO_WRITES } from '../asked.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
 const NEEDS_OWNER = new Set([
@@ -16,6 +17,8 @@ const NEEDS_OWNER = new Set([
 ]);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
+  // The owner has typed it for somebody and thinks that it has gone.
+  'answer_not_sent',
   'approval_flood',
   'audit_broken',
   'audit_changed',
@@ -25,6 +28,10 @@ const SAFETY = new Set([
   'who_tried',
   // Something was asked while their app was closed, and waits for them.
   'while_closed',
+  // A rule of the owner's has opened a door or a gate because they arrived.
+  'house_opened',
+  // A sensor that nobody could hear for a while finds smoke, gas or water.
+  'house_danger',
   'outcome_unchecked',
   'outcome_unknown',
 ]);
@@ -45,6 +52,8 @@ const WORTH_KNOWING = new Set([
   ...['sandbox_off', 'held_summary', 'away_report'],
   // Somebody has set a PIN or changed how the apps open. It was the owner, or they have to know.
   'lock_changed',
+  // A message that waited for the owner's answer does not go after all.
+  'draft_not_sent',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
 ]);
@@ -67,12 +76,15 @@ const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
 
 /** What the owner waits for, or has to know at once: no quiet hour, no cap and no automation holds it back (rule 26). */
 const ALWAYS = new Set(['approval', 'challenge', 'sign_in', 'device']);
+/** Somebody waits to hear from the owner whether a person writes to them, and no bot answers it (R-547, point 6). */
+const isWhoWrites = (i: AttentionItem): boolean => i.kind === 'question' && i.class === WHO_WRITES;
 /** News of work that is over. Nobody waits for it, whoever began that work, so nothing lets it speak at night. */
 const NEVER_EXEMPT = new Set(['outcome_not_done']);
 export const canBeExempt = (i: Pick<AttentionItem, 'class'>): boolean => !NEVER_EXEMPT.has(i.class ?? '');
 /** By what it is alone. The bell of a safety notice rings at any hour. */
 export const isExempt = (i: AttentionItem, wanted: PushLevel): boolean =>
-  canBeExempt(i) && (i.asked || ALWAYS.has(i.kind) || (i.kind === 'notice' && wanted === 'time_sensitive'));
+  canBeExempt(i) &&
+  (i.asked || ALWAYS.has(i.kind) || isWhoWrites(i) || (i.kind === 'notice' && wanted === 'time_sensitive'));
 /** While nothing knows the hours and the limits of the owner, only that goes out (R-665). */
 const HOLDS: PushGate = (item, level) => (isExempt(item, level) ? { as: 'send', level } : { as: 'hold' });
 

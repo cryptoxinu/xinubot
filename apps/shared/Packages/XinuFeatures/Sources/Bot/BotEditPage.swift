@@ -13,7 +13,6 @@ struct BotEditPage: View {
   let go: (Place) -> Void
   @State private var editor: BotEditor
   @State private var choice = BotPictureChoice()
-  @State private var missing = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(_ bot: Slug, workspace: Workspace, stage: Stage, go: @escaping (Place) -> Void) {
@@ -32,15 +31,11 @@ struct BotEditPage: View {
             BotEnded(end: end, editor: editor, isLive: workspace.link.isLive)
           } else {
             FileRead(model: editor.settings, workspace: workspace) {
-              VStack(spacing: Space.s) {
-                Avatar(
-                  editor.face, size: Size.Avatar.page, pictureMissing: $missing,
-                  preview: choice.preview)
-                BotPicturePicker(
-                  workspace: workspace, picture: $editor.picture, choice: choice, missing: missing
-                )
-                .disabled(editor.settings.isBusy || editor.settings.conflict != nil)
-              }
+              BotPicturePicker(
+                workspace: workspace, face: editor.face, size: Size.Avatar.page,
+                picture: $editor.picture, choice: choice
+              )
+              .disabled(editor.settings.isBusy || editor.settings.conflict != nil)
               .frame(maxWidth: .infinity)
               who
               most

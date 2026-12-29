@@ -73,6 +73,7 @@ export async function calendarStart(
       got = wireTools(h);
       h.provide('proposals', {
         queue: (_: unknown, d: ProposalDraft) => proposed.push(d) && 'prp_1',
+        open: () => [],
       } as never);
       o.wire?.(h);
     },

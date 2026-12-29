@@ -78,6 +78,8 @@ final class SignInFlow {
   /// The spaces for which the owner says that the company does not train on what it is sent. Of a plan it is said for all.
   var confirmed: Set<Slug> = []
   var hasNoExtraUse = false
+  /// Whose account it is and who pays, asked only on the computer of another person.
+  var payer: SignInPayer?
 
   /// The same of all that is picked, said at once.
   var doesNotTrain: Bool {
@@ -100,6 +102,9 @@ final class SignInFlow {
   }
 
   private var host: any PickerHost { model.host }
+  /// Who runs the computer, when it is not the owner's own.
+  var hostName: String? { (host as? Workspace)?.hostedBy }
+  var asksPayer: Bool { signIn?.payerAsk == true }
   var isLive: Bool { host.link.isLive }
   var signIn: ModelSignIn? { model.signIn(id) }
   var door: ModelDoor? { model.door(doorId) }
@@ -137,6 +142,7 @@ final class SignInFlow {
     signed = now
     spaces = now.spaces.isEmpty ? ["personal"] : Set(now.spaces)
     (confirmed, hasNoExtraUse) = (now.confirmed, now.noExtraUse)
+    payer = asksPayer ? nil : signIn?.payer
   }
 
   // MARK: Reading
@@ -324,6 +330,7 @@ final class SignInFlow {
   var missing: String? {
     guard let signIn, isLive, !isBusy, !canAllow else { return nil }
     if spaces.isEmpty { return "Pick first who may use it." }
+    if asksPayer, payer == nil { return "Say first whose account this is and who pays." }
     if signIn.paid == .plan && signIn.extraUseAsk == nil {
       return "The question about extra use is missing. You can’t allow this plan yet."
     }
@@ -337,6 +344,7 @@ final class SignInFlow {
   var canAllow: Bool {
     guard let signIn, isLive, !isBusy else { return false }
     guard !spaces.isEmpty else { return turnsOff }
+    if asksPayer, payer == nil { return false }
     return signIn.paid != .plan || (signIn.extraUseAsk != nil && doesNotTrain && hasNoExtraUse)
   }
 
@@ -358,6 +366,7 @@ final class SignInFlow {
         allow.trainsNotIn = yes
       }
       allow.noExtraUse = signIn.paid == .plan && hasNoExtraUse && signed?.noExtraUse != true
+      allow.payer = asksPayer ? payer : nil
     }
     await work {
       if let effect = try await allow.staged(at: self.host) { self.after = effect }
@@ -406,7 +415,8 @@ extension ModelSignIn {
   /// All that the owner has to sign for it is signed. Of a plan that is also what was said of its account, which another
   /// account begins without.
   var mayBeUsed: Bool {
-    spaces?.isEmpty == false && (paid != .plan || (trainsNot == true && noExtraUse == true))
+    spaces?.isEmpty == false && payerAsk != true
+      && (paid != .plan || (trainsNot == true && noExtraUse == true))
   }
 }
 

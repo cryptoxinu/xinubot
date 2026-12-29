@@ -8,6 +8,7 @@ import {
   setAutomationGate,
 } from '../../src/engine/module.ts';
 import { onSheetDue } from '../../src/engine/registry.ts';
+import { PLAN_BUSY, beginPlanWait } from '../../src/engine/plan-busy.ts';
 import {
   type EngineTest,
   allRuns,
@@ -436,4 +437,61 @@ test('wait.expiry_between: a time that is over between two looks at the clock st
   await rest();
   assert.deepEqual(resumedBy(x), [null, 'expired']);
   assert.equal(x.run(w.run.id).state, 'succeeded');
+});
+
+// R-637 point 5, the flap repair through the real resume path. A run parks on a plan sign-in (a `plan_busy` needs_owner
+// with its wait mark). The lease loop re-reads every waiting run on each pulse (queue `#resumeWaiting`), and the end of
+// the wait now asks the engine's `planBusyQueued` port — the same queued-owner question the gate began the wait with. So
+// a still-queued owner message holds the wait with no churn, and the run goes on exactly once when the queue clears. The
+// port is a plain switch here; the real planner-backed check is proved by the plan runtimes' own tests.
+test('plan_busy.port', async (t) => {
+  /** A worker that parks its run on the sign-in: writes the wait mark and comes to rest as a plan_busy needs_owner. */
+  const parkOnSignIn = (x: EngineTest): void => {
+    x.worker.next.push((ctx) => {
+      ctx.commit((tx) => {
+        ctx.takeInputs(tx);
+        beginPlanWait(tx, ctx.run.id, x.account, x.clock.now());
+      });
+      return waitFor(x, 'limit', PLAN_BUSY);
+    });
+  };
+
+  await t.test('held while the owner message is queued, then on exactly once when it clears', async (t) => {
+    let queued = true;
+    const x = await engineStart(t, { wire: (h) => h.provide('planBusyQueued', () => queued) });
+    parkOnSignIn(x);
+    const run = x.say(x.thread(), 'Look at the shop');
+    await rest();
+    assert.equal(x.run(run).state, 'needs_owner');
+    assert.equal(x.worker.seen.length, 1, 'parked, no resume yet');
+
+    // The lease loop looks again and again while the owner message is queued: the wait holds, the worker is not called.
+    for (let i = 0; i < 3; i++) {
+      x.e.queue.pulse();
+      await rest();
+    }
+    assert.equal(x.worker.seen.length, 1, 'no resume while the owner message is queued');
+    assert.equal(x.run(run).state, 'needs_owner');
+
+    // The owner message leaves the queue: the next look lets the run on, exactly once.
+    queued = false;
+    x.e.queue.pulse();
+    await rest();
+    assert.deepEqual(resumedBy(x), [null, 'limit'], 'resumed exactly once when the queue cleared');
+    assert.equal(x.run(run).state, 'succeeded');
+  });
+
+  await t.test('an owner message in the waiting run’s own thread resumes it at once', async (t) => {
+    // The owner stays queued the whole time; only the message in the run's own thread may wake it, and it does, at once.
+    const x = await engineStart(t, { wire: (h) => h.provide('planBusyQueued', () => true) });
+    parkOnSignIn(x);
+    const run = x.say(x.thread(), 'Look at the shop');
+    await rest();
+    assert.equal(x.run(run).state, 'needs_owner');
+
+    x.say(x.run(run).threadId, 'and the stockroom');
+    await rest();
+    assert.deepEqual(resumedBy(x), [null, 'owner_message']);
+    assert.equal(x.run(run).state, 'succeeded');
+  });
 });
