@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { networkInterfaces } from 'node:os';
 import type { DaemonModule } from '../../host.ts';
 import { onSpaceOpened } from '../../engine/registry.ts';
 import { PORT } from '../../gateway/loopback.ts';
 import type { DataDir } from '../../store/datadir.ts';
+import { hasNoNetwork } from '../network.ts';
 import { registerTrigger } from '../registries.ts';
 import { botSource } from './bot.ts';
 import { eventSource } from './event.ts';
@@ -110,9 +110,3 @@ export function triggersModule(o: {
     },
   };
 }
-
-/** No address but those that a computer gives itself. */
-const hasNoNetwork = (): boolean =>
-  !Object.values(networkInterfaces())
-    .flatMap((list) => list ?? [])
-    .some((x) => !x.internal && !/^(?:fe80:|169\.254\.)/i.test(x.address));

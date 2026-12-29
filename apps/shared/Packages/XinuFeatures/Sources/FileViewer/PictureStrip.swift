@@ -7,7 +7,7 @@ import XinuProtocol
 import XinuSync
 
 /// The pictures of one message: one as large as the talk allows, several beside each other. A tap opens the viewer of
-/// the system over all of them, where they are swiped and made larger.
+/// the system over all of them, where they are swiped and made larger. What the bot says of one stands below.
 struct PictureStrip: View {
   let files: [ShownFile]
   let stage: Stage
@@ -17,7 +17,7 @@ struct PictureStrip: View {
   @State private var viewer = PictureViewer()
 
   var body: some View {
-    Group {
+    VStack(alignment: isOwners ? .trailing : .leading, spacing: Space.xs) {
       if files.count == 1 {
         picture(0, height: Size.picture).id(files[0].blob)
       } else {
@@ -33,6 +33,10 @@ struct PictureStrip: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("\(files.count) pictures"))
       }
+      ForEach(Self.lines(files), id: \.self) { line in
+        Text(MarkedText.attributed(line)).font(Letters.note).foregroundStyle(Tint.text2)
+          .lineLimit(2).accessibilityIdentifier("picture.line")
+      }
     }
     .quickLookPreview($viewer.opened, in: viewer.copies)
     .onChange(of: viewer.opened) { _, new in if new == nil { viewer.close() } }
@@ -41,6 +45,11 @@ struct PictureStrip: View {
 
   private var row: some View {
     ForEach(Self.tiles(files)) { picture($0.index, height: Size.strip) }
+  }
+
+  /// "Made by GPT Image 2.6 Flare · $0.04": each once, in the order of the pictures.
+  static func lines(_ files: [ShownFile]) -> [String] {
+    files.compactMap(\.note).reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
   }
 
   /// A tile keeps what it has drawn, so it belongs to its picture and not to a place in the row: one before it can go.
@@ -63,8 +72,10 @@ struct PictureStrip: View {
   }
 
   private func picture(_ index: Int, height: CGFloat) -> some View {
-    PictureView(
-      file: files[index], stage: stage, message: message, height: height,
+    var file = files[index]
+    file.note = nil
+    return PictureView(
+      file: file, stage: stage, message: message, height: height,
       isAlone: files.count == 1,
       isOpening: viewer.opening == index
     ) {
@@ -163,7 +174,7 @@ private struct PictureActions: ViewModifier {
   @State private var saved: SavedFile?
 
   func body(content: Content) -> some View {
-    let shared = SharedFile(file, host: stage.host)
+    let shared = SharedFile(file, from: stage)
     content
       .draggable(shared)
       .contextMenu {

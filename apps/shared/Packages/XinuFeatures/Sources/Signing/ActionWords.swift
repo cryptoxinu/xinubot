@@ -276,7 +276,7 @@ enum ActionWords {
         + fields(target.filter { !shownElsewhere.contains($0.key) })
     }
     let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
-      target[key].flatMap { time(key, $0) ?? value($0) }
+      target[key].flatMap { time(key, $0) ?? site(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }
     let rest = target.keys.sorted()
@@ -287,6 +287,12 @@ enum ActionWords {
         }
       }
     return known + rest
+  }
+
+  /// The website of an act by its name.
+  private static func site(_ key: String, _ value: JSONValue) -> String? {
+    guard key == "origin", case .string(let origin) = value, !origin.isEmpty else { return nil }
+    return PlainPlace.site(origin)
   }
 
   /// A time in words. One that holds more than its known parts is shown as it is, so that nothing is left out.

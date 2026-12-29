@@ -11,7 +11,8 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { ToolContext, ToolResult } from '../../tools/types.ts';
-import { type Refused, type Wish, askHost, askHostToText } from './ask-host.ts';
+import { type Refused, type Wish, askHostToText } from './ask-host.ts';
+import type { HeldValues } from './held.ts';
 import { type ItemUse, useOf } from './items.ts';
 import type { Offers } from './offers.ts';
 import { stillMay } from './plan.ts';
@@ -38,6 +39,7 @@ export interface GiveParts {
   audit: () => AuditSink;
   policy: () => Pick<Policy, 'authority'>;
   offers: Offers;
+  held: Pick<HeldValues, 'ready' | 'release' | 'after'>;
   /** After each use: many in a short time are told. */
   used(t: Tx, item: string): void;
 }
@@ -105,12 +107,13 @@ export class Giver {
 
   async lend(l: Lending, ctx: ToolContext): Promise<ToolResult> {
     const u = this.#begin(l, ctx);
-    let [isOpened, isSent] = [false, false];
+    let [isAsked, isOpened, isSent] = [false, false, false];
     const open = async (): Promise<Fields> => {
-      if (isOpened) throw new XinuError('conflict', 'this was given out already');
-      const { helper, wish } = this.#wish(l, u, ctx);
+      if (isAsked) throw new XinuError('conflict', 'this was given out already');
+      isAsked = true;
+      const { helper, wish } = await this.#wish(l, u, ctx);
       isOpened = true;
-      const given = await askHost(helper, wish);
+      const given = await this.#p.held.release(wish, helper);
       if ('refused' in given) throw this.#refusal(given, u.end);
       return new Map(given.fields.map((f) => [f.name, f.value]));
     };
@@ -138,13 +141,14 @@ export class Giver {
     const u = this.#begin(l, ctx);
     let isSent = false;
     try {
-      const { helper, wish } = this.#wish(l, u, ctx);
+      const { helper, wish } = await this.#wish(l, u, ctx);
       const { chat, standIn } = sink;
       isSent = true;
       this.#p.store().tx((t) => {
         moveUse(t, u.id, 'sent');
       });
       const given = await askHostToText(helper, wish, { id: u.id, chat, standIn });
+      await this.#p.held.after(u.run.rootId);
       if ('refused' in given) {
         isSent = !given.isClear;
         throw isSent ? new XinuError('outcome_unknown', SENT) : this.#refusal(given, u.end);
@@ -152,7 +156,7 @@ export class Giver {
       u.end('ok');
       return sink.went(given.receipt);
     } catch (e) {
-      u.end(isSent ? 'unconfirmed' : 'failed');
+      u.end(isSent ? 'unconfirmed' : REFUSED);
       if (isSent) throw new XinuError('outcome_unknown', SENT);
       throw e instanceof XinuError || e instanceof EffectNotApplied ? e : new EffectNotApplied();
     }
@@ -210,12 +214,14 @@ export class Giver {
   }
 
   /** All that Xinu Host judges it by, once nothing here stands in the way. */
-  #wish(l: Omit<Lending, 'work'>, u: Begun, ctx: ToolContext): { helper: Helper; wish: Wish } {
+  async #wish(l: Omit<Lending, 'work'>, u: Begun, ctx: ToolContext): Promise<{ helper: Helper; wish: Wish }> {
     const { use, payload } = l;
     const { id, run, root, authority, content } = u;
+    const isReady = await this.#p.held.ready(run.rootId);
     this.#mustGo(l, authority === undefined, ctx);
     const helper = this.#p.helper();
-    if (helper === null) throw new XinuError('vault_unavailable', 'the vault on this Mac does not answer');
+    if (helper === null || !isReady)
+      throw new XinuError('vault_unavailable', 'the vault on this Mac does not answer');
     const wrap = authority === undefined ? null : this.#p.offers.wrapOf(id);
     this.#p.store().tx((t) => {
       moveUse(t, id, 'released');
@@ -246,8 +252,9 @@ export class Giver {
     if (signal.aborted || stopping.aborted) throw new EffectNotApplied();
     this.#p.store().readTx((r) => {
       if (isPaused(r)) throw new EffectNotApplied();
-      const now = nowOf(r, readRun(r, runId));
-      if (now === null || !stillMay(r, use, needsAlways) || (needsAlways && !now.isAlways))
+      const run = readRun(r, runId);
+      const now = nowOf(r, run);
+      if (now === null || !stillMay(r, use, run, needsAlways) || (needsAlways && !now.isAlways))
         throw new XinuError(
           'policy_blocked',
           'this may not be used without the owner any more. Nothing was sent; ask once more',

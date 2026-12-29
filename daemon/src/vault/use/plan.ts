@@ -4,6 +4,7 @@ import type { Run } from '../../engine/types.ts';
 import { doubtOf } from '../../policy/steps.ts';
 import type { Row } from '../../store/index.ts';
 import { choiceOf, scopeOf } from '../choice.ts';
+import { chipFits } from '../visibility.ts';
 import { type KnownWay, isRefused, wasSent, wayOf } from './rows.ts';
 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
@@ -42,6 +43,10 @@ export function botsOf(r: Reader, run: Run): string[] {
   return [...new Set([run.bot, root?.bot ?? ''])];
 }
 
+/** Whether everybody in the talk in which this work began sees the item. Elsewhere there is none (R-127). */
+export const isSeenIn = (r: Reader, run: Run, item: string): boolean =>
+  chipFits(r, item, findRun(r, run.rootId)?.threadId ?? run.threadId);
+
 const mayUse = (row: Row, bots: readonly string[]): boolean => {
   const { everyBot, bots: named } = scopeOf(row);
   return everyBot || bots.every((b) => named.includes(b));
@@ -50,8 +55,8 @@ const at = (row: Row, origin: string): SitePlace | undefined =>
   scopeOf(row).places.find((p): p is SitePlace => p.kind === 'site' && p.origin === origin);
 
 /**
- * The one login that is kept for this very origin and for these bots (R-671). Null: there is none, or two that fit, or
- * this work has sent one already, or the site refused it. Then the owner signs in by hand.
+ * The one login that is kept for this very origin and for these bots (R-671), and that this talk may show. Null: there is
+ * none, or two that fit, or this work has sent one already, or the site refused it. Then the owner signs in by hand.
  */
 export function loginFor(
   r: Reader,
@@ -81,6 +86,7 @@ export function loginFor(
     )
     .all([run.space])
     .filter((row) => at(row, origin) !== undefined && mayUse(row, bots) && choiceOf(r, row) !== 'never')
+    .filter((row) => isSeenIn(r, run, String(row['id'])))
     .filter(
       (row) => its === undefined || !isRefused(its['config'], String(row['id']), Number(row['version'])),
     );
@@ -117,9 +123,15 @@ export const targetOf = (u: LoginUse): JsonObject => ({
 });
 
 /** Whether the owner still lets this use happen, looked at right before anything is typed. */
-export function stillMay(r: Reader, u: Pick<LoginUse, 'item' | 'version'>, needsAlways: boolean): boolean {
+export function stillMay(
+  r: Reader,
+  u: Pick<LoginUse, 'item' | 'version'>,
+  run: Run,
+  needsAlways: boolean,
+): boolean {
   const row = r.prepare('SELECT * FROM vault_items WHERE id = ?').get([u.item]);
   if (row === undefined || row['state'] !== 'in_force' || Number(row['version']) !== u.version) return false;
+  if (!isSeenIn(r, run, u.item)) return false;
   const choice = choiceOf(r, row);
   return needsAlways ? choice === 'always' : choice !== 'never';
 }

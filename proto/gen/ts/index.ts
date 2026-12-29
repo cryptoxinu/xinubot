@@ -80,6 +80,8 @@ export type DocFileId = string;
 
 export type PictureId = string;
 
+export type MadePictureId = string;
+
 export type ExportId = string;
 
 /** A lock of the kind X25519 of the format age: the public half of a key. It opens nothing. */
@@ -1872,8 +1874,8 @@ export interface VaultChip {
 
 export type VaultChoice = "always" | "ask" | "never";
 
-/** `not_paid`: a purchase that was asked about and not made. */
-export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+/** `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed" | "not_known";
 
 /** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
 export interface VaultUse {
@@ -2861,9 +2863,10 @@ export interface HostRestarting {
   expectedBackAt: Millis;
 }
 
-/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). */
+/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). source is missing for the battery inside. */
 export interface HostLowPower {
   percent: number;
+  source?: "ups";
 }
 
 /** The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17). */
@@ -3354,8 +3357,15 @@ export interface NoticeOther {
   label: string;
 }
 
-/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing. */
 export interface NoticeRaise {
+  limit: "run" | "day" | "month";
+  runId?: RunId;
+  ceilingMicro: number;
+  also?: NoticeRaisePart[];
+}
+
+export interface NoticeRaisePart {
   limit: "run" | "day" | "month";
   runId?: RunId;
   ceilingMicro: number;
@@ -4005,6 +4015,13 @@ export interface Operation {
 export interface SignedOperation {
   clientOpId: ClientOpId;
   authority: OwnerSigned;
+}
+
+/** A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again. */
+export interface LimitRaise {
+  clientOpId: ClientOpId;
+  authority: OwnerSigned;
+  card?: CardId;
 }
 
 /** rev is the one that the owner saw. */
@@ -7931,6 +7948,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  diskBytes?: number;
   volume?: "open" | "locked" | "missing" | "wrong";
   memory?: HostMemory;
 }
@@ -8084,11 +8102,12 @@ export interface ReadinessResult {
   loginDoorOpen: boolean | null;
 }
 
-/** Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
+/** Null for what could not be read. percent is that of source: the battery inside, or without one a UPS beside the Mac. A Mac that has neither names no source, and percent is null. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
 export interface HostPowerState {
   onMains: boolean | null;
   hasBattery: boolean | null;
   percent: number | null;
+  source?: "battery" | "ups";
   minutesLeft?: number;
   n?: number;
 }
@@ -9017,6 +9036,7 @@ export interface VaultReleaseParams {
   authority?: SignedAuthority;
   wrap?: VaultWrap;
   hostWrap?: VaultWrap;
+  hold?: boolean;
 }
 
 export interface VaultReleasedField {
@@ -9187,12 +9207,14 @@ export interface VmSpaceParams {
   space: string;
 }
 
+/** The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say. */
 export interface VmVolume {
   used: number;
   free: number;
+  reserved?: number;
 }
 
-/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
 export interface VmHost {
   role: "operator" | "hosted";
   guestSpace?: string;
@@ -9201,11 +9223,13 @@ export interface VmHost {
   place: "data" | "open" | "closed" | "not_made";
   startDiskFree: number;
   volume?: VmVolume;
+  diskBytes?: number;
   liveHeld: number;
   copies: ("setup" | "before_run")[];
   hostOs: string;
   imageOs?: string;
   guestOs?: string;
+  guestFits?: boolean;
   shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
 }
 

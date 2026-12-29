@@ -17,6 +17,8 @@ export interface Wish {
   run: string;
   root: string;
   origin: RunOrigin;
+  /** Nothing comes out: Xinu Host only looks for the values in this work again. */
+  isHeld?: true;
 }
 /** `isClear`: it said no, so it gave nothing. After any other end the answer may have been on its way. */
 export interface Refused {
@@ -26,12 +28,13 @@ export interface Refused {
 export type Given = { fields: { name: string; value: string }[] } | Refused;
 
 const paramsOf = (w: Wish): HelperParams['vault.release'] => {
-  const { content, envelope, hostWrap, authority, wrap, run, root, origin } = w;
+  const { content, envelope, hostWrap, authority, wrap, run, root, origin, isHeld } = w;
   return {
     ...{ content, payload: Buffer.from(w.payload).toString('base64'), envelope, run, origin, root },
     ...(authority === undefined ? {} : { authority }),
     ...(wrap === null ? {} : { wrap }),
     ...(authority !== undefined || hostWrap === null ? {} : { hostWrap }),
+    ...(isHeld === undefined ? {} : { hold: true }),
   };
 };
 const refusedBy = (e: unknown, clear: ReadonlySet<string>): Refused => {

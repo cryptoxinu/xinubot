@@ -21,7 +21,8 @@ import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import { mayConnect } from './mail-daemon.ts';
 import { plainRunner } from './plain-runner.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
+import { filesIn, withTables } from './spellings.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { PairOfKeys, sealFor } from './vault-keys.ts';
 import { type VaultOwner, vaultOwner } from './vault-owner.ts';
@@ -137,6 +138,14 @@ export const sees = (): Turn => ({
 });
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
+/** From here on the item is one that was given in this talk, which only the phone sees. */
+export function onlyIn({ d }: UseLab, item: string, thread: string): void {
+  d.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, thread]);
+    tx.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ?').run([thread, item]);
+  });
+}
+
 export interface UseLab {
   d: WholeDaemon;
   owner: VaultOwner;
@@ -160,7 +169,7 @@ export interface UseLab {
  */
 export async function useLab(
   t: TestContext,
-  turns: Turn[] | (() => Turn | undefined),
+  turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
     isOpen?: boolean;
     again?: UseLab;
@@ -168,6 +177,8 @@ export async function useLab(
     web?: FixtureWeb;
     /** Invented services, where a request can go. The browser is still played. */
     internet?: FixtureWeb;
+    /** Commands run in the real sandbox, which only a Mac has. */
+    sandbox?: true;
     /** What came to the owner's phone. It is read behind the same questions as the real messages. */
     texts?: readonly SentCode[];
     /** Invented mail and Slack, connected in the space `personal`. */
@@ -217,7 +228,7 @@ export async function useLab(
       ? {
           ...(o.internet === undefined ? {} : { web: o.internet }),
           swap: (m, root) =>
-            m.name === 'core-shell'
+            m.name === 'core-shell' && o.sandbox === undefined
               ? coreShellModule({ folder: root, runner: plainRunner })
               : m.name === 'vault_use'
                 ? vaultUseModule({
@@ -335,6 +346,16 @@ const withTexts = (m: DaemonModule, sent: readonly SentCode[]): DaemonModule => 
     m.wire(h);
   },
 });
+
+/** Every place that the daemon leaves something in, what the model was told, and the log. */
+export const placesOf = ({ d }: UseLab): Map<string, Buffer | string> =>
+  new Map<string, Buffer | string>([
+    ...filesIn(d.root),
+    ...withTables(d.root, ({ tables }) => tables),
+    ['the log', d.lines.join('')],
+    ['the requests to the model', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+    ['the mirror', JSON.stringify([d.phone.applied(), d.phone.frames(), d.phone.state()])],
+  ]);
 
 /** The browser of this daemon without a Chrome: a tab is a name, and the owner's own hand is only asked for. */
 async function withoutChrome(d: WholeDaemon): Promise<void> {

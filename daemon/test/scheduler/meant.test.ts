@@ -97,7 +97,7 @@ test('meant.same: one that nobody has changed meanwhile begins when the pause en
 test('meant.queued: the same for one whose run is made and waits for its turn', async (t) => {
   let hasPower = false;
   const lab = await schedulerLab(t, {
-    wire: (h) => h.provide('hostPower', { allowsBackground: () => hasPower }),
+    wire: (h) => h.provide('hostPower', { allowsBackground: () => hasPower, goOn: () => undefined }),
   });
   await lab.make(shop(OLD));
   tap(lab);

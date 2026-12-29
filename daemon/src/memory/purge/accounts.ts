@@ -63,6 +63,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
+  // So can the words that a bot had a picture made with.
+  made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),

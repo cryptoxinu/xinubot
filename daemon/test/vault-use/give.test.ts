@@ -5,7 +5,7 @@ import { commandPlace } from '../../src/vault/sinks/command.ts';
 import { planRequest, requestText } from '../../src/vault/sinks/request.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { filesIn, finds as found, withTables } from '../support/spellings.ts';
-import { MADE_UP, type UseLab, finds, gives, reads, says, useLab } from '../support/vault-use-lab.ts';
+import { MADE_UP, type UseLab, finds, gives, onlyIn, reads, says, useLab } from '../support/vault-use-lab.ts';
 
 const HOST = 'api.example.com';
 const ORIGIN = `https://${HOST}`;
@@ -257,6 +257,26 @@ test('sink.command: a pipe, a second command, a script of the bot and an install
   }
   assert.deepEqual([x.uses(), x.d.mac.vault.releases.asked], [[], []]);
   assert.deepEqual(x.d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
+});
+
+test('private.find: what only one talk may show is a number in another, and can be given out in its own', async (t) => {
+  const x = await useLab(t, [finds(), says('One more is kept.'), finds('robot'), says('It is here.')]);
+  const item = await x.keepKey();
+  const own = await x.d.thread();
+  onlyIn(x, item, own);
+  const ask = async (thread: string): Promise<string> => {
+    const run = (await x.d.phone.send(thread, 'Do you keep the key of the robot service?'))[
+      'runId'
+    ] as string;
+    assert.equal(await x.d.settled(run), 'succeeded', x.d.lines.slice(-6).join(''));
+    return x.heard();
+  };
+  const elsewhere = await ask(await x.d.thread());
+  assert.match(elsewhere, /notShownHere\W+1\b/);
+  assert.doesNotMatch(elsewhere, new RegExp(`${item}|Robot service`));
+  const here = await ask(own);
+  assert.match(here, new RegExp(item));
+  assert.doesNotMatch(here, /notShownHere/);
 });
 
 test('canary.off: with the switch off no bot hears of the tool', async (t) => {

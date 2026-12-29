@@ -182,6 +182,8 @@ extension VaultSealer {
     releases.gave(
       given.filter(\.secret).map { .init(title: e.title ?? e.kind.rawValue, value: $0.value) },
       to: p.run)
+    // The work goes on after a restart of this program: it is looked for again, and nothing comes out.
+    if p.hold == true { return .init(fields: []) }
     if e.kind == .login, let seed = fields.first(where: { $0.name == "seed" }),
       let code = OneTimeCode(try seed.value.text())
     {

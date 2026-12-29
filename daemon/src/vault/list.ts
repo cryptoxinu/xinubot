@@ -4,13 +4,14 @@ import type {
   VaultFieldShown,
   VaultHint,
   VaultItem,
+  VaultItemAnswer,
   VaultKind,
   VaultSignedScope,
 } from '@xinu/proto';
 import type { Row, SqlDriver } from '../store/index.ts';
 import { choiceOf, scopeOf } from './choice.ts';
 import { noItem } from './items.ts';
-import { countUses, usesOf } from './use/log.ts';
+import { usesOf } from './use/log.ts';
 import { VERSION_TALK, showsVault } from './visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -20,16 +21,15 @@ const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 const signedScope = (text: unknown): VaultSignedScope => parsed<VaultSignedScope>(text);
 
 /** An item with its fields. A secret one has its name alone. */
-function record(r: Reader, row: Row): VaultItem {
+function record(r: Reader, row: Row, shows: (threadId: string) => boolean): VaultItemAnswer {
   const plain = parsed<Record<string, string>>(row['plain']);
   const fields = parsed<VaultFieldName[]>(row['fields']).map(({ name, secret }): VaultFieldShown => {
     const value = secret ? undefined : plain[name];
     return { name, secret, ...(value === undefined ? {} : { value }) };
   });
-  const item = String(row['id']);
-  const [lastUse] = usesOf(r, item, 1);
-  return {
-    ...{ id: item, space: String(row['space']), kind: row['kind'] as VaultKind },
+  const { uses, log } = usesOf(r, String(row['id']), shows);
+  const item: VaultItem = {
+    ...{ id: String(row['id']), space: String(row['space']), kind: row['kind'] as VaultKind },
     title: String(row['title']),
     ...(row['person'] === null ? {} : { person: String(row['person']) }),
     ...{ hint: parsed<VaultHint>(row['hint']), fields, ...scopeOf(row) },
@@ -37,10 +37,10 @@ function record(r: Reader, row: Row): VaultItem {
     ...{ count: Number(row['choice_count']), isProvisional: row['state'] === 'provisional' },
     ...(row['choice_state'] === 'closing' ? { closing: true } : {}),
     ...(row['signed_scope'] === null ? {} : { lastSigned: signedScope(row['signed_scope']) }),
-    uses: countUses(r, item),
-    ...(lastUse === undefined ? {} : { lastUse }),
+    ...{ uses, ...(log[0] === undefined ? {} : { lastUse: log[0] }) },
     ...{ createdAt: Number(row['created_at']), updatedAt: Number(row['updated_at']) },
   };
+  return { item, log };
 }
 
 const ITEMS = `SELECT i.*, v.fields, ${VERSION_TALK} AS talk FROM vault_items i
@@ -52,13 +52,14 @@ export function listItems(r: Reader, shows: (threadId: string) => boolean): Vaul
     .prepare(`${ITEMS} ORDER BY i.kind, i.title COLLATE NOCASE, i.id`)
     .all()
     .filter((row) => showsVault(row['talk'], shows))
-    .map((row) => record(r, row));
+    .map((row) => record(r, row, shows).item);
 }
 
-export function readItem(r: Reader, item: string): VaultItem {
+/** With what bots did with it. */
+export function readItem(r: Reader, item: string, shows: (threadId: string) => boolean): VaultItemAnswer {
   const row = r.prepare(`${ITEMS} AND i.id = ?`).get([item]);
   if (row === undefined) throw noItem();
-  return record(r, row);
+  return record(r, row, shows);
 }
 
 /** When the version in force came into the vault. */

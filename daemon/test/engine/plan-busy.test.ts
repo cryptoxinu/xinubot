@@ -223,3 +223,51 @@ test('PB-5: a still-queued attended owner run holds the sign-in when its model i
   );
   assert.equal(check(), false);
 });
+
+// The flap repair: the END of the wait must ask the SAME question as its START. `planBusyEnd` now takes the queued-owner
+// check the gate began the wait with, so a still-queued owner message holds the wait rather than waking a run only to
+// refuse it again, over and over at the lease loop's pace. Here the check is a plain switch the test flips, so the state
+// machine is read on its own: it must refuse every look while the owner is queued, then let the oldest waiter on just
+// once when the queue clears — and the deadline must still end it even while the owner is queued.
+test('PB-6: a queued owner message holds the wait by the same check that began it, and lets it on once', (t) => {
+  const s = tempStore(t);
+  const [a, b] = [rid('a'), rid('b')];
+  putRun(s, { id: a, state: 'needs_owner', waitRef: PLAN_BUSY });
+  begin(s, a);
+  s.clock.set(1000);
+  putRun(s, { id: b, state: 'needs_owner', waitRef: PLAN_BUSY });
+  begin(s, b);
+
+  let ownerQueued = true;
+  const queued = (): boolean => ownerQueued;
+  const end2 = (runId: string): ReturnType<typeof planBusyEnd> =>
+    s.store.readTx((r) => planBusyEnd(r, { id: runId }, s.clock.now(), queued));
+
+  // While the owner's message sits queued, no waiter goes on, however often the lease loop looks: counted, never `limit`.
+  for (let i = 0; i < 3; i++) assert.equal(end2(a), null, `look ${i} while queued`);
+  assert.equal(end2(b), null);
+
+  // The owner's message leaves the queue: now the oldest waiter goes on, and only it (one at a time), exactly once.
+  ownerQueued = false;
+  assert.equal(end2(a), 'limit');
+  assert.equal(end2(b), null);
+  s.store.tx((tx) => tx.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([a]));
+  assert.equal(end2(b), 'limit');
+});
+
+test('PB-6b: the deadline still ends the wait even while the owner message is queued', (t) => {
+  const s = tempStore(t);
+  const w = rid('w');
+  putRun(s, { id: w, state: 'needs_owner', waitRef: PLAN_BUSY });
+  begin(s, w);
+  const queued = (): boolean => true; // the owner never leaves the queue
+  const end2 = (): ReturnType<typeof planBusyEnd> =>
+    s.store.readTx((r) => planBusyEnd(r, { id: w }, s.clock.now(), queued));
+
+  // A breath before the whole span, the queued owner still holds it... (`set` advances the time of day by its argument).
+  s.clock.set(PLAN_BUSY_WAIT_MS - 1);
+  assert.equal(end2(), null);
+  // ...and at the span the deadline hands it to its chain regardless — never a reservation beside the owner for hours.
+  s.clock.set(1);
+  assert.equal(end2(), 'limit');
+});
