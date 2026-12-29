@@ -7,6 +7,8 @@ Each medicine, allergy or illness is told in these fields, every one by itself:
   it is that very thing. Milk is not almond milk, and insulin is not insulin glargine. Where neither these words nor what
   was said just before tell which one it is, leave it empty. Never guess.
 - `name_words`: the owner's own words that name it, copied letter for letter. Empty where they only say "it" or a dose.
+- `only`: true only when the preceding assistant message names exactly one such item for this person and it is this one.
+  A question naming alternatives does not identify a single item.
 - `amount`: the dose with its unit, copied letter for letter: `10 mg`, `two tablets`. Else empty.
 - `schedule`: how often or at what time, copied letter for letter: `twice a day`, `in the evening`. Else empty. "Now",
   "from today" and "since May" are none.

@@ -27,6 +27,8 @@ export interface Care {
   name: string;
   /** The words that name it. Empty: they do not. */
   nameWords: string;
+  /** Whether the preceding question names only this one. */
+  only: boolean;
   amount: string;
   schedule: string;
   is: (typeof IS)[number];
@@ -36,6 +38,7 @@ export interface Care {
 const FIELDS: JsonObject = {
   kind: { type: 'string', enum: CARE_KINDS },
   ...{ whose: { type: 'string' }, name: { type: 'string' }, name_words: { type: 'string' } },
+  only: { type: 'boolean' },
   ...{ amount: { type: 'string' }, schedule: { type: 'string' } },
   ...{ is: { type: 'string', enum: [...IS] }, how: { type: 'string', enum: [...HOW] } },
 };
@@ -56,8 +59,8 @@ export function careIn(v: Json | undefined): Care | null {
   const [is, how] = [IS.find((x) => x === v['is']), HOW.find((x) => x === v['how'])];
   if (kind === null || !CARE_KINDS.includes(kind) || whose === null || whose === '') return null;
   if (name === null || nameWords === null || amount === null || schedule === null) return null;
-  if (is === undefined || how === undefined) return null;
-  return { kind, whose, name, nameWords, amount, schedule, is, how };
+  if (is === undefined || how === undefined || typeof v['only'] !== 'boolean') return null;
+  return { kind, whose, name, nameWords, only: v['only'], amount, schedule, is, how };
 }
 
 // -- What code compares

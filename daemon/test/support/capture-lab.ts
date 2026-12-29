@@ -30,7 +30,17 @@ function fields(i: JsonObject): JsonObject | null {
         : i['stance'] === 'past'
           ? 'past'
           : 'now';
-  return { kind, whose: i['subject'] ?? 'owner', name, name_words: name, amount, schedule, is, how: 'all' };
+  return {
+    kind,
+    whose: i['subject'] ?? 'owner',
+    name,
+    name_words: name,
+    only: false,
+    amount,
+    schedule,
+    is,
+    how: 'all',
+  };
 }
 
 /** One thing that the scripted writer finds, with what most of them have left out. */

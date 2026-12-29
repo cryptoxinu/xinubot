@@ -254,7 +254,7 @@ test('dose.which: an amount that can be of two medicines is asked about, and the
   }
 });
 
-test('dose.again: a dose that is not settled, said once more, makes no second row, and the question comes to that talk', async (t) => {
+test('dose.again: a clear answer settles one dose, and a different medicine leaves the question open', async (t) => {
   const dose = (value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: 'medication/ramipril', value, sensitive: true, ...more });
   for (const [text, value, updates, left] of [
@@ -267,17 +267,18 @@ test('dose.again: a dose that is not settled, said once more, makes no second ro
     const open = () => s.cards().filter((c) => c.state === 'open');
     s.writer = says(dose('5 mg'));
     await s.say(s.chat(), 'I take ramipril, 5 mg');
+    s.judge = () => null;
     s.writer = says(dose('10 mg', { updates: row('5 mg') }));
     await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
-    const [first] = open();
-
-    s.writer = says(dose(value, updates === null ? {} : { updates: row(updates) }));
+    assert.equal(open().length, 1);
+    delete s.judge;
+    const read = dose(value, updates === null ? {} : { updates: row(updates) });
+    s.writer = says({
+      ...read,
+      care: { ...(read['care'] as JsonObject), name_words: text.includes('ramipril') ? 'ramipril' : '' },
+    });
     const chat = s.chat();
     for (let twice = 0; twice < 2; twice++) await s.say(chat, text);
-    assert.deepEqual(values(s), ['5 mg', '10 mg'], text);
-    const [card, ...more] = open();
-    assert.deepEqual([card === undefined, card?.id === first?.id, more], [false, false, []], text);
-    await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
     assert.deepEqual([values(s), open()], [[left], []], text);
   }
 
@@ -285,10 +286,13 @@ test('dose.again: a dose that is not settled, said once more, makes no second ro
   const s = captureLab(t);
   s.writer = says(dose('5 mg'));
   await s.say(s.chat(), 'I take ramipril, 5 mg');
+  s.judge = () => null;
   s.writer = says(dose('10 mg', { updates: row('5 mg') }));
   await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
-  s.writer = says(item({ ...dose('10 mg'), predicate: 'medication/metformin', updates: row('5 mg') }));
-  await s.say(s.chat(), 'I take metformin, 10 mg, instead of the ramipril');
+  delete s.judge;
+  s.writer = says(item({ value: '10 mg', predicate: 'medication/metformin', updates: row('5 mg') }));
+  await s.say(s.chat(), 'I also take metformin, 10 mg');
+  assert.equal(s.cards().filter((c) => c.state === 'open').length, 1);
   assert.equal(values(s).length, 3);
 });
 

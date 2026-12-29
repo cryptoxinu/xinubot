@@ -1,5 +1,5 @@
 import type { Tx } from '../../store/index.ts';
-import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF } from '../ledger.ts';
+import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF, isTheirWord } from '../ledger.ts';
 import { amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
 import { careAsked, standing } from '../retrieve/unsettled.ts';
 import { tiesOf } from '../rivals.ts';
@@ -156,7 +156,7 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const kept = keep(t, ledger, g, sentence, m);
   if (kept === null || g.threadId === '') return kept;
   if (shown.length === 0) {
-    if (said.some((x) => x.plan.do === 'ask')) {
+    if (said.some((x) => x.plan.do === 'ask' || x.plan.do === 'act')) {
       question(
         t,
         ledger,
@@ -192,7 +192,9 @@ const changes = (t: Tx, ledger: Ledger, { fact, over }: Act): boolean =>
   over.length > 0 || (fact !== null && fact.validTo === undefined && !isThere(t, ledger, fact));
 function isThere(t: Tx, ledger: Ledger, fact: NewFact): boolean {
   const row = ledger.inForce(t, fact);
-  return row !== null && !ledger.isHidden(t, row.id) && ledger.same(t, row.value, fact.value);
+  return (
+    row !== null && isTheirWord(row) && !ledger.isHidden(t, row.id) && ledger.same(t, row.value, fact.value)
+  );
 }
 const asText = (p: Plan): string =>
   JSON.stringify(
@@ -208,7 +210,7 @@ function planOf(s: Scene, c: Care): Plan {
   const all = ledger
     .ofKind(t, g, c.kind)
     .filter((f) => isOneSubject(f.subject, c.whose) && f.value !== NONE_VALUE);
-  const rows = all.filter((f) => ledger.saidAt(t, f) <= m.at);
+  const rows = all.filter((f) => ledger.saidAt(t, f) <= m.at && f.source !== m.id);
   if (!isMeant(s, c, rows)) {
     const things = [...new Map(rows.map((f) => [nameIn(f).toLowerCase(), f])).values()];
     const each = things.flatMap((f) => actsOf(planFor(s, { ...c, name: nameIn(f), how: 'all' }, rows)));
@@ -216,7 +218,7 @@ function planOf(s: Scene, c: Care): Plan {
     return { do: 'ask', acts: [...each, ...(isNew ? actsOf(planFor(s, c, rows)) : [])] };
   }
   // What they have said of it since stands.
-  if (all.some((f) => !rows.includes(f) && isRowOf(c, f))) return { do: 'nothing' };
+  if (all.some((f) => f.source !== m.id && !rows.includes(f) && isRowOf(c, f))) return { do: 'nothing' };
   return planFor(s, c, rows);
 }
 const actsOf = (p: Plan): Proposal[] => (p.do === 'act' ? [p.act] : p.do === 'ask' ? p.acts : []);
@@ -231,13 +233,13 @@ function isMeant({ m, previous }: Scene, c: Care, rows: readonly Fact[]): boolea
   if (isNamed(c, m.words)) return true;
   if (c.nameWords !== '') return false;
   const others = rows.filter((f) => !isRowOf(c, f));
-  return isIn(c.name, previous)
+  return c.only && isIn(c.name, previous)
     ? !others.some((f) => isIn(nameIn(f), previous))
     : others.length === 0 && rows.length > 0;
 }
 
 function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
-  const { t, m } = s;
+  const { t } = s;
   const isBare = c.amount === '' && c.schedule === '';
   const own = rows.filter((f) => isRowOf(c, f));
   const near = rows.filter((f) => mayBeRowOf(c, f));
@@ -251,9 +253,16 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
     return may.length === 0 ? { do: 'words' } : { do: 'ask', acts: may.map((f) => ends(s, [f], may)) };
   }
   // Two doses in one breath are two, and neither takes the place of the other.
-  const before = own.filter((f) => f.source !== m.id);
+  const before = own;
   const [is] = exact;
   if (is !== undefined) {
+    // Mentioning a medicine does not make an imported dose or time the owner's own.
+    const stored = doseOf(is);
+    if (!isTheirWord(is) && ((!c.amount && stored.amount) || (!c.schedule && stored.schedule))) {
+      return { do: 'act', act: writes(s, c) };
+    }
+    // The statement repeats a single dose, not an instruction to stop the others.
+    if (c.schedule !== '' && exact.length === 1) return { do: 'act', act: again(s, is, []) };
     const rivals = before.filter((f) => f.id !== is.id);
     if (c.how !== 'all' || isBare || rivals.length === 0) return { do: 'act', act: again(s, is, []) };
     const act = again(s, is, rivals);
@@ -360,6 +369,7 @@ function overtaken(t: Tx, ledger: Ledger, { fact, over }: Act, by: string): void
       fact !== null &&
       isOneSubject(a.fact.subject, fact.subject) &&
       a.fact.space === fact.space &&
+      a.fact.predicate.split('/')[0] === fact.predicate.split('/')[0] &&
       isOneName(nameIn(a.fact), nameIn(fact)));
   for (const q of careAsked(t)) {
     const acts = Object.values(q.pending.options).flat();

@@ -2,7 +2,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { shownKey } from '../predicates.ts';
-import { type AskParts, type Asked, asSent, isRecord, marked, parsed, request } from './ask.ts';
+import {
+  type AskParts,
+  type Asked,
+  asSent,
+  includingRows,
+  isRecord,
+  marked,
+  parsed,
+  request,
+} from './ask.ts';
 import { CARE, CARE_WORDS, type Care, careIn } from './care.ts';
 
 const OUTPUT: JsonObject = {
@@ -27,7 +36,7 @@ export async function readAgain(
   ].join('\n\n');
   const read = await request(
     p,
-    q,
+    { ...q, labels: includingRows(q.labels, q.shown) },
     { system: [{ text: SYSTEM, cacheMark: true }], body, output: OUTPUT },
     signal,
   );

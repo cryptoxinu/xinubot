@@ -164,7 +164,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     const start = i.span === '' ? -1 : t.words.toLowerCase().indexOf(i.span.toLowerCase());
     return start < 0 ? null : [{ do: 'teach', kind: i.kind, start, end: start + i.span.length }];
   }
-  if (i.stance === 'asked') return null;
+  if (i.stance === 'asked' && i.care === undefined) return null;
   const row = t.shown.find((f) => f.id === i.updates && f.validTo === null);
   const byBot = i.by === 'assistant';
   const isMeant = row !== undefined && !byBot && (touches(own, row, i, t) || pointsBack(t, at));
@@ -177,7 +177,8 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     const words = at === null ? t.words : `${i.span} ${i.value}`;
     return [{ do: 'forget', ref: isMeant || (!sure && row !== undefined) ? row.id : null, words, sure }];
   }
-  const careKey = i.care?.kind ?? (isOfCare(i.predicate) ? i.predicate : row?.predicate);
+  const keyOfItem = predicateKey(i.predicate, i.value);
+  const careKey = i.care?.kind ?? (isOfCare(keyOfItem) ? keyOfItem : row?.predicate);
   if (!byBot && careKey !== undefined && isOfCare(careKey)) {
     const spot = at ?? where.place;
     if (spot === null || !quotes(own, i, t)) return null;

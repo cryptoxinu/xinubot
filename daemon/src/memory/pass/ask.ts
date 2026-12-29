@@ -6,11 +6,16 @@ import type { AllowedChain, ModelClient, ModelRef, ModelRequest, SystemBlock } f
 import type { Clock, Redactor } from '../../ports.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
+import { unionLabels } from '../../store/tx.ts';
+import { labelled } from '../retrieve/block.ts';
 import { PREDICATES, shownKey } from '../predicates.ts';
 import type { About } from '../place.ts';
 import type { Fact } from '../types.ts';
 
 import { CARE, CARE_WORDS, type Care, careIn } from './care.ts';
+
+export const includingRows = (labels: Labels, rows: readonly Fact[]): Labels =>
+  rows.reduce((all, f) => unionLabels(all, labelled(f.labels, f.space, f.sensitive)), labels);
 
 const MOST_OUTPUT = 700;
 const MOST_MS = 60_000;
@@ -143,7 +148,12 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
     marked('owner_said', q.words),
   ].join('\n\n');
   const system: SystemBlock[] = [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])];
-  const read = await request(p, q, { system, body, output: OUTPUT }, signal);
+  const read = await request(
+    p,
+    { ...q, labels: includingRows(q.labels, q.shown) },
+    { system, body, output: OUTPUT },
+    signal,
+  );
   if ('why' in read) return { items: null, why: read.why };
   const items = itemsIn(read.said);
   return items === null ? { items: null, why: 'no_items' } : { items };

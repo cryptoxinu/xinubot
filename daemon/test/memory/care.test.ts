@@ -9,6 +9,7 @@ const drug = (name: string, amount = '', more: JsonObject = {}): JsonObject => (
   whose: 'owner',
   name,
   name_words: name,
+  only: false,
   amount,
   schedule: '',
   is: 'now',
@@ -147,4 +148,188 @@ test('care.silent: one question per message and no change for any combination of
     assert.deepEqual(rows(s), before);
     assert.equal(s.cards().length, n + 1);
   }
+});
+
+test('care.distinct: similar names never take one another’s place', async (t) => {
+  for (const [kind, a, b] of [
+    ['allergic_to', 'milk', 'almond milk'],
+    ['allergic_to', 'eggs', 'nuts'],
+    ['condition', 'type 1 diabetes', 'type 2 diabetes'],
+    ['medication', 'vitamin C', 'vitamin D'],
+    ['medication', 'B12', 'B6'],
+    ['medication', 'insulin', 'insulin glargine'],
+    ['medication', 'codeine', 'codeine with aspirin'],
+  ] as const) {
+    const s = captureLab(t);
+    await tell(s, 'I have ' + a, drug(a, '', { kind }));
+    await tell(s, 'I also have ' + b, drug(b, '', { kind }));
+    assert.deepEqual(
+      rows(s).map((f) => f.value),
+      [a, b],
+    );
+    assert.deepEqual(s.cards(), []);
+    if (kind === 'allergic_to') {
+      await tell(s, `My allergy to ${a} was ruled out`, drug(a, '', { kind, is: 'stops' }));
+      assert.deepEqual(
+        rows(s).map((f) => f.value),
+        [b],
+      );
+      assert.equal(s.notices().length, 1);
+    }
+  }
+});
+
+test('care.intention: plans, questions and denials of another dose leave the current dose alone', async (t) => {
+  for (const [text, is] of [
+    ['My doctor wants to raise ramipril to 10 mg', 'maybe'],
+    ['My doctor wants me to start ramipril, at a dose of 10 mg.', 'maybe'],
+    ['My ramipril is not 10 mg.', 'denies'],
+    ['Can you remember whether I take 10 mg of ramipril?', 'asks'],
+    ['Is my ramipril 10 mg?', 'asks'],
+  ] as const) {
+    const s = captureLab(t);
+    await tell(s, 'I take 5 mg ramipril', first);
+    const before = rows(s);
+    await tell(s, text, dose('10 mg', { is }));
+    assert.deepEqual(rows(s), before, text);
+    assert.equal(s.facts().length, is === 'asks' ? 1 : 2, text);
+    assert.deepEqual(s.cards(), []);
+  }
+});
+
+test('care.reference: a single preceding name can identify a dose, two cannot', async (t) => {
+  for (const only of [true, false]) {
+    const s = captureLab(t);
+    const thread = s.chat();
+    s.answers(thread, only ? 'How much ramipril?' : 'Ramipril or cetirizine?');
+    s.writer = () => [
+      item({ predicate: 'medication', value: '10 mg', care: dose('10 mg', { only, name_words: '' }) }),
+    ];
+    await s.say(thread, '10 mg now.');
+    assert.equal(rows(s).length, only ? 1 : 0);
+    assert.equal(s.cards().length, only ? 0 : 1);
+  }
+});
+
+test('care.ambiguous: an unnamed stop between two medicines or an amount alone needs one question', async (t) => {
+  for (const [text, care] of [
+    ['10 mg now', drug('', '10 mg')],
+    ['I no longer take it', drug('', '', { is: 'stops' })],
+  ] as const) {
+    const s = captureLab(t);
+    if (text.includes('longer')) await tell(s, 'Ramipril 5 mg and cetirizine 10 mg', first, other);
+    const before = rows(s);
+    await tell(s, text, care);
+    assert.deepEqual(rows(s), before);
+    assert.equal(s.cards().length, 1);
+  }
+});
+
+test('care.family: the same medicine for two people and a change for one', async (t) => {
+  const s = captureLab(t);
+  const mother = { whose: 'Mother' };
+  await tell(s, 'I take ramipril 5 mg. Mother takes ramipril 5 mg.', first, dose('5 mg', mother));
+  await tell(s, 'Mother takes ramipril 10 mg now.', dose('10 mg', mother));
+  assert.deepEqual(
+    rows(s).map((f) => [f.subject, f.value]),
+    [
+      ['owner', '5 mg'],
+      ['Mother', '10 mg'],
+    ],
+  );
+  const thread = s.chat();
+  s.answers(thread, 'What does Mother take now?');
+  s.writer = () => [
+    item({
+      predicate: 'medication',
+      span: 'She stopped taking ramipril.',
+      value: 'ramipril',
+      care: dose('', { ...mother, is: 'stops' }),
+    }),
+  ];
+  await s.say(thread, 'She stopped taking ramipril.');
+  assert.deepEqual(
+    rows(s).map((f) => [f.subject, f.value]),
+    [['owner', '5 mg']],
+  );
+  assert.deepEqual(s.cards(), []);
+});
+
+test('care.instead: a substitution has two statements and two doses in one message both stand', async (t) => {
+  const s = captureLab(t);
+  await tell(s, 'I take ramipril 5 mg', first);
+  await tell(s, 'I take candesartan instead of ramipril', drug('candesartan'), dose('', { is: 'stops' }));
+  assert.deepEqual(
+    rows(s).map((f) => f.value),
+    ['candesartan'],
+  );
+  await tell(
+    s,
+    'I take ramipril 5 mg in the morning and 10 mg in the evening',
+    dose('5 mg', { schedule: 'in the morning' }),
+    dose('10 mg', { schedule: 'in the evening' }),
+  );
+  assert.deepEqual(
+    rows(s).map((f) => f.value),
+    ['candesartan', '5 mg in the morning', '10 mg in the evening'],
+  );
+  assert.deepEqual(s.cards(), []);
+});
+
+test('care.undo: a stale undo cannot replace a later dose and a wrong reading cannot restore it', async (t) => {
+  const s = captureLab(t);
+  await tell(s, 'I take ramipril 5 mg', first);
+  await tell(s, 'My ramipril is 10 mg', now);
+  const id = s.notices()[0]?.id ?? assert.fail();
+  s.store.tx((tx) => unsettle(tx, s.ledger, id));
+  s.judge = () => [other];
+  await tell(s, 'I also take cetirizine 10 mg', now);
+  assert.deepEqual(
+    rows(s).map((f) => f.value),
+    ['5 mg'],
+  );
+  assert.equal(s.cards().length, 1);
+  delete s.judge;
+  await tell(s, 'My ramipril is 15 mg', dose('15 mg'));
+  assert.throws(() => s.store.tx((tx) => unsettle(tx, s.ledger, id)), /changed|later|since/i);
+  assert.deepEqual(
+    rows(s).map((f) => f.value),
+    ['15 mg'],
+  );
+});
+
+test('care.named: the named medicine changes even when its dose matches the other one', async (t) => {
+  const s = captureLab(t);
+  await tell(s, 'Ramipril 5 mg and cetirizine 10 mg', first, other);
+  await tell(s, 'My cetirizine is 5 mg now', drug('cetirizine', '5 mg'));
+  assert.deepEqual(
+    rows(s).map((f) => f.value),
+    ['5 mg', '5 mg'],
+  );
+  assert.equal(s.cards().length, 0);
+  await tell(s, 'My ramipril is not 5 mg', dose('5 mg', { is: 'denies' }));
+  assert.deepEqual(
+    rows(s).map((f) => f.value),
+    ['5 mg', '5 mg'],
+  );
+  assert.equal(s.cards().length, 1);
+});
+
+test('care.repeat: a silent reading of an existing dose still asks once', async (t) => {
+  const s = captureLab(t);
+  await tell(s, 'I take ramipril 5 mg', first);
+  const before = rows(s);
+  s.judge = () => null;
+  await tell(s, 'Ramipril 5 mg is right', first);
+  assert.deepEqual(rows(s), before);
+  assert.equal(s.cards().length, 1);
+});
+
+test('care.import: saying the same dose in person gives it its own source', async (t) => {
+  const s = captureLab(t);
+  s.keep({ subject: 'owner', predicate: 'medication/ramipril', value: '5 mg', source: 'prp_example' });
+  await tell(s, 'I take ramipril 5 mg', first);
+  assert.equal(rows(s).length, 1);
+  assert.match(rows(s)[0]?.source ?? '', /^msg_/);
+  assert.deepEqual(s.cards(), []);
 });

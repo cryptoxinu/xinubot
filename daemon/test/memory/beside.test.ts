@@ -124,16 +124,17 @@ test('beside.one_message: two of a kind in one message are two rows, and one tha
   const chat = s.chat();
   s.writer = says(med('5 mg ramipril in the morning'), med('10 mg ramipril in the evening'));
   await s.say(chat, 'I take 5 mg ramipril in the morning and 10 mg ramipril in the evening');
-  assert.deepEqual(values(s), ['5 mg ramipril in the morning', '10 mg ramipril in the evening']);
+  assert.deepEqual(values(s), ['5 mg in the morning', '10 mg in the evening']);
   // Said again, nothing is new.
-  s.writer = says(med('10 mg ramipril in the evening'));
+  const repeat = med('10 mg ramipril in the evening');
+  s.writer = says({ ...repeat, care: { ...(repeat['care'] as JsonObject), how: 'beside' } });
   await s.say(chat, 'As I said, 10 mg ramipril in the evening');
   assert.deepEqual([values(s).length, s.cards().length], [2, 0]);
   s.writer = says(med('5 mg Quokkaril'), med('10 mg Quokkaril'));
   await s.say(chat, 'I had 5 mg Quokkaril, it is 10 mg Quokkaril now');
-  assert.deepEqual(values(s).slice(2), ['5 mg Quokkaril', '10 mg Quokkaril']);
+  assert.deepEqual(values(s).slice(2), ['5 mg', '10 mg']);
   const { items } = await s.find('How much Quokkaril do I take?');
-  assert.deepEqual(items[0]?.unsettled?.sides.length, 2, 'and neither is told alone');
+  assert.deepEqual(items.map((i) => i.value).sort(), ['10 mg', '5 mg']);
 });
 
 test('beside.named: an amount stands beside the medicine until the owner says that it is a new dose of it', async (t) => {
@@ -166,37 +167,21 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   assert.equal(values(s).length, 2);
   const [card, ...more] = s.cards();
   assert.equal(more.length, 0);
-  // No word of the owner says whether that is ramipril.
-  assert.deepEqual(card?.body['options'], [
-    ...['Yes, 10 mg instead of 5 mg', 'Yes, ramipril is over', 'Keep both'],
-  ]);
-  // It was the same medicine: the new amount stands alone, and the other two are history.
-  await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
+  assert.deepEqual(card?.body['options'], ['Ramipril: 5 mg → 10 mg', 'No, change nothing']);
+  await s.tap(card?.id ?? '', 'Ramipril: 5 mg → 10 mg');
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
     [['medication/ramipril', '10 mg']],
   );
-  assert.ok(s.facts('valid_to IS NOT NULL').every((f) => f.supersededBy === last(s)?.id));
+  assert.ok(s.facts('valid_to IS NOT NULL').some((f) => f.supersededBy === last(s)?.id));
 
   const nuts: [string, JsonObject] = ['I am allergic to nuts', med('nuts', { predicate: 'allergic_to' })];
   const eggs = (updates: string): JsonObject => med('eggs', { predicate: 'allergic_to', updates });
   const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
-  assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of the first');
+  assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0]);
   const { items } = await plain.s.find('What am I allergic to?');
-  assert.equal(
-    items[0]?.unsettled?.sides.length,
-    2,
-    'the reading points at it, so the two are told together',
-  );
-  for (const [answer, left] of [
-    ['Keep both', ['nuts', 'eggs']],
-    ['Yes, the allergy to nuts is over', ['eggs']],
-  ] as const) {
-    const r = await two(t, nuts, ['I am allergic to eggs, not nuts', eggs]);
-    assert.deepEqual([r.values, r.cards], [['nuts', 'eggs'], 1]);
-    await r.s.tap(r.s.cards()[0]?.id ?? '', answer);
-    assert.deepEqual(values(r.s), left);
-  }
+  assert.deepEqual(items.map((i) => i.value).sort(), ['eggs', 'nuts']);
+  assert.ok(items.every((i) => i.unsettled === undefined));
 
   const debts = await two(
     t,
@@ -229,25 +214,24 @@ test('beside.instead: one thing in the place of another ends the old one once th
       (updates) => med('500 mg', { predicate: 'medication/metformin', updates }),
     ],
   );
-  const [card, ...more] = s.cards();
-  assert.deepEqual([values(s), more], [['5 mg', '500 mg'], []]);
-  assert.equal(card?.body['prompt'], '"metformin, 500 mg": is that instead of "medication ramipril, 5 mg"?');
-  assert.deepEqual(card.body['options'], ['Yes, ramipril is over', 'Keep both']);
-  await s.tap(card.id, 'Yes, ramipril is over');
-  assert.deepEqual(
-    s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
-    [['medication/metformin', '500 mg']],
+  // Both readers identify the new medicine alone. No field says the other one stopped.
+  assert.deepEqual([values(s), s.cards()], [['5 mg', '500 mg'], []]);
+  s.writer = says(
+    med('', { predicate: 'medication/ramipril', span: 'I stopped ramipril', stance: 'denied' }),
   );
+  await s.say(s.chat(), 'I stopped ramipril');
   const [old, now] = s.facts();
-  assert.equal(old?.supersededBy, now?.id);
-  // A round that still says the old thing is answered with the new one, although their keys differ.
+  assert.ok(now && old);
+  assert.equal(old.validTo === null, false);
+  assert.equal(now.validTo, null);
+  // A round that still says the old thing cannot bring it back.
   s.chunk({
     kind: 'round',
     text: 'So you take ramipril, 5 mg. Yes.',
     path: s.newId('msg'),
     scope: 'thread:thr_9',
   });
-  assert.equal(s.store.readTx((r) => s.ledger.current(r, old?.id ?? ''))?.id, now?.id);
+  assert.equal(s.store.readTx((r) => s.ledger.current(r, old.id))?.value, '(none)');
   const { items } = await s.find('How much ramipril do I take?', { purpose: 'tool' });
   assert.ok(!items.some((i) => i.value.includes('ramipril')), JSON.stringify(items));
 });

@@ -213,7 +213,9 @@ export class Ledger {
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       // Said once more, and not only read once more, it is in no doubt any longer: the new row has no such mark.
       const isSure = saidAt > this.saidAt(t, there) && inDoubt(t, [there.id]).size > 0;
-      const isNews = !older && (hasNews(there, clean) || (owner && (isSure || this.#isBehind(t, there))));
+      const isNews =
+        (owner && !clean.unsure && !isTheirWord(there)) ||
+        (!older && (hasNews(there, clean) || (owner && (isSure || this.#isBehind(t, there)))));
       const kept = isNews ? this.#replace(t, there, renewed(there, clean)) : this.#again(t, there, clean);
       if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
       this.#tieAll(t, rivals, kept.id, clean);
@@ -350,7 +352,7 @@ export class Ledger {
   #isKept(r: Reader, there: Fact | null, f: NewFact): boolean {
     return (
       there !== null &&
-      there.origin === 'owner' &&
+      (there.origin === 'owner' || isHealthOfMany(f.predicate)) &&
       there.id !== f.instead &&
       there.value !== NONE_VALUE &&
       !this.isHidden(r, there.id)
@@ -827,6 +829,16 @@ const hasNews = (there: Fact, f: NewFact): boolean =>
   (f.reason !== undefined && plain(f.reason) !== plain(there.reason ?? '')) ||
   (f.kind === 'promise' && there.open === false) ||
   (there.unsure && !f.unsure);
+const isHealthOfMany = (key: string): boolean => {
+  const kind = predicateOf(key);
+  return kind?.sensitive === 'health' && kind.many === true;
+};
+/**
+ * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
+ * from. Once they say it, it is a row of their own.
+ */
+export const isTheirWord = (f: Fact): boolean =>
+  f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** The new saying of it, with what the old one knew beside. */
 function renewed(there: Fact, f: NewFact): NewFact {
   const reason = f.reason ?? there.reason;
