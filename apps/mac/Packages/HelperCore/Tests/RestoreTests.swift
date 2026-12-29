@@ -56,7 +56,7 @@ import XinuProtocol
     let earlier = KeyBundle(
       ageIdentity: "a", macKey: "b", fingerprint: "c", vaultPoint: "earlier")
     try host.secrets.keepBackupKey(earlier)
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign"] {
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign", "backup.incoming"] {
       try host.vault.write(name, Data(name.utf8))
     }
     try host.state.change {
@@ -66,6 +66,7 @@ import XinuProtocol
     let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)
     _ = try host.service.prepareRestore(bundle)
     #expect(try host.secrets.backupKey() == bundle)
+    #expect(!names.contains("backup.incoming"), "it is in force now, and lies nowhere else")
     try host.vault.write("hook.new", Data("of the restored one".utf8))
     try host.service.undoRestore()
     #expect(host.vault.items.withLock { $0 } == items)

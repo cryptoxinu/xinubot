@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Installations
+import SQLite3
 import Testing
 import XinuProtocol
 import XinuSigning
@@ -18,6 +19,9 @@ private let older = "20261223T033000Z-e7-s1100"
   let space: BackupNamespace
   let approve = P256.Signing.PrivateKey()
   let key = RecoveryKey.make()
+  /// Of the operator's place, before the copy comes: what the bot that is here has sealed its own backups with.
+  let ownKey = RecoveryKey.make()
+  let session = "0123456789abcdef"
   let device = "dev_01JZ0000000000000000000001"
 
   init() throws {
@@ -36,13 +40,30 @@ private let older = "20261223T033000Z-e7-s1100"
       state.devices[id] = .init(name: "a", kind: "phone", signPub: "p")
       state.keys[name] = .init(deviceId: id, pub: pub, state: .active, way: .host)
     }
-    try bench.backups(key, [older, newest])
     bench.place.save(try BackupPlace(bench.disk))
-    try bench.service.secrets.keepBackupKey(key.derive())
+    try bench.service.secrets.keepBackupKey(ownKey.derive())
+    try bench.service.secrets.keepIncomingKey(key.derive())
+    // The copy lies whole in the folder of its session. The place of the backups knows nothing of it.
+    try bench.backups(key, [newest], in: "data/restore/incoming/\(session)/copy")
     // The bot that is here is new, and has a database of its own.
-    try bench.scratch.write("data/xinu.db", "a new bot")
-    try bench.scratch.write("data/restore/incoming/put/claim.age", "")
+    try database("INSERT INTO meta VALUES ('never_used', '1');")
   }
+
+  private var file: URL { bench.data.appending(path: "xinu.db") }
+  private func database(_ rows: String) throws {
+    var handle: OpaquePointer?
+    defer { sqlite3_close_v2(handle) }
+    #expect(sqlite3_open(file.path, &handle) == SQLITE_OK)
+    let sql = """
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS messages (id TEXT, source TEXT);
+      CREATE TABLE IF NOT EXISTS devices (id TEXT); CREATE TABLE IF NOT EXISTS accounts (id TEXT);
+      INSERT INTO devices VALUES ('\(device)');
+      \(rows)
+      """
+    #expect(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
+  }
+  private var bytes: Data? { try? Data(contentsOf: file) }
 
   private func word(
     by signer: P256.Signing.PrivateKey? = nil, _ change: (inout OwnerRestore) -> Void = { _ in }
@@ -59,9 +80,12 @@ private let older = "20261223T033000Z-e7-s1100"
       body: text, keyId: try #require(keyId(of: pub)), signature: base64url(made))
   }
   /// As the daemon asks for it. The code of the refusal; nil when there was none.
-  private func ask(_ authority: OwnerSigned, without: [String] = []) async -> ErrorCode? {
+  private func ask(
+    _ authority: OwnerSigned, without: [String] = [], in named: String? = nil
+  ) async -> ErrorCode? {
     do {
-      let params = try jsonValue(BackupPlaceBackParams(authority: authority, without: without))
+      let params = try jsonValue(
+        BackupPlaceBackParams(authority: authority, without: without, session: named ?? session))
       _ = try await space.handle(.backupPlaceBack, params)
       return nil
     } catch { return (error as? HelperFailure)?.code ?? .toolFailed }
@@ -84,11 +108,12 @@ private let older = "20261223T033000Z-e7-s1100"
     try? String(contentsOf: bench.data.appending(path: path), encoding: .utf8)
   }
   private func reports(_ epoch: Int, of set: String = newest) throws {
-    let at = try #require(SetName(set)).at.millis + 417
+    // Another backup can be of the same second.
+    let at = try #require(SetName(newest)).at.millis + 417
     try bench.control.says(
       .daemonRestoreStatus,
       """
-      {"report":{"kind":"restore","setAt":\(at),"epoch":\(epoch),"ledgerCopy":"ok","remaining":[],"unresolved":[],
+      {"report":{"kind":"restore","set":"\(set)","setAt":\(at),"epoch":\(epoch),"ledgerCopy":"ok","remaining":[],"unresolved":[],
       "devicesRevoked":1,"olderThanPurges":0,"unconfirmed":[],"grantsSuspended":[],"automationsHeld":0,
       "accountsToSignIn":[],"settingsToSign":[]}}
       """)
@@ -101,7 +126,12 @@ private let older = "20261223T033000Z-e7-s1100"
     let written = try #require(journal)
     #expect([written.kind, written.set, written.step] == ["restore", newest, "begun"])
     #expect(written.minEpoch == 2 && written.without == lost)
-    #expect(text("xinu.db") == nil, "what was here lies aside")
+    #expect(written.session == session, "the daemon takes it from there")
+    #expect(bytes == nil, "what was here lies aside")
+    // The key goes in force with the same switch, and the place of the backups stays the operator's choice.
+    #expect(try bench.service.secrets.backupKey() == key.derive())
+    #expect(try bench.service.secrets.incomingKey() == nil)
+    #expect(bench.scratch.files("disk").isEmpty)
     #expect(bench.state.now.devices[device]?.revoked == true)
     #expect(bench.service.ownersCopy?.set == newest)
     #expect(await ask(try word()) == .conflict, "one at a time")
@@ -115,7 +145,12 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(bench.service.ownersCopy != nil, "the daemon does not say it yet")
     try reports(3)
     await copy.look(isDown: false)
-    #expect(bench.state.now.epoch == 3 && bench.service.hasAccepted(epoch: 3))
+    #expect(bench.state.now.epoch == 3)
+    #expect(
+      bench.service.acceptedRestore == nil, "a Resume here must not say that the owner has read it")
+    let flow = RestoreFlow(bench.parts)
+    await flow.look()
+    #expect(flow.stage == .none, "and the one who sits here is not asked to")
     #expect(bench.service.ownersCopy == nil && !bench.service.mayUndoRestore)
     #expect(bench.owner.asked.withLock { $0.isEmpty })
     #expect(
@@ -123,7 +158,36 @@ private let older = "20261223T033000Z-e7-s1100"
     )
   }
 
+  /// What came after the daemon had looked is found once nothing writes any more.
+  @Test(arguments: ["DELETE FROM meta;", "INSERT INTO messages VALUES ('m', 'owner');"])
+  func aBotThatIsInUseIsNeverReplaced(_ use: String) async throws {
+    try database(use)
+    let (was, items) = (bytes, bench.vault.items.withLock { $0 })
+    #expect(await ask(try word()) == nil)
+    try await started()
+    #expect(journal == nil && bytes == was && !bench.parts.aside.isBetween)
+    #expect(bench.vault.items.withLock { $0 } == items)
+    #expect(text("restore/given-up.json")?.contains(#""error":"data_present""#) == true)
+    #expect(bench.service.ownersCopy == nil)
+  }
+
+  /// The one who runs this Mac holds the working key of the backups, and restores nothing with it.
+  @Test func theWindowOfThisMacRestoresNothing() async throws {
+    try bench.backups(ownKey, [older])
+    let flow = RestoreFlow(bench.parts)
+    await flow.open(bench.disk)
+    #expect(flow.stage == .none && !flow.isOwnMac)
+    let service = bench.service
+    await #expect(throws: HelperFailure.self) { try await service.confirmRestore(of: .now) }
+    await #expect(throws: HelperFailure.self) {
+      try await service.confirmRestore(of: .now, without: 1)
+    }
+    await #expect(throws: HelperFailure.self) { try await service.acceptRestore(epoch: 9) }
+    #expect(bench.owner.asked.withLock { $0.isEmpty })
+  }
+
   @Test func whatTheOwnerDidNotSignForChangesNothing() async throws {
+    let was = bytes
     let other = P256.Signing.PrivateKey()
     let late = bench.clock.millis()
     let digest = String(repeating: "b", count: 64)
@@ -135,22 +199,26 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(await ask(try word(), without: [digest]) == .approvalMismatch)
     #expect(await ask(try word { $0.without = 2 }, without: [digest, digest]) == .approvalMismatch)
     #expect(await ask(try word { $0.set = "20261222T033000Z-e7-s1000" }) == .notFound)
+    #expect(await ask(try word(), in: "fedcba9876543210") == .notFound)
+    #expect(await ask(try word(), in: "../../../disk") == .invalidArgument)
     let once = try word { $0.without = 1 }
     #expect(await ask(once) == .approvalMismatch)
     #expect(await ask(once, without: [digest]) == .badSignature, "a word counts once")
-    #expect(journal == nil && starts == 0 && text("xinu.db") == "a new bot")
+    #expect(journal == nil && starts == 0 && bytes == was)
     #expect(bench.service.ownersCopy == nil)
 
     // On a Mac of the owner's the window asks them, and no signature does.
     let own = try Bench()
     let there = OwnersCopy()
     there.connect(own.parts)
-    let params = BackupPlaceBackParams(authority: try word(), without: [])
+    let params = BackupPlaceBackParams(
+      authority: try word(), without: [], session: session)
     await #expect(throws: HelperFailure.self) { try await there.begin(params) }
   }
 
   @Test(arguments: ["set_damaged", nil] as [String?])
   func whatStopsIsGivenUpAndWhatWasHereComesBack(_ error: String?) async throws {
+    let (was, items) = (bytes, bench.vault.items.withLock { $0 })
     #expect(await ask(try word()) == nil)
     try await started()
     try bench.scratch.write("data/xinu.db", "half of the copy")
@@ -158,11 +226,12 @@ private let older = "20261223T033000Z-e7-s1100"
     await copy.look(isDown: error == nil)
 
     #expect(starts == 2 && journal == nil)
-    #expect(text("xinu.db") == "a new bot")
-    #expect(text("restore/incoming/put/claim.age") != nil, "the files that came are still here")
+    #expect(bytes == was)
+    #expect(
+      text("restore/incoming/\(session)/copy/format.json") != nil, "what came is still here")
     #expect(text("restore/given-up.json")?.contains(#""error":"\#(error ?? "stopped")""#) == true)
     #expect(bench.state.now.devices[device]?.revoked == false)
-    #expect(try bench.service.secrets.backupKey() == key.derive())
+    #expect(bench.vault.items.withLock { $0 } == items, "both keys are where they were")
     #expect(bench.service.ownersCopy == nil && !bench.service.mayUndoRestore)
     #expect(bench.owner.asked.withLock { $0.isEmpty })
     // The device that signed is still one of theirs, and may sign again.
@@ -171,17 +240,30 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(journal?.set == newest)
   }
 
+  /// A full disk takes no word. What was here comes back all the same.
+  @Test func theWayBackDoesNotWaitForTheWord() async throws {
+    let was = bytes
+    #expect(await ask(try word()) == nil)
+    try await started()
+    try notes { $0.error = "disk_low" }
+    // A folder of this name takes no file.
+    try bench.scratch.write("data/restore/given-up.json/full", "")
+    await copy.look(isDown: false)
+    #expect(journal == nil && bytes == was && bench.service.ownersCopy == nil)
+  }
+
   @Test func whatNeverBeganLeavesWordWhy() async throws {
+    let was = bytes
     // Everything is written down until the disk is full.
     bench.killer.after(3)
     #expect(await ask(try word()) == nil)
     try await started()
     bench.killer.after(nil)
-    #expect(text("xinu.db") == "a new bot" || bench.parts.aside.isBetween)
+    #expect(bytes == was || bench.parts.aside.isBetween)
     #expect(text("restore/given-up.json") != nil && journal == nil)
     // What was cut is finished before the daemon starts.
     #expect(bench.parts.aside.reasonNotToStart() == nil)
-    #expect(text("xinu.db") == "a new bot")
+    #expect(bytes == was)
     try bench.control.says(.daemonRestoreStatus, "{}")
     await copy.look(isDown: false)
     #expect(bench.service.ownersCopy == nil)

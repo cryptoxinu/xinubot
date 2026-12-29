@@ -550,7 +550,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
       await backups.copyLedger();
       return 'copied';
     } catch (e) {
-      if (!['destination_missing', 'stopped', 'restore_open'].includes(reasonOf(e) ?? ''))
+      if (reasonOf(e) !== 'destination_missing' && reasonOf(e) !== 'stopped')
         this.#p.log.error('ledger.copy', e);
       if (!this.#closed) this.#say();
       return 'pending';

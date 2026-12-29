@@ -14,6 +14,8 @@ enum AtRestore {
     // The restored host makes its own (R-352), as the one before may be in other hands. Every device pairs again anyway.
     case .link: self = .ends
     case .backup: self = .mayChange
+    // Its key is in force from then on, and when the restore is given up it comes back to be used once more.
+    case .incoming: self = .ends
     case .push, .provider, .site: self = .stays
     // They open `house/`, which stays on this Mac beside them (`Aside.stays`). A backup holds neither: on another Mac each
     // device has to be added again.

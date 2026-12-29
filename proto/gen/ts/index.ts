@@ -4175,11 +4175,12 @@ export interface RestoreFile {
   mayLack?: boolean;
 }
 
-/** A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. reason: why the last try to put it in place did not work. */
+/** A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work. */
 export interface RestoreStaging {
   state: "none" | "open" | "whole" | "placing";
   set?: string;
   fingerprint?: string;
+  needsKey?: boolean;
   wanted: RestoreFile[];
   left: number;
   leftBytes: number;
@@ -4187,10 +4188,16 @@ export interface RestoreStaging {
   reason?: string;
 }
 
-/** So many bytes of the file are there now. whole: all of it, checked and at the place of the backups. */
+/** So many bytes of the file are there now. whole: all of it, and checked. */
 export interface RestorePart {
   held: number;
   whole: boolean;
+}
+
+/** Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this. */
+export interface RestorePartQuery {
+  from: number;
+  of: number;
 }
 
 export interface RestoreClose {
@@ -8723,9 +8730,10 @@ export interface BackupName {
   name: string;
 }
 
-/** The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies at the place of the backups. without: the files that the set itself says it lacks, by their digests. */
+/** The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests. */
 export interface BackupPlaceBackParams {
   authority: OwnerSigned;
+  session: string;
   without: string[];
 }
 

@@ -119,6 +119,8 @@ export interface ServiceParts {
   audit: () => AuditSink;
   ledger: () => LedgerSide | null;
   destination: () => Destination | null;
+  /** The same before the owner's key is here, for a copy of theirs that comes back (R-725). */
+  chosen?: () => Destination;
   key: () => Promise<KeyBundle>;
   /** Free on the volume of the data. */
   free?: () => Promise<number>;
@@ -126,8 +128,6 @@ export interface ServiceParts {
   held?: () => readonly string[];
   /** Another Mac has taken over: nothing more is written there. */
   superseded: () => Promise<void>;
-  /** A copy of the owner's is on its way back to the place of the backups (R-725). Nothing else is written there then. */
-  isBringing?: () => boolean;
   /** A second copy of this installation was turned away there at this time. */
   twin?: (at: number) => void;
 }
@@ -176,11 +176,10 @@ export interface Trial {
   /** What else works in the folder, and must have ended before it is emptied. */
   endsWith(end: () => Promise<unknown>): void;
 }
-/** What the way back of a copy works with. */
-export interface Bringing {
+/** The place of the backups under a key that is not in force yet. */
+export interface Beside {
   place: SealedPlace;
   worker: WorkerLink;
-  key: KeyBundle;
 }
 interface Running {
   abort: AbortController;
@@ -234,7 +233,7 @@ export class BackupRunner {
    * Does `fn` with the key and a thread, after what is under way with the destination, and leaves `backup/` empty
    * whatever happens. Only one run or test is taken at a time; a copy of the ledger waits its turn.
    */
-  async #alone<T>(kind: 'run' | 'copy', fn: (r: Run) => Promise<T>): Promise<T> {
+  async #alone<T>(kind: 'run' | 'copy', fn: (r: Run) => Promise<T>, other?: KeyBundle): Promise<T> {
     if (this.#isClosed) throw trouble('stopped');
     if (kind === 'run' && this.#running !== null) throw trouble('busy');
     const worker = new WorkerLink();
@@ -247,7 +246,7 @@ export class BackupRunner {
     const work = this.#turn.then(async () => {
       hasTurn = true;
       try {
-        return await this.#with(worker, running, fn);
+        return await this.#with(worker, running, fn, other);
       } catch (e) {
         throw abort.signal.aborted ? trouble('stopped') : diskError(e);
       } finally {
@@ -318,17 +317,22 @@ export class BackupRunner {
     return work;
   }
 
-  async #with<T>(worker: WorkerLink, running: Running, fn: (r: Run) => Promise<T>): Promise<T> {
+  async #with<T>(
+    worker: WorkerLink,
+    running: Running,
+    fn: (r: Run) => Promise<T>,
+    other?: KeyBundle,
+  ): Promise<T> {
     const { signal } = running.abort;
-    const to = this.#p.destination();
+    const to = other === undefined ? this.#p.destination() : (this.#p.chosen?.() ?? null);
     if (to === null) throw trouble('not_configured');
     goOn(signal);
-    const key = await this.#p.key();
+    const key = other ?? (await this.#p.key());
     goOn(signal);
     emptyFolders(this.#backup);
     const { clock, store } = this.#p;
     const installId = store().tx((t) => {
-      noteExportPub(t, key.exportPub ?? null, clock.now());
+      if (other === undefined) noteExportPub(t, key.exportPub ?? null, clock.now());
       return installIdIn(t, clock.now());
     });
     const place = new SealedPlace({ to, worker, key, backup: this.#backup, signal });
@@ -422,9 +426,9 @@ export class BackupRunner {
     return this.#alone('copy', (r) => r.place.raw(requireStoredName(name), to));
   }
 
-  /** For a copy that comes back (R-725): what it brings is sealed already, and takes its turn like a copy of the ledger. */
-  bring<T>(fn: (b: Bringing) => Promise<T>): Promise<T> {
-    return this.#alone('copy', ({ place, worker, key }) => fn({ place, worker, key }));
+  /** For a copy that comes back (R-725): reads what lies there under its key, and takes its turn like a copy of the ledger. */
+  beside<T>(key: KeyBundle, fn: (b: Beside) => Promise<T>): Promise<T> {
+    return this.#alone('copy', ({ place, worker }) => fn({ place, worker }), key);
   }
 
   run(reason: Reason): Promise<RunResult> {
@@ -453,7 +457,6 @@ export class BackupRunner {
   /** The place is there, is under our key and ours to write to. */
   async #enter(r: Run): Promise<void> {
     const { place, installId, epoch } = r;
-    if (this.#p.isBringing?.() === true) throw trouble('restore_open');
     if (!(await place.to.stat()).present) throw trouble('destination_missing');
     await place.checkFormat({ write: true });
     const { clock, store } = this.#p;

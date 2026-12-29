@@ -556,6 +556,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "RestoreFile": RestoreFile.self,
   "RestoreStaging": RestoreStaging.self,
   "RestorePart": RestorePart.self,
+  "RestorePartQuery": RestorePartQuery.self,
   "RestoreClose": RestoreClose.self,
   "HelloRequest": HelloRequest.self,
   "HelloAnswer": HelloAnswer.self,

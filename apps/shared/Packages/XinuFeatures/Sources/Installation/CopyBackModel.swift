@@ -42,15 +42,16 @@ final class CopyBackModel {
     /// Every file is there. `lost`: so many the copy itself lacks.
     case ready(lost: Int)
     case placing
-    /// It is in place, and this device is a stranger there.
-    case over
+    /// The computer was told to put it in place, and does not know this device any more. That is how a copy in its place
+    /// looks from here, and it can have another cause. So nobody says that it is there until the bot itself does.
+    case unsure
   }
 
   /// What it needs of the computer.
   struct Source {
     let state: @MainActor () async throws -> RestoreStaging
-    let hasKey: @MainActor () async throws -> Bool
-    let keep: @MainActor (KeyBundle) async throws -> Void
+    /// False: the key waits there until this device was confirmed on another one.
+    let keep: @MainActor (KeyBundle) async throws -> Bool
     let bring: @MainActor (String, Range<Int>, Int, URL) async throws -> RestorePart
     let close: @MainActor () async throws -> Void
     /// Shows the sheet. What came of it the computer says.
@@ -71,7 +72,8 @@ final class CopyBackModel {
   @ObservationIgnored private var opened: URL?
   /// What follows from the key, until the computer has it.
   @ObservationIgnored private var bundle: KeyBundle? { didSet { knowsKey = bundle != nil } }
-  @ObservationIgnored private var hasHanded = false
+  /// The word to put it in place was asked for here, or is known to be at work.
+  @ObservationIgnored private var mayBePlaced = false
   /// The one that the owner has signed for, as the computer names it.
   private var signed: (set: String, fingerprint: String)?
   @ObservationIgnored private var work: Task<Void, Never>?
@@ -100,7 +102,7 @@ final class CopyBackModel {
 
   /// At the start of the page, with each connection and after each signature.
   func look() async {
-    guard work == nil, !isBusy, step != .over else { return }
+    guard work == nil, !isBusy, step != .unsure else { return }
     isBusy = true
     defer { isBusy = false }
     do { try await take(source.state()) } catch is CancellationError {} catch {
@@ -121,25 +123,20 @@ final class CopyBackModel {
         step = .folder
         return
       }
-      if let bundle {
-        try await source.keep(bundle)
-        (self.bundle, hasHanded) = (nil, true)
-      } else if !hasHanded, try await asksForKey(now) {
+      if now.needsKey == true, now.wanted.isEmpty, bundle == nil {
         step = .key(found.set)
         return
       }
-      send(from: found.folder)
+      send(found.set, from: found.folder)
     case .placing:
+      mayBePlaced = true
       step = .placing
       watch()
     case .unknown: throw Trouble.reason("unknown")
     }
   }
-  private func asksForKey(_ now: RestoreStaging) async throws -> Bool {
-    if now.reason == "other_key" { return true }
-    return try await !source.hasKey()
-  }
   private func isReady(_ now: RestoreStaging) {
+    mayBePlaced = false
     problem = now.reason.map(Self.words)
     step = .ready(lost: now.lost)
   }
@@ -152,7 +149,11 @@ final class CopyBackModel {
     leaveFolder()
     if folder.startAccessingSecurityScopedResource() { opened = folder }
     do {
-      found = try Self.copy(in: folder, named: signed?.set)
+      let copy = try Self.copy(in: folder, named: signed?.set)
+      // Before anything is signed or sent.
+      let own = try Self.fingerprint(in: copy.folder)
+      guard signed == nil || signed?.fingerprint == own else { throw RecoveryKey.Fault.other }
+      found = copy
       await look()
     } catch {
       leaveFolder()
@@ -186,22 +187,34 @@ final class CopyBackModel {
     problem = nil
     do {
       let made = try bundle ?? RecoveryKey(typed: typed).derive()
-      let own = signed?.fingerprint ?? Self.fingerprint(in: found.folder)
-      guard own == nil || own == made.fingerprint else {
+      guard try Self.fingerprint(in: found.folder) == made.fingerprint else {
         bundle = nil
         throw RecoveryKey.Fault.other
       }
-      (typed, bundle, hasHanded) = ("", made, false)
+      (typed, bundle) = ("", made)
       if signed != nil { return await look() }
       step = .signing(found.set)
       await source.sign(word(.open, found.set.name, made.fingerprint))
     } catch { problem = Self.words(error) }
   }
-  /// `format.json`, the one file of a copy that is not sealed.
-  private static func fingerprint(in folder: URL) -> String? {
-    struct Format: Decodable { let fingerprint: String }
-    let file = folder.appending(path: "format.json")
-    return (try? JSONDecoder().decode(Format.self, from: Data(contentsOf: file)))?.fingerprint
+  /// The format of a copy that this version knows.
+  private static let format = 1
+  /// `format.json`, the one file of a copy that is not sealed. It says too whose key opens the rest.
+  private static func fingerprint(in folder: URL) throws -> String {
+    struct Format: Decodable {
+      let v: Int
+      let fingerprint: String?
+    }
+    let name = "format.json"
+    guard let text = try? Data(contentsOf: folder.appending(path: name)) else {
+      throw Trouble.lacks(1)
+    }
+    guard let read = try? JSONDecoder().decode(Format.self, from: text) else {
+      throw Trouble.damaged(name)
+    }
+    guard read.v == format else { throw Trouble.reason("format_newer") }
+    guard let own = read.fingerprint else { throw Trouble.damaged(name) }
+    return own
   }
   private func word(
     _ step: OwnerRestore.Step, _ set: String, _ fingerprint: String, without: Int = 0
@@ -213,17 +226,17 @@ final class CopyBackModel {
 
   // MARK: The files
 
-  private func send(from folder: URL) {
+  private func send(_ set: CopySet, from folder: URL) {
     guard work == nil else { return }
     problem = nil
     step = .sending(left: 0, of: 0)
     work = Task { [weak self] in
-      await self?.sendAll(from: folder)
+      await self?.sendAll(set, from: folder)
       self?.work = nil
     }
   }
 
-  private func sendAll(from folder: URL) async {
+  private func sendAll(_ set: CopySet, from folder: URL) async {
     var damaged: Set<String> = []
     var misses = 0
     while !Task.isCancelled {
@@ -234,6 +247,16 @@ final class CopyBackModel {
           show(now.leftBytes)
           for file in here { try await send(file, from: folder) }
           misses = 0
+          continue
+        }
+        // Not before the computer has said that it knows the format.
+        if now.needsKey == true, now.left == 0 {
+          guard let bundle else {
+            step = .key(set)
+            return
+          }
+          guard try await source.keep(bundle) else { throw Trouble.reason("key_waits") }
+          self.bundle = nil
           continue
         }
         switch now.state {
@@ -318,6 +341,7 @@ final class CopyBackModel {
   func place() async {
     guard case .ready(let lost) = step, let signed, !isBusy else { return }
     problem = nil
+    mayBePlaced = true
     await source.sign(word(.place, signed.set, signed.fingerprint, without: lost))
   }
 
@@ -332,11 +356,10 @@ final class CopyBackModel {
   private func watchAll() async {
     for _ in 0..<Self.longPatience {
       if source.isAnother() {
-        step = .over
+        step = .unsure
         leaveFolder()
-        return
       }
-      // The computer is away while it works on it.
+      // The computer is away while it works on it. When it knows this device again, it has gone back.
       if let now = try? await source.state(), now.state != .placing {
         if now.state == .whole { isReady(now) } else { stop(Self.words(now.reason ?? "stopped")) }
         return
@@ -348,25 +371,25 @@ final class CopyBackModel {
 
   /// The way to the computer is another. A restored bot has a key of its own, and knows this device no more.
   func lineChanged() {
-    guard signed != nil, source.isAnother() else { return }
+    guard mayBePlaced, signed != nil, source.isAnother() else { return }
     switch step {
     case .ready, .placing, .looking:
-      work?.cancel()
       leaveFolder()
-      (problem, step) = (nil, .over)
+      step = .unsure
+      watch()
     default: break
     }
   }
 
   /// "Not after all".
   func close() async {
-    guard step != .placing, step != .over else { return }
+    guard step != .placing, step != .unsure else { return }
     work?.cancel()
     await work?.value
     problem = nil
     do {
       try await source.close()
-      (bundle, signed, hasHanded) = (nil, nil, false)
+      (bundle, signed, mayBePlaced) = (nil, nil, false)
       leaveFolder()
       step = .folder
     } catch { problem = Self.words(error) }
@@ -377,7 +400,7 @@ final class CopyBackModel {
     work?.cancel()
     (typed, bundle) = ("", nil)
     leaveFolder()
-    if step != .over { step = .looking }
+    if step != .unsure { step = .looking }
   }
   private func leaveFolder() {
     opened?.stopAccessingSecurityScopedResource()
@@ -431,6 +454,8 @@ final class CopyBackModel {
     sentences[reason]
       ?? "It did not work, and what was there before is back. You can try it again."
   }
+  private static let newer =
+    "This copy comes from a newer version. Update first, or ask the one who runs the computer to."
   private static let sentences: [String: String] = [
     "not_configured":
       "The one who runs the computer has not given a place for your backups yet. Your copy goes there, so ask them for one.",
@@ -441,15 +466,18 @@ final class CopyBackModel {
     "destination_full": "The place for the backups is full. Ask the one who runs the computer.",
     "disk_low": "The computer has too little room for your copy. Ask the one who runs it.",
     "no_room": "The computer has too little room for your copy. Ask the one who runs it.",
-    "other_key":
-      "The place for the backups holds some under another key. Ask the one who runs the computer to choose an empty folder.",
+    "place_other_key":
+      "The place for the backups holds some under another recovery key. Ask the one who runs the computer for an empty folder.",
+    "other_key": "That is a recovery key, and not the one of this copy.",
+    "needs_key": "The computer does not have the key of this copy yet.",
+    "key_waits":
+      "This device is new here and has to be confirmed on another one first. Its key waits until then.",
+    "no_format": "The copy lacks the file that says how it was made.",
+    "not_as_sent": "A file did not arrive as it was in the copy. Go on, and it is sent again.",
     "data_present": "You have written to this bot already, and a copy comes only to an empty one.",
     "clock_wrong":
       "The clock of the computer is behind your copy. Ask the one who runs it to set it.",
-    "schema_newer":
-      "Your copy is from a newer Xinu Bot. Ask the one who runs the computer to update it first.",
-    "format_newer":
-      "Your copy is from a newer Xinu Bot. Ask the one who runs the computer to update it first.",
+    "schema_newer": newer, "format_newer": newer,
     "set_damaged": "Your copy is damaged. What was there before is back.",
     "retiring": "You are leaving this computer, so nothing comes back to it.",
   ]
@@ -460,8 +488,7 @@ extension CopyBackModel {
     self.init(
       Source(
         state: { try await workspace.staging() },
-        hasKey: { try await workspace.installation().recoveryKey == true },
-        keep: { try await workspace.keep(working: $0) },
+        keep: { try await workspace.keep(coming: $0) },
         bring: { try await workspace.bring($0, $1, of: $2, from: $3) },
         close: { try await workspace.closeStaging() },
         sign: { await stage.perform(.sign(.owner(.restore($0))), card: nil) },

@@ -2,89 +2,80 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
-  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   truncateSync,
-  writeFileSync,
   writeSync,
 } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { statfs } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import type { OwnerBody, OwnerSigned, RestorePart, RestoreStaging } from '@xinu/proto';
-import { metaOf, putMeta } from '../backup/claim.ts';
+import { join } from 'node:path';
+import type { OwnerBody, OwnerSigned, RestorePart, RestorePartQuery, RestoreStaging } from '@xinu/proto';
+import { installIdIn } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
 import type { Backups } from '../backup/jobs.ts';
-import { type BackupManifest, readClaim, readKept, readManifest } from '../backup/manifest.ts';
-import type { SealedPlace } from '../backup/place.ts';
-import type { Bringing } from '../backup/service.ts';
+import {
+  type BackupManifest,
+  isNewer,
+  readClaim,
+  readFormat,
+  readKept,
+  readManifest,
+} from '../backup/manifest.ts';
+import { type KeyBundle, parseBundle } from '../backup/recovery-key.ts';
+import { digestOf } from '../backup/seal.ts';
 import { blobName, inSet, isStoredName, readSetName } from '../backup/set.ts';
-import { flushFolder } from '../bots/git/objects.ts';
+import { WorkerLink } from '../backup/worker-link.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
-import type { Reader } from '../engine/rows.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import { readCopy } from '../ledger/copy.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import { takeNewestLedger } from '../restore/newest.ts';
+import { dropSessions, filesIn, intoPlace, sessionAt, sessionPlace, writeAbout } from '../restore/session.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { newestSchema } from '../store/migrate.ts';
+import { type Open, isNeverUsed, openIn, placing, putOpen } from './unused.ts';
 
-const KEY = 'restore_staging';
+/** The key of the copy in the Keychain, beside the one in force, until Xinu Host puts all of it in place. */
+export const INCOMING_KEY = 'backup.incoming';
+const FORMAT_FILE = 'format.json';
 /** An answer names so many files at most. The device sends them and asks again. */
 const NAMED = 200;
-/** What a place for backups keeps free beside a new file. */
-const SPARE = 64 * 1024 * 1024;
 /** The most that a manifest or the ledger holds. A larger one is not ours. */
 const MOST_TEXT = 256 * 1024 * 1024;
+const MOST_FORMAT = 4096;
+/** Up to this size no thread is started to read a file. */
+const SMALL = 4 * 1024 * 1024;
 /** Xinu Host ends this process within seconds. When it has not by then, it could not. */
 const PLACED_MS = 10 * 60_000;
+/** A copy that nobody goes on with ends by itself. */
+const UNTOUCHED_MS = 24 * 60 * 60_000;
+const LOOK_MS = 60 * 60_000;
+/** A part comes every second, and not each of them is worth a write. */
+const TOUCH_MS = 5 * 60_000;
 const FINGERPRINT = /^[0-9a-f]{16}$/;
 
 type Said = Extract<OwnerBody, { kind: 'restore' }>;
-/** What the owner has signed for. `reason`: why the last try to put it in place did not work. */
-interface Open {
-  set: string;
-  fingerprint: string;
-  isPlacing: boolean;
-  reason?: string;
-}
-const openIn = (r: Reader): Open | null => {
-  const text = metaOf(r, KEY);
-  return text === null ? null : (JSON.parse(text) as Open);
-};
-const putOpen = (t: Tx, open: Open | null, now: number): void =>
-  putMeta(t, KEY, open === null ? null : JSON.stringify(open), now);
 
-/** Whether a copy is on its way here. Until it is over, no backup is made and nothing is cleared at the place of them. */
-export const bringsIn = (r: Reader): boolean => metaOf(r, KEY) !== null;
-
-/** A part as its head describes it. `from`: of the first byte. An empty part only asks to look at what is there. */
-export interface PartHead {
+/** A part as its address describes it. `from`: of the first byte. An empty part only asks to look at what is there. */
+export interface Part {
   from: number;
   length: number;
   /** Of the whole file. */
   total: number;
 }
-/** From `bytes 0-99/500`. A part without a byte has a star in the place of the two numbers. */
-export function partHead(range: string | undefined, length: number): PartHead {
-  const found = /^bytes (?:(\d{1,15})-(\d{1,15})|\*)\/(\d{1,15})$/.exec(range ?? '');
-  const [first, last, total] = [found?.[1], found?.[2], Number(found?.[3])];
-  if (found === null) throw wrongPart();
-  if (first === undefined || last === undefined) {
-    if (length !== 0) throw wrongPart();
-    return { from: total, length: 0, total };
-  }
-  const from = Number(first);
-  if (length === 0 || Number(last) - from + 1 !== length || from + length > total) throw wrongPart();
-  return { from, length, total };
+export function partOf({ from, of }: RestorePartQuery, length: number): Part {
+  if (from + length > of || (length === 0 && from !== of)) throw wrongPart();
+  return { from, length, total: of };
 }
 const wrongPart = (): XinuError =>
-  new XinuError('invalid_argument', 'the head does not say which part of the file this is');
+  new XinuError('invalid_argument', 'the address does not say which part of the file this is');
 
 /** A file that the manifest names. */
 interface StoredFile {
@@ -100,7 +91,7 @@ interface Wanted {
 }
 
 export interface IncomingParts {
-  backups: () => Pick<Backups, 'bring' | 'state' | 'begin'>;
+  backups: () => Pick<Backups, 'beside'>;
   store: () => Store;
   helper: () => Helper;
   clock: Clock;
@@ -111,39 +102,45 @@ export interface IncomingParts {
   free?: () => Promise<number>;
   /** Something of it is another now. */
   changed: () => void;
+  /** It was ended because nobody went on with it. */
+  ended: (t: Tx) => void;
 }
 
 /**
- * The person's own copy comes back (R-725): the way of `Relay` the other way round. Each sealed file goes from their device
- * to the place of the backups that the operator gave, in parts, and is checked against the manifest that only their key
- * opens. One file at most lies here on its way. What tells a set from half of one goes there last, so that nobody ever
- * takes a copy for whole that is not. Then Xinu Host begins the same restore as on a Mac of the owner's.
+ * The person's own copy comes back (R-725). Everything that comes in goes into a folder of its own and is checked there:
+ * the sealed files in parts, against the manifest that only the person's key opens; the key itself beside the one in
+ * force; and the ledger, which is compared with the one at the place of the backups. That place is only read. Until Xinu
+ * Host switches to all of it at once, to end it means that the folder and the key go, and nothing else has changed.
  */
 export class Incoming {
   readonly #p: IncomingParts;
-  readonly #folder: string;
-  #manifest: BackupManifest | null = null;
-  /** At the place of the backups, by name. Null: nobody has looked since the start. */
-  #there: Map<string, number> | null = null;
-  #byName: { of: BackupManifest | null; files: Map<string, Omit<StoredFile, 'name'>> } | null = null;
+  #key: { id: string; bundle: KeyBundle } | null = null;
+  #manifest: { id: string; m: BackupManifest; files: Map<string, StoredFile> } | null = null;
+  /** Whole and checked in the folder of this session, by name. Null: nobody has looked since the start. */
+  #there: { id: string; files: Map<string, number> } | null = null;
+  /** Until the key of the session before is gone, no other one is taken. */
+  #dropping: Promise<void> = Promise.resolve();
+  readonly #workers = new Set<WorkerLink>();
   #isBusy = false;
   #isOver = false;
   #late: { cancel(): void } | null = null;
+  #look: { cancel(): void } | null = null;
 
   constructor(p: IncomingParts) {
     this.#p = p;
-    this.#folder = join(p.root, 'restore', 'incoming');
   }
 
   // -- What the owner signs
 
   /** In the transaction that spends the signature. The same word once more changes nothing. */
   open(t: Tx, said: Said): void {
-    const { set, fingerprint, step } = said;
+    const { set, fingerprint, step, without } = said;
     const name = readSetName(set);
-    if (step !== 'open' || name === null || !FINGERPRINT.test(fingerprint))
+    // How many files it lacks is known only when it is here, and is signed for then.
+    if (step !== 'open' || without !== 0 || name === null || !FINGERPRINT.test(fingerprint))
       throw new XinuError('invalid_argument', 'that names no copy');
-    if (name.at > this.#p.clock.now())
+    const now = this.#p.clock.now();
+    if (name.at > now)
       throw new XinuError('conflict', 'the clock of this computer is behind the copy', {
         reason: 'clock_wrong',
       });
@@ -152,11 +149,9 @@ export class Incoming {
       if (open.set === set && open.fingerprint === fingerprint) return;
       throw new XinuError('conflict', 'another copy is on its way here', { reason: 'restore_open' });
     }
-    if (hasLived(t))
-      throw new XinuError('conflict', 'a copy comes back only to a bot that is still empty', {
-        reason: 'data_present',
-      });
-    putOpen(t, { set, fingerprint, isPlacing: false }, this.#p.clock.now());
+    requireNeverUsed(t);
+    const id = randomBytes(8).toString('hex');
+    putOpen(t, { id, set, fingerprint, isPlacing: false, touchedAt: now }, now);
   }
 
   /** In the transaction that spends the second signature. `seen`: what stood here just before. */
@@ -170,22 +165,30 @@ export class Incoming {
       throw new XinuError('conflict', 'files of the copy are still missing', { reason: 'not_whole' });
     if (said.without !== seen.lost)
       throw new XinuError('approval_mismatch', 'signed for a copy that lacks another number of files');
-    if (hasLived(t))
-      throw new XinuError('conflict', 'this bot is not empty any more', { reason: 'data_present' });
-    const { set, fingerprint } = open;
-    putOpen(t, { set, fingerprint, isPlacing: true }, this.#p.clock.now());
+    requireNeverUsed(t);
+    const { id, set, fingerprint } = open;
+    const now = this.#p.clock.now();
+    putOpen(t, { id, set, fingerprint, isPlacing: true, touchedAt: now }, now);
   }
 
-  /** The files that make a set whole go there, and then Xinu Host takes over. It ends this process. */
+  /** All of it is read once more where it lies now, and then Xinu Host switches to it. It ends this process. */
   async begin(authority: OwnerSigned): Promise<void> {
     try {
-      const without = await this.#bring(async (b, open) => {
-        const m = await this.#known(b, open);
-        await b.place.checkFormat({ write: true });
-        for (const name of lastOf(open.set)) await this.#putLast(b, name);
-        return (m.lost ?? []).map((l) => l.plain);
-      });
-      await this.#p.helper().call('backup.place_back', { authority, without });
+      const { root } = this.#p;
+      const open = this.#mustBeOpen();
+      const key = await this.#keyOf(open);
+      if (key === null) throw noKey();
+      this.#forgetSeen();
+      await this.#recheck(open, key);
+      const m = await this.#known(open, key);
+      await this.#atThePlace(key, (there, worker) =>
+        takeNewestLedger(sessionPlace({ root, id: open.id, key, worker }), there, this.#p.clock.now()),
+      );
+      const { set, id } = open;
+      const installId = this.#p.store().tx((t) => installIdIn(t, this.#p.clock.now()));
+      writeAbout(root, id, { set, installId });
+      const without = (m.lost ?? []).map((l) => l.plain);
+      await this.#p.helper().call('backup.place_back', { authority, without, session: id });
       this.#late = this.#p.clock.setTimer(PLACED_MS, () => this.#failed('stopped'));
     } catch (e) {
       this.#p.log.error('installation.not_placed', e);
@@ -199,46 +202,140 @@ export class Incoming {
   }
   #noteFailed(t: Tx, reason: string): void {
     const open = openIn(t);
-    if (open !== null) putOpen(t, { ...open, isPlacing: false, reason }, this.#p.clock.now());
+    if (open?.isPlacing === true) putOpen(t, { ...open, isPlacing: false, reason }, this.#p.clock.now());
   }
+
+  // -- Its life
 
   /** At a start. A copy that was being put in place and is not has come back from there: Xinu Host has left word why. */
   reconcile(t: Tx): void {
-    const open = openIn(t);
-    if (open === null) {
-      rmSync(this.#folder, { recursive: true, force: true });
-      return;
-    }
     const note = join(this.#p.root, 'restore', 'given-up.json');
-    if (open.isPlacing) this.#noteFailed(t, reasonIn(note));
+    this.#noteFailed(t, reasonIn(note));
     rmSync(note, { force: true });
+    this.#endUntouched(t);
+    dropSessions(this.#p.root, openIn(t)?.id);
   }
-  stop(): void {
+  /** After it, once Xinu Host answers. */
+  async work(): Promise<void> {
+    if (this.#p.store().readTx(openIn) === null) await this.#dropKey();
+    this.#watch();
+  }
+  #watch(): void {
+    if (this.#isOver) return;
+    this.#look = this.#p.clock.setTimer(LOOK_MS, () => {
+      const hasEnded = !this.#isBusy && this.#p.store().tx((t) => this.#endUntouched(t));
+      if (hasEnded) this.forget();
+      this.#watch();
+    });
+  }
+  /** Whether nobody has gone on with it for a day. Then it is over, and what had come goes. */
+  #endUntouched(t: Tx): boolean {
+    const open = openIn(t);
+    if (open === null || open.isPlacing) return false;
+    const now = this.#p.clock.now();
+    // The clock was set back since. It counts from now on.
+    if (open.touchedAt > now) putOpen(t, { ...open, touchedAt: now }, now);
+    if (now - open.touchedAt < UNTOUCHED_MS) return false;
+    putOpen(t, null, now);
+    this.#p.ended(t);
+    return true;
+  }
+  #touch(t: Tx): void {
+    const [open, now] = [openIn(t), this.#p.clock.now()];
+    if (open !== null && Math.abs(now - open.touchedAt) > TOUCH_MS)
+      putOpen(t, { ...open, touchedAt: now }, now);
+  }
+
+  /** The person does not want it any more. In the transaction that ends it. */
+  closed(t: Tx): boolean {
+    const open = openIn(t);
+    if (open?.isPlacing === true) throw placing();
+    if (this.#isBusy) throw busy();
+    putOpen(t, null, this.#p.clock.now());
+    return open !== null;
+  }
+  /** After it. */
+  forget(): void {
+    dropSessions(this.#p.root);
+    this.#forgetSeen();
+    this.#key = null;
+    this.#dropping = this.#dropKey();
+  }
+  async #dropKey(): Promise<void> {
+    try {
+      await this.#p.helper().call('system.secret_delete', { name: INCOMING_KEY });
+    } catch (e) {
+      // It opens nothing that is here, and the next start tries again.
+      this.#p.log.error('installation.key_stays', e);
+    }
+  }
+  async stop(): Promise<void> {
     this.#isOver = true;
     this.#late?.cancel();
+    this.#look?.cancel();
+    await Promise.all([...this.#workers].map((w) => w.end()));
+  }
+  #forgetSeen(): void {
+    this.#manifest = null;
+    this.#there = null;
+  }
+
+  // -- The key
+
+  /** Of a value that a device sends under the name of `INCOMING_KEY`, before it goes to the Keychain. */
+  async checkKey(value: string): Promise<void> {
+    await this.#dropping;
+    const open = this.#mustBeOpen();
+    let bundle;
+    try {
+      bundle = await parseBundle(value);
+    } catch {
+      // What was wrong with it could quote it.
+      throw new XinuError('invalid_argument', 'this is no working key of a recovery key');
+    }
+    if (bundle.fingerprint !== open.fingerprint) throw trouble('other_key');
+  }
+  tookKey(t: Tx): void {
+    this.#key = null;
+    this.#touch(t);
+  }
+  /** Null: it is not here yet. */
+  async #keyOf(open: Open): Promise<KeyBundle | null> {
+    if (this.#key?.id === open.id) return this.#key.bundle;
+    let value;
+    try {
+      ({ value } = await this.#p.helper().call('system.secret_get', { name: INCOMING_KEY }));
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return null;
+      throw e;
+    }
+    const bundle = await parseBundle(value);
+    // Of a copy that was closed before this one.
+    if (bundle.fingerprint !== open.fingerprint) return null;
+    this.#key = { id: open.id, bundle };
+    return bundle;
   }
 
   // -- The files
 
   async state(): Promise<RestoreStaging> {
-    const { open, isUsed } = this.#p.store().readTx((r) => ({ open: openIn(r), isUsed: hasLived(r) }));
+    const { open, isUsed } = this.#p.store().readTx((r) => ({ open: openIn(r), isUsed: !isNeverUsed(r) }));
     const nothing = { wanted: [], left: 0, leftBytes: 0, lost: 0 };
     if (open === null) return { state: 'none', ...nothing, ...(isUsed ? { reason: 'data_present' } : {}) };
     const { set, fingerprint, isPlacing } = open;
     const which = { set, fingerprint };
     const why = open.reason === undefined ? {} : { reason: open.reason };
     if (isPlacing) return { state: 'placing', ...which, ...nothing };
-    // The operator has given no place yet, or the key is not here.
-    if (this.#p.backups().state() === 'not_configured')
-      return { state: 'open', ...which, ...nothing, reason: 'not_configured' };
     try {
-      const { wanted, lost } = await this.#bring((b) => this.#wanted(b, open));
+      const key = await this.#keyOf(open);
+      const { wanted, lost } = await this.#wanted(open, key);
       const needed = wanted.filter((f) => f.mayLack !== true);
-      const half = this.#half();
-      const heldOf = (name: string): number => (name === half ? this.#held(name) : 0);
+      const half = this.#half(open);
+      const heldOf = (name: string): number => (name === half ? this.#held(open, name) : 0);
       return {
-        state: needed.length === 0 ? 'whole' : 'open',
+        state: key !== null && needed.length === 0 ? 'whole' : 'open',
         ...{ ...which, left: needed.length, lost },
+        ...(key === null ? { needsKey: true } : {}),
         leftBytes: needed.reduce((sum, f) => sum + Math.max(0, (f.size ?? 0) - heldOf(f.name)), 0),
         wanted: wanted
           // What was begun goes on first, as nothing else is taken before.
@@ -259,11 +356,11 @@ export class Incoming {
   }
 
   /** `name`: as in the address, with `:` for each `/`. */
-  async part(name: string, head: PartHead, bytes: AsyncIterable<Uint8Array>): Promise<RestorePart> {
+  async part(name: string, part: Part, bytes: AsyncIterable<Uint8Array>): Promise<RestorePart> {
     if (this.#isBusy) throw busy();
     this.#isBusy = true;
     try {
-      return await this.#take(name.replaceAll(':', '/'), head, bytes);
+      return await this.#take(name.replaceAll(':', '/'), part, bytes);
     } catch (e) {
       throw diskError(e);
     } finally {
@@ -273,89 +370,116 @@ export class Incoming {
 
   async #take(
     name: string,
-    { from, length, total }: PartHead,
+    { from, length, total }: Part,
     bytes: AsyncIterable<Uint8Array>,
   ): Promise<RestorePart> {
-    const open = this.#p.store().readTx(openIn);
-    if (open === null) throw none();
+    const open = this.#mustBeOpen();
     if (open.isPlacing) throw placing();
     if (!isStoredName(name)) throw strange();
-    const file = await this.#asked(name, open);
+    const key = await this.#keyOf(open);
+    const file = await this.#asked(name, open, key);
     if (file === 'there') return { held: total, whole: true };
-    if (total > (file.size ?? MOST_TEXT) || (file.size !== undefined && total !== file.size))
+    const most = name === FORMAT_FILE ? MOST_FORMAT : MOST_TEXT;
+    if (total > (file.size ?? most) || (file.size !== undefined && total !== file.size))
       throw new XinuError('invalid_argument', 'the file of the copy has another size');
-    const other = this.#half();
+    const other = this.#half(open);
     if (other !== null && other !== name)
       throw new XinuError('conflict', 'another file was begun', { reason: 'other_file', name: other });
-    const held = this.#held(name);
+    const held = this.#held(open, name);
     if (from !== held)
       throw new XinuError('conflict', 'the part begins at another byte', { reason: 'offset', held });
-    const path = this.#at('half', name);
+    const path = this.#halfAt(open, name);
     if (length > 0) {
       await this.#room(total - held);
       await append(path, bytes, { from, length });
     }
+    this.#p.store().tx((t) => this.#touch(t));
     if (from + length < total) return { held: from + length, whole: false };
-    await this.#bring((b) => this.#finish(b, open, file, path));
+    await this.#finish(open, key, file, path);
     this.#p.changed();
     return { held: total, whole: true };
   }
 
   /** All of it has come. What does not hold goes, and is sent again from the beginning. */
-  async #finish(b: Bringing, open: Open, file: Wanted, path: string): Promise<void> {
-    const { place, worker, key } = b;
+  async #finish(open: Open, key: KeyBundle | null, file: Wanted, path: string): Promise<void> {
     const { name } = file;
     const size = existsSync(path) ? statSync(path).size : 0;
     try {
-      if (file.sha256 !== undefined) {
-        const { sha256 } = file;
-        if ((await worker.do('digest', { path })) !== sha256) throw damagedOnTheWay();
-        await this.#hasRoom(place, size);
-        await send(b, name, path, sha256);
-        this.#there?.set(name, size);
-        rmSync(path, { force: true });
-        return;
-      }
-      const text = await worker.do('openText', { from: path, key, most: MOST_TEXT });
-      if (name === 'claim.age') readClaim(text);
-      else if (name === 'ledger.age') readCopy(text);
-      else if (name === inSet(open.set, 'kept.age')) readKept(text, open.set);
-      else await this.#fits(place, readManifest(text, open.set));
+      await this.#check(open, key, file, path);
     } catch (e) {
-      if (DAMAGED.includes(reasonOf(e) ?? '')) {
-        rmSync(path, { force: true });
-        throw damagedOnTheWay();
-      }
-      throw e;
+      const reason = reasonOf(e) ?? '';
+      // Without room it is right all the same, and is looked at again.
+      if (DAMAGED.includes(reason) || NEWER.includes(reason)) rmSync(path, { force: true });
+      throw DAMAGED.includes(reason) ? damagedOnTheWay() : e;
     }
-    const whole = this.#at('whole', name);
-    renameSync(path, whole);
-    flushFolder(dirname(whole));
+    intoPlace(path, join(sessionAt(this.#p.root, open.id).copy, name));
+    this.#files(open).set(name, size);
+  }
+  async #check(open: Open, key: KeyBundle | null, file: Wanted, path: string): Promise<void> {
+    const { name, sha256 } = file;
+    if (sha256 !== undefined) {
+      const isSmall = (file.size ?? 0) <= SMALL;
+      const is = isSmall ? await digestOf(path) : await this.#with((w) => w.do('digest', { path }));
+      if (is !== sha256) throw damagedOnTheWay();
+      return;
+    }
+    if (name === FORMAT_FILE) {
+      const { fingerprint } = readFormat(readFileSync(path, 'utf8'));
+      if (fingerprint !== open.fingerprint) throw trouble('other_key');
+      return;
+    }
+    if (key === null) throw noKey();
+    const text = await this.#text(path, key);
+    if (name === 'claim.age') readClaim(text);
+    else if (name === 'ledger.age') readCopy(text);
+    else if (name === inSet(open.set, 'kept.age')) readKept(text, open.set);
+    else {
+      const m = readManifest(text, open.set);
+      // Both before anything large is sent for nothing.
+      if (m.schemaVersion > newestSchema()) isNewer();
+      if ((m.lost ?? []).length > 10_000) throw trouble('blob_missing');
+      await this.#mayFollow(key);
+      await this.#fits(open, m);
+    }
   }
 
-  /** The manifest says how large all of it is. Before anything large is sent for nothing. */
-  async #fits(place: SealedPlace, m: BackupManifest): Promise<void> {
-    if ((m.lost ?? []).length > 10_000) throw trouble('blob_missing');
-    const there = await this.#look(place);
+  /** The bot goes on with the backups at the place that is here now. One of somebody else, or under another key, stays theirs. */
+  async #mayFollow(key: KeyBundle): Promise<void> {
+    try {
+      await this.#atThePlace(key, async (place) => {
+        if ((await place.to.stat()).present) await place.checkFormat({ write: false });
+      });
+    } catch (e) {
+      if (reasonOf(e) === 'place_other_key') throw e;
+      // Whether it is there at all is asked again before the switch.
+      this.#p.log.error('installation.place_unread', e);
+    }
+  }
+  /** What lies at the place of the backups under this key. It is only read. */
+  async #atThePlace<T>(
+    key: KeyBundle,
+    fn: (...b: [Parameters<typeof takeNewestLedger>[1], WorkerLink]) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.#p.backups().beside(key, ({ place, worker }) => fn(place, worker));
+    } catch (e) {
+      if (reasonOf(e) !== 'other_key') throw e;
+      throw new XinuError('conflict', 'the place for backups holds those of another recovery key', {
+        reason: 'place_other_key',
+      });
+    }
+  }
+
+  /** The manifest says how large all of it is. Opened, it lies here a second time. */
+  async #fits(open: Open, m: BackupManifest): Promise<void> {
+    const there = this.#files(open);
     const files = filesOf(m);
     const missing = files.reduce((sum, f) => sum + (there.get(f.name) === f.size ? 0 : f.size), 0);
     const all = files.reduce((sum, f) => sum + f.size, 0);
     const largest = files.reduce((most, f) => Math.max(most, f.size), 0);
-    // Opened, all of it lies here, and each file is there twice for a moment: sealed and open.
-    const here = all + 2 * largest + DISK_FLOOR;
-    const { freeBytes, sameVolumeAsData } = await place.to.stat();
+    const needs = missing + all + largest + DISK_FLOOR;
     const free = await this.#free();
-    const isShort = (free: number, needs: number): void => {
-      if (free < needs) throw noRoom(free, needs);
-    };
-    isShort(free, here + (sameVolumeAsData ? missing : 0));
-    if (freeBytes !== null) isShort(freeBytes, missing + SPARE + (sameVolumeAsData ? here : 0));
-    this.#manifest = m;
-  }
-  async #hasRoom(place: SealedPlace, size: number): Promise<void> {
-    const { present, freeBytes } = await place.to.stat();
-    if (!present) throw trouble('destination_missing');
-    if (freeBytes !== null && freeBytes < size + SPARE) throw noRoom(freeBytes, size + SPARE);
+    if (free < needs) throw noRoom(free, needs);
   }
   async #room(bytes: number): Promise<void> {
     const free = await this.#free();
@@ -367,177 +491,140 @@ export class Incoming {
     return bavail * bsize;
   }
 
-  /** What the copy still lacks here, the manifest first: what else belongs to it is known only from there. */
-  async #wanted(b: Bringing, open: Open): Promise<{ wanted: Wanted[]; lost: number }> {
+  /** Each file as it lies on the disk now. What does not hold goes and is wanted again. */
+  async #recheck(open: Open, key: KeyBundle): Promise<void> {
+    const { copy } = sessionAt(this.#p.root, open.id);
+    const drop = (names: readonly string[]): void => {
+      if (names.length === 0) return;
+      for (const name of names) rmSync(join(copy, name), { force: true });
+      this.#forgetSeen();
+      throw damagedOnTheWay();
+    };
+    const isHere = (name: string): boolean => existsSync(join(copy, name));
+    const bad: string[] = [];
+    for (const name of [FORMAT_FILE, inSet(open.set, 'manifest.age'), ...besideOf(open.set)].filter(isHere))
+      try {
+        const path = join(copy, name);
+        if (name === FORMAT_FILE) readFormat(readFileSync(path, 'utf8'));
+        else await this.#text(path, key);
+      } catch (e) {
+        if (!DAMAGED.includes(reasonOf(e) ?? '')) throw e;
+        bad.push(name);
+      }
+    drop(bad);
+    const { files } = await this.#knownFiles(open, key);
+    await this.#with(async (worker) => {
+      for (const { name, sha256 } of files.values())
+        if ((await worker.do('digest', { path: join(copy, name) })) !== sha256) bad.push(name);
+    });
+    drop(bad);
+  }
+
+  /** What the copy still lacks here. The mark of its format is first, and the manifest second: only it names the rest. */
+  async #wanted(open: Open, key: KeyBundle | null): Promise<{ wanted: Wanted[]; lost: number }> {
+    const there = this.#files(open);
+    if (!there.has(FORMAT_FILE)) return { wanted: [{ name: FORMAT_FILE }], lost: 0 };
+    if (key === null) return { wanted: [], lost: 0 };
     const manifest = inSet(open.set, 'manifest.age');
-    if (!this.#isWhole(manifest)) return { wanted: [{ name: manifest }], lost: 0 };
-    const m = await this.#known(b, open);
-    const there = await this.#look(b.place);
-    const beside = besideOf(open.set).filter((name) => !this.#isWhole(name));
+    if (!there.has(manifest)) return { wanted: [{ name: manifest }], lost: 0 };
+    const { m, files } = await this.#knownFiles(open, key);
+    const beside = besideOf(open.set).filter((name) => !there.has(name));
     return {
       wanted: [
         ...beside.map((name) => ({ name, mayLack: true as const })),
-        ...filesOf(m).filter((f) => there.get(f.name) !== f.size),
+        ...[...files.values()].filter((f) => there.get(f.name) !== f.size),
       ],
       lost: (m.lost ?? []).length,
     };
   }
   /** The file of this name as it is still to come, or that it is there. */
-  async #asked(name: string, open: Open): Promise<Wanted | 'there'> {
-    if (lastOf(open.set).includes(name)) return this.#isWhole(name) ? 'there' : { name };
-    if (!this.#isWhole(inSet(open.set, 'manifest.age')))
+  async #asked(name: string, open: Open, key: KeyBundle | null): Promise<Wanted | 'there'> {
+    const there = this.#files(open);
+    const manifest = inSet(open.set, 'manifest.age');
+    if (name === FORMAT_FILE) return there.has(name) ? 'there' : { name };
+    if (!there.has(FORMAT_FILE))
+      throw new XinuError('conflict', 'the mark of the format comes first', { reason: 'no_format' });
+    if (key === null) throw noKey();
+    if ([manifest, ...besideOf(open.set)].includes(name)) return there.has(name) ? 'there' : { name };
+    if (!there.has(manifest))
       throw new XinuError('conflict', 'the manifest of the copy comes first', { reason: 'no_manifest' });
-    // A large file has a thousand parts, and only the first after a start looks at the place of the backups.
-    const known = this.#manifest?.set === open.set && this.#there !== null;
-    if (!known)
-      await this.#bring(async (b) => {
-        await this.#known(b, open);
-        await this.#look(b.place);
-      });
-    const file = this.#files().get(name);
+    const file = (await this.#knownFiles(open, key)).files.get(name);
     if (file === undefined) throw strange();
-    return this.#there?.get(name) === file.size ? 'there' : { name, ...file };
+    return there.get(name) === file.size ? 'there' : file;
   }
 
-  /** By name. */
-  #files(): Map<string, Omit<StoredFile, 'name'>> {
-    const m = this.#manifest;
-    if (this.#byName?.of !== m)
-      this.#byName = {
-        of: m,
-        files: new Map(m === null ? [] : filesOf(m).map(({ name, ...f }) => [name, f])),
-      };
-    return this.#byName.files;
+  async #known(open: Open, key: KeyBundle): Promise<BackupManifest> {
+    return (await this.#knownFiles(open, key)).m;
   }
-  async #known({ worker, key }: Bringing, open: Open): Promise<BackupManifest> {
-    if (this.#manifest?.set === open.set) return this.#manifest;
-    const path = this.#at('whole', inSet(open.set, 'manifest.age'));
+  async #knownFiles(
+    open: Open,
+    key: KeyBundle,
+  ): Promise<{ m: BackupManifest; files: Map<string, StoredFile> }> {
+    if (this.#manifest?.id === open.id) return this.#manifest;
+    const path = join(sessionAt(this.#p.root, open.id).copy, inSet(open.set, 'manifest.age'));
     if (!existsSync(path))
       throw new XinuError('conflict', 'the manifest is missing', { reason: 'not_whole' });
-    const text = await worker.do('openText', { from: path, key, most: MOST_TEXT });
-    this.#manifest = readManifest(text, open.set);
+    const m = readManifest(await this.#text(path, key), open.set);
+    this.#manifest = { id: open.id, m, files: new Map(filesOf(m).map((f) => [f.name, f])) };
     return this.#manifest;
-  }
-  async #look(place: SealedPlace): Promise<Map<string, number>> {
-    if (this.#there !== null) return this.#there;
-    const found = [...(await place.to.list('blobs/')), ...(await place.to.list('sets/'))];
-    this.#there = new Map(found.map((f) => [f.name, f.size]));
-    // A kill can come between the last copy and the moment when the file goes from here.
-    const half = this.#half();
-    if (half !== null && this.#there.get(half) === this.#held(half))
-      rmSync(this.#at('half', half), { force: true });
-    return this.#there;
-  }
-
-  /** What lay there under the same name is kept until the end, so that it can come back. */
-  async #putLast(b: Bringing, name: string): Promise<void> {
-    const path = this.#at('whole', name);
-    if (!existsSync(path)) return;
-    const note = this.#at('put', name);
-    if (!existsSync(note)) {
-      const before = this.#at('before', name);
-      rmSync(before, { force: true });
-      await b.place.raw(name, before);
-      writeFileSync(note, '', { mode: 0o600, flush: true });
-      flushFolder(dirname(note));
-    }
-    await send(b, name, path);
-  }
-
-  // -- The end without it
-
-  /**
-   * The person does not want it any more. What tells a set from half of one goes, or is again what lay there before. The
-   * other files belong to no set then, and the next backup clears them away like those of a run that was cut.
-   */
-  async close(): Promise<void> {
-    const open = this.#p.store().readTx(openIn);
-    if (open === null) return;
-    if (open.isPlacing) throw placing();
-    if (this.#isBusy) throw busy();
-    const put = this.#names('put');
-    if (put.length === 0) return;
-    this.#isBusy = true;
-    try {
-      await this.#bring(async (b) => {
-        // The manifest first.
-        for (const name of lastOf(open.set)
-          .toReversed()
-          .filter((n) => put.includes(n))) {
-          const before = this.#at('before', name);
-          if (existsSync(before)) await send(b, name, before);
-          else await b.place.to.remove(name);
-          rmSync(this.#at('put', name), { force: true });
-        }
-      });
-    } finally {
-      this.#isBusy = false;
-    }
-  }
-  /** In the transaction that ends it. */
-  closed(t: Tx): boolean {
-    const open = openIn(t);
-    if (open?.isPlacing === true) throw placing();
-    putOpen(t, null, this.#p.clock.now());
-    return open !== null;
-  }
-  /** After it. Backups begin again. */
-  forget(): void {
-    rmSync(this.#folder, { recursive: true, force: true });
-    this.#manifest = null;
-    this.#there = null;
   }
 
   // -- Here
 
-  #bring<T>(fn: (b: Bringing, open: Open) => Promise<T>): Promise<T> {
+  #mustBeOpen(): Open {
     const open = this.#p.store().readTx(openIn);
     if (open === null) throw none();
-    return this.#p.backups().bring((b) => {
-      if (b.key.fingerprint !== open.fingerprint) throw trouble('other_key');
-      return fn(b, open);
-    });
+    return open;
   }
-  /** A name of a set holds `/`, and a file here none. */
-  #at(folder: 'half' | 'whole' | 'before' | 'put', name: string): string {
-    const at = join(this.#folder, folder);
-    mkdirSync(at, { recursive: true, mode: 0o700 });
-    return join(at, name.replaceAll('/', ':'));
+  #text(path: string, key: KeyBundle): Promise<string> {
+    return this.#with((worker) => worker.do('openText', { from: path, key, most: MOST_TEXT }));
   }
-  #names(folder: 'half' | 'put'): string[] {
-    const at = join(this.#folder, folder);
-    return existsSync(at) ? readdirSync(at).map((name) => name.replaceAll(':', '/')) : [];
+  /** With a thread, which starts with its first order. */
+  async #with<T>(fn: (worker: WorkerLink) => Promise<T>): Promise<T> {
+    if (this.#isOver) throw trouble('stopped');
+    const worker = new WorkerLink();
+    this.#workers.add(worker);
+    try {
+      return await fn(worker);
+    } finally {
+      this.#workers.delete(worker);
+      await worker.end();
+    }
   }
-  #half(): string | null {
-    return this.#names('half')[0] ?? null;
+  #files(open: Open): Map<string, number> {
+    if (this.#there?.id !== open.id) {
+      const found = filesIn(sessionAt(this.#p.root, open.id).copy);
+      this.#there = { id: open.id, files: new Map(found.map((f) => [f.name, f.size])) };
+    }
+    return this.#there.files;
   }
-  #held(name: string): number {
-    const path = this.#at('half', name);
+  /** A name of a set holds `/`, and the file that is on its way none. */
+  #halfAt(open: Open, name: string): string {
+    const { half } = sessionAt(this.#p.root, open.id);
+    mkdirSync(half, { recursive: true, mode: 0o700 });
+    return join(half, name.replaceAll('/', ':'));
+  }
+  #half(open: Open): string | null {
+    const { half } = sessionAt(this.#p.root, open.id);
+    return existsSync(half) ? (readdirSync(half)[0]?.replaceAll(':', '/') ?? null) : null;
+  }
+  #held(open: Open, name: string): number {
+    const path = this.#halfAt(open, name);
     return existsSync(path) ? statSync(path).size : 0;
-  }
-  #isWhole(name: string): boolean {
-    return existsSync(this.#at('whole', name));
   }
 }
 
-/** Those that tell a set from half of one, in the order in which they go to the place of the backups. */
+/** A copy can be without them. */
 const besideOf = (set: string): string[] => ['claim.age', 'ledger.age', inSet(set, 'kept.age')];
-const lastOf = (set: string): string[] => [...besideOf(set), inSet(set, 'manifest.age')];
 const filesOf = (m: BackupManifest): StoredFile[] => [
   ...m.files.map(({ name, size, sha256 }) => ({ name: inSet(m.set, name), size, sha256 })),
   ...m.blobs.map(({ stored, size }) => ({ name: blobName(stored), size, sha256: stored })),
 ];
-/** The person has said something here. What a new bot says by itself is nothing that could be lost. */
-const hasLived = (r: Reader): boolean =>
-  r.prepare("SELECT 1 FROM messages WHERE source = 'owner' LIMIT 1").get() !== undefined;
-
-/** A copy of the file goes, and the file stays until it is there. */
-async function send({ place, worker }: Bringing, name: string, path: string, known?: string): Promise<void> {
-  const sha256 = known ?? (await worker.do('digest', { path }));
-  if (sha256 === null) throw trouble('stopped');
-  const out = place.outbox(name);
-  linkSync(path, out);
-  await place.put(name, { sha256, size: statSync(path).size }, out);
+function requireNeverUsed(t: Tx): void {
+  if (!isNeverUsed(t))
+    throw new XinuError('conflict', 'a copy comes back only to a bot that nobody has used yet', {
+      reason: 'data_present',
+    });
 }
 
 /** The bytes go behind those that are there. When they are not the ones that were signed for, none of them stays. */
@@ -579,13 +666,14 @@ function whyOf(e: unknown): string {
 
 /** The file itself is wrong, and not the place or the key. */
 const DAMAGED: readonly string[] = ['set_damaged', 'set_forged', 'not_as_sent'];
+const NEWER: readonly string[] = ['format_newer', 'schema_newer', 'other_key'];
 const damagedOnTheWay = (): XinuError =>
-  new XinuError('tool_failed', 'the file did not arrive as it was in the copy', { reason: 'not_as_sent' });
+  new XinuError('tool_failed', 'the file is not as it was in the copy', { reason: 'not_as_sent' });
 const noRoom = (free: number, needs: number): XinuError =>
   new XinuError('disk_low', 'there is no room for this copy', { reason: 'no_room', free, needs });
 const none = (): XinuError => new XinuError('conflict', 'no copy is on its way here', { reason: 'not_open' });
-const placing = (): XinuError =>
-  new XinuError('conflict', 'the copy is being put in place now', { reason: 'placing' });
+const noKey = (): XinuError =>
+  new XinuError('conflict', 'the working key of the copy is not here yet', { reason: 'needs_key' });
 const busy = (): XinuError =>
   new XinuError('conflict', 'another part is still on its way', { reason: 'busy' });
 const strange = (): XinuError => new XinuError('not_found', 'the copy has no such file');

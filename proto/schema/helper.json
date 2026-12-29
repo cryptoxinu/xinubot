@@ -1267,12 +1267,13 @@
       "properties": { "name": { "type": "string", "maxLength": 512 } }
     },
     "BackupPlaceBackParams": {
-      "description": "The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies at the place of the backups. without: the files that the set itself says it lacks, by their digests.",
+      "description": "The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["authority", "without"],
+      "required": ["authority", "session", "without"],
       "properties": {
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "session": { "type": "string", "maxLength": 16 },
         "without": { "type": "array", "maxItems": 10000, "items": { "type": "string", "maxLength": 64 } }
       }
     },

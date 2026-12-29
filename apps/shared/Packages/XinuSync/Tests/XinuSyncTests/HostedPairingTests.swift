@@ -137,6 +137,10 @@ import XinuVerify
     let again = try await workspace.bring("db/one.enc", 10..<10, of: 10, from: copy)
     #expect(again.whole, "without bytes it only asks to look again")
     #expect(await mac.brought == ["db:one.enc": bytes])
+    // What is signed is the address, so it is the address that says which bytes these are.
+    let paths = await mac.seen.filter { $0.method == "PUT" }.map(\.path)
+    #expect(paths.first == "/restore/staging/db:one.enc?from=0&of=10")
+    #expect(paths.last == "/restore/staging/db:one.enc?from=10&of=10")
 
     for name in ["../one.enc", "/one.enc", "db//one.enc", "db/../../one.enc", ""] {
       await #expect(throws: DaemonError.self, "\(name)") {

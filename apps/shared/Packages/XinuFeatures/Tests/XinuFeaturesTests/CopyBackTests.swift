@@ -18,7 +18,10 @@ private let older = "20261223T033000Z-e7-s1100"
     var set: String?
     var fingerprint: String?
     var reason: String?
+    /// What opens the copy is there.
     var hasKey = false
+    /// This device was not confirmed yet, so its key only waits.
+    var keyWaits = false
     /// What the copy names, with its size, and how much of each is there.
     var files: [(name: String, size: Int)] = []
     var mayLack: Set<String> = []
@@ -36,6 +39,14 @@ private let older = "20261223T033000Z-e7-s1100"
       let missing = files.filter { !there.contains($0.name) }
       let needed = missing.filter { !mayLack.contains($0.name) }
       let isOpen = state == .open && reason == nil
+      // Without the key it knows of no other file than the first.
+      guard !isOpen || hasKey else {
+        let isThere = there.contains("format.json")
+        return RestoreStaging(
+          state: .open, set: set, fingerprint: fingerprint, needsKey: true,
+          wanted: isThere ? [] : [RestoreFile(name: "format.json", held: 0)],
+          left: isThere ? 0 : 1, leftBytes: 0, lost: 0)
+      }
       return RestoreStaging(
         state: isOpen && needed.isEmpty ? .whole : state, set: set, fingerprint: fingerprint,
         wanted: isOpen
@@ -77,10 +88,10 @@ private let older = "20261223T033000Z-e7-s1100"
   /// The folder that somebody took along, gone after the test.
   private final class Folder {
     let place: URL
-    init(_ key: RecoveryKey, _ files: [String: Int]) throws {
+    init(_ key: RecoveryKey, _ files: [String: Int], v: Int = 1) throws {
       place = FileManager.default.temporaryDirectory.appending(
         path: "xinu-back-\(UUID().uuidString)")
-      let format = Data(#"{"v":1,"fingerprint":"\#(try key.derive().fingerprint)"}"#.utf8)
+      let format = Data(#"{"v":\#(v),"fingerprint":"\#(try key.derive().fingerprint)"}"#.utf8)
       try write("format.json", format)
       for (name, size) in files { try write(name, Data(repeating: 7, count: size)) }
     }
@@ -98,19 +109,29 @@ private let older = "20261223T033000Z-e7-s1100"
   private var manifest: String { "sets/\(newest)/manifest.age" }
   private var database: String { "sets/\(newest)/db.age" }
 
-  private func folder(_ more: [String: Int] = [:]) throws -> Folder {
+  private func folder(v: Int = 1) throws -> Folder {
     try Folder(
-      key,
-      [manifest: 40, database: 3000, "sets/\(older)/manifest.age": 9].merging(more) { $1 })
+      key, [manifest: 40, database: 3000, "sets/\(older)/manifest.age": 9], v: v)
+  }
+  /// The one file that is not sealed goes first.
+  private func format(in folder: Folder) throws -> String {
+    let file = folder.place.appending(path: CopyModel.folder).appending(path: "format.json")
+    let size = try Data(contentsOf: file).count
+    return "format.json 0-\(size)/\(size)"
   }
   private func model() -> CopyBackModel {
     let computer = computer
     return CopyBackModel(
       .init(
-        state: { computer.staging }, hasKey: { computer.hasKey },
+        state: {
+          if computer.isAnother { throw DaemonError.notVerified }
+          return computer.staging
+        },
         keep: {
+          #expect(computer.there.contains("format.json"), "it has to know the format first")
           computer.handed.append($0.fingerprint)
-          computer.hasKey = true
+          computer.hasKey = !computer.keyWaits
+          return !computer.keyWaits
         }, bring: { name, range, size, _ in try computer.take(name, range, size) },
         close: { (computer.state, computer.set, computer.fingerprint) = (.none, nil, nil) },
         sign: { computer.signed.append($0) }, isAnother: { computer.isAnother }), clock: Now())
@@ -151,7 +172,10 @@ private let older = "20261223T033000Z-e7-s1100"
     await model.look()
     await until("all is there") { model.step == .ready(lost: 2) }
     #expect(computer.handed == [print], "what follows from the key, and once")
-    #expect(computer.parts == ["\(manifest) 0-40/40", "\(database) 0-3000/3000"])
+    #expect(
+      computer.parts == [
+        try format(in: folder), "\(manifest) 0-40/40", "\(database) 0-3000/3000",
+      ])
 
     await model.place()
     let word = try #require(computer.signed.last)
@@ -160,7 +184,79 @@ private let older = "20261223T033000Z-e7-s1100"
     await model.look()
     #expect(model.step == .placing)
     computer.isAnother = true
-    await until("it is another bot") { model.step == .over }
+    await until("nobody knows") { model.step == .unsure }
+    let words = CopyBackWords.head(model.step, "Robin", now: .now)
+    #expect(words.title == "Not known yet, looking again")
+    #expect(!words.line.contains("is in place."))
+    model.leave()
+  }
+
+  @Test("a computer that knows this device again has gone back, and says why")
+  func aStrangerIsNoProof() async throws {
+    (computer.state, computer.set, computer.hasKey) = (.open, newest, true)
+    computer.fingerprint = try key.derive().fingerprint
+    let model = model()
+    await model.look()
+    #expect(model.step == .ready(lost: 0))
+    computer.isAnother = true
+    model.lineChanged()
+    #expect(model.step == .ready(lost: 0), "nobody has asked for the copy to be put in place")
+
+    await model.place()
+    model.lineChanged()
+    #expect(model.step == .unsure)
+    (computer.isAnother, computer.reason) = (false, "set_damaged")
+    await until("it is known again") { model.step == .looking }
+    #expect(model.problem == CopyBackModel.words("set_damaged"))
+  }
+
+  @Test("a copy of a newer version is told before anything is signed or sent", arguments: [2, 9])
+  func aNewerFormat(v: Int) async throws {
+    let (model, copy) = (model(), try folder(v: v))
+    await model.look()
+    await model.pick(copy.place)
+    #expect(model.step == .folder && computer.signed.isEmpty && computer.parts.isEmpty)
+    #expect(
+      model.problem?.hasPrefix("This copy comes from a newer version. Update first") == true)
+    #expect(CopyBackModel.words("schema_newer") == model.problem)
+  }
+
+  @Test("a copy whose first file cannot be read, or is that of another key, goes nowhere")
+  func anUnreadableFormat() async throws {
+    let folder = try folder()
+    let file = folder.place.appending(path: CopyModel.folder).appending(path: "format.json")
+    try Data("{".utf8).write(to: file)
+    let model = model()
+    await model.look()
+    await model.pick(folder.place)
+    #expect(model.step == .folder)
+    #expect(model.problem == CopyBackModel.words(CopyBackModel.Trouble.damaged("format.json")))
+    try FileManager.default.removeItem(at: file)
+    await model.pick(folder.place)
+    #expect(model.problem == "A file of the copy is missing in this folder.")
+
+    (computer.state, computer.set, computer.fingerprint) = (.open, newest, "0123456789abcdef")
+    let next = self.model()
+    await next.look()
+    let other = try self.folder()
+    await next.pick(other.place)
+    #expect(next.step == .folder && next.problem != nil && computer.parts.isEmpty)
+  }
+
+  @Test("the key of a device that nobody has confirmed only waits, and that is said")
+  func aKeyThatWaits() async throws {
+    (computer.state, computer.set, computer.keyWaits) = (.open, newest, true)
+    computer.fingerprint = try key.derive().fingerprint
+    let (model, folder) = (model(), try folder())
+    await model.look()
+    await model.pick(folder.place)
+    let set = try #require(CopySet(newest))
+    await until("it asks for the key") { model.step == .key(set) }
+    #expect(computer.parts == [try format(in: folder)])
+    model.typed = key.text
+    await model.goOn()
+    await until("it says so") { model.problem != nil }
+    #expect(model.problem == CopyBackModel.words("key_waits") && computer.handed.count == 1)
   }
 
   @Test("a cut goes on after what is held, and a page that comes later asks for no key")
@@ -214,7 +310,7 @@ private let older = "20261223T033000Z-e7-s1100"
     await until("tried again") { model.step == .ready(lost: 0) }
   }
 
-  @Test(arguments: ["not_configured", "no_room", "other_key", "destination_missing"])
+  @Test(arguments: ["not_configured", "no_room", "place_other_key", "destination_missing"])
   func whatOnlyTheOtherOneCanMendIsSaid(reason: String) throws {
     let words = CopyBackModel.words(CopyBackModel.Trouble.reason(reason))
     #expect(words.contains("the one who runs") || words.contains("The one who runs"))

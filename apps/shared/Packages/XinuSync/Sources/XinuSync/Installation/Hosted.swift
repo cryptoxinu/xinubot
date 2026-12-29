@@ -23,8 +23,10 @@ extension Workspace {
 
   /// Hands over what follows from the recovery key (R-252). The key itself stays with the person.
   public func keep(working bundle: KeyBundle) async throws {
-    let text = String(decoding: try JSONEncoder().encode(bundle), as: UTF8.self)
-    try await keep(secret: text, as: .workingKey)
+    try await keep(secret: Self.text(of: bundle), as: .workingKey)
+  }
+  private static func text(of bundle: KeyBundle) throws -> String {
+    String(decoding: try JSONEncoder().encode(bundle), as: UTF8.self)
   }
 
   /// The sealed files of the newest whole backup. Without a set there is none yet.
@@ -63,6 +65,11 @@ extension Workspace {
   /// What of it is there and what is missing. Without a signature for one, nothing is.
   public func staging() async throws -> RestoreStaging { try await read("/restore/staging") }
 
+  /// Hands over what opens the copy. The key in force there stays as it is. False: it waits until this device was confirmed.
+  public func keep(coming bundle: KeyBundle) async throws -> Bool {
+    try await keep(secret: Self.text(of: bundle), as: .comingKey)
+  }
+
   /// Some bytes of one of its files, as it lies in this folder. None of them: the computer has all of it, and looks at it
   /// again.
   @concurrent nonisolated public func bring(
@@ -70,12 +77,10 @@ extension Workspace {
   ) async throws -> RestorePart {
     let (parts, place) = try Self.place(of: name, in: folder)
     let piece = try Self.piece(range, of: place)
-    let head =
-      range.isEmpty
-      ? "bytes */\(size)" : "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(size)"
+    let path =
+      "/restore/staging/\(parts.joined(separator: ":"))?from=\(range.lowerBound)&of=\(size)"
     return try await engine.transfers.inTurn(.up, name) {
-      try await engine.provenForFiles().bring(
-        piece, as: head, to: "/restore/staging/\(parts.joined(separator: ":"))")
+      try await engine.provenForFiles().bring(piece, to: path)
     }
   }
 
@@ -109,13 +114,10 @@ extension Workspace {
 }
 
 extension Daemon {
-  /// A part of a file of the copy. Which part, the head says.
-  fileprivate func bring(_ piece: Data, as range: String, to path: String) async throws
-    -> RestorePart
-  {
-    var (request, nonce) = try signed(
+  /// A part of a file of the copy. Which part, the address says, and it is signed.
+  fileprivate func bring(_ piece: Data, to path: String) async throws -> RestorePart {
+    let (request, nonce) = try signed(
       "PUT", path, piece, type: "application/octet-stream", mutation: false)
-    request.headers["Content-Range"] = range
     let answer = try await transport.send(request)
     try check(answer, digest: sha256Hex(answer.body), nonce)
     guard let part = try? JSONDecoder().decode(RestorePart.self, from: answer.body) else {

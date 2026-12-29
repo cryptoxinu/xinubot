@@ -161,8 +161,12 @@ final class RestoreFlow {
     key = KeyForm(clock: parts.clock)
   }
 
+  /// The owner of what is here sits at this Mac. Otherwise nothing is restored from this window (R-725).
+  var isOwnMac: Bool { !parts.service.installation.isHosted }
+
   func open(_ chosen: URL) async {
     fault = nil
+    guard isOwnMac else { return }
     isReading = true
     defer { isReading = false }
     do {
@@ -294,12 +298,10 @@ final class RestoreFlow {
         return Stop(title: Stop.wayBack, line: line)
       }
       var stop = Stop(
-        line: line, mayMove: journal.isBeforePlacing, mayLeave: look.mayBeGivenUp,
+        line: line, mayMove: journal.isBeforePlacing && isOwnMac, mayLeave: look.mayBeGivenUp,
         before: parts.aside.before)
       // On the computer of another person nobody sees here what their files are called.
-      if let error = journal.error, RestoreTrouble.ofFiles.contains(error),
-        !parts.service.installation.isHosted
-      {
+      if let error = journal.error, RestoreTrouble.ofFiles.contains(error), isOwnMac {
         stop.files = parts.files.lost()
       }
       // As it was found last. Another look at the disk follows.
@@ -326,14 +328,15 @@ final class RestoreFlow {
   private func needsWord(_ report: RestoreReport) -> Bool {
     report.isWayBack
       ? parts.service.needsWord(forWayBackTo: report.epoch)
-      : !parts.service.hasAccepted(epoch: report.epoch)
+      // On the computer of another person its owner reads it, on their own device.
+      : isOwnMac && !parts.service.hasAccepted(epoch: report.epoch)
   }
   /// The daemon has said whether there is something to read.
   @ObservationIgnored private(set) var knowsReport = false
 
   /// The next older one, where the one that was taken does not hold. It lies on the disk of the backups.
   func lookForOlder() async {
-    guard case .stopped = stage, case .underWay(let journal) = parts.files.look(),
+    guard isOwnMac, case .stopped = stage, case .underWay(let journal) = parts.files.look(),
       journal.isRestore, journal.isBeforePlacing,
       let error = journal.error, RestoreTrouble.isOfTheSet(error), let now = SetName(journal.set)
     else { return }

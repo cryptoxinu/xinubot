@@ -274,7 +274,10 @@ function checkRoute(
   if (!ROUTE.test(id)) say('route-name', id);
   if (!['device', 'none', 'node'].includes(r.auth)) say('route-auth', id);
   const read = /^(GET|WS) /.test(id);
-  if (read ? r.mutation || r.request !== undefined : r.query !== undefined) say('route-method', id);
+  // Of a body that is bytes alone, the address says what they are.
+  const isBytes = (r.request as { 'x-bytes'?: boolean } | undefined)?.['x-bytes'] === true;
+  if (read ? r.mutation || r.request !== undefined : r.query !== undefined && !isBytes)
+    say('route-method', id);
   if (r.mutation !== op) say('mutation-client-op', id);
   if (r.transient === true && !r.mutation) say('route-transient', id);
   if (r.approvalKey !== undefined && (r.approvalKey.length === 0 || r.auth !== 'device')) {

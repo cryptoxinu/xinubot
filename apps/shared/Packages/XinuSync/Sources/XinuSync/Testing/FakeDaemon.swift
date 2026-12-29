@@ -819,8 +819,7 @@
         let body =
           if request.method == "PUT", path.hasPrefix(Self.toStaging) {
             try takePart(
-              of: String(path.dropFirst(Self.toStaging.count)), request.body.whole(),
-              as: request.headers["Content-Range"] ?? "")
+              of: String(path.dropFirst(Self.toStaging.count)), request.body.whole())
           } else {
             try await answer(request.method, path, request.body.whole(), device)
           }
@@ -842,14 +841,14 @@
     }
 
     /// A part of a person's own copy that comes back (R-725). It goes on where the last one ended.
-    private func takePart(of name: String, _ piece: Data, as range: String) throws -> Data {
+    private func takePart(of address: String, _ piece: Data) throws -> Data {
+      guard let part = address.wholeMatch(of: /([^?]+)\?from=([0-9]+)&of=([0-9]+)/),
+        let from = Int(part.2), let total = Int(part.3), from + piece.count <= total,
+        !piece.isEmpty || from == total
+      else { throw refusal(.invalidArgument) }
+      let name = String(part.1)
       let held = brought[name] ?? Data()
-      let total = range.split(separator: "/").last.flatMap { Int($0) } ?? 0
-      let isRight =
-        piece.isEmpty
-        ? range == "bytes */\(total)" && held.count == total
-        : range == "bytes \(held.count)-\(held.count + piece.count - 1)/\(total)"
-      guard isRight else {
+      guard from == held.count else {
         throw refusal(
           .conflict, ["reason": .string("offset"), "held": .integer(Int64(held.count))])
       }

@@ -82,9 +82,8 @@ struct CopyBackPage: View {
   private static func face(_ step: CopyBackModel.Step) -> AvatarState {
     switch step {
     case .folder, .key, .signing, .ready: .needs
-    case .looking, .sending, .placing: .waiting
+    case .looking, .sending, .placing, .unsure: .waiting
     case .used: .asleep
-    case .over: .done
     }
   }
 
@@ -112,7 +111,7 @@ struct CopyBackPage: View {
       Pill("Put it in place", size: .large, id: "copyback.place") { Task { await model.place() } }
         .disabled(model.isBusy || !isLive)
       end
-    case .used, .placing, .over: EmptyView()
+    case .used, .placing, .unsure: EmptyView()
     }
   }
   private var end: some View {
@@ -165,12 +164,12 @@ enum CopyBackWords {
     case .placing:
       (
         "Your bot is coming back",
-        "That can take some minutes, and the computer does not answer meanwhile. If it does not work, what was there before comes back."
+        "That can take some minutes, and the computer does not answer meanwhile. If it does not work, what is there now stays."
       )
-    case .over:
+    case .unsure:
       (
-        "Your copy is in place",
-        "This \(Compat.deviceWord) is a new device to it. Ask \(host) for a new code, pair again, and type your recovery key when you are asked."
+        "Not known yet, looking again",
+        "The computer does not know this \(Compat.deviceWord) any more. That is so once your copy is in place, and nothing here can prove it. Ask \(host) for a new code and pair again: your bot then says itself what has come back. Have your recovery key ready."
       )
     }
   }

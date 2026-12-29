@@ -27,8 +27,8 @@ declare module '../host.ts' {
   interface PortMap {
     /** A sealed file of the person's own copy, for the gateway, which sends it by range. */
     relayFiles: Pick<Relay, 'file'>;
-    /** The parts of a copy that comes back, for the gateway, which reads them from the line (R-725). */
-    restoreParts: Pick<Incoming, 'part'>;
+    /** The parts and the key of a copy that comes back, for the gateway, which reads them from the line (R-725). */
+    restoreParts: Pick<Incoming, 'part' | 'checkKey' | 'tookKey'>;
   }
 }
 
@@ -69,6 +69,10 @@ export function installationModule(o: {
         ...{ clock: h.clock, log: h.log, root: o.dir.root },
         ...(o.free === undefined ? {} : { free: o.free }),
         changed: () => h.store.tx((t) => place.changed(t)),
+        ended(t) {
+          h.port('audit').append(t, { kind: 'restore.closed', body: { why: 'untouched' } });
+          place.changed(t);
+        },
       });
       incoming = back;
       h.provide('restoreParts', {
@@ -76,6 +80,11 @@ export function installationModule(o: {
           requireHosted(place);
           return back.part(name, head, bytes);
         },
+        async checkKey(value) {
+          requireHosted(place);
+          await back.checkKey(value);
+        },
+        tookKey: (t) => back.tookKey(t),
       });
       h.extend('hostAnswers', (host) =>
         host.handle('daemon.installation_changed', () => {
@@ -98,13 +107,14 @@ export function installationModule(o: {
         incoming?.reconcile(t);
       });
     },
-    work() {
-      if (o.rescues !== true) place.begin();
-      return Promise.resolve();
+    async work() {
+      if (o.rescues === true) return;
+      place.begin();
+      if (place.hosted()) await incoming?.work();
     },
     async stop() {
       place.stop();
-      incoming?.stop();
+      await incoming?.stop();
       await place.idle();
     },
   };
@@ -208,7 +218,7 @@ function mountIncoming(h: Host, place: InstallationService, back: Incoming): voi
       const { set, fingerprint } = signed;
       h.port('audit').append(t, { kind: 'restore.opened', body: { set, deviceId } });
       place.changed(t);
-      // What is wanted takes a look at the place of the backups. The device asks for it next.
+      // The device asks next what is wanted.
       return {
         status: 200,
         response: { state: 'open', set, fingerprint, wanted: [], left: 0, leftBytes: 0, lost: 0 },
@@ -234,19 +244,12 @@ function mountIncoming(h: Host, place: InstallationService, back: Incoming): voi
   });
 
   mount<RouteInput, RestoreStaging>('POST /restore/staging/close', {
-    async prepare() {
-      requireHosted(place);
-      await back.close();
-    },
     handle(t, _q, { deviceId }) {
+      requireHosted(place);
       if (back.closed(t)) {
         h.port('audit').append(t, { kind: 'restore.closed', body: { deviceId } });
         place.changed(t);
-        openOf(t).afterCommit.push(() => {
-          back.forget();
-          const backups = h.port('backupService');
-          if (backups.state() !== 'not_configured') backups.begin('owner');
-        });
+        openOf(t).afterCommit.push(() => back.forget());
       }
       return { status: 200, response: { state: 'none', wanted: [], left: 0, leftBytes: 0, lost: 0 } };
     },

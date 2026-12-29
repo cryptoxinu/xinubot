@@ -73,6 +73,8 @@ export async function fetchSet(o: {
   /** Reads only these of the blobs and keeps none; without it all of them come. */
   sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   free?: () => Promise<number>;
+  /** The sealed files are on this volume already (R-725). */
+  isHere?: true;
   isTest?: true;
   /** The version that restores. A test has none: it reads what this Mac has made itself. */
   version?: string;
@@ -109,7 +111,7 @@ export async function fetchSet(o: {
     ...m.files.filter((f) => !here.has(placeOf(f))),
     ...(sample === undefined ? blobs.filter((b) => !here.has(join(parts.blobs, b.plain))) : []),
   ];
-  await room(files, toFetch, [...m.files, ...blobs], o.free);
+  await room(files, toFetch, [...m.files, ...blobs], o.isHere === true ? 1 : 2, o.free);
 
   for (const f of m.files) {
     const to = placeOf(f);
@@ -343,13 +345,14 @@ async function hereAlready(
 }
 
 /**
- * Whether there is room for these parts, which are still to be fetched. `all` of the set: each is on this disk twice for a
- * moment, sealed and opened, and the largest must fit so.
+ * Whether there is room for these parts, which are still to be fetched. `all` of the set: each is on this disk for a moment
+ * so many `times`, sealed and opened, and the largest must fit so. One that was brought here lies here sealed already.
  */
 async function room(
   files: RestoreFiles,
   parts: readonly { size: number }[],
   all: readonly { size: number }[],
+  times: 1 | 2,
   free = async () => {
     const { bavail, bsize } = await statfs(files.root);
     return bavail * bsize;
@@ -357,7 +360,7 @@ async function room(
 ): Promise<void> {
   const sum = parts.reduce((so, p) => so + p.size, 0);
   const largest = all.reduce((most, p) => Math.max(most, p.size), 0);
-  if ((await free()) - sum - 2 * largest < DISK_FLOOR)
+  if ((await free()) - sum - times * largest < DISK_FLOOR)
     throw new XinuError('disk_low', 'there is no room for this backup');
 }
 

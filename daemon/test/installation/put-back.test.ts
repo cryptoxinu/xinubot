@@ -1,377 +1,351 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { InstallationView, JsonObject, RestoreFile, RestoreStaging } from '@xinu/proto';
-import type { BackupManifest } from '../../src/backup/manifest.ts';
-import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { work } from '../../src/backup/work.ts';
-import { partHead } from '../../src/installation/incoming.ts';
-import { RestoreFiles } from '../../src/restore/journal.ts';
-import type { FixtureMap } from '../support/fake-helper.ts';
-import { joins, signs } from '../support/hosted.ts';
-import { until } from '../support/model-lab.ts';
+import { DISK_FLOOR } from '../../src/engine/disk.ts';
+import { partOf } from '../../src/installation/incoming.ts';
+import {
+  type Copy,
+  PART,
+  PLACE,
+  addressOf,
+  asked,
+  bytesIn,
+  changeManifest,
+  closeCopy,
+  givenUp,
+  handKey,
+  newBot,
+  openCopy,
+  placeCopy,
+  reasonOf,
+  sendAll,
+  sendFile,
+  sendPart,
+  sessionIn,
+  startedAgain,
+  stateOf,
+  takenAlong,
+} from '../support/copy-back.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import type { Answer, ScriptedDevice } from '../support/scripted-client.ts';
-import { tempRoot } from '../support/temp-store.ts';
-import { rested, says } from '../support/used-daemon.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
-const [ONE, OTHER] = ['Robin', 'Kim'];
-const PLACE = '/restore/staging';
-const PART = 64 * 1024;
-
-const newDisk = (t: TestContext): string => {
-  const disk = join(dirname(tempRoot(t)), `disk-${randomBytes(4).toString('hex')}`);
-  mkdirSync(disk);
-  return disk;
-};
-
-interface Copy {
-  folder: string;
-  set: string;
-  key: KeyBundle;
-  paper: Uint8Array;
-}
-/** What a person has taken along from the computer of one operator: the sealed files of one set, and the key on paper. */
-async function takenAlong(t: TestContext): Promise<Copy> {
-  const [disk, folder, paper] = [newDisk(t), newDisk(t), randomBytes(32)];
-  const key = await deriveBundle(paper);
-  const d = await wholeDaemon(t, [says('It is noted.')], {
-    ...{ hosted: { operatorName: ONE }, backup: { root: disk, key: JSON.stringify(key) } },
-  });
-  const thread = await d.thread();
-  const text = Buffer.from('a list that the person has sent\n');
-  await d.phone.raw('POST', '/blobs', new Uint8Array(text), { headers: { 'content-type': 'text/plain' } });
-  await d.ask(thread, 'remember the word marzipan');
-  await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
-  const [set] = (await rested(d)).sets;
-  await d.host.port('backupService').idle();
-  await d.stop();
-  cpSync(disk, folder, { recursive: true });
-  return { folder, set: set?.name ?? assert.fail('no set'), key, paper };
-}
-
-interface Joined {
-  d: WholeDaemon;
-  disk: string;
-  /** The place and the key that the person's phone has handed over. */
-  ready(key: KeyBundle): Promise<void>;
-}
-/** A new bot of the same person with another operator. Nothing was said to it yet. */
-async function newBot(t: TestContext, fixtures: FixtureMap = {}): Promise<Joined> {
-  const disk = newDisk(t);
-  const d = await wholeDaemon(t, [says('Hello.')], {
-    ...{ hosted: { operatorName: OTHER }, backup: { root: disk, key: '' } },
-    fixtures: { 'backup.place_back': { ok: true }, ...fixtures },
-  });
-  d.mac.secrets.delete('backup.key');
-  return {
-    ...{ d, disk },
-    async ready(key) {
-      await d.phone.change('POST', '/secrets/backup.key', { value: JSON.stringify(key) });
-      await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
-    },
-  };
-}
-
-const state = async (phone: ScriptedDevice): Promise<RestoreStaging> =>
-  (await phone.call('GET', PLACE)) as unknown as RestoreStaging;
-const said = (
-  phone: ScriptedDevice,
-  step: 'open' | 'place',
-  c: Copy,
-  change: JsonObject = {},
-): JsonObject => ({
-  authority: signs(phone, {
-    ...{ set: c.set, fingerprint: c.key.fingerprint, without: 0 },
-    ...change,
-    kind: 'restore',
-    step,
-  }),
-});
-const open = (phone: ScriptedDevice, c: Copy, change: JsonObject = {}): Promise<JsonObject> =>
-  phone.change('POST', PLACE, said(phone, 'open', c, change));
-
-function send(
-  phone: ScriptedDevice,
-  name: string,
-  bytes: Uint8Array,
-  range: string,
-  signedBody?: string,
-): Promise<Answer> {
-  return phone.raw('PUT', `${PLACE}/${name.replaceAll('/', ':')}`, bytes, {
-    headers: { 'content-range': range },
-    ...(signedBody === undefined ? {} : { signedBody }),
-  });
-}
-/** One file as the app sends it, from where the computer says that it stands. */
-async function sendFile(phone: ScriptedDevice, c: Copy, { name, held }: RestoreFile): Promise<void> {
-  const whole = readFileSync(join(c.folder, name));
-  for (let from = held; from < whole.length; from += PART) {
-    const part = whole.subarray(from, from + PART);
-    const got = await send(phone, name, part, `bytes ${from}-${from + part.length - 1}/${whole.length}`);
-    assert.equal(got.status, 200, `${name} ${got.bytes.toString()}`);
-    assert.deepEqual(got.body, { held: from + part.length, whole: from + part.length === whole.length });
-  }
-}
-/** As the app does it: it asks what is wanted, sends that, and asks again. */
-async function sendAll(phone: ScriptedDevice, c: Copy): Promise<RestoreStaging> {
-  for (let i = 0; i < 20; i++) {
-    const now = await state(phone);
-    const there = now.wanted.filter((f) => existsSync(join(c.folder, f.name)));
-    if (now.state !== 'open' || there.length === 0) return now;
-    for (const file of there) await sendFile(phone, c, file);
-  }
-  return assert.fail('it never ends');
-}
-const reasonOf = (a: Answer): unknown => (a.body['details'] as JsonObject | undefined)?.['reason'];
-
-/** The same phone at a daemon that has started again. */
-function phoneAt(d: WholeDaemon, was: ScriptedDevice): ScriptedDevice {
-  const { sign, approve, id, epoch, daemonPub } = was;
-  return Object.assign(d.device('phone'), { sign, approve, id, epoch, daemonPub });
-}
-
-test('restore.staging: a copy goes back in parts, and with the second signature Xinu Host puts it in place', async (t) => {
-  const c = await takenAlong(t);
-  const { d, disk, ready } = await newBot(t);
-  assert.equal((await state(d.phone)).state, 'none');
-  await open(d.phone, c);
-  // The operator has given no place yet.
-  assert.deepEqual([(await state(d.phone)).state, (await state(d.phone)).reason], ['open', 'not_configured']);
-  await ready(c.key);
-
-  const first = await state(d.phone);
-  assert.deepEqual(first.wanted, [{ name: `sets/${c.set}/manifest.age`, held: 0 }]);
-  const early = await send(d.phone, `sets/${c.set}/db.age`, new Uint8Array(1), 'bytes 0-0/1');
-  assert.equal(reasonOf(early), 'no_manifest');
-  await assert.rejects(
-    d.phone.change('POST', `${PLACE}/place`, said(d.phone, 'place', c)),
-    { code: 'conflict' },
-    'nothing is there yet',
-  );
-
-  await sendFile(d.phone, c, first.wanted[0] ?? assert.fail());
-  const known = await state(d.phone);
-  assert.ok(known.left >= 2 && known.leftBytes > 0);
-  // No one takes half of it for a set, and no backup is made meanwhile.
-  assert.ok(!existsSync(join(disk, 'sets', c.set, 'manifest.age')));
-  await assert.rejects(d.host.port('backupService').run('owner'), (e: { details?: JsonObject }) => {
-    assert.equal(e.details?.['reason'], 'restore_open');
+const FORMAT = { name: 'format.json', held: 0 };
+const manifestOf = (c: Copy): string => `sets/${c.set}/manifest.age`;
+/** Of a refusal that a promise ends with. */
+const saying =
+  (reason: string) =>
+  (e: { answer?: Answer }): boolean => {
+    assert.equal(e.answer === undefined ? undefined : reasonOf(e.answer), reason);
     return true;
-  });
+  };
 
+test('restore.staging: a copy comes in parts into a folder of its own, and nothing else changes until Xinu Host is asked', async (t) => {
+  const c = await takenAlong(t);
+  const { d, disk } = await newBot(t);
+  // This one has a recovery key already, and the folder for its backups is still empty.
+  const live = JSON.stringify(await deriveBundle(randomBytes(32)));
+  d.mac.secrets.set('backup.key', live);
+  assert.equal((await stateOf(d.phone)).state, 'none');
+  await openCopy(d.phone, c);
+
+  // The mark of the format needs no key, and is looked at before anything else is taken.
+  const first = await stateOf(d.phone);
+  assert.deepEqual([first.state, first.needsKey, first.wanted], ['open', true, [FORMAT]]);
+  const early = await sendPart(d.phone, manifestOf(c), new Uint8Array(1), { from: 0, of: 1 });
+  assert.equal(reasonOf(early), 'no_format');
+  await sendFile(d.phone, c, FORMAT);
+  const marked = await stateOf(d.phone);
+  assert.deepEqual([marked.state, marked.needsKey, marked.wanted, marked.left], ['open', true, [], 0]);
+  const keyless = await sendPart(d.phone, manifestOf(c), new Uint8Array(1), { from: 0, of: 1 });
+  assert.equal(reasonOf(keyless), 'needs_key');
+
+  await assert.rejects(handKey(d.phone, await deriveBundle(randomBytes(32))), saying('other_key'));
+  await assert.rejects(d.phone.change('POST', '/secrets/backup.incoming', { value: 'a key' }), {
+    code: 'invalid_argument',
+  });
+  assert.ok(!d.mac.secrets.has('backup.incoming'));
+  await handKey(d.phone, c.key);
+  assert.deepEqual((await stateOf(d.phone)).wanted, [{ name: manifestOf(c), held: 0 }]);
+  const next = await sendPart(d.phone, `sets/${c.set}/db.age`, new Uint8Array(1), { from: 0, of: 1 });
+  assert.equal(reasonOf(next), 'no_manifest');
+  await assert.rejects(placeCopy(d.phone, c), saying('not_whole'));
+
+  await sendFile(d.phone, c, { name: manifestOf(c), held: 0 });
+  const known = await stateOf(d.phone);
+  assert.ok(known.left >= 2 && known.leftBytes > 0 && known.needsKey === undefined);
   const all = await sendAll(d.phone, c);
   assert.deepEqual([all.set, all.fingerprint], [c.set, c.key.fingerprint]);
   assert.deepEqual([all.state, all.left, all.lost], ['whole', 0, 0]);
-  assert.deepEqual(
-    readdirSync(join(d.root, 'restore', 'incoming', 'half')),
-    [],
-    'one file at most lies here',
-  );
-  assert.ok(!existsSync(join(disk, 'sets', c.set, 'manifest.age')));
+  const at = sessionIn(d.root);
+  assert.deepEqual(readdirSync(at.half), [], 'one file at most is on its way');
 
-  await assert.rejects(d.phone.change('POST', `${PLACE}/place`, said(d.phone, 'place', c, { without: 1 })), {
-    code: 'approval_mismatch',
-  });
-  await assert.rejects(d.phone.change('POST', `${PLACE}/place`, said(d.phone, 'open', c)), {
-    code: 'approval_mismatch',
-  });
-  const placed = await d.phone.change('POST', `${PLACE}/place`, said(d.phone, 'place', c));
-  assert.equal(placed['state'], 'placing');
-  const asked = (): JsonObject | undefined =>
-    d.mac.calls.find((x) => x.method === 'backup.place_back')?.params as JsonObject | undefined;
-  await until('Xinu Host is asked', () => asked() !== undefined);
-  assert.deepEqual(asked()?.['without'], []);
-  const { body } = asked()?.['authority'] as { body: string };
-  const signed = JSON.parse(body) as JsonObject;
+  await assert.rejects(placeCopy(d.phone, c, { without: 1 }), { code: 'approval_mismatch' });
+  await assert.rejects(placeCopy(d.phone, c, { step: 'open' }), { code: 'approval_mismatch' });
+  assert.equal((await placeCopy(d.phone, c))['state'], 'placing');
+  // From here on nothing may be kept that the switch would take along.
+  await assert.rejects(d.thread(), saying('placing'));
+  await until('Xinu Host is asked', () => asked(d) !== undefined);
+  const { authority, without, session } = asked(d) ?? assert.fail();
+  assert.deepEqual([without, session], [[], at.id]);
+  const signed = JSON.parse(authority.body) as JsonObject;
   assert.deepEqual([signed['step'], signed['set']], ['place', c.set]);
-  const names = [
-    'format.json',
-    'claim.age',
-    'ledger.age',
-    `sets/${c.set}/manifest.age`,
-    `sets/${c.set}/db.age`,
-  ];
-  for (const name of names)
-    assert.deepEqual(readFileSync(join(disk, name)), readFileSync(join(c.folder, name)), name);
-
-  // Xinu Host ends the daemon, puts aside what is here, and starts it with the journal of a restore.
-  await d.stop();
-  const root = join(tempRoot(t), 'placed');
-  mkdirSync(join(root, 'restore'), { recursive: true, mode: 0o700 });
-  new RestoreFiles(root).write({
-    ...{ v: 1, kind: 'restore', set: c.set, minEpoch: 2, step: 'begun', startedAt: Date.now(), without: [] },
+  for (const name of ['format.json', 'claim.age', 'ledger.age', manifestOf(c), `sets/${c.set}/db.age`])
+    assert.deepEqual(readFileSync(join(at.copy, name)), readFileSync(join(c.folder, name)), name);
+  const [install] = d.rows("SELECT value FROM meta WHERE key = 'install_id'");
+  assert.deepEqual(JSON.parse(readFileSync(at.about, 'utf8')), {
+    ...{ v: 1, set: c.set, installId: install?.['value'] },
   });
-  const back = await wholeDaemon(t, [], {
-    ...{ hosted: { operatorName: OTHER }, backup: { root: disk, key: JSON.stringify(c.key) } },
-    again: { root, secrets: {} },
-  });
-  const words = back
-    .rows("SELECT blocks FROM messages WHERE source = 'owner'")
-    .map((r) => String(r['blocks']));
-  assert.ok(words.some((w) => w.includes('marzipan')));
-  // The person comes in with the code at the host and the key on their paper, and signs anew who runs the computer.
-  const phone = back.device('phone');
-  await joins(phone, back.host.port('pairing').begin().qr, c.paper);
-  const view = (await phone.call('GET', '/installation')) as unknown as InstallationView;
-  assert.deepEqual([view.hosted, view.operatorName, view.notice], [true, OTHER, 'pending']);
+  assert.deepEqual(bytesIn(disk), {}, 'nothing has gone to the place of the backups');
+  assert.equal(d.mac.secrets.get('backup.key'), live, 'the key in force is the same');
 });
 
 test('restore.staging: a part that is wrong changes nothing, and the next one goes on after what is held', async (t) => {
   const c = await takenAlong(t);
-  const { d, disk, ready } = await newBot(t);
-  await open(d.phone, c);
-  await ready(c.key);
-  const manifest = `sets/${c.set}/manifest.age`;
+  const { d, disk } = await newBot(t);
+  await openCopy(d.phone, c);
+  await sendFile(d.phone, c, FORMAT);
+  await handKey(d.phone, c.key);
+  const manifest = manifestOf(c);
   const whole = readFileSync(join(c.folder, manifest));
-  const [size, half] = [whole.length, Math.floor(whole.length / 2)];
+  const [of, half] = [whole.length, Math.floor(whole.length / 2)];
+  const begins = whole.subarray(0, half);
 
-  const forged = await send(
-    d.phone,
-    manifest,
-    whole.subarray(0, half),
-    `bytes 0-${half - 1}/${size}`,
-    'ab'.repeat(32),
-  );
+  const forged = await sendPart(d.phone, manifest, begins, { from: 0, of }, { signedBody: 'ab'.repeat(32) });
   assert.equal(forged.body['code'], 'bad_signature');
-  assert.equal((await state(d.phone)).wanted[0]?.held, 0, 'none of it stays');
+  // Which bytes these are is signed too: nobody on the way can say that they are others.
+  for (const [from, size] of [
+    [1, of],
+    [0, of + 1],
+  ] as const) {
+    const signedPath = `/v1${addressOf(manifest, 0, of)}`;
+    const moved = await sendPart(d.phone, manifest, begins, { from, of: size }, { signedPath });
+    assert.equal(moved.body['code'], 'bad_signature');
+  }
+  const bare = `${PLACE}/${manifest.replaceAll('/', ':')}`;
+  for (const query of ['', '?from=0', `?from=0&of=${of}&more=1`, '?from=-1&of=9', `?from=0&of=${half - 1}`]) {
+    const got = await d.phone.raw('PUT', `${bare}${query}`, begins);
+    assert.equal(got.body['code'], 'invalid_argument', query);
+  }
+  assert.equal((await stateOf(d.phone)).wanted[0]?.held, 0, 'none of it stays');
 
-  assert.equal(
-    (await send(d.phone, manifest, whole.subarray(0, half), `bytes 0-${half - 1}/${size}`)).status,
-    200,
-  );
-  assert.equal((await state(d.phone)).wanted[0]?.held, half);
-  const again = await send(d.phone, manifest, whole.subarray(0, half), `bytes 0-${half - 1}/${size}`);
+  assert.equal((await sendPart(d.phone, manifest, begins, { from: 0, of })).status, 200);
+  assert.equal((await stateOf(d.phone)).wanted[0]?.held, half);
+  const again = await sendPart(d.phone, manifest, begins, { from: 0, of });
   assert.deepEqual([reasonOf(again), (again.body['details'] as JsonObject)['held']], ['offset', half]);
-  const other = await send(d.phone, 'claim.age', new Uint8Array(4), 'bytes 0-3/4');
+  const other = await sendPart(d.phone, 'claim.age', new Uint8Array(4), { from: 0, of: 4 });
   assert.equal(reasonOf(other), 'other_file');
 
   // The rest is of another file: the seal does not hold, and it begins anew.
-  const bad = await send(d.phone, manifest, new Uint8Array(size - half), `bytes ${half}-${size - 1}/${size}`);
+  const bad = await sendPart(d.phone, manifest, new Uint8Array(of - half), { from: half, of });
   assert.equal(reasonOf(bad), 'not_as_sent');
-  assert.equal((await state(d.phone)).wanted[0]?.held, 0);
+  assert.equal((await stateOf(d.phone)).wanted[0]?.held, 0);
 
   await sendFile(d.phone, c, { name: manifest, held: 0 });
   const db = `sets/${c.set}/db.age`;
   const { length } = readFileSync(join(c.folder, db));
-  const large = await send(d.phone, db, new Uint8Array(1), `bytes 0-0/${length + 1}`);
+  const large = await sendPart(d.phone, db, new Uint8Array(1), { from: 0, of: length + 1 });
   assert.equal(large.body['code'], 'invalid_argument');
   for (let from = 0; from < length; from += PART) {
-    const to = Math.min(from + PART, length) - 1;
-    const got = await send(d.phone, db, new Uint8Array(to - from + 1), `bytes ${from}-${to}/${length}`);
-    assert.equal(reasonOf(got), to === length - 1 ? 'not_as_sent' : undefined);
+    const part = new Uint8Array(Math.min(PART, length - from));
+    const got = await sendPart(d.phone, db, part, { from, of: length });
+    assert.equal(reasonOf(got), from + part.length === length ? 'not_as_sent' : undefined);
   }
-  assert.ok(!existsSync(join(disk, db)), 'nothing that is damaged gets to the place of the backups');
-  for (const name of ['blobs/../x.age', `blobs/${'0'.repeat(64)}.age`, 'format.json'])
+  const { copy } = sessionIn(d.root);
+  assert.ok(!existsSync(join(copy, db)), 'nothing that is damaged is counted as there');
+  for (const name of ['blobs/../x.age', `blobs/${'0'.repeat(64)}.age`])
     assert.equal(
-      (await send(d.phone, name, new Uint8Array(1), 'bytes 0-0/1')).body['code'],
+      (await sendPart(d.phone, name, new Uint8Array(1), { from: 0, of: 1 })).body['code'],
       'not_found',
       name,
     );
   assert.equal((await sendAll(d.phone, c)).state, 'whole');
+
+  // The disk has changed a file since, and it is as long as before. Its name and its size prove nothing.
+  const path = join(copy, db);
+  writeFileSync(path, readFileSync(path).fill(7, length - 9));
+  await placeCopy(d.phone, c);
+  await untilTold('it is found', async () => (await stateOf(d.phone)).state !== 'placing');
+  const found = await stateOf(d.phone);
+  assert.deepEqual([found.state, found.reason, found.left], ['open', 'not_as_sent', 1]);
+  assert.equal(found.wanted[0]?.name, db);
+  assert.ok(asked(d) === undefined, 'Xinu Host hears nothing of it');
+  assert.equal((await sendAll(d.phone, c)).state, 'whole');
+  assert.deepEqual(bytesIn(disk), {});
 });
 
-test('restore.staging: only an empty bot takes one, for the key that was signed for, while it is open and there is room', async (t) => {
+test('restore.staging: only a bot that nobody has used takes one, for the key that was signed for, while there is room', async (t) => {
   const c = await takenAlong(t);
-  let free: number | null = null;
-  const { d, ready } = await newBot(t, {
-    'backup.stat': () => ({ present: true, freeBytes: free, sameVolumeAsData: false }),
-  });
-  const closed = await send(d.phone, `sets/${c.set}/manifest.age`, new Uint8Array(1), 'bytes 0-0/1');
+  let free = 1e12;
+  const { d, disk } = await newBot(t, { freeForCopy: () => Promise.resolve(free) });
+  const closed = await sendPart(d.phone, 'format.json', new Uint8Array(1), { from: 0, of: 1 });
   assert.equal(reasonOf(closed), 'not_open');
-  await assert.rejects(open(d.phone, c, { set: 'a-set' }), { code: 'invalid_argument' });
-  await assert.rejects(open(d.phone, c, { set: '29990115T030000Z-e1-s12' }), { code: 'conflict' });
-  await open(d.phone, c);
-  await open(d.phone, c);
-  await assert.rejects(open(d.phone, c, { fingerprint: '0'.repeat(16) }), { code: 'conflict' });
+  await assert.rejects(handKey(d.phone, c.key), saying('not_open'));
+  await assert.rejects(openCopy(d.phone, c, { set: 'a-set' }), { code: 'invalid_argument' });
+  await assert.rejects(openCopy(d.phone, c, { without: 1 }), { code: 'invalid_argument' });
+  await assert.rejects(openCopy(d.phone, c, { set: '29990115T030000Z-e1-s12' }), saying('clock_wrong'));
+  await openCopy(d.phone, c);
+  await openCopy(d.phone, c);
+  await assert.rejects(openCopy(d.phone, c, { fingerprint: '0'.repeat(16) }), saying('restore_open'));
+  await sendFile(d.phone, c, FORMAT);
+  await handKey(d.phone, c.key);
 
-  await ready(await deriveBundle(randomBytes(32)));
-  assert.equal((await state(d.phone)).reason, 'other_key');
-  await ready(c.key);
-
-  free = 1024;
-  const file = { name: `sets/${c.set}/manifest.age`, held: 0 };
-  const whole = readFileSync(join(c.folder, file.name));
-  const full = await send(d.phone, file.name, whole, `bytes 0-${whole.length - 1}/${whole.length}`);
+  const name = manifestOf(c);
+  const whole = readFileSync(join(c.folder, name));
+  const of = whole.length;
+  free = DISK_FLOOR;
+  const none = await sendPart(d.phone, name, whole, { from: 0, of });
+  assert.deepEqual([none.body['code'], reasonOf(none)], ['disk_low', 'no_room']);
+  assert.equal((await stateOf(d.phone)).wanted[0]?.held, 0);
+  // There is room for the manifest, and it says that there is none for the rest.
+  free = DISK_FLOOR + of;
+  const full = await sendPart(d.phone, name, whole, { from: 0, of });
   assert.deepEqual([full.body['code'], reasonOf(full)], ['disk_low', 'no_room']);
-  assert.equal((await state(d.phone)).wanted[0]?.held, whole.length, 'it is there, and is looked at again');
+  assert.equal((await stateOf(d.phone)).wanted[0]?.held, of, 'it is there, and is looked at again');
   free = 1e12;
-  const looked = await send(d.phone, file.name, new Uint8Array(0), `bytes */${whole.length}`);
-  assert.deepEqual(looked.body, { held: whole.length, whole: true });
+  const looked = await sendPart(d.phone, name, new Uint8Array(0), { from: of, of });
+  assert.deepEqual(looked.body, { held: of, whole: true });
 
   // Closing leaves nothing behind.
-  assert.equal((await d.phone.change('POST', `${PLACE}/close`))['state'], 'none');
+  assert.equal((await closeCopy(d.phone))['state'], 'none');
   assert.ok(!existsSync(join(d.root, 'restore', 'incoming')));
-  assert.equal((await state(d.phone)).reason, undefined);
-  await d.ask(await d.thread(), 'This one is in use now.');
-  assert.deepEqual([(await state(d.phone)).state, (await state(d.phone)).reason], ['none', 'data_present']);
-  await assert.rejects(open(d.phone, c), (e: { answer?: Answer }) => {
-    assert.equal(e.answer === undefined ? undefined : reasonOf(e.answer), 'data_present');
-    return true;
-  });
+  await until('its key has gone', () => !d.mac.secrets.has('backup.incoming'));
+  assert.deepEqual(bytesIn(disk), {});
+  assert.equal((await stateOf(d.phone)).reason, undefined);
+  // A talk without a word in it is use as well.
+  await d.thread();
+  assert.deepEqual(
+    [(await stateOf(d.phone)).state, (await stateOf(d.phone)).reason],
+    ['none', 'data_present'],
+  );
+  await assert.rejects(openCopy(d.phone, c), saying('data_present'));
+});
+
+test('restore.staging: a copy of a newer version is told before anything large is sent', async (t) => {
+  const c = await takenAlong(t);
+  const { d } = await newBot(t);
+  await openCopy(d.phone, c);
+  const format = readFileSync(join(c.folder, 'format.json'));
+  const newer = Buffer.from(JSON.stringify({ ...(JSON.parse(format.toString()) as object), v: 2 }));
+  const got = await sendPart(d.phone, 'format.json', newer, { from: 0, of: newer.length });
+  assert.equal(reasonOf(got), 'format_newer');
+  assert.deepEqual((await stateOf(d.phone)).wanted, [FORMAT], 'nothing of it stays');
+  await sendFile(d.phone, c, FORMAT);
+  await handKey(d.phone, c.key);
+
+  await changeManifest(c, (m) => ({ schemaVersion: m.schemaVersion + 10_000 }));
+  const name = manifestOf(c);
+  const text = readFileSync(join(c.folder, name));
+  const said = await sendPart(d.phone, name, text, { from: 0, of: text.length });
+  assert.equal(reasonOf(said), 'schema_newer');
+  assert.deepEqual((await stateOf(d.phone)).wanted, [{ name, held: 0 }]);
+});
+
+test('restore.staging: backups go on while a copy comes, and a place under another key is told with the manifest', async (t) => {
+  const c = await takenAlong(t);
+  const { d, disk, backsUp } = await newBot(t);
+  await openCopy(d.phone, c);
+  await sendFile(d.phone, c, FORMAT);
+  await handKey(d.phone, c.key);
+  const own = await deriveBundle(randomBytes(32));
+  await backsUp(own);
+  assert.equal(d.host.port('backupService').state(), 'ok', 'a copy that is on its way stops no backup');
+  const was = bytesIn(disk);
+  assert.ok(Object.keys(was).length > 3);
+
+  const name = manifestOf(c);
+  const text = readFileSync(join(c.folder, name));
+  const got = await sendPart(d.phone, name, text, { from: 0, of: text.length });
+  assert.equal(reasonOf(got), 'place_other_key');
+  await closeCopy(d.phone);
+  assert.deepEqual(bytesIn(disk), was);
+  assert.equal(d.mac.secrets.get('backup.key'), JSON.stringify(own));
 });
 
 test('restore.staging: it goes on after a stop, and what could not be put in place is as it was', async (t) => {
   const c = await takenAlong(t);
-  const { d, disk, ready } = await newBot(t);
-  await open(d.phone, c);
-  await ready(c.key);
-  await sendFile(d.phone, c, { name: `sets/${c.set}/manifest.age`, held: 0 });
+  const { d, disk } = await newBot(t);
+  await openCopy(d.phone, c);
+  await sendFile(d.phone, c, FORMAT);
+  await handKey(d.phone, c.key);
+  await sendFile(d.phone, c, { name: manifestOf(c), held: 0 });
   const db = `sets/${c.set}/db.age`;
   const whole = readFileSync(join(c.folder, db));
-  await send(d.phone, db, whole.subarray(0, PART), `bytes 0-${PART - 1}/${whole.length}`);
+  await sendPart(d.phone, db, whole.subarray(0, PART), { from: 0, of: whole.length });
   await d.stop();
 
-  const starts = async (o: { fixtures?: FixtureMap } = {}): Promise<[WholeDaemon, ScriptedDevice]> => {
-    const next = await wholeDaemon(t, [], {
-      ...{ hosted: { operatorName: OTHER }, backup: { root: disk, key: JSON.stringify(c.key) } },
-      ...{
-        again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
-        fixtures: { 'backup.place_back': { ok: true }, ...o.fixtures },
-      },
-    });
-    return [next, phoneAt(next, d.phone)];
-  };
-  const [second, phone] = await starts({ fixtures: { 'backup.place_back': { error: 'conflict' } } });
-  assert.deepEqual((await state(phone)).wanted[0], { name: db, held: PART, size: whole.length });
+  const refuses = { 'backup.place_back': { error: 'conflict' } } as const;
+  const [second, phone] = await startedAgain(t, { d, disk }, { fixtures: refuses });
+  assert.deepEqual((await stateOf(phone)).wanted[0], { name: db, held: PART, size: whole.length });
   assert.equal((await sendAll(phone, c)).state, 'whole');
-  const place = (by: ScriptedDevice): Promise<JsonObject> =>
-    by.change('POST', `${PLACE}/place`, said(by, 'place', c));
-  await place(phone);
-  await until('the refusal', () => !isPlacing(second));
-  assert.deepEqual([(await state(phone)).state, (await state(phone)).reason], ['whole', 'conflict']);
+  await placeCopy(phone, c);
+  await untilTold('the refusal', async () => (await stateOf(phone)).state !== 'placing');
+  assert.deepEqual([(await stateOf(phone)).state, (await stateOf(phone)).reason], ['whole', 'conflict']);
   await second.stop();
 
   // Xinu Host has tried it, and has brought back what was here.
-  const [third, at] = await starts();
-  await place(at);
-  await until('Xinu Host is asked', () => third.mac.calls.some((x) => x.method === 'backup.place_back'));
+  const [third, at] = await startedAgain(t, { d, disk });
+  await placeCopy(at, c);
+  await until('Xinu Host is asked', () => asked(third) !== undefined);
   await third.stop();
-  writeFileSync(join(d.root, 'restore', 'given-up.json'), JSON.stringify({ v: 1, error: 'set_damaged' }));
-  const [fourth, last] = await starts();
-  assert.deepEqual([(await state(last)).state, (await state(last)).reason], ['whole', 'set_damaged']);
-  assert.ok(existsSync(join(disk, 'claim.age')));
-  await last.change('POST', `${PLACE}/close`);
-  assert.ok(!existsSync(join(disk, 'sets', c.set, 'manifest.age')), 'no set is left there');
-  await until('a backup of its own', () => fourth.host.port('backupService').state() === 'ok', 120_000);
+  givenUp(d.root, 'set_damaged');
+  const [fourth, last] = await startedAgain(t, { d, disk });
+  assert.deepEqual([(await stateOf(last)).state, (await stateOf(last)).reason], ['whole', 'set_damaged']);
+  await closeCopy(last);
+  assert.ok(!existsSync(join(d.root, 'restore', 'incoming')));
+  await until('its key has gone', () => !fourth.mac.secrets.has('backup.incoming'));
+  assert.deepEqual(bytesIn(disk), {}, 'nothing of it was ever at the place of the backups');
 });
-const isPlacing = (d: WholeDaemon): boolean =>
-  String(d.rows("SELECT value FROM meta WHERE key = 'restore_staging'")[0]?.['value']).includes(
-    '"isPlacing":true',
+
+const HOUR = 60 * 60_000;
+test('restore.staging: a copy that nobody goes on with for a day ends by itself, whatever the clock does', async (t) => {
+  const c = await takenAlong(t);
+  const { d, disk } = await newBot(t);
+  const begin = async (phone: ScriptedDevice): Promise<void> => {
+    await openCopy(phone, c);
+    await sendFile(phone, c, FORMAT);
+    await handKey(phone, c.key);
+  };
+  await begin(d.phone);
+  await d.waited(23 * HOUR);
+  assert.equal((await stateOf(d.phone)).state, 'open');
+  // Whoever goes on with it has another day.
+  await sendFile(d.phone, c, { name: manifestOf(c), held: 0 });
+  await d.waited(23 * HOUR);
+  assert.equal((await stateOf(d.phone)).state, 'open');
+  await d.waited(2 * HOUR);
+  assert.equal((await stateOf(d.phone)).state, 'none');
+  assert.ok(!existsSync(join(d.root, 'restore', 'incoming')));
+  await until('its key has gone', () => !d.mac.secrets.has('backup.incoming'));
+  const closed = d.rows("SELECT body FROM audit_log WHERE kind = 'restore.closed'");
+  assert.deepEqual(
+    closed.map((r) => JSON.parse(String(r['body'])) as unknown),
+    [{ why: 'untouched' }],
   );
 
-/** Set it to 9 for the size that R-725 names. That needs 25 GB of room, and a quarter of an hour. */
+  // The clock goes back by two days. That makes nobody wait for three.
+  await begin(d.phone);
+  d.setClock(-48 * HOUR);
+  await d.waited(2 * HOUR);
+  assert.equal((await stateOf(d.phone)).state, 'open');
+  await d.waited(25 * HOUR);
+  assert.equal((await stateOf(d.phone)).state, 'none');
+
+  // Over a time in which the computer was off.
+  await begin(d.phone);
+  await d.stop();
+  const [next, phone] = await startedAgain(t, { d, disk }, { clockOff: 5 * 24 * HOUR });
+  assert.equal((await stateOf(phone)).state, 'none');
+  assert.ok(!existsSync(join(d.root, 'restore', 'incoming')));
+  await until('its key has gone', () => !next.mac.secrets.has('backup.incoming'));
+});
+
+/** Set it to 9 for the size that R-725 names. That needs 30 GB of room, and a quarter of an hour. */
 const COPY_GB = Number(process.env['XINU_COPY_GB'] ?? 0.0625);
 const MB = 1024 * 1024;
 /** As large as a part of the app. */
@@ -403,16 +377,13 @@ class MadeFile {
 }
 
 /** The same copy with these files in its manifest. */
-async function withFiles(c: Copy, files: readonly MadeFile[]): Promise<void> {
-  const path = join(c.folder, 'sets', c.set, 'manifest.age');
-  const m = JSON.parse(await work.openText({ from: path, key: c.key, most: MB })) as BackupManifest;
-  const blobs = [
-    ...m.blobs,
-    ...files.map((f) => ({ plain: randomBytes(32).toString('hex'), stored: f.sha256, size: f.size })),
-  ];
-  await work.sealText({ text: JSON.stringify({ ...m, blobs }), to: `${path}.new`, key: c.key });
-  renameSync(`${path}.new`, path);
-}
+const withFiles = (c: Copy, files: readonly MadeFile[]): Promise<void> =>
+  changeManifest(c, (m) => ({
+    blobs: [
+      ...m.blobs,
+      ...files.map((f) => ({ plain: randomBytes(32).toString('hex'), stored: f.sha256, size: f.size })),
+    ],
+  }));
 
 /** From where the computer says that it stands, as the app does it: without an answer it asks again. `stopAt`: no further. */
 async function sendMade(
@@ -420,12 +391,10 @@ async function sendMade(
   f: MadeFile,
   { stopAt = Infinity, sent = () => undefined }: { stopAt?: number; sent?: () => void } = {},
 ): Promise<void> {
-  const last = `bytes */${f.size}`;
-  let held = (await state(phone)).wanted.find((w) => w.name === f.name)?.held ?? f.size;
+  let held = (await stateOf(phone)).wanted.find((w) => w.name === f.name)?.held ?? f.size;
   for (let quiet = 0; held < stopAt;) {
     const part = held < f.size ? f.part(held) : new Uint8Array(0);
-    const range = part.length === 0 ? last : `bytes ${held}-${held + part.length - 1}/${f.size}`;
-    const got = await send(phone, f.name, part, range).catch(() => null);
+    const got = await sendPart(phone, f.name, part, { from: held, of: f.size }).catch(() => null);
     sent();
     if (got?.status === 200) {
       const { held: now, whole } = got.body as unknown as { held: number; whole: boolean };
@@ -438,7 +407,7 @@ async function sendMade(
     assert.ok(got === null || ['busy', 'offset'].includes(String(reasonOf(got))), got?.bytes.toString());
     assert.ok(++quiet < 600, 'it never answers');
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    held = (await state(phone)).wanted.find((w) => w.name === f.name)?.held ?? f.size;
+    held = (await stateOf(phone)).wanted.find((w) => w.name === f.name)?.held ?? f.size;
   }
 }
 
@@ -449,36 +418,34 @@ test('copy.carried: a copy of many gigabytes comes back in parts, over a stop, a
   const files = [2, 4, 4].map((n) => new MadeFile(Math.ceil(whole / n / (2 * PIECE)) * 2 * PIECE));
   const [large, ...others] = files as [MadeFile, ...MadeFile[]];
   await withFiles(c, files);
-  const { d, disk, ready } = await newBot(t);
-  await open(d.phone, c);
-  await ready(c.key);
+  const { d, disk } = await newBot(t);
+  await openCopy(d.phone, c);
+  await sendFile(d.phone, c, FORMAT);
+  await handKey(d.phone, c.key);
   const before = process.memoryUsage.rss();
   let most = 0;
   const sent = (): void => {
     most = Math.max(most, process.memoryUsage.rss() - before);
   };
   const began = Date.now();
-  await sendFile(d.phone, c, { name: `sets/${c.set}/manifest.age`, held: 0 });
-  assert.ok((await state(d.phone)).leftBytes > files.reduce((sum, f) => sum + f.size, 0));
+  await sendFile(d.phone, c, { name: manifestOf(c), held: 0 });
+  assert.ok((await stateOf(d.phone)).leftBytes > files.reduce((sum, f) => sum + f.size, 0));
   await sendMade(d.phone, large, { stopAt: large.size / 2, sent });
   await d.stop();
 
-  const next = await wholeDaemon(t, [], {
-    ...{ hosted: { operatorName: OTHER }, backup: { root: disk, key: JSON.stringify(c.key) } },
-    again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
-  });
-  const phone = phoneAt(next, d.phone);
-  assert.deepEqual((await state(phone)).wanted[0], {
+  const [, phone] = await startedAgain(t, { d, disk });
+  assert.deepEqual((await stateOf(phone)).wanted[0], {
     ...{ name: large.name, held: large.size / 2, size: large.size },
   });
   await sendMade(phone, large, { sent });
   for (const f of others) await sendMade(phone, f, { sent });
   assert.equal((await sendAll(phone, c)).state, 'whole');
+  const { copy, half } = sessionIn(d.root);
   for (const f of files) {
-    assert.equal(statSync(join(disk, f.name)).size, f.size);
-    assert.equal(await work.digest({ path: join(disk, f.name) }), f.sha256);
+    assert.equal(statSync(join(copy, f.name)).size, f.size);
+    assert.equal(await work.digest({ path: join(copy, f.name) }), f.sha256);
   }
-  assert.deepEqual(readdirSync(join(d.root, 'restore', 'incoming', 'half')), []);
+  assert.deepEqual(readdirSync(half), []);
   t.diagnostic(
     `${COPY_GB} GB in ${Math.round((Date.now() - began) / 1000)} s, ${Math.round(most / MB)} MB more memory`,
   );
@@ -488,21 +455,20 @@ test('copy.carried: a copy of many gigabytes comes back in parts, over a stop, a
 test('restore.staging: on a computer of the own there is no such way', async (t) => {
   const d = await wholeDaemon(t, []);
   await assert.rejects(d.phone.call('GET', PLACE), { code: 'unsupported' });
-  const got = await send(d.phone, 'claim.age', new Uint8Array(1), 'bytes 0-0/1');
+  const got = await sendPart(d.phone, 'claim.age', new Uint8Array(1), { from: 0, of: 1 });
   assert.equal(got.body['code'], 'unsupported');
+  await assert.rejects(handKey(d.phone, await deriveBundle(randomBytes(32))), { code: 'unsupported' });
 });
 
-test('restore.staging: the head of a part says which part it is, or it is none', () => {
-  assert.deepEqual(partHead('bytes 0-9/20', 10), { from: 0, length: 10, total: 20 });
-  assert.deepEqual(partHead('bytes */20', 0), { from: 20, length: 0, total: 20 });
-  const wrong: [string | undefined, number][] = [
-    [undefined, 10],
-    ['bytes 0-9/20', 9],
-    ['bytes 15-24/20', 10],
-    ['bytes */20', 1],
-    ['bytes 9-0/20', 10],
-    ['bytes 0-9/*', 10],
-  ];
-  for (const [range, length] of wrong)
-    assert.throws(() => partHead(range, length), { code: 'invalid_argument' }, String(range));
+test('restore.staging: the address says which part it is, and one that cannot be is none', () => {
+  assert.deepEqual(partOf({ from: 0, of: 20 }, 10), { from: 0, length: 10, total: 20 });
+  assert.deepEqual(partOf({ from: 10, of: 20 }, 10), { from: 10, length: 10, total: 20 });
+  assert.deepEqual(partOf({ from: 20, of: 20 }, 0), { from: 20, length: 0, total: 20 });
+  for (const [from, of, length] of [
+    [15, 20, 10],
+    [20, 20, 1],
+    [0, 20, 0],
+    [21, 20, 0],
+  ] as const)
+    assert.throws(() => partOf({ from, of }, length), { code: 'invalid_argument' }, `${from} of ${of}`);
 });

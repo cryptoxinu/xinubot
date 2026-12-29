@@ -192,7 +192,7 @@
       }
     },
     "RestoreStaging": {
-      "description": "A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. reason: why the last try to put it in place did not work.",
+      "description": "A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "wanted", "left", "leftBytes", "lost"],
@@ -200,6 +200,7 @@
         "state": { "type": "string", "enum": ["none", "open", "whole", "placing"] },
         "set": { "type": "string", "maxLength": 64 },
         "fingerprint": { "type": "string", "maxLength": 64 },
+        "needsKey": { "type": "boolean" },
         "wanted": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/RestoreFile" } },
         "left": { "type": "integer", "minimum": 0 },
         "leftBytes": { "type": "integer", "minimum": 0 },
@@ -208,13 +209,23 @@
       }
     },
     "RestorePart": {
-      "description": "So many bytes of the file are there now. whole: all of it, checked and at the place of the backups.",
+      "description": "So many bytes of the file are there now. whole: all of it, and checked.",
       "type": "object",
       "additionalProperties": false,
       "required": ["held", "whole"],
       "properties": {
         "held": { "type": "integer", "minimum": 0 },
         "whole": { "type": "boolean" }
+      }
+    },
+    "RestorePartQuery": {
+      "description": "Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "of"],
+      "properties": {
+        "from": { "type": "integer", "minimum": 0 },
+        "of": { "type": "integer", "minimum": 0 }
       }
     },
     "RestoreClose": {
@@ -6619,6 +6630,7 @@
     "PUT /restore/staging/{name}": {
       "auth": "device",
       "mutation": false,
+      "query": { "$ref": "#/$defs/RestorePartQuery" },
       "request": { "x-bytes": true },
       "response": { "$ref": "#/$defs/RestorePart" }
     },

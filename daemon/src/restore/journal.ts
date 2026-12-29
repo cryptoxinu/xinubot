@@ -8,6 +8,7 @@ import type { Check } from '../backup/service.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
+import { isSession } from './session.ts';
 import type { RulesFile } from '../policy/file-state.ts';
 
 /** The last step that is done and on the disk. `begun`: Xinu Host has written the journal, and nothing is done yet. */
@@ -55,6 +56,13 @@ export interface Journal {
   shown?: string[];
   /** The owner's word, written by Xinu Host: go on without these files of `restore/staging/lost.json`, by name. */
   without?: string[];
+  /**
+   * The set lies checked in the folder of this session and not at the place of the backups (R-725). Written by Xinu Host,
+   * as only a copy that a person brought back has one.
+   */
+  session?: string;
+  /** Of such a one: the id by which the list of installations knows this one. The id in the copy is another. */
+  former?: string;
 }
 
 /** A file that a restore cannot bring back. */
@@ -126,6 +134,8 @@ export class RestoreFiles {
       STEPS.some((s) => s === j['step']) &&
       (j['accounts'] === undefined || j['accounts'] === null || Array.isArray(j['accounts'])) &&
       [j['edits'], j['shown']].every((x) => x === undefined || Array.isArray(x)) &&
+      (j['session'] === undefined || isSession(j['session'])) &&
+      (j['former'] === undefined || typeof j['former'] === 'string') &&
       (j['without'] === undefined || (Array.isArray(j['without']) && j['without'].every(isDigest)));
     // It is never guessed at: what is half in place would be taken for a whole system.
     if (!right)

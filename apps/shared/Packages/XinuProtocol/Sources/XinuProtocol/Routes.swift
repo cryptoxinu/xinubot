@@ -281,21 +281,23 @@ public struct RestoreFile: Codable, Sendable, Equatable {
   }
 }
 
-/// A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. reason: why the last try to put it in place did not work.
+/// A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. needsKey: the working key of the copy is not here yet, and nothing can be looked at before. reason: why the last try to put it in place did not work.
 public struct RestoreStaging: Codable, Sendable, Equatable {
   public var state: State
   public var set: String?
   public var fingerprint: String?
+  public var needsKey: Bool?
   public var wanted: [RestoreFile]
   public var left: Int
   public var leftBytes: Int
   public var lost: Int
   public var reason: String?
 
-  public init(state: State, set: String? = nil, fingerprint: String? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, reason: String? = nil) {
+  public init(state: State, set: String? = nil, fingerprint: String? = nil, needsKey: Bool? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, reason: String? = nil) {
     self.state = state
     self.set = set
     self.fingerprint = fingerprint
+    self.needsKey = needsKey
     self.wanted = wanted
     self.left = left
     self.leftBytes = leftBytes
@@ -334,7 +336,7 @@ public struct RestoreStaging: Codable, Sendable, Equatable {
   }
 }
 
-/// So many bytes of the file are there now. whole: all of it, checked and at the place of the backups.
+/// So many bytes of the file are there now. whole: all of it, and checked.
 public struct RestorePart: Codable, Sendable, Equatable {
   public var held: Int
   public var whole: Bool
@@ -342,6 +344,17 @@ public struct RestorePart: Codable, Sendable, Equatable {
   public init(held: Int, whole: Bool) {
     self.held = held
     self.whole = whole
+  }
+}
+
+/// Which part of the file the body is: from its byte from, of a file with so many bytes. An empty body from the end asks to look again at a file that is all there. The address is signed, and so is this.
+public struct RestorePartQuery: Codable, Sendable, Equatable {
+  public var from: Int
+  public var of: Int
+
+  public init(from: Int, of: Int) {
+    self.from = from
+    self.of = of
   }
 }
 

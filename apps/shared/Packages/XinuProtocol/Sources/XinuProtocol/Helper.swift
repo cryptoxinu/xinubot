@@ -2274,13 +2274,15 @@ public struct BackupName: Codable, Sendable, Equatable {
   }
 }
 
-/// The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies at the place of the backups. without: the files that the set itself says it lacks, by their digests.
+/// The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies in the folder of this session, which nothing else uses. without: the files that the set itself says it lacks, by their digests.
 public struct BackupPlaceBackParams: Codable, Sendable, Equatable {
   public var authority: OwnerSigned
+  public var session: String
   public var without: [String]
 
-  public init(authority: OwnerSigned, without: [String]) {
+  public init(authority: OwnerSigned, session: String, without: [String]) {
     self.authority = authority
+    self.session = session
     self.without = without
   }
 }

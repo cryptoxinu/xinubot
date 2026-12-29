@@ -43,17 +43,37 @@ struct DataFolder: Sendable {
   static let inUse = HelperFailure(.conflict, "this Mac already holds an Xinu Bot")
 
   private func isUnused() -> Bool {
+    asks {
+      $0("SELECT 1 FROM devices LIMIT 1") == false && $0("SELECT 1 FROM accounts LIMIT 1") == false
+    }
+  }
+  /// Whether a hosted bot still says of itself that nobody has used it (R-725). Its person has paired a device with it, so
+  /// it is not `unused`. The mark goes with the first thing that is kept (`noteUse` of the daemon), and a database that
+  /// cannot be asked has none.
+  func isNeverUsed() -> Bool {
+    asks {
+      $0("SELECT 1 FROM meta WHERE key = 'never_used'") == true
+        && $0("SELECT 1 FROM messages WHERE source = 'owner' LIMIT 1") == false
+    }
+  }
+  /// Whether there is such a row; nil when nobody can say.
+  private typealias HasRow = (String) -> Bool?
+  private func asks(_ question: (HasRow) -> Bool) -> Bool {
     var handle: OpaquePointer?
     let path = url.appending(path: Self.database).path(percentEncoded: false)
     defer { sqlite3_close_v2(handle) }
     guard sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
       return false
     }
-    return ["devices", "accounts"].allSatisfy { table in
+    return question { sql in
       var statement: OpaquePointer?
       defer { sqlite3_finalize(statement) }
-      return sqlite3_prepare_v2(handle, "SELECT 1 FROM \(table) LIMIT 1", -1, &statement, nil)
-        == SQLITE_OK && sqlite3_step(statement) == SQLITE_DONE
+      guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+      return switch sqlite3_step(statement) {
+      case SQLITE_ROW: true
+      case SQLITE_DONE: false
+      default: nil
+      }
     }
   }
   private func exists(_ name: String) -> Bool {
