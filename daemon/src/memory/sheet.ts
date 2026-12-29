@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { takenIn } from '../bots/import/brought.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
 import { dayIn } from './dates.ts';
@@ -10,7 +11,7 @@ import { lineOf } from './rivals.ts';
 import { spokenToOwner } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
 import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
-import { HIDDEN, between } from './tombstones.ts';
+import { HIDDEN, between, isShort } from './tombstones.ts';
 import type { Fact, Reader } from './types.ts';
 
 const PAGE = 50;
@@ -89,9 +90,11 @@ function page(r: Reader, q: SheetQuery, today: string): JsonObject {
   const lines =
     q.before === undefined ? knownLines(r, q).map((l): JsonObject => ({ ...l, undo: { ...l.undo } })) : [];
   const oldChats = q.before === undefined ? oldChatsOf(r, q.space) : null;
+  const imports = q.before === undefined ? takenIn(r, q.space) : [];
   return {
     items: shown.map((f) => item(r, f, today)),
     ...(oldChats === null ? {} : { oldChats }),
+    ...(imports.length === 0 ? {} : { imports }),
     ...(lines.length === 0 ? {} : { lines }),
     ...(rows.length > PAGE ? { next: String(shown.at(-1)?.n) } : {}),
   };
@@ -102,7 +105,7 @@ const OF_SPACE = `(f.scope = 'owner' OR f.scope = 'space:' || $space OR (f.scope
     AND ($bot IS NULL OR f.scope = 'bot:' || $bot || '@' || $space))
   OR (f.scope GLOB 'thread:*' AND f.space = $space AND EXISTS (SELECT 1 FROM threads t
     WHERE 'thread:' || t.id = f.scope AND ($bot IS NULL OR t.bot = $bot))))
-  AND NOT ${between('f')}
+  AND NOT ${between('f')} AND NOT ${isShort('f')}
   AND ($bot IS NULL OR f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) k WHERE k.value = $bot))`;
 
 function facts(

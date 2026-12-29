@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XinuCards
 import XinuProtocol
 import XinuSync
@@ -11,6 +12,10 @@ enum ImportWords {
   static let readsOn = "It goes on when you close this. A card in the chat brings you back."
   static let promise = "Nothing in it is run, and nothing holds before you say so."
   static let off = "Bots, tasks and routines come one by one. Routines come switched off."
+
+  @MainActor static let takeBack: LocalizedStringKey = "Take this import back"
+  @MainActor static let takesBack: LocalizedStringKey =
+    "Everything that came with it goes: what it knew, notes, tasks, routines and conversations. Its bots are put away."
 
   /// "2 bots, 41 things it knew about you, 3 tasks, 6 routines."
   static func found(_ found: ImportFound) -> String {
@@ -102,17 +107,20 @@ enum ImportWords {
 
   /// What stands below the line of the conversations, as far as the Mac is with them.
   static func below(_ chats: ImportedChats) -> String {
-    switch chats.state {
+    let count = chats.leftOut ?? 0
+    let left = several(count, "conversation was left out", "conversations were left out").map {
+      "\($0). The import report explains why."
+    }
+    return switch chats.state {
     case .open where chats.pickAgain == true: pickAgain
     case .failed where chats.pickAgain == true:
-      "Not all of them came over. The folder has to be picked once more for the rest."
+      left.map { "\($0) Pick the folder again for a new count." }
+        ?? "Not all of them came over. The folder has to be picked once more for the rest."
     case .reading: "Your Mac reads them now. It goes on when you close this."
     case .kept:
       [
         "They are here. You find them in what your bots know.",
-        several(chats.leftOut ?? 0, "older one was left out", "older ones were left out").map {
-          "\($0)."
-        },
+        left,
         (chats.since ?? 0) == 0
           ? nil : "More has come since they were counted. Import the folder once more for it.",
       ].compactMap(\.self).joined(separator: " ")
@@ -144,7 +152,10 @@ enum ImportWords {
 
 /// Tells an earlier assistant from any other archive, by the names in it. Nothing is unpacked.
 enum EarlierAssistant {
-  private static let marks: Set<String> = ["soul.md", "identity.md", "memory.md", "bot.yaml"]
+  private static let marks: Set<String> = [
+    "soul.md", "identity.md", "memory.md", "bot.yaml", "conversations.json",
+    "conversations-000.json",
+  ]
   /// So much of the list of an archive is read. An assistant has its own files near the top.
   private static let most = 4_000_000
 
