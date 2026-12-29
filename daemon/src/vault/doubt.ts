@@ -113,9 +113,26 @@ const namesWord = (word: string): boolean => {
 /** Words that only a sentence needs. With `REMARK`, the articles and who does it, they show how the words are built. */
 const JOINERY =
   /^(?:about|after|as|at|because|before|by|can|could|did|do|does|every|for|from|had|has|have|how|if|in|into|me|him|of|on|once|over|so|than|that|them|there|through|to|until|us|was|were|what|when|where|which|while|why|will|without|would)$/;
+/** These open a part of a sentence as well: "under my name", "only if". Behind the word for a secret they show nothing. */
+const OPENS =
+  /^(?:above|across|against|along|although|among|around|behind|below|beside|besides|between|beyond|despite|during|even|except|inside|near|only|onto|outside|since|though|till|towards?|under|unless|unlike|upon|whenever|wherever|whether|within)$/;
 const WHOSE = /^(?:the|a|an|my|our|your|his|her|their|its|these|those)$/;
 const WHO = /^(?:i|we|you|he|she|they|it)$/;
 const IS = /^(?:is|are|am|it['’]?s|ist|es|est|è|é)$/;
+/** What a side clause begins with, and what stands for a value in one: "because the word is marigold". */
+const CLAUSE =
+  /^(?:after|although|because|before|if|once|since|that|though|till|unless|until|when|whenever|where|whether|while)$/;
+const STANDS_FOR_IT = /^(?:answer|first|last|name|ones?|other|phrase|rest|second|thing|word)$/;
+const MOST_OF_A_THING = 4;
+/** "Only if the bakery is closed": said of a thing in a side clause that ends the sentence, so this "is" gives nothing. */
+function isOfAThing(list: readonly Token[], is: number, to: number): boolean {
+  if (list.slice(is, to).some((t) => /[,;:]$/.test(t.text))) return false;
+  const before = list.slice(Math.max(0, is - MOST_OF_A_THING), is).map((t) => bare(t.text));
+  const [whose = '', ...thing] = before.slice(before.findLastIndex((w) => CLAUSE.test(w)) + 1);
+  const isClause = before.some((w) => CLAUSE.test(w));
+  const isOther = (w: string): boolean => cueOf(w) === undefined && !STANDS_FOR_IT.test(w);
+  return isClause && WHOSE.test(whose) && thing.length > 0 && thing.every(isOther);
+}
 const gives = (word: string): boolean => GIVES.test(word) || PUTS.test(word);
 /** A number in words can be a code, so it shows nothing. */
 const isJoinery = (word: string): boolean =>
@@ -148,7 +165,7 @@ function isSentence(words: readonly string[], isAsked: boolean): boolean {
   if (words.every(isOfTalk) && (isJoinery(first) || (isAsked && words.some(isJoinery)))) return true;
   if (words.length > 2 && WHO.test(first)) return true;
   // "For robin marigold" gives something, and "the great marigold" can be a value.
-  if (words.length > 2 && (JOINERY.test(first) || IS.test(first))) return isOfTalk(second);
+  if (words.length > 2 && [JOINERY, OPENS, IS].some((r) => r.test(first))) return isOfTalk(second);
   const at = words.findIndex(isJoinery);
   return at > 0 && words.slice(0, at).every(isAsked ? isOfTalk : isNever);
 }
@@ -184,11 +201,12 @@ export function givenBehind(
     if (!isOrder && !isSentence(wordsFrom(i), isAsked)) return from;
     if (isOrder) i = at;
   }
-  const isGiver = (word: string): boolean => gives(word) || (!isOrder && IS.test(word));
-  while (i <= to && !isGiver(wordAt(i)) && !namesWord(wordAt(i))) i++;
+  const isGiver = (n: number): boolean =>
+    gives(wordAt(n)) || (!isOrder && IS.test(wordAt(n)) && !isOfAThing(list, n, to));
+  while (i <= to && !isGiver(i) && !namesWord(wordAt(i))) i++;
   const isSaid = IS.test(wordAt(i));
   const isLoose = LOOSE.test(wordAt(i));
-  if (isGiver(wordAt(i))) i++;
+  if (isGiver(i)) i++;
   const article = i;
   while (i <= to && ARTICLE.test(wordAt(i))) i++;
   if (i > to) return null;

@@ -156,6 +156,9 @@ function behindName(
 const isWhereToSignIn = (before: string, t: Token): boolean =>
   /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) && SITE.test(t.text);
 const SITE = /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?[.,:;!?]?$/i;
+/** "After you sign in to … turn off all newsletters": the site ends the first clause, and an order can follow. */
+const IN_A_CLAUSE =
+  /^(?:after|as soon as|before|if|now that|once|when|whenever|while) (?:i|we|you)(?!\p{L})/iu;
 const isBareSite = (t: Token): boolean => /^(?:https?:\/\/)?[^/?#]+\/?[.,:;!?]?$/i.test(t.text);
 /**
  * What stands behind such a site and may be the login for it, also in a question: "can you sign in to … with …?" Nobody
@@ -167,9 +170,10 @@ function behindSite(
   { from, to }: { from: number; to: number },
 ): Token[] {
   for (let i = from + 1; i <= to; i++) {
-    if (!isWhereToSignIn(text.slice(list[from]!.start, list[i - 1]!.end), list[i]!)) continue;
+    const before = text.slice(list[from]!.start, list[i - 1]!.end);
+    if (!isWhereToSignIn(before, list[i]!)) continue;
     if (i === to) return below(text, list, to + 1);
-    const at = givenBehind(list, i + 1, to);
+    const at = givenBehind(list, i + 1, to, IN_A_CLAUSE.test(before) || undefined);
     if (at !== null) return each(list, at, to);
   }
   return [];
