@@ -3327,6 +3327,8 @@ export interface RestoreStaging {
   left: number;
   leftBytes: number;
   lost: number;
+  manifestSha256?: Sha256;
+  missingSha256?: Sha256;
   reason?: string;
 }
 
@@ -5773,6 +5775,7 @@ export interface AutomationLast {
   reason?: string;
   runId?: RunId;
   standIns?: string[];
+  did?: string[];
 }
 
 export interface AutomationView {

@@ -2634,7 +2634,7 @@ public struct OwnerRetire: Codable, Sendable, Equatable {
   }
 }
 
-/// The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown.
+/// The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF.
 public struct OwnerRestore: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -2646,8 +2646,10 @@ public struct OwnerRestore: Codable, Sendable, Equatable {
   public var set: String
   public var fingerprint: String
   public var without: Int
+  public var manifestSha256: String?
+  public var missingSha256: String?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, step: Step, set: String, fingerprint: String, without: Int) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, step: Step, set: String, fingerprint: String, without: Int, manifestSha256: String? = nil, missingSha256: String? = nil) {
     self.v = 1
     self.kind = "restore"
     self.expiresAt = expiresAt
@@ -2658,14 +2660,16 @@ public struct OwnerRestore: Codable, Sendable, Equatable {
     self.set = set
     self.fingerprint = fingerprint
     self.without = without
+    self.manifestSha256 = manifestSha256
+    self.missingSha256 = missingSha256
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, step, set, fingerprint, without
+    case v, kind, expiresAt, epoch, deviceId, nonce, step, set, fingerprint, without, manifestSha256, missingSha256
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "step", "set", "fingerprint", "without"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "step", "set", "fingerprint", "without", "manifestSha256", "missingSha256"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -2686,6 +2690,10 @@ public struct OwnerRestore: Codable, Sendable, Equatable {
     try decoder.require(self.fingerprint.utf16.count <= 16, "fingerprint")
     self.without = try values.decode(Int.self, forKey: .without)
     try decoder.require((0...9007199254740991).contains(self.without), "without")
+    self.manifestSha256 = try values.decodeIfPresent(String.self, forKey: .manifestSha256)
+    try decoder.require(self.manifestSha256 == nil || (self.manifestSha256!.utf16.count <= 64), "manifestSha256")
+    self.missingSha256 = try values.decodeIfPresent(String.self, forKey: .missingSha256)
+    try decoder.require(self.missingSha256 == nil || (self.missingSha256!.utf16.count <= 64), "missingSha256")
   }
 
   public enum Step: String, Codable, Sendable, CaseIterable {

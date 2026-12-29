@@ -64,8 +64,8 @@ const KEEPS_NOTHING: ReadonlySet<string> = new Set<RouteId>([
 /** Of these two the name decides. The key of a provider stays on the computer through a restore. */
 const byName = (route: string, name: string): boolean =>
   (route === 'POST /secrets/{name}' && /^(?:provider|backup)\./.test(name)) ||
-  // The words that nobody has sent yet are the person's. The rest are marks of what was seen.
-  (route === 'PUT /state/{key}' && !name.startsWith('unsent:'));
+  // The roster and unsent words are the person's. Only a read mark keeps nothing of theirs.
+  (route === 'PUT /state/{key}' && name.startsWith('read:'));
 
 const keepsNothing = (route: string, params: Readonly<Record<string, string>>): boolean =>
   route.startsWith('GET ') ||

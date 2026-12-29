@@ -106,7 +106,7 @@ test('put_back.newest: where the two do not agree the longer one goes, and says 
   );
   await x.take();
   assert.deepEqual(await x.now(), {
-    ...{ claim: { ...claim('two', 3, 3), lacks: true }, keys: ['ours'], ledger: ['a', 'b', 'c'] },
+    ...{ claim: { ...claim('two', 3, 4), lacks: true }, keys: ['ours'], ledger: ['a', 'b', 'c', 'other'] },
   });
 
   // Nobody can read what lies there.
@@ -121,6 +121,28 @@ test('put_back.newest: where the two do not agree the longer one goes, and says 
   const after = await y.now();
   assert.deepEqual(after.claim, { ...claim('one', 2, 2), lacks: true });
   assert.deepEqual([after.ledger, bytesIn(y.disk)], [['a'], was]);
+});
+
+test('put_back.unmarked: without a format file only an empty destination counts as new', async (t) => {
+  const x = await sides(
+    t,
+    { claim: claim('one', 1, 1), ledger: ['a'] },
+    { claim: claim('two', 4, 2), ledger: ['a', 'b'] },
+  );
+  rmSync(join(x.disk, 'format.json'));
+  const was = bytesIn(x.disk);
+  await x.take();
+  assert.deepEqual(
+    (await x.now()).ledger,
+    ['a', 'b'],
+    'the unmarked destination still knows the later entry',
+  );
+  assert.deepEqual(bytesIn(x.disk), was);
+  const y = await sides(t, { claim: claim('one', 1, 1), ledger: ['a'] }, null);
+  const folder = join(y.disk, 'sets', '20261224T033000Z-e7-s1200');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'manifest.age'), 'cannot open');
+  await assert.rejects(y.take(), { details: { reason: 'place_unmarked' } });
 });
 
 test('put_back.newest: an empty place changes nothing, and one that is away is no empty one', async (t) => {

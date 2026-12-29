@@ -886,7 +886,7 @@ export interface OwnerRetire {
   set?: string;
 }
 
-/** The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. */
+/** The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF. */
 export interface OwnerRestore {
   v: 1;
   kind: "restore";
@@ -898,6 +898,8 @@ export interface OwnerRestore {
   set: string;
   fingerprint: string;
   without: number;
+  manifestSha256?: string;
+  missingSha256?: string;
 }
 
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
@@ -4425,6 +4427,8 @@ export interface RestoreStaging {
   left: number;
   leftBytes: number;
   lost: number;
+  manifestSha256?: Sha256;
+  missingSha256?: Sha256;
   reason?: string;
 }
 
@@ -6871,6 +6875,7 @@ export interface AutomationLast {
   reason?: string;
   runId?: RunId;
   standIns?: string[];
+  did?: string[];
 }
 
 export interface AutomationView {

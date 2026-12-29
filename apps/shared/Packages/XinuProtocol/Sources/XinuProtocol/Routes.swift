@@ -300,9 +300,11 @@ public struct RestoreStaging: Codable, Sendable, Equatable {
   public var left: Int
   public var leftBytes: Int
   public var lost: Int
+  public var manifestSha256: Sha256?
+  public var missingSha256: Sha256?
   public var reason: String?
 
-  public init(state: State, set: String? = nil, fingerprint: String? = nil, needsKey: Bool? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, reason: String? = nil) {
+  public init(state: State, set: String? = nil, fingerprint: String? = nil, needsKey: Bool? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, manifestSha256: Sha256? = nil, missingSha256: Sha256? = nil, reason: String? = nil) {
     self.state = state
     self.set = set
     self.fingerprint = fingerprint
@@ -311,6 +313,8 @@ public struct RestoreStaging: Codable, Sendable, Equatable {
     self.left = left
     self.leftBytes = leftBytes
     self.lost = lost
+    self.manifestSha256 = manifestSha256
+    self.missingSha256 = missingSha256
     self.reason = reason
   }
 
@@ -7881,13 +7885,15 @@ public struct AutomationLast: Codable, Sendable, Equatable {
   public var reason: String?
   public var runId: RunId?
   public var standIns: [String]?
+  public var did: [String]?
 
-  public init(at: Millis, state: String, reason: String? = nil, runId: RunId? = nil, standIns: [String]? = nil) {
+  public init(at: Millis, state: String, reason: String? = nil, runId: RunId? = nil, standIns: [String]? = nil, did: [String]? = nil) {
     self.at = at
     self.state = state
     self.reason = reason
     self.runId = runId
     self.standIns = standIns
+    self.did = did
   }
 }
 

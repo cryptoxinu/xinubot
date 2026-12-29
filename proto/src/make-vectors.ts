@@ -365,6 +365,15 @@ good(
   }),
 );
 good(
+  'owner, the exact manifest and missing files of a copy',
+  'OwnerBody',
+  owner('restore', {
+    ...{ step: 'place', set: '20270115T030000Z-e1-s12', fingerprint: '0123456789abcdef', without: 2 },
+    manifestSha256: sha256Hex('sealed'),
+    missingSha256: sha256Hex(['a'.repeat(64), 'b'.repeat(64)].join('\n')),
+  }),
+);
+good(
   'owner, a relay of its own',
   'OwnerBody',
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),

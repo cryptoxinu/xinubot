@@ -1013,7 +1013,7 @@
       }
     },
     "OwnerRestore": {
-      "description": "The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown.",
+      "description": "The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. Placement requires manifestSha256 of the sealed manifest and missingSha256 of its missing plain digests sorted and joined with LF, without a final LF.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1038,7 +1038,9 @@
         "step": { "type": "string", "enum": ["open", "place"] },
         "set": { "type": "string", "maxLength": 64 },
         "fingerprint": { "type": "string", "maxLength": 16 },
-        "without": { "type": "integer", "minimum": 0 }
+        "without": { "type": "integer", "minimum": 0 },
+        "manifestSha256": { "type": "string", "maxLength": 64 },
+        "missingSha256": { "type": "string", "maxLength": 64 }
       }
     },
     "OwnerRollback": {

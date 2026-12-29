@@ -47,7 +47,16 @@ export function outboundModule(): DaemonModule {
   return {
     name: 'outbound',
     core: false,
-    requires: ['policy', 'contactsSent', 'effects', 'actionStates', 'signals', 'engine', 'audit'],
+    requires: [
+      'policy',
+      'ownerOrder',
+      'contactsSent',
+      'effects',
+      'actionStates',
+      'signals',
+      'engine',
+      'audit',
+    ],
     wants: ['drafts', 'voices', 'styleEvents'],
     wire(h) {
       parts = build(h);
@@ -134,6 +143,7 @@ function build(h: Host): { repair: () => void; stop: () => Promise<void> } {
   registerSettling(handoffs.settle);
   registerAnswerRef('handoff', (t, id, deviceId) => ({ ...handoffs.words(t, id, deviceId) }));
   const sends = sendIfAllowedBy({
+    ownerOrder: () => h.port('ownerOrder'),
     ...{ store, clock, log, drafts, policy, effects, states, signals, effect, voices, undoTime },
   });
   registerSendIfAllowed(sends.ifAllowed);

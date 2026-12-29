@@ -154,7 +154,14 @@ const said = (
   change: JsonObject = {},
 ): JsonObject => ({
   authority: signs(phone, {
-    ...{ set: c.set, fingerprint: c.key.fingerprint, without: 0, step, ...change },
+    ...{ set: c.set, fingerprint: c.key.fingerprint, without: 0, step },
+    ...(step === 'place'
+      ? {
+          manifestSha256: sha256Hex(readFileSync(join(c.folder, 'sets', c.set, 'manifest.age'))),
+          missingSha256: sha256Hex(''),
+        }
+      : {}),
+    ...change,
     kind: 'restore',
   }),
 });

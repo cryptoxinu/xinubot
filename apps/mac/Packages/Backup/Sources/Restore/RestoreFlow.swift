@@ -286,7 +286,8 @@ final class RestoreFlow {
       return stillness.map { Stop(line: $0) }
     case .damaged:
       return Stop(
-        line: RestoreTrouble.sentence("journal_damaged"), mayLeave: true, before: parts.aside.before
+        line: RestoreTrouble.sentence("journal_damaged"), mayLeave: isOwnMac,
+        before: parts.aside.before
       )
     case .damagedWayBack:
       return Stop(
@@ -298,7 +299,8 @@ final class RestoreFlow {
         return Stop(title: Stop.wayBack, line: line)
       }
       var stop = Stop(
-        line: line, mayMove: journal.isBeforePlacing && isOwnMac, mayLeave: look.mayBeGivenUp,
+        line: line, mayMove: journal.isBeforePlacing && isOwnMac,
+        mayLeave: isOwnMac && look.mayBeGivenUp,
         before: parts.aside.before)
       // On the computer of another person nobody sees here what their files are called.
       if let error = journal.error, RestoreTrouble.ofFiles.contains(error), isOwnMac {
@@ -415,7 +417,7 @@ final class RestoreFlow {
 
   /// Back to what was here before the restore, or to a new start.
   func giveUp() async {
-    guard case .stopped(let stop) = stage, stop.mayLeave else { return }
+    guard isOwnMac, case .stopped(let stop) = stage, stop.mayLeave else { return }
     fault = nil
     do {
       guard try await parts.service.confirm(.giveUpRestore) else { return }

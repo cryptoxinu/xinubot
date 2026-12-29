@@ -21,7 +21,10 @@ struct CopySet: Equatable, Comparable {
   }
   private static let time = Date.ISO8601FormatStyle(
     dateSeparator: .omitted, timeSeparator: .omitted)
-  static func < (a: Self, b: Self) -> Bool { a.order.lexicographicallyPrecedes(b.order) }
+  static func < (a: Self, b: Self) -> Bool {
+    if a.order != b.order { return a.order.lexicographicallyPrecedes(b.order) }
+    return a.at == b.at ? a.name < b.name : a.at < b.at
+  }
 }
 
 /// The person's own copy goes back to a new bot on the computer of somebody else (R-725): from the folder that they pick,
@@ -74,6 +77,7 @@ final class CopyBackModel {
   @ObservationIgnored private var bundle: KeyBundle? { didSet { knowsKey = bundle != nil } }
   /// The word to put it in place was asked for here, or is known to be at work.
   @ObservationIgnored private var mayBePlaced = false
+  @ObservationIgnored private var choice: (manifest: String, missing: String)?
   /// The one that the owner has signed for, as the computer names it.
   private var signed: (set: String, fingerprint: String)?
   @ObservationIgnored private var work: Task<Void, Never>?
@@ -137,6 +141,10 @@ final class CopyBackModel {
   }
   private func isReady(_ now: RestoreStaging) {
     mayBePlaced = false
+    guard let manifest = now.manifestSha256, let missing = now.missingSha256 else {
+      return stop(Self.words("not_as_sent"))
+    }
+    choice = (manifest, missing)
     problem = now.reason.map(Self.words)
     step = .ready(lost: now.lost)
   }
@@ -339,10 +347,23 @@ final class CopyBackModel {
   // MARK: In its place, or not at all
 
   func place() async {
-    guard case .ready(let lost) = step, let signed, !isBusy else { return }
+    guard case .ready(let lost) = step, let signed, let choice, !isBusy else { return }
     problem = nil
+    isBusy = true
+    defer { isBusy = false }
+    if let found {
+      guard found.set.name == signed.set else { return stop(Self.words("not_as_sent")) }
+      let path = found.folder.appending(path: "sets/\(found.set.name)/manifest.age")
+      let local = await Task.detached {
+        (try? Data(contentsOf: path, options: .mappedIfSafe)).map { sha256Hex($0) }
+      }.value
+      guard local == choice.manifest else { return stop(Self.words("not_as_sent")) }
+    }
+    var body = word(.place, signed.set, signed.fingerprint, without: lost)
+    body.manifestSha256 = choice.manifest
+    body.missingSha256 = choice.missing
     mayBePlaced = true
-    await source.sign(word(.place, signed.set, signed.fingerprint, without: lost))
+    await source.sign(body)
   }
 
   private func watch() {
@@ -466,6 +487,8 @@ final class CopyBackModel {
     "destination_full": "The place for the backups is full. Ask the one who runs the computer.",
     "disk_low": "The computer has too little room for your copy. Ask the one who runs it.",
     "no_room": "The computer has too little room for your copy. Ask the one who runs it.",
+    "place_unmarked":
+      "The backup folder has files but no format record. Ask the one who runs the computer for an empty folder.",
     "place_other_key":
       "The place for the backups holds some under another recovery key. Ask the one who runs the computer for an empty folder.",
     "other_key": "That is a recovery key, and not the one of this copy.",

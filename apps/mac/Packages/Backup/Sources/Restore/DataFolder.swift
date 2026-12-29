@@ -54,6 +54,7 @@ struct DataFolder: Sendable {
     asks {
       $0("SELECT 1 FROM meta WHERE key = 'never_used'") == true
         && $0("SELECT 1 FROM messages WHERE source = 'owner' LIMIT 1") == false
+        && $0("SELECT 1 FROM owner_state WHERE key = 'roster' LIMIT 1") == false
     }
   }
   /// Whether there is such a row; nil when nobody can say.

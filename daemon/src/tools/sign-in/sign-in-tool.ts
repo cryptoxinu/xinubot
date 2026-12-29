@@ -150,6 +150,7 @@ export function signInTool(p: SignInParts): Tool {
           ...{ additionalProperties: false },
         },
         effect: (args, ctx) => (wayFor(args, ctx)?.asks === true ? 'external_effect' : 'internal_write'),
+        deletes: false,
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
     },

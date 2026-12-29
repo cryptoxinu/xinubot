@@ -214,6 +214,8 @@
         "left": { "type": "integer", "minimum": 0 },
         "leftBytes": { "type": "integer", "minimum": 0 },
         "lost": { "type": "integer", "minimum": 0 },
+        "manifestSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "missingSha256": { "$ref": "common.json#/$defs/Sha256" },
         "reason": { "type": "string", "maxLength": 64 }
       }
     },
@@ -4351,6 +4353,11 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "standIns": {
           "description": "Who worked in the place of the chosen model, and why.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "did": {
+          "description": "What it did outside, in sentences of the daemon: the kind of each act, and who got it.",
           "type": "array",
           "items": { "type": "string" }
         }

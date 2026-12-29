@@ -57,7 +57,12 @@ private let older = "20261223T033000Z-e7-s1100"
           } : [],
         left: isOpen ? needed.count : 0,
         leftBytes: isOpen ? needed.reduce(0) { $0 + $1.size - (held[$1.name] ?? 0) } : 0,
-        lost: lost, reason: reason)
+        lost: lost, manifestSha256: sha256Hex(Data(repeating: 7, count: 40)),
+        missingSha256: sha256Hex(
+          lost == 0
+            ? ""
+            : [String(repeating: "a", count: 64), String(repeating: "b", count: 64)].joined(
+              separator: "\n")), reason: reason)
     }
     func take(_ name: String, _ range: Range<Int>, _ size: Int) throws -> RestorePart {
       parts.append("\(name) \(range.lowerBound)-\(range.upperBound)/\(size)")
@@ -180,6 +185,8 @@ private let older = "20261223T033000Z-e7-s1100"
     await model.place()
     let word = try #require(computer.signed.last)
     #expect(word.step == .place && word.without == 2 && word.fingerprint == print)
+    #expect(word.manifestSha256 == sha256Hex(Data(repeating: 7, count: 40)))
+    #expect(word.missingSha256 == computer.staging.missingSha256)
     try computer.signs()
     await model.look()
     #expect(model.step == .placing)
@@ -189,6 +196,20 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(words.title == "Not known yet, looking again")
     #expect(!words.line.contains("is in place."))
     model.leave()
+  }
+
+  @Test func anotherManifestWithTheSameNameIsNotSigned() async throws {
+    (computer.state, computer.set, computer.hasKey) = (.open, newest, true)
+    computer.fingerprint = try key.derive().fingerprint
+    computer.files = [(database, 3000)]
+    let (model, folder) = (model(), try folder())
+    await model.look()
+    await model.pick(folder.place)
+    await until("all is there") { model.step == .ready(lost: 0) }
+    let path = folder.place.appending(path: CopyModel.folder).appending(path: manifest)
+    try Data(repeating: 8, count: 40).write(to: path)
+    await model.place()
+    #expect(computer.signed.isEmpty && model.problem != nil)
   }
 
   @Test("a computer that knows this device again has gone back, and says why")
@@ -365,6 +386,8 @@ private let older = "20261223T033000Z-e7-s1100"
       "20261224T033000Z-e7-s1200", "20261225T033000Z-e6-s9000", "20261220T033000Z-e7-s1300",
     ].map { try #require(CopySet($0)) }
     #expect(sets.max()?.name == "20261220T033000Z-e7-s1300")
+    let later = try #require(CopySet("20261225T033000Z-e7-s1200"))
+    #expect(sets[0] < later)
     #expect(CopySet("a-set") == nil)
   }
 }

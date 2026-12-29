@@ -52,6 +52,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   // Trip bookings and company metrics share these tracker rows and their history.
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
+  aims: ['what', 'before'],
   sheet_links: ['rel_path', 'place', 'columns'],
   sheet_base: ['key', 'data', 'was', 'sent', 'marks'],
   system_versions: ['manifest', 'files', 'given'],

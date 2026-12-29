@@ -4,11 +4,14 @@ import { sha256Hex } from '@xinu/proto/signing';
 import {
   validateComputerChanged,
   validateComputerInfo,
+  validateFindStateAnswer,
   validateNoticeCard,
   validateReadyDone,
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { Finds } from '../../src/finders/book.ts';
+import { BILL } from '../finders/support/lab.ts';
 import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -110,6 +113,22 @@ async function doesMore(w: World): Promise<void> {
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
     ledger: () => phone.call('POST', '/sync/ledger', { entries: [] }),
+    async noticing() {
+      // No mailbox is connected here. Offer one bill after packing, then answer it as the phone does.
+      const finds = new Finds(d.host);
+      const now = d.host.clock.now();
+      const day = 24 * 60 * 60_000;
+      const bill = { ...BILL, showsAt: now, clock: now + 10 * day, endsAt: now + 24 * day };
+      assert.equal(
+        d.store.tx((t) => finds.offer(t, bill)),
+        'made',
+      );
+      const id = only("SELECT id FROM finds WHERE kind = 'bill'");
+      const answer: unknown = await phone.change('POST', `/finds/${id}/state`, { state: 'dismissed' });
+      assert.ok(validateFindStateAnswer(answer));
+      assert.deepEqual([answer.find.id, answer.find.state], [id, 'dismissed']);
+      assert.deepEqual(await phone.change('POST', '/finds/noticing', { on: false }), { on: false });
+    },
     async computer() {
       const path = `/computers/${SCREEN}`;
       const asleep = await phone.change('POST', `${path}/stop`);

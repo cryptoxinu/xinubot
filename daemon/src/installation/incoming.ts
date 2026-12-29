@@ -15,7 +15,8 @@ import { randomBytes } from 'node:crypto';
 import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OwnerBody, OwnerSigned, RestorePart, RestorePartQuery, RestoreStaging } from '@xinu/proto';
-import { installIdIn } from '../backup/claim.ts';
+import { sha256Hex } from '@xinu/proto/signing';
+import { installIdIn, putMeta } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
 import type { Backups } from '../backup/jobs.ts';
 import {
@@ -40,7 +41,7 @@ import { takeNewestLedger } from '../restore/newest.ts';
 import { dropSessions, filesIn, intoPlace, sessionAt, sessionPlace, writeAbout } from '../restore/session.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { newestSchema } from '../store/migrate.ts';
-import { type Open, isNeverUsed, openIn, placing, putOpen } from './unused.ts';
+import { NEVER_USED, type Open, isNeverUsed, openIn, placing, putOpen } from './unused.ts';
 
 /** The key of the copy in the Keychain, beside the one in force, until Xinu Host puts all of it in place. */
 export const INCOMING_KEY = 'backup.incoming';
@@ -60,6 +61,20 @@ const LOOK_MS = 60 * 60_000;
 /** A part comes every second, and not each of them is worth a write. */
 const TOUCH_MS = 5 * 60_000;
 const FINGERPRINT = /^[0-9a-f]{16}$/;
+
+interface Choice {
+  manifestSha256: string;
+  missingSha256: string;
+}
+const sameCopy = (said: Said, seen: Partial<Choice>): void => {
+  if (
+    said.manifestSha256 === undefined ||
+    said.missingSha256 === undefined ||
+    said.manifestSha256 !== seen.manifestSha256 ||
+    said.missingSha256 !== seen.missingSha256
+  )
+    throw new XinuError('approval_mismatch', 'signed for another manifest or other missing files');
+};
 
 type Said = Extract<OwnerBody, { kind: 'restore' }>;
 
@@ -115,7 +130,7 @@ export interface IncomingParts {
 export class Incoming {
   readonly #p: IncomingParts;
   #key: { id: string; bundle: KeyBundle } | null = null;
-  #manifest: { id: string; m: BackupManifest; files: Map<string, StoredFile> } | null = null;
+  #manifest: { id: string; choice: Choice; m: BackupManifest; files: Map<string, StoredFile> } | null = null;
   /** Whole and checked in the folder of this session, by name. Null: nobody has looked since the start. */
   #there: { id: string; files: Map<string, number> } | null = null;
   /** Until the key of the session before is gone, no other one is taken. */
@@ -163,6 +178,7 @@ export class Incoming {
       throw new XinuError('approval_mismatch', 'signed for another copy');
     if (seen.state !== 'whole')
       throw new XinuError('conflict', 'files of the copy are still missing', { reason: 'not_whole' });
+    sameCopy(said, seen);
     if (said.without !== seen.lost)
       throw new XinuError('approval_mismatch', 'signed for a copy that lacks another number of files');
     requireNeverUsed(t);
@@ -172,7 +188,7 @@ export class Incoming {
   }
 
   /** All of it is read once more where it lies now, and then Xinu Host switches to it. It ends this process. */
-  async begin(authority: OwnerSigned): Promise<void> {
+  async begin(authority: OwnerSigned, said: Said): Promise<void> {
     try {
       const { root } = this.#p;
       const open = this.#mustBeOpen();
@@ -180,7 +196,8 @@ export class Incoming {
       if (key === null) throw noKey();
       this.#forgetSeen();
       await this.#recheck(open, key);
-      const m = await this.#known(open, key);
+      const { m, choice } = await this.#knownFiles(open, key);
+      sameCopy(said, choice);
       await this.#atThePlace(key, (there, worker) =>
         takeNewestLedger(sessionPlace({ root, id: open.id, key, worker }), there, this.#p.clock.now()),
       );
@@ -209,6 +226,9 @@ export class Incoming {
 
   /** At a start. A copy that was being put in place and is not has come back from there: Xinu Host has left word why. */
   reconcile(t: Tx): void {
+    // An earlier build could keep the mark after the owner edited their roster.
+    if (isNeverUsed(t) && this.#p.store().ownerState({ key: 'roster' }).length > 0)
+      putMeta(t, NEVER_USED, null, this.#p.clock.now());
     const note = join(this.#p.root, 'restore', 'given-up.json');
     this.#noteFailed(t, reasonIn(note));
     rmSync(note, { force: true });
@@ -328,13 +348,14 @@ export class Incoming {
     if (isPlacing) return { state: 'placing', ...which, ...nothing };
     try {
       const key = await this.#keyOf(open);
-      const { wanted, lost } = await this.#wanted(open, key);
+      const { wanted, lost, choice } = await this.#wanted(open, key);
       const needed = wanted.filter((f) => f.mayLack !== true);
       const half = this.#half(open);
       const heldOf = (name: string): number => (name === half ? this.#held(open, name) : 0);
       return {
         state: key !== null && needed.length === 0 ? 'whole' : 'open',
         ...{ ...which, left: needed.length, lost },
+        ...(needed.length === 0 ? choice : {}),
         ...(key === null ? { needsKey: true } : {}),
         leftBytes: needed.reduce((sum, f) => sum + Math.max(0, (f.size ?? 0) - heldOf(f.name)), 0),
         wanted: wanted
@@ -521,13 +542,16 @@ export class Incoming {
   }
 
   /** What the copy still lacks here. The mark of its format is first, and the manifest second: only it names the rest. */
-  async #wanted(open: Open, key: KeyBundle | null): Promise<{ wanted: Wanted[]; lost: number }> {
+  async #wanted(
+    open: Open,
+    key: KeyBundle | null,
+  ): Promise<{ wanted: Wanted[]; lost: number; choice?: Choice }> {
     const there = this.#files(open);
     if (!there.has(FORMAT_FILE)) return { wanted: [{ name: FORMAT_FILE }], lost: 0 };
     if (key === null) return { wanted: [], lost: 0 };
     const manifest = inSet(open.set, 'manifest.age');
     if (!there.has(manifest)) return { wanted: [{ name: manifest }], lost: 0 };
-    const { m, files } = await this.#knownFiles(open, key);
+    const { m, files, choice } = await this.#knownFiles(open, key);
     const beside = besideOf(open.set).filter((name) => !there.has(name));
     return {
       // After any partial file, ask for what blocks the restore before files the device may never have had.
@@ -536,6 +560,7 @@ export class Incoming {
         ...beside.map((name) => ({ name, mayLack: true as const })),
       ],
       lost: (m.lost ?? []).length,
+      choice,
     };
   }
   /** The file of this name as it is still to come, or that it is there. */
@@ -554,19 +579,25 @@ export class Incoming {
     return there.get(name) === file.size ? 'there' : file;
   }
 
-  async #known(open: Open, key: KeyBundle): Promise<BackupManifest> {
-    return (await this.#knownFiles(open, key)).m;
-  }
   async #knownFiles(
     open: Open,
     key: KeyBundle,
-  ): Promise<{ m: BackupManifest; files: Map<string, StoredFile> }> {
+  ): Promise<{ m: BackupManifest; choice: Choice; files: Map<string, StoredFile> }> {
     if (this.#manifest?.id === open.id) return this.#manifest;
     const path = join(sessionAt(this.#p.root, open.id).copy, inSet(open.set, 'manifest.age'));
     if (!existsSync(path))
       throw new XinuError('conflict', 'the manifest is missing', { reason: 'not_whole' });
     const m = readManifest(await this.#text(path, key), open.set);
-    this.#manifest = { id: open.id, m, files: new Map(filesOf(m).map((f) => [f.name, f])) };
+    const choice = {
+      manifestSha256: await digestOf(path),
+      missingSha256: sha256Hex(
+        (m.lost ?? [])
+          .map((l) => l.plain)
+          .sort()
+          .join('\n'),
+      ),
+    };
+    this.#manifest = { id: open.id, m, choice, files: new Map(filesOf(m).map((f) => [f.name, f])) };
     return this.#manifest;
   }
 

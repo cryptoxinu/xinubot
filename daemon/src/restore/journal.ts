@@ -103,6 +103,10 @@ export interface Found {
   kept: boolean;
   /** The digest of the database as it goes into place. */
   database: string;
+  /** On a resumed restore the verified ledger must survive its rename too. */
+  ledgerDigest?: string | null;
+  /** The unpacked files and history before a restore moves them. */
+  homeDigest?: string;
   checks: Check[];
 }
 

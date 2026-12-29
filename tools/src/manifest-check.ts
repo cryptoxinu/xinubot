@@ -22,7 +22,7 @@ export interface Shipped {
 
 /** What the daemon can do, as it is registered. */
 export interface Registered {
-  operations: { place: string; effect: string; reach: 'own' | 'others' }[];
+  operations: { place: string; effect: string; reach: 'own' | 'others'; deletes?: Operation['deletes'] }[];
   namespaces: string[];
 }
 
@@ -56,6 +56,10 @@ export function faultsOf(o: Checked): string[] {
   for (const place of twice(present.on.flatMap((r) => placeOf(r) ?? [])))
     faults.push(`two rows cover ${place}`);
   for (const id of twice(present.on.map((r) => r.rowId))) faults.push(`the row ${id} is there twice`);
+  // A rule against deleting goes by it. The tools of servers are judged call by call.
+  for (const { place, effect, deletes } of o.operations)
+    if (effect !== 'read' && deletes === undefined && !place.endsWith('.*'))
+      faults.push(`${place} does not say whether something is gone after it`);
   for (const { place, effect, reach } of o.operations) {
     const row = on.get(place);
     if (row?.kind !== 'operation') continue;
@@ -107,6 +111,7 @@ const operationsOf = (tool: string, all: Record<string, Operation>): Registered[
             place: `${tool}.${name}`,
             effect: typeof x.effect === 'string' ? x.effect : 'by_call',
             reach: x.reach ?? (x.effect === 'read' || x.effect === 'internal_write' ? 'own' : 'others'),
+            ...(x.deletes === undefined ? {} : { deletes: x.deletes }),
           },
         ],
   );

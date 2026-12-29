@@ -128,11 +128,12 @@ import XinuProtocol
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
+      // A text that has left has left, also for older data, and what proved the way is this Mac's own macOS.
+      "textsSent", "textsProvenOn",
       // Set aside, an "Always" that was signed before could be told once more after a "Never".
       "vaultChosen",
       "lossPagePrinted",
-      // Of a hosted installation: whose record it stands on, the build that its owner agreed to, and their copy that comes
-      // back.
+      // The hosted installation, its approved build and the owner's incoming copy stay with this Mac.
       "binding", "agreed", "ownersCopy",
     ]
     #expect(parts(HelperState()) == aside.union(stays))

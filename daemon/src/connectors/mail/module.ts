@@ -16,6 +16,7 @@ import {
   signature,
 } from '../../policy/index.ts';
 import { nameOfBot } from '../../policy/registries.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -46,7 +47,7 @@ import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { answersIn, linksIn } from './links.ts';
+import { linksIn } from './links.ts';
 import { mailGaps, resumeNotices } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
@@ -94,8 +95,8 @@ export function mailModule(o: {
   return {
     name: 'mail',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', 'protection'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'quotas', 'actionStates'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -151,6 +152,7 @@ export function mailModule(o: {
           ? { save: { http, imap, local: localDraft, sender: out, drafts: () => h.port('drafts') } }
           : {}),
         ...{ store, mail: connector, changes, mask, http },
+        states: () => h.port('actionStates'),
         refused: () => h.port('refusedSearches'),
         protection: () => h.optional('protection'),
         room: () => h.port('quotas').assertRoom('files'),
@@ -160,7 +162,7 @@ export function mailModule(o: {
       // A mail asks for this itself, so it is the owner's own word each time, whatever the mode and the permissions are.
       registerFloor(MAIL_TOOL, LEAVE, null, () => [signature('leaves_list')]);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false });
       registerAccountTool('mail', MAIL_TOOL);
 
       const offered = {

@@ -236,29 +236,10 @@ export class LedgerFile {
   rewrite(lines: Iterable<OldLine>): void {
     const part = `${this.#path}.part`;
     rmSync(part, { force: true });
-    const names = new Set<string>();
-    const once = [...lines].filter(({ entry }) => {
-      const known = names.has(nameOf(entry));
-      names.add(nameOf(entry));
-      return !known;
-    });
-    const [numbered, others] = [once.filter((l) => l.n !== undefined), once.filter((l) => l.n === undefined)];
-    numbered.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
-    let [prev, last] = [NONE, 0];
-    const raws: string[] = [];
-    const put = (n: number, line: OldLine): void => {
-      const raw = rawOf(n, prev, line);
-      raws.push(`${raw}\n`);
-      [prev, last] = [hashOf(raw), n];
-    };
-    for (const l of numbered)
-      if ((l.n ?? 0) > last) put(l.n ?? 0, l);
-      else others.push(l);
-    last = Math.max(last, this.#floor);
-    for (const l of others) put(last + 1, l);
+    const { text } = rewriteLedger(lines, this.#floor);
     mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
     try {
-      writeFileSync(part, raws.join(''), { mode: 0o600, flush: true });
+      writeFileSync(part, text, { mode: 0o600, flush: true });
     } catch (e) {
       rmSync(part, { force: true });
       throw diskError(e);
@@ -267,6 +248,31 @@ export class LedgerFile {
     syncFolder(dirname(this.#path));
     if (this.open() !== 'ok') throw new Error('the ledger could not be written');
   }
+}
+
+/** Rebuild the chain in memory, also for sealed copies that must never be written in plain text. */
+export function rewriteLedger(lines: Iterable<OldLine>, floor: number): { text: string; head: number } {
+  const names = new Set<string>();
+  const once = [...lines].filter(({ entry }) => {
+    const known = names.has(nameOf(entry));
+    names.add(nameOf(entry));
+    return !known;
+  });
+  const [numbered, others] = [once.filter((l) => l.n !== undefined), once.filter((l) => l.n === undefined)];
+  numbered.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+  let [prev, last] = [NONE, 0];
+  const raws: string[] = [];
+  const put = (n: number, line: OldLine): void => {
+    const raw = rawOf(n, prev, line);
+    raws.push(`${raw}\n`);
+    [prev, last] = [hashOf(raw), n];
+  };
+  for (const l of numbered)
+    if ((l.n ?? 0) > last) put(l.n ?? 0, l);
+    else others.push(l);
+  last = Math.max(last, floor);
+  for (const l of others) put(last + 1, l);
+  return { text: raws.join(''), head: last };
 }
 
 function syncFolder(path: string): void {

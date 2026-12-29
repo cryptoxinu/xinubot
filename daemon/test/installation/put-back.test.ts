@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { putMeta } from '../../src/backup/claim.ts';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { work } from '../../src/backup/work.ts';
 import { DISK_FLOOR } from '../../src/engine/disk.ts';
@@ -31,9 +32,37 @@ import {
   stateOf,
   takenAlong,
 } from '../support/copy-back.ts';
+import { signs } from '../support/hosted.ts';
 import { until, untilTold } from '../support/model-lab.ts';
 import type { Answer, ScriptedDevice } from '../support/scripted-client.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
+
+const retire = (phone: ScriptedDevice): Promise<JsonObject> =>
+  phone.change('POST', '/installation/retire', {
+    authority: signs(phone, { kind: 'retire', choice: 'discard' }),
+  });
+
+test('put_back.roster: an owner edit of the roster keeps this installation', async (t) => {
+  const { d, disk } = await newBot(t);
+  const value = { sections: [], pinned: ['primary'], hidden: [] };
+  assert.deepEqual((await d.phone.putState('roster', value))['value'], value);
+  assert.equal((await stateOf(d.phone)).reason, 'data_present');
+  await assert.rejects(openCopy(d.phone, await takenAlong(t)), saying('data_present'));
+  d.store.tx((tx) => putMeta(tx, 'never_used', '1', 0));
+  await d.stop();
+  const [, phone] = await startedAgain(t, { d, disk });
+  assert.equal((await stateOf(phone)).reason, 'data_present', 'old roster with a stale mark');
+});
+
+test('put_back.retired: retirement wins before placement even with a whole copy', async (t) => {
+  const c = await takenAlong(t);
+  const { d } = await newBot(t);
+  await openCopy(d.phone, c);
+  assert.equal((await sendAll(d.phone, c)).state, 'whole');
+  assert.equal((await retire(d.phone))['retiring'], true);
+  await assert.rejects(placeCopy(d.phone, c), { code: 'conflict' });
+  assert.equal(asked(d), undefined);
+});
 
 const FORMAT = { name: 'format.json', held: 0 };
 const manifestOf = (c: Copy): string => `sets/${c.set}/manifest.age`;
@@ -60,6 +89,12 @@ test('restore.staging: a copy comes in parts into a folder of its own, and nothi
   const early = await sendPart(d.phone, manifestOf(c), new Uint8Array(1), { from: 0, of: 1 });
   assert.equal(reasonOf(early), 'no_format');
   await sendFile(d.phone, c, FORMAT);
+  const received = sessionIn(d.root);
+  assert.ok(
+    existsSync(join(d.root, 'restore', 'incoming', received.id, 'copy', 'format.json')),
+    'separate incoming folder',
+  );
+  assert.deepEqual(bytesIn(disk), {});
   const marked = await stateOf(d.phone);
   assert.deepEqual([marked.state, marked.needsKey, marked.wanted, marked.left], ['open', true, [], 0]);
   const keyless = await sendPart(d.phone, manifestOf(c), new Uint8Array(1), { from: 0, of: 1 });
@@ -71,6 +106,8 @@ test('restore.staging: a copy comes in parts into a folder of its own, and nothi
   });
   assert.ok(!d.mac.secrets.has('backup.incoming'));
   await handKey(d.phone, c.key);
+  assert.ok(d.mac.secrets.get('backup.key') === live, 'the working key stays in force during transfer');
+  assert.ok(d.mac.secrets.has('backup.incoming'));
   assert.deepEqual((await stateOf(d.phone)).wanted, [{ name: manifestOf(c), held: 0 }]);
   const next = await sendPart(d.phone, `sets/${c.set}/db.age`, new Uint8Array(1), { from: 0, of: 1 });
   assert.equal(reasonOf(next), 'no_manifest');
@@ -85,10 +122,17 @@ test('restore.staging: a copy comes in parts into a folder of its own, and nothi
   const at = sessionIn(d.root);
   assert.deepEqual(readdirSync(at.half), [], 'one file at most is on its way');
 
+  await assert.rejects(placeCopy(d.phone, c, { manifestSha256: '1'.repeat(64) }), {
+    code: 'approval_mismatch',
+  });
+  await assert.rejects(placeCopy(d.phone, c, { missingSha256: '2'.repeat(64) }), {
+    code: 'approval_mismatch',
+  });
   await assert.rejects(placeCopy(d.phone, c, { without: 1 }), { code: 'approval_mismatch' });
   await assert.rejects(placeCopy(d.phone, c, { step: 'open' }), { code: 'approval_mismatch' });
   assert.equal((await placeCopy(d.phone, c))['state'], 'placing');
   // From here on nothing may be kept that the switch would take along.
+  await assert.rejects(retire(d.phone), saying('placing'));
   await assert.rejects(d.thread(), saying('placing'));
   await until('Xinu Host is asked', () => asked(d) !== undefined);
   const { authority, without, session } = asked(d) ?? assert.fail();

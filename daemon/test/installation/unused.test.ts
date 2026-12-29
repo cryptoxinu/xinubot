@@ -70,7 +70,7 @@ test('put_back.unused: the first thing that is kept takes the mark away for good
     ['PUT /restore/staging/{name}', { name: 'format.json' }],
     ['POST /secrets/{name}', { name: 'backup.incoming' }],
     ['POST /secrets/{name}', { name: 'provider.anthropic' }],
-    ['PUT /state/{key}', { key: 'seen:thr_1' }],
+    ['PUT /state/{key}', { key: 'read:thr_1' }],
     ['POST /push/register', {}],
   ] as const)
     assert.ok(!uses(s, route, params), route);

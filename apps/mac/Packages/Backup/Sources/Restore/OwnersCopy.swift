@@ -2,6 +2,7 @@ import Foundation
 import HelperCore
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 /// The owner of a hosted installation has sent their own copy back and signed for it on their device (R-725). It goes in
 /// place like any restore of this Mac, and nobody at its window is asked: what stops is given up, and what was here before
@@ -26,8 +27,9 @@ public actor OwnersCopy {
     let said = try parts.service.takeCopyWord(p.authority)
     let without = Set(p.without)
     guard without.count == said.without, p.without.count == said.without,
-      p.without.allSatisfy(Self.isDigest)
-    else { throw HelperFailure(.approvalMismatch, "signed for another number of lost files") }
+      p.without.allSatisfy(Self.isDigest),
+      said.missingSha256 == sha256Hex(without.sorted().joined(separator: "\n"))
+    else { throw HelperFailure(.approvalMismatch, "signed for other lost files") }
     let copy = try Self.checked(said, p, without.sorted(), parts)
     isWorking = true
     Task { await put(copy, parts) }
@@ -41,6 +43,8 @@ public actor OwnersCopy {
     let place: BackupPlace
     let session: String
     let without: [String]
+    let manifest: URL
+    let digest: String
   }
   private static func checked(
     _ said: OwnerRestore, _ p: BackupPlaceBackParams, _ without: [String], _ parts: BackupParts
@@ -62,7 +66,13 @@ public actor OwnersCopy {
     guard try BackupFormat(in: folder)?.fingerprint == key.fingerprint,
       try PathFacts(manifest, .data, followsLinks: false)?.isFile == true
     else { throw HelperFailure(.notFound, "the copy is not in its folder") }
-    return Copy(set: set, key: key, place: place, session: p.session, without: without)
+    guard let digest = said.manifestSha256, try Files.digest(manifest, .data).sha256 == digest
+    else {
+      throw HelperFailure(.approvalMismatch, "signed for another manifest")
+    }
+    return Copy(
+      set: set, key: key, place: place, session: p.session, without: without,
+      manifest: manifest, digest: digest)
   }
   private static func isDigest(_ text: String) -> Bool {
     text.utf8.count == 64
@@ -82,6 +92,9 @@ public actor OwnersCopy {
       do {
         // Nothing writes any more, so this is the last word on it: a message can have come after the daemon looked.
         guard DataFolder(url: parts.data).isNeverUsed() else { throw Self.isInUse }
+        guard try Files.digest(copy.manifest, .data).sha256 == copy.digest else {
+          throw HelperFailure(.approvalMismatch, "the manifest changed before the switch")
+        }
         try service.note(ownersCopy: .init(set: copy.set.text))
         try aside.begin(
           copy.set, copy.key, copy.place, at: now, replaces: true, without: copy.without,

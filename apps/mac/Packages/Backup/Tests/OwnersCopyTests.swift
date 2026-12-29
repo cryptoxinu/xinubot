@@ -56,6 +56,7 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(sqlite3_open(file.path, &handle) == SQLITE_OK)
     let sql = """
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS owner_state (key TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS messages (id TEXT, source TEXT);
       CREATE TABLE IF NOT EXISTS devices (id TEXT); CREATE TABLE IF NOT EXISTS accounts (id TEXT);
       INSERT INTO devices VALUES ('\(device)');
@@ -71,7 +72,8 @@ private let older = "20261223T033000Z-e7-s1100"
     var body = OwnerRestore(
       expiresAt: bench.clock.millis() + 60_000, epoch: 1, deviceId: device,
       nonce: UUID().uuidString, step: .place, set: newest,
-      fingerprint: try key.derive().fingerprint, without: 0)
+      fingerprint: try key.derive().fingerprint, without: 0,
+      manifestSha256: sha256Hex("sealed"), missingSha256: sha256Hex(""))
     change(&body)
     let text = try canonicalJson(OwnerBody.restore(body))
     let pub = base64url(approve.publicKey.x963Representation)
@@ -121,7 +123,11 @@ private let older = "20261223T033000Z-e7-s1100"
 
   @Test func theOwnersWordPutsItInPlaceAndNobodyHereIsAsked() async throws {
     let lost = [String(repeating: "a", count: 64)]
-    #expect(await ask(try word { $0.without = 1 }, without: lost) == nil)
+    let authority = try word {
+      $0.without = 1
+      $0.missingSha256 = sha256Hex(lost[0])
+    }
+    #expect(await ask(authority, without: lost) == nil)
     try await started()
     let written = try #require(journal)
     #expect([written.kind, written.set, written.step] == ["restore", newest, "begun"])
@@ -159,7 +165,10 @@ private let older = "20261223T033000Z-e7-s1100"
   }
 
   /// What came after the daemon had looked is found once nothing writes any more.
-  @Test(arguments: ["DELETE FROM meta;", "INSERT INTO messages VALUES ('m', 'owner');"])
+  @Test(arguments: [
+    "DELETE FROM meta;", "INSERT INTO messages VALUES ('m', 'owner');",
+    "INSERT INTO owner_state VALUES ('roster');",
+  ])
   func aBotThatIsInUseIsNeverReplaced(_ use: String) async throws {
     try database(use)
     let (was, items) = (bytes, bench.vault.items.withLock { $0 })
@@ -197,6 +206,12 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(await ask(try word { $0.expiresAt = late }) == .badSignature)
     #expect(await ask(try word { $0.fingerprint = "0123456789abcdef" }) == .approvalMismatch)
     #expect(await ask(try word(), without: [digest]) == .approvalMismatch)
+    let changed = try word {
+      $0.without = 1
+      $0.missingSha256 = sha256Hex(String(repeating: "a", count: 64))
+    }
+    #expect(await ask(changed, without: [digest]) == .approvalMismatch)
+    #expect(await ask(try word { $0.manifestSha256 = sha256Hex("another") }) == .approvalMismatch)
     #expect(await ask(try word { $0.without = 2 }, without: [digest, digest]) == .approvalMismatch)
     #expect(await ask(try word { $0.set = "20261222T033000Z-e7-s1000" }) == .notFound)
     #expect(await ask(try word(), in: "fedcba9876543210") == .notFound)
@@ -240,12 +255,64 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(journal?.set == newest)
   }
 
+  /// The staging folder is already empty. This uses the Host switch and its real files on a small APFS image.
+  @Test func hostedSwitchOnAFullDisk() async throws {
+    let disk = try TestDisk(in: bench.scratch)
+    defer { disk.eject() }
+    let data = disk.volume.appending(path: "data", directoryHint: .isDirectory)
+    try FileManager.default.copyItem(at: bench.data, to: data)
+    let parts = BackupParts(
+      service: bench.service, memory: bench.place, control: bench.control,
+      clock: bench.clock, data: data)
+    copy.connect(parts)
+    let was = try #require(bytes)
+    try await copy.begin(BackupPlaceBackParams(authority: word(), session: session, without: []))
+    try await started()
+    guard case .underWay(var note) = parts.files.look() else {
+      Issue.record("the switch did not begin")
+      return
+    }
+    #expect(note.session == session)
+    #expect(try bench.service.secrets.backupKey() == key.derive())
+    let db = data.appending(path: "xinu.db")
+    try Data("half".utf8).write(to: db)
+    note.error = "disk_low"
+    note.step = "verified"
+    try parts.files.write(note)
+    // Nothing in staging can be freed. Fill the image down to the last allocation block.
+    for size in [1 << 20, 1 << 16, 1 << 12] {
+      for n in 0..<64 {
+        let piece = disk.volume.appending(path: "fill-\(size)-\(n)")
+        do { try Data(repeating: 7, count: size).write(to: piece) } catch CocoaError
+          .fileWriteOutOfSpace
+        { break }
+      }
+    }
+    #expect(throws: (any Error).self) { try parts.files.leaveWord("disk_low") }
+    await copy.look(isDown: true)
+    #expect(parts.files.look() == .none && bench.service.ownersCopy == nil)
+    #expect((try? Data(contentsOf: db)) == was)
+    #expect(try bench.service.secrets.backupKey() == ownKey.derive())
+    #expect(try bench.service.secrets.incomingKey() == key.derive())
+    #expect(bench.state.now.devices[device]?.revoked == false)
+    #expect(bench.owner.asked.withLock { $0.isEmpty })
+  }
+
   /// A full disk takes no word. What was here comes back all the same.
   @Test func theWayBackDoesNotWaitForTheWord() async throws {
     let was = bytes
     #expect(await ask(try word()) == nil)
     try await started()
     try notes { $0.error = "disk_low" }
+    let flow = RestoreFlow(bench.parts)
+    await flow.look()
+    guard case .stopped(let stop) = flow.stage else {
+      Issue.record("the restore should be stopped")
+      return
+    }
+    #expect(!stop.mayLeave)
+    await flow.giveUp()
+    #expect(journal != nil && bench.owner.asked.withLock { $0.isEmpty })
     // A folder of this name takes no file.
     try bench.scratch.write("data/restore/given-up.json/full", "")
     await copy.look(isDown: false)

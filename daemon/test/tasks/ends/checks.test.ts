@@ -39,9 +39,10 @@ const row = (fields: Record<string, string>, more: Partial<ResultRow> = {}): Res
   ...{ id: `row${(n += 1)}`, source: 'kestrel', kind: 'flight', fields, ...more },
 });
 const resultOf = (...rows: ResultRow[]): Result => ({ rows, fields: ['price'] });
+const codes = new Set(['wayline']);
 const READ: SourceRow[] = SOURCES.map(({ id }) => ({ id, state: 'read', rows: 1 }));
 const at = (task: TaskJson, result: Result | null, sources: readonly SourceRow[] = READ): string[] =>
-  rulesAt(task, { result, sources }).map((r) => `${r.state}${r.by === undefined ? '' : `: ${r.by}`}`);
+  rulesAt(task, { result, sources, codes }).map((r) => `${r.state}${r.by === undefined ? '' : `: ${r.by}`}`);
 
 test('ends: a figure is read only where it is one, of the whole, and exact', () => {
   for (const [said, field, value, unit] of [
@@ -241,9 +242,12 @@ test('ends: every place and every code is in the result, or it says why it is no
   assert.deepEqual(at(all, resultOf(kestrel), [read]), ['broken: Wayline', 'broken: Wayline']);
   assert.deepEqual(at(all, resultOf(kestrel), [read, refused]), ['kept', 'kept']);
   // Of a comparison this is asked without a rule.
-  const bare = { result: resultOf(kestrel), sources: [read, open] };
+  const bare = { result: resultOf(kestrel), sources: [read, open], codes };
   assert.deepEqual(missingOf(taskOf([], 'comparison'), bare), ['Wayline', 'Wayline']);
   assert.deepEqual(missingOf(taskOf([], 'text'), bare), []);
+  const places = taskOf([['Check them all.', { kind: 'sources_all' }]], 'comparison');
+  assert.deepEqual(missingOf(places, { ...bare, sources: READ }), ['Wayline']);
+  assert.deepEqual(missingOf(places, { ...bare, sources: READ, codes: new Set() }), []);
 });
 
 test('ends: the lines on the rules name what was broken and what nobody checked, and count only what was kept', () => {

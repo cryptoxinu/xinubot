@@ -14,6 +14,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type Tx, openOf } from '../store/index.ts';
+import { openIn, placing } from './unused.ts';
 import { Incoming } from './incoming.ts';
 import { refusedInHosted } from './offered.ts';
 import { NOTICE, acceptNotice } from './notice.ts';
@@ -164,6 +165,7 @@ function mountAll(h: Host, place: InstallationService, relay: Relay): void {
     handle(t, _q, { signed, deviceId }) {
       requireHosted(place);
       if (signed?.kind !== 'retire') throw unsigned();
+      if (openIn(t)?.isPlacing === true) throw placing();
       const { choice, set } = acceptRetire(t, signed, h.clock.now());
       const body = { choice, ...(set === undefined ? {} : { set }), deviceId };
       h.port('audit').append(t, { kind: 'retire.signed', body });
@@ -230,12 +232,13 @@ function mountIncoming(h: Host, place: InstallationService, back: Incoming): voi
     prepare: now,
     handle(t, { body }, { signed, deviceId }, state) {
       if (signed?.kind !== 'restore') throw unsigned();
+      if (retireIn(t) !== null) throw new XinuError('conflict', LEAVES.text, { reason: LEAVES.reason });
       back.place(t, signed, state as RestoreStaging);
       const { set, fingerprint, without } = signed;
       h.port('audit').append(t, { kind: 'restore.signed', body: { set, without, deviceId } });
       place.changed(t);
       const { authority } = body;
-      openOf(t).afterCommit.push(() => place.also(back.begin(authority)));
+      openOf(t).afterCommit.push(() => place.also(back.begin(authority, signed)));
       return {
         status: 200,
         response: { state: 'placing', set, fingerprint, wanted: [], left: 0, leftBytes: 0, lost: 0 },
