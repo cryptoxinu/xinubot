@@ -1,9 +1,10 @@
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { identityKey } from '../../connections/identity.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
 import { NOTICE_RUNS, isNoticeRuns } from '../../scheduler/automation.ts';
+import { findWatched } from '../../scheduler/triggers/rows.ts';
 import type { TriggerSource } from '../../scheduler/triggers/port.ts';
 import { readLabels } from '../../tools/account-answers.ts';
 import { signedNotice } from '../github/approval.ts';
@@ -12,9 +13,17 @@ import { isObject } from '../shared/api-reader.ts';
 import { masker } from '../shared/mask.ts';
 import { connected } from './account.ts';
 import { reportRefusal } from './failure.ts';
-import { nextIssueCheck, resilientLook } from './recovery.ts';
+import {
+  confirmedAgain,
+  coolingDown,
+  delayed,
+  nextIssueCheck,
+  resilientLook,
+  resumeAfter,
+  retryAt,
+} from './recovery.ts';
 import { type Page, type Service, issueKey, issuePage, names, newIssues } from './issues.ts';
-import type { Transport } from './request.ts';
+import { type Transport, Unavailable } from './request.ts';
 
 type Event = Watch['trigger'];
 function choose(): never {
@@ -54,15 +63,17 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
       throw new XinuError('policy_blocked', 'Sign this routine to start it.');
     return current(r, w.trigger, w.space);
   };
-  async function read(w: Watch, signal: AbortSignal) {
+  async function read(w: Watch, signal: AbortSignal, ids?: readonly string[]) {
     const { account, signIn } = h.store.readTx((r) => approved(r, w));
+    const next = h.store.readTx((r) => retryAt(r, name, account, h.clock.now()));
+    if (next !== null) throw new Unavailable({}, next);
     const page = await h
       .port('connections')
       .use(
         account,
         w.space,
         async (c) => {
-          const result = await issuePage(http, name, c);
+          const result = await issuePage(http, name, c, ids);
           h.store.readTx((r) => {
             const live = approved(r, w);
             if (
@@ -90,6 +101,7 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
     return as;
   }
   return {
+    keepsPending: true,
     everyMinutes: () => null,
     begin() {
       const started = h.clock.now();
@@ -112,20 +124,52 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
     },
     describe(_, t) {
       const { prior, maxRunsPerDay } = params(name, t);
-      const event = name === 'linear' ? 'an open issue is assigned to you' : 'a new unresolved issue appears';
+      const event = name === 'linear' ? 'newly seen open issues assigned to me' : 'new unresolved issues';
       const label = typeof prior['label'] === 'string' ? prior['label'] : names[name];
-      return `when ${event} at ${label}. Every 5 minutes, the first 1,000 issues. At most ${maxRunsPerDay} runs a day, with the issue title and no tools.`;
+      return `For ${event} at ${label}. Every 5 minutes, the first 1,000 issues. At most ${maxRunsPerDay} runs a day, with the issue title and no tools.`;
     },
     async poll(w, state, signal) {
-      return resilientLook(state, h.clock.now(), signal, async () => {
-        const { account, page } = await read(w, signal);
-        return newIssues(name, account, w.space, page, state, h.clock.now());
-      });
+      return resilientLook(
+        state,
+        () => h.clock.now(),
+        signal,
+        async () => {
+          const { account, page } = await read(w, signal);
+          return newIssues(name, account, w.space, page, state, h.clock.now());
+        },
+      );
     },
     async confirm(w, keys, signal) {
-      const { account, page } = await read(w, signal);
-      const as = confirmed(account, page, keys);
-      return { keys: Object.keys(as), as, labels: readLabels(w.space, [account]) };
+      const state = h.store.readTx((r) => {
+        const { account } = approved(r, w);
+        const row = findWatched(r, w);
+        if (row?.source !== 'registered:' + name || row.accountId !== account || row.state === null)
+          return null;
+        return JSON.parse(row.state) as Json;
+      });
+      if (coolingDown(state, h.clock.now())) return { keys: [], later: keys };
+      // Linear accepts a set. Sentry needs one project check plus a request per issue.
+      // At most five 4.5-second requests fit comfortably within the 30-second confirmation.
+      const batch = keys.slice(0, name === 'linear' ? 100 : 4);
+      const ids = batch.map((key) => key.slice(key.lastIndexOf(':') + 1));
+      try {
+        const { account, page } = await read(w, signal, ids);
+        const as = confirmed(account, page, batch);
+        const later = page.limited ? keys.filter((key) => !Object.hasOwn(as, key)) : keys.slice(batch.length);
+        return {
+          keys: Object.keys(as),
+          as,
+          later,
+          labels: readLabels(w.space, [account]),
+          ...(isObject(state) && typeof state['confirmationSince'] === 'number'
+            ? { learned: confirmedAgain }
+            : {}),
+        };
+      } catch (error) {
+        const at = h.clock.now();
+        const next = resumeAfter(error, signal, at);
+        return { keys: [], later: keys, learned: (live: Json) => delayed(live, at, next, true) };
+      }
     },
   };
 }

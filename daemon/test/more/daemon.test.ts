@@ -15,6 +15,7 @@ import { app } from '../support/connections-journey.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { says, textOf } from '../support/loop-lab.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
+import { rest } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -233,6 +234,11 @@ for (const name of ['linear', 'sentry'] as const)
     );
     web.set('sentry.io/api/0/projects/sample/project/', answer({ id: '12', organization: { id: '3' } }));
     web.set('sentry.io/api/0/organizations/sample/issues/', () => answer(issues()));
+    const lookup = '/api/0/organizations/sample/issues/53/';
+    let blocked = true;
+    web.set('sentry.io' + lookup, () =>
+      blocked ? { status: 429, headers: { 'retry-after': '93600' } } : answer(issues()[0]),
+    );
     MORE[name] = true;
     t.after(() => {
       MORE[name] = false;
@@ -267,6 +273,8 @@ for (const name of ['linear', 'sentry'] as const)
     );
     assert.equal(free, false);
     await routines.enable(ref);
+    if (name === 'linear')
+      assert.match((await routines.one('issues')).when, /newly seen open issues assigned to me/i);
     await until('quiet first look', () =>
       d
         .rows('SELECT state FROM watches WHERE source = ?', 'registered:' + name)
@@ -288,10 +296,35 @@ for (const name of ['linear', 'sentry'] as const)
     }
     fresh = true;
     await d.waited(301000);
+    if (name === 'sentry') {
+      const state = () =>
+        String(d.rows("SELECT state FROM watches WHERE source='registered:sentry'")[0]?.['state']);
+      await until('confirmation delayed', () => state().includes('"since"'));
+      const asked = () => web.asked.filter((q) => q.path.startsWith('/api/0/organizations/sample/issues/'));
+      assert.equal(asked().at(-1)?.path, lookup);
+      const count = asked().length;
+      blocked = false;
+      await rest();
+      await d.waited(24 * 3600000 + 1000);
+      await until('one reminder', () => state().includes('"told":true'));
+      await d.waited(121000);
+      await rest();
+      assert.equal(asked().length, count);
+      assert.equal(d.script.seen.length, 0);
+      assert.equal(d.rows('SELECT state FROM occurrences')[0]?.['state'], 'due');
+      await d.waited(2 * 3600000);
+      await until('resumed poll', () => !state().includes('"since"'));
+      await d.waited(121000);
+    }
     await until('notice run', () => d.rows("SELECT state FROM occurrences WHERE state='done'").length > 0);
     assert.equal(d.script.seen.length, 1);
     assert.deepEqual(d.script.seen[0]?.tools, []);
     assert.match(textOf(d.script.seen[0]), /The missing item/);
+    if (name === 'linear') {
+      const request = web.asked.filter((q) => q.host === 'api.linear.app').at(-1);
+      const sent = JSON.parse(request?.body ?? '{}') as { variables: { filter: { id: { in: string[] } } } };
+      assert.deepEqual(sent.variables.filter.id.in, ['53']);
+    } else assert.equal(web.asked.filter((q) => q.path === lookup).length, 2);
     web.set(name === 'linear' ? 'api.linear.app/graphql' : 'sentry.io/api/0/organizations/sample/issues/', {
       status: 401,
     });

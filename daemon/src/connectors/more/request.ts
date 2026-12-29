@@ -8,11 +8,14 @@ import { isObject, jsonOf } from '../shared/api-reader.ts';
 export type Transport = Pick<Http, 'ask'>;
 export class Unavailable extends ConnectionError {
   readonly headers: Got['headers'];
-  constructor(headers: Got['headers'] = {}) {
+  readonly until: number | undefined;
+  constructor(headers: Got['headers'] = {}, until?: number) {
     super('server_unreachable');
     this.headers = headers;
+    this.until = until;
   }
   resumeAt(now: number): number {
+    if (this.until !== undefined) return this.until;
     const reset = Number(this.headers['x-ratelimit-requests-reset']);
     return Math.max(
       now + Math.max(1000, retryAfter(this.headers, now) ?? 300_000),
@@ -41,7 +44,7 @@ export async function request(
   path: string,
   method: Ask['method'] = 'GET',
   body?: string | Uint8Array,
-  options: { headers?: (headers: Got['headers']) => void; type?: string } = {},
+  options: { headers?: (headers: Got['headers']) => void; type?: string; missing?: boolean } = {},
 ): Promise<Json> {
   const token = key(c);
   const url = new URL(path, origins[service]);
@@ -74,6 +77,7 @@ export async function request(
       throw new Unavailable();
     });
   if (got.status === 408 || got.status === 429 || got.status >= 500) throw new Unavailable(got.headers);
+  if (got.status === 404 && options.missing) return null;
   const data = jsonOf(got.body);
   if (service === 'linear' && isObject(data) && Array.isArray(data['errors'])) {
     for (const error of data['errors']) {
@@ -85,6 +89,7 @@ export async function request(
   }
   if (got.status === 401 || got.status === 403) throw new ConnectionError('key_rejected');
   if (got.status < 200 || got.status >= 300) return unreadable();
+  if (options.missing && data === null) return unreadable();
   options.headers?.(got.headers);
   return data;
 }

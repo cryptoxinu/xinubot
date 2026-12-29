@@ -83,9 +83,12 @@ event reads plus the organization and project slugs. These are separate from the
 and sign its account, prompt and daily limit. The first check starts nothing. Every five minutes the daemon
 checks up to 1,000 issues and confirms a new issue is still present before handing its title to the routine.
 Short-lived issues and issues beyond that window can be missed. Sentry uses the first-seen date. Linear
-also compares assignments against the complete starting list. If there are more than 1,000, it warns once
-and tracks newly created issues only. If a service is down or asks the bot to wait, the check resumes
-automatically from its previous list. A day without an answer brings one notice. Five runs a day is the default, selectable from one to twenty.
+reports newly seen open issues assigned to you. These may include previously unseen reopened issues.
+If there are more than 1,000, it warns once and tracks newly created issues until the list fits again.
+If a service is down or asks the bot to wait, the check resumes
+automatically from its previous list. Confirmations share that waiting period. Pending issues remain
+queued even after the bot tells you a check has gone unanswered for a day.
+Five runs a day is the default, selectable from one to twenty.
 The routine has no tools. It runs with the app closed.
 
 [Linear GraphQL](https://linear.app/developers/graphql) uses a fixed query with
@@ -93,4 +96,6 @@ The routine has no tools. It runs with the app closed.
 [paging](https://linear.app/developers/pagination) and [rate limits](https://linear.app/developers/rate-limiting).
 Sentry’s hosted API looks up [one project](https://docs.sentry.io/api/projects/retrieve-a-project/)
 and [pages](https://docs.sentry.io/api/pagination/) through [unresolved issues](https://docs.sentry.io/api/events/list-an-organizations-issues/) there.
+For confirmation, the bot checks only pending IDs using the [Linear issue filter](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql)
+or [Sentry’s individual issue lookup](https://docs.sentry.io/api/events/retrieve-an-issue/).
 Both use the [GitHub notices](../../docs/plan/lanes/work-from-github.md) signed polling path.

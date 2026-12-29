@@ -19,9 +19,9 @@ function idOf(v: Json | undefined): string {
   const id = textIn(object(v), 'id');
   return /^[a-zA-Z0-9_-]{1,48}$/.test(id) ? id : unreadable();
 }
-const query = `query MyIssues($cursor: String) {
+const query = `query MyIssues($cursor: String, $filter: IssueFilter!) {
  viewer { id organization { id }
- assignedIssues(first:100, after:$cursor, orderBy:updatedAt, filter:{state:{type:{nin:["completed","canceled"]}}}) {
+ assignedIssues(first:100, after:$cursor, orderBy:updatedAt, filter:$filter) {
  pageInfo { hasNextPage endCursor }
  nodes { id title createdAt assignee { id } state { type } }
  } }
@@ -41,8 +41,10 @@ export async function issuePage(
   http: Transport,
   name: Service,
   c: Credentials,
-  firstOnly = false,
+  selection: 'all' | 'first' | readonly string[] = 'all',
 ): Promise<Page> {
+  const ids = typeof selection === 'string' ? undefined : selection;
+  const filter = { state: { type: { nin: ['completed', 'canceled'] } }, ...(ids ? { id: { in: ids } } : {}) };
   let principal = '';
   let owner = '';
   let path = '';
@@ -53,14 +55,32 @@ export async function issuePage(
     owner = idOf(project);
     if (!/^\d+$/.test(owner)) return unreadable();
     principal = idOf(project['organization']) + ':' + owner;
-    path = `/api/0/organizations/${org}/issues/?project=${owner}&query=is%3Aunresolved&sort=new&limit=100`;
+    path = `/api/0/organizations/${org}/issues/`;
+    if (ids) {
+      for (const id of ids) {
+        if (!/^\d+$/.test(id)) return unreadable();
+        const v = await request(http, name, c, path + id + '/', 'GET', undefined, { missing: true });
+        if (v === null) continue;
+        if (!isObject(v) || idOf(v) !== id || !textIn(v, 'status')) return unreadable();
+        if (idOf(v['project']) === owner && v['status'] === 'unresolved') issues.push(issue(v, name));
+      }
+      return { principal, issues, limited: false };
+    }
+    path += `?project=${owner}&query=is%3Aunresolved&sort=new&limit=100`;
   }
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
     let rows: Json | undefined;
     if (name === 'linear') {
       const result = object(
-        await request(http, name, c, '/graphql', 'POST', JSON.stringify({ query, variables: { cursor } })),
+        await request(
+          http,
+          name,
+          c,
+          '/graphql',
+          'POST',
+          JSON.stringify({ query, variables: { cursor, filter } }),
+        ),
       );
       if (result['errors']) return unreadable();
       const viewer = object(object(result['data'])['viewer']);
@@ -99,13 +119,17 @@ export async function issuePage(
             ['started', 'unstarted', 'backlog', 'triage'].includes(textIn(object(v['state']), 'type'))
           : idOf(v['project']) === owner && v['status'] === 'unresolved';
       if (!belongs) continue;
-      const created = Date.parse(textIn(v, name === 'linear' ? 'createdAt' : 'firstSeen'));
-      if (!Number.isFinite(created)) return unreadable();
-      issues.push({ id: idOf(v), title: textIn(v, 'title').slice(0, 500), created });
+      issues.push(issue(v, name));
     }
-    if (cursor === null || firstOnly) break;
+    if (cursor === null || selection !== 'all') break;
   }
   return { principal, issues, limited: cursor !== null };
+}
+
+function issue(v: JsonObject, name: Service) {
+  const created = Date.parse(textIn(v, name === 'linear' ? 'createdAt' : 'firstSeen'));
+  if (!Number.isFinite(created)) return unreadable();
+  return { id: idOf(v), title: textIn(v, 'title').slice(0, 500), created };
 }
 
 export const issueKey = (name: Service, account: string, page: Page, id: string): string =>
@@ -135,8 +159,11 @@ export function newIssues(
   return {
     state: {
       started,
-      ids: [...new Set([...issues.keys(), ...seen])].slice(0, 1000),
-      limited: page.limited || old['limited'] === true,
+      ids:
+        name === 'linear' && old['limited'] === true && !page.limited
+          ? [...issues.keys()]
+          : [...new Set([...issues.keys(), ...seen])].slice(0, 1000),
+      limited: page.limited,
       next: now + 300000,
     },
     firings: Array.isArray(old['ids']) ? firings : [],
@@ -149,7 +176,7 @@ export function notices(http: Transport, name: Service): ConnectionDescriptor {
   const id = name + '_notices';
   const linear = name === 'linear';
   const shown = names[name] + ' notices';
-  const read = (c: Credentials) => issuePage(http, name, c, true);
+  const read = (c: Credentials) => issuePage(http, name, c, 'first');
   return {
     id,
     accountKind: id,
@@ -171,8 +198,11 @@ export function notices(http: Transport, name: Service): ConnectionDescriptor {
             { name: 'project', label: 'Project slug', secret: false },
           ]),
     ],
-    can: { reads: [linear ? 'open issues assigned to you' : 'unresolved issues in one project'], asks: [] },
-    note: 'A signed routine checks the first 1,000 issues every five minutes. It reports each new issue once. It cannot change them.',
+    can: {
+      reads: [linear ? 'newly seen open issues assigned to me' : 'unresolved issues in one project'],
+      asks: [],
+    },
+    note: 'A signed routine checks the first 1,000 issues every five minutes. It reports each issue once and cannot change it.',
     removeBy: 'revoke the key at ' + names[name] + '.',
     mayUse: () => false,
     granted: (_a, _c, _s, use) => Promise.resolve(use === 'read' ? 'yes' : 'no'),

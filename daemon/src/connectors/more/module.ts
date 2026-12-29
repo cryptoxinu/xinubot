@@ -8,6 +8,7 @@ import { chromeTab, TabBridge } from './chrome.ts';
 import { notices } from './issues.ts';
 import { localApp, type Ask } from './mac.ts';
 import { MORE } from './open.ts';
+import { retryAt } from './recovery.ts';
 import { issueSource } from './source.ts';
 import { bring } from './tool.ts';
 import { trello } from './trello.ts';
@@ -23,7 +24,10 @@ export function moreConnections(temp: string, ca?: string, ask?: Ask): DaemonMod
       const http = new Http({ clock: h.clock, dialer: () => h.port('guardedDialer'), ...(ca ? { ca } : {}) });
       for (const name of ['linear', 'sentry'] as const)
         if (MORE[name]) {
-          registerConnection(notices(http, name));
+          registerConnection({
+            ...notices(http, name),
+            deferQuiet: (account) => h.store.readTx((r) => retryAt(r, name, account, h.clock.now()) !== null),
+          });
           registerTriggerSource(`registered:${name}`, issueSource(h, http, name));
         }
       if (MORE.trello)
