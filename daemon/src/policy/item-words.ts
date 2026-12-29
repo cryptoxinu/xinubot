@@ -4,7 +4,7 @@ import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
-import { NODE_KEYS, houseIn } from './node-items.ts';
+import { NODE_KEYS, houseIn, mayLendIn, nodeIn } from './node-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
 import { outsideName } from './outside-name.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
@@ -160,6 +160,15 @@ function setting(key: string, value: Json, called?: string): string {
       : "Your bots may read your notes in Apple's Notes";
   if (key.startsWith(NODE_KEYS)) {
     const mac = called ?? 'one of your other Macs';
+    const lent = nodeIn(key)?.namespace;
+    if (lent === 'desk')
+      return mayLendIn(value)
+        ? `Your bots may see and use ${mac} for work that you order`
+        : `Your bots may no longer see or use ${mac}`;
+    if (lent === 'shell')
+      return mayLendIn(value)
+        ? `Your bots may run commands on ${mac}, in a folder that you name`
+        : `Your bots may no longer run commands on ${mac}`;
     const house = houseIn(value);
     return house === null
       ? `${mac} no longer helps with the things of a house`

@@ -107,3 +107,20 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
   ];
   for (const [kind, key, value, words] of cases) assert.equal(itemWords(kind, key, value), words);
 });
+
+test('policy.words: what another Mac of the owner may do has a sentence for each part', () => {
+  const of = (part: string, value: Parameters<typeof itemWords>[2]): string =>
+    itemWords('thing_setting', `node:dev_01JZ0000000000000000000LAP:ns:${part}`, value, 'The laptop');
+  assert.deepEqual(
+    [of('desk', { v: 1 }), of('desk', null), of('shell', { v: 1 }), of('shell', null)],
+    [
+      'Your bots may see and use The laptop for work that you order',
+      'Your bots may no longer see or use The laptop',
+      'Your bots may run commands on The laptop, in a folder that you name',
+      'Your bots may no longer run commands on The laptop',
+    ],
+  );
+  const house = { v: 1, name: 'Lake "house"', mark: 'm'.repeat(43) };
+  assert.equal(of('house', house), `The laptop may use the things of the house "Lake 'house'"`);
+  assert.equal(of('house', null), 'The laptop no longer helps with the things of a house');
+});
