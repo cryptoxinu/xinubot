@@ -168,6 +168,7 @@ export class FileJobs {
   #isClosed = false;
   #timer: { cancel(): void } | null = null;
   #isLooking = false;
+  #isLookWanted = false;
 
   constructor(p: JobParts) {
     this.#p = p;
@@ -247,7 +248,8 @@ export class FileJobs {
     // The look at what waits and the run that waits can ask in the same moment. The slower of two would clear the folder
     // under the job that the other one has begun.
     const own = this.#goings.get(id);
-    if (own !== undefined) return own;
+    // It may have read the Mac as locked a moment before that was over, so `later` is asked for anew.
+    if (own !== undefined) return own.then((so) => (so === 'later' ? this.goOn(id) : so));
     const going = this.#goOn(id).finally(() => {
       this.#goings.delete(id);
       this.#watch();
@@ -310,11 +312,16 @@ export class FileJobs {
 
   /** What rests and waits for nobody goes on, whoever asks for it. Not in a pause: the end of that looks again. */
   async look(): Promise<void> {
-    if (this.#isClosed || this.#isLooking || this.#p.store().readTx(isPaused)) return;
+    this.#isLookWanted = true;
+    if (this.#isLooking) return;
     this.#isLooking = true;
     try {
-      for (const { id } of this.#ready())
-        await this.goOn(id).catch((e: unknown) => this.#p.log().error('filejob.waits', e, { jobId: id }));
+      // Whoever asks while it looks has seen something newer, such as a Mac that is unlocked by now.
+      while (this.#isLookWanted && !this.#isClosed && !this.#p.store().readTx(isPaused)) {
+        this.#isLookWanted = false;
+        for (const { id } of this.#ready())
+          await this.goOn(id).catch((e: unknown) => this.#p.log().error('filejob.waits', e, { jobId: id }));
+      }
     } finally {
       this.#isLooking = false;
     }

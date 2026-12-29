@@ -12,6 +12,7 @@ import { signedForm, signer } from '../documents/support/signed.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
+import type { Helper } from '../../src/helper/client.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { blackedOut, line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
@@ -474,6 +475,27 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     x.desk.locked = false;
     await x.jobs.look();
     await until('the file is there', () => x.shown().length === 1);
+  });
+  it('a Mac that is unlocked in the middle of a look is looked at again at once', async (t) => {
+    const { x } = await answered(t, { lookMs: LONG_MS });
+    const call = x.desk.helper.call.bind(x.desk.helper);
+    const [wasRead, goesOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const held: Helper['call'] = async (method, params) => {
+      const answer = await call(method, params);
+      if (method === 'system.session_state') {
+        wasRead.resolve();
+        await goesOn.promise;
+      }
+      return answer;
+    };
+    x.desk.helper.call = held;
+    const first = x.jobs.look();
+    await wasRead.promise;
+    x.desk.locked = false;
+    const second = x.jobs.look();
+    goesOn.resolve();
+    await Promise.all([first, second]);
+    await until('it went on', () => stateOf(x) === 'done');
   });
   it('the end of a pause lets it go on at once', async (t) => {
     const { x, w } = await answered(t, { lookMs: LONG_MS });
