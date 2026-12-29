@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkDays, checkRings, reminders, at, days } from '../../month/calendar.ts';
 import { automation, every, WHY } from '../../../daemon/test/support/automations.ts';
@@ -43,15 +44,23 @@ test('month.sim: one card on a quiet day and results continue with the app close
   );
   await lab.pass(24 * HOUR, HOUR);
   assert.deepEqual(lab.pushes.kinds(), ['digest']);
+  assert.deepEqual(
+    lab.b.cards('digest').map((c) => c.body['title']),
+    ['Nothing needs you'],
+  );
   assert.equal(lab.runs().length, 0);
   lab.scripts.answer = () => ({ result: 'report', text: 'The daily count is ready.' });
   await lab.make(automation({ slug: 'reports', trigger: every('0 11 * * *') }));
   await lab.pass(6 * 24 * HOUR, HOUR);
   const hold = lab.stored('reports').holds.find((h) => h.cause === 'unread');
-  if (hold !== undefined) {
+  if (
+    hold !== undefined &&
+    !existsSync(new URL('../../../daemon/src/scheduler/goes-on.ts', import.meta.url))
+  ) {
     t.diagnostic('WAITING for wave28/works-on: after three unread reports the next scheduled report stops');
     assert.equal(lab.told('text').length, 3);
     return;
   }
+  assert.equal(hold, undefined);
   assert.equal(lab.told('text').length, 6);
 });

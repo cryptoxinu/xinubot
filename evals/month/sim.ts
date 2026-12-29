@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { ReminderAnswer, ReminderCard, UpcomingAnswer } from '../../proto/gen/ts/index.ts';
 import { automation, every } from '../../daemon/test/support/automations.ts';
+import { FakeClock } from '../../daemon/test/support/fake-clock.ts';
 import { usage } from '../../daemon/test/support/mandate-lab.ts';
 import { HOUR, MINUTE } from '../../daemon/test/support/scheduler-lab.ts';
 import { ACCOUNTS, Feed, byMail, triggersLab, watches } from '../../daemon/test/support/triggers-lab.ts';
@@ -71,14 +72,22 @@ export async function simulate(t: TestContext, scripted: boolean) {
     return { state: 'nothing_to_do' };
   };
   for (const [i, r] of reminders.entries()) {
+    const daily = r.text === 'Water the herbs';
+    if (daily && i !== 0) continue;
+    const when = daily
+      ? { at: '10:00', every: 'day', until: String(days[2]) }
+      : i === 1
+        ? { at: '18h' }
+        : { at: r.when };
     const m = await b.route<ReminderAnswer>('POST /reminders', {
-      body: { clientOpId: 'op-month-' + i, bot: 'primary', text: r.text, at: r.when },
+      body: { clientOpId: 'op-month-' + i, bot: 'primary', text: r.text, ...when },
     });
     assert.equal(m.nextAt, r.at, r.text);
   }
   const costs: number[] = [],
     notices: number[] = [],
     rings: Ring[] = [];
+  const device = new FakeClock(now());
   const phone = new Map<string, Ring>();
   let peak = 0;
   const spent = () =>
@@ -88,9 +97,12 @@ export async function simulate(t: TestContext, scripted: boolean) {
     await b.clock.jump(time - now());
     await lab.pass(5000);
   };
-  const collect = () => {
-    for (const card of b.cards('reminder').slice(rings.length)) {
+  const collected = new Set<string>();
+  const collect = async () => {
+    await device.advance(now() - device.now());
+    for (const card of b.cards('reminder').filter((c) => !collected.has(c.id))) {
       const body = card.body as unknown as ReminderCard;
+      collected.add(card.id);
       const alarm = phone.get(body.firingId);
       assert.equal(
         b.port('heldFirings').speaks(b.phone.deviceId, body),
@@ -125,7 +137,11 @@ export async function simulate(t: TestContext, scripted: boolean) {
           held: held.map(({ firingId, rev }) => ({ firingId, rev })),
         },
       });
-      for (const f of held) phone.set(f.firingId, { text: f.text, at: f.at, heard: f.at });
+      for (const f of held)
+        device.setTimer(f.at - device.now(), () => {
+          assert.ok(!phone.has(f.firingId), 'a second alarm on the phone');
+          phone.set(f.firingId, { text: f.text, at: f.at, heard: device.now() });
+        });
     }
     await until(at(day, 8));
     if (hours !== undefined) {
@@ -133,7 +149,17 @@ export async function simulate(t: TestContext, scripted: boolean) {
       await b.crash(() => b.clock.set(hours * HOUR));
       await lab.pass(MINUTE);
     }
+    // Passive decisions are measured even when the log contains no cards from the quiet jobs.
+    let spoken = 0;
     if (i !== still) {
+      for (let n = 0; n < (i % 5) + 1; n++) {
+        const result = lab.pushes.ask(
+          { kind: 'result', id: 'item-' + i + '-' + n },
+          n === 0 && i % 3 === 0 ? 'time_sensitive' : 'active',
+          now(),
+        );
+        if (result?.as === 'send') spoken++;
+      }
       for (const [slug, feed, what] of [
         ['inbox', mail, 'Invoice'],
         ['meetings', calendar, 'Planning'],
@@ -148,20 +174,34 @@ export async function simulate(t: TestContext, scripted: boolean) {
     for (const r of reminders.filter((r) => r.when.startsWith(day.toString()))) await until(r.at);
     await until(at(day, 23));
     await lab.pass(10 * MINUTE);
-    collect();
+    await collect();
     costs.push(spent() - before);
-    notices.push(lab.pushes.sent.slice(sent).filter((p) => p.kind !== 'reminder').length);
+    notices.push(spoken + lab.pushes.sent.slice(sent).filter((p) => p.kind !== 'reminder').length);
     peak = Math.max(peak, size(b.dir.root) - start);
     if (i === still) assert.equal(calls.length, asked, 'no model on a quiet day');
   }
   assert.equal(phone.size, 0);
+  assert.equal(device.waiting, 0);
+  assert.ok(
+    notices.some((n) => n > 0),
+    'some unasked notices reached the phone',
+  );
   checkRings(rings);
   assert.deepEqual(
     lab.all('papers').map((o) => o.dueAt),
     days.map((d) => at(d, 8)),
     'ordered routine across both clock and month changes',
   );
-  assert.ok(lab.states('papers').every((s) => s === 'nothing_to_do'));
+  assert.deepEqual(lab.states('papers'), Array(30).fill('nothing_to_do'));
+  for (const [i, row] of lab.all('papers').entries()) {
+    // On the morning of day 26 the host comes back at 11. All other mornings it is up at 08.
+    const available = row.dueAt + (i === 25 ? 3 * HOUR : 0);
+    const ended = row.endedAt ?? Infinity;
+    assert.ok(
+      ended >= row.dueAt && ended <= available + 2 * MINUTE,
+      'morning routine day ' + (i + 1) + ' finished ' + (ended - available) + ' ms from availability',
+    );
+  }
   for (const [slug, expected] of received) {
     const rows = lab.all(slug);
     assert.deepEqual(rows.map((o) => o.key).sort(), expected.sort(), slug + ' once each');

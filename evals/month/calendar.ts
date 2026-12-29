@@ -18,7 +18,7 @@ export const reminders = days.flatMap((day, i) => {
   // A still day has no due item. Two extra errands on the preceding day.
   const hours = i === still ? [] : i === still - 1 ? [10, 12, 15, 18] : [10, 18];
   return hours.map((hour) => ({
-    text: 'Check delivery ' + (i + 1) + ' at ' + hour,
+    text: i < 3 && hour === 10 ? 'Water the herbs' : 'Check delivery ' + (i + 1) + ' at ' + hour,
     at: at(day, hour),
     when: local(day, hour),
   }));

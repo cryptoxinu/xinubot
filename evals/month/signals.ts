@@ -89,7 +89,10 @@ export function letter({ kind, index, time }: Plant) {
           ' Reference ' +
           ref,
       };
-    default:
+    case 'birthday':
+    case 'conflict':
+    case 'change':
+    case 'repeat':
       return null;
   }
 }

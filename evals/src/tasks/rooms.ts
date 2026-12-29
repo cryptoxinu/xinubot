@@ -1,8 +1,6 @@
 import { isDeepStrictEqual as same } from 'node:util';
 import { chatHouse } from '../../../daemon/test/house/support/chat.ts';
 import { HUB, prt } from '../../../daemon/test/house/support/fake-house.ts';
-import { rulesLab } from '../../../daemon/test/house/support/rules-lab.ts';
-import { HOUR } from '../../../daemon/test/support/scheduler-lab.ts';
 import type { Draw, DrawnTask, Outcome } from './task.ts';
 
 /** The handler handles these locally or passes. There is no scripted answer standing in for it. */
@@ -163,6 +161,8 @@ export function k58(draw: Draw): DrawnTask {
     needs: [],
     traces: noTurns(),
     async playLocal(t, right) {
+      const { rulesLab } = await import('../../../daemon/test/house/support/rules-lab.ts');
+      const HOUR = 3600000;
       const l = await rulesLab(t, (d) =>
         d.has(1, { name: 'Hall light', kind: 'light', told: { power: 'off' } }).has(2, {
           name: 'Hall sensor',

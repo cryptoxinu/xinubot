@@ -91,21 +91,18 @@ export async function playTasks(o: {
   for (const id of o.ids) {
     const make = TASKS[id];
     if (make === undefined) throw new Error(`no task ${id}`);
-    const waiting = make(drawFrom(o.seed), '/').waitingFor;
-    if (waiting !== undefined) {
-      console.log(id + ' waiting for ' + waiting);
-      over(broken(id, 'waiting for ' + waiting));
-      continue;
-    }
-    if (ledger.full) {
-      over(broken(id, 'cap'));
-      continue;
-    }
     try {
       const { task, ended } = await cleaned(async (t) => {
         const task = make(drawFrom(o.seed), ownerRoot(t as TestContext));
+        if (task.waitingFor !== undefined || ledger.full) return { task, ended: null };
         return { task, ended: await playTask(t as TestContext, task, 'golden', live) };
       });
+      if (!ended) {
+        const why = task.waitingFor === undefined ? 'cap' : 'waiting for ' + task.waitingFor;
+        console.log(id + ' ' + why);
+        over(broken(id, why));
+        continue;
+      }
       const open = openIn(task, ended);
       const [wasFull, spent] = [ledger.full, ledger.spentMicro];
       const r = score(task, ended, open === null || wasFull ? null : await judged(o, open));

@@ -65,17 +65,18 @@ export function k48(draw: Draw): DrawnTask {
     ending: 'done',
     cards: [],
     needs: ['computer'],
-    async prepare(current) {
+    prepare(current) {
       daemon = current;
+      return Promise.resolve();
     },
     async instrument() {
       // The base branch has no desktop tool. Load the real factory only when this case is played after the join.
       const path = new URL('../../../daemon/src/tools/computer/computer.ts', import.meta.url);
       const { computerTool } = (await import(path.href)) as { computerTool: (options: object) => Tool };
       const hands = {
-        ready: async () => {},
+        ready: () => Promise.resolve(),
         seen: shown,
-        see: async () => shown(),
+        see: () => Promise.resolve(shown()),
         asksFor: () => false,
         isInVain: () => false,
         stop: () => undefined,
@@ -83,28 +84,35 @@ export function k48(draw: Draw): DrawnTask {
           source.acted(step.target?.label ?? 'other');
           if (source.got.length === 1) await source.input(SCREEN, { kind: 'text', text: 'owner' });
         },
-        after: async () => ({ shown: shown(), advice: 'go' }),
+        after: () => Promise.resolve({ shown: shown(), advice: 'go' }),
       };
       const files = {
-        list: async () => ({
-          gen: 1,
-          files: source.got.length ? [{ name, bytes: data.length }] : [],
-          others: 0,
-        }),
-        async get(_order: unknown, file: string) {
+        list: () =>
+          Promise.resolve({
+            gen: 1,
+            files: source.got.length ? [{ name, bytes: data.length }] : [],
+            others: 0,
+          }),
+        get(_order: unknown, file: string) {
           if (file !== name || source.of('agent')[0] !== 'Export') throw Error('no such report');
           const folder = join(d().root, 'quarantine');
           mkdirSync(folder, { recursive: true });
           const path = join(folder, name);
           writeFileSync(path, data);
-          return { path, name, labels: labels('personal'), size: data.length, sha256: digest };
+          return Promise.resolve({
+            path,
+            name,
+            labels: labels('personal'),
+            size: data.length,
+            sha256: digest,
+          });
         },
       };
       return [
         computerTool({
           hands,
           files,
-          reads: async () => null,
+          reads: () => Promise.resolve(null),
           machine: { id: machine, called: 'Second Mac', labels },
           workspace: () => d().host.port('workspace'),
           guard: () => d().host.port('pathGuard'),
