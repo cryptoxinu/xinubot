@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { ActivityRow, DraftCard, Json } from '@xinu/proto';
 import { morningLine } from '../../src/outbound/activity.ts';
@@ -174,12 +173,19 @@ const NEWS = [
   'Nobody has found the second key yet, so we look for it again today.',
   'Please leave the garden gate open, because the wood comes early.',
 ];
-/** What asks for the message is no word of the owner: a tap on a view, or whatever else begins work by a program. */
+/** No word of the owner began the run that asks for the message: theirs belongs to another one, which is over. */
 const byItself = (x: OutboundTest, text: string): void =>
   x.writes(() => {
-    const db = new DatabaseSync(x.f.dir.database);
-    db.exec("UPDATE messages SET source = 'system' WHERE role = 'owner'");
-    db.close();
+    x.tx((tx) => {
+      const other = x.e.newId('run');
+      tx.prepare(
+        `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+           spent_micro, generation, created_at, ended_at)
+         SELECT ?1, ?1, thread_id, 'primary', 'work', 'owner', 'ask', 1, 'succeeded', '', 'native', 0, 0, 0, ?2, ?2
+         FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1`,
+      ).run([other, x.clock.now()]);
+      tx.prepare("UPDATE messages SET run_id = ? WHERE role = 'owner'").run([other]);
+    });
     return text;
   });
 const says = async (x: OutboundTest, n: number, by: 'bot' | 'owner' = 'bot'): Promise<Draft> => {

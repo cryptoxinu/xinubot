@@ -209,10 +209,7 @@ test('finds.together: what is due at the same moment is one message, and none be
   const [card, ...more] = digests(x);
   assert.equal(more.length, 0);
   assert.equal(card?.body.title, '3 bills', 'and it names nobody');
-  assert.deepEqual(
-    card.body.items.map((i) => i.title),
-    ['a 1', 'a 2', 'a 3'],
-  );
+  assert.deepEqual(card.body.items.map((i) => i.title).sort(), ['a 1', 'a 2', 'a 3']);
   assert.ok(isHeard(x, 'digest'));
   // The morning card comes within the hour, and will name them.
   const brief = b.port('brief');
@@ -269,7 +266,10 @@ test('finds.switch: off, what nobody said yes to leaves', async (t) => {
   b.tx((t2) => x.finds.act(t2, yes.id, { state: 'yes', act: 'remind' }, byOwner(b.phone.deviceId)));
   b.tx((t2) => x.finds.stop(t2));
   assert.deepEqual(
-    x.all().map((f) => f.state),
-    ['yes', 'ended'],
+    x
+      .all()
+      .map((f) => `${f.title}: ${f.state}`)
+      .sort(),
+    ['Asked for: yes', 'Open: ended'],
   );
 });

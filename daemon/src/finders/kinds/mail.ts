@@ -2,11 +2,11 @@ import { says } from '../text.ts';
 import type { NoticedKind } from '../types.ts';
 import { inOwnMail, waitsForYou } from './people.ts';
 import { type Guess, type Read, sentencesFor } from './read.ts';
-import { fromSender } from './senders.ts';
+import { fromSender } from './companies.ts';
 
 export { type Kept, keptBy } from './people.ts';
 export { type Guess, type Read, houseOf, ownDomain, provenHouse } from './read.ts';
-export { hasArrived, isCancelled, isReceiptOf } from './senders.ts';
+export { hasArrived, isCancelled, isReceiptOf } from './companies.ts';
 
 /** Everything that one mail could be about. */
 export const guessesIn = (r: Read): Guess[] => [...inOwnMail(r), ...waitsForYou(r), ...fromSender(r)];
