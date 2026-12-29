@@ -13,6 +13,7 @@ import { cardPart } from './ports.ts';
 import { statedOf } from './stated.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
+import { sayWhatWaits } from './who-waits.ts';
 import { without } from './without.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
@@ -369,6 +370,8 @@ export class StoredDrafts implements Drafts {
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
     this.#tell(t, d);
+    // It may have been the last one there that waited for the owner's word.
+    if (isHeld(before) && before.context.askedIn !== undefined) sayWhatWaits(t, before.context.askedIn);
     return { d, body };
   }
   #updateGroup(t: Tx, before: Draft, next: Draft): Draft {

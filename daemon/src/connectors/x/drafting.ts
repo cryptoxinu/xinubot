@@ -117,7 +117,7 @@ export class XDrafting implements ThreadSource, TargetBuilder {
       newest: { id, own, at: post.at ?? this.#p.clock.now(), text },
       ...{ people: takingPart(post, me), newestIncomingId: own ? null : id },
       // One post is read, for X takes money for each. What else its author wrote under it is not known here.
-      unanswered: own ? [] : [text],
+      unanswered: own ? [] : [{ id, text }],
       shown: corrects ? { was: { ...shown } } : questionShown(shown, post.versions),
     };
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { threadSource } from '../../src/voices/ports.ts';
-import type { ThreadRef } from '../../src/voices/types.ts';
+import type { Excerpt, ThreadRef } from '../../src/voices/types.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { NO_CREDIT } from '../support/fake-x/index.ts';
 import { ownPrices, xDaemon } from '../support/x-daemon.ts';
@@ -117,14 +117,18 @@ test('x.people: what is answered or corrected says who takes part in it, and nev
 
   const [run] = x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1');
   const by = { runId: String(run?.['id']), stepId: '' };
-  const people = async (postId: string, as?: string): Promise<string[] | undefined> => {
+  const excerpt = async (postId: string, as?: string): Promise<Excerpt | undefined> => {
     const ref: ThreadRef = { channel: 'x', account: x.account, postId, ...(as === undefined ? {} : { as }) };
-    return (await threadSource('x')?.excerpt(ref, 1000, by))?.people;
+    return threadSource('x')?.excerpt(ref, 1000, by);
   };
-  assert.deepEqual(await people(question.id), [x.other.handle, mara.handle]);
-  assert.deepEqual(await people(own.id), [mara.handle]);
-  assert.deepEqual(await people(own.id, 'correction'), [mara.handle]);
-  assert.deepEqual(await people(plain.id), []);
+  const asked = await excerpt(question.id);
+  assert.deepEqual(asked?.unanswered, [{ id: question.id, text: question.text }]);
+  assert.deepEqual(asked?.people, [x.other.handle, mara.handle]);
+  const mine = await excerpt(own.id);
+  assert.deepEqual(mine?.unanswered, []);
+  assert.deepEqual(mine?.people, [mara.handle]);
+  assert.deepEqual((await excerpt(own.id, 'correction'))?.people, [mara.handle]);
+  assert.deepEqual((await excerpt(plain.id))?.people, []);
 });
 
 test('x.scope: writing requests media and an incomplete grant cannot enable it', async (t) => {

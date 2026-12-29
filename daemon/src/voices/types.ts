@@ -215,7 +215,13 @@ export interface Excerpt {
   /** What the card of the draft shows of it, for the part that the channel gives it (`registerCardPart`). */
   shown?: JsonObject;
   /** What the others have written since the owner last did, the newest last. */
-  unanswered: string[];
+  unanswered: Unanswered[];
+}
+export interface Unanswered {
+  id: string;
+  text: string;
+  /** Who wrote it, where an answer goes to people and not to a place: their address, and those at which they want answers. */
+  from?: string[];
 }
 
 export type DraftState = 'open' | 'prepared' | 'handed_off' | 'sending' | 'sent' | 'discarded' | 'expired';
@@ -258,6 +264,8 @@ export interface AskedIn {
   thread: ThreadRef;
   /** Who may get an answer there. Without it the thread alone says who does. */
   who?: string[];
+  /** It was asked in the thread that the draft answers, by `who`. So they get the answer also when the draft goes to others. */
+  inThread?: true;
 }
 /** What the owner has typed on the card of that question. By digests, as the words stand on the cards. */
 export interface OwnAnswer {
