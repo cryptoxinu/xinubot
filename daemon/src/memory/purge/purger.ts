@@ -40,7 +40,15 @@ import { type Match, digests, endsOf, matchOf, openPurges, putTombstone, twinsOf
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
-import { accountsIn, cameFrom, letGoOfInvitations, letGoOfReads, runsOf, writtenBy } from './accounts.ts';
+import {
+  accountsIn,
+  cameFrom,
+  letGoOfInvitations,
+  letGoOfReads,
+  letGoOfTries,
+  runsOf,
+  writtenBy,
+} from './accounts.ts';
 import { letGoOfThreads } from './came.ts';
 import { copiesOf } from './copies.ts';
 import {
@@ -911,6 +919,7 @@ export class DataPurger implements Purger {
       endReplies(t, talks);
       letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
+      letGoOfTries(t, accountsIn(refs));
       letGoOfGroups(t, accountsIn(refs), clock.now());
       endLeavesForPurge(t, accountsIn(refs), clock.now());
       clearState(t, refs);

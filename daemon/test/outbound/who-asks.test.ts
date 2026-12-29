@@ -115,12 +115,14 @@ for (const became of ['undone', 'held', 'sent'] as const)
       // A run in which the owner says nothing, as one that begins by itself.
       const args = { op: 'draft', ...IF_ALLOWED, thread: { ...d.context.thread } };
       const news = { type: 'text' as const, text: 'The plan is ready.', inputKind: 'pasted' as const };
-      await x.tell(
+      const run = x.tell(
         x.chat({ space: 'work' }),
         [news],
         calls({ name: 'draft_message', args }),
         botSays('Done.'),
       );
+      // Unlike write(), a direct run does not advance the clock through the bot's undo time.
+      await Promise.all([run, soon(x, 'the later draft has gone', () => x.service.done.length > gone)]);
     } else await write();
     const next = x.drafts().at(-1);
     assert.ok(next !== undefined && next.id !== mine.id && next.id !== d.id);

@@ -81,6 +81,8 @@ export interface Accepted {
 /** Puts one kind in force, in the transaction in which the owner accepts. What it throws leaves the proposal open. */
 export interface ProposalApplier {
   kind: ProposalKind;
+  /** Before a yes: undefined if it still holds, a new question if it changed, null if it fell away. */
+  refresh?(t: Tx, p: Proposal): ProposalDraft | null | undefined;
   apply(t: Tx, p: Proposal, o: Accepted): Taken;
   /** In the transaction of the owner's no. */
   refused?(t: Tx, p: Proposal): void;
@@ -359,6 +361,12 @@ export class ProposalQueue implements Proposals {
         throw new XinuError('approval_mismatch', 'this proposal changes no automation that stands already');
       if (q.editedText !== undefined)
         throw new XinuError('invalid_argument', 'what is signed is taken as it is', { field: 'editedText' });
+    }
+    const next = applier.refresh?.(t, p);
+    if (next !== undefined) {
+      this.lapse(t, id);
+      if (next !== null) this.queue(t, next);
+      return { proposal: this.#record(t, id) };
     }
     const done = applier.apply(t, p, {
       ...{ ...rest, deviceId: c.deviceId },

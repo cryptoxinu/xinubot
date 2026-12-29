@@ -58,6 +58,8 @@ export interface Run {
   /** The leg it is in, from 1. Absent: it works in none, and a limit of its steps ends it. */
   leg?: number;
   inputSeq: number;
+  /** How far the run above had read when it began this one. Absent: there is none, or it is from before that was kept. */
+  aboveReadTo?: number;
   createdAt: number;
   /** The mandate it works for (R-153): its terms and its balance alone count. */
   mandate?: string;
