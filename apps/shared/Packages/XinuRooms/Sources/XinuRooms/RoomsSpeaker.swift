@@ -78,7 +78,7 @@ struct SpeakerControls: View {
   private var rooms: some View {
     VStack(spacing: Space.s) {
       Text("Plays together with").font(Letters.second).foregroundStyle(Tint.text2)
-        .accessibilityAddTraits(.isHeader)
+        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
       buttonRows {
         ForEach(others, id: \.id) { other in
           let isWith = model.plays(other, with: part)
