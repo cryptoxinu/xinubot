@@ -45,7 +45,6 @@ private struct Bench {
   init(hasProfile: Bool = true) throws {
     scratch = try Scratch()
     let data = scratch.url.appending(path: "helper")
-    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
     run = RunFolder(data: scratch.url)
     var parts = HouseKeeper.Parts(
       plan: {

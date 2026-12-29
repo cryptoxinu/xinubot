@@ -10532,7 +10532,7 @@ between two real Macs.
    Other devices of the owner still get the card with "This was not me" (R-333), and nothing waits for its answer: until
    something is signed for that Mac on another device, its line leads to nothing.
 2. **It is no device of the owner's that speaks.** No route is open to it, and no stream. It has one line, `WS /node`, and
-   four words on it. It can sign, approve and order nothing. What it or a thing there says is content and never an order (R-700).
+   four words on it. It can sign, approve and order nothing. What it or a thing there says is content and never an order.
 3. **It may do nothing until that is chosen on one page.** Each call passes three gates: the owner's signature for that Mac
    and that kind of help, the switch on that Mac, and the Mac being there. A house is signed with its name and the network in
    which the Mac stands at that moment; in any other network it does nothing. Taking it back needs no signature. While

@@ -398,17 +398,17 @@ export class FarHouse {
       }
     }
   }
+}
 
-  /** Its Mac is none of the owner's any more: all that is known of that house goes, in this transaction. */
-  drop(t: Tx): void {
-    const gone: string[] = [];
-    for (const l of readLinks(t)) if (l.home === this.id) gone.push(...forget(t, l.id).parts);
-    this.#o.acts.forget(t, gone);
-    t.prepare('DELETE FROM house_rooms WHERE home = ?').run([this.id]);
-    t.prepare('DELETE FROM house_doing WHERE home = ?').run([this.id]);
-    // What a phone said of it and what waited for it go with the row.
-    t.prepare('DELETE FROM house_homes WHERE id = ?').run([this.id]);
-    this.#o.onRooms(t);
-    changed(t, { parts: gone });
-  }
+/** Its Mac is none of the owner's any more: all that is known of that house goes, in this transaction. */
+export function dropHome(t: Tx, id: string, { acts, onRooms }: Pick<FarOptions, 'acts' | 'onRooms'>): void {
+  const gone: string[] = [];
+  for (const l of readLinks(t)) if (l.home === id) gone.push(...forget(t, l.id).parts);
+  acts.forget(t, gone);
+  t.prepare('DELETE FROM house_rooms WHERE home = ?').run([id]);
+  t.prepare('DELETE FROM house_doing WHERE home = ?').run([id]);
+  // What a phone said of it and what waited for it go with the row.
+  t.prepare('DELETE FROM house_homes WHERE id = ?').run([id]);
+  onRooms(t);
+  changed(t, { parts: gone });
 }

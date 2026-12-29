@@ -100,6 +100,9 @@ public actor HelperHouse {
   private func starts(_ number: Int, in mark: String) async throws {
     leave()
     guard tells != nil else { throw HelperFailure(.conflict, "the bot is not there any more") }
+    // Nobody else makes it, and after a removal it is gone.
+    try FileManager.default.createDirectory(
+      at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     // The word is for a door, and here is none.
     try await keeper.starts("", in: mark)
     guard let channel = passage.take() else {

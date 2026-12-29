@@ -35,7 +35,7 @@ async function twoHouses(t: TestContext): Promise<Two> {
   return { d, home, lake, laptop };
 }
 const placeOf = (d: WholeDaemon): string | undefined => now(d).homes?.[0]?.place;
-async function pairThere(d: WholeDaemon, n: FakeNode, code: string): Promise<HousePairAnswer> {
+async function pairThere(d: WholeDaemon, n: FakeNode, code: string): Promise<void> {
   const body = { clientOpId: randomUUID(), proof: { code }, home: n.device.id };
   const ask = async (): Promise<HousePairAnswer> =>
     (await d.phone.call('POST', '/house/pair', body)) as unknown as HousePairAnswer;
@@ -44,7 +44,7 @@ async function pairThere(d: WholeDaemon, n: FakeNode, code: string): Promise<Hou
     await setTimeout(200);
     said = await ask();
   }
-  return said;
+  assert.equal(said.state, 'added', `${said.words}\n${d.lines.slice(-12).join('')}`);
 }
 const partIn = (d: WholeDaemon, home: string | undefined, name: string): PartId => {
   const found = now(d).parts.find((p) => p.home === home && p.name === name);
@@ -59,7 +59,7 @@ const last = (d: WholeDaemon): { id: string; body: HouseCard } => cards(d).at(-1
 async function says(d: WholeDaemon, thread: string, words: string): Promise<void> {
   const before = cards(d).length;
   const { runId } = await d.phone.send(thread, words);
-  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-12).join(''));
   await until(`a card for: ${words}`, () => cards(d).length > before);
 }
 
@@ -68,8 +68,7 @@ test('daemon.house_node: a lamp in another house is added, shown there and switc
   const { id } = laptop.device;
   const [here, there] = [await home.lamp('Lamp'), await lake.lamp('Lamp')];
   assert.equal((await pair(d, here.code)).state, 'added');
-  const added = await pairThere(d, laptop, there.code);
-  assert.equal(added.state, 'added', added.words);
+  await pairThere(d, laptop, there.code);
   partIn(d, undefined, 'Lamp');
   const far = partIn(d, id, 'Lamp');
   const [house] = now(d).homes ?? [];

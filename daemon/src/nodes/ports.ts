@@ -19,7 +19,7 @@ export interface Ask {
  * The files of a further Mac, in the folders that the owner has chosen on that Mac. Read only. It throws
  * `permission_missing` (that Mac does not do it), `policy_blocked` (the owner has not signed it) and `node_offline`, and
  * never takes the files of the server in their place. Names and contents are content from outside: whoever hands them to a
- * model marks them so, and nothing in them is an order (R-700).
+ * model marks them so, and nothing in them is an order.
  */
 export interface NodeFiles {
   /** Those that the owner has let read files, also while they are away. */

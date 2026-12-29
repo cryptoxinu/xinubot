@@ -8,8 +8,9 @@ import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { Acts, Cause, Far, Started } from '../acts.ts';
 import { readPart } from '../rows.ts';
-import { FarHouse } from './house.ts';
+import { FarHouse, dropHome } from './house.ts';
 import { Waiting } from './waiting.ts';
+import { isHomeElsewhere } from './where.ts';
 import { willDo } from './words.ts';
 
 export interface HomesOptions {
@@ -56,8 +57,7 @@ export class Homes {
   }
   /** One that was signed once stays known: its things are there, and say why they cannot be reached. */
   #isKnown = (r: Reader, nodes: Nodes, id: string): boolean =>
-    nodes.houseOf(r, id) !== null ||
-    r.prepare('SELECT 1 AS n FROM house_homes WHERE id = ?').get([id]) !== undefined;
+    nodes.houseOf(r, id) !== null || isHomeElsewhere(r, id);
 
   /** That Mac came or went, or the owner has signed something else for it. */
   changed(id: string): void {
@@ -127,7 +127,8 @@ export class Homes {
   revoked(t: Tx, device: string): void {
     this.#waiting.forget(t, device);
     t.prepare('DELETE FROM house_whereabouts WHERE device_id = ?').run([device]);
-    this.#all.get(device)?.drop(t);
+    // By its row, for the house may not have begun yet.
+    if (isHomeElsewhere(t, device)) dropHome(t, device, this.#o);
   }
   sweep = (t: Tx): void => this.#waiting.sweep(t);
 }

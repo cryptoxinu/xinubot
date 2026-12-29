@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ChildProcess } from 'node:child_process';
@@ -50,6 +51,8 @@ export class FakeNode {
     this.device = device;
     this.network = network;
     this.#dir = join(tempRoot(t), 'house');
+    // As Xinu Host does before the start: the program makes no folder for itself.
+    mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
     onEnd(t, () => this.#stop());
   }
 

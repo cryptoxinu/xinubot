@@ -28,6 +28,6 @@ test('offline_is_not_host: how long an order still makes sense for a thing whose
     assert.equal(
       waitsFor({ kind, limits: limits ?? {} }, ability, value),
       expected,
-      `${kind} ${String(value)}`,
+      `${kind} ${JSON.stringify(value)}`,
     );
 });
