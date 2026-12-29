@@ -5,6 +5,7 @@ import type { ErrorCode, JsonObject, Labels, VmSight } from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import type { GuestFiles } from '../../desk/files.ts';
 import { type Hands, type Caller, type Shown, isGuarded, labelsOfMac } from '../../desk/hands.ts';
+import { isOwnMac } from '../../desk/own-mac.ts';
 import type { ReadPress, Weight } from '../../desk/presses.ts';
 import { type Point, outlineOf, under, viewOf } from '../../desk/sight.ts';
 import { macId } from '../../desk/source.ts';
@@ -130,7 +131,14 @@ export function computerTool(p: ComputerToolParts): Tool {
       step.target ?? (step.element === null ? { sight } : { sight, ref: step.element.ref }),
     );
 
-  const commitOf = (form: VmSight, step: Step, args: ActArgs, space: string, weight?: Weight): Commit => {
+  const commitOf = (
+    seen: VmSight,
+    form: VmSight,
+    step: Step,
+    args: ActArgs,
+    space: string,
+    weight?: Weight,
+  ): Commit => {
     const { app, window } = form;
     const program = app?.id ?? '';
     const details: Outside = args.outside ?? {
@@ -143,6 +151,7 @@ export function computerTool(p: ComputerToolParts): Tool {
       .filter((e) => !e.states.includes('secret'))
       .flatMap((e) => [e.value, ...(e.states.includes('editable') ? [] : [e.label])])
       .filter(Boolean);
+    const desktopRead = isOwnMac(idOf(space)) && matchesSend(seen, form, step, details);
     const missing: string[] = [];
     if (
       kind === 'send' ||
@@ -158,6 +167,8 @@ export function computerTool(p: ComputerToolParts): Tool {
       if (args.outside?.attachments === undefined || form.cut || attachments.some((x) => !values.includes(x)))
         missing.push('the files');
     }
+    if (!desktopRead && kind === 'send' && isOwnMac(idOf(space)) && missing.length === 0)
+      missing.push('the complete form');
     const target: Commit['target'] = {
       view: viewOf(form),
       kind,
@@ -186,13 +197,18 @@ export function computerTool(p: ComputerToolParts): Tool {
               .filter(
                 (e) =>
                   !e.states.includes('secret') &&
-                  (e.value !== undefined || e.role === 'row' || e.role === 'text'),
+                  (desktopRead || e.value !== undefined || e.role === 'row' || e.role === 'text'),
               )
               .map((e) => [e.label, e.value].filter(Boolean).join(' — ')),
           ]
         : []),
     ];
-    return { program, target, payload: new TextEncoder().encode(lines.join('\n')) };
+    return {
+      program,
+      target,
+      payload: new TextEncoder().encode(lines.join('\n')),
+      ...(desktopRead ? { desktopRead: true as const } : {}),
+    };
   };
   const openingOf = (program: string, space: string): Commit => ({
     program,
@@ -202,7 +218,9 @@ export function computerTool(p: ComputerToolParts): Tool {
     },
     payload: new TextEncoder().encode(`Open ${program} in ${called} and use it for this task`),
   });
-  const factsOf = ({ program, target, payload }: Commit, space: string): ActionFacts => ({
+  const factsOf = ({ program, target, payload, desktopRead }: Commit, space: string): ActionFacts => ({
+    ...(isOwnMac(idOf(space)) ? { asksEachTime: true as const } : {}),
+    ...(desktopRead === true ? { desktopRead } : {}),
     ...{ subject: null, risks: ['desktop_commit'], machine: idOf(space), account: null, payload },
     ...{ target: target as unknown as JsonObject, apps: program === '' ? [] : [program] },
     // By the name that the program shows. The same words to the same person a second time are noticed by it.
@@ -485,7 +503,7 @@ export function computerTool(p: ComputerToolParts): Tool {
         if (weight === null) return own;
       }
       const form = await formOf(whoOf(ctx), step, seen.sight.number);
-      return factsOf(commitOf(form, step, given, ctx.space, weight), ctx.space);
+      return factsOf(commitOf(seen.sight, form, step, given, ctx.space, weight), ctx.space);
     },
 
     async run(op, args, ctx) {
@@ -531,9 +549,54 @@ export function computerTool(p: ComputerToolParts): Tool {
 }
 
 interface Commit {
+  desktopRead?: true;
   program: string;
   target: DesktopCommit & { view?: string; from?: string; kind?: Weight; screenPicture?: string };
   payload: Uint8Array;
+}
+
+// Each field counts once. An address in the message, a button label or a second, unaccounted-for
+// recipient cannot stand in for a readable destination. The owner reader judges the meaning of the fields.
+function matchesSend(seen: VmSight, form: VmSight, step: Step, details: Outside): boolean {
+  const { kind, to = [], text, account, attachments = [] } = details;
+  if (
+    kind !== 'send' ||
+    !step.isPress ||
+    !step.element?.label.trim() ||
+    form.cut ||
+    form.number !== seen.number ||
+    form.window !== seen.window ||
+    !form.app?.id.trim() ||
+    isGuarded(form.app.id) ||
+    !form.app.name.trim() ||
+    seen.app === undefined ||
+    form.app.id !== seen.app.id ||
+    form.app.name !== seen.app.name ||
+    !text?.trim() ||
+    !to.length ||
+    to.some((x) => !x.trim())
+  )
+    return false;
+  const fields = form.elements.filter((e) => e.role !== 'button');
+  if (fields.some((e) => e.states.includes('secret'))) return false;
+  const take = (value: string, roles: string[]): boolean => {
+    const index = fields.findIndex((e) => {
+      if (!roles.includes(e.role)) return false;
+      if (e.role === 'field' || e.role === 'text area' || e.states.includes('editable'))
+        return e.value === value;
+      return (e.value ?? e.label) === value;
+    });
+    if (index < 0) return false;
+    fields.splice(index, 1);
+    return true;
+  };
+  return (
+    take(text, ['text area', 'field']) &&
+    to.every((who) => take(who, ['field', 'combo box', 'row', 'link'])) &&
+    (account === undefined || take(account, ['field', 'pop-up', 'combo box'])) &&
+    attachments.every((file) => take(file, ['row', 'link', 'image'])) &&
+    fields.every((e) => e.states.includes('editable') && !e.value)
+  );
 }
 
 const SECRET =

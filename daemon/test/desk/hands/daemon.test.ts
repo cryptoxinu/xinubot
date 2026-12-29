@@ -5,6 +5,7 @@ import { type TestContext, test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { HANDS_MANIFEST, PRESENT } from '../../../src/access/rows.ts';
 import { XinuError } from '../../../src/errors.ts';
+import { LOCK } from '../../../src/unlock/open.ts';
 import { MAC_HANDS } from '../../../src/desk/hands-open.ts';
 import { macModule } from '../../../src/desk/module.ts';
 import { macId } from '../../../src/desk/source.ts';
@@ -17,7 +18,7 @@ import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { typed } from '../../support/temp-store.ts';
 import { fakeTool, words } from '../../support/tool-start.ts';
 import { VmHost, allowed } from '../../support/vm-host.ts';
-import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
+import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 
 const GIB = 1024 ** 3;
 const MAC = macId('personal');
@@ -37,7 +38,7 @@ interface Lab {
 async function lab(
   t: TestContext,
   plays: Play[],
-  o: { isOpen?: boolean; weight?: string; hold?: () => Promise<void> } = {},
+  o: { isOpen?: boolean; weight?: string; order?: (body: string) => Turn; hold?: () => Promise<void> } = {},
 ): Promise<Lab> {
   const vm = new VmHost();
   vm.about = { guestSpace: 'personal', guestOs: '27.0' };
@@ -62,10 +63,15 @@ async function lab(
         if (o.weight === 'slow') return { events: [{ stall_ms: 15000 }, { text: '{"does":"nothing"}' }] };
         return says(JSON.stringify({ does: step.startsWith('type ') ? 'nothing' : (o.weight ?? 'nothing') }));
       }
+      if (seen.model === BACKGROUND && o.order !== undefined) {
+        const body = said(seen);
+        return body.includes('<act>') ? o.order(body) : says('{}');
+      }
       if (seen.tools.length === 0) return says('{}');
       return plays[n++]?.(seen) ?? says('Done.');
     },
     {
+      background: o.order !== undefined,
       tools: [hold],
       fixtures: { ...vm.fixtures, ...guest.fixtures },
       swap: (m, folder) =>
@@ -503,3 +509,64 @@ test('hands.recover: after an uncertain click the next outside call looks again 
   assert.match(lastAnswer(d), /Recovered window/);
   assert.equal(guest.steps.length, 1);
 });
+
+for (const how of [
+  'ordered',
+  'different words',
+  'different recipient',
+  'unclear',
+  'extra recipient',
+  'wrong field',
+  'changed after reading',
+]) {
+  test(`hands.session: ${how} in the open app`, async (t) => {
+    const wasOpen = LOCK.open;
+    const { OpenApp } = await import('../../support/open-app.ts');
+    LOCK.open = true;
+    t.after(() => {
+      LOCK.open = wasOpen;
+    });
+    const outside = { kind: 'send', what: 'Send the message', to: ['Ilse Brandt'], text: TEXT };
+    const questions: string[] = [];
+    const x = await lab(t, [() => mac('see'), act('click', 'Send', { outside }), () => says('Checked.')], {
+      order(body) {
+        questions.push(body);
+        if (how === 'changed after reading') x.guest.front.things[1]!.value = 'Another draft';
+        const message = /id: (\S+) \(new\)/.exec(body)?.[1] ?? '';
+        const ordered = how === 'unclear' ? 'cannot_say' : how === 'different words' ? 'no' : 'yes';
+        return says(
+          JSON.stringify({ ordered, message, receivers: ['Ilse Brandt'], time: 'now', is_set: false }),
+        );
+      },
+    });
+    const { d, guest } = x;
+    writes(guest);
+    guest.front.app = MAIL;
+    guest.front.things[1]!.value = TEXT;
+    if (how === 'extra recipient') guest.front.things.push(thing('field', 'Cc', { value: 'Another person' }));
+    if (how === 'wrong field') guest.front.things[0] = thing('button', 'Ilse Brandt');
+    const app = new OpenApp(d.phone, () => d.host.clock.now());
+    await app.open();
+    const words = how === 'different words' ? 'We meet at noon.' : TEXT;
+    const who = how === 'different recipient' ? 'Maria Berg' : 'Ilse Brandt';
+    const { runId } = await app.say(await d.thread(), `In Post send ${who} “${words}”`);
+    await reachesDesktop(x);
+    const went = how === 'ordered' || how === 'changed after reading';
+    assert.equal(
+      await d.settled(String(runId)),
+      went ? 'succeeded' : 'needs_owner',
+      d.lines.slice(-8).join(''),
+    );
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, went ? 0 : 1);
+    assert.deepEqual(guest.steps, how === 'ordered' ? ['click Send'] : []);
+    assert.equal(questions.length, how === 'extra recipient' || how === 'wrong field' ? 0 : 1);
+    for (const body of questions) {
+      for (const actual of [MAIL.id, 'Ilse Brandt', TEXT]) assert.ok(body.includes(actual), actual);
+      assert.ok(!body.includes('screenPicture'));
+    }
+    if (went) {
+      const [a] = d.rows("SELECT decision FROM actions WHERE tool = 'computer' AND operation = 'act'");
+      assert.match(String(a?.['decision']), /order\.session/);
+    }
+  });
+}

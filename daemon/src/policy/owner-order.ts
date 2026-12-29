@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { isTelling, specificsOf, statedIn } from '../voices/specifics.ts';
+import { isOwnMac } from '../desk/own-mac.ts';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
@@ -113,6 +114,7 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
   if (step === 4) {
     if (ruleId.startsWith('dup.')) return false;
     const reason = reasonOf(asking);
+    if (reason === 'desktop_commit' && isOwnMac(a.machine)) return a.desktopRead === true;
     if (reason === 'credential_release') return isInPlace(a.kept);
     if (reason === 'install') return (a.installs ?? []).length > 0;
     if (ANSWERS_AT_SITE.has(reason)) return a.sites !== undefined;

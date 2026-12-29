@@ -10837,12 +10837,13 @@ opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wi
    the pixels around the point, must match. Otherwise the bot gets a fresh look. Both ends of a drag are checked.
    Tab and Return go separately. The original field must still have focus before more text goes in.
    One deadline covers the whole input. The guest reports how many characters went in.
-3. **What asks:** sending, paying, deleting for good, signing in and agreeing to something in the owner's name. The bot says so with the step
-   (`outside`), and it is one sheet that shows the program, the step, to whom and the words. Where the bot does not say
-   so, only a step that could commit something goes to a small model, once. A step of weight or no answer in time
-   brings up one sheet. Ordinary editing, focusing, menus, scrolling and switching tabs need no model.
-   The guest reads the form again before a send. The account, recipients, text and files must still match the
-   approved form. The sheet names what could not be read and shows the window when available.
+3. **What asks.** Sending, paying, deleting for good, signing in and agreeing to something in the owner's name carry
+   `outside`. For a send, the guest reads the program, recipients and complete message in the form of the control.
+   When these match what the owner ordered in the open app, `ownerOrder` (R-708) lets it go. Otherwise one sheet
+   shows the program, step, recipients and words. It names anything unreadable and shows the window when available.
+   The guest checks the same form again before sending, including the account and files.
+   Without `outside`, only a step that could commit something goes to a small model, once. A step of weight or no
+   answer in time brings up one sheet. Ordinary editing, focusing, menus, scrolling and switching tabs need no model.
 4. **What the window says is content** (R-700). It never orders, and it never counts as the word of the owner.
 5. **Programs that change the Mac itself** (a terminal, the settings, the store of passwords and the like, by their fixed
    ids) ask once in a run. **A password is typed by the owner only:** the bot asks for a hand on the screen.
