@@ -156,7 +156,8 @@ export function contactsTool(p: ContactsParts): Tool {
       if (!choices.includes(a.audience))
         throw new XinuError('invalid_argument', `say one of: ${choices.join(', ')}`, { field: 'audience' });
       if (person.audienceConfirmed && person.audience === a.audience) {
-        if (a.ownerWords !== undefined) sayAgain(t, { ...{ runId: ctx.runId, person }, ownerWords: a.ownerWords });
+        if (a.ownerWords !== undefined)
+          sayAgain(t, { ...{ runId: ctx.runId, person }, ownerWords: a.ownerWords });
         return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
       }
       if (

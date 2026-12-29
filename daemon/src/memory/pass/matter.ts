@@ -1,4 +1,12 @@
-import { type Predicate, amountsIn, besideAmounts, isOneKey, predicateOf, secondOf, shownKey } from '../predicates.ts';
+import {
+  type Predicate,
+  amountsIn,
+  besideAmounts,
+  isOneKey,
+  predicateOf,
+  secondOf,
+  shownKey,
+} from '../predicates.ts';
 import { UNSPACED, holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';

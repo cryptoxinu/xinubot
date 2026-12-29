@@ -396,7 +396,13 @@ test('beside.same: a dose that the owner had only said yes to, and now says them
   const s = captureLab(t);
   s.store.tx((tx) =>
     s.ledger.write(tx, {
-      ...{ kind: 'fact', scope: 'space:work', space: 'work', subject: 'Sam', predicate: 'medication/ramipril' },
+      ...{
+        kind: 'fact',
+        scope: 'space:work',
+        space: 'work',
+        subject: 'Sam',
+        predicate: 'medication/ramipril',
+      },
       ...{ value: '5 mg', sensitive: true, unsure: false, knownTo: null, knownBy: 'rule' },
       ...{ validFrom: s.clock.now(), origin: 'owner', labels: NO_LABELS, source: 'prp_1' },
     }),

@@ -856,7 +856,8 @@ const isHealthOfMany = (key: string): boolean => {
  * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
  * from. Once they say it, it is a row of their own.
  */
-export const isTheirWord = (f: Fact): boolean => f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
+export const isTheirWord = (f: Fact): boolean =>
+  f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** The new saying of it, with what the old one knew beside. */
 function renewed(there: Fact, f: NewFact): NewFact {
   const reason = f.reason ?? there.reason;

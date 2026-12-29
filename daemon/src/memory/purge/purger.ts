@@ -34,7 +34,16 @@ import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { endReplies, letGoOfReplies } from '../../voices/reply-to.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, endsOf, matchOf, openPurges, putTombstone, shortOf, twinsOf } from '../tombstones.ts';
+import {
+  type Match,
+  digests,
+  endsOf,
+  matchOf,
+  openPurges,
+  putTombstone,
+  shortOf,
+  twinsOf,
+} from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { withoutKnown } from '../wanted.ts';

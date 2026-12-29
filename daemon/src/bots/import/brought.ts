@@ -155,7 +155,9 @@ export function forgetAudiences(t: Tx, imports: readonly string[]): void {
  */
 export function keepAudience(t: Tx, entity: string, audience: string, proposalId?: string): void {
   const isBrought = `EXISTS (SELECT 1 FROM imports i WHERE i.kind = 'folder' AND i.id = ${BROUGHT_BY})`;
-  const asked = t.prepare(`SELECT 1 FROM proposals p WHERE p.id = ? AND ${isBrought}`).get([proposalId ?? '']);
+  const asked = t
+    .prepare(`SELECT 1 FROM proposals p WHERE p.id = ? AND ${isBrought}`)
+    .get([proposalId ?? '']);
   if (asked !== undefined) return;
   t.prepare(
     `UPDATE proposals AS p SET source = json_set(source, '$.saidSince', 1) WHERE p.kind = 'audience'

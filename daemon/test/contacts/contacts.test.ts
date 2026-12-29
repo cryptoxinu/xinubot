@@ -193,9 +193,9 @@ test('people.audience: what an import had said, and the owner says again in a ch
   const entityId = p?.['entityId'] as string;
   const [importId, proposalId] = ['imp_1', `prp_${'0'.repeat(26)}`];
   x.tx((tx) => {
-    tx.prepare("INSERT INTO imports (id, kind, state, report, created_at) VALUES (?, 'folder', 'ready', '{}', 1)").run([
-      importId,
-    ]);
+    tx.prepare(
+      "INSERT INTO imports (id, kind, state, report, created_at) VALUES (?, 'folder', 'ready', '{}', 1)",
+    ).run([importId]);
     tx.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at, change)
        VALUES (?, 'audience', 'people/dana', 'customer', 'imported', ?, 1, 0, 'accepted', 1, ?)`,
@@ -206,9 +206,9 @@ test('people.audience: what an import had said, and the owner says again in a ch
     x.port('people').says(tx, entityId, 'customer');
   });
   const isTheirs = (): unknown =>
-    x.read((r) => r.prepare("SELECT source ->> '$.saidSince' AS is_ FROM proposals WHERE id = ?").get([proposalId]))?.[
-      'is_'
-    ];
+    x.read((r) =>
+      r.prepare("SELECT source ->> '$.saidSince' AS is_ FROM proposals WHERE id = ?").get([proposalId]),
+    )?.['is_'];
   const says = async (words: string): Promise<void> => {
     const w = await x.atWork({ words });
     const ownerWords = 'Dana is a customer';
