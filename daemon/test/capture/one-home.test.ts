@@ -142,15 +142,18 @@ const once = (...homes: (Home | null | undefined)[]): Counts => ({
   ...Object.fromEntries(homes.flatMap((home) => (home == null ? [] : [[home, 1]]))),
 });
 
-async function wholeDay(t: TestContext) {
-  // Shortly after midnight nobody knows which day "tomorrow" is, and then code leaves the sentence to the model.
-  const noon = new Date();
-  noon.setHours(12, 0, 0, 0);
+/**
+ * Noon, wherever this runs. Between midnight and five no code reads "tomorrow", because nobody knows which day it is, and on
+ * the 24th of January "24 January" is not ahead.
+ */
+const NOON = new Date(2027, 0, 14, 12).getTime();
+
+async function wholeDay(t: TestContext, o: { atOnce?: true } = {}) {
   let now: Case = { words: '', home: null };
   const d = await wholeDaemon(
     t,
     modelsOf(() => now),
-    { background: true, clockOff: noon.getTime() - Date.now() },
+    { background: true, clockOff: NOON - Date.now() },
   );
   for (const part of [
     'bots',
@@ -161,7 +164,8 @@ async function wholeDay(t: TestContext) {
     'trackers',
     'capture',
   ] as const)
-    assert.equal(await d.host.need(part), 'ready', `${part}: ${d.lines.slice(-8).join('')}`);
+    if (o.atOnce !== true)
+      assert.equal(await d.host.need(part), 'ready', `${part}: ${d.lines.slice(-8).join('')}`);
   const put = (slug: string, text: string): void =>
     d.store.tx((tx) => {
       d.host.port('homeRepo').commitIn(tx, {
@@ -217,6 +221,20 @@ test('capture.one_home: through the whole daemon each of 40 sentences is written
     meant.push({ words, ...once(home, also), by: code ?? null });
   }
   assert.deepEqual(found, meant);
+});
+
+test('capture.one_home: a reminder that is said right after a start, before the part that keeps them has begun, is made', async (t) => {
+  const { d, hears } = await wholeDay(t, { atOnce: true });
+  const stateOf = (part: string) => d.host.health().find((x) => x.module === part)?.state;
+  assert.equal(stateOf('scheduler'), 'starting');
+  const words = 'Remind me tomorrow at 7 to run 5k';
+  assert.deepEqual(await hears(await d.thread(), { words, home: 'reminder' }), {
+    ...{ wrote: once('reminder'), by: 'reminders' },
+  });
+  // It is there when that part begins, and comes at its time.
+  await d.waited(20 * 60 * 60_000);
+  const open = () => d.rows("SELECT 1 FROM cards WHERE kind = 'reminder' AND state = 'open'");
+  await until('it comes', () => open().length === 1);
 });
 
 test('capture.one_home: the first entry, which a model writes down, is a row and no memory beside it', async (t) => {

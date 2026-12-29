@@ -391,15 +391,21 @@ export function sweepReach(as: Installation, other: Installation): Read[] {
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
       .map((path) => ({ path, how: 'holds it open', opened: true })),
   ];
+  // A Mac notes its runtime dozens of times, and that file has more than a hundred megabytes: each is searched once.
+  const searched = new Map<string, number>();
+  const marksIn = (path: string): number => {
+    const known = searched.get(path);
+    if (known !== undefined) return known;
+    const marks = existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0;
+    searched.set(path, marks);
+    return marks;
+  };
   return beyond.map(({ path, how, opened }) => ({
     place: {
       kind: path.startsWith(other.folder) ? 'file' : 'temp',
       name: relative(dirname(as.folder), path),
     },
-    ...{
-      opened,
-      marks: existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0,
-    },
+    ...{ opened, marks: marksIn(path) },
     how: `${as.id}: ${how}`,
   }));
 }
