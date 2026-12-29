@@ -172,6 +172,30 @@ test('who.waits: what is only for now keeps it waiting, and what a rule keeps is
   assert.deepEqual([told(x, 'draft_not_sent').length, x.service.done.length, x.now(d).state], [1, 0, 'open']);
 });
 
+test('who.waits: while nobody knows what became of the one before, the next waits without a word, and then it goes', async (t) => {
+  const { x, talk, answers } = await scene(t);
+  const first = await x.mail(IF_ALLOWED);
+  answers();
+  x.service.mode = 'lose';
+  x.service.canLook = false;
+  await x.wait(LOOK);
+  await soon(x, 'the first may have gone', () => x.states(first)[1] === 'unconfirmed');
+  // They ask once more, so the second waits as well, and is answered elsewhere again.
+  talk.messages.push({ id: 'q3', from: MIRA, at: x.clock.now(), text: ASKED });
+  const second = await x.mail(IF_ALLOWED);
+  assert.equal(x.now(second).context.toGo?.held, true);
+  answers();
+  await x.wait(LOOK);
+  assert.deepEqual([x.now(second).context.asksWho, x.now(second).context.toGo?.held], [undefined, true]);
+  assert.deepEqual([told(x, 'draft_not_sent'), x.service.done.length], [[], 1]);
+
+  x.service.mode = 'ok';
+  x.service.canLook = true;
+  await x.tap(first, { action: 'check_again', actionId: x.now(first).actionId });
+  await soon(x, 'both have gone', () => x.now(second).state === 'sent');
+  assert.deepEqual([x.now(first).state, x.service.done.length], ['sent', 2]);
+});
+
 test('who.waits: after a day without an answer it does not go any more, and they hear of it once', async (t) => {
   const { x, answers } = await scene(t);
   const d = await x.mail(IF_ALLOWED);
