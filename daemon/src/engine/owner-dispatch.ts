@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { faultAt } from './fault.ts';
-import { findSpec, isClosedSpace, isOrdered, sentByEngine } from './registry.ts';
+import { byOwner, findSpec, isClosedSpace, isOrdered, sentByEngine } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
 import { type Action, NotNow } from './types.ts';
@@ -116,12 +116,15 @@ export class OwnerDispatch {
   }
 }
 
-/** Of those that are allowed without the owner, a run sends the ones that have no such time. */
-const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
+/**
+ * The engine sends what the owner approved or ordered. Of other sends it takes only drafts released after the owner
+ * said who writes, due at creation. A bot's own send with an undo time stays with its run and ends with it (R-667).
+ */
+export const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
   actionsWhere(
     r,
     "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until IS NOT NULL)",
-  );
+  ).filter((a) => byOwner(a) || isOrdered(a) || (a.undoUntil !== undefined && a.undoUntil <= a.createdAt));
 
 // A pause holds every send. A restart leaves the undo time on work already ordered in the app.
 export function holdAll(e: Engine, t: Tx, why: 'pause' | 'restart' = 'pause'): void {

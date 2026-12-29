@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { attentionModule } from './attention/module.ts';
+import { findersModule } from './finders/module.ts';
 import { attentionRulesModule } from './attention/rules.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
@@ -369,6 +370,8 @@ export const modules = (o: {
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // What the bots notice by themselves (L91b), told by the way above.
+          { module: findersModule() },
           // How the owner decides, read from what they do (L98), above memory and the parts that hold those acts.
           { module: waysModule() },
         ]

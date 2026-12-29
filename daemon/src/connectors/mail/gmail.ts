@@ -21,6 +21,7 @@ import {
   decodedWords,
   fileNameOf,
   isAutomatic,
+  isInlinePicture,
   isMarked,
   lineOf,
   linkedBy,
@@ -137,7 +138,7 @@ export class Gmail implements MailBackend {
     const query = { format: 'full', fields: FACTS };
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query);
     const parts = partsOf(objectIn(m, 'payload'));
-    return { ...headOf(m), attachments: parts.filter((p) => !isText(p)).flatMap(listed) };
+    return { ...headOf(m), attachments: parts.filter((p) => !isText(p)).flatMap((p) => listed(p)) };
   }
   async #ids(c: Credentials, query: Record<string, string>, limit: number): Promise<string[]> {
     const ids: string[] = [];
@@ -244,7 +245,7 @@ export class Gmail implements MailBackend {
       ...head,
       body: { ...body, cut },
       ...(list === null ? {} : { list }),
-      attachments: parts.filter((p) => !texts.includes(p)).flatMap(listed),
+      attachments: parts.filter((p) => !texts.includes(p)).flatMap((p) => listed(p, html)),
     };
   }
 
@@ -456,6 +457,8 @@ interface Part {
   data: string;
   size: number;
   isAttached: boolean;
+  disposition: string;
+  contentId: string;
 }
 const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
 const MOST_PARTS = 500;
@@ -477,11 +480,14 @@ function partsOf(payload: JsonObject | undefined): Part[] {
     }
     const body = objectIn(p, 'body');
     const said = valuesOf(lines, 'content-type')[0] ?? '';
+    const how = valuesOf(lines, 'content-disposition')[0] ?? '';
+    const disposition = /^\s*(attachment|inline)/i.exec(how)?.[1]?.toLowerCase() ?? '';
     out.push({
       ...{ type, name, charset: /charset\s*=\s*"?([\w:.-]+)/i.exec(said)?.[1] },
       ...{ id: textIn(body, 'attachmentId'), partId: textIn(p, 'partId'), data: textIn(body, 'data') },
       size: Number(body?.['size'] ?? 0),
-      isAttached: /^\s*attachment/i.test(valuesOf(lines, 'content-disposition')[0] ?? ''),
+      isAttached: disposition === 'attachment',
+      ...{ disposition, contentId: valuesOf(lines, 'content-id')[0] ?? '' },
     });
   }
   return out;
@@ -495,10 +501,15 @@ function filenameIn(lines: readonly HeaderLine[], given: string): string {
   const isRaw = said.includes(given) && !/\bname\*/i.test(said.replaceAll(/\bfilename\*/gi, 'name*'));
   return isRaw ? decodedWords(given) : given;
 }
-const listed = (p: Part): MailAttachment[] =>
+const listed = (p: Part, html: string | null = null): MailAttachment[] =>
   p.type.startsWith('multipart/') || (p.size === 0 && p.name === '' && p.id === '')
     ? []
-    : [{ id: p.partId, name: p.name === '' ? nameless(p.type) : p.name, mediaType: p.type, size: p.size }];
+    : [
+        {
+          ...{ id: p.partId, name: p.name === '' ? nameless(p.type) : p.name, mediaType: p.type },
+          ...{ size: p.size, ...(isInlinePicture(p, html) ? { isInline: true } : {}) },
+        },
+      ];
 /** What a part without a name is called. */
 export const nameless = (type: string): string =>
   type === 'message/rfc822' ? 'attached mail' : type.startsWith('image/') ? 'picture' : 'file without a name';

@@ -10,6 +10,7 @@ import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
+import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
@@ -185,6 +186,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'digest' AND EXISTS (
                SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'tracker'
                  AND i.value ->> '$.source.ref' IN (SELECT id FROM records WHERE id IN ${ROWS})))
+             OR (kind = 'find' AND body ->> 'findId' IN ${REFS})
+             OR (kind = 'digest' AND EXISTS (
+               SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'find'
+                 AND i.value ->> '$.source.ref' IN ${REFS}))
              OR (kind = 'question' AND id IN (
                SELECT substr(q.stream, 6) FROM cursors q, json_tree(iif(json_valid(q.position), q.position, '{}')) j
                WHERE q.account_id = 'question:trips.which' AND j.atom IN ${ROWS}))
@@ -347,6 +352,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
   ...trackerRows,
+  ...findRows,
   ...sheetLinkRows,
   ...triedRows,
   ...orderRows,

@@ -3,6 +3,7 @@ import { type TestContext, after, before, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { registerTextSignature } from '../../src/connectors/apple-messages/module.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
+import { morningLine } from '../../src/outbound/activity.ts';
 import { registerHelperGated } from '../../src/policy/index.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { endDrafts } from '../../src/voices/restored.ts';
@@ -49,6 +50,7 @@ async function lab(t: TestContext, { isGated = false } = {}): Promise<OutboundTe
   });
   const x = await outboundStart(t, { modules: [reader] });
   x.hasVoice();
+  x.staysInUndo = true;
   // What they say comes from their open app.
   x.proof = 'session:ses_1';
   return x;
@@ -76,7 +78,23 @@ test('outbound.ordered: it goes by itself once the undo time is over, and the bo
   await x.wait(UNDO_MS + 100);
   assert.deepEqual(x.states(d), ['sent', 'confirmed', 'resolved']);
   assert.equal(x.service.done.length, 1);
+  assert.deepEqual(
+    x.store.readTx((r) => morningLine(r, 'work', 0)),
+    [],
+    'the owner asked for it',
+  );
   assert.equal(x.count('SELECT count(*) AS n FROM style_events'), 0, 'they have not read it');
+});
+
+test('outbound.ordered: an account pause holds an order for Send now, and Undo still takes it back', async (t) => {
+  const x = await lab(t);
+  const d = await x.mail(IF_ALLOWED, SAID);
+  const { actionId, accountId } = x.now(d);
+  x.tx((tx) => x.e.signals.accountPaused(tx, accountId));
+  await x.wait(UNDO_MS + 100);
+  assert.deepEqual([x.card(d).body.held, x.service.texts()], [true, []]);
+  await x.tap(d, { action: 'undo', actionId });
+  assert.deepEqual(x.states(d, actionId ?? ''), ['open', 'superseded', 'open']);
 });
 
 test('outbound.ordered: inside that time one tap takes it back, and nothing sends it again by itself', async (t) => {
