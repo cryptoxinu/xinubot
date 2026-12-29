@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
+import { busyRef } from '../../src/connections/registry.ts';
 import { joinLabels } from '../../src/policy/labels.ts';
 import type { Sink } from '../../src/policy/types.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
@@ -190,6 +191,28 @@ test('reply_grant.elsewhere', async (t) => {
   for (const source of elsewhere) assert.equal((await judge(call, from('slack:C1', source))).answer, 'allow');
   p.known(p.slack, 'C3');
   assert.equal((await judge({ ...call, ...send(post(p.slack, 'C3')) }, from('mail:box'))).answer, 'ask');
+});
+
+test('reply_grant.free_busy: whoever is answered may hear when the owner is free, and nothing more of a calendar', async (t) => {
+  const { p, judge } = await table(t);
+  const call: Call = {
+    ...send(post(p.slack), 'Tuesday suits me', { tool: 'draft_message' }),
+    destination: 'slack:C1',
+  };
+  const { subject, tool, operation } = call;
+  assert.ok(subject !== null);
+  p.grant({ tool, operation, subject, coversTainted: true });
+  const from = (...privateSources: string[]): Labels => ({ ...BOTH, privateSources });
+  const [own, busy] = ['acc_calendar', busyRef('acc_calendar')];
+  assert.equal((await judge(call, from('slack:C1', busy))).answer, 'allow');
+  for (const source of [own, `${own}/team`]) {
+    const d = await judge(call, from('slack:C1', busy, source));
+    assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
+  }
+  // Another act is no answer to anybody.
+  const other: Call = { ...call, tool: 'fixture_send' };
+  p.grant({ tool: 'fixture_send', operation, subject, coversTainted: true });
+  assert.equal((await judge(other, from('slack:C1', busy))).answer, 'ask');
 });
 
 test('own_voice.policy: the voice of a drafted message is no excuse for any other act', async (t) => {

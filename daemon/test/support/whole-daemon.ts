@@ -204,6 +204,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
+    answers?: true;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
@@ -398,6 +400,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.answers === undefined ? {} : { answers: o.answers }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),

@@ -45,10 +45,13 @@ both('thread.excerpt: the newest whole, without secrets, and who wrote it', asyn
     ['untrusted', 't-1', 'm-3', false, 'm-3', true],
   );
   assert.deepEqual(e.labels.privateSources, [`${id}/t-1`]);
+  // An answer goes to whoever wrote the newest one and to all it went to, and never to the owner.
+  assert.deepEqual(e.answer, { ref: threadOf(id, 't-1', 'm-3'), people: [{ handle: DANA, kind: 'to' }] });
   // Where the owner wrote last, the newest that came in is another one.
   box.sent({ id: 'm-4', thread: 't-1', subject: 'Re: The offer', text: 'Fine.' });
   const after = await inTime(x, threads.excerpt(thread, 500));
   assert.deepEqual([after.newest.own, after.newestIncomingId], [true, 'm-3']);
+  assert.deepEqual(after.answer, e.answer);
   // What nobody has answered yet, which a question about who writes is looked for in.
   assert.equal(e.unanswered.length, 1);
   assert.match(e.unanswered[0] ?? '', /^Eleven\./);
