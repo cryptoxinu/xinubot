@@ -56,7 +56,8 @@ enum ErrandWords {
     case .owner: "Your own words"
     case .draft: "Written by your bot. Your signature makes these words yours"
     case .terms: "You agree to this with your signature"
-    case .newPassword: "Made on your Mac when the form is filled in, after you sign. From then on it is in your vault"
+    case .newPassword:
+      "Made on your Mac when the form is filled in, after you sign. From then on it is in your vault"
     case .option(let option):
       option.bot == true ? "Your bot chose this one of the page" : "One of the choices of the page"
     case .default: "It stood there already"
