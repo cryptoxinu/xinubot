@@ -229,7 +229,9 @@ export const ownerReader =
     const stop = new AbortController();
     const late = new Error('nobody has read the order in time');
     const asked = {
-      ...{ body, labels: q.labels, stepId: q.stepId, ms: MOST_MS },
+      ...{ body, labels: q.labels, ms: MOST_MS },
+      // To read what the owner writes to a routine is no work of the routine, so its money and its mandate's are not for it.
+      ...(q.routine === undefined ? { stepId: q.stepId } : {}),
       ...{ maxOutputTokens: MOST_OUTPUT + MOST_THOUGHT, effort: 'minimal' as const },
       system: [
         SYSTEM,

@@ -25,7 +25,7 @@ import {
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
-import { answerOf, isAnswered, isSignedAgain, peopleOf } from './owner-order.ts';
+import { answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -62,7 +62,9 @@ export function judge(
   c: Case,
   o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
 ): Judged {
-  const alone = judgeAlone(c, o);
+  const found = judgeAlone(c, o);
+  const isTheirs = o.grant === undefined && c.a.own !== undefined && isByMandate(c, found.decision);
+  const alone = isTheirs && answerOf(c).answer === 'ordered' ? withoutTerm(c, o, found) : found;
   const isLimited = isAtLinkLimit(alone.decision);
   const judged = isLimited ? judgeAlone(c, { ...o, mayOpenMore: true }) : alone;
   const { answer } = judged.decision;
@@ -77,6 +79,13 @@ export function judge(
   if (isAgain) return alone;
   const standing = isLimited ? null : standingOrderOf(c, asking);
   return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
+}
+
+/** As without the term that lets it go, where the order of the owner answers all that asks then. */
+function withoutTerm(c: Case, o: Parameters<typeof judge>[1], found: Judged): Judged {
+  const bare = judgeAlone(c, { ...o, grant: null });
+  const asking = bare.log.filter((l) => l.answer === 'ask');
+  return bare.decision.answer === 'ask' && asking.every((x) => isAnswered(c, x)) ? bare : found;
 }
 
 /** It still asks, and its card says that the app in front of the owner signs it without showing it. */

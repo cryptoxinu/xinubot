@@ -3,14 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { setAutomationGate } from '../../src/engine/registry.ts';
-import type { AutomationWork, Run } from '../../src/engine/types.ts';
+import type { AutomationWork } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
 import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
-import { type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
+import { OPEN, isRoutine, joins } from '../support/joins.ts';
+import { TAINTED, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-707: what the owner ordered has force to the end of its work, and a routine that they ordered does each time what they
@@ -23,7 +24,6 @@ const FRIDAY: AutomationWork = {
   ...{ tools: ['fixture_send', 'mcp:tickets'], perRunMicro: 0, model: 'background', models: [] },
   labels: NO_LABELS,
 };
-const OPEN = 'session:ses_of_the_phone';
 const WORDS = 'Collect the offers, then send Mira the summary and make a ticket for it';
 
 async function lab(t: TestContext) {
@@ -289,20 +289,6 @@ test('policy.closed: the owner joins a talk where a request waits, and nothing o
   await w.end();
 });
 
-/** The owner writes in a talk where a run is at work or waits, and the engine hands it to that run. */
-function joins(p: PolicyTest, run: Run, words: string, proof: string | null = OPEN): void {
-  const { runId } = p.tx((x) => {
-    const said = x.acceptOwnerMessage({
-      ...{ deviceId: p.phone.deviceId, clientOpId: randomUUID(), threadId: run.threadId },
-      ...(proof === null ? {} : { proof }),
-      blocks: [{ type: 'text', text: words, inputKind: 'typed' }],
-    });
-    x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([said.runId, said.messageId]);
-    return said;
-  });
-  assert.equal(runId, run.id, 'it joins what is there');
-}
-
 test('policy.routine: what the owner writes to a routine at work orders that act, and nothing that it does by itself', async (t) => {
   const { p, model, to, ticket } = await lab(t);
   for (const [state, mode] of [
@@ -310,14 +296,8 @@ test('policy.routine: what the owner writes to a routine at work orders that act
     ['needs_owner', 'run_everything'],
   ] as const) {
     const w = await p.atWork({ words: 'x', mode });
-    p.tx((x) => {
-      x.prepare(
-        "UPDATE messages SET role = 'system', source = 'automation', origin = 'system' WHERE run_id = ?",
-      ).run([w.run.id]);
-      x.prepare(
-        "UPDATE runs SET source = 'automation', attended = 0, automation = 'daily', state = ? WHERE id = ?",
-      ).run([state, w.run.id]);
-    });
+    isRoutine(p, w.run);
+    p.tx((x) => x.prepare('UPDATE runs SET state = ? WHERE id = ?').run([state, w.run.id]));
     const asks = async (call: Call): Promise<string> => rule(await p.judge(w.ctx, call));
     const summary = to('mira@example.com', `The summary, ${mode}`);
     const before = model.asked;

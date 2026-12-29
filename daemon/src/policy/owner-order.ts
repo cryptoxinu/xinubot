@@ -13,7 +13,16 @@ import { insideQuotes, outsideName } from './outside-name.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { BACK_MS, MOST_SAID, type Said, botSaidBefore, isOfRoutine, ownerSaid } from './owner-said.ts';
-import type { Installed, KeptUse, OrderAnswer, OwnOrder, Place, ProposedAction, Which } from './types.ts';
+import type {
+  Decision,
+  Installed,
+  KeptUse,
+  OrderAnswer,
+  OwnOrder,
+  Place,
+  ProposedAction,
+  Which,
+} from './types.ts';
 import { type Meant, Whom, groupOf, holds } from './whom.ts';
 
 // R-703, R-708: the one place that says whether the owner has ordered an act. They have opened their app with their face, and
@@ -33,8 +42,9 @@ import { type Meant, Whom, groupOf, holds } from './whom.ts';
 /** The owner's proved words, oldest first. Null: some of this work are not proved, or are not theirs alone. */
 export function provenSaid(c: Case): Said[] | null {
   const { run, t } = c;
-  if (!isLockOn(t) || c.isLeftBehind || run.mandate !== undefined) return null;
-  // They have written in the talk of a routine at work. That orders what they ask for, and nothing that it does by itself.
+  if (!isLockOn(t) || c.isLeftBehind) return null;
+  // They have written in the talk of a routine at work. That orders what they ask for, and nothing that it does by itself,
+  // also where it has a mandate: that is neither wider nor used up by it.
   if (!run.attended && !isOfRoutine(t, run)) return null;
   const all = ownerSaid(t, run, c.now);
   if (all === null || !all.every((m) => m.isProved || !m.isHere)) return null;
@@ -55,7 +65,7 @@ const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login'])
 const ANSWERS_TO_BOT: ReadonlySet<string> = new Set(['sensitive', 'crossing']);
 const ANSWERS_START: ReadonlySet<string> = new Set([
   ...['mode.ask', 'mode.run_everything', 'unattended_cap', 'ask_first', 'calendar.many'],
-  ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', 'picture.unasked'],
+  ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', 'picture.unasked', 'mandate.sheet'],
   WHILE_CLOSED,
 ]);
 const ANSWERS_TIGHT: ReadonlySet<string> = new Set(['tight.untrusted', 'tight.disclosure', 'tight.typed']);
@@ -102,6 +112,10 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
  * owner signs one that they ordered by itself, with the face that opened it.
  */
 export const isSignedAgain = (c: Case): boolean => isHelperGated(c.where);
+
+/** A term of its mandate lets it go. What the owner orders themself goes by their word, so that no use of the term is spent. */
+export const isByMandate = (c: Case, { grantId }: Pick<Decision, 'grantId'>): boolean =>
+  grantId !== undefined && c.run.mandate !== undefined && !isSignedAgain(c);
 
 /**
  * Each of these is read by itself, also where one order is for many. A page that was read on the way can have changed what is
