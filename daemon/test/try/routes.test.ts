@@ -21,6 +21,7 @@ const CLOSED: readonly string[] = [
     'POST /link/more',
     'POST /devices/continuity',
     'POST /push/register',
+    'POST /push/unfollow',
     'GET /devices',
     'POST /devices/enrol',
     'POST /devices/{id}/revoke',

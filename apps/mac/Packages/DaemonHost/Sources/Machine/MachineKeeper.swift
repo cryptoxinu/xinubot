@@ -584,7 +584,7 @@ public actor MachineKeeper: NamespaceHandling {
       copies: copies,
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
       guestOs: guest?.files.runningOS,
-      guestFits: guestFits, shares: shares, hostInUse: hostInUse)
+      guestFits: guestFits, hostInUse: hostInUse, shares: shares)
   }
 }
 

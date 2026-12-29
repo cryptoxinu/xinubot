@@ -194,7 +194,9 @@ final class TaskBoardModel {
       mine == generation, stage.host.isClean(purges)
     else { return }
     let now = Dictionary(newest.map { ($0.id, $0) }, uniquingKeysWith: { one, _ in one })
-    shelf.tasks?[.claimed] = shelf.tasks?[.claimed]?.map { now[$0.id] ?? $0 }
+    // Read before it is written: Swift ends the app when one line does both to an observed property.
+    let costed = shelf.tasks?[.claimed]?.map { now[$0.id] ?? $0 }
+    shelf.tasks?[.claimed] = costed
   }
 
   // MARK: Older ones

@@ -5,6 +5,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import { FORWARDED } from '../memory/pass/own-words.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
+import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
 import { Phrases, type Words, wordsOf } from './grammar.ts';
@@ -98,14 +99,23 @@ export function isTheirWish(r: Reader, { house, runId }: Omit<OrderAt, 'isMarked
   if (said.trim() === '') return false;
   return !hasReadOther(r, runId) || speaksOfHouse(namesOf(house, r), wordsOf(said));
 }
-/** Whether this run, or one above it, has read what somebody else wrote. What a device calls itself does not count. */
+/**
+ * Whether this run, one above it or a helper of these has read what somebody else wrote. What a device calls itself does
+ * not count. Some of it comes as an input and not as the result of a step: what a computer shows that the owner has given
+ * back, and what a helper reports.
+ */
 function hasReadOther(r: Reader, runId: string): boolean {
   const reads = r.prepare(
-    `SELECT 1 AS n FROM steps WHERE run_id = ? AND kind = 'tool' AND tool IS NOT 'house'
-       AND labels ->> '$.untrusted' = 1 AND ifnull(labels ->> '$.ownFiles', 0) = 0 LIMIT 1`,
+    `WITH RECURSIVE at(id) AS (SELECT ?1 UNION SELECT x.id FROM runs x JOIN at ON x.parent_id = at.id)
+     SELECT 1 AS n FROM steps WHERE run_id IN (SELECT id FROM at) AND kind = 'tool' AND tool IS NOT 'house'
+       AND labels ->> '$.untrusted' = 1 AND ifnull(labels ->> '$.ownFiles', 0) = 0
+     UNION ALL
+     SELECT 1 FROM runs o JOIN threads t ON t.id = o.thread_id, json_each(t.taint_sources) s
+       JOIN steps x ON x.id = s.value ->> '$.stepId'
+     WHERE o.id = ?1 AND x.run_id = o.id AND s.value ->> '$.tool' = ?2 LIMIT 1`,
   );
   for (let run = findRun(r, runId); run !== null; run = findRun(r, run.parentId)) {
-    if (reads.get([run.id]) !== undefined || bringsOther(r, run.id)) return true;
+    if (reads.get([run.id, GIVEN_BACK]) !== undefined || bringsOther(r, run.id)) return true;
     if (run.parentId === undefined) break;
   }
   return false;
