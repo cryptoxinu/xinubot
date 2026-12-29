@@ -266,6 +266,8 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
     rule(await p.judge(w.ctx, call, more));
   assert.equal(await asks(to('mira@example.com')), 'allow order.routine');
   assert.equal(await asks(to('mira@example.com'), { labels: TAINTED }), 'allow order.routine');
+  p.tx((tx) => p.labels.add(tx, w.run.threadId, TAINTED, 'stp_42'));
+  assert.equal(await asks(to('mira@example.com')), 'allow order.routine');
   for (const other of [
     to('sam@known.example'),
     send(mail(p.mail, { to: ['mira@example.com'], cc: ['mallory@evil.example'] })),
