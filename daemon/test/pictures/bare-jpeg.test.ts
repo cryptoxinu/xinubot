@@ -22,3 +22,16 @@ test('pictures.bare_jpeg: only what draws the picture is left of it, and what is
   }))
     assert.equal(bareJpeg(no), null, what);
 });
+
+test('pictures.bare_jpeg: only image data remains between scans, including stuffed bytes and restarts', () => {
+  const { bare } = aJpeg();
+  const before = bare.subarray(0, -2);
+  const more = Buffer.from([0xff, 0, 1, 0xff, 0xd2, 2]);
+  const scan = bare.subarray(bare.indexOf(Buffer.from([0xff, 0xda])));
+  const words = Buffer.from('a place');
+  const comment = Buffer.concat([Buffer.from([0xff, 0xfe, 0, 11]), words, Buffer.from([0xff, 0xd9])]);
+  const app = Buffer.concat([Buffer.from([0xff, 0xe0, 0, 9]), words]);
+  const file = Buffer.concat([before, more, comment, app, scan, words]);
+  assert.deepEqual(bareJpeg(file), Buffer.concat([before, more, scan]));
+  assert.equal(bareJpeg(Buffer.concat([before, comment])), null);
+});

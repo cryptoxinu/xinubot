@@ -152,7 +152,14 @@ test('daemon.house_stills_routine: a routine looks through the camera that its o
     turns.splice(0, turns.length, ...played);
     const at = d.host.clock.now() + 5_000;
     await routines.on(
-      automation({ slug, prompt, why: WHY, tools: ['house'], trigger: { kind: 'once', at } }),
+      automation({
+        slug,
+        name: 'Look through the Yard camera and keep a photo',
+        prompt,
+        why: WHY,
+        tools: ['house'],
+        trigger: { kind: 'once', at },
+      }),
     );
     await d.waited(5_000);
     const run = () => d.rows('SELECT id FROM runs WHERE automation = ?', slug)[0]?.['id'];
@@ -167,6 +174,9 @@ test('daemon.house_stills_routine: a routine looks through the camera that its o
   assert.match(l.told(), /the task of this routine names no camera/);
   assert.deepEqual(ha.looks, []);
   assert.deepEqual(cards(d, 'text'), []);
+  const other = await runs('garden', 'Look at the Garden camera.', looks(), says('No look.'));
+  assert.equal(other, 'nothing_to_do');
+  assert.deepEqual(ha.looks, []);
   const parcels = await runs(
     'parcels',
     'Look at the Yard camera for a parcel.',

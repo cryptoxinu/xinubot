@@ -318,7 +318,7 @@ export async function fakeHouse(
     screen?: HouseOptions['screen'];
   } = {},
 ) {
-  const { store, clock } = tempStore(t);
+  const { store, clock, blobs } = tempStore(t);
   let end = (): Promise<void> => Promise.resolve();
   // Before the store is closed, as in the daemon.
   onEnd(t, () => end());
@@ -380,7 +380,7 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, authorities, clock, store, log, make, live, isThere, asks },
+    ...{ house, host, driver, authorities, clock, store, blobs, log, make, live, isThere, asks },
     hears: (s: Partial<Sign> & { host: string }) =>
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),

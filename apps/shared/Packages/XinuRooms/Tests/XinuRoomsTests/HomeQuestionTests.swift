@@ -24,6 +24,27 @@ import XinuSync
     return followed
   }
 
+  @Test func discoveryOffPointsToConnections() async throws {
+    var sample = SampleHouse()
+    sample.change { $0.discoveryOff = true }
+    let house = Followed(sample)
+    try await house.start()
+    let adding = AddingModel(rooms: house.model)
+    #expect(adding.sentence.contains("off") && adding.sentence.contains("Connections"))
+    await adding.listen()
+    #expect(!adding.isListening)
+  }
+
+  @Test func onlyTheNetworkShownIsForgotten() async throws {
+    let house = try await open(Self.network(.first))
+    let network = try #require(house.model.network)
+    house.model.saysHome(network)
+    try await eventually("it is home") { house.model.view?.place == .here }
+    house.model.forgetHome(network.mark)
+    try await eventually("it is forgotten") { house.model.network?.asks == .no }
+    #expect(house.model.view?.homeMark == nil)
+  }
+
   /// A new installation: the first search asks, and after the yes it searches.
   @Test func theFirstSearchAsksAndTheYesIsSignedByOneTap() async throws {
     let house = try await open(Self.network(.first))

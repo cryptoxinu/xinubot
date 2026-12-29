@@ -131,6 +131,10 @@ test('daemon.house_network: a new installation is told where its home is, finds 
   assert.equal((await view(d)).network, undefined);
   assert.equal((await tap('off')).outcomes[0]?.result, 'confirmed');
   assert.equal(lamp.is('onOff')['onOff'], false);
+  const mark = (await view(d)).homeMark;
+  assert.equal(mark, first?.mark);
+  await d.phone.change('POST', '/house/network/no', { mark: mark ?? '', forget: true });
+  assert.equal((await view(d)).network?.asks, 'no');
   // And of the other place nobody asks again.
   await goes(cafe);
   assert.equal((await view(d)).network?.asks, 'no');

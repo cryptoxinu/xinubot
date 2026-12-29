@@ -32,6 +32,13 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
 @Suite("house.mark") struct NetworkWatchTests {
   private let key = Data(repeating: 7, count: 32)
 
+  @Test func noDiscoveryIsDifferentFromAnOfflineMac() {
+    let off = NetworkWatch(NoNetwork(), key: { Data() }, clock: TestClock())
+    #expect(off.seen().discoveryOff == true)
+    let offline = NetworkWatch(Network(), key: { Data() }, clock: TestClock())
+    #expect(offline.seen().discoveryOff == nil)
+  }
+
   @Test func theMarkIsOfTheHomeAndNotOfTheDay() {
     let mark = NetworkWatch.mark(of: home, key: key)
     // With other words each home that said yes would be a strange one.

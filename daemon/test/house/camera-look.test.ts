@@ -73,6 +73,7 @@ test('house.look: a bot looks when the owner is there, and beside a text from ou
     'Is anyone at the door?',
   ])
     await assert.rejects(h.calls('look', LOOKS, { said, reads: 'web_fetch' }), ALLOWED, said);
+  await assert.rejects(h.calls('look', LOOKS, { said: 'Did the parcel come?', reads: 'web_fetch' }), ALLOWED);
   for (const said of ['What is new in my mail?', 'Show me the news'])
     await assert.rejects(h.calls('look', LOOKS, { said, reads: 'web_fetch' }), UNNAMED, said);
   h.switches(false);
@@ -85,6 +86,7 @@ test('house.look: a routine looks when its own task names the camera, and never 
   const by = (runId: string, more = {}) => h.calls('look', { ...LOOKS, ...more }, { runId, attended: false });
   await assert.rejects(by(h.routine('Tell me every hour what the Porch camera shows.')), ALLOWED);
   await assert.rejects(by(h.routine('Tell me the weather.')), UNASKED);
+
   await assert.rejects(by(h.routine('Tell me the news.', 'Look at the Porch camera.')), UNASKED);
   const plain = h.routine('Look at the Porch camera at nine.');
   await assert.rejects(by(plain, { keep: true }), NOT_KEPT);
@@ -96,6 +98,7 @@ test('house.look_keep: a picture is kept only when the owner has said so', async
   h.switches(true);
   const keeps = (said: string) => h.calls('look', { ...LOOKS, keep: true }, { said });
   await assert.rejects(keeps('What does the porch camera show?'), NOT_KEPT);
+  await assert.rejects(keeps("Look at the porch camera but don't save a picture."), NOT_KEPT);
   await assert.rejects(keeps('Send me a picture from the porch camera'), ALLOWED);
   const ctx = h.ctxOf(h.wrote('hello').runId);
   assert.deepEqual(
@@ -118,6 +121,7 @@ test('house.look_text: a sheet of paper before a camera is a text from outside, 
     const asked = await h.calls('act', UNLOCK, { runId });
     assert.equal(asked.json['asked'], true, name);
     assert.match(h.last().body.line, /^Unlock the front door\? You did not name this yourself\./, name);
+    if (operation === 'look') assert.match(h.last().body.line, /a camera/);
     const later = await h.calls('act', UNLOCK, { said: 'And now?' });
     assert.equal(later.json['asked'], true, name);
     assert.match(h.last().body.line, /You did not name this yourself\./, `${name}, in the next run`);
@@ -126,4 +130,44 @@ test('house.look_text: a sheet of paper before a camera is a text from outside, 
       [],
     );
   }
+});
+
+test('house.look: unrelated words alone give no order', async (t) => {
+  const h = await lab(t);
+  h.switches(true);
+  await assert.rejects(h.calls('look', LOOKS, { said: 'Show me the news' }), UNNAMED);
+});
+
+test('house.look: a question when the order is uncertain', async (t) => {
+  const h = await lab(t);
+  h.switches(true);
+  const runId = h.wrote('What about that?').runId;
+  const result = await h.calls('look', LOOKS, { runId });
+  assert.equal(result.result.wait?.needs, 'question');
+});
+
+test('house.look_keep: the file goes back with the step if its commit fails', async (t) => {
+  const h = await lab(t);
+  h.switches(true);
+  const { runId } = h.wrote('Send me a picture from the porch camera');
+  t.mock.method(h.house, 'still', async () => new Uint8Array([1, 2, 3]));
+  const ctx = h.ctxOf(runId, {
+    blobs: h.blobs,
+    commit: (make) =>
+      h.store.tx((tx) => {
+        const result = make(tx);
+        assert.equal(result.files?.length, 1);
+        assert.equal(tx.prepare("SELECT id FROM cards WHERE kind = 'file'").all([]).length, 1);
+        throw new Error('a failed commit');
+      }),
+  });
+  await assert.rejects(h.tool.run('look', { ...LOOKS, keep: true }, ctx), /a failed commit/);
+  assert.deepEqual(h.cards(), []);
+});
+
+test('house.look: a task naming another camera orders no look here', async (t) => {
+  const h = await lab(t);
+  h.switches(true);
+  const runId = h.routine('Look at the Garden camera.');
+  await assert.rejects(h.calls('look', LOOKS, { runId, attended: false }), UNASKED);
 });

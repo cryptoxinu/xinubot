@@ -165,13 +165,15 @@ test('house.network: who does not open Rooms is asked in the chat after a day on
   h.hasThread();
   const asked = (): string[] => h.said().filter((l) => l.includes('new home?'));
   await goes(h, 'cafe');
-  // Without a connection for an hour the day goes on.
+  // An hour without a connection does not count.
   await h.clock.advance(ASKS_MS / 2);
   await goes(h, null);
   await h.clock.advance(3_600_000);
   await goes(h, 'cafe');
   assert.deepEqual(asked(), []);
-  await h.clock.advance(ASKS_MS / 2);
+  await h.clock.advance(ASKS_MS / 2 - 1);
+  assert.deepEqual(asked(), []);
+  await h.clock.advance(1);
   assert.match(
     asked().join('|'),
     /^The server has been on another network since [A-Z][a-z]+day\. Is this your new home\? Say so in Rooms, and until then I leave the things there alone\.$/,
@@ -194,4 +196,28 @@ test('house.network: who has not begun with the house is not asked about it in t
   await goes(h, 'cafe');
   await h.clock.advance(3 * ASKS_MS);
   assert.deepEqual([h.said(), h.view().network?.asks], [[], 'first']);
+});
+
+test('house.network: the current home alone can be forgotten, and its program stops', async (t) => {
+  const h = await fakeHouse(t, { has: lamp });
+  await goes(h, 'second');
+  says(h, 'second');
+  await h.house.keeper.settle();
+  const forget = (mark: string): void => h.store.tx((tx) => h.house.isNoHome(tx, mark, true));
+  assert.equal(h.view().homeMark, 'second');
+  assert.throws(() => forget('home'), codeIs('conflict'));
+  forget('second');
+  await h.house.keeper.settle();
+  assert.deepEqual([now(h), lasting(h)], [['away', 'no'], ['home']]);
+  await assert.rejects(h.house.find(), codeIs('house_not_home'));
+  await goes(h, 'home');
+  assert.equal(h.view().homeMark, 'home');
+});
+
+test('house.network: discovery off points to Connections, unlike a connection that went away', async (t) => {
+  const h = await fakeHouse(t, { mark: null, confirmed: false });
+  assert.equal(h.view().discoveryOff, undefined);
+  Object.assign(h.host, { discoveryOff: () => true });
+  assert.equal(h.view().discoveryOff, true);
+  assert.match(h.view().line, /discovery is off.*Connections/i);
 });
