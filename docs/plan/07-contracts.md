@@ -1515,6 +1515,10 @@ wait in the backup of a restore (`may_have_gone`). Any other draft is a card.
 **Tracker file** (R-053). Field types: `text`, `number`, `date`, `datetime` (local time and IANA zone), `select`
 (`options`), `money` (minor units and currency), `person` (entity id), `url`. `key[]` names the fields that identify a
 row. A change to a `protected[]` field from an untrusted source is a proposal of kind `tracker_field`.
+Company figures that were read in one file wait as one such proposal (CHANGES 2169): `source.document` (`key`, `name`)
+says which file, `source.figures[]` holds `recordId`, `rev`, `values`, `correction` and `page?` of each, and `items[]` of
+its card has a line for each, whose `id` is the row. `drop` leaves lines out. When the file is read again the same card
+shows the new proposal, and the one before lapses. A single figure of a file keeps the card with fields to fill in.
 
 | Template (R-054) | Fields | `key` | `protected` |
 |---|---|---|---|

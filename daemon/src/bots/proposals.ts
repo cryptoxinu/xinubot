@@ -4,6 +4,7 @@ import type {
   Labels,
   Origin,
   OwnerSigned,
+  ProposalCard,
   ProposalKind,
   ProposalRecord,
   ProposedRule,
@@ -60,6 +61,8 @@ export interface ProposalDraft {
   task?: ProposedTask;
   /** Of a rule for the home: its sentence, and what it would have done. */
   rule?: ProposedRule;
+  /** An open one that this renews: it lapses, and its card shows this one from now on. */
+  instead?: string;
 }
 export interface Proposal extends ProposalRecord {
   change: Json;
@@ -161,6 +164,7 @@ export class ProposalQueue implements Proposals {
       throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
     if (same !== undefined) {
       const id = String(same['id']);
+      if (d.instead !== undefined && d.instead !== id) this.lapse(t, d.instead);
       t.prepare('UPDATE proposals SET wanted_count = wanted_count + 1, last_wanted_at = ? WHERE id = ?').run([
         now,
         id,
@@ -181,24 +185,37 @@ export class ProposalQueue implements Proposals {
       ...[d.contradicts ?? null, JSON.stringify(change), digest, now],
     ]);
     tell(t, 'proposal.created', id);
+    const body: ProposalCard = {
+      ...{ proposalId: id, diff },
+      ...(diffBlob === null ? {} : { diffBlob }),
+      ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
+      ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
+      ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
+      ...(d.metricRev === undefined ? {} : { metricRev: d.metricRev }),
+      ...(d.items === undefined ? {} : { items: d.items }),
+      ...(d.task === undefined ? {} : { task: d.task }),
+      ...(d.rule === undefined ? {} : { rule: d.rule }),
+    };
+    if (d.instead !== undefined && this.#takeCard(t, d.instead, { body, labels })) return id;
     const threadId = threadFor(t, d);
     if (threadId !== null)
       t.putCard({
         ...{ kind: 'proposal', threadId, createdBy: 'engine', labels },
         ...(source.runId === undefined ? {} : { runId: source.runId }),
-        body: {
-          ...{ proposalId: id, diff },
-          ...(diffBlob === null ? {} : { diffBlob }),
-          ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
-          ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
-          ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
-          ...(d.metricRev === undefined ? {} : { metricRev: d.metricRev }),
-          ...(d.items === undefined ? {} : { items: d.items }),
-          ...(d.task === undefined ? {} : { task: d.task }),
-          ...(d.rule === undefined ? {} : { rule: d.rule }),
-        },
+        body,
       });
     return id;
+  }
+  /** The card of an open proposal shows another one, under its id: a tap on what stood there before means nothing now. */
+  #takeCard(t: Tx, old: string, now: { body: ProposalCard; labels: Labels }): boolean {
+    const card = t
+      .prepare(
+        "SELECT id FROM cards WHERE kind = 'proposal' AND state = 'open' AND json_extract(body, '$.proposalId') = ?",
+      )
+      .get([old]);
+    if (card !== undefined) t.updateCard(String(card['id']), now);
+    this.lapse(t, old);
+    return card !== undefined;
   }
 
   find(r: Reader, id: string): Proposal | null {
@@ -304,7 +321,8 @@ export class ProposalQueue implements Proposals {
       ...{ ...rest, deviceId: c.deviceId },
       ...(authority === undefined ? {} : { authority }),
     });
-    this.#settle(t, id, 'accepted', c.deviceId);
+    // One that its applier has settled itself, before it wrote, has its answer.
+    this.accepted(t, id, c.deviceId);
     return { ...done, proposal: this.#record(t, id) };
   }
 

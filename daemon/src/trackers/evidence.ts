@@ -3,6 +3,8 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { compare, parse } from '../documents/decimal.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { BlobStore, Row } from '../store/index.ts';
+import { threadOfRun } from '../store/talks.ts';
+import { isObject } from '../store/tx.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall, StoredResult } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
@@ -41,6 +43,8 @@ interface Source {
   account?: string;
   /** Of a mail with a receipt. */
   sentAt?: number;
+  /** The file that was read. */
+  file?: { key: string; name: string };
   text: string;
   /** Of that text what belongs to the thing that the reference names. */
   part: string;
@@ -78,7 +82,9 @@ function resultWith(
       account = matched;
       sentAt = receiptSentAt(facts, ref);
     }
+    const file = figure && FILES.has(tool) ? fileIn(result) : null;
     return {
+      ...(file === null ? {} : { file }),
       ...(account === undefined ? {} : { account }),
       ...(sentAt === undefined ? {} : { sentAt }),
       ...{ kind: KINDS.find(([form]) => form.test(tool))?.[1] ?? 'text', text },
@@ -88,6 +94,30 @@ function resultWith(
   }
   return null;
 }
+const FILES: ReadonlySet<string> = new Set(['doc', 'sheet', 'files']);
+/** The file whose facts begin a result: online by its id, else by its path. */
+function fileIn(result: Pick<StoredResult, 'content'>): { key: string; name: string } | null {
+  const [first] = result.content;
+  let facts: Json = null;
+  try {
+    facts = first?.type === 'text' ? (JSON.parse(first.text) as Json) : null;
+  } catch {
+    return null;
+  }
+  if (!isObject(facts)) return null;
+  const id = textOf(facts['fileId']);
+  const place = textOf(facts['path'] ?? facts['name']);
+  if (place === '' && id === '') return null;
+  return { key: id === '' ? place : id, name: place.split('/').at(-1) || id };
+}
+/** The page of a figure: the one that its source names, or the only one that was read. */
+function pageOf(ref: string, part: string): number | undefined {
+  const named = /\bpage\W{0,2}(\d{1,5})\b/i.exec(ref)?.[1];
+  const read = new Set([...part.matchAll(/^\[page (\d{1,5})\]/gm)].map((m) => m[1]));
+  const page = named ?? (read.size === 1 ? [...read][0] : undefined);
+  return page === undefined ? undefined : Number(page);
+}
+
 interface Read {
   tool: string;
   result: StoredResult;
@@ -235,6 +265,18 @@ export const numbersIn = (text: string): string[] =>
     [...new Set([m, ...apart(m).map((x) => x.text)])].flatMap((x) => readingsOf(x)),
   );
 
+/** A path of a workspace says which file it is only within its talk. */
+function placeOf(
+  r: Reader,
+  runId: string,
+  { key, name }: { key: string; name: string },
+  page: number | undefined,
+): NonNullable<Evidence['document']> {
+  const isKnown = key.startsWith('/') || !(key === name || key.includes('/'));
+  const own = isKnown ? key : `${threadOfRun(r, runId) ?? runId}:${key}`;
+  return { key: own, name, ...(page === undefined ? {} : { page }) };
+}
+
 const ALL_SAID = { unsaid: [], why: {}, guessed: [] };
 /** Where the values of one write are from, and whose word they are. */
 export interface Found {
@@ -312,6 +354,9 @@ export function evidenceFor(
       ...(found.account === undefined ? {} : { account: found.account }),
       ...(found.sentAt === undefined ? {} : { sentAt: found.sentAt }),
       ...(isReceipts(collection) && correctsEarlier(found.part) ? { corrects: true as const } : {}),
+      ...(found.file === undefined
+        ? {}
+        : { document: placeOf(r, runId, found.file, pageOf(source, found.part)) }),
       observedAt: found.at === 0 ? now : found.at,
     };
     const why = Object.fromEntries(

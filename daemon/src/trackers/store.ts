@@ -37,6 +37,7 @@ import {
   receiptSources,
 } from './receipts.ts';
 import { broughtUpToDate, likenessOf, numberKey } from './same-purchase.ts';
+import { correctsInDocument, heldOf } from './metric-document.ts';
 import { lapseFigures, offerFigure, restoreFigure } from './metric-review.ts';
 import { askOwner } from './proposals.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
@@ -233,7 +234,7 @@ interface Way {
 
 /** A card that just repeats the row can retire on a direct edit. A correction or fields held
  * only on a card need an explicit decision, even when the row revision has not advanced. */
-function requireNoPendingFigure(t: Tx, row: RowOf): void {
+function requireNoPendingFigure(t: Tx, row: RowOf, isApproving = false): void {
   const pending = t
     .prepare(
       `SELECT 1 FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
@@ -241,7 +242,9 @@ function requireNoPendingFigure(t: Tx, row: RowOf): void {
        AND (change ->> 'correction' OR json_array_length(change, '$.asks') > 0) LIMIT 1`,
     )
     .get([row.id, row.rev]);
-  if (pending !== undefined)
+  // On the card of a document a draft can be corrected: the card then shows what stands in the row, with the rest of it.
+  const isHeld = isApproving && (heldOf(t, row.id)?.asks.length ?? 0) > 0;
+  if (pending !== undefined || isHeld || correctsInDocument(t, row.id))
     throw new XinuError('conflict', 'review the proposed figure before changing it', {
       reason: 'changed_since',
     });
@@ -456,7 +459,9 @@ export class RecordStore {
     // A legacy draft can gain a correction between the device's last read and any direct decision.
     const directChange = way.directEdit === true && Object.keys(take).length > 0;
     if (figure && row !== null && directChange && (!isApproved(was) || isApproved(wanted)))
-      requireNoPendingFigure(t, row);
+      requireNoPendingFigure(t, row, isApproved(wanted));
+    // What stood on the card of its document alone goes on there.
+    const held = figure && row !== null && !isApproved(was) ? heldOf(t, row.id) : null;
     let record = this.#put(t, c, { ...w, take, evidence, row }, way);
     // It changes nothing, and is kept as one more place that the row is from. The next time it is known.
     if (
@@ -470,12 +475,16 @@ export class RecordStore {
     }
     // What the owner says changes a row of it, so they go on with it. A new row says so whoever writes it.
     if (record.change === 'changed' && w.said !== undefined) bringBack(t, c, this.#p.clock.now());
-    const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
+    const fresh = asks.map((a) => ({ ...a, recordId: record.id }));
+    const isTaken = (field: string): boolean =>
+      field in take || fresh.some((a) => a.field === field) || isApproved({ ...was, ...take });
+    const waiting = [...fresh, ...(held?.asks ?? []).filter((a) => !isTaken(a.field))];
     const from = w.runId === undefined ? {} : { runId: w.runId };
     if (figure && (record.change !== 'unchanged' || waiting.length > 0)) {
       const current = findRow(t, record.id);
       if (current === null) throw new XinuError('not_found', 'there is no such figure');
       const proposals = offerFigure(t, this.#p.proposals(), c, current, waiting, {
+        ...(held?.threadId === undefined ? {} : { threadId: held.threadId }),
         ...from,
         correction: record.change === 'unchanged',
         ...(way.reviewThread === undefined ? {} : { threadId: way.reviewThread }),

@@ -42,6 +42,7 @@ import {
   separatorOf,
 } from '../../trackers/fill.ts';
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
+import { leftOutOf } from '../../trackers/metric-document.ts';
 import { approveByOrder, offeredOf, rejectedMailFigure, waitingCards } from '../../trackers/metric-review.ts';
 import { staleFigures, usableFigure } from '../../trackers/metrics.ts';
 import { askOwner } from '../../trackers/proposals.ts';
@@ -178,6 +179,7 @@ const SHOWN =
 const MOST_TWINS = 5;
 const NO_TWIN: readonly RowOf[] = [];
 const NOTHING_STRANGE: { unsaid: string[]; outside: string[] } = { unsaid: [], outside: [] };
+const LEFT_OUT = 'The owner has left this figure of this file out before, so it is not written again.';
 const ON_ITS_CARD =
   'The owner has it before them on a card, with its value. Say in one sentence that it waits there for their tap.';
 const SAID = {
@@ -606,6 +608,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
     if (order !== null && c.slug !== FIGURES && keepsDrafts(c) && all['status'] === 'approved')
       if (c.schema.fields.some((f) => f.name === 'as_of') && isEmpty(all['as_of']))
         said['as_of'] = todayOf(t, ctx.clock);
+    const file = from.evidence[0]?.document;
+    if (file !== undefined && order === null) {
+      const { threadId } = ctx;
+      if (leftOutOf(t, c, { key: file.key, threadId, values: all }))
+        return answer(
+          { records: [], proposals: [], empty: [], note: LEFT_OUT },
+          unionLabels(labelsOfRows(t, c, []), labels),
+        );
+    }
     const mail = c.slug === FIGURES && from.evidence[0]?.kind === 'mail';
     const keys = mail ? new Keys(t, c) : undefined;
     if (mail) {
