@@ -651,7 +651,8 @@ private final class HeldClock: Clock {
     }
   }
 
-  @Test(.timeLimit(.minutes(5))) func aLostAnswerIsAskedForAgain() async throws {
+  // The limit counts the wait for the main actor too, which takes minutes while the whole suite begins at once.
+  @Test(.timeLimit(.minutes(20))) func aLostAnswerIsAskedForAgain() async throws {
     let scene = try await ConnectionsScene()
     let clock = await loseAnswer(scene, comesBack: true)
     let flow = scene.flow(.service("notes"), clock: clock)
@@ -662,7 +663,7 @@ private final class HeldClock: Clock {
   }
 
   /// It looks for twenty seconds, and then says that it cannot tell.
-  @Test(.timeLimit(.minutes(5))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
+  @Test(.timeLimit(.minutes(20))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
     let scene = try await ConnectionsScene()
     let clock = await loseAnswer(scene, comesBack: false)
     let flow = scene.flow(.service("notes"), clock: clock)

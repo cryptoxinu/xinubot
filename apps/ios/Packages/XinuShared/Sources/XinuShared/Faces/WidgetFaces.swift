@@ -28,7 +28,7 @@ public struct WidgetFace<Content: Codable & Sendable & Equatable, Face: View>: V
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           if shown.isOld(at: now) {
             Text("As of \(shown.asOf, format: .dateTime.weekday().hour().minute())")
-              .font(Letters.caption).foregroundStyle(Tint.text2)
+              .font(Letters.caption).foregroundStyle(Tint.text2).lineLimit(1)
           }
         }
         .privacySensitive()
