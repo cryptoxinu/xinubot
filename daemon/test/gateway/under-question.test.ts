@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject, RouteId } from '@xinu/proto';
+import type { JsonObject, RouteId, TextWorkOrder } from '@xinu/proto';
 import { mountOrders } from '../../src/connectors/apple-messages/order-routes.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { WHILE_ASKED, type Way, wayOf } from '../../src/gateway/under-question.ts';
 import { ACK, NOT_ME, cardOf, inbox, letIn, withThread } from '../support/newcomers.ts';
-import { ALL } from '../support/routes.ts';
+import { ALL, sample } from '../support/routes.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 
 /** Before a device is known, or from a service. */
@@ -127,7 +127,7 @@ test('under_question.deeds: what a device did meanwhile is noted without its wor
   assert.deepEqual(deeds(), []);
 });
 
-test('under_question.texts: a paused Mac can withdraw its own order while the owner is being asked', async (t) => {
+test('under_question.texts: the phone can stop a Mac order and an unconfirmed Mac can only stop a known order', async (t) => {
   const calls: unknown[] = [];
   const p = await withThread(t, {
     wire(h) {
@@ -140,25 +140,45 @@ test('under_question.texts: a paused Mac can withdraw its own order while the ow
     },
   });
   const mac = await letIn(p, p.phone, 'mac');
-  // A change of device status puts its order into 'ending' before Host has answered.
+  await p.phone.answer(cardOf(p, mac), ACK);
+  const newcomer = await letIn(p, p.phone, 'mac', 'New Mac');
+  const expiresAt = p.g.host.clock.now() + 60_000;
+  const orders = [
+    { ...sample<TextWorkOrder>('TextWorkOrder'), orderId: 'scores', deviceId: mac.id, expiresAt },
+    { ...sample<TextWorkOrder>('TextWorkOrder'), orderId: 'news', deviceId: p.phone.id, expiresAt },
+  ];
   p.g.host.store.tx((tx) => {
-    tx.prepare(
-      `INSERT INTO text_orders(id,work,revision,account,space,device_id,message_id,state,renewal,expires_at,created_at)
-       VALUES ('mine','scores',1,'a','work',?,'m','ending',0,1,0),('other','scores',1,'a','work',?,'n','ending',0,1,0)`,
-    ).run([mac.id, p.phone.id]);
+    const add = tx.prepare(
+      `INSERT INTO text_orders(id,work,revision,account,space,device_id,message_id,body,state,renewal,expires_at,created_at)
+       VALUES (?,?,1,'a','work',?,?,?,'active',0,?,?)`,
+    );
+    orders.forEach((o, i) =>
+      add.run([o.orderId, o.orderId, o.deviceId, o.messageId, JSON.stringify(o), expiresAt, i]),
+    );
   });
   await p.phone.change('POST', '/pause');
-  const path = '/text-orders/mine/revoke';
-  await assert.rejects(p.phone.change('POST', path), { code: 'not_found' });
-  await assert.rejects(mac.change('POST', path, {}, { epoch: 0 }), { code: 'stale_epoch' });
+  const list = {
+    orders: orders.map((order) => ({ order, state: 'active', ordered: false, renewal: false })),
+  };
+  assert.deepEqual(await p.phone.call('GET', '/text-orders'), list);
+  assert.deepEqual(await mac.call('GET', '/text-orders'), list);
+  assert.deepEqual(await newcomer.call('GET', '/text-orders'), { orders: [] });
+  const scores = '/text-orders/scores/revoke';
+  const news = '/text-orders/news/revoke';
+  await assert.rejects(p.phone.change('POST', scores, {}, { epoch: 0 }), { code: 'stale_epoch' });
+  await assert.rejects(newcomer.change('POST', '/text-orders/news/sign'), { code: 'policy_blocked' });
   assert.deepEqual(calls, []);
-  assert.deepEqual(await mac.change('POST', path), { active: false });
-  assert.deepEqual(calls, [{ method: 'apple.messages.end_order', params: { orderId: 'mine', all: false } }]);
+  assert.deepEqual(await p.phone.change('POST', scores), { active: false });
   assert.deepEqual(p.g.rows('SELECT id, state FROM text_orders ORDER BY id'), [
-    { id: 'mine', state: 'ended' },
-    { id: 'other', state: 'ending' },
+    { id: 'news', state: 'active' },
+    { id: 'scores', state: 'ended' },
   ]);
-  await p.phone.answer(cardOf(p, mac), NOT_ME);
+  assert.deepEqual(await newcomer.change('POST', news), { active: false });
+  assert.deepEqual(calls, [
+    { method: 'apple.messages.end_order', params: { orderId: 'scores', all: false } },
+    { method: 'apple.messages.end_order', params: { orderId: 'news', all: false } },
+  ]);
+  await p.phone.answer(cardOf(p, newcomer), NOT_ME);
   assert.match(JSON.stringify(await inbox(p.phone)), /It stopped one text order/);
-  await assert.rejects(mac.change('POST', path), { code: 'device_revoked' });
+  await assert.rejects(newcomer.change('POST', news), { code: 'device_revoked' });
 });

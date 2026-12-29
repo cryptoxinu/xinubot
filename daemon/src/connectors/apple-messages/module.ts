@@ -87,10 +87,10 @@ export function appleMessagesModule(): DaemonModule {
       registerThreadSource(APPLE_MESSAGES, textThreads(voices));
       const targets = textTargets(voices);
       mountOrders(h);
+      const jobs = orderJobs(h, texts);
+      start = jobs.start;
+      registerSystemJob('texts.orders', 'every@1m', jobs.update);
       if (TEXT_WORK.open) {
-        const jobs = orderJobs(h, texts);
-        start = jobs.start;
-        registerSystemJob('texts.orders', 'every@1m', jobs.update);
         targets.resolved = async (target, by, brief, verbatim) => {
           const scheduled = isText(target)
             ? h.store.readTx((r) => scheduledText(r, by.runId, target, clock.now()))

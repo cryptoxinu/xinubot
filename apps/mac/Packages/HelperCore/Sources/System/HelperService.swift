@@ -243,8 +243,10 @@ final class HelperSession: Sendable {
     // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
     // So has a program for one device at home: the owner signs its connector. A bot's Mac is made and deleted at this Mac
     // alone, and until then `vm` starts nothing.
+    // Ending an order writes only to the local ledger, even with Messages off.
     guard
-      ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
+      method == .appleMessagesEndOrder
+        || ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
         || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)

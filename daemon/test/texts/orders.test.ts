@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { TextTarget, TextWorkList, TextWorkOrder } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { membersDigest } from '../../src/connectors/apple-messages/members.ts';
-import { mountOrders } from '../../src/connectors/apple-messages/order-routes.ts';
+import { mountOrders, orderJobs } from '../../src/connectors/apple-messages/order-routes.ts';
 import { DAY, offer, renew, resolved } from '../../src/connectors/apple-messages/orders.ts';
 import { TextSender } from '../../src/connectors/apple-messages/send.ts';
 import type { Action } from '../../src/engine/types.ts';
@@ -61,12 +61,16 @@ async function setup(t: TestContext) {
   registeringAs('test-orders', () => {
     mountOrders(h);
   });
-  const read = async () => (await p.route<TextWorkList>('GET /text-orders')).orders;
+  const read = async (c = p.context()) => (await p.route<TextWorkList>('GET /text-orders', {}, c)).orders;
   const ask = () => resolved(h, connector, target, { runId: w.run.id, stepId: p.newId('stp') }, words, []);
-  const sign = (o: TextWorkOrder) =>
-    p.route('POST /text-orders/{id}/sign', { params: { id: o.orderId }, body: { signed: p.phone.sign(o) } });
-  const revoke = (id: string) =>
-    p.route('POST /text-orders/{id}/revoke', { params: { id }, body: { clientOpId: 'take-back' } });
+  const sign = (o: TextWorkOrder, by = p.phone) =>
+    p.route(
+      'POST /text-orders/{id}/sign',
+      { params: { id: o.orderId }, body: { signed: by.sign(o) } },
+      p.context(by),
+    );
+  const revoke = (id: string, c = p.context()) =>
+    p.route('POST /text-orders/{id}/revoke', { params: { id }, body: { clientOpId: 'take-back' } }, c);
   const use = (to = target) =>
     p.read((r) => installedText(r, w.run.id, to, messageId, new TextEncoder().encode('Two'), clock.now()));
   const send = () => {
@@ -102,6 +106,7 @@ async function setup(t: TestContext) {
     read,
     sign,
     revoke,
+    update: orderJobs(h, connector).update,
     use,
     clock,
     calls,
@@ -133,9 +138,10 @@ test('texts.work: only the originating device can sign the resolved chat, and ta
   assert.equal(order.messageId, x.messageId);
   assert.equal(order.workDigest, sha256Hex(words));
   assert.equal(order.expiresAt - order.issuedAt, DAY);
-  assert.deepEqual(await x.p.route('GET /text-orders', {}, x.p.context(x.p.device('another'))), {
-    orders: [],
-  });
+  const other = x.p.device('another');
+  const app = x.p.context(other);
+  assert.deepEqual(await x.read(app), [{ ...card, ordered: false }]);
+  await assert.rejects(x.sign(order, other), { code: 'not_found' });
   await assert.rejects(x.sign({ ...order, perDay: 2 }));
   assert.equal(x.use(), null);
   assert.deepEqual(x.calls, []);
@@ -148,12 +154,20 @@ test('texts.work: only the originating device can sign the resolved chat, and ta
   assert.equal(x.use({ ...x.target, chat: 'other' }), null);
   assert.equal((await x.send()).level, 'read_back');
   x.online(false);
-  await assert.rejects(x.revoke(order.orderId), /offline/);
+  assert.equal((await x.read(app))[0]?.state, 'active');
+  const changes: string[] = [];
+  const unsubscribe = x.p.f.store?.onCommit((rows) => {
+    changes.push(...rows.map((e) => e.type));
+  });
+  await assert.rejects(x.revoke(order.orderId, app), /offline/);
+  unsubscribe?.();
+  assert.ok(changes.includes('thread.updated'));
   assert.equal(x.use(), null);
   assert.equal((await x.read())[0]?.state, 'ending');
+  assert.equal((await x.read(app))[0]?.state, 'ending');
   await assert.rejects(x.send());
   x.online(true);
-  assert.deepEqual(await x.revoke(order.orderId), { active: false });
+  assert.deepEqual(await x.revoke(order.orderId, app), { active: false });
   assert.deepEqual(await x.read(), []);
   await x.ask();
   assert.deepEqual(await x.read(), []);
@@ -254,15 +268,69 @@ test('texts.work: a routine keeps its signed day during renewal and a brake ends
   assert.deepEqual(await x.read(), []);
 });
 
-test('texts.work: pending confirmation hides orders but the originating app can end both through the renewal', async (t) => {
+test('texts.work: an unconfirmed device can stop the pair by id but cannot read, sign or act once disowned', async (t) => {
   const { x, pending } = await renewal(t);
+  const other = x.p.device('another');
+  const app = x.p.context(other);
+  await assert.rejects(x.sign(pending, other), { code: 'not_found' });
   x.p.tx((tx) => {
-    tx.prepare("UPDATE devices SET let_in_by='dev_other', vouched_at=NULL WHERE id=?").run([
+    tx.prepare('UPDATE devices SET let_in_by=?, vouched_at=NULL WHERE id=?').run([
       x.p.phone.deviceId,
+      other.deviceId,
     ]);
   });
+  assert.deepEqual(await x.read(app), []);
+  await assert.rejects(x.sign(pending, other), { code: 'not_found' });
+  assert.deepEqual(await x.revoke(pending.orderId, app), { active: false });
   assert.deepEqual(await x.read(), []);
-  await assert.rejects(x.sign(pending), { code: 'not_found' });
-  assert.deepEqual(await x.revoke(pending.orderId), { active: false });
+  x.p.tx((tx) => {
+    tx.prepare('UPDATE devices SET disowned_at=1 WHERE id=?').run([other.deviceId]);
+  });
+  await assert.rejects(x.revoke(pending.orderId, app), { code: 'not_found' });
   assert.deepEqual(x.calls, ['apple.messages.order', 'apple.messages.end_order', 'apple.messages.end_order']);
+});
+
+test('texts.work: a phone can see and stop a Mac order with signing off, including a background retry', async (t) => {
+  const { x, order, pending } = await renewal(t);
+  const phone = x.p.context(x.p.device('phone', { kind: 'phone' }));
+  TEXT_WORK.open = false;
+  assert.deepEqual(
+    (await x.read(phone)).map((c) => [c.order.deviceId, c.state, c.ordered]),
+    [
+      [order.deviceId, 'active', false],
+      [order.deviceId, 'pending', false],
+    ],
+  );
+  await assert.rejects(x.sign(pending), { code: 'not_found' });
+  x.online(false);
+  await assert.rejects(x.revoke(order.orderId, phone), /offline/);
+  assert.deepEqual(
+    (await x.read(phone)).map((c) => c.state),
+    ['ending', 'ending'],
+  );
+  x.online(true);
+  await x.update();
+  assert.deepEqual(await x.read(phone), []);
+  assert.deepEqual(x.calls, [
+    'apple.messages.order',
+    'apple.messages.end_order',
+    'apple.messages.end_order',
+    'apple.messages.end_order',
+  ]);
+});
+
+test('texts.work: removing the signing device stops its orders and leaves only another app able to revoke', async (t) => {
+  const { x, order } = await renewal(t);
+  const other = x.p.context(x.p.device('another'));
+  x.p.tx((tx) => {
+    tx.prepare("UPDATE devices SET state='revoked' WHERE id=?").run([order.deviceId]);
+  });
+  assert.deepEqual(await x.read(), []);
+  await assert.rejects(x.revoke(order.orderId), { code: 'not_found' });
+  assert.deepEqual(
+    (await x.read(other)).map((c) => c.state),
+    ['ending', 'ending'],
+  );
+  assert.deepEqual(await x.revoke(order.orderId, other), { active: false });
+  assert.deepEqual(await x.read(other), []);
 });

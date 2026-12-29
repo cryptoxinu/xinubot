@@ -21,28 +21,32 @@ import { renew, wake } from './orders.ts';
 import { routines } from './routine-orders.ts';
 
 const gone = (): never => {
-  throw new XinuError('not_found', 'no such text order on this device');
+  throw new XinuError('not_found', 'no such text order');
 };
 function allowed(r: Reader, c: CallContext, access: 'view' | 'revoke'): boolean {
   if (c.epoch !== epochOf(r) || (c.kind !== 'mac' && c.kind !== 'phone')) return false;
   const app = r
-    .prepare("SELECT is_owners FROM devices WHERE id=? AND state='enrolled' AND disowned_at IS NULL")
+    .prepare(
+      "SELECT is_owners FROM devices WHERE id=? AND kind IN ('mac','phone') AND state='enrolled' AND disowned_at IS NULL",
+    )
     .get([c.deviceId]);
-  // Withdrawing an order by id gives nothing back, even when confirmation is still pending.
-  return app !== undefined && (access === 'revoke' || (TEXT_WORK.open && app['is_owners'] === 1));
+  // A device awaiting confirmation can stop an order by id, but cannot learn its terms.
+  return app !== undefined && (access === 'revoke' || app['is_owners'] === 1);
 }
 
 export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList {
   if (!allowed(r, c, 'view')) return { orders: [] };
+  const canSign = TEXT_WORK.open && isLockOn(r) && !isPaused(r);
   const orders = r
     .prepare(
-      `SELECT state,body,renewal FROM text_orders WHERE device_id=? AND body IS NOT NULL
+      `SELECT state,body,renewal,device_id FROM text_orders WHERE body IS NOT NULL
     AND state<>'ended' AND (expires_at>? OR state='ending') ORDER BY created_at`,
     )
-    .all([c.deviceId, now])
+    .all([now])
     .map((row): TextWorkCard => ({
       renewal: row['renewal'] === 1,
-      ordered: row['renewal'] === 0 && row['state'] === 'pending' && isLockOn(r) && !isPaused(r),
+      ordered:
+        canSign && row['device_id'] === c.deviceId && row['renewal'] === 0 && row['state'] === 'pending',
       order: JSON.parse(String(row['body'])) as TextWorkOrder,
       state: row['state'] as TextWorkCard['state'],
     }));
@@ -50,7 +54,7 @@ export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList
 }
 
 function pending(r: Reader, c: CallContext, id: string, signed: SignedTextWork, now: number): TextWorkOrder {
-  if (!allowed(r, c, 'view') || !isLockOn(r) || isPaused(r)) return gone();
+  if (!TEXT_WORK.open || !allowed(r, c, 'view') || !isLockOn(r) || isPaused(r)) return gone();
   const row = r
     .prepare(
       `SELECT x.body,k.pub FROM text_orders x JOIN approval_keys k ON k.device_id=x.device_id
@@ -136,28 +140,34 @@ export function mountOrders(h: Host): void {
   });
   mount<RouteInput<Operation>, TextWorkResult>('POST /text-orders/{id}/revoke', {
     async prepare(q, c) {
-      const work = h.store.tx((t) => {
+      const id = q.params['id'] ?? '';
+      const target = h.store.tx((t) => {
         if (!allowed(t, c, 'revoke')) return gone();
-        const row = t
-          .prepare('SELECT work FROM text_orders WHERE id=? AND device_id=?')
-          .get([q.params['id'] ?? '', c.deviceId]);
+        const row = t.prepare('SELECT work,device_id,message_id FROM text_orders WHERE id=?').get([id]);
         if (row === undefined) return gone();
-        const key = String(row['work']);
-        t.prepare(
-          "UPDATE text_orders SET state='ending' WHERE work=? AND device_id=? AND state<>'ended'",
-        ).run([key, c.deviceId]);
-        return key;
+        // The signer identifies the order and its renewal, regardless of which app asked to stop them.
+        const work = String(row['work']);
+        const deviceId = String(row['device_id']);
+        const changed = t
+          .prepare(
+            "UPDATE text_orders SET state='ending' WHERE work=? AND device_id=? AND state IN ('active','pending')",
+          )
+          .run([work, deviceId]);
+        if (changed.changes > 0) wake(t, String(row['message_id']));
+        return { work, deviceId };
       });
-      await retire(h, { work, deviceId: c.deviceId });
-      return work;
+      await retire(h, target);
+      return id;
     },
-    handle(t, _, c, work) {
+    handle(t, q, c, id) {
+      if (!allowed(t, c, 'revoke') || typeof id !== 'string' || q.params['id'] !== id) return gone();
       if (
-        !allowed(t, c, 'revoke') ||
-        typeof work !== 'string' ||
         t
-          .prepare("SELECT 1 FROM text_orders WHERE work=? AND device_id=? AND state<>'ended'")
-          .get([work, c.deviceId]) !== undefined
+          .prepare(
+            `SELECT 1 FROM text_orders WHERE state<>'ended' AND
+            (work,device_id) = (SELECT work,device_id FROM text_orders WHERE id=?)`,
+          )
+          .get([id]) !== undefined
       )
         throw new XinuError('conflict', 'Host has not confirmed the end of this order');
       return { status: 200, response: { active: false } };
@@ -174,7 +184,6 @@ export function orderJobs(h: Host, texts: TextConnector) {
   let running = false;
   let again = false;
   const update = async (): Promise<void> => {
-    if (!TEXT_WORK.open) return;
     if (running) {
       again = true;
       return;
@@ -183,7 +192,9 @@ export function orderJobs(h: Host, texts: TextConnector) {
     try {
       do {
         again = false;
+        // An older build may have left work to stop even when new orders are disabled.
         await retire(h);
+        if (!TEXT_WORK.open) continue;
         h.store.tx((t) => {
           const now = h.clock.now();
           renew(t, now);
@@ -195,10 +206,15 @@ export function orderJobs(h: Host, texts: TextConnector) {
     }
   };
   const start = (): (() => void) => {
-    if (!TEXT_WORK.open) return () => undefined;
-    h.store.tx((t) => {
-      t.prepare("UPDATE text_orders SET key_id=NULL WHERE state='pending' AND key_id IS NOT NULL").run();
-    });
+    if (
+      !TEXT_WORK.open &&
+      !h.store.readTx((r) => r.prepare("SELECT 1 FROM text_orders WHERE state<>'ended' LIMIT 1").get())
+    )
+      return () => undefined;
+    if (TEXT_WORK.open)
+      h.store.tx((t) => {
+        t.prepare("UPDATE text_orders SET key_id=NULL WHERE state='pending' AND key_id IS NOT NULL").run();
+      });
     const refresh = (): void => {
       void update().catch((e: unknown) => h.log.error('texts.orders', e));
     };

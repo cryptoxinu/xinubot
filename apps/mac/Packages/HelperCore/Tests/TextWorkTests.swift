@@ -128,6 +128,21 @@ import XinuSigning
       await lateCode { try await desk.handle(.appleMessagesOrder, jsonValue(envelope)) }
         == .badSignature)
   }
+  @Test func aStopStillReachesTheLedgerWithMessagesOff() async throws {
+    let signed = try await install(order())
+    let host = try TestHost(handlers: ["apple.messages": w.desk])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let read = try await wire.call(
+      "apple.messages.search", .object(["text": .string("a"), "limit": .integer(1)]))
+    #expect(read["error"]?.fields["data"]?.fields["code"] == .string("permission_missing"))
+    let end = EndTextWork(orderId: "ord_1", all: false)
+    let stopped = try await wire.call("apple.messages.end_order", jsonValue(end))
+    await wire.close()
+    #expect(stopped["result"] == .object([:]))
+    #expect(await lateCode { try await send(signed, "act_1") } == .policyBlocked)
+    #expect(w.app.taken.withLock { $0.isEmpty })
+  }
   @Test func theSwitchStillHasTheLastWord() async throws {
     let signed = try await install(order())
     try w.host.state.change { _ = $0.switches.remove("apple.messages") }

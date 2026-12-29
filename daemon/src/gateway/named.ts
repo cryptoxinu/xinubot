@@ -99,7 +99,7 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
       () =>
         `It ended ${count(ended, 'thing', 'things')} that you had allowed without asking. You are asked again.`,
     ),
-    ...said(texts, () => `It stopped ${count(texts, 'text order', 'text orders')} on that device.`),
+    ...said(texts, () => `It stopped ${count(texts, 'text order', 'text orders')}.`),
     ...said(
       lessened,
       () =>
