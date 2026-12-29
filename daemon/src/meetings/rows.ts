@@ -25,7 +25,11 @@ function rowOf(r: Record<string, unknown>): Meeting {
     ...(r['notes'] === null ? {} : { notes: JSON.parse(text('notes')) as MeetingNotes }),
   };
 }
-export const recordOf = ({ told: _, ...record }: Meeting): MeetingRecord => record;
+export function recordOf(m: Meeting): MeetingRecord {
+  const { told, ...record } = m;
+  void told;
+  return record;
+}
 
 export function readMeeting(r: Reader, id: string): Meeting | null {
   const row = r.prepare(`${SELECT} WHERE x.id = ?`).get([id]);

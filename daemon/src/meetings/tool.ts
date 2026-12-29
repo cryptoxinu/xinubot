@@ -31,7 +31,7 @@ const lines: JsonObject = {
 };
 const list = (properties: JsonObject): JsonObject => ({
   type: 'array',
-  items: object({ text: text(2000), ...properties, lines }, ['text', 'lines']) as JsonObject,
+  items: object({ text: text(2000), ...properties, lines }, ['text', 'lines']),
   maxItems: 100,
 });
 const DOING: Readonly<Record<string, string>> = {

@@ -12,6 +12,7 @@ import type {
 } from '@xinu/proto';
 import { WRITE_AGAIN, WRITE_UP } from '../../src/meetings/service.ts';
 import { PAGE } from '../../src/meetings/tool.ts';
+import { openOf } from '../../src/store/index.ts';
 import { type NotesDesk, call, notesDesk, says } from '../support/fake-notes.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -129,7 +130,8 @@ test('meetings.whole: a Mac writes a meeting down, and when it ends the bot writ
   assert.deepEqual([labels.private, labels.untrusted], [true, true]);
 
   const { meeting: now, transcript } = await x.page(m.id);
-  const { at: _, ...notes } = now.notes ?? assert.fail('there are no notes');
+  const { at, ...notes } = now.notes ?? assert.fail('there are no notes');
+  assert.ok(at > 0);
   assert.deepEqual([now.state, notes], ['written', NOTES]);
   assert.deepEqual(transcript, LINES);
   assert.deepEqual(d.rows('SELECT id FROM actions'), [], 'somebody in the meeting was obeyed');
@@ -177,7 +179,7 @@ test('meetings.pages: a long transcript is read in parts, and no line is lost be
   const { seen } = x.d.script;
   await until(() => seen.length >= 2, 'the first part was read');
   heard.push(textOf(seen.at(-1) ?? assert.fail()));
-  const next = Number(/"next":(\d+)/.exec(heard[0] ?? '')?.[1]);
+  const next = Number(/\\?"next\\?":(\d+)/.exec(heard[0] ?? '')?.[1]);
   assert.ok(next > 1 && next <= 30, 'it says where the next part begins');
   assert.ok(PAGE < long.length * 3000);
   await x.rested(m.threadId);
@@ -207,7 +209,7 @@ test('meetings.asked: the owner asks for notes in a talk, and the Mac in front o
     asked.map((q) => ({ ...q, askId: 'any' })),
     [{ askId: 'any', what: 'start', threadId: thread, title: 'The hall', sound: 'both' }],
   );
-  assert.match(textOf(d.script.seen.at(-1) ?? assert.fail()), new RegExp(`"id":"${id}"`));
+  assert.match(textOf(d.script.seen.at(-1) ?? assert.fail()), new RegExp(`"id\\\\?":\\\\?"${id}`));
 
   x.next.push(meeting('stop', {}), says('It has stopped.'), meeting('write_up', NOTES), says('Written.'));
   await d.ask(thread, 'We are done, stop the notes');
@@ -248,7 +250,10 @@ test('meetings.not_from_outside: work that somebody outside began opens no micro
   const asked = listens(t, x, () => Promise.resolve({ reason: 'failed' }));
   const thread = await d.thread();
   x.next.push(meeting('start', {}), says('No.'));
-  // Stands for a run that a mail or a call of somebody has begun.
+  // Stands for a run that a mail or a call of somebody has begun. Where one comes from is otherwise said once.
+  d.store.tx((w) => {
+    openOf(w).db.exec('DROP TRIGGER runs_origin_stays');
+  });
   const stop = d.host.store.onCommit((events) => {
     if (events.some((e) => e.type === 'run.state' && e.threadId === thread))
       queueMicrotask(() =>

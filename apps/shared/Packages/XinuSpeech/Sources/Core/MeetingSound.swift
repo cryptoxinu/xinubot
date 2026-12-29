@@ -131,7 +131,10 @@ struct HeardOrder {
 
   /// Takes out of `waiting` what can stand in the transcript now. `now` and the times of the words are of one clock.
   func settled(_ waiting: inout [HeardWords], now: Int?) -> [HeardWords] {
-    if isBoth { waiting.removeAll { isEcho($0, among: waiting) } }
+    if isBoth {
+      let all = waiting
+      waiting.removeAll { isEcho($0, among: all) }
+    }
     waiting.sort { ($0.at, $0.until) < ($1.at, $1.until) }
     guard isBoth, let now else {
       defer { waiting = [] }

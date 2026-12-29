@@ -344,6 +344,51 @@
       "lane": "L50a"
     },
     {
+      "rowId": "meetings.list",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.read",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.start",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.stop",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.write_up",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "write_up",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W8"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",

@@ -99,6 +99,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
     'GET /entities': ['/entities?space=personal'],
+    'GET /meetings/{id}': of('SELECT id FROM meetings', (id) => `/meetings/${id}`),
     'GET /models': ['/models?provider=fake&spaces=personal'],
     'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };
