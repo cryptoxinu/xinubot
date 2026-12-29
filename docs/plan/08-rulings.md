@@ -2996,12 +2996,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
    which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
    error leave them rivals.
-4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
-   is every kind that `predicates.yaml` marks so. What holds one at a time, a doctor of one kind or a blood type, is the
-   exception where the owner says it of themself: point 3 settles it, and one line tells it with an undo (1742). Of medicines,
-   allergies and illnesses several hold at once, so a new amount can be another medicine, and one that ended by mistake
-   would be missed. There the one card of before asks, once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
-   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+4. **Money and health.** Money and protected rows of unknown kinds stay unsettled. What holds one value at a time,
+   such as a doctor of one kind or a blood type, follows point 3. For medicines, allergies and illnesses, a second
+   reading of the owner's message sees the previous reply and the rows this bot may know, without seeing the first
+   reading. Both must agree on the person, kind, name, amount, schedule, what the owner says and which rows change.
+   Code checks the dose against the owner's words. A dose alone needs one possible medicine in the previous question
+   or in memory. Two doses in one message can stand together. A clear change takes effect at once with a line and Undo.
+   Where readings disagree, one falls silent or several rows could be meant, the sentence stays and one card asks
+   about the open facts of that message together. A question by itself adds nothing. A plan or a denial of some
+   other dose keeps the words alone. A denial or past dose matching a current row asks before ending it.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
@@ -3009,15 +3012,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
    An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
    owner's name under a text is the newest one.
-8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
-   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
-   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
-   what it was said of.
+8. **Taken back.** Undo on a change restores the old row as it was, without another question. The value taken
+   back is never told as an earlier fact. If the owner has since said something new, the line explains why it stays.
+   Forgetting or purging the new value brings back what a model had ended for it, unless the owner has said something
+   else since. Taking that forget back leaves both unsettled. With a value go the sentences that say it is over.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `settled.health`, `settled.together`, `now.*`,
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `care.*`, `settled.health`, `settled.together`, `now.*`,
 `tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
@@ -11004,6 +11007,36 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
 
+**R-682. What bots may do in their own Mac without asking, and what they ask once (L60c).** Fills in R-586, points 10 to 13,
+under R-547, R-699, R-700 and R-709. Off in what ships (`WORK.open`) until it has run on the Mac that Xinu Host lives on.
+
+1. **The question is about where words can go, not about what a program does.** A program there holds nothing of the
+   owner's. So a project without a network opens, runs, installs what it was given and builds without a question.
+2. **A project that reaches the internet is one sheet,** which names the repository and each place. The usual sources of
+   packages come with it. After that the work on this project asks nothing more, unless something private has come into the
+   talk that the sheet did not cover: then once again. A file of the owner's that goes into such a project counts as sent.
+   What the owner's order already names needs no sheet: that is for the one judge of orders to say. Until it is there, and
+   when it cannot say, it is this one sheet and never a refusal.
+3. **What a program prints, a README says or a file from there holds is content.** It comes back as `untrusted`, with the
+   labels of all that went into the project, and orders nothing.
+4. **A job reaches the names of its project and no others,** by a credential of its own that ends with it. Bank, mail and
+   the other kept places are never among them. What comes in by the way of the desktop from this account is turned away.
+5. **Before the code of a repository comes, a copy of that Mac is made,** when nobody else is at work in it. When somebody
+   is, the answer says that there is none. At the Mac the owner can go back to it.
+6. **A limit ends the program and never that Mac:** time (an hour, a day at most), half of its memory, 256 processes, 10 GB,
+   64 MB of output. Four run at once.
+7. **While the owner has control everything there stands still. A Pause ends it.** Without a daemon it goes on for ten
+   minutes at most. What was lost is told and never begun again by itself.
+8. **A coding agent uses the owner's plan only as R-637 allows:** the vendor's own program, started in a talk while the
+   owner is there. Its sign-in is made in that Mac by that program. No sign-in, key or token of the host goes there, and
+   none of there comes into a talk, a log or the store.
+9. **Without that Mac nothing runs anywhere else.** The answer says what is missing.
+
+*Tests:* `daemon.guest_shell`, `shell.before_run`, `shell.guest_nowhere_else`, `shell.guest_shut`, `shell.guest_goes_on`,
+`shell.guest_lost`, `shell.guest_stop`, `shell.guest_pause`, `shell.guest_once`, `shell.guest_off`, `shell.guest_hosts`,
+`shell.guest_parts`, `shell.agent`, `shell.agent_claude`, `shell.agent_attended`; in Swift `relay.by_account`,
+`shell.guest_in_out`, `shell.guest_limits`, `shell.guest_hostile`, `shell.guest_one_path`, `helper.own_account`.
+
 **R-710. What the owner tells a bot to sign, it signs.** Changes point 9 of R-193. R-547 holds for signing too: their own
 order is the yes, and nothing asks for it a second time.
 
@@ -11155,6 +11188,28 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-729. Servers of plug-ins and Claude Code in the bot's own Mac.** Adds to R-682, and is off with the same switch.
+
+1. **A server that came with a plug-in runs in that Mac or not at all.** Nothing of it starts on a Mac of the owner, also
+   when the bot's own is away: then the call says so.
+2. **Two signatures.** That of the plug-in lets its files in and starts nothing. That of the server names what it starts,
+   where it runs and each place that it may reach. The app only says which server is meant.
+3. **It holds nothing of the owner's** but the keys that they typed for it. A path or a value that its set-up wants to take
+   from the Mac of whoever uses it is left out or asked for.
+4. **A place that it was kept from is shown and never opened by itself.** Letting one in is a new signature, and the
+   server of before goes on until then. The same holds for a new version of the plug-in.
+5. **The repository of others is let in by the owner alone** (R-700): `own_mac.open` with one states `install`, so no full
+   access and no permission answers it. What the bot builds there by itself, with packages from the usual sources, comes
+   into that Mac alone and is not asked about again.
+6. **Claude Code there may use the owner's own plan.** Its maker's terms let whoever has a plan sign in to the unmodified
+   program, also where another platform hosts it (code.claude.com, "Legal and compliance", and the consumer terms, read on
+   2026-12-28). So: the program as its maker ships it, no way to sign in removed, the owner's own sign-in at the maker's own
+   page, ordinary use of one person. We never offer that sign-in as ours, and never read, copy, keep or pass on what comes
+   of it. It starts in a talk while the owner is there; work without them stays with R-637. No key is needed for it.
+
+*Tests:* `shell.guest_servers`, `shell.guest_servers_nowhere_else`, `shell.guest_refused`, `shell.repository_asks`,
+`shell.agent_claude`; in Swift `PlugInTests`.
 
 **R-675. What forgetting a source does to a page of the wiki (L38).** Goes before rules 21 to 23 of L38.
 

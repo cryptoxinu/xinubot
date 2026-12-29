@@ -4,7 +4,7 @@ import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import type { MailDaemon } from '../../../daemon/test/support/mail-daemon.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
 import { BOT, isAboutItem, pipelineDaemon } from '../../../daemon/test/support/pipeline-daemon.ts';
-import { booking, tripsDaemon } from '../../../daemon/test/support/trips-daemon.ts';
+import { BOT as TRAVEL, booking, tripsDaemon } from '../../../daemon/test/support/trips-daemon.ts';
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import prices from '../../prices/normal-day.json' with { type: 'json' };
 import { sayMetric } from '../../src/say.ts';
@@ -28,7 +28,9 @@ interface Used {
 }
 function usedIn({ d }: Pick<MailDaemon, 'd'>): Used {
   const { input, cachedRead, cacheWrite, output } = prices.classes.background;
-  const rows = d.rows('SELECT run_id, input, cached_read, cache_write, output FROM usage');
+  const rows = d.rows('SELECT run_id, bot, input, cached_read, cache_write, output FROM usage');
+  // The primary bot can notice the same mail independently. Charge every request, count only tracker runs.
+  const tracker = rows.filter((u) => u['bot'] === BOT || u['bot'] === TRAVEL);
   const each = rows.map(
     (u) =>
       Number(u['input']) * input +
@@ -39,7 +41,7 @@ function usedIn({ d }: Pick<MailDaemon, 'd'>): Used {
   return {
     dollars: each.reduce((a, b) => a + b, 0) / 1_000_000,
     requests: rows.length,
-    runs: new Set(rows.map((u) => u['run_id'])).size,
+    runs: new Set(tracker.map((u) => u['run_id'])).size,
   };
 }
 

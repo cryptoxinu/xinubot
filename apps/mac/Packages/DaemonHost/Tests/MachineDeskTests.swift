@@ -46,8 +46,10 @@ private struct DeskBench {
     b = try MachineBench(meets: false)
     b.keeper.met(daemon)
     try await b.start()
-    try FileManager.default.createDirectory(
-      at: b.scratch.url.appending(path: HandFile.folder), withIntermediateDirectories: true)
+    for folder in [HandFile.folder, HandFile.workFolder] {
+      try FileManager.default.createDirectory(
+        at: b.scratch.url.appending(path: folder), withIntermediateDirectories: true)
+    }
     let (far, orders) = (b.launcher.last.far, orders)
     Task {
       for await line in far.lines {
@@ -320,6 +322,93 @@ private func digest(_ data: Data) -> String {
     await until { d.b.clock.waits(MachineKeeper.deskPatience) }
     d.b.clock.advance(MachineKeeper.deskPatience)
     #expect(await unknown == .outcomeUnknown)
+  }
+
+  @Test("each call of the work is one ask of the helper of that account, and its answer comes back")
+  func work() async throws {
+    let project = "dpr_" + String(repeating: "A", count: 26)
+    let job = "djb_" + String(repeating: "A", count: 26)
+    let piece = Data("words".utf8)
+    let d = try await DeskBench {
+      switch $0 {
+      case .work(.begin): .says(.work(.ready(isClosed: true, jobs: [job])))
+      case .work(.look):
+        .says(
+          .work(
+            .seen(
+              WorkSeen(
+                state: .over, end: .time, exitCode: nil, left: ["sleep"], bytes: 5, piece: piece))))
+      case .work(.files): .says(.files([InsideFile(name: "a", kind: .file, bytes: 3)]))
+      case .work(.end): .refused(.owner)
+      default: .says(.done)
+      }
+    }
+    let begin = VmWorkBeginParams(attempt: 1, jobs: [job], projects: [project])
+    #expect(
+      try fromJSON(VmWorkReady.self, try await d.call(.vmWorkBegin, begin))
+        == VmWorkReady(closed: true, jobs: [job]))
+    let start = VmJobStartParams(
+      attempt: 1, job: job, project: project, argv: ["codex", "exec"],
+      way: .init(username: "egr_1", password: "word"), talks: true, agent: .codex, seconds: 60,
+      diskBytes: 1000)
+    _ = try await d.call(.vmJobStart, start)
+    let look = VmJobLookParams(attempt: 1, job: job, from: 0, most: 100)
+    let seen = try fromJSON(VmJobSeen.self, try await d.call(.vmJobLook, look))
+    #expect(seen.state == .over && seen.endedBy == .time && seen.left == ["sleep"])
+    #expect(seen.data == piece.base64EncodedString() && seen.bytes == 5)
+    let say = VmJobSayParams(attempt: 1, job: job, data: piece.base64EncodedString(), last: true)
+    _ = try await d.call(.vmJobSay, say)
+    let list = VmWorkListParams(attempt: 1, project: project)
+    #expect(
+      try fromJSON(VmFiles.self, try await d.call(.vmWorkList, list)).entries == [
+        VmFileEntry(name: "a", kind: .file, bytes: 3)
+      ])
+    #expect(
+      await code { _ = try await d.call(.vmJobEnd, VmJobParams(attempt: 1, job: job)) }
+        == .ownerInControl)
+    let order = WorkOrder(
+      job: job, project: project, argv: ["codex", "exec"],
+      way: ProxyCredential(username: "egr_1", password: "word"), talks: true, agent: "codex",
+      seconds: 60, diskBytes: 1000)
+    #expect(
+      d.orders.asks == [
+        .work(.begin(jobs: [job], projects: [project])), .work(.start(order)),
+        .work(.look(job: job, from: 0, most: 100)),
+        .work(.say(job: job, data: piece, isLast: true)), .work(.files(project: project)),
+        .work(.end(job: job)),
+      ])
+    #expect(!"\(order)".contains("word") && !"\(order)".contains("exec"))
+  }
+
+  @Test("files of the work go by a folder and a helper of their own")
+  func workFiles() async throws {
+    let project = "dpr_" + String(repeating: "A", count: 26)
+    let data = Data("one".utf8)
+    let d = try await DeskBench {
+      switch $0 {
+      case .workFile(_, .next): .says(.piece(data, isLast: true))
+      case .dropWorkFile: .done
+      case .workFile: .says(.done)
+      default: .refused(.failed)
+      }
+    }
+    let file = d.b.scratch.url.appending(path: "\(HandFile.workFolder)/\(hand)")
+    let get = VmWorkGetParams(attempt: 1, project: project, name: "a", hand: hand, most: 10)
+    #expect(
+      try fromJSON(VmFileWhole.self, try await d.call(.vmWorkGet, get))
+        == VmFileWhole(bytes: 3, sha256: digest(data)))
+    #expect(try Data(contentsOf: file) == data)
+    let put = VmWorkPutParams(
+      attempt: 1, project: project, name: "codex", program: true, hand: hand, bytes: 3,
+      sha256: digest(data))
+    _ = try await d.call(.vmWorkPut, put)
+    let laid = WorkAsk.lay(
+      project: project, name: "codex", bytes: 3, sha256: digest(data), isProgram: true)
+    #expect(
+      d.orders.asks.contains {
+        if case .workFile(_, .work(let ask)) = $0 { ask == laid } else { false }
+      })
+    #expect(!FileManager.default.fileExists(atPath: d.file(hand).path))
   }
 
   @Test("nobody waits for a guest that is another one, rests, is silent or has gone")

@@ -50,6 +50,11 @@ export interface MacSourceParts {
   files: { readonly isBusy: boolean; cut(by: 'owner' | 'away'): void };
 }
 
+interface HandBack {
+  gen: number;
+  confirmed?: () => void;
+}
+
 /** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it. A bot has no hands in it yet. */
 export class MacSource implements ComputerSource {
   readonly source = 'mac';
@@ -66,7 +71,8 @@ export class MacSource implements ComputerSource {
   /** Something may have been typed since the owner took it, so a field may hold it still, also after a rest or a silence. */
   #isTyped = false;
   /** The number of a hand-back that nobody inside has confirmed yet. It is said once more when somebody is there. */
-  #owed: number | null = null;
+  #owed: HandBack | null = null;
+  #retry: { cancel(): void } | null = null;
   /** The guest whose screen that is, awake or not. */
   #guest: number | null = null;
   /** The computer that all of this is about. */
@@ -90,6 +96,7 @@ export class MacSource implements ComputerSource {
   /** The daemon ends. */
   close(): void {
     this.#isClosed = true;
+    this.#retry?.cancel();
     this.#there = null;
     this.#captures.drop();
     for (const look of [...this.#looks]) this.#end(look);
@@ -104,7 +111,13 @@ export class MacSource implements ComputerSource {
     // Awake is what `look` has seen, so nobody is told of a desktop that could not be shown yet.
     const isSeen = state !== 'awake' || attempt?.id === this.#there?.id;
     const is = this.#lost !== null ? 'unavailable' : isSeen ? STATES[state] : 'starting';
-    const reason = this.#lost ?? (state === 'failed' ? 'tool_failed' : this.#refused);
+    const reason =
+      this.#lost ??
+      (state === 'awake' && this.#owed !== null
+        ? 'owner_in_control'
+        : state === 'failed'
+          ? 'tool_failed'
+          : this.#refused);
     return [
       {
         ...{ id: macId(space), source: this.source, space },
@@ -126,6 +139,7 @@ export class MacSource implements ComputerSource {
     const now = state === 'awake' ? (attempt?.id ?? null) : null;
     const before = this.#there?.id ?? null;
     if (now !== before) {
+      this.#retry?.cancel();
       this.#captures.drop();
       if (before !== null) this.#p.files.cut('away');
       this.#there = now === null ? null : { id: now };
@@ -152,21 +166,38 @@ export class MacSource implements ComputerSource {
   }
   #freezeAgain(): void {
     const there = this.#there;
-    const gen = this.#frozen?.gen ?? this.#owed;
-    if (there === null || gen === null) return;
-    const isFrozen = this.#frozen !== null;
-    // Given back, or taken once more: another call answers for that.
-    const isLast = (): boolean =>
-      (this.#frozen?.gen ?? this.#owed) === gen && isFrozen === (this.#frozen !== null);
-    this.#p.node.freeze(there.id, gen, isFrozen).then(
-      () => {
-        if (isLast()) this.#owed = null;
-      },
-      (e: unknown) => {
-        if (isLast() && (isFrozen || isSilence(e))) this.#lose(there, e);
-        else this.#p.log().error('desk.view', e);
-      },
-    );
+    if (there === null) return;
+    if (this.#owed !== null) {
+      void this.#giveBack(there, this.#owed);
+      return;
+    }
+    const frozen = this.#frozen;
+    if (frozen !== null)
+      void this.#p.node.freeze(there.id, frozen.gen, true).catch((error: unknown) => {
+        if (this.#frozen === frozen) this.#lose(there, error);
+      });
+  }
+  /** The gate has accepted hand-back. The guest may still be waiting to hear it. */
+  async #giveBack(there: There, owed: HandBack, delay = 1000): Promise<void> {
+    const current = (): boolean => !this.#isClosed && this.#there === there && this.#owed === owed;
+    if (!current()) return;
+    this.#retry?.cancel();
+    try {
+      await this.#p.node.freeze(there.id, owed.gen, false);
+      if (current()) owed.confirmed?.();
+    } catch (error) {
+      this.#p.log().error('desk.thaw', error);
+      if (current())
+        this.#retry = this.#p.clock.setTimer(
+          delay,
+          () => void this.#giveBack(there, owed, Math.min(delay * 2, 30000)),
+        );
+      return;
+    }
+    if (!current()) return;
+    this.#owed = null;
+    this.#tell();
+    this.#settle();
   }
 
   #tell(): void {
@@ -212,7 +243,7 @@ export class MacSource implements ComputerSource {
     this.#one(id);
     const life = this.#p.life();
     if (this.#p.files.isBusy) throw new XinuError('conflict', 'a file is on its way; try again in a minute');
-    if (!this.#p.isKept()) return life.stop();
+    if (!this.#p.isKept()) return life.stop({ owner: true });
     if (life.state === 'starting') throw new XinuError('conflict', 'it is starting; try again in a minute');
     // Who looks holds it awake, and the owner has just said that it may sleep.
     for (const look of this.#looks) look.letGo();
@@ -256,7 +287,7 @@ export class MacSource implements ComputerSource {
   }
   /** While the owner has it only they see it. The view judges that too; here nothing is drawn for anybody else. */
   #maySee({ viewer }: Look): boolean {
-    return this.#frozen === null || this.#frozen.keep === viewer.deviceId;
+    return this.#owed === null && (this.#frozen === null || this.#frozen.keep === viewer.deviceId);
   }
   /** Opens and closes what follows from who has it. */
   #settle(): void {
@@ -303,23 +334,26 @@ export class MacSource implements ComputerSource {
   async freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void> {
     this.#one(id);
     this.#frozen = { gen, keep: keep?.deviceId ?? null };
+    this.#retry?.cancel();
     this.#owed = null;
+    this.#tell();
     // After a start of the daemon nobody knows any more what the owner did.
     if (keep === null) this.#isTyped = true;
     this.#p.files.cut('owner');
     this.#settle();
     if (this.#there !== null) await this.#p.node.freeze(this.#there.id, gen, true);
   }
-  async thaw(id: ComputerId, gen: number): Promise<void> {
+  async thaw(id: ComputerId, gen: number, confirmed?: () => void): Promise<void> {
     this.#one(id);
-    if (this.#frozen === null || this.#frozen.gen > gen) return;
+    // After a daemon restart only the gate remembers the outstanding hand-back.
+    if (this.#frozen === null ? confirmed === undefined : this.#frozen.gen > gen) return;
     this.#frozen = null;
     this.#isTyped = false;
+    this.#owed = { gen, ...(confirmed === undefined ? {} : { confirmed }) };
+    this.#tell();
     this.#settle();
-    this.#owed = gen;
     if (this.#there === null) return;
-    await this.#p.node.freeze(this.#there.id, gen, false);
-    if (this.#owed === gen) this.#owed = null;
+    await this.#giveBack(this.#there, this.#owed);
   }
   /** The screen of a Mac has no part that could be given alone, so every take of it is signed (rule 25). */
   allowed(): boolean {

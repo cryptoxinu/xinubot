@@ -256,6 +256,10 @@ public typealias DocEditId = String
 
 public typealias FileJobId = String
 
+public typealias DeskProjectId = String
+
+public typealias DeskJobId = String
+
 public typealias DocId = String
 
 /// A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.

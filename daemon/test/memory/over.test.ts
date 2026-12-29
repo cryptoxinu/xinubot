@@ -31,19 +31,24 @@ test('over.no_longer: a medicine or an allergy that is over in the words of the 
       const all = ['5 mg', '500 mg', 'nuts', 'eggs'];
       assert.deepEqual(open(s), all);
       const updates = named === null ? null : row(named);
-      s.writer = says({ ...found, stance: 'denied', span: text, updates });
+      s.judge = () => null;
+      const name = right === 'nuts' ? 'nuts' : right === null ? 'orlistat' : 'metformin';
+      const care = { ...(found['care'] as JsonObject), name, name_words: name, is: 'stops' };
+      s.writer = says({ ...found, care, stance: 'denied', span: text, updates });
       await s.say(chat, text);
       const about = `${text} (${String(named)})`;
-      // Of the last one nothing is known. What the reading names by mistake is on the card too, and the owner says.
-      const isAsked = right !== null || named !== null;
-      assert.deepEqual(open(s), [...all, ...(isAsked ? [] : [text])], about);
+      assert.deepEqual(open(s), [...all, text], about);
       const [card, ...more] = s.cards();
-      assert.deepEqual([card !== undefined, more], [isAsked, []], about);
-      if (card === undefined || right === null) continue;
+      assert.deepEqual(more, []);
+      if (right === null) {
+        assert.equal(card, undefined);
+        continue;
+      }
+      assert.ok(card);
       const options = card.body['options'] as string[];
-      const what = `${right === 'nuts' ? 'the allergy to nuts' : 'metformin'} is over`;
-      const yes = options.find((o) => o.endsWith(what)) ?? assert.fail(about);
-      if (named === right) assert.deepEqual(options, [`Yes, ${what}`, 'No, it still holds']);
+      const what = right === 'nuts' ? 'The allergy to nuts is over' : 'Metformin is over';
+      const yes = options.find((o) => o === what) ?? assert.fail(about);
+      assert.equal(options.at(-1), options.length > 2 ? 'Neither of these' : 'No, change nothing');
       await s.tap(card.id, yes);
       assert.deepEqual(
         open(s),

@@ -101,6 +101,14 @@ export class Computer {
           return this.#put(t, change);
         }),
       write: (c) => this.#keep((t) => this.#put(t, c)),
+      thawed: (gen) => {
+        if (!this.#row.thawPending || this.#row.gen !== gen) return;
+        this.#keep(() => {
+          const row = { ...this.#row };
+          delete row.thawPending;
+          return row;
+        });
+      },
       proves: (p) => proves(id, p),
       changed: () => {
         this.steps.clear();
@@ -150,9 +158,12 @@ export class Computer {
       if (before.closed) this.#helped(t);
     }
     this.#announce(t, state);
+    // Commit the pending hand-back with the owner's decision. A new take supersedes it.
+    const thawPending = this.source.source === 'mac' && !closed && (before.closed || before.thawPending);
     const bot = info?.work?.bot ?? (closed ? before.bot : undefined);
     return {
       ...{ gen: state.gen, since: state.since, barred, closed, runs, name: info?.name ?? before.name },
+      ...(thawPending ? { thawPending: true as const } : {}),
       ...(paused === undefined ? {} : { paused }),
       ...(closed && state.holder !== 'owner' && before.asked === true ? { asked: true as const } : {}),
       ...(bot === undefined ? {} : { bot }),

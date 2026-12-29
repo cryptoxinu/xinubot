@@ -267,7 +267,7 @@ test('shell: a bot works in its workspace without a question', ON_MAC, async (t)
   await t.test('sudo is refused, a container is not there yet', async () => {
     refusedWith(await run(x, w, 'sudo ls'), 'invalid_argument', /never run/);
     const c = await run(x, w, 'ls', { environment: 'container' });
-    assert.deepEqual([c.code, c.unsupported?.lane], ['unsupported', 'L31']);
+    assert.deepEqual([c.code, c.unsupported?.lane], ['unsupported', 'L60c']);
   });
   assert.equal(x.p.cards('approval').length, 0);
   assert.deepEqual(
