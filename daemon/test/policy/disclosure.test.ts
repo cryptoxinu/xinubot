@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
 import { busyRef } from '../../src/connections/registry.ts';
-import { registerFacts } from '../../src/policy/index.ts';
+import { registerFacts, registerSubjectRule } from '../../src/policy/index.ts';
 import { joinLabels } from '../../src/policy/labels.ts';
 import type { Sink } from '../../src/policy/types.ts';
-import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
+import { type Call, mcp, open, post, read, send, subjectOfSend } from '../fakes/fixture-tools.ts';
 import { sayMetric } from '../../../evals/src/say.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, table, write } from '../support/policy-table.ts';
@@ -195,7 +195,12 @@ test('reply_grant.elsewhere', async (t) => {
 });
 
 test('reply_grant.free_busy: whoever is answered may hear when the owner is free, and nothing more of a calendar', async (t) => {
-  const { p, judge } = await table(t, { wire: () => registerFacts('draft_message', 'send', []) });
+  const { p, judge } = await table(t, {
+    wire() {
+      registerFacts('draft_message', 'send', []);
+      registerSubjectRule('draft_message', 'send', 'slack', subjectOfSend);
+    },
+  });
   const call: Call = {
     ...send(post(p.slack), 'Tuesday suits me', { tool: 'draft_message' }),
     destination: 'slack:C1',
@@ -205,6 +210,7 @@ test('reply_grant.free_busy: whoever is answered may hear when the owner is free
   p.grant({ tool, operation, subject, coversTainted: true });
   const from = (...privateSources: string[]): Labels => ({ ...BOTH, privateSources });
   const [own, busy] = ['acc_calendar', busyRef('acc_calendar')];
+  assert.equal((await judge(call, from('slack:C1'))).answer, 'allow');
   assert.equal((await judge(call, from('slack:C1', busy))).answer, 'allow');
   for (const source of [own, `${own}/team`]) {
     const d = await judge(call, from('slack:C1', busy, source));
