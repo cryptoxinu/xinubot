@@ -206,6 +206,10 @@ export interface Excerpt {
   origin: Origin;
   labels: Labels;
   conversation: string;
+  /** When a room is addressed by id, the service's current set of readers. */
+  audienceDigest?: string;
+  /** This message is only for a reply the owner can check themselves. */
+  unprovedSender?: true;
   subject?: string;
   newest: { id: string; own: boolean; at: number; text: string };
   /** The addresses of whoever takes part in it, but for the owner. */
@@ -285,6 +289,8 @@ export interface OwnAnswer {
 /** `drafts.context`: what a draft must know to be resolved again. */
 export interface DraftContext {
   recipients: Recipient[];
+  /** Only amounts offered in the signed purpose or in the owner's replies. Empty means none. */
+  offeredAmounts?: string[];
   thread?: ThreadRef;
   /** What the card shows of that thread (`Excerpt.shown`). */
   shown?: JsonObject;

@@ -10,7 +10,13 @@ import type { Automations } from '../scheduler/versions.ts';
 import type { Store } from '../store/index.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
-import { type Answered, answeredUnder, answeringOf, keepAnswered } from '../voices/answering.ts';
+import {
+  type Answered,
+  answeredUnder,
+  answeringOf,
+  keepAnswered,
+  stillAnswering,
+} from '../voices/answering.ts';
 import { targetBuilder, threadSource } from '../voices/ports.ts';
 import { repliesTo } from '../voices/reply-to.ts';
 import type { ThreadRef } from '../voices/types.ts';
@@ -124,7 +130,13 @@ export function answeringTool(o: AnsweringParts): Tool {
         ...{ bot, runId, threadId, labels, answers: true },
         source: `The bot ${bot} asked for it in a chat with you`,
       });
-      const kept: Answered = { account: account.id, ref: at, perRunMicro };
+      // If the room changes while the sheet is open, signing it still names the original readers.
+      const kept: Answered = {
+        account: account.id,
+        ref: at,
+        perRunMicro,
+        ...(target.channel === 'slack' ? { signedAudience: target.audienceDigest } : {}),
+      };
       keepAnswered(t, asked.pendingId, kept, now);
       return asked;
     });
@@ -183,7 +195,7 @@ export function answeringTool(o: AnsweringParts): Tool {
   }
 
   /** What is on its way still goes. The rest ends with the run, as the end of its mandate would cut the run off here. */
-  function done(what: string, ctx: ToolContext): ToolResult {
+  async function done(what: string, ctx: ToolContext): Promise<ToolResult> {
     const { mandate, ref } = o
       .store()
       .readTx((r) => ({ mandate: readRun(r, ctx.runId).mandate, ref: answeringOf(r, ctx.runId) }));
@@ -191,6 +203,13 @@ export function answeringTool(o: AnsweringParts): Tool {
       throw new XinuError('conflict', 'this is for the work that answers a conversation. Use `stop` here', {
         reason: 'not_now',
       });
+    const source = threadSource(o.contextOf(ctx.runId).account(ref.account).kind);
+    const latest = await source?.excerpt(ref, FEW_TOKENS, undefined, true);
+    if (
+      latest === undefined ||
+      (!latest.newest.own && !o.store().readTx((r) => stillAnswering(r, ctx.runId, latest)))
+    )
+      throw new XinuError('conflict', 'The conversation changed. Leave it to the next run.');
     const cardId = ctx.cards.create('text', (t) => {
       const now = answeredUnder(t, mandate);
       if (now !== null) keepAnswered(t, mandate, { ...now, done: true }, ctx.clock.now());

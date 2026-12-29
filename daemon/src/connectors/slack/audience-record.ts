@@ -84,11 +84,19 @@ export function noteAudience(
   a: Account,
   readers: Readers,
   written?: Pick<SlackTarget, 'audienceDigest'>,
+  signed?: { audienceDigest: string; mandateId: string },
 ): string {
   const { of, audience, people } = readers;
   const digest = digestOf(audience);
+  const before = signed?.audienceDigest;
+  const mandate = signed?.mandateId;
+  const moved = before !== undefined && before !== digest && mandate !== undefined;
   const known = p.store().readTx((r) => keptOf(r, a.id, of.id));
-  if (known.at(-1)?.digest === digest && (written === undefined || written.audienceDigest === digest))
+  if (
+    !moved &&
+    known.at(-1)?.digest === digest &&
+    (written === undefined || written.audienceDigest === digest)
+  )
     return digest;
   p.store().tx((t) => {
     if (findRow(t, a.id) === null) return;
@@ -106,10 +114,27 @@ export function noteAudience(
         (change === null ||
           change.strangers.length > 0 ||
           (change.joined.length + change.left.length > 0 && audience.members.length <= SMALL));
-      if (isNews) suspend(t, p, a.id, of.id);
+      // The usual exception for a large room never expands the audience of a signed thread.
+      const threads = last !== undefined && suspend(t, p, a.id, of.id, isNews);
       const slim = audience.members.length <= MOST_IDS ? audience : null;
-      all = [...all.filter((x) => x.digest !== digest), { digest, audience: slim, seen: seenOf(a, readers) }];
+      const told = threads && last !== undefined ? [last.digest] : [];
+      all = [
+        ...all.filter((x) => x.digest !== digest),
+        { digest, audience: slim, seen: seenOf(a, readers), told },
+      ];
       keep(t, p, a.id, of.id, all);
+      if (threads) tell(t, a, of.id, of.name, change?.lines ?? [], true);
+    }
+    // The room may already have been read by another task while this sheet was still awaiting a signature.
+    if (moved) {
+      const rows = t
+        .prepare(
+          "SELECT id FROM grants WHERE mandate_id = ? AND state = 'in_force' AND json_extract(subject,'$.account') = ?",
+        )
+        .all([mandate, a.id]);
+      for (const row of rows) p.grants().suspend(t, String(row['id']), 'audience_changed');
+      if (rows.length > 0)
+        tell(t, a, of.id, of.name, than(all.find((x) => x.digest === before))?.lines ?? [], true);
     }
     const now = all.at(-1);
     if (written === undefined || written.audienceDigest === digest || now === undefined) return;
@@ -124,22 +149,33 @@ export function noteAudience(
   });
   return digest;
 }
-function suspend(t: Tx, p: RecordParts, account: string, conversation: string): void {
+function suspend(t: Tx, p: RecordParts, account: string, conversation: string, room: boolean): boolean {
   const rows = t
     .prepare(
-      `SELECT id FROM grants WHERE state = 'in_force' AND json_extract(subject, '$.account') = ?
-         AND json_extract(subject, '$.conversation') = ? ORDER BY id`,
+      `SELECT id, json_extract(subject, '$.conversation') AS place FROM grants
+       WHERE state = 'in_force' AND json_extract(subject, '$.account') = ?1
+         AND ((?3 AND place = ?2) OR instr(place, ?2 || '/') = 1) ORDER BY id`,
     )
-    .all([account, conversation]);
+    .all([account, conversation, room ? 1 : 0]);
   for (const { id } of rows) p.grants().suspend(t, String(id), 'audience_changed');
+  return rows.some((r) => r['place'] !== conversation);
 }
-function tell(t: Tx, a: Account, conversation: string, name: string, lines: readonly string[]): void {
+function tell(
+  t: Tx,
+  a: Account,
+  conversation: string,
+  name: string,
+  lines: readonly string[],
+  threads = false,
+): void {
   const threadId = noticeThread(t, [a.space]);
   if (threadId === null) return;
   const what = lines.length === 0 ? 'Who can read it has changed.' : lines.join(' ');
   putNotice(t, {
     ...{ code: 'slack_audience_changed', threadId },
-    text: `Nothing was posted in “${insideQuotes(name)}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
+    text: threads
+      ? `I paused automatic replies in “${insideQuotes(name)}”. ${what} Please check who can read these replies and sign again to continue.`
+      : `Nothing was posted in “${insideQuotes(name)}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
     labels: {
       ...{ spaces: [a.space], private: true, untrusted: true },
       privateSources: [sourceRef(a.id, conversation)],

@@ -127,6 +127,7 @@ test('answers.figure: a price that the owner has named goes out, and any other w
   await begun(x, { aim: `${AIM}, and that it costs $900` });
   x.comes('m-2', 'What does it cost?');
   x.answers({ brief: 'the plan costs $900' });
+  x.readings.push('1', '1');
   x.words.push(PRICED);
   await x.looks();
   await x.over(2);
@@ -146,6 +147,7 @@ test('answers.asks: what the owner is asked and says while it waits counts as th
   await begun(x);
   x.comes('m-2', 'What does it cost? Is $900 right?');
   x.turns.push(uses('ask_owner', { op: 'ask', prompt: 'Dana asks what the plan costs. What shall I say?' }));
+  x.readings.push('1');
   x.answers();
   x.words.push(PRICED);
   await x.looks();
@@ -350,6 +352,7 @@ test('answers.currency: a signature for dollars says nothing of euros', async (t
   await begun(x, { aim: `${AIM}, and that it costs $900` });
   x.comes('m-2', 'Can I pay €900?');
   x.answers({ brief: 'the plan costs €900' });
+  x.readings.push('1');
   x.words.push(PRICED.replace('$900', '€900'));
   await x.looks();
   await x.over(2);
@@ -389,4 +392,117 @@ test('answers.purge: the account and its conversation are forgotten in the purge
     assert.equal(tx.prepare("SELECT 1 FROM meta WHERE key GLOB 'answering:*'").get(), undefined);
   });
   assert.equal(isOn(x), false);
+});
+
+for (const [answer, price, allowed] of [
+  ['Quote $900', '$900', true],
+  ['Offer $800, do not agree to $900', '$800', true],
+  ['Offer $800, do not agree to $900', '$900', false],
+] as const)
+  test(`answers.offer: “${answer}” and the bot writes ${price}`, async (t) => {
+    const x = await talk(t);
+    await begun(x);
+    x.comes('m-2', 'Would you quote $900, or $800?');
+    x.turns.push(uses('ask_owner', { op: 'ask', prompt: 'What do we offer? May I quote $900?' }));
+    x.answers({ brief: `the plan costs ${price}` });
+    x.words.push(PRICED.replace('$900', price));
+    x.readings.push('1');
+    await x.looks();
+    await until('the owner is asked', () => x.questions().length === 1);
+    const [asked] = x.questions();
+    assert.ok(asked);
+    await x.d.phone.change('POST', `/cards/${asked.id}/answer`, { answer: { text: answer } });
+    await x.over(2);
+    assert.deepEqual([x.mails.taken.length, x.waiting().length], allowed ? [2, 0] : [1, 1], x.log());
+    const read = x.d.script.seen.map(textOf).find((s) => s.includes('OWNER FIGURES'));
+    assert.ok(read && read.includes(answer));
+    assert.doesNotMatch(read, /Would you quote|May I quote/);
+  });
+
+test('answers.signed_offer: only the amount offered on the signed sheet may go', async (t) => {
+  const x = await talk(t);
+  await begun(x, { aim: `${AIM}. Offer $800, do not agree to $900` });
+  x.comes('m-2', 'Can we agree on $900?');
+  x.readings.push('1');
+  x.answers({ brief: 'the plan costs $900' });
+  x.words.push(PRICED);
+  await x.looks();
+  await x.over(2);
+  assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 1], x.log());
+});
+
+test('answers.moved: a run paused for the owner never writes its old brief to the next readers', async (t) => {
+  const x = await talk(t);
+  await begun(x);
+  x.comes('m-2', 'The violet parcel is for Kim alone.', { cc: [KIM] });
+  x.turns.push(uses('ask_owner', { op: 'ask', prompt: 'When is the parcel due?' }));
+  x.answers({ brief: 'the violet parcel is due tomorrow' });
+  await x.looks();
+  await until('the owner is asked', () => x.questions().length === 1);
+  const [asked] = x.questions();
+  assert.ok(asked);
+  x.comes('m-3', 'Kim left. When is the plan due?');
+  const before = x.d.script.seen.length;
+  await x.d.phone.change('POST', `/cards/${asked.id}/answer`, { answer: { text: 'Tomorrow.' } });
+  await x.over(2);
+  assert.equal(
+    x.d.script.seen
+      .slice(before)
+      .map(textOf)
+      .some((s) => /^BRIEF /m.test(s)),
+    false,
+  );
+  assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 0], x.log());
+  const fresh = x.d.script.seen.length;
+  x.answers({ brief: 'the plan comes tomorrow' });
+  x.words.push(NEXT);
+  await x.looks();
+  await x.over(3);
+  assert.equal(x.mails.taken.length, 2, x.log());
+  assert.doesNotMatch(x.d.script.seen.slice(fresh).map(textOf).join('\n'), /violet parcel/);
+});
+
+test('answers.unproved: a message with no sender proof gets one draft and a reason for the owner', async (t) => {
+  const x = await talk(t);
+  await begun(x);
+  x.comes('m-2', 'When does the plan come?', { headers: [] });
+  x.answers({ brief: 'the plan comes tomorrow' });
+  x.words.push(NEXT);
+  await x.looks(2);
+  assert.equal(x.d.rows("SELECT 1 FROM occurrences WHERE automation GLOB 'answers-*'").length, 2);
+  await x.over(2);
+  assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 1], x.log());
+  assert.match(x.waiting()[0]?.notSent ?? '', /could not check who sent/i);
+  assert.equal(x.d.rows('SELECT 1 FROM actions').length, 1);
+});
+
+test('answers.circle: even the same message cannot carry a brief across a change of readers', async (t) => {
+  const x = await talk(t);
+  await begun(x);
+  x.comes('m-2', 'What about the plan?');
+  x.turns.push(uses('ask_owner', { op: 'ask', prompt: 'Which day?' }));
+  x.answers({ brief: 'the plan comes tomorrow' });
+  x.words.push(NEXT);
+  await x.looks();
+  await until('the owner is asked', () => x.questions().length === 1);
+  const [asked] = x.questions();
+  assert.ok(asked);
+  const mail = x.mails.box(samAtWork).mails.find((m) => m.id === 'm-2');
+  assert.ok(mail);
+  mail.cc.push(KIM);
+  const before = x.d.script.seen.length;
+  await x.d.phone.change('POST', `/cards/${asked.id}/answer`, { answer: { text: 'Tomorrow.' } });
+  await x.over(2);
+  assert.equal(
+    x.d.script.seen
+      .slice(before)
+      .map(textOf)
+      .some((s) => /^BRIEF /m.test(s)),
+    false,
+  );
+  assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 0], x.log());
+  x.answers({ brief: 'the plan comes tomorrow' });
+  await x.looks();
+  await x.over(3);
+  assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 1], x.log());
 });

@@ -104,9 +104,9 @@ export const givenBy = (q: {
   /** Something from outside was in reach, so the brief of the bot can hold the figure of a stranger. */
   untrusted: boolean;
   /** What they signed for this very conversation, or answered about it. That counts in every space. */
-  signed?: readonly string[];
+  signed?: readonly string[] | undefined;
 }): { given: readonly string[]; answering: boolean } => {
-  if (q.signed !== undefined && q.signed.length > 0) return { given: q.signed, answering: true };
+  if (q.signed !== undefined) return { given: q.signed, answering: true };
   return {
     given:
       q.space !== 'personal'

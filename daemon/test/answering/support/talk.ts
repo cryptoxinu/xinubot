@@ -23,6 +23,8 @@ export interface Talk extends MailDaemon {
   turns: Turn[];
   /** What stands in its next answers, in the place of the usual words. */
   words: string[];
+  /** Which numbered figures an isolated reading of the owner's words approves. */
+  readings: string[];
   /** Dana writes in the conversation. */
   comes(id: string, text: string, more?: Partial<Mail>): void;
   /** The bot is to write an answer. `more`: what else its call says. */
@@ -44,12 +46,15 @@ export interface Talk extends MailDaemon {
 export async function talk(t: TestContext): Promise<Talk> {
   const turns: Turn[] = [];
   const words: string[] = [];
+  const readings: string[] = [];
   const x = await mailDaemon(
     t,
     (seen) =>
-      /^BRIEF /m.test(textOf(seen))
-        ? says(JSON.stringify({ text: words.shift() ?? WROTE, missing: [] }))
-        : (turns.shift() ?? says('Done.')),
+      /^OWNER FIGURES/m.test(textOf(seen))
+        ? says(JSON.stringify({ text: readings.shift() ?? 'none', missing: [] }))
+        : /^BRIEF /m.test(textOf(seen))
+          ? says(JSON.stringify({ text: words.shift() ?? WROTE, missing: [] }))
+          : (turns.shift() ?? says('Done.')),
     { spaces: ['personal', 'work'], answersAlone: true },
   );
   const { d, mails } = x;
@@ -71,7 +76,7 @@ export async function talk(t: TestContext): Promise<Talk> {
       .rows("SELECT state FROM occurrences WHERE automation GLOB 'answers-*' ORDER BY id")
       .map((r) => r['state']);
   return {
-    ...{ ...x, account, turns, words, comes, log },
+    ...{ ...x, account, turns, words, readings, comes, log },
     answers(more = {}, ...then) {
       const args = {
         ...{ op: 'draft', channel: 'mail', brief: 'the key is at the front desk', intent: 'send_if_allowed' },

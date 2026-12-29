@@ -14,7 +14,6 @@ import {
   givenBy,
   newFigures,
 } from './claims.ts';
-import { saidForAnswers } from './answering.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
 import {
   CHECK,
@@ -162,7 +161,7 @@ export function askForThemselves(t: Tx, o: FigureParts): void {
 export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): ReturnType<typeof givenBy> {
   const owner = [ownerWords(r, d.runId), ...newFigures(text, d.context.modelText)];
   const { untrusted } = drafts.labelsOf(r, d);
-  const signed = saidForAnswers(r, d.runId);
+  const signed = d.context.offeredAmounts;
   return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted, signed });
 }
 const isClaim = (c: Json): c is JsonObject & Claim =>

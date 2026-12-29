@@ -25,7 +25,7 @@ export interface ThreadSource {
     ref: ThreadRef,
     maxTokens: number,
     by?: { runId: string; stepId: string },
-    forAnswer?: boolean,
+    forAnswer?: boolean | { audienceDigest: string; mandateId: string },
   ): Promise<Excerpt>;
   /**
    * At most two of the owner's own newest messages to exactly these people there, from this thread first: without quoted

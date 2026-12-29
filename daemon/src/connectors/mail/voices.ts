@@ -68,7 +68,10 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     const textOf = (w: Whole): string => p.mail.message(a, w).text;
     const isOwn = (w: Whole): boolean => w.sent;
     const last = history.findLast((w) => !isOwn(w));
-    const all = forAnswer === true ? sharedMail(a, history, last) : history;
+    const shared = forAnswer === true ? sharedMail(a, history, last) : history;
+    // Some services, including IMAP, cannot prove From. Only this one message may go into a review draft.
+    const unproved = last === newest && !shared.includes(newest) && !newest.draft && !newest.away;
+    const all = unproved ? [newest] : shared;
     const visible = all.includes(newest);
     return {
       text: within(
@@ -81,6 +84,7 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         privateSources: [sourceRef(a.id, ref.threadId)],
       },
       conversation: ref.threadId,
+      ...(unproved ? { unprovedSender: true as const } : {}),
       ...(visible ? { subject: p.mail.message(a, newest).subject } : {}),
       newest: { id: newest.id, own: isOwn(newest), at: newest.date, text: visible ? textOf(newest) : '' },
       people: [

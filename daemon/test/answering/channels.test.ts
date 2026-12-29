@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, MandateOffer } from '@xinu/proto';
 import { finds, says } from '../kept/talk.ts';
-import { DANA } from '../support/fake-slack/index.ts';
+import { ANN, DANA } from '../support/fake-slack/index.ts';
 import {
   LEE,
   call,
@@ -80,4 +80,36 @@ test('answers.telegram: signing for the chat starts work and each text still nee
   await d.waited(60_000);
   assert.equal(api.taken.length, 0);
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'draft' AND state = 'open'").length, 1);
+});
+
+test('answers.members: a newcomer suspends both thread grants and the owner hears about it once', async (t) => {
+  const x = await slackDaemon(t, { answersAlone: true });
+  const { d, account, there } = x;
+  await x.mayPost();
+  assert.equal(await d.host.need('answering'), 'ready');
+  const app = mandateApp(d, d.phone);
+  const conversation = 'C0TEAM';
+  const offers: MandateOffer[] = [];
+  for (const minutes of [2, 1]) {
+    const { ts } = there.say(conversation, DANA, 'When does it come?', {
+      at: d.host.clock.now() - minutes * 60_000,
+    });
+    offers.push(await ask(x, { channel: 'slack', account, conversation, ts, threadTs: ts }));
+  }
+  for (const offer of offers) await app.confirm(app.sign(offer));
+  const room = there.rooms.get(conversation) ?? assert.fail('no room');
+  room.members.push(ANN);
+  const { targets } = d.host.port('slack');
+  for (let n = 0; n < 2; n++)
+    await targets.build({ id: account, kind: 'slack', label: 'Acorn' }, [
+      { kind: 'to', handle: conversation },
+    ]);
+  assert.equal(
+    d.rows("SELECT id FROM grants WHERE state='suspended' AND state_reason='audience_changed'").length,
+    2,
+  );
+  const notices = x.notices('slack_audience_changed');
+  assert.equal(notices.length, 1);
+  assert.match(notices[0] ?? '', /Ann.*joined/);
+  assert.deepEqual(there.posted, []);
 });

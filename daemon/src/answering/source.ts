@@ -1,13 +1,12 @@
 import type { Json, JsonObject } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { findMandate } from '../policy/mandates/rows.ts';
+import { findMandate, termRows } from '../policy/mandates/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Trigger } from '../scheduler/automation.ts';
 import type { Confirmed, Look, TriggerSource, Watch } from '../scheduler/triggers/port.ts';
 import type { Store } from '../store/index.ts';
-import { answeredUnder } from '../voices/answering.ts';
+import { answerKey, answeredUnder } from '../voices/answering.ts';
 import { threadSource } from '../voices/ports.ts';
 import type { Excerpt } from '../voices/types.ts';
 
@@ -25,8 +24,6 @@ const mandateIn = ({ source }: ByEvent): string | null => {
   const id = source.type === 'registered' ? source.params['mandate'] : undefined;
   return typeof id === 'string' ? id : null;
 };
-/** An id of a mail can be any text of a stranger, so it is known by its digest. */
-const keyOf = (id: string): string => `in:${sha256Hex(id).slice(0, 24)}`;
 
 /**
  * Finds that somebody has written in a conversation that a bot answers on the owner's word, and that nobody has answered
@@ -60,21 +57,25 @@ export class ConversationSource implements TriggerSource<ByEvent> {
     const id = mandateIn(trigger);
     const found = this.#p.store().readTx((r) => {
       const a = id === null ? null : answeredUnder(r, id);
-      if (a === null || a.done === true) return null;
+      if (a === null || a.done === true || id === null || termRows(r, id).length === 0) return null;
       const kind = r.prepare('SELECT kind FROM accounts WHERE id = ?').get([a.account])?.['kind'];
-      return { ref: a.ref, source: typeof kind === 'string' ? threadSource(kind) : null };
+      const signed =
+        a.signedAudience === undefined ? true : { audienceDigest: a.signedAudience, mandateId: id };
+      return { ref: a.ref, signed, source: typeof kind === 'string' ? threadSource(kind) : null };
     });
-    if (found === null) return null;
+    if (found === null || id === null) return null;
     if (found.source === null)
       throw new XinuError('unsupported', 'nothing here can read this conversation now');
-    return found.source.excerpt(found.ref, TOKENS, undefined, true);
+    const excerpt = await found.source.excerpt(found.ref, TOKENS, undefined, found.signed);
+    // Reading the room itself may have suspended the permission because somebody joined.
+    return this.#p.store().readTx((r) => (termRows(r, id).length === 0 ? null : excerpt));
   }
 
   async poll(w: OfTalk): Promise<Look> {
     const e = await this.#read(w);
     const nothing: Look = { firings: [], state: null };
     if (e === null || e.newest.own || e.newestIncomingId === null) return nothing;
-    const key = this.#next(w, keyOf(e.newestIncomingId));
+    const key = this.#next(w, answerKey(e));
     return key === null ? nothing : { firings: [{ key, event: {}, labels: e.labels }], state: null };
   }
   /** Of a message that nobody has begun with, or whose answer came to nothing a while ago. Null: not now. */
@@ -105,11 +106,14 @@ export class ConversationSource implements TriggerSource<ByEvent> {
   async confirm(w: OfTalk, keys: readonly string[]): Promise<Confirmed> {
     const e = await this.#read(w);
     if (e === null || e.newest.own || e.newestIncomingId === null) return { keys: [] };
-    const prefix = this.#prefix(w, keyOf(e.newestIncomingId));
+    const prefix = this.#prefix(w, answerKey(e));
     const [key] = keys.filter((k) => k.startsWith(prefix)).slice(-1);
     // Something newer has come meanwhile. The next look finds it, and one answer is for all of it.
     if (key === undefined) return { keys: [] };
     const event: JsonObject = {
+      ...(e.unprovedSender === true
+        ? { review: 'The sender could not be checked. Write a draft for the owner to review.' }
+        : {}),
       ...(e.subject === undefined ? {} : { subject: e.subject }),
       people: (e.answer?.people ?? []).map((p): Json => p.handle),
       conversation: e.text,

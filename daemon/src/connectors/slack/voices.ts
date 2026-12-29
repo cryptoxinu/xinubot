@@ -152,7 +152,7 @@ async function talkOf(
     : { of, all: [...thread, ...newest], holes: new Map([[1, null]]), must: [ref.ts] };
 }
 export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSource => ({
-  async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
+  async excerpt(thread, maxTokens, _by, forAnswer): Promise<Excerpt> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
     const talk = await p.slack.at(a, (c) => talkOf(p, threads, c, a, ref));
@@ -161,6 +161,9 @@ export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSou
     if (newest === undefined)
       throw new XinuError('not_found', 'there is no such thread in this conversation');
     const last = all.findLast((m) => !m.isOwn);
+    const audience = forAnswer
+      ? await p.slack.at(a, (c) => readersOf(p.slack, c, a, ref.conversation))
+      : null;
     return {
       text: textOf(talk, maxTokens * CHARS_A_TOKEN),
       origin: 'untrusted',
@@ -169,6 +172,17 @@ export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSou
         privateSources: [sourceRef(a.id, ref.conversation)],
       },
       conversation: ref.conversation,
+      ...(audience === null
+        ? {}
+        : {
+            audienceDigest: noteAudience(
+              p,
+              a,
+              audience,
+              undefined,
+              typeof forAnswer === 'object' ? forAnswer : undefined,
+            ),
+          }),
       newest: { id: newest.ts, own: newest.isOwn, at: newest.at, text: newest.text },
       people: [ref.conversation],
       newestIncomingId: last?.ts ?? null,
