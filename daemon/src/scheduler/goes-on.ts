@@ -4,9 +4,9 @@ import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Tx } from '../store/index.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import type { StoredHolds } from './holds.ts';
-import { nextFiring } from './missed.ts';
 import type { Parts } from './parts.ts';
 import { isOnTime } from './registries.ts';
+import { isOurs } from './right.ts';
 import { type Stored, audienceOf, automationsWhere, occurrencesWhere, patchStored } from './rows.ts';
 import { timeWords } from './words.ts';
 
@@ -50,12 +50,10 @@ export function restsUntil(r: Reader, s: Pick<Stored, keyof AutomationId | 'fail
 
 /** A run that begins so much later than its time is told of as late. */
 const LATE_MS = 30 * MINUTE;
-/** One that comes more often than this has its next time soon, and nobody has missed anything of it. */
-const SELDOM_MS = 6 * HOUR;
 const LATE = 'automation_late';
 /** In the transaction that made up for the times that were missed. */
 export function tellLate(p: Parts, t: Tx, h: StoredHolds, s: Stored, a: Automation): void {
-  if (a.trigger.kind !== 'cron' || isOnTime(a) || a.brief === true) return;
+  if (a.trigger.kind !== 'cron' || isOnTime(a) || isOurs(a) || a.brief === true) return;
   const now = p.clock.now();
   const [o] = occurrencesWhere(
     t,
@@ -65,8 +63,6 @@ export function tellLate(p: Parts, t: Tx, h: StoredHolds, s: Stored, a: Automati
   );
   if (o === undefined || now - o.dueAt <= LATE_MS) return;
   const zone = ownerZone(t);
-  const next = nextFiring(a.trigger, zone, o.dueAt);
-  if (next !== null && next.at - o.dueAt < SELDOM_MS) return;
   const times = occurrencesWhere(t, "folded_into = ? AND reason = 'missed'", [o.id]).length + 1;
   const once = times === 1 ? 'once' : `once for ${times === 2 ? 'both' : `all ${times}`} times`;
   h.tell(

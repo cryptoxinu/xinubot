@@ -1245,7 +1245,7 @@ A default holds until the owner of an installation chooses otherwise. Other file
 | 5 | Which model providers may receive Work content | Only providers the owner has a direct account with and has marked for Work. Never fail over Work content to an unmarked provider. |
 | 6 | Which past messages may be used to build voices | Sent messages from the last 12 months, sampled on the host after the owner has set the audience of the people they write to most. Eight accepted examples a voice are enough. |
 | 7 | Quiet hours and the daily notification cap | 22:00 to 07:00 local time and 8 a day. Approvals the owner is waiting for and travel reminders are exempt. |
-| 8 | How long an approval stays valid | 60 minutes for sends and writes, 5 minutes for a credential. For a draft the clock starts when the owner taps Send. An open draft is kept for 7 days after its last edit and can be reopened after that. |
+| 8 | How long an approval stays valid | 60 minutes for a draft, from the tap on Send; 5 minutes for a credential, and then one tap asks anew. What a run asks for waits until the owner answers (R-707). An open draft is kept for 7 days after its last edit and can be reopened after that. |
 | 9 | Password storage, and what else the bot may keep | What the owner gives it, card numbers included, is saved by itself, encrypted, with "Always", "Ask me" or "Never" for each item (R-310 to R-329). |
 | 10 | Where desktop control runs first | A second Mac, paired as a node, because the host is normally locked. The virtual machine waits until a task has failed without it. |
 | 11 | How much live voice chat matters | Dictation until Phase 5, then push-to-talk. Decide on hands-free chat after that. |

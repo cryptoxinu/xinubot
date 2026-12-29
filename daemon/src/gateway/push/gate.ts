@@ -37,7 +37,7 @@ const WORTH_KNOWING = new Set([
   // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it. Whoever has
   // stopped that work themself waits for nothing of it.
   'outcome_not_done',
-  ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
+  ...['approval_lapsed', 'approval_ran_out', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
   'long_work_waits',
   // An order of the owner's has no answer, and one tap sends it again.

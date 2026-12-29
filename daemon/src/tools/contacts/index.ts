@@ -67,7 +67,7 @@ export function contactsTool(p: ContactsParts): Tool {
     );
     const [first] = unread;
     const before = read((r) => people.find(r, { space: ctx.space }, query));
-    if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first, ctx);
+    if (first !== undefined && got.length === 0 && before.length === 0) return notGiven(p, first);
     return ctx.commit((t) => {
       const shared: FromCard['shared'] = [];
       const maybe = new Map<string, string[]>();

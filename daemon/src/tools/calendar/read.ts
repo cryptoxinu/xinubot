@@ -93,7 +93,7 @@ export async function list(p: CalendarToolParts, a: ListArgs, ctx: ToolContext):
   if (accounts.length === 0) return noAccount();
   const { got, unread } = await askEach(accounts, ctx, (x) => calendar.list(x, range, underOf(p, x, ctx)));
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
 
   const wanted = a.text?.trim().toLowerCase() ?? '';
   const found = got
@@ -159,7 +159,7 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
     calendar.busy(x, range, { ...underOf(p, x, ctx), days: owners }),
   );
   const [first] = unread;
-  if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+  if (first !== undefined && got.length === 0) return notGiven(p, first);
 
   const others = await othersOf(p, accounts, a.with ?? [], range, ctx);
   const busy = joined([...got.flatMap(({ value }) => value.busy), ...others.busy], range);

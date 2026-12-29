@@ -38,6 +38,8 @@ export interface Alone {
   over(slug: string, times: number): Promise<string[]>;
   /** The daemon stops, and so much later another one starts with what it has left. */
   restarts(later: number): Promise<void>;
+  /** Until this is so. The time goes on slowly meanwhile. */
+  reaches(what: string, is: () => boolean): Promise<void>;
   /** Waits until the closed phone was shown one like this. */
   hears(what: (p: PushBody) => boolean): Promise<void>;
   /** Everything of which a failed test wants to know. */
@@ -142,6 +144,12 @@ export async function alone(
     async comes(slug) {
       const before = await due(slug);
       return (await over(slug, before + 1)).at(-1) ?? '';
+    },
+    async reaches(what, is) {
+      for (const end = performance.now() + 60_000; !is(); await rest(50)) {
+        if (performance.now() > end) assert.fail(`${what}: ${why()}`);
+        await d.waited(1000);
+      }
     },
     async restarts(later) {
       const off = d.host.clock.now() - Date.now() + later;

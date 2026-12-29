@@ -1,4 +1,8 @@
+import { NOT_SENT } from '../../engine/again.ts';
+import { RAN_OUT } from '../../engine/expiry.ts';
 import { putNotice } from '../../engine/health.ts';
+import { beganAll } from '../../engine/links.ts';
+import { readRun } from '../../engine/rows.ts';
 import { onQuestion } from '../../gateway/asked.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { NoticeAct } from '../../gateway/ports.ts';
@@ -93,6 +97,19 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
     if (id === null) throw new XinuError('conflict', 'it is not there any more');
     p.versions.enableAgain(t, id, id.kept);
     return runNow(t, readStored(t, id), card.id);
+  });
+  // The work that a yes came too late for, once more: a routine at a time of its own, an order as it was given.
+  onNoticeAction(RAN_OUT, (t, card, action) => {
+    if (action !== 'run_now') throw new XinuError('unsupported', 'this notice has no such button');
+    const began = beganAll(t, readRun(t, card.runId ?? ''));
+    if (began.automation === undefined) {
+      const next = h.port('signals').goOn(t, began.id);
+      if ('runId' in next) return 'final';
+      throw new XinuError('conflict', NOT_SENT[next.not].trim(), { reason: next.not });
+    }
+    const s = findAutomation(t, { bot: began.bot, slug: began.automation });
+    if (s === null) throw new XinuError('conflict', 'it is not there any more');
+    return runNow(t, s, card.id);
   });
   // Nothing is switched on by it: whoever turned it off since has said so.
   onNoticeAction(AUTOMATION_CHANGED_SINCE, (t, card, action) => {

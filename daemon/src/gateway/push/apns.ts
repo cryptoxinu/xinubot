@@ -16,7 +16,7 @@ const RENEW_MS = 20 * 60_000;
 const ANSWER_MS = 20_000;
 /**
  * A connection that nothing used for so long is closed. Its other end can be gone without a word, and what goes into such
- * a one is lost, as an unclear end counts as sent.
+ * a one is lost.
  */
 const IDLE_MS = 60_000;
 const MAX_ANSWER = 4096;

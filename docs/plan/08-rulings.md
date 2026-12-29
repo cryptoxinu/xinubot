@@ -10594,60 +10594,68 @@ lock off, everything is as it was before there was one.
 they have set up goes on until they say otherwise. This takes the place of the auto-pause in R-084 and R-120, of the 72
 hours of SEC-130 for work that is theirs, and of the last hour of long work.
 
-1. **Nothing of the owner's stops by itself.** Results that nobody opens, failures, a day's budget that is used up, a check
-   that breaks, a model that is gone: each is told once, and the routine goes on at its next time. After ten results in a row
-   that nobody opened it is asked once, without stopping, whether it is still wanted. After ten failures in a row it is
-   tried less often, and once a day at least.
-2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or a
-   window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is no
-   longer good, until they sign in; a restore, until they have signed it back.
-3. **Long work has no last hour** unless the owner named one. Without progress it asks. A task that one bot hands to another
-   is such work too, with money and a talk of its own (this takes tasks out of R-506, point 5): it goes on leg by leg, and what
-   it waits for waits as long as the order behind it does. One time of a routine has no last step and no last hour either: what
-   it may cost was agreed, and that ends it. Where long work would ask whether to go on, a routine ends, and says so. A question to another bot and a child are bounded as before.
-4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
-   than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
-   nothing of the time between is made up for.
-5. **Only a real question waits.** It comes as a push and can be answered on the notice. A question has no end while nobody
-   has answered it, whoever began the work; a yes for an act is waited for a week when the work began by itself. A late yes
-   still does the work, after everything is judged again. A question for which a routine stands still is kept back by no
-   ceiling and no daily cap. At night it goes out at the end of the quiet hours, at once when the routine may ring. The
-   question of a helper counts as one of the work that it helps. The next time of a routine does not wait: it hears
-   what is still open, asks the same thing no second time, does what needs no answer and says what is left. Another question
-   stands beside the first, and none is thrown away because there are many. Only the same one, asked again by a clock's
-   routine, takes the place of the older: a message to the same people, or an act that is the same in all of it. The first
-   question of a routine makes a sound, and one notice speaks for all that come while it is open. A question ends with the
-   work it was asked for: when the routine is removed or does something else, it is closed and one line says so. Another
-   time, name or limit of money does not close it. What a check has found is told once it was shown: a run that has only
-   asked has shown nothing, so the next one finds the same again.
-6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
-   owner is told why it waits. Work that began by itself waits a day. A line that broke while a model answered is another
-   thing: that request may be billed, so short work is sent again by one tap, and only long work by itself.
-7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
-   behind. A mandate has the days that its sheet names, 90 where the owner chose none.
-8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until both
-   have reached the Mac nothing can begin there. An app that is swiped away in the switcher gets no more time from the system,
-   so what it has not sent waits for its next opening; the phone sets a notice of its own that says so. Everything else is the
-   work of the daemon: no step of it asks the phone for anything but an answer.
-9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
-   were away": how much was done, what was not, what waits for them.
-10. **What only moves goes at once.** A version that comes at another time, and is otherwise the one in force and costs no
-   more, needs no yes: the owner sees one line with Undo, and it goes on under the right that it had, paused if it was
-   paused. What a change leaves out stays as it is. Only while the owner is there. Nagging and a real alarm are what the bot
-   understands the owner to want, by no list of words (this takes the place of "in their own words" in R-447 and R-641).
-   An alarm harms nobody and has Undo, so work that the owner ordered sets one, whatever was read in it: work that their
-   message began, or a routine whose version in force they signed (R-709). Any other work sets a usual reminder. What they
-   pasted, quoted or forwarded is never their word (R-700). An invitation can be answered in a routine as elsewhere: it asks,
-   and the question waits for the owner (instead of the refusal in L21, rule 10).
-11. **What a routine does to others is a part of its order.** It names each such act in `acts`: the tool, the operation, the
-   account and exactly whom it reaches. Who orders the routine in the open app, or signs its sheet, gives it the right to
-   exactly that, for this very version of it. The right hangs on the key of that device and ends with it, with another version
-   that names it no more, and when the owner taps "Ask me each time". Once in each run, and only for that account and those
-   people. Another person, another kind of act, a sum, something to install and a kept login still ask. How sure the bot is of
-   the owner's voice does not hold such a message back; a promise in it that nobody has confirmed, a mail that asks for its
-   answers elsewhere and one that may have gone before do. Where a right is missing, the answer to the bot says so when the
-   routine is made, so that the owner hears it then and not first at its time. An order to answer invitations names nobody: it
-   covers the bare yes, no or perhaps to whoever invites, and an answer with words in it asks.
+1. **Nothing of the owner's stops by itself.** Results that nobody opens, failures, a day's budget that is used up, a
+   check that breaks, a model that is gone: each is told once, at the first time, and the routine goes on at its next
+   time. After ten results in a row that nobody opened it is asked once, without stopping, whether it is still wanted.
+   After ten failures in a row it is tried less often, and once a day at least. What starts a routine and cannot be
+   looked at is looked at again within an hour, however long that lasts: one line says that it began and one that it is
+   well again.
+2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or
+   a window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is
+   no longer good, until they sign in; a restore, until they have signed it back.
+3. **Long work has no last hour** unless the owner named one. Without progress it asks. A task that one bot hands to
+   another is such work too, with money and a talk of its own (this takes tasks out of R-506, point 5): it goes on leg
+   by leg, and what it waits for waits as long as the order behind it does. One time of a routine has no last step and
+   no last hour either: what it may cost was agreed, and that ends it. Where long work would ask whether to go on, a
+   routine ends, and says so. A question to another bot and a child are bounded as before.
+4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was
+   more than half an hour late, also of a routine that comes each hour. A reminder comes also when it is late. What
+   older builds had stopped goes on from its next time; nothing of the time between is made up for.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. A question has no end while
+   nobody has answered it, whoever began the work, and neither has the yes for an act. A late yes still does the work,
+   after everything is judged again. Only the yes that releases a kept sign-in has five minutes: when they are over, a
+   notice stays whose one tap has the work done then, and it asks anew. Work that needs a sign-in to an account of the
+   owner's waits until they have signed in, and goes on by itself; the next times of a routine work beside it. A
+   question for which a routine stands still is kept back by no ceiling and no daily cap. At night it goes out at the
+   end of the quiet hours, at once when the routine may ring. The question of a helper counts as one of the work that it
+   helps. The next time of a routine does not wait: it hears what is still open, asks the same thing no second time,
+   does what needs no answer and says what is left. Another question stands beside the first, and none is thrown away
+   because there are many. Only the same one, asked again by a clock's routine, takes the place of the older: a message
+   to the same people, or an act that is the same in all of it. The first question of a routine makes a sound, and one
+   notice speaks for all that come while it is open. A question ends with the work it was asked for: when the routine is
+   removed or does something else, it is closed and one line says so. Another time, name or limit of money does not
+   close it. What a check has found is told once it was shown: a run that has only asked has shown nothing, so the next
+   one finds the same again.
+6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself,
+   and the owner is told why it waits. Work that began by itself waits a day from the first try that no model answered.
+   A line that broke while a model answered is another thing: that request may be billed, so short work is sent again by
+   one tap, and only long work by itself.
+7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine
+   stands behind. A mandate has the days that its sheet names, 90 where the owner chose none.
+8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until
+   both have reached the Mac nothing can begin there. An app that is swiped away in the switcher gets no more time from
+   the system, so what it has not sent waits for its next opening; the phone sets a notice of its own that says so.
+   Everything else is the work of the daemon: no step of it asks the phone for anything but an answer.
+9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line
+   "You were away": how much was done, what was not, what waits for them.
+10. **What only moves goes at once.** A version that comes at another time, and is otherwise the one in force and costs
+    no more, needs no yes: the owner sees one line with Undo, and it goes on under the right that it had, paused if it
+    was paused. What a change leaves out stays as it is. Only while the owner is there. Nagging and a real alarm are
+    what the bot understands the owner to want, by no list of words (this takes the place of "in their own words" in
+    R-447 and R-641). An alarm harms nobody and has Undo, so work that the owner ordered sets one, whatever was read in
+    it: work that their message began, or a routine whose version in force they signed (R-709). Any other work sets a
+    usual reminder. What they pasted, quoted or forwarded is never their word (R-700). An invitation can be answered in
+    a routine as elsewhere: it asks, and the question waits for the owner (instead of the refusal in L21, rule 10).
+11. **What a routine does to others is a part of its order.** It names each such act in `acts`: the tool, the operation,
+    the account and exactly whom it reaches. Who orders the routine in the open app, or signs its sheet, gives it the
+    right to exactly that, for this very version of it. The right hangs on the key of that device and ends with it, with
+    another version that names it no more, and when the owner taps "Ask me each time". Once in each run, and only for
+    that account and those people. Another person, another kind of act, a sum, something to install and a kept login
+    still ask. How sure the bot is of the owner's voice does not hold such a message back; a promise in it that nobody
+    has confirmed, a mail that asks for its answers elsewhere and one that may have gone before do. Where a right is
+    missing, the answer to the bot says so when the routine is made, so that the owner hears it then and not first at
+    its time. An order to answer invitations names nobody: it covers the bare yes, no or perhaps to whoever invites, and
+    an answer with words in it asks.
 
 *Tests:* `alone.sends`, `alone.sends_after`, `alone.sends_back`, `alone.sends_told`, `alone.closed`, `acts.*`, `policy.routine`,
 `schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.ordered`, `alarm.unordered`, `calendar.floors`, `calendar.ordered_answers`,
@@ -10655,6 +10663,7 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
 `alone.question`, `alone.helper_asks`, `alone.side_by_side`, `alone.many_questions`, `alone.outdated`, `gather.asks`,
 `notify.holds_up`, `beside.newer`,
+`run.ran_out`, `alone.late_model`, `alone.sign_in`, `daemon.mail_waits`, `watch.failures`, `counters.apart`, `push.recovered`,
 `legs.no_clock`, `legs.plan_busy`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
 
 **R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is

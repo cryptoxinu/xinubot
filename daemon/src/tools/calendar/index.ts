@@ -113,9 +113,8 @@ export function calendarTool(p: CalendarParts): Tool {
     // It was allowed while this was looked at.
     if (way === null) return ours('The owner has just allowed it. Make the same call again.');
     p.askForMore(way.id);
-    return untilSignedIn(
-      ...[p, way, ctx, `${way.label} is connected for reading only. The owner is asked to allow changes.`],
-    );
+    const text = `${way.label} is connected for reading only. The owner is asked to allow changes.`;
+    return untilSignedIn(p, way, text);
   };
 
   /** Carries out what was allowed, and nothing that is worked out again. */

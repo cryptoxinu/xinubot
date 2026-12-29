@@ -7,7 +7,8 @@ import { facts } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { ToolContext, ToolResult, ToolWait } from '../types.ts';
 
-const NO_END = Number.MAX_SAFE_INTEGER;
+/** Of a wait that only the owner ends: by what it waits for, by another word, or by a stop. */
+export const NO_END = Number.MAX_SAFE_INTEGER;
 /**
  * The wait of a run for the answer to its question. It lasts until the owner answers, writes something else or stops it: no
  * time takes a question from them, however long they were away, and whoever began the work (R-707).

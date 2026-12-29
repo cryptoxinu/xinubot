@@ -535,11 +535,14 @@ export class Workers {
     return null;
   }
 
-  /** A firing waits a day for a model, and what fires meanwhile is one with it. Then it ends, and its routine says so. */
+  /**
+   * A firing waits a day for a model, from the first try that nobody answered: a question before it may have waited longer
+   * for the owner (R-707). What fires meanwhile is one with it. Then it ends, and its routine says so.
+   */
   #waitForModel(t: Tx, was: Run, resetsAt: number | null): void {
     const now = this.#e.clock.now();
     const run = takeTime(t, was, now);
-    const ends = run.createdAt + LIMIT_WAIT_MS;
+    const ends = unansweredSince(t, run) + LIMIT_WAIT_MS;
     if (now >= ends) return void endRun(this.#e, t, run, { state: 'failed', reason: NO_MODEL });
     // A try that nobody answered is none of the steps that it has for its work.
     t.prepare('UPDATE runs SET step_limit = step_limit + 1 WHERE id = ?').run([run.id]);
@@ -866,6 +869,17 @@ function nextTry(t: Pick<Tx, 'prepare'>, run: Run): number {
     t.prepare(`SELECT count(*) AS n FROM steps WHERE ${UNANSWERED}`).get([run.id, run.id])?.['n'],
   );
   return Math.min(LAST_TRY_MS, FIRST_TRY_MS * 2 ** Math.min(10, Math.max(0, tries - 1)));
+}
+
+/** When the first of those tries began. A plan can refuse before a step is written: then it is the end of the last one. */
+function unansweredSince(t: Pick<Tx, 'prepare'>, run: Run): number {
+  const at = t
+    .prepare(
+      `SELECT ifnull((SELECT min(created_at) FROM steps WHERE ${UNANSWERED}),
+         (SELECT max(ended_at) FROM steps WHERE run_id = ?)) AS at`,
+    )
+    .get([run.id, run.id, run.id])?.['at'];
+  return typeof at === 'number' ? at : run.createdAt;
 }
 
 const headOf = (t: Pick<Tx, 'prepare'>): number =>

@@ -104,8 +104,8 @@ test('goes_on.failures: after ten it is tried less and less often, up to once a 
   const tries = lab.scripts.seen.length;
   assert.ok(tries >= 15 && tries <= 18, `${tries} tries in two days`);
   assert.deepEqual(
-    lab.notices('automation_failed').map((n) => /three|3 times|ten times/.exec(n)?.[0]),
-    ['3 times', 'ten times'],
+    lab.notices('automation_failed').map((n) => /at its next time|ten times/.exec(n)?.[0]),
+    ['at its next time', 'ten times'],
   );
   lab.scripts.answer = () => ({ result: 'nothing' });
   await halves(48);
@@ -129,6 +129,21 @@ test('goes_on.missed: the Mac was off over its time, and it is made up for once 
   const [late, ...more] = lab.notices('automation_late');
   assert.deepEqual(more, []);
   assert.match(late ?? '', /“Report” was due .* It runs now, once for both times/);
+});
+
+test('goes_on.missed: more than half an hour late is told of one that comes each hour too, and less is not', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = () => report('Here it is.');
+  await lab.make(automation({ name: 'Report', trigger: every('0 * * * *') }));
+  const wakesAfter = async (ms: number): Promise<void> => {
+    await lab.b.crash(() => lab.b.clock.set(ms));
+    await lab.pass(5 * MINUTE, MINUTE);
+  };
+  await wakesAfter(HOUR + 10 * MINUTE);
+  assert.deepEqual([lab.scripts.seen.length, lab.notices('automation_late')], [1, []]);
+  await wakesAfter(HOUR + 30 * MINUTE);
+  assert.equal(lab.scripts.seen.length, 2);
+  assert.match(lab.notices('automation_late').join('|'), /^“Report” was due [^|]*It runs now, once/);
 });
 
 test('goes_on.silence: what the owner put in force acts however long they are away, and what a bot began does not', async (t) => {

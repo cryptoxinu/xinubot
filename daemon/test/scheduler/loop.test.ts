@@ -276,18 +276,21 @@ test('digest.change_stops: a change on the disk stops it with one notice, and th
   assert.equal(lab.scripts.seen.length, 1);
 });
 
-test('counters.apart: the third failure tells, the tenth makes it seldom, and a success begins anew', async (t) => {
+test('counters.apart: the first failure tells and the next ones do not, the tenth makes it seldom, and a success begins anew', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => Promise.reject(new Error('no'));
   await lab.make(automation({ trigger: every('*/5 * * * *') }));
   await lab.pass(15 * MINUTE, 5 * MINUTE);
-  assert.deepEqual([lab.stored().failures, lab.notices('automation_failed').length], [3, 1]);
+  const told = () => [lab.stored().failures, lab.notices('automation_failed').length];
+  assert.deepEqual(told(), [3, 1]);
   lab.scripts.answer = () => ({ result: 'nothing' });
   await lab.pass(5 * MINUTE);
   assert.equal(lab.stored().failures, 0);
   lab.scripts.answer = () => Promise.reject(new Error('no'));
-  await lab.pass(50 * MINUTE, 5 * MINUTE);
-  assert.deepEqual(lab.stored().holds, []);
+  await lab.pass(5 * MINUTE);
+  assert.deepEqual(told(), [1, 2], 'at once, and not only when it has failed for days');
+  await lab.pass(45 * MINUTE, 5 * MINUTE);
+  assert.deepEqual([lab.stored().holds, told()], [[], [10, 3]]);
   const { length } = lab.scripts.seen;
   await lab.pass(55 * MINUTE, 5 * MINUTE);
   assert.equal(lab.scripts.seen.length, length);

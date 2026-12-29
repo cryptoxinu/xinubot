@@ -11,7 +11,7 @@ import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import type { SignIn } from '../support/sign-in.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { fakeTool, words } from '../support/tool-start.ts';
+import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { Feed } from '../support/triggers-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -199,11 +199,13 @@ test('run.model: the one for the background, the first one when it says so, or i
 });
 
 /** A routine that sends something, asks for each time, and is started by its clock as often as the test says. */
-async function asking(t: TestContext, turns: Turn[]) {
+async function asking(t: TestContext, turns: Turn[], more: Partial<Tool> = {}) {
   const sent: string[] = [];
-  const outbox = fakeTool('outbox', {
-    send: { effect: 'external_effect', does: () => (sent.push('sent'), words('sent')) },
-  });
+  const outbox = fakeTool(
+    'outbox',
+    { send: { effect: 'external_effect', does: () => (sent.push('sent'), words('sent')) } },
+    more,
+  );
   const { x, make, daily } = await lab(t, turns, { tools: [outbox] });
   // The widest right that a bot has does not reach work that nobody watches.
   const wide = { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' };
@@ -233,9 +235,9 @@ async function asking(t: TestContext, turns: Turn[]) {
 }
 const sends = calls({ name: 'outbox', args: { op: 'send' } });
 
-test('run.unattended_ask: what goes out asks, a yes on the next day still does it, once, and one that nobody gives in a week is over', async (t) => {
+test('run.unattended_ask: what goes out asks, a yes on the next day still does it, once, and so does one after a month', async (t) => {
   const { x, sent, runs, fires, open, acts } = await asking(t, [
-    ...[sends, says('It went.'), sends, says('It did not go.')],
+    ...[sends, says('It went.'), sends, says('It went too.')],
   ]);
   const first = await fires('n:1', 'needs_owner');
   assert.deepEqual([runs()[0]?.['attended'], runs()[0]?.['mode']], [0, 'ask']);
@@ -247,13 +249,42 @@ test('run.unattended_ask: what goes out asks, a yes on the next day still does i
   assert.deepEqual([sent, acts()], [['sent'], ['confirmed']]);
 
   const second = await fires('n:2', 'needs_owner');
-  x.later(7 * 24 * HOUR);
+  x.later(30 * 24 * HOUR);
   x.host.port('engine').notify(String(runs()[1]?.['thread_id']));
-  await x.settled(second, 'needs_owner');
-  assert.deepEqual([sent, acts(), open()], [['sent'], ['confirmed', 'expired'], 0]);
-  assert.match(x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '', /expired|nobody/);
+  assert.equal(open(), 1, 'no time takes it from the owner');
+  await x.approve();
+  assert.equal(await x.settled(second, 'needs_owner'), 'succeeded');
+  assert.deepEqual([sent, acts(), open()], [['sent', 'sent'], ['confirmed', 'confirmed'], 0]);
   assert.equal(x.script.seen.length, 4);
 });
+
+for (const who of ['a routine', 'an order'] as const)
+  test(`run.ran_out: the yes to a kept sign-in has little time, and one tap on the notice has the work of ${who} done then`, async (t) => {
+    const { x, sent, fires, open } = await asking(
+      t,
+      [sends, says('It ran out.'), sends, says('It went.')],
+      { facts: () => Promise.resolve(factsOf({ risks: ['credential_release'] })) },
+    );
+    const thread = await x.thread();
+    const asks = async (): Promise<string> => {
+      if (who === 'a routine') return fires('n:1', 'needs_owner');
+      const { runId } = await x.phone.send(thread, 'Send it.');
+      assert.equal(await x.settled(runId as string), 'needs_owner');
+      return runId as string;
+    };
+    const first = await asks();
+    const ranOut = () =>
+      x.rows("SELECT id FROM cards WHERE state = 'open' AND body ->> '$.code' = 'approval_ran_out'");
+    await x.waited(5 * 60_000 + 1000);
+    await x.settled(first, 'needs_owner');
+    assert.deepEqual([sent, open(), ranOut().length], [[], 0, 1]);
+    await x.waited(24 * HOUR);
+    await x.phone.answer(String(ranOut()[0]?.['id']), { action: 'run_now' });
+    await until('it asks anew', () => open() === 1);
+    await x.approve();
+    await until('it went', () => sent.length === 1);
+    assert.equal(ranOut().length, 0);
+  });
 
 test('run.goes_on_beside: a question that nobody has answered holds up no other time, and a newer one takes its place', async (t) => {
   const { x, sent, runs, fires, open, acts } = await asking(t, [

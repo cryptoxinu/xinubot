@@ -93,7 +93,7 @@ test('alone.no_model: a model that is away for hours delays an order and loses n
   await x.hears((p) => p.body === 'Here is your list.');
 });
 
-test('alone.asks: what needs a yes comes as a push, waits for days, and goes on where it stood when the yes comes', async (t) => {
+test('alone.asks: what needs a yes comes as a push, waits for a month, and goes on where it stood when the yes comes', async (t) => {
   const sent: JsonObject[] = [];
   const post = fakeTool(
     'post',
@@ -114,7 +114,7 @@ test('alone.asks: what needs a yes comes as a push, waits for days, and goes on 
   const id = await x.orders('Look whether the room is free, and tell the board.');
   await until('it asks', () => x.run(id).state === 'needs_owner').catch(() => assert.fail(x.why()));
   await x.hears((p) => p.kind === 'approval');
-  await x.d.waited(3 * DAY);
+  await x.d.waited(30 * DAY);
   assert.deepEqual([x.run(id).state, sent], ['needs_owner', []]);
   await x.d.approve();
   assert.equal(await x.d.settled(id, 'needs_owner'), 'succeeded', x.why());

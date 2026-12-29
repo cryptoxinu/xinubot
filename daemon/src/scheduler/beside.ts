@@ -7,8 +7,12 @@ import type { Occurrence } from './rows.ts';
 // A run that waits for a word of the owner holds up nothing but itself: the next firing works beside it, in a talk of its
 // own, and the owner may still answer the first, however many wait (R-707).
 
-/** Of a run `r`: it waits for an answer, and holds nothing that another one needs. */
-const ASKS = `ifnull(r.state = 'needs_owner' AND r.needs IN ('approval', 'question', 'draft_review'), 0)`;
+/**
+ * Of a run `r`: it waits for an answer, or for a sign-in to one of the owner's accounts, and holds nothing that another one
+ * needs. A sign-in to a website holds its page.
+ */
+const ASKS = `ifnull(r.state = 'needs_owner' AND (r.needs IN ('approval', 'question', 'draft_review')
+  OR r.needs = 'sign_in' AND r.wait_ref GLOB 'acc_*'), 0)`;
 const RUNNING = 'FROM occurrences b LEFT JOIN runs r ON r.id = b.run_id WHERE';
 
 /** Of an automation, or of a firing, `x`: the next one waits until one of it has ended. */
@@ -88,7 +92,9 @@ function asksOf(r: Reader, runId: string): string | null {
     )
     .all([runId])
     .flatMap((c) => askOf(String(c['kind']), String(c['body']), c['act'] as string | null) ?? []);
-  return asks.length === 0 ? null : asks.sort().join('\n');
+  const signIn = r.prepare("SELECT wait_ref AS account FROM runs WHERE id = ? AND needs = 'sign_in'").all([runId]);
+  const all = [...asks, ...signIn.map((x) => canonicalJson(['sign_in', String(x['account'])]))];
+  return all.length === 0 ? null : all.sort().join('\n');
 }
 
 /** Why the run of an earlier firing has ended: a newer one asks the same. */

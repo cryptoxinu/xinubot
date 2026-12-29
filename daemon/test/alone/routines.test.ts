@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { setTimeout as rest } from 'node:timers/promises';
 import type { PushBody, Today } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -10,7 +9,7 @@ import { proofLines } from '../support/fake-mail/index.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
-import { connectMail, mailWorld, mayConnect, switchMail } from '../support/mail-daemon.ts';
+import { connectMail, mailWorld, mayConnect, signIn, switchMail } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
@@ -110,12 +109,6 @@ test('alone.question: what a routine asks at night is asked in the morning and w
   const quiet = daily({ trigger: every('0 3 * * *'), delivery: { space: 'personal', notify: 'inbox' } });
   await automationApp(d.phone).on(quiet);
   d.phone.close();
-  const reaches = async (what: string, is: () => boolean): Promise<void> => {
-    for (const end = performance.now() + 60_000; !is(); await rest(50)) {
-      if (performance.now() > end) assert.fail(`${what}: ${x.why()}`);
-      await d.waited(1000);
-    }
-  };
   const nextTime = async (): Promise<void> => {
     const at = Number(d.rows("SELECT next_due_at AS at FROM automations WHERE slug = 'shop'")[0]?.['at']);
     await d.waited(at - d.host.clock.now() - MINUTE);
@@ -126,7 +119,7 @@ test('alone.question: what a routine asks at night is asked in the morning and w
     (await x.heard()).filter((p) => p.kind === 'question').length;
 
   await nextTime();
-  await reaches('it asks', () => d.rows("SELECT 1 FROM runs WHERE needs = 'question'").length === 1);
+  await x.reaches('it asks', () => d.rows("SELECT 1 FROM runs WHERE needs = 'question'").length === 1);
   const [asked] = asking();
   await d.waited(3 * HOUR);
   assert.equal(await questions(), 0, 'nobody is woken');
@@ -137,7 +130,7 @@ test('alone.question: what a routine asks at night is asked in the morning and w
   const DAYS = 9;
   for (let day = 1; day <= DAYS; day += 1) {
     await nextTime();
-    await reaches(`day ${day}`, () => shown.length === day && !isOver);
+    await x.reaches(`day ${day}`, () => shown.length === day && !isOver);
     await x.d.settled(String(d.rows('SELECT id FROM runs ORDER BY id DESC LIMIT 1')[0]?.['id']));
   }
   assert.deepEqual([asking(), await questions()], [[asked], 1], 'one question, and it was asked once');
@@ -171,7 +164,7 @@ test('alone.long_routine: a routine with many steps over many hours goes to its 
   await x.hears((p) => p.body === FOUND);
 });
 
-test('alone.stuck_routine: one that brings nothing new ends without a question, and its next time comes', async (t) => {
+test('alone.stuck_routine: one that brings nothing new ends without a question, the closed phone hears of it once, and its next time comes', async (t) => {
   let isStuck = true;
   const desk = fakeTool('desk', { read: { does: () => words('The same page.') } });
   const show = shows();
@@ -180,7 +173,12 @@ test('alone.stuck_routine: one that brings nothing new ends without a question, 
   });
   await automationApp(x.d.phone).on(daily({ tools: ['desk'] }));
   x.d.phone.close();
+  const told = async (): Promise<number> =>
+    (await x.heard()).filter((p) => p.body.includes('is tried again at its next time')).length;
   assert.equal(await x.comes('shop'), 'failed', x.why());
+  await x.hears((p) => p.body.includes('is tried again at its next time'));
+  assert.equal(await x.comes('shop'), 'failed', x.why());
+  assert.deepEqual([notices(x, 'automation_failed').length, await told()], [1, 1], 'the first time, and once');
   isStuck = false;
   assert.equal(await x.comes('shop'), 'done', x.why());
   assert.deepEqual(notices(x, 'long_work_waits'), []);
@@ -214,6 +212,71 @@ test('alone.mail: a mail that comes starts the work for it, and its result reach
   });
   await d.waited(MINUTE + 1000);
   assert.deepEqual(await x.over('dana', 1), ['done'], x.why());
+  await x.hears((p) => p.body === 'Dana wants the key.');
+});
+
+test('alone.late_model: a model that is away after a late answer delays the work for hours, and it is done then', async (t) => {
+  const show = shows();
+  let asked = 0;
+  const x = await alone(t, () => {
+    asked += 1;
+    if (asked === 1)
+      return calls({ name: 'ask_owner', args: { op: 'ask', prompt: 'Which shop?', options: ['A', 'B'] } });
+    if (asked === 2) return { events: [{ error: { code: 'provider_capacity', retryAfterMs: 5 * HOUR } }] };
+    return show();
+  });
+  const { d } = x;
+  await automationApp(d.phone).on(daily({ trigger: every('0 11 * * 5') }));
+  d.phone.close();
+  await x.due('shop');
+  await x.reaches('it asks', () => d.rows("SELECT 1 FROM runs WHERE needs = 'question'").length === 1);
+  await d.waited(2 * DAY);
+  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
+  await d.phone.answer(String(card?.['id']), { option: 'A' });
+  await until('it waits for a model', () => d.rows("SELECT 1 FROM runs WHERE needs = 'limit'").length === 1);
+  await d.waited(5 * HOUR + MINUTE);
+  assert.deepEqual(await x.over('shop', 1), ['done'], x.why());
+  await x.hears((p) => p.body === FOUND);
+});
+
+test('alone.sign_in: a routine whose account needs a sign-in holds up no other time, and goes on by itself after it', async (t) => {
+  const web = await startFixtureWeb(t);
+  const world = mailWorld(web);
+  let account = '';
+  const show = shows('Dana wants the key.');
+  const reads = (): Turn => {
+    const ref = { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' };
+    return calls({ name: 'tool_call', args: { op: 'call', name: 'mail', operation: 'read', args: { ref } } });
+  };
+  let hasRead = false;
+  const x = await alone(
+    t,
+    (seen) => {
+      hasRead ||= textOf(seen).includes('Where is the key?');
+      return hasRead ? show() : reads();
+    },
+    { web, rules: mayConnect },
+  );
+  const { d } = x;
+  const { suite, mail } = await connectMail(d, world, 'google', sam);
+  account = mail;
+  const at = d.host.clock.now() - HOUR;
+  world.mails.box(sam).put({ id: 'm-1', thread: 't-1', at, subject: 'The key', text: 'Where is the key?' });
+  await automationApp(d.phone).on(daily({ tools: ['mail'] }));
+  world.auth.google.end(sam);
+  d.phone.close();
+  const states = () => d.rows('SELECT state, reason FROM occurrences ORDER BY id').map((o) => o['state']);
+  const DAYS = 3;
+  for (let day = 1; day <= DAYS; day += 1) {
+    await x.due('shop');
+    await x.reaches(`day ${day}`, () => {
+      const waits = d.rows("SELECT 1 FROM runs WHERE state = 'needs_owner' AND needs = 'sign_in'");
+      return states().length === day && waits.length === 1;
+    });
+  }
+  await x.hears((p) => p.kind === 'sign_in');
+  await signIn(d, world.auth.google, sam, suite);
+  await x.reaches('it goes on by itself', () => states().at(-1) === 'done');
   await x.hears((p) => p.body === 'Dana wants the key.');
 });
 

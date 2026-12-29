@@ -843,7 +843,7 @@ test('source.fixtures: an account that needs a sign-in or is paused holds it, an
   }
 });
 
-test('watch.failures: the third is told, the tenth holds it, it asks less and less often, and no network is no failure', async (t) => {
+test('watch.failures: the third is told once, it asks less often and goes on by itself, and says when it works again', async (t) => {
   const mail = new Feed();
   const lab = await triggersLab(t, { 'message:mail': mail });
   await lab.make(watches('mail', byMail));
@@ -855,17 +855,26 @@ test('watch.failures: the third is told, the tenth holds it, it asks less and le
     [3, 1],
     'after 5, 10 and 20',
   );
-  await lab.pass(2 * DAY, 5 * MINUTE);
-  assert.deepEqual([mail.looks.length, lab.stored('mail').holds.map((h) => h.cause)], [10, ['failures']]);
-  assert.equal(lab.notices('automation_failed').length, 1);
+  await lab.pass(DAY, 5 * MINUTE);
+  await lab.b.crash();
+  await lab.pass(DAY, 5 * MINUTE);
+  const { length } = mail.looks;
+  assert.ok(length >= 45 && length <= 55, `${length} looks in two days`);
+  const told = () => ['automation_failed', 'automation_source_well'].map((c) => lab.notices(c).length);
+  assert.deepEqual([lab.stored('mail').holds, told()], [[], [1, 0]]);
   mail.fails = null;
-  lab.b.tx((x) => lab.b.port('holds').end(x, id('mail'), 'failures'));
-  await lab.pass(6 * HOUR, 5 * MINUTE);
+  await lab.pass(65 * MINUTE, 5 * MINUTE);
   assert.deepEqual(
     lab.all('mail').map((o) => o.key),
     ['one'],
-    'nothing is lost',
+    'nothing is lost, and nobody had to do anything',
   );
+  assert.deepEqual(told(), [1, 1]);
+  await lab.pass(HOUR, 5 * MINUTE);
+  assert.deepEqual(told(), [1, 1], 'each is said once');
+  mail.fails = () => new Error('it is out of order');
+  await lab.pass(HOUR, MINUTE);
+  assert.deepEqual(told(), [2, 1], 'and again when it begins anew');
 });
 
 test('watch.place: a pause, a hold and a crash lose nothing, and an answer from before counts no more', async (t) => {

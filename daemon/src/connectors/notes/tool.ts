@@ -135,7 +135,7 @@ export function notesTool(p: NotesToolParts): Tool {
     if (accounts.length === 0) return noAccount();
     const { got, unread } = await askEach(accounts, ctx, ask);
     const [first] = unread;
-    if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
+    if (first !== undefined && got.length === 0) return notGiven(p, first);
     return answer(got, unread.length === 0 ? {} : { notRead: unread.map(whyOf) });
   }
   const whyOf = ({ account, error }: Unread): JsonObject => ({
@@ -206,7 +206,7 @@ export function notesTool(p: NotesToolParts): Tool {
       );
     } catch (error) {
       if (ctx.signal.aborted) throw error;
-      return notGiven(p, { account, error }, ctx);
+      return notGiven(p, { account, error });
     }
   }
 
@@ -276,7 +276,7 @@ export function notesTool(p: NotesToolParts): Tool {
       });
     } catch (error) {
       if (ctx.signal.aborted) throw error;
-      return notGiven(p, { account, error }, ctx);
+      return notGiven(p, { account, error });
     }
   }
   function ambiguous(): XinuError {

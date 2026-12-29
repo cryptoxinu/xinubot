@@ -50,7 +50,6 @@ import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
 import type { Found } from './works.ts';
 
-const TOLD_AT = 3;
 /** For so long it is asked again whether a firing still holds. */
 const KNOWN_WITHIN_MS = 24 * 60 * 60_000;
 const MOST_NAMES = 3;
@@ -268,13 +267,16 @@ export class Outcomes {
       a.gate !== undefined &&
       'builtin' in a.gate &&
       a.gate.builtin === 'pipeline.participant'
-    )
+    ) {
       this.tell(
         t,
         s,
         'automation_failed',
         `To let ${s.bot} update the pipeline, add it to writers in spaces/${s.space}/trackers/pipeline.yaml and confirm the edit.`,
       );
+      this.#badly(t, f, reason, { isTold: true });
+      return null;
+    }
     if ((a.script === undefined && a.task === undefined) || a.budget.perRunMicro === 0) {
       this.#badly(t, f, reason);
       return null;
@@ -290,7 +292,7 @@ export class Outcomes {
           ...([t, s, 'automation_failed'] as const),
           `The check of “${a.name}” failed again after a repair. It is tried again at its next time.`,
         );
-      this.#badly(t, f, reason);
+      this.#badly(t, f, reason, { isTold: true });
       return null;
     }
     t.prepare(
@@ -343,16 +345,12 @@ export class Outcomes {
     );
     this.#badly(t, f, 'not_known', { mayAgain: false, isTold: true });
   }
+  /** Told at the first time, and not again until it has worked: the owner misses what did not come (R-707). */
   #countFailure(t: Tx, s: Stored, name: string, isTold = false): void {
     const failures = s.failures + 1;
     patchStored(t, s, { failures });
-    if (failures === TOLD_AT && !isTold)
-      this.tell(
-        t,
-        s,
-        'automation_failed',
-        `“${name}” failed ${TOLD_AT} times in a row. It is tried again at its next time.`,
-      );
+    if (failures === 1 && !isTold)
+      this.tell(t, s, 'automation_failed', `“${name}” failed. It is tried again at its next time.`);
     if (failures === SELDOM_AT)
       this.tell(
         ...([t, s, 'automation_failed'] as const),
@@ -457,7 +455,9 @@ export class Outcomes {
           const text = `“${a.name}” could not be done: no model has answered for a day. It is tried again at its next time.`;
           if (s.failures === 0 && a.trigger.kind !== 'once') this.tell(t, s, 'automation_failed', text);
         }
-        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { isTold: isPlain });
+        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, {
+          isTold: isPlain || e.reason === NO_MODEL,
+        });
       case 'outcome_unknown':
         return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { mayAgain: false, isTold: isPlain });
       case 'queued':
