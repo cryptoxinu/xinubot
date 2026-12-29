@@ -49,11 +49,7 @@ struct OtherDevices: View {
       }
     }
     .rereads(workspace, stage, on: workspace.news.devices) { await read() }
-    .sheet(item: $removal) { removal in
-      RemoveDevicePage(model: removal, face: { roster.entry($0)?.face }) {
-        self.removal = nil
-      }.sheetLook()
-    }
+    .asksToRemoveDevice($removal) { roster.entry($0)?.face }
   }
 
   private func read() async { await answer.read("/devices", of: workspace) }
@@ -83,6 +79,18 @@ struct OtherDevices: View {
     case .phone: "iphone"
     case .cli: "terminal"
     default: "display"
+    }
+  }
+}
+
+extension View {
+  func asksToRemoveDevice(_ selection: Binding<DeviceRemoval?>, face: @escaping (Slug) -> BotFace?)
+    -> some View
+  {
+    self.sheet(item: selection) { removal in
+      RemoveDevicePage(model: removal, face: face) {
+        selection.wrappedValue = nil
+      }.sheetLook()
     }
   }
 }
