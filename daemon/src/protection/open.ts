@@ -5,3 +5,6 @@
  * alarms are measured.
  */
 export const PROTECTION: { open: boolean } = { open: false };
+
+/** The connector lists this port only in a build that includes its provider. */
+export const protectionPorts = (): 'protection'[] => (PROTECTION.open ? ['protection'] : []);

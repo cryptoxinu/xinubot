@@ -13,7 +13,7 @@ import { core, isWhole, meaning, only } from './meaning.ts';
 import { Pieces, type Said } from './pieces.ts';
 import type { Moment } from './resolve.ts';
 import { isOneThing } from '../runtime/one-thing.ts';
-import { EN, HALVES, type Token, endsOf, holds, longestOf, tokensOf } from './words.ts';
+import { EN, HALVES, type Token, endsOf, halfWord, longestOf, tokensOf } from './words.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -55,12 +55,6 @@ function withoutAlarm(text: string): { rest: string | null; isSure: boolean } {
   return whole === undefined
     ? { rest: null, isSure: false }
     : { rest: text.slice(0, -whole.length), isSure: /^as|real/i.test(how) };
-}
-
-/** A word that says which half of the day a bare hour is in. With one of each nothing is said. */
-function halfWord(all: readonly Token[]): 'am' | 'pm' | null {
-  const [am, pm] = [holds(all, HALVES.morning), holds(all, HALVES.evening)];
-  return am === pm ? null : am ? 'am' : 'pm';
 }
 
 // -- "Remind me to ..."

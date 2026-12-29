@@ -27,6 +27,7 @@ import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
 import { HostRules, requireCounts } from './host-rules.ts';
 import { isUntold } from './host-view.ts';
+import { onMandateChoice } from './mandates/binding.ts';
 import { StoredMandates } from './mandates/index.ts';
 import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
@@ -148,6 +149,7 @@ function build(h: Host, given: Parameters<typeof policyModule>[0]) {
   const audit = auditLog;
   const bots = new Bots(() => h.optional('botList'));
   setBotNames((t, bot) => bots.nameOf(t, bot));
+  onMandateChoice({ clock });
   const approvals: Approvals = new Approvals({
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),

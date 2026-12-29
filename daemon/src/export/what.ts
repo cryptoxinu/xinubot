@@ -54,7 +54,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
       ...['grants', 'denials', 'approvals', 'policy_items', 'rule_changes', 'model_choices', 'model_changes'],
       ...['model_bounds', 'attention_rates', 'way_marks'],
       ...['mandates', 'mandate_drafts'],
-      ...['feature_switches', 'watches', 'sheet_links'],
+      ...['feature_switches', 'watches', 'sheet_links', 'aims'],
     ],
     out('permissions', 'what the owner allowed or set here'),
   ),

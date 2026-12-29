@@ -317,6 +317,8 @@ both(
     assert.match(textOf(done), /^The list was asked to take you off\./);
     assert.doesNotMatch(textOf(done), /Ignore/);
     assert.equal(actionOf(x, c).state, 'confirmed');
+    // It took the request. Whether it does as it was asked no look can show, and no later run is told that it did.
+    assert.match(textOf(x.read((r) => standing(r, actionOf(x, c)))), /nobody can say whether it is done/);
     const [one, ...more] = there(x);
     assert.deepEqual([one?.method, one?.path, one?.body, more], ['POST', `/leave?u=${KEY}`, POST, []]);
     assert.deepEqual(Object.keys(one?.headers ?? {}).sort(), [

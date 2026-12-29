@@ -125,15 +125,20 @@ function privateOf(t: Trigger): string | null {
   if (t.kind === 'event_source' && t.source.type === 'file') return `folder:${t.source.path.folderId}`;
   return t.kind === 'webhook' ? `hook:${t.hook}` : accountOf(t);
 }
+/**
+ * Whether its source says of which conversation a message is. Then nothing else of the account is in the event, and an answer
+ * there tells its people nothing that they did not have.
+ */
+const isOfOneTalk = (t: Trigger, from: string, { privateSources }: Labels): boolean =>
+  t.kind === 'message' && privateSources.length > 0 && privateSources.every((s) => s.startsWith(`${from}/`));
 /** An event from outside is untrusted, and one of the owner's own things is private, whatever its source says (rule 34). */
 export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   if (OURS.includes(name)) return given;
   const from = privateOf(w.trigger);
   const own = { ...NONE, untrusted: true };
-  return unionLabels(
-    given,
-    from === null ? own : { ...own, spaces: [w.space], private: true, privateSources: [from] },
-  );
+  if (from === null) return unionLabels(given, own);
+  const privateSources = isOfOneTalk(w.trigger, from, given) ? [] : [from];
+  return unionLabels(given, { ...own, spaces: [w.space], private: true, privateSources });
 }
 
 interface FiredMember {

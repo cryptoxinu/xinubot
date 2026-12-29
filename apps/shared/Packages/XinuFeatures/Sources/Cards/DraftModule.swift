@@ -134,13 +134,19 @@ private struct DraftView: View {
         }
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
         if !target.to.allSatisfy(\.isEmpty) {
-          AddressRow("To", MarkedText.attributed(model.draft.named(target.to)))
+          people("To", target.to, id: "to")
         }
         if !target.copies.isEmpty {
-          AddressRow("Copy", MarkedText.attributed(model.draft.named(target.copies)))
+          people("Copy", target.copies, id: "copy")
         }
         if !target.hidden.isEmpty {
-          AddressRow("Hidden copy", MarkedText.attributed(model.draft.named(target.hidden)))
+          people("Hidden copy", target.hidden, id: "hidden")
+        }
+        let count = target.to.count + target.copies.count + target.hidden.count
+        if count > 1, !target.to.contains(where: \.isEmpty) {
+          Text(verbatim: ActionWords.oneYes(count)).font(Letters.second)
+            .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Space.s)
         }
       }
       if let facts = model.draft.facts, !facts.isEmpty { DraftFacts(facts: facts) }
@@ -171,16 +177,26 @@ private struct DraftView: View {
       DraftWay(model: model, context: context)
     }
   }
+
+  @ViewBuilder
+  private func people(_ label: LocalizedStringKey, _ handles: [String], id: String) -> some View {
+    let people = model.draft.names(handles)
+    if FirstOfMany.isLong(people) {
+      FactRow(Text(label)) { FirstOfMany(people, id: "draft.people.\(id)") }
+        .accessibilityElement(children: .contain)
+    } else {
+      AddressRow(label, MarkedText.attributed(people.joined(separator: "\n")))
+    }
+  }
 }
 
 extension DraftCard {
   /// The whole address, always, with the name beside it.
-  fileprivate func named(_ handles: [String]) -> String {
+  fileprivate func names(_ handles: [String]) -> [String] {
     handles.map { handle in
       let name = recipients.first { $0.handle == handle }?.name
       return name.map { "\($0)\n\(handle)" } ?? handle
     }
-    .joined(separator: "\n")
   }
 }
 
@@ -526,7 +542,8 @@ private struct DraftHead: View {
   let draft: DraftCard
 
   var body: some View {
-    FieldLine("To", draft.named(Addressed(draft.target).to))
+    let people = draft.names(Addressed(draft.target).to)
+    FieldLine("To", people.joined(separator: "\n"))
   }
 }
 

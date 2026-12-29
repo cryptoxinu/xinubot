@@ -274,7 +274,8 @@
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
         "define": { "effect": "internal_write" },
-        "fill": { "effect": "internal_write" }
+        "fill": { "effect": "internal_write" },
+        "aim": { "effect": "internal_write" }
       }
     },
     "schedule": {

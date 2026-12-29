@@ -34,6 +34,8 @@ declare module '../../host.ts' {
   interface PortMap {
     /** The sign-in codes in the owner's texts, for the module that fills them in (L18b). No tool has it. */
     textCodes: CodeReader;
+    /** What reads the texts, for the wiki (L38c). */
+    texts: { connector: TextConnector };
   }
 }
 
@@ -51,8 +53,8 @@ export function appleMessagesModule(): DaemonModule {
   return {
     name: 'apple-messages',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'helper', 'handoffs'],
-    wants: ['connections', 'refusedSearches', 'people'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'helper'],
+    wants: ['connections', 'refusedSearches', 'people', 'handoffs'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -62,6 +64,7 @@ export function appleMessagesModule(): DaemonModule {
       const work = new AccountWork({ clock, store, connections: () => h.port('connections') });
       const texts = new TextConnector({ store, helper, work });
       registerConnection(textDescriptor(texts));
+      h.provide('texts', { connector: texts });
 
       const tool = textsTool({
         ...{ store, texts, mask, people: () => h.optional('people') },
@@ -92,9 +95,23 @@ export function appleMessagesModule(): DaemonModule {
       });
 
       h.provide('textCodes', new TextCodes({ clock, store, texts, log }));
-      registerSystemJob('texts.handoffs', 'every@1m', () =>
-        lookForHandoffs({ store, texts, handoffs: () => h.port('handoffs'), log }),
+      h.extend('healthParts', (health) =>
+        health.also(() =>
+          h.optional('handoffs') === null
+            ? [
+                {
+                  component: 'texts.handoffs',
+                  state: 'degraded',
+                  detail: 'Sending drafts is off. I cannot check whether you sent a draft in Messages.',
+                },
+              ]
+            : [],
+        ),
       );
+      registerSystemJob('texts.handoffs', 'every@1m', async () => {
+        const handoffs = h.optional('handoffs');
+        if (handoffs !== null) await lookForHandoffs({ store, texts, handoffs: () => handoffs, log });
+      });
     },
   };
 }

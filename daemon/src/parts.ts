@@ -25,6 +25,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   'task-rules': 'What you said of how work is done',
   tasks: 'What you teach your bots',
   web: 'Reading the web',
+  transcripts: 'Transcribing recordings',
   browser: 'The browser of your bots',
   credentials: 'Signing in on websites',
   credentials_codes: 'Codes for signing in',
