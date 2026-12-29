@@ -3,7 +3,7 @@ import { readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { MessageBlock } from '@xinu/proto';
+import type { Labels, MessageBlock } from '@xinu/proto';
 import type { AtWork } from '../support/engine-start.ts';
 import { policyStart } from '../support/policy-start.ts';
 import { NO_LABELS, typed } from '../support/temp-store.ts';
@@ -33,6 +33,10 @@ async function lab(t: TestContext) {
         answersOf: ({ result }) =>
           result.content.flatMap((b) => (b.type === 'text' ? b.text.split(' ') : [])),
       });
+      registerLinks('map', () => [], {
+        streetsOf: ({ result }) =>
+          result.content.flatMap((b) => (b.type === 'text' ? b.text.split('; ') : [])),
+      });
       registerLinks('mcp:*', ({ tool, result }) =>
         result.content.flatMap((b) => (b.type === 'text' ? [{ url: b.text, from: tool }] : [])),
       );
@@ -41,13 +45,18 @@ async function lab(t: TestContext) {
   const store = () => p.f.store!;
   const blobs = () => p.f.host!.port('blobs');
   const record = () => new StoredAddresses({ store, blobs });
-  const read = (w: AtWork, tool: string, text: string, more: { full?: string } = {}): void => {
+  const read = (
+    w: AtWork,
+    tool: string,
+    text: string,
+    { labels = NO_LABELS, ...more }: { full?: string; labels?: Labels } = {},
+  ): void => {
     const { id } = w.ctx.beginStep({ kind: 'tool', tool, operation: 'read' });
     const result = { content: [{ type: 'text' as const, text }], isError: false, ...more };
     const stored = { v: 1, callId: id, call: { name: tool, operation: 'read', args: {} } };
     const blob = jsonBlob(
       blobs(),
-      { ...stored, result: { ...result, origin: 'untrusted', labels: NO_LABELS } },
+      { ...stored, result: { ...result, origin: 'untrusted', labels } },
       { origin: 'untrusted', labels: NO_LABELS },
     );
     w.ctx.endStep(id, { status: 'done', resultBlob: blob.sha256 }, (tx) => blob.put(tx));
@@ -218,6 +227,34 @@ test('address_record.answers: more than can be looked through is not the same as
   assert.deepEqual(await answers(), ['dana@post.example', 'kim@post.example']);
   more(1998, 1);
   await assert.rejects(answers(), /too much was read in this chat .* Do this in a new chat/);
+});
+
+test('address_record.place: a street from around the owner is known in the words of a search, unless they wrote it', async (t) => {
+  const { p, record, read } = await lab(t);
+  const labels = { ...NO_LABELS, private: true, untrusted: true, privateSources: ['owner_place'] };
+  const thread = p.thread();
+  p.say(thread, 'Is the bakery in Miller Lane any good?');
+  const w = await p.atWork({ thread });
+  const tells = (words: string): Promise<boolean> => record().tellsPlace(thread, words);
+  assert.equal(await tells('the weather'), true, 'nothing was found that could be looked through');
+  read(w, 'map', '3 Elsewhere Road');
+  assert.equal(await tells('the weather'), true, 'this one was not around the owner');
+  read(w, 'map', '12 High Street; 7 Kentish Town Road; 1 Miller Lane; Hauptstraße 5', { labels });
+  for (const words of [
+    'pharmacy 12 high street',
+    'HIGH ST opening hours',
+    'kentish town cafés',
+    'hauptstrasse',
+  ])
+    assert.equal(await tells(words), true, words);
+  for (const words of [
+    'high protein bread',
+    'the weather',
+    'street food',
+    'Elsewhere Road',
+    'Miller Lane bakery',
+  ])
+    assert.equal(await tells(words), false, words);
 });
 
 test('address_record.cases: pasted text and a file are sources of their own', async (t) => {

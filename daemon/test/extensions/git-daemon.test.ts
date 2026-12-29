@@ -128,6 +128,47 @@ test('git.pinned: a version is looked up once, and the commit behind it is shown
   assert.deepEqual([back.report.digest, back.report.git], [report.digest, { url: URL_OF_IT, commit: first }]);
 });
 
+test('git.newer: once a day the version is looked up, what is new waits for a signature, and a no is not asked again', async (t) => {
+  const web = await startFixtureWeb(t);
+  const { dir, save } = repository(t, web);
+  put(dir, TWO);
+  const first = save('v1');
+  const x = await lab(t, [], { web });
+  const { d } = x;
+  const { report } = await readImport(d, git({ version: 'v1' }));
+  await accept(d, report.proposalId);
+  await turnOn(d, report, 'sowing', 'watering');
+  const imports = (): number => Number(d.rows('SELECT count(*) AS n FROM imports')[0]?.['n']);
+  const plugIns = d.host.port('extensions');
+  /** One look of the night, and the imports that it has begun. */
+  const look = async (): Promise<number> => {
+    const before = imports();
+    await plugIns.lookForNewer();
+    const row = d.rows('SELECT id FROM imports ORDER BY rowid DESC LIMIT 1')[0];
+    await ended(d, String(row?.['id']));
+    return imports() - before;
+  };
+  assert.equal(await look(), 0, 'nothing is new');
+
+  put(dir, { 'skills/sowing/SKILL.md': skill('sowing', 'Sow the beans in June.\n') });
+  const second = save('v1');
+  assert.equal(await look(), 1);
+  const [now] = await shown(d);
+  assert.deepEqual([now?.git?.commit, now?.update?.git?.commit], [first, second]);
+  assert.equal((await skillsOn(d)).length, 2, 'what the owner signed goes on as it is');
+  const [ask] = await waiting(d);
+  assert.match(ask?.diff ?? '', /^ {4}\+Sow the beans in June\.$/m);
+  assert.equal(await look(), 0, 'it waits already');
+
+  await d.phone.change('POST', `/proposals/${ask?.id ?? ''}/resolve`, { decision: 'reject' });
+  assert.equal(await look(), 0, 'the owner has said no to this commit');
+  assert.deepEqual(await waiting(d), []);
+  put(dir, { 'skills/sowing/SKILL.md': skill('sowing', 'Sow the beans in July.\n') });
+  save('v1');
+  assert.equal(await look(), 1, 'the next one is another question');
+  assert.match((await waiting(d))[0]?.diff ?? '', /^ {4}-Sow the beans in May\.$/m);
+});
+
 test('git.runs_nothing: no program is started for it, whatever the repository holds', async (t) => {
   const web = await startFixtureWeb(t);
   const files = Object.entries({

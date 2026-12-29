@@ -84,6 +84,11 @@ enum RuleWords {
     stays ? "go into no web search" : "may go into a web search"
   }
 
+  /// After "What goes to others without your OK".
+  static func look(_ isOn: Bool) -> String {
+    isOn ? "is first looked at by a second model" : "goes at once"
+  }
+
   /// Why a rule or a permission is shown and gives nobody anything.
   static func why(notCounting reason: String?) -> String {
     switch reason {
@@ -173,7 +178,10 @@ enum RuleWords {
       default: "This needs a permission of its own"
       }
     case .refusal: "You said never to this"
-    case .fixed: isOff(id) ? "This stays off" : "This always asks you"
+    case .fixed:
+      id.hasPrefix("look.")
+        ? "The second look was not sure"
+        : isOff(id) ? "This stays off" : "This always asks you"
     }
   }
 
@@ -182,7 +190,9 @@ enum RuleWords {
   }
 
   /// Nobody is asked about these. A purchase is blocked before `floor.money` is reached, but an old card can name it.
-  private static func isOff(_ id: String) -> Bool { id == "floor.money" || id.hasPrefix("hard.") }
+  private static func isOff(_ id: String) -> Bool {
+    id == "floor.money" || id == "health.stays" || id.hasPrefix("hard.")
+  }
 
   /// What full access has to do with a rule that asked. It is one yes of several: a permission that the owner signed is
   /// another, and the mode of a bot a third.
@@ -251,6 +261,14 @@ enum RuleWords {
     (
       ["cli_cap", "device_cap", "device_gone"],
       "Somebody other than you could have written in this chat, so your rules do not count in it. Begin a new talk, and they count again."
+    ),
+    (
+      ["health.stays"],
+      "Your numbers from Apple Health stay in the chat and are written nowhere else. No rule can change that."
+    ),
+    (
+      ["look."],
+      "It could have gone without your OK. You have a second model look at what goes to others, and it wants you to see this one. You choose that under Rules."
     ),
     (["hard."], "Xinu Bot never does this, whoever asks."),
   ]

@@ -23,7 +23,14 @@ import {
 } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
-import { forgetBody, readAgain, rewriteEvents, rewriteMessage, rewriteUnsent } from './rewrite.ts';
+import {
+  type ReadBefore,
+  forgetBody,
+  readAgain,
+  rewriteEvents,
+  rewriteMessage,
+  rewriteUnsent,
+} from './rewrite.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
@@ -74,17 +81,20 @@ export interface Tx {
    * Gives a message of the owner to a run once more, and says which. Null: its thread is archived. `starts: false`: the
    * next run reads it, and none begins now.
    */
-  readAgain(id: string, o?: { starts: boolean }): string | null;
+  readAgain(id: string, o?: { starts: boolean; why?: ReadBefore }): string | null;
   /** Takes content out of the stored events that hold this text, or of all, and gives their numbers. `threads`: of these alone. */
   rewriteEvents(
     holding: string | null,
     change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
     threads?: readonly string[],
+    within?: readonly [number, number],
   ): number[];
   /** Changes what the owner has typed and not sent in these threads. */
   rewriteUnsent(threads: readonly string[], change: (value: Json, threadId: string) => Json): void;
   /** Keeps no digest of the request that brought this message or this answer on a card: a value was found in it after all. */
   forgetBody(id: string): void;
+  /** Commit a claimed transient operation's state with the changes it describes. */
+  setOp: Store['setOp'];
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
@@ -249,6 +259,7 @@ function txOf(o: Open): Tx {
     rewriteEvents: operation(rewriteEvents),
     rewriteUnsent: operation(rewriteUnsent),
     forgetBody: operation(forgetBody),
+    setOp: live(setOp),
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
@@ -263,6 +274,22 @@ function txOf(o: Open): Tx {
   };
   OPEN.set(t, o);
   return t;
+}
+
+/** For a copy that nobody else has open: takes content out of it as a purge does. No event is written and nothing cleaned. */
+export function inCopy<T>(db: SqlDriver, fn: (t: Tx) => T): T {
+  const refuse = (): never => fail('unsupported', 'a copy is only emptied');
+  const o: Open = {
+    ...{ db, clock: { now: () => 0, elapsed: () => 0, setTimer: refuse } },
+    redactor: { redact: refuse, redactJson: refuse, withoutWithheld: refuse, forget: refuse } as never,
+    ...{ newId: refuse, events: [], states: [], inboxTouched: false, afterCommit: [], afterRollback: [] },
+    ...{ live: true, reading: false },
+  };
+  try {
+    return db.transaction(() => fn(txOf(o)));
+  } finally {
+    o.live = false;
+  }
 }
 
 class SqliteStore implements OpenedStore {
