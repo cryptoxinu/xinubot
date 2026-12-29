@@ -161,12 +161,6 @@ export class FakeGuest implements Helper {
 
   async call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> {
     if (!isMethod(m)) throw new XinuError('unsupported', `${m} is not played`);
-    const held = this.#held.get(m);
-    if (held !== undefined) {
-      const turn = Promise.withResolvers<undefined>();
-      held.push(turn);
-      await turn.promise;
-    }
     return (await this.#answer(m, p as never)) as unknown as HelperResults[M];
   }
 
@@ -208,6 +202,12 @@ export class FakeGuest implements Helper {
   }
 
   async #answer(m: Method, p: never): Promise<Json> {
+    const held = this.#held.get(m);
+    if (held !== undefined) {
+      const turn = Promise.withResolvers<undefined>();
+      held.push(turn);
+      await turn.promise;
+    }
     if (this.isOld) throw new XinuError('unsupported', 'not in this build');
     if (this.isSilent) {
       const { clock } = this;

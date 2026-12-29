@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { askGuest } from '../../src/desk/guest-node.ts';
+import { macId } from '../../src/desk/source.ts';
+import { Line } from '../support/computer-line.ts';
+import { FakeGuest } from '../support/fake-guest.ts';
 import { FakeWork } from '../support/fake-work.ts';
-import { says } from '../kept/talk.ts';
+import { finds, says } from '../kept/talk.ts';
 import { until } from '../support/model-lab.ts';
 import { set } from '../support/vm-host.ts';
 import { answersIn, does, jobIn, workLab } from '../support/work-lab.ts';
 
 const g = { signal: new AbortController().signal, progress: () => undefined };
-async function opened(t: TestContext) {
+async function opened(t: TestContext, desktop?: FakeGuest) {
   let last = '';
-  const x = await workLab(t, {
-    Clock: [does('open', { project: 'clock' }), says('Ready.')],
-    'something that you had left at work': [says('Finished.')],
-    'Read the job': [() => does('look', { job: last, from: 0 }), says('Done.')],
-  });
+  const x = await workLab(
+    t,
+    {
+      Clock: [does('open', { project: 'clock' }), says('Ready.')],
+      'List my programs': [finds('computer', 'programs', {}), says('Listed.')],
+      'Run the check': [does('run', { project: 'clock', command: 'pwd' }), says('Checked.')],
+      'something that you had left at work': [says('Finished.')],
+      'Read the job': [() => does('look', { job: last, from: 0 }), says('Done.')],
+    },
+    desktop ? { desktop } : {},
+  );
   const thread = await x.d.thread();
   assert.equal(await x.d.ask(thread, 'Clock'), 'succeeded');
   const mac = x.d.host.port('ownMacWork');
@@ -36,20 +45,105 @@ async function opened(t: TestContext) {
   return { ...x, mac, project, start, thread };
 }
 
-test('work.hands: a desktop lease excludes job startup and a job keeps the desktop until it ends', async (t) => {
-  const x = await opened(t);
+for (const kind of ['server', 'job']) {
+  test('work.hands: the desktop works alongside a long-running ' + kind, async (t) => {
+    const x = await opened(t, new FakeGuest());
+    const server =
+      kind === 'server'
+        ? await x.mac.serve(
+            {
+              space: x.project.space,
+              folder: 'dpr_' + '0'.repeat(26),
+              hosts: [],
+              argv: ['node'],
+              first: new Uint8Array([10]),
+              isNew: false,
+              brings: () => Promise.resolve(),
+              refused: () => undefined,
+              onLost: () => undefined,
+            },
+            g.signal,
+          )
+        : null;
+    if (server === null) await x.start();
+    const running = x.work.last;
+    try {
+      assert.equal(await x.d.ask(await x.d.thread(), 'List my programs'), 'succeeded');
+      assert.match(answersIn(x.d.script.seen.at(-1) ?? assert.fail()), /TextEdit/);
+      assert.equal(running.state, 'running');
+      assert.equal(x.vm.starts.length, 1);
+    } finally {
+      if (server) await server.end();
+      else await x.mac.stop(running.asked.job);
+    }
+  });
+}
+
+test('work.hands: a routine can start during desktop use and an import leaves the active desktop alone', async (t) => {
+  const desktop = new FakeGuest();
+  const x = await opened(t, desktop);
+  const step = desktop.hold('vm.programs');
+  t.after(() => step.off());
+  const order = x.d.ask(await x.d.thread(), 'List my programs');
+  await until('desktop is in use', () => step.waiting === 1);
+  const before = x.vm.run?.attempt;
+  const copy = await x.mac.ready(x.project.space, g, true);
+  assert.deepEqual(copy, { attempt: before, hasCopy: false });
+  const job = await x.start('swift test');
+  assert.equal(job.attempt, before);
+  assert.equal(x.work.last.state, 'running');
+  step.answer();
+  assert.equal(await order, 'succeeded');
+  assert.match(answersIn(x.d.script.seen.at(-1) ?? assert.fail()), /TextEdit/);
+  await x.mac.stop(job.id);
+});
+
+test('work.hands: a desktop start during a copy joins the replacement guest', async (t) => {
+  const x = await opened(t, new FakeGuest());
   const life = x.d.host.port('ownMac');
-  const release = life.hold('hands');
-  await assert.rejects(x.start(), { code: 'conflict' });
-  assert.equal(x.jobs().length, 0);
-  release();
-  const job = x.start();
-  assert.throws(() => life.hold('hands'), { code: 'conflict' });
-  const running = await job;
-  assert.throws(() => life.hold('hands'), { code: 'conflict' });
-  await x.mac.stop(running.id);
-  const free = life.hold('hands');
-  free();
+  const copying = x.mac.ready(x.project.space, g, true);
+  assert.equal(life.state, 'stopping');
+  const lines: string[] = [];
+  const desktop = life.start(x.project.space, false, { ...g, progress: (line) => lines.push(line) });
+  const [copy, started] = await Promise.all([copying, desktop]);
+  assert.equal(copy.hasCopy, true);
+  assert.deepEqual(started, { ok: true, attempt: copy.attempt });
+  assert.deepEqual(lines, ["Waiting for the copy of the bot's Mac"]);
+  assert.equal(x.vm.starts.length, 2);
+});
+
+test('work.hands: the owner takes over during both, and the next job waits for hand-back', async (t) => {
+  const desktop = new FakeGuest();
+  const x = await opened(t, desktop);
+  const job = await x.start();
+  const step = desktop.hold('vm.programs');
+  t.after(() => step.off());
+  const { runId } = await x.d.phone.send(await x.d.thread(), 'List my programs');
+  assert.ok(typeof runId === 'string');
+  await until('the desktop and job are in use', () => step.waiting === 1);
+  const line = new Line(t, x.d.phone, macId(x.project.space));
+  await until('control', () => line.last('control') !== undefined);
+  line.take('take-both');
+  await line.holds('owner');
+  await until('guest frozen', () => desktop.isFrozen);
+  step.off();
+  x.work.plays = (j) => {
+    assert.equal(desktop.isFrozen, false);
+    x.work.ends(j, 0);
+  };
+  const { runId: queued } = await x.d.phone.send(x.thread, 'Run the check');
+  assert.ok(typeof queued === 'string');
+  assert.equal(await x.d.settled(queued), 'needs_owner');
+  assert.equal(x.d.rows('SELECT needs FROM runs WHERE id = ?', queued)[0]?.['needs'], 'owner_takeover');
+  assert.equal(x.work.jobs.size, 1);
+  assert.equal(x.work.last.state, 'running');
+  line.say({ kind: 'hand_back' });
+  await until('guest thawed', () => !desktop.isFrozen);
+  assert.equal(await x.d.settled(queued, 'needs_owner'), 'succeeded');
+  assert.deepEqual(x.work.said, ['sleep 9000', 'pwd']);
+  assert.equal(await x.d.settled(runId, 'needs_owner'), 'succeeded');
+  assert.equal(x.work.jobs.get(job.id)?.state, 'running');
+  await x.mac.stop(job.id);
 });
 
 test('work.review: automatic plug-in retries leave Shut Down in force and explain it once', async (t) => {

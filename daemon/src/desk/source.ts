@@ -235,7 +235,10 @@ export class MacSource implements ComputerSource {
 
   // -- Wake and sleep
 
-  async start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo> {
+  async start(
+    id: ComputerId,
+    by: 'owner' | { runId: string; signal?: AbortSignal; progress?(line: string): void },
+  ): Promise<ComputerInfo> {
     const { space } = this.#one(id);
     if (by !== 'owner' && this.#p.hands === undefined) throw handsWait();
     this.#p.wanted(by === 'owner' ? undefined : by.runId);
@@ -245,7 +248,7 @@ export class MacSource implements ComputerSource {
     this.#refused = null;
     // The try before may have been the one that was to stop everything inside.
     this.#freezeAgain();
-    const answer = await this.#p.life().start(space);
+    const answer = await this.#p.life().start(space, false, by === 'owner' ? undefined : by);
     if (!answer.ok) this.#refused = answer.code;
     this.#tell();
     this.#settle();
@@ -345,6 +348,11 @@ export class MacSource implements ComputerSource {
   }
 
   // -- The owner's control. The gate of the view judges; this carries it out.
+
+  /** The gate can open before the helper has confirmed hand-back. Neither account may act in that gap. */
+  get isFrozen(): boolean {
+    return this.#frozen !== null || this.#owed !== null;
+  }
 
   async freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void> {
     this.#one(id);

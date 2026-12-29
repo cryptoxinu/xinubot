@@ -178,7 +178,11 @@ export interface ToolContext {
 /** What an answer on a card ends. */
 type OnCard = 'question' | 'challenge' | 'unlock';
 export type ToolWait =
-  | { needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in' | 'limit'>; expiresAt: number }
+  | {
+      needs: Exclude<Needs, OnCard | 'draft_review' | 'sign_in' | 'limit' | 'owner_takeover'>;
+      expiresAt: number;
+    }
+  | { needs: 'owner_takeover'; retry?: 'mac_work'; expiresAt: number }
   | { needs: 'limit'; shown?: 'mac_room'; expiresAt: number }
   /**
    * `card`: the one whose answer ends it, and no other card of the run does. `shown`: a digest of what a question was

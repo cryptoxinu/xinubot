@@ -52,7 +52,7 @@ export type BotStep = Pick<VmActParams, 'target' | 'act'>;
 
 export interface HandsParts {
   clock: Clock;
-  life: () => Pick<MacLife, 'hold'>;
+  life: () => Pick<MacLife, 'hold'> & Partial<Pick<MacLife, 'control'>>;
   source: () => Pick<MacSource, 'list' | 'attempt' | 'worked' | 'start' | 'subscribe'>;
   node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act' | 'releaseAll'>;
   computers: () => Computers | null;
@@ -313,6 +313,12 @@ export class Hands {
     // Without the view nobody could take the Mac away from a bot, so no bot gets at it.
     if (computers === null) throw new XinuError('unsupported', 'the view of the computers is not there');
     const { gate } = computers.get(info.id);
+    const life = this.#p.life();
+    if (life.control === 'returning') who.progress("Waiting for the bot's Mac to confirm hand-back");
+    while (life.control === 'returning') {
+      who.signal.throwIfAborted();
+      await pause(this.#p.clock, SOON_MS, who.signal);
+    }
     // While the owner has it nothing is begun, and nobody stands in line for it.
     if (gate.isClosed) await gate.agentObserve(() => Promise.resolve());
     const work = await this.#hold(who, info.space);
@@ -340,12 +346,10 @@ export class Hands {
     const { clock } = this.#p;
     const until = clock.now() + LINE_MS;
     while (this.#work !== null && this.#work.runId !== who.runId) {
-      if (who.signal.aborted || clock.now() >= until)
-        throw new XinuError(
-          'conflict',
-          'another task is at work in this Mac; do something else first and try again later',
-        );
-      who.progress('Waiting for its Mac');
+      who.signal.throwIfAborted();
+      if (clock.now() >= until)
+        throw new XinuError('host_busy', 'Waiting for the other task to release the desktop');
+      who.progress('Waiting for the other task to release the desktop');
       const free = new AbortController();
       const go = (): void => free.abort();
       this.#waiting.add(go);
@@ -356,18 +360,11 @@ export class Hands {
     const { runId, bot } = who;
     const seen = this.seen(runId);
     const allowed = this.#allowed(runId) ?? new Set<string>();
-    const letGo = this.#p.life().hold('hands');
-    let lease: string;
-    try {
-      lease = this.#p.leases().acquire({
-        ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
-      }).id;
-    } catch (error) {
-      letGo();
-      throw error;
-    }
+    const { id: lease } = this.#p.leases().acquire({
+      ...{ kind: 'vm', runId, resource: this.#p.resource ?? `vm:${space}`, ttlMs: KEEPS_MS },
+    });
     const work: AtWork = {
-      ...{ runId, bot, lease, letGo },
+      ...{ runId, bot, lease, letGo: this.#p.life().hold() },
       ...{ seen, progress: new Progress(), allowed },
     };
     this.#work = work;
@@ -379,9 +376,9 @@ export class Hands {
   async #awake(who: Caller, { id }: ComputerInfo): Promise<void> {
     if (this.#info().state === 'awake') return;
     const { clock } = this.#p;
-    const until = clock.now() + STARTS_MS;
     who.progress('Starting its Mac');
-    await this.#p.source().start(id, { runId: who.runId });
+    await this.#p.source().start(id, who);
+    const until = clock.now() + STARTS_MS;
     while (this.#info().state !== 'awake') {
       const { state, reason } = this.#info();
       if (state === 'unavailable')

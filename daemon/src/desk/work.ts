@@ -12,6 +12,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { MachineProxy, WorkRequest } from '../web/egress/proxy.ts';
 import { askGuest } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
+import { macId } from './source.ts';
 import {
   type JobEnd,
   type Project,
@@ -34,6 +35,7 @@ const DISK_BYTES = 10 * 1024 ** 3;
 /** How long the Mac may take to be there: its start, and one try more. */
 const READY_MS = 240_000;
 const LOOK_MS = 2000;
+const WAIT_FOR_OWNER = "Waiting for you to give back the bot's Mac";
 /** So long the guest stays without a daemon while something runs in it: an update and a start after a crash. */
 export const HOLD_S = 600;
 /** What comes back of an output at once. */
@@ -49,7 +51,7 @@ export interface WorkParts {
     MacLife,
     | 'start'
     | 'restart'
-    | 'claim'
+    | 'control'
     | 'hold'
     | 'begin'
     | 'attempt'
@@ -176,6 +178,28 @@ export class MacWork {
     this.rows = new WorkRows(p.store);
   }
 
+  /** Before dispatch, join the same durable takeover wait as the desktop. */
+  before(space: string, g: Going): void {
+    if (this.#p.life().control !== 'owner') return;
+    g.progress(WAIT_FOR_OWNER);
+    throw new XinuError('owner_in_control', "the owner has the bot's Mac", { computer: macId(space) });
+  }
+
+  /** Servers have no tool call to park. A take can also race an already dispatched call. */
+  async #handBack(g: Going): Promise<void> {
+    const life = this.#p.life();
+    const shutdowns = life.shutdowns;
+    const signal = AbortSignal.any([g.signal, this.#closing.signal]);
+    g.progress(WAIT_FOR_OWNER);
+    while (life.control !== null) {
+      signal.throwIfAborted();
+      await this.#pause(LOOK_MS, signal);
+      if (life.shutdowns !== shutdowns)
+        throw new XinuError('superseded', "The owner shut down the bot's Mac.");
+    }
+    signal.throwIfAborted();
+  }
+
   /** With the daemon: what an earlier one has left running goes on. */
   recover(): void {
     if (this.rows.going().length > 0) this.#holdMac();
@@ -196,46 +220,53 @@ export class MacWork {
    */
   async ready(space: string, g: Going, copyFirst = false): Promise<{ attempt: number; hasCopy: boolean }> {
     g.signal.throwIfAborted();
-    const release = this.#p.life().claim('work');
-    try {
-      this.#p.life().wanted(g.runId);
-      return await this.#awake(space, g, copyFirst);
-    } finally {
-      release();
-    }
+    this.#p.life().wanted(g.runId);
+    return this.#awake(space, g, copyFirst);
   }
   async #awake(space: string, g: Going, copyFirst = false): Promise<{ attempt: number; hasCopy: boolean }> {
     const { clock } = this.#p;
     const life = this.#p.life();
     const shutdowns = life.shutdowns;
     const before = life.attempt;
-    if (copyFirst && before?.isIdle === true) {
+    if (
+      copyFirst &&
+      before?.isIdle === true &&
+      !before.isGoing &&
+      life.state !== 'starting' &&
+      life.control === null
+    ) {
       g.progress("Making a copy of the bot's Mac to go back to");
       await life.restart(true);
     }
     const until = clock.now() + READY_MS;
+    let waiting = false;
     for (;;) {
       g.signal.throwIfAborted();
       if (life.shutdowns !== shutdowns)
         throw new XinuError('superseded', "The owner shut down the bot's Mac.");
+      if (life.control !== null) {
+        await this.#handBack(g);
+        continue;
+      }
       const there = life.attempt;
       if (life.state === 'awake' && there !== null)
         return { attempt: there.id, hasCopy: there.hasCopy && (!copyFirst || there.id !== before?.id) };
-      const answer = await life.start(space, copyFirst);
+      const answer = await life.start(space, copyFirst, g);
       // It is on its way down, and in a moment it can begin anew.
       if (!answer.ok && answer.code !== 'host_busy') throw new XinuError(answer.code, answer.why);
       if (clock.now() >= until)
         throw answer.ok
           ? new XinuError('timeout', "the bot's Mac did not come up in time")
           : new XinuError(answer.code, answer.why);
-      g.progress("Starting the bot's Mac");
+      if (!waiting) g.progress("Starting the bot's Mac");
+      waiting = true;
       await this.#pause(LOOK_MS, g.signal);
     }
   }
 
   /** It runs when this answers. */
   async start(a: WorkAsk, g: Going): Promise<WorkJob> {
-    const letGo = this.#p.life().hold('work');
+    const letGo = this.#p.life().hold();
     try {
       this.#p.life().wanted(a.runId);
       const { attempt } = await this.#awake(a.project.space, g);
@@ -254,12 +285,14 @@ export class MacWork {
         'host_busy',
         `${MOST_JOBS} things run in the bot's Mac already. Stop one, or wait for one`,
       );
-    await this.#opens(attempt, a.project.id);
+    await this.#opens(attempt, a.project.id, g);
     g.signal.throwIfAborted();
-    return this.#begin(a, attempt, g.signal);
+    return this.#begin(a, attempt, g);
   }
   /** Before each start: whatever is not named here ends there, and its folder goes. */
-  async #opens(attempt: number, folder: string): Promise<void> {
+  async #opens(attempt: number, folder: string, g: Going): Promise<void> {
+    if (this.#p.life().control !== null) await this.#handBack(g);
+    g.signal.throwIfAborted();
     this.#checkAttempt(attempt);
     const projects = [
       ...new Set([
@@ -285,31 +318,29 @@ export class MacWork {
   /** Starts a server of a plug-in. It ends with `end`, with its Mac, at a Pause and with this daemon. */
   async serve(a: ServerAsk, signal: AbortSignal): Promise<ServerJob> {
     signal.throwIfAborted();
-    const release = this.#p.life().claim('work');
-    let letGo: (() => void) | undefined;
+    if (a.runId !== undefined) this.#p.life().wanted(a.runId);
+    else if (serverWaits(this.#p.store(), this.#p.clock))
+      throw new XinuError('conflict', "The owner shut down the bot's Mac. Start it before reconnecting.");
+    const { attempt } = await this.#awake(a.space, { signal, progress: () => undefined }, a.isNew);
+    const letGo = this.#p.life().hold();
     try {
-      if (a.runId !== undefined) this.#p.life().wanted(a.runId);
-      else if (serverWaits(this.#p.store(), this.#p.clock))
-        throw new XinuError('conflict', "The owner shut down the bot's Mac. Start it before reconnecting.");
-      const { attempt } = await this.#awake(a.space, { signal, progress: () => undefined }, a.isNew);
-      letGo = this.#p.life().hold();
       const mine = this.#line.then(() => this.#serves(a, attempt, signal));
       this.#line = mine.catch(() => undefined);
       return await mine;
     } finally {
-      letGo?.();
-      release();
+      letGo();
     }
   }
   async #serves(a: ServerAsk, attempt: number, signal: AbortSignal): Promise<ServerJob> {
     signal.throwIfAborted();
-    await this.#opens(attempt, a.folder);
+    await this.#opens(attempt, a.folder, { signal, progress: () => undefined });
     await a.brings(attempt);
     signal.throwIfAborted();
     this.#checkAttempt(attempt);
     const job = this.#p.newId('djb');
     const way = await this.#wayTo({ hosts: a.hosts, refused: a.refused });
     try {
+      if (this.#p.life().control !== null) await this.#handBack({ signal, progress: () => undefined });
       signal.throwIfAborted();
       this.#checkAttempt(attempt);
     } catch (error) {
@@ -358,13 +389,15 @@ export class MacWork {
     };
   }
 
-  async #begin(a: WorkAsk, attempt: number, signal: AbortSignal): Promise<WorkJob> {
+  async #begin(a: WorkAsk, attempt: number, g: Going): Promise<WorkJob> {
+    const { signal } = g;
     const { clock, newId } = this.#p;
     const { project, says, hears = false } = a;
     const seconds = 60 * Math.min(MOST_MINUTES, Math.max(1, a.minutes ?? USUAL_MINUTES));
     const [id, at] = [newId('djb'), clock.now()];
     const way = await this.#wayFor(a);
     try {
+      if (this.#p.life().control !== null) await this.#handBack(g);
       signal.throwIfAborted();
       this.#checkAttempt(attempt);
     } catch (error) {
@@ -629,7 +662,7 @@ export class MacWork {
       });
       if (this.#isClosed || !this.rows.read(j.id)?.canRetry) return;
       if (this.rows.project(j.projectId)?.hosts.length !== 0) return this.#over(j, LOST);
-      await this.#opens(attempt, j.projectId);
+      await this.#opens(attempt, j.projectId, { signal: this.#closing.signal, progress: () => undefined });
       if (this.#isClosed || this.#p.isPaused() || !this.rows.retry(j.id, attempt)) return;
       const seconds = Math.max(1, Math.min(MOST_MINUTES * 60, Math.floor((j.untilAt - j.createdAt) / 1000)));
       await this.#send({
@@ -708,7 +741,7 @@ export class MacWork {
     if (j.way !== null) this.#p.ways()?.revoke(j.way.id);
   }
   #holdMac(): void {
-    this.#unhold ??= this.#p.life().hold('work');
+    this.#unhold ??= this.#p.life().hold();
   }
   #rest(): void {
     if (this.rows.going().length > 0) return;

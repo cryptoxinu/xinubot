@@ -284,9 +284,9 @@ export class Executor implements ToolExecutor {
   }
 
   /** Finds the tool and checks the call, before the policy hears of it (rule 16). */
-  async #prepare(at: At, c: ToolCall): Promise<Ready | Outcome> {
+  async #prepare(at: At, c?: ToolCall): Promise<Ready | Outcome> {
     const { name, operation, args } = at;
-    if (c.name === TOOL_CALL) {
+    if (c?.name === TOOL_CALL) {
       const envelope = this.#p.tools.all().find((t) => t.name === TOOL_CALL)?.operations['call'];
       const { op, rest } = fieldsOf(c.args);
       if (envelope === undefined || op !== 'call')
@@ -563,7 +563,11 @@ export class Executor implements ToolExecutor {
           labels: NONE,
           wait: { needs: 'limit', shown: 'mac_room', expiresAt: this.#p.clock.now() + 60_000 },
         };
-      return this.#metOwner(at, e, false) ?? neverRan(e);
+      const held = this.#metOwner(at, e, false);
+      // Only a shell call parked here, before dispatch, can start unchanged after hand-back.
+      if (at.name === 'own_mac' && held?.wait?.needs === 'owner_takeover')
+        return { ...held, wait: { ...held.wait, retry: 'mac_work' } };
+      return held ?? neverRan(e);
     }
   }
 
@@ -795,6 +799,24 @@ export class Executor implements ToolExecutor {
       // It may have ended in the very moment in which this stopped waiting for it.
       const { id } = action;
       action = this.#p.store().readTx((r) => readAction(r, id));
+    }
+    if (
+      action === undefined &&
+      !ending &&
+      !late &&
+      !stored.inputStarted &&
+      at.name === 'own_mac' &&
+      stored.wait?.needs === 'owner_takeover' &&
+      stored.wait.retry === 'mac_work'
+    ) {
+      if (this.#stands(at.ctx)) return this.#settle(at, null, { ...standsStill(), wait: stored.wait });
+      const ready = await this.#prepare(at);
+      if (!('tool' in ready)) return this.#settle(at, null, ready);
+      const judged = await this.#judge(at, ready);
+      if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
+      // Consume the retry before the first side effect. A crash must never send a job twice.
+      this.#steps.pend(at);
+      return this.#settle(at, ready.op, await this.#act(at, ready, judged));
     }
     // The wait of an effect is noted before its receipt. Without one the row says what became of it.
     if (stored.wait !== undefined && (action === undefined || action.state === 'confirmed')) {
