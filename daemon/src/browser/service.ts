@@ -10,7 +10,7 @@ import type { Helper } from '../helper/client.ts';
 import { installIdIn } from '../backup/claim.ts';
 import type { Clock } from '../ports.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
-import { isControlSite } from '../policy/hard-blocks.ts';
+import { type HomeDevice, isControlSite } from '../policy/hard-blocks.ts';
 import { isRuled, onwardOf } from '../policy/onward.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -350,7 +350,9 @@ export class Browser implements BrowserService {
       return e instanceof XinuError ? e.message : 'this site may not be used now';
     }
     // The owner signs in where the site leads them, which is often another address. No bot is there with them.
-    const why = this.sites.why(url, isByHand(o) ? null : site, this.#ordered.get(o));
+    const why = this.sites.why(url, isByHand(o) ? null : site, {
+      ...{ ordered: this.#ordered.get(o), home: o.home },
+    });
     if (why !== null) return why;
     if (url.protocol === 'http:' && this.#plain.get(o.id)?.has(url.origin) !== true)
       return 'it is not encrypted; the owner can allow it';
@@ -411,10 +413,10 @@ export class Browser implements BrowserService {
   // Tabs.
 
   async take(
-    w: { runId: string | null; space: string; as: TabAs; signingIn?: true },
+    w: { runId: string | null; space: string; as: TabAs; home?: HomeDevice; signingIn?: true },
     o: { wait?: boolean; signal?: AbortSignal } = {},
   ): Promise<OpenTab> {
-    const { runId, space, as } = w;
+    const { runId, space, as, home } = w;
     const mine = (): Site | null =>
       as === 'public'
         ? null
@@ -430,7 +432,7 @@ export class Browser implements BrowserService {
     const site = mine();
     const chrome = site === null ? space : this.sites.profileOf(site);
     const bound = site?.binding ?? null;
-    const tab = await this.tabs.lease({ runId, space, as, chrome, bound }, { wait, signal });
+    const tab = await this.tabs.lease({ runId, space, as, home, chrome, bound }, { wait, signal });
     this.#changed();
     return tab;
   }

@@ -13,6 +13,7 @@ import type { Duplex, Readable } from 'node:stream';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import { clearForSocket } from '../../own-socket.ts';
+import type { HomeDevice } from '../../policy/hard-blocks.ts';
 import { hostOf } from './addresses.ts';
 import type { DialOpts, GuardedDialer } from './dialer.ts';
 import type { HeldPorts } from './held-ports.ts';
@@ -37,6 +38,8 @@ export interface EgressRequest {
   localEndpoint?: string;
   /** Of Chrome alone: hosts that it does not get, such as those of the list of advertising. It can only refuse. */
   refuses?: (host: string) => boolean;
+  /** Of Chrome alone: this credential is for one device at home that the owner has signed, and opens nothing else (R-732). */
+  home?: HomeDevice;
 }
 /**
  * A name that no network knows. The proxy itself answers for it, once the credential is right: Chrome opens it before its
@@ -47,6 +50,8 @@ export interface EgressProxy {
   issue(s: EgressRequest): Promise<EgressCredential>;
   /** Also closes its open connections. */
   revoke(id: string): void;
+  /** Which device at home this address means; null when it means none, or nobody may be asked for its name. */
+  deviceAt(url: URL, isNamed: boolean): Promise<HomeDevice | null>;
 }
 export interface MachineRequest {
   space: string;
@@ -90,6 +95,7 @@ interface Issued {
   runId?: string;
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
+  home?: HomeDevice;
   refuses?: { has(host: string): boolean; as: 'advertising' | 'kept_place'; tell?: (host: string) => void };
   /**
    * The refused hosts that stand in the log already: a page asks for the same one hundreds of times. A program can make up
@@ -149,6 +155,8 @@ export interface ProxyParts {
   /** Where the socket for a bot's Mac lies. Without it there is no way out for one. */
   socket?: string;
   knowsHome?: () => Promise<boolean>;
+  /** Without it there is no way to a device at home. */
+  deviceAt?: EgressProxy['deviceAt'];
 }
 
 /**
@@ -176,6 +184,8 @@ export class Proxy implements EgressProxy, MachineProxy {
       throw new XinuError('policy_blocked', 'the owner has confirmed no model server of this name for it');
     if (s.refuses !== undefined && s.client !== 'chrome')
       throw new XinuError('invalid_argument', 'only Chrome has hosts that it does not get');
+    if (s.home !== undefined && (s.client !== 'chrome' || s.runId === undefined))
+      throw new XinuError('invalid_argument', 'only a page of a run is at a device at home');
     const hosts = s.client === 'chrome' ? null : new Set((s.allowedHosts ?? []).map(exactHost));
     // An install can be worded so that nobody recognises it. This way sees no path, so it cannot hold somebody to the one
     // package and version that the owner allowed, and it opens these to nobody (CHANGES 423).
@@ -186,6 +196,7 @@ export class Proxy implements EgressProxy, MachineProxy {
       ...(s.refuses === undefined ? {} : { refuses: { has: s.refuses, as: 'advertising' } }),
       ...(s.runId === undefined ? {} : { runId: s.runId }),
       ...(s.localEndpoint === undefined ? {} : { localEndpoint: s.localEndpoint }),
+      ...(s.home === undefined ? {} : { home: s.home }),
     });
     if (port === null) throw new XinuError('tool_failed', 'the way out has no port');
     return { ...login, host: '127.0.0.1', port };
@@ -213,6 +224,10 @@ export class Proxy implements EgressProxy, MachineProxy {
 
   knowsHome(): Promise<boolean> {
     return this.#p.knowsHome?.() ?? Promise.resolve(false);
+  }
+
+  deviceAt(url: URL, isNamed: boolean): Promise<HomeDevice | null> {
+    return this.#p.deviceAt?.(url, isNamed) ?? Promise.resolve(null);
   }
 
   #refuseShut(): void {
@@ -362,7 +377,13 @@ export class Proxy implements EgressProxy, MachineProxy {
       if (host === null || !c.hosts.has(host)) return refuse('not_allowed');
       if (!WEB_PORTS.includes(port)) return refuse('port');
     }
-    const o: DialOpts = { ...asker, signal, ...(isLocal ? { localEndpoint: local } : {}) };
+    const { home } = c;
+    if (home !== undefined && (host !== home.host || port !== home.port)) return refuse('not_allowed');
+    const o: DialOpts = {
+      ...{ ...asker, signal },
+      ...(isLocal ? { localEndpoint: local } : {}),
+      ...(home === undefined ? {} : { home }),
+    };
     return dialer.connect(given, port, o);
   }
 

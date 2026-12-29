@@ -18,6 +18,8 @@ export const ON_ORDER: Readonly<Record<string, string>> = {
   purchase:
     'This orders or pays, and no code has checked the sum. Look at what the page says before you allow it.',
   sign: 'This signs something in your name.',
+  home_device:
+    'This opens a device in your home network. Only this address and this port are let through, and nothing else in your home.',
 };
 /**
  * Tools with a wall of their own that no sheet opens: the sandbox of a command, and the reader that asks a service. The
@@ -181,6 +183,12 @@ export const PRIVATE_NETWORKS: readonly [string, number, 'ipv4' | 'ipv6'][] = [
   ['fe80::', 10, 'ipv6'],
   ['fec0::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
+];
+/** The numbers that homes give their devices, and nothing else of the ranges above (R-732). */
+export const HOME_NETWORKS: readonly [string, number][] = [
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
 ];
 /** Names that only a private network answers. A name without a dot is one of them. */
 export const PRIVATE_NAMES =

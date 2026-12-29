@@ -1,7 +1,7 @@
 import { BlockList, isIP } from 'node:net';
 import { userInfo } from 'node:os';
 import { posix } from 'node:path';
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject, Subject } from '@xinu/proto';
 import type { Case } from './case.ts';
 import {
   CONTROL_SITES,
@@ -9,6 +9,7 @@ import {
   GUARDED_FILE,
   GUARDED_PANES,
   GUARDED_PATHS,
+  HOME_NETWORKS,
   OWN_APPS,
   OWN_APP_NAMES,
   PASSWORD_MANAGERS,
@@ -44,6 +45,40 @@ const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
  */
 export const hardBlocks = (c: Case, dataRoot: string): string[] => [...new Set(blocksOf(c, dataRoot))];
 
+/** A device in the owner's home that a page may be opened from (R-732): the name or number in the address, and where it is. */
+export interface HomeDevice extends JsonObject {
+  host: string;
+  address: string;
+  port: number;
+}
+const homeNumbers = new BlockList();
+for (const [net, prefix] of HOME_NETWORKS) homeNumbers.addSubnet(net, prefix, 'ipv4');
+/** A number that homes give their devices. Whether one is there beside this Mac the way out says, before each connection. */
+export const isHomeNumber = (address: string): boolean =>
+  isIP(address) === 4 && homeNumbers.check(address, 'ipv4');
+
+/** The device that an act of the browser is at, as code found it. No other tool can reach one, and none is believed. */
+export function homeDeviceOf({ tool, target }: Pick<Case['a'], 'tool' | 'target'>): HomeDevice | null {
+  const { home } = target;
+  if (tool !== 'browser' || !isRecord(home)) return null;
+  const { host, address, port } = home;
+  const isWhole = typeof host === 'string' && typeof address === 'string' && typeof port === 'number';
+  return isWhole && isHomeNumber(address) ? { host, address, port } : null;
+}
+/** Whether this address is of that device, at that very port. */
+export function isAtDevice(url: URL, { host, port }: HomeDevice): boolean {
+  const usual = url.protocol === 'https:' || url.protocol === 'wss:' ? 443 : 80;
+  const name = url.hostname.toLowerCase().replace(/\.$/, '');
+  return name === host && (url.port === '' ? usual : Number(url.port)) === port;
+}
+/** What "always" on its sheet names: the number and the port, so a name that leads elsewhere later is asked about anew. */
+export function siteOfDevice(target: JsonObject): Subject[] {
+  const home = homeDeviceOf({ tool: 'browser', target });
+  const scheme = typeof target['url'] === 'string' ? URL.parse(target['url'])?.protocol : undefined;
+  if (home === null || (scheme !== 'http:' && scheme !== 'https:')) return [];
+  return [{ kind: 'site', origin: `${scheme}//${home.address}:${home.port}` }];
+}
+
 export const isPurchase = ({ risks, reach }: Case['a']): boolean =>
   risks.includes('purchase') || reach === 'money';
 
@@ -55,7 +90,9 @@ function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   yield* appBlocks(a.apps ?? []);
   yield* appBlocks(textsAt(a.target, new Set(['app', 'bundleid'])));
   if (a.subject?.kind === 'app') yield* appBlocks([a.subject.bundleId]);
-  if (a.address !== undefined) yield* addressBlocks(a.address.url, true);
+  const home = homeDeviceOf(a);
+  if (home !== null && a.operation === 'open') yield 'home_device';
+  if (a.address !== undefined) yield* addressBlocks(a.address.url, { strict: true, home });
   // A send goes through its connector: its target names people, and its text is for them.
   if (c.send !== null) return;
 
@@ -65,7 +102,7 @@ function* blocksOf(c: Case, dataRoot: string): Generator<string> {
     if (FIELD_KEYS.has(key) && SECRET_FIELDS.test(value.trim())) yield 'secret_field';
     if (CHORD_KEYS.has(key) && isDestructive(value)) yield 'key_chord';
     if (WORDS.has(key)) continue;
-    if (/^\s*[a-z][a-z0-9+.-]*:/i.test(value)) yield* addressBlocks(value.trim(), false);
+    if (/^\s*[a-z][a-z0-9+.-]*:/i.test(value)) yield* addressBlocks(value.trim(), { strict: false, home });
     if (!remote) yield* pathBlocks(value, { root: dataRoot, runId: a.runId });
   }
   if (isSecure(a.target) || isSecure(jsonOf(a.payload))) yield 'secret_field';
@@ -109,8 +146,14 @@ export function isPrivateHost(name: string): boolean {
   return !host.includes('.') || host.split('.').includes('') || PRIVATE_NAMES.test(host);
 }
 
-/** `strict`: this is where the action goes, so an address that cannot be read or is of another kind is blocked too. */
-function* addressBlocks(text: string, strict: boolean): Generator<string> {
+/**
+ * `strict`: this is where the action goes, so an address that cannot be read or is of another kind is blocked too. `home`:
+ * the one device at home that it is at.
+ */
+function* addressBlocks(
+  text: string,
+  { strict, home }: { strict: boolean; home: HomeDevice | null },
+): Generator<string> {
   const url = URL.parse(text);
   if (url === null) {
     if (strict) yield 'address';
@@ -123,7 +166,8 @@ function* addressBlocks(text: string, strict: boolean): Generator<string> {
     if (strict) yield 'address';
     return;
   }
-  if (url.hostname === '' || isPrivateHost(url.hostname)) yield 'private_address';
+  const isInside = url.hostname === '' || isPrivateHost(url.hostname);
+  if (isInside && (home === null || !isAtDevice(url, home))) yield 'private_address';
   if (url.username !== '' || url.password !== '') yield 'address';
   if (isControlSite(url)) yield 'control_site';
 }

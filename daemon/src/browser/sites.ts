@@ -2,7 +2,7 @@ import type { Json } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
+import { type HomeDevice, isAtDevice, isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { siteKey } from '../policy/named-sites.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
 import { type Doubt, doubtOf, hasOwnersWord, isBegunByOwner } from '../policy/steps.ts';
@@ -232,13 +232,23 @@ export class Sites {
 
   /**
    * Why no bot may be at this address; null when it may. `ordered`: the site whose control page the owner has let this tab
-   * open with a sheet (R-711). What they closed to bots themselves stays closed: that they change in Settings.
+   * open with a sheet (R-711). `home`: the one device at home that this tab is for (R-732). What they closed to bots
+   * themselves stays closed: that they change in Settings.
    */
-  why(url: URL, site: Site | null, ordered?: string): string | null {
+  why(
+    url: URL,
+    site: Site | null,
+    { ordered, home }: { ordered?: string | undefined; home?: HomeDevice | undefined } = {},
+  ): string | null {
     if (url.protocol === 'about:' && url.href === 'about:blank') return null;
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'it is no address of the web';
     if (url.username !== '' || url.password !== '') return 'it holds a name or a password';
-    if (isPrivateHost(url.hostname)) return 'it is inside a private network';
+    if (home !== undefined)
+      return isAtDevice(url, home)
+        ? null
+        : 'this tab is for one device at home and one port of it: open anything else in a new tab';
+    if (isPrivateHost(url.hostname))
+      return 'it is inside a private network: use `open` without `tab`, and the owner sees a card first';
     if (this.#isOwnControl(url.hostname))
       return 'the owner has closed this site to bots: they can open it again in Settings';
     if (isControlSite(url) && url.origin !== ordered)

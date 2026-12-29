@@ -10666,8 +10666,8 @@ lock off, everything is as it was before there was one.
 4. **A signature covers what stood on the sheet.** A guarded thing that the act meets later and the sheet did not name
    still blocks it.
 5. **Closed whoever orders it:** what holds the bot together (its keys, log, lock and vault, and its own apps). The bot says
-   that the owner changes this in the app. Closed too are addresses inside the home network, which the network layer
-   refuses for every caller, and an act that nobody could describe.
+   that the owner changes this in the app. Closed too is an act that nobody could describe, and every address inside a
+   private network but the one that R-732 lets through.
 6. **In a routine, under a mandate and in work left behind** by a removed device nobody is there to say whether it was
    ordered. So a guarded act that the signed order does not cover is one sheet with the same two choices, and never a silent
    no. That step waits for the answer, other work goes on, and without an answer in its time the act is left out. What the
@@ -10755,3 +10755,27 @@ one that a routine or the program began.
 
 *Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`,
 `test/telegram/ordered.test.ts`, `test/telegram/app-only.test.ts`.
+
+**R-732. A page of a device at home opens by the owner's order (AM).** Until now a bot could open no router and no network
+drive, whoever asked. It narrows SEC-075 and point 5 of R-711 for this one case.
+
+1. **One sheet.** When the owner orders such a page, the sheet names its whole address, the number of the device, the port and
+   what is wanted. The choices are "once", "always" and no. Without an order it blocks as before, also where a page, a mail or
+   another bot names the address. Where nobody can say, and in a routine, it is the same one sheet.
+2. **What a device at home is.** It has a number of the ranges that homes use, and it stands beside this Mac in a network of
+   the Mac's own cable or air. This Mac is none by any of its numbers, nor is loopback, a link-local or metadata address, a
+   virtual machine or a tunnel, or a network behind another router. A name is asked for only where the owner wrote it, and one
+   bad answer refuses it.
+3. **The number is pinned.** What was signed is the number, not the name. The way out connects to that number and that port,
+   asks nobody for the name again, and looks at each connection anew whether the number still is a device at home.
+4. **Its pages stand alone.** They have a context of Chrome and a credential of their own, and that credential opens nothing
+   else: no other device, no other port and nothing of the internet. No page of the web is ever beside them, and none can lead
+   there. What is read there is private and from outside.
+5. **"Always" is a line among what the owner has allowed,** for this number and this port, and can be taken back there. It
+   counts in a chat in which nothing from outside or private stands. In any other the order of the owner is one sheet.
+6. **Only the browser has this way.** The page reader, a command and every other tool stay closed. The bot is told to do it
+   with the browser.
+7. **macOS has the last word.** Xinu Host needs "Local Network" for it. Where the device gives no page, the bot says so and
+   names that switch.
+
+*Tests:* `test/web/home-device.test.ts`, `test/policy/home-device.test.ts`, `test/browser/home-device.test.ts`.

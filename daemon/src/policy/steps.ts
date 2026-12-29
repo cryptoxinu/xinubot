@@ -56,13 +56,18 @@ export const opensOnOrder = (c: Case, rules: readonly Fired[]): boolean =>
 /** The hard blocks that stand on the sheet of a stored action. Any other one still blocks it. */
 export const onSheet = ({ rules }: Pick<Decision, 'rules'>): Fired[] => rules.filter((r) => r.step === 1);
 
+/** A device at home, the one sheet that offers "always" (R-732). */
+export const isHomeSheet = (rules: readonly Fired[]): boolean =>
+  rules.length > 0 && rules.every((r) => nameOf(r) === 'home_device');
 const nameOf = ({ ruleId }: Fired): string => ruleId.slice(HARD.length);
 /** What the bot is told of such a block, and null where it says no more than its name. */
 export function hardRefusal(rules: readonly Fired[], tool = ''): string | null {
   const [rule] = onSheet({ rules: [...rules] });
   if (rule === undefined) return null;
   const why = OTHER_TOOL.has(tool) ? BY_OTHER_TOOL : NOT_ORDERED;
-  return BOTS_OWN[nameOf(rule)] ?? (opens(rule) ? why : null);
+  // A device at home opens in the browser alone, too.
+  const isElsewhere = opens(rule) || (tool === 'web_fetch' && nameOf(rule) === 'private_address');
+  return BOTS_OWN[nameOf(rule)] ?? (isElsewhere ? why : null);
 }
 
 /**

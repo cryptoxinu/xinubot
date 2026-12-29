@@ -94,7 +94,8 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
     throw new XinuError('stale_policy', 'nothing allows this action');
 
   // Under the policy no grant may help now, and under a grant only that one.
-  const judged = judge(c, { dataRoot: o.dataRoot, grant });
+  const sheet = onSheet(a.decision);
+  const judged = judge(c, { dataRoot: o.dataRoot, grant, ...(sheet.length === 0 ? {} : { sheet }) });
   const { decision } = judged;
   if (copies.some((x) => x.rule === 'dup.unresolved')) throw duplicate(o, c, judged);
   if (decision.answer !== 'allow') throw new StricterAnswer(decision, traceOf(o, c, judged));

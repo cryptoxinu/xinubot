@@ -2,9 +2,11 @@ import { lookup } from 'node:dns/promises';
 import { type Socket, connect as connectTo, isIP } from 'node:net';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
+import type { HomeDevice } from '../../policy/hard-blocks.ts';
 import type { Clock } from '../../ports.ts';
 import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
 import { homeAddresses, isOutside } from './home-address.ts';
+import { deviceAt, refusedDevice } from './home-device.ts';
 import type { Asker, EgressLog, OpenLine } from './log.ts';
 import { OneLookUp } from './one-look-up.ts';
 import { ownLine } from './own-line.ts';
@@ -13,6 +15,8 @@ export interface DialOpts extends Asker {
   signal?: AbortSignal;
   /** The one address of this Mac that may be reached: a model server that the owner confirmed (rule 33). */
   localEndpoint?: { host: string; port: number };
+  /** Of Chrome alone: the one device at home that the owner has signed. It goes to this number and nowhere else (R-732). */
+  home?: HomeDevice;
   /** For what the owner has just signed: it goes out also while Xinu Bot is paused. A pause after it still cuts it. */
   whilePaused?: true;
 }
@@ -23,7 +27,7 @@ export interface GuardedDialer {
   dated?(host: string, date: string | undefined, askedAt: number): void;
 }
 
-/** What touches the network. Tests put their own in its place; there is no switch that lets a private address pass. */
+/** What touches the network. Tests put their own in its place; only `home` lets one private address pass. */
 export interface NetworkParts {
   resolve(host: string): Promise<string[]>;
   open(address: string, port: number): Socket;
@@ -134,7 +138,9 @@ export class Dialer implements GuardedDialer {
         ? host === 'localhost'
           ? ['127.0.0.1', '::1']
           : [host]
-        : await this.#checked(host, over.signal, refuse, client);
+        : o.home === undefined
+          ? await this.#checked(host, over.signal, refuse, client)
+          : [this.#device(o.home, { host, port, client }, refuse)];
       let last: unknown;
       for (const [i, address] of addresses.entries()) {
         if (this.#pauses !== pauses) return refuse('paused', paused());
@@ -152,6 +158,28 @@ export class Dialer implements GuardedDialer {
         }
       }
       throw over.why() ?? last;
+    } finally {
+      over.end();
+    }
+  }
+
+  /** The number that the owner has signed, looked at anew: nobody is asked for the name again, so it leads nowhere else. */
+  #device(home: HomeDevice, to: { host: string; port: number; client: string }, refuse: Refuse): string {
+    if (to.client !== 'chrome' || to.host !== home.host || to.port !== home.port)
+      return refuse('not_allowed');
+    const why = refusedDevice(home.address, this.#net.own());
+    return why === null ? home.address : refuse(why);
+  }
+  /** Which device at home this address means (R-732). `isNamed`: the owner has written its name, so it is looked up. */
+  async deviceAt(url: URL, isNamed: boolean): Promise<HomeDevice | null> {
+    if (this.#isPaused()) return null;
+    const over = this.#deadline();
+    const resolve = (host: string): Promise<string[]> =>
+      until(over.signal, this.#net.resolve(host)).catch((): string[] => []);
+    try {
+      return await deviceAt(url, hostOf(url.hostname), {
+        ...{ own: this.#net.own(), resolve: isNamed ? resolve : null },
+      });
     } finally {
       over.end();
     }

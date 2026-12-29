@@ -28,7 +28,7 @@ import { mcpServer } from './settings.ts';
 import { type Asking, answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { PURCHASE, isPaidByRoutine } from './routine-pays.ts';
 import { standingOrderOf } from './standing-order.ts';
-import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
+import { type Fired, blockOf, carriesOn, doubtOf, isHomeSheet, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
 import type { Decision, OwnOrder } from './types.ts';
 
@@ -188,7 +188,8 @@ function judgeAlone(
   ];
 
   const asks = asksOf(asking);
-  const onFloor = sheet.length > 0 || asks.some((a) => a.list === 'signature');
+  const isHome = isHomeSheet(sheet);
+  const onFloor = (sheet.length > 0 && !isHome) || asks.some((a) => a.list === 'signature');
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const mayBeTold = tight.disclosure === 'ask' || tight.carries;
@@ -215,9 +216,10 @@ function judgeAlone(
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
   const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
-  const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
+  const wanted = isHome || start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
+  const isLetIn = isHome && match.grant !== null;
   // What the term itself would cover is no other reason to ask, so that the card names the limit.
   const body = (match.grant ?? match.limited?.grant)?.body;
   if (match.grant !== null) log.push({ step: 6, ruleId: grantRule(match.grant), answer: 'allow' });
@@ -241,7 +243,7 @@ function judgeAlone(
   // The owner has said "Always" to this tool of a server, and it asks only for what the chat has read since (R-539).
   const taskFirst = mcpServer(c.a.tool) !== null && match.grant !== null && (left.tainted || left.disclosure);
   const tightened = step7.some(([, asks]) => asks);
-  const isFree = start.answer === 'allow' && conditions.length === 0;
+  const isFree = start.answer === 'allow' && conditions.length === 0 && !isHome;
   const allowed = !onFloor && !tightened && (isFree || match.grant !== null);
   const stopped = match.limited === null ? null : { ...match.limited, alone: !tightened };
   const covers: GrantSwitch[] = [
@@ -261,12 +263,13 @@ function judgeAlone(
       ...choicesFor(c, allowed, {
         ...{ onFloor, uncovered, conditions, stopped, taskFirst },
         isErrand: errand !== null,
+        ...(isHome ? { home: need.tainted || need.disclosure ? 'once' : 'always' } : {}),
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
       ...(order === null ? {} : { order }),
     },
-    log,
+    log: isLetIn ? log.map((l) => (l.step === 1 ? { ...l, answer: 'allow' } : l)) : log,
     limited: match.limited,
     outward: tight.outward,
   };
@@ -297,6 +300,8 @@ interface Asked {
   taskFirst: boolean;
   /** It only looks something up on a site: one card for the site, for this task, for good, or not. */
   isErrand: boolean;
+  /** It opens a device at home: "always" is there only where nothing from outside or private stands in the chat (R-732). */
+  home?: 'once' | 'always';
 }
 function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
   if (allowed) return { choices: [] };
@@ -337,6 +342,10 @@ function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   }
   if (o.isErrand && o.conditions.length === 0) return ['task', 'always', 'never', 'deny'];
   const [subject] = c.subjects;
+  if (o.home !== undefined) {
+    const mayStay = o.home === 'always' && !o.uncovered && o.conditions.length === 0 && subject !== undefined;
+    return ['once', ...(mayStay ? (['always'] as const) : []), 'deny'];
+  }
   const isTerm = !o.uncovered && mayBeGranted(c) && subject !== undefined && canCover(subject, o.conditions);
   const more = isTerm ? (['always'] as const) : [];
   // Only a term answers a reason of step 4, and work of a mandate is answered by its sheet alone.

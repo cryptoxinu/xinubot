@@ -135,6 +135,19 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
   const asked = plainAddress(url)?.href;
   return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
 }
+/**
+ * Whether the owner wrote this name of a host in this thread or in the one that gave it its task: "open fritz.box", "my nas".
+ * It says that the name is theirs, so that asking for it tells nobody anything, and not that they ordered something.
+ */
+export function isNamedByOwner(r: Reader, threadId: string, host: string): boolean {
+  const names = (text: string): boolean =>
+    (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.-]*/gu) ?? []).some(
+      (word) => word.replace(/[.-]+$/, '') === host,
+    );
+  return threadsAbove(r, threadId).some((id) =>
+    messagesIn(r, id).some((m) => m.own && m.blocks.flatMap(ownParts).some(names)),
+  );
+}
 function ownAddresses(r: Reader, threadId: string): URL[] {
   const blocks = threadsAbove(r, threadId).flatMap((id) =>
     messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
