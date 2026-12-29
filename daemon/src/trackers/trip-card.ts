@@ -2,7 +2,7 @@ import type { Json, Labels, TripCard, TripSegment } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { TRIPS } from './domains.ts';
-import { type Gap, gapsOf } from './gaps.ts';
+import { type Gap, gapsAmong } from './gaps.ts';
 import { labelsOfRows } from './query.ts';
 import { findCollection, liveRows, maySee } from './rows.ts';
 import { type Segment, type When, dayOfWhen, hourOfWhen, ofTrip, segmentOf } from './segments.ts';
@@ -41,11 +41,12 @@ export function tripOf(r: Reader, space: string, name: string): Trip | null {
   const c = findCollection(r, space, TRIPS);
   if (c === null) return null;
   const rows = liveRows(r, c);
-  const parts = ofTrip(name, rows.map(segmentOf));
+  const all = rows.map(segmentOf);
+  const parts = ofTrip(name, all);
   const [first] = parts;
   if (first === undefined) return null;
-  const gaps = gapsOf(parts);
-  const ids = new Set(parts.map((s) => s.id));
+  const gaps = gapsAmong(parts, all);
+  const ids = new Set([...parts.map((s) => s.id), ...gaps.flatMap((g) => g.beside ?? [])]);
   return {
     card: {
       ...{ trip: first.trip, space, segments: parts.map(partOf) },

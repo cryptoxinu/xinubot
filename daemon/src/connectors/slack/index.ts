@@ -482,6 +482,7 @@ export class SlackConnector {
     a: Account,
     of: Conversation,
     threadTs: string,
+    previous?: readonly Read[],
   ): Promise<{ all: Read[]; leftOut: number | null }> {
     const begin = await this.#replies(c, a, of, threadTs, { most: PAGE });
     if (textIn(begin.items[0], 'ts') !== threadTs)
@@ -489,7 +490,14 @@ export class SlackConnector {
     if (begin.isWhole) return { all: await this.read(c, a, of, begin.items.filter(isSaid)), leftOut: 0 };
     const root = begin.items.find((m) => textIn(m, 'ts') === threadTs);
     if (root === undefined) throw new XinuError('provider_error', 'Slack did not say how this thread began');
-    const { newest, isNext } = await this.#newestReplies(c, a, of, root, begin.items);
+    const { newest, isNext } = await this.#newestReplies(
+      c,
+      a,
+      of,
+      root,
+      begin.items,
+      previous !== undefined && previous.length > 2 * PAGE ? previous.at(-NEWEST - 1)?.ts : undefined,
+    );
     const raw = [...(isNext ? begin.items : [root]), ...newest];
     const count = Number(root['reply_count'] ?? 0) || 0;
     const between = count - newest.length;
@@ -508,6 +516,7 @@ export class SlackConnector {
     of: Conversation,
     root: RawMessage,
     begin: readonly RawMessage[],
+    nearEnd?: string,
   ): Promise<{ newest: RawMessage[]; isNext: boolean }> {
     const threadTs = textIn(root, 'ts');
     const latest = textIn(root, 'latest_reply');
@@ -520,7 +529,11 @@ export class SlackConnector {
     let early = micros(end);
     let late = micros(isTs(latest) ? latest : tsAt(this.#p.clock.now()));
     let newest: RawMessage[] = [];
-    let after = end;
+    // On the next look, try the previous boundary first. Slack still supplies the newest words.
+    let after =
+      nearEnd !== undefined && compareTs(nearEnd, end) > 0 && isTs(latest) && compareTs(nearEnd, latest) < 0
+        ? nearEnd
+        : end;
     for (let n = 0; n < MOST_LOOKS; n += 1) {
       const page = await this.#replies(c, a, of, threadTs, { after, most: PAGE });
       const items = page.items.filter((m) => textIn(m, 'ts') !== threadTs);
