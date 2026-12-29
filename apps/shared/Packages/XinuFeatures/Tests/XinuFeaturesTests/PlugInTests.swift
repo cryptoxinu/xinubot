@@ -196,7 +196,7 @@ import XinuSync
     }
     #expect(try skill("sowing", scene).enabled && !skill("watering", scene).enabled)
     #expect(
-      PlugInWords.line(try #require(scene.model.plugIn("garden-helper"))) == "1 of 3 skills on")
+      PlugInWords.line(try #require(scene.model.plugIn("garden-helper"))) == "1 of 3 on")
   }
 
   @Test func aNoTakesTheNewOneAwayAndNeedsNoFace() async throws {
