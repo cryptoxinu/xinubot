@@ -85,12 +85,18 @@
       changes.append((part, change))
       return also
     }
-    public func findDevices() async throws -> Millis { view.asOf + 30_000 }
+    /// The houses in which somebody looked, and into which something was added.
+    public private(set) var places: [DeviceId?] = []
+    public func findDevices(in home: DeviceId?) async throws -> Millis {
+      places.append(home)
+      return view.asOf + 30_000
+    }
     public func pair(
-      candidate: String?, code: String?, as op: UUID
+      candidate: String?, code: String?, as op: UUID, in home: DeviceId?
     ) async throws -> HousePairAnswer {
       codes.append(code)
       pairs.append(op)
+      places.append(home)
       if !pairFails.isEmpty { throw pairFails.removeFirst() }
       return pairing
     }

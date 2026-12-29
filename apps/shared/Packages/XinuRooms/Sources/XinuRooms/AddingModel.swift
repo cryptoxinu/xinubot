@@ -22,6 +22,8 @@ final class AddingModel {
 
   private(set) var step = Step.list
   private(set) var isListening = false
+  /// The house elsewhere that it is added in. Nil: that of the server.
+  private(set) var home: DeviceId?
   /// Said under the list when something did not work there.
   private(set) var problem: String?
   /// What else a change of the new thing did, in the server's words.
@@ -57,28 +59,51 @@ final class AddingModel {
   /// that: on the first evening everything is heard for the first time.
   static func isShared(_ thing: HouseCandidate) -> Bool { thing.sign == "matter" }
 
-  private var candidates: [HouseCandidate] { rooms?.view?.candidates ?? [] }
+  private var candidates: [HouseCandidate] {
+    (rooms?.view?.candidates ?? []).filter { $0.home == home }
+  }
+
+  /// The houses to choose from, by name. Empty while there is one alone.
+  var houses: [(home: DeviceId?, name: String)] {
+    let others = rooms?.elsewhere ?? []
+    return others.isEmpty ? [] : [(nil, "Home")] + others.map { ($0.id, $0.name) }
+  }
+  private var elsewhere: HouseElsewhere? { rooms?.elsewhere.first { $0.id == home } }
+  var isAway: Bool {
+    elsewhere.map { $0.place != .here } ?? (rooms?.view?.place == .away)
+  }
+
+  /// Another house: what is heard there stands on the page from then on.
+  func look(in home: DeviceId?) async {
+    guard step == .list, home != self.home, !isListening else { return }
+    self.home = home
+    problem = nil
+    await listen()
+  }
   private func canAdd(_ thing: HouseCandidate) -> Bool {
     thing.way == .code || thing.way == .nothing
   }
 
   /// "6 things can be heard at home."
   var sentence: String {
-    if rooms?.view?.place == .away { return rooms?.view?.line ?? HouseWords.notHome }
+    if isAway { return elsewhere?.line ?? rooms?.view?.line ?? HouseWords.notHome }
+    let place = elsewhere.map { "in “\($0.name)”" } ?? "at home"
     let count = candidates.count
     if count > 0 {
-      return count == 1 ? "1 thing can be heard at home." : "\(count) things can be heard at home."
+      return count == 1
+        ? "1 thing can be heard \(place)." : "\(count) things can be heard \(place)."
     }
-    return isListening ? "Listening for things at home." : "Nothing new can be heard at home."
+    return isListening ? "Listening for things \(place)." : "Nothing new can be heard \(place)."
   }
 
   /// Asks the server to listen, and returns when it has done so.
   func listen() async {
-    guard rooms?.view?.place == .here, !isListening else { return }
+    let isThere = elsewhere.map { $0.place == .here } ?? (rooms?.view?.place == .here)
+    guard isThere, !isListening else { return }
     isListening = true
     problem = nil
     do {
-      let until = try await host.findDevices()
+      let until = try await host.findDevices(in: home)
       let left = max(0, until - (rooms?.view?.asOf ?? until))
       try? await clock.sleep(for: min(.milliseconds(left), Self.longest))
     } catch { problem = Self.words(error) }
@@ -153,7 +178,7 @@ final class AddingModel {
     var hasLeft = false
     while true {
       do {
-        return try await host.pair(candidate: candidate, code: code, as: op)
+        return try await host.pair(candidate: candidate, code: code, as: op, in: home)
       } catch let error as HouseError where error == .noWord || (error == .notSent && hasLeft) {
         hasLeft = true
         try Task.checkCancellation()

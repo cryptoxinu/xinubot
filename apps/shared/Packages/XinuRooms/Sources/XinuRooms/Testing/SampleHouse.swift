@@ -69,6 +69,23 @@
       return house
     }
 
+    public static let lake: DeviceId = "dev_01JZ0000000000000000000LAP"
+    /// A small house at home, and one at a lake, in which another Mac of the owner stands.
+    public static func two(now: Millis = evening) -> SampleHouse {
+      var house = small(now: now)
+      let own = house.view.parts.count
+      house.room("Porch") {
+        $0.light("Reading lamp", level: 30, light: 2700)
+        $0.part("Lake door", .lock, [(.lock, .string("locked"))])
+      }
+      for index in house.view.parts.indices.dropFirst(own) { house.view.parts[index].home = lake }
+      house.view.rooms[house.view.rooms.count - 1].home = lake
+      house.view.homes = [
+        HouseElsewhere(id: lake, name: "Lake house", place: .here, line: "1 thing is on.")
+      ]
+      return house
+    }
+
     /// Three speakers: two play the same, and the third is still.
     public static func speakers(now: Millis = evening) -> SampleHouse {
       var house = SampleHouse(now: now)

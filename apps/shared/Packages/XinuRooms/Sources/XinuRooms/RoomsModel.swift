@@ -36,6 +36,10 @@ public final class RoomsModel {
     public let id: RoomId
     public let name: String
     public let parts: [HousePart]
+    /// The house elsewhere that it is in. Nil: that of the server.
+    public var home: DeviceId?
+    /// It stands for the things that have no room yet.
+    var isLoose = false
   }
 
   let host: any HouseHost
@@ -111,20 +115,43 @@ public final class RoomsModel {
   public var isKnown: Bool { view != nil }
   public var hasDevices: Bool { view?.parts.isEmpty == false }
 
-  /// Every room in the owner's order, also an empty one. What has no room yet stands at the end.
+  /// The rooms of the house of the server, and after them those of each house elsewhere.
   public var rooms: [Room] {
+    rooms(in: nil) + elsewhere.flatMap { rooms(in: $0.id) }
+  }
+
+  /// The houses of the owner in which another Mac of theirs stands (R-683).
+  var elsewhere: [HouseElsewhere] { view?.homes ?? [] }
+
+  func parts(in home: DeviceId?) -> [HousePart] {
+    (view?.parts ?? []).filter { $0.home == home }
+  }
+
+  /// Every room in the owner's order, also an empty one. What has no room yet stands at the end.
+  func rooms(in home: DeviceId?) -> [Room] {
     guard let view else { return [] }
-    let parts = Dictionary(grouping: view.parts, by: \.room)
+    let parts = Dictionary(grouping: self.parts(in: home), by: \.room)
       .mapValues { $0.sorted { ($0.order, $0.name, $0.id) < ($1.order, $1.name, $1.id) } }
     let known = Set(view.rooms.map(\.id))
     let loose = parts.filter { $0.key.map { !known.contains($0) } ?? true }.values.flatMap(\.self)
-    return view.rooms.sorted { ($0.order, $0.name) < ($1.order, $1.name) }
-      .map { Room(id: $0.id, name: $0.name, parts: parts[$0.id] ?? []) }
-      + (loose.isEmpty ? [] : [Room(id: "", name: "No room yet", parts: loose)])
+    return view.rooms.filter { $0.home == home }
+      .sorted { ($0.order, $0.name) < ($1.order, $1.name) }
+      .map { Room(id: $0.id, name: $0.name, parts: parts[$0.id] ?? [], home: home) }
+      + (loose.isEmpty
+        ? []
+        : [
+          Room(id: home ?? "", name: "No room yet", parts: loose, home: home, isLoose: true)
+        ])
   }
 
   var sum: HouseSum? {
-    view.map { HouseSum(parts: $0.parts, place: $0.place, line: $0.line) }
+    view.map { HouseSum(parts: parts(in: nil), place: $0.place, line: $0.line) }
+  }
+
+  /// A house elsewhere, whose Mac answers and stands in it.
+  func sum(of home: HouseElsewhere) -> HouseSum? {
+    guard home.place == .here, !isStale else { return nil }
+    return HouseSum(parts: parts(in: home.id), place: .here, line: home.line)
   }
 
   /// The door that nobody knows about.
@@ -133,7 +160,14 @@ public final class RoomsModel {
   func part(_ id: PartId) -> HousePart? { view?.parts.first { $0.id == id } }
 
   func roomName(of part: HousePart) -> String? {
-    view?.rooms.first { $0.id == part.room }?.name
+    let room = view?.rooms.first { $0.id == part.room }?.name
+    let words = [room, houseName(part.home)].compactMap(\.self)
+    return words.isEmpty ? nil : words.joined(separator: ", ")
+  }
+
+  /// Nil for the house of the server, whose name nobody needs.
+  func houseName(_ home: DeviceId?) -> String? {
+    home.flatMap { home in elsewhere.first { $0.id == home }?.name }
   }
 
   /// What is on its way to a part: the owner's own act first.
@@ -145,7 +179,9 @@ public final class RoomsModel {
   /// The things for the strip on Home: what a tap can switch, first those that the owner uses most and then in the order
   /// of the rooms. What is to be left alone is never one tap away.
   public var often: [HousePart] {
-    let all = rooms.flatMap(\.parts)
+    // What stands in another house is not one tap away from the list of bots, unless there is nothing at home.
+    let home = rooms(in: nil).flatMap(\.parts)
+    let all = home.isEmpty ? rooms.flatMap(\.parts) : home
     let switches = all.filter {
       !$0.isGuarded && !$0.leaveAlone && ($0.moves(.power) || $0.moves(.cover))
     }
@@ -530,8 +566,16 @@ extension RoomsModel {
       ? HouseWords.reconnecting : "\(HouseWords.noWay) This is how it was \(time.at(asOf))."
   }
 
+  /// The sentence below the name of a house elsewhere. How sure its things are says each of them.
+  func sentence(of home: HouseElsewhere) -> String {
+    isStale ? "This is how it was \(time.at(asOf))." : sum(of: home)?.sentence ?? home.line
+  }
+
   /// The line of the strip on Home.
   var shortLine: String {
+    if !isStale, parts(in: nil).isEmpty, let first = elsewhere.first {
+      return sum(of: first)?.short ?? "\(first.name) is out of reach"
+    }
     guard isStale else { return sum?.short ?? "" }
     return host.link.isLive || host.link == .connecting ? "Reconnecting" : "No way to the server"
   }
@@ -551,7 +595,7 @@ extension RoomsModel {
   /// At the end of the page: "13 things in 6 rooms".
   var countLine: String {
     let count = view?.parts.count ?? 0
-    let rooms = rooms.count { !$0.id.isEmpty && !$0.parts.isEmpty }
+    let rooms = rooms.count { !$0.isLoose && !$0.parts.isEmpty }
     let things = Self.things(count)
     return rooms == 0 ? things : "\(things) in \(rooms == 1 ? "1 room" : "\(rooms) rooms")"
   }

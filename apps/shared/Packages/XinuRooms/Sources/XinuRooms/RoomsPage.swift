@@ -104,7 +104,11 @@ struct RoomsList: View {
         .padding(.horizontal, Self.words).padding(.top, Space.m)
     }
     if model.hasDevices {
-      if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
+      rooms(in: nil)
+      ForEach(model.elsewhere, id: \.id) { home in
+        head(home)
+        rooms(in: home.id)
+      }
       Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
         .frame(maxWidth: .infinity).padding(.top, Space.xl)
         .accessibilityIdentifier("rooms.count")
@@ -119,6 +123,26 @@ struct RoomsList: View {
   /// Words begin a little inside the tiles on the phone, and at their edge in the window.
   private static var words: CGFloat { Compat.isPhone ? Space.page : Size.House.side }
 
+  @ViewBuilder private func rooms(in home: DeviceId?) -> some View {
+    let rooms = model.rooms(in: home)
+    if Compat.isPhone { ForEach(rooms) { room($0) } } else if !rooms.isEmpty { wide(rooms) }
+  }
+
+  /// The name of a house elsewhere, and how it is there.
+  private func head(_ home: HouseElsewhere) -> some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Text(verbatim: home.name).font(Letters.heading).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.house.\(home.name)")
+      Text(verbatim: model.sentence(of: home)).font(Letters.second).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("rooms.house.line")
+      if let part = model.sum(of: home)?.unknown.first {
+        CheckAgain(model: model, part: part).padding(.top, Space.s)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.horizontal, Self.words).padding(.top, Space.xxl)
+  }
+
   @ViewBuilder private func room(_ room: RoomsModel.Room) -> some View {
     head(room).padding(.horizontal, Size.House.side)
     TileGrid(
@@ -129,11 +153,11 @@ struct RoomsList: View {
     .padding(.horizontal, Size.House.side)
   }
 
-  private var wide: some View {
+  private func wide(_ rooms: [RoomsModel.Room]) -> some View {
     RoomGrid(
       across: Size.House.across, least: Size.House.leastTile, spacing: Size.House.gap
     ) {
-      ForEach(model.rooms) { room in
+      ForEach(rooms) { room in
         head(room).headOfRoom()
         tiles(room)
       }
