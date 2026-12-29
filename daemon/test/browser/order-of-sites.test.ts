@@ -408,7 +408,20 @@ test('sites.joined: what the owner writes to a routine at work is their order at
   model.says = no;
   assert.match(await signsIn(OTHER), /^ask .*floor\.new_site/, 'one sheet, and no refusal');
   assert.match(await look(OTHER), /^ask .*errand\.site/);
+
+  // The login that they ordered serves this work, and the next run of the routine needs their list.
+  model.says = yes;
+  const done = await x.p.propose(w.ctx, await callOf(w.run.id, 'in', SHOP));
+  assert.equal(done.action?.state, 'approved');
+  const chosen = x.browser.chooseSite(SPACE, SHOP, { runId: w.run.id });
+  const account = chosen !== null && 'account' in chosen ? chosen.account : assert.fail('nothing was chosen');
+  const uses = (runId: string): string =>
+    x.browser.sites.need(account, { runId, space: SPACE, signingIn: true }).account;
+  assert.equal(uses(w.run.id), account);
   await w.end();
+  const next = await beganItself(x, 'automation');
+  assert.throws(() => uses(next.run.id), /has not said yet/);
+  await next.end();
 });
 
 test('sites.joined: in work that began by itself a login of theirs is one card once they have written there', async (t) => {

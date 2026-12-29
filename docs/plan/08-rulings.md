@@ -10701,6 +10701,7 @@ one that a routine or the program began.
 
 10. Every place asks for a message of theirs in this run or the one it came from, and `ownerOrder` reads whether it orders this
     very act. What the run does by itself beside that message stays what it was: it needs a signature or one sheet, a login
-    opens for it by a signed list alone, and that the owner connected a site is no yes for its searches.
+    opens for it by a signed list alone, or where they had this very work sign in, and that the owner connected a site is no
+    yes for its searches.
 
 *Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`.

@@ -60,9 +60,18 @@ export function signInTool(p: SignInParts): Tool {
     };
   }
 
-  async function signIn(site: Site, ctx: ToolContext): Promise<ToolResult> {
-    const { account } = site;
+  async function signIn(account: string, ctx: ToolContext): Promise<ToolResult> {
     const { runId, space, signal } = ctx;
+    // Until a way of code has the login, no more than a page was opened, and a failure says that nothing was done.
+    let isBare = true;
+    const failed = (e: unknown): unknown =>
+      isBare && e instanceof XinuError ? withMore(e, { applied: false }) : e;
+    let site: Site;
+    try {
+      site = browser.siteFor(account, { runId, space, signingIn: true });
+    } catch (e) {
+      throw failed(e);
+    }
     // The owner said something else while the card was open, and the bot asks once more: it is the same card.
     const [open] = browser.tabs
       .ofRun(runId)
@@ -76,10 +85,6 @@ export function signInTool(p: SignInParts): Tool {
     }
     if (open !== undefined) await browser.drop(open);
     await browser.doorOver(account, signal);
-    // Until a way of code has the login, no more than a page was opened, and a failure says that nothing was done.
-    let isBare = true;
-    const failed = (e: unknown): unknown =>
-      isBare && e instanceof XinuError ? withMore(e, { applied: false }) : e;
     const tab = await browser
       .take({ runId, space, as: { account }, signingIn: true }, { signal })
       .catch((e: unknown) => {
@@ -208,7 +213,7 @@ export function signInTool(p: SignInParts): Tool {
       if (op === 'sign_out') return signOut(args, ctx);
       const account = accountOf(args, ctx);
       if (typeof account !== 'string') return account;
-      return signIn(browser.siteFor(account, { runId, space, signingIn: true }), ctx);
+      return signIn(account, ctx);
     },
     async resume(_op, _args, ctx, end) {
       const h = held.get(end.stepId);

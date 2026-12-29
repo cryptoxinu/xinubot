@@ -2,7 +2,7 @@ import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { type OwnMessage, theirMessages } from '../memory/pass/own-messages.ts';
 import { siteKey } from '../policy/named-sites.ts';
-import { isFromOwner } from '../policy/steps.ts';
+import { isBegunByOwner, isFromOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
 import { keepsLogin } from '../vault/items.ts';
 import { listOf, namedTo } from './sites.ts';
@@ -66,7 +66,9 @@ function find(r: Reader, { space, origin, runId, another = false }: NewSite): Fo
   const found = { all, mine, order };
   if (mine.length > 0) return { ...found, door: another && wantsMore(r, mine, order) ? 'new' : 'there' };
   if (!isTheirs) return { ...found, door: 'closed' };
-  const isKept = readRun(r, rootId).bot === bot && keepsLogin(r, { space, bot, site: origin });
+  const root = readRun(r, rootId);
+  // In what began by itself nobody has said yet that it is for this work.
+  const isKept = root.bot === bot && isBegunByOwner(r, root) && keepsLogin(r, { space, bot, site: origin });
   return { ...found, door: isKept ? 'kept' : 'new' };
 }
 /**
