@@ -106,6 +106,19 @@ struct Assembly {
       .init(
         plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
         network: { network.now() }, log: { log.write($0) }))
+    // The house in which this Mac stands, for a bot on another Mac (R-683). It waits for the same profile, and until then
+    // this Mac says to that bot too that it knows no network.
+    let helperPlan: LaunchPlan? = nil
+    let helper =
+      HelperDesk.isOpen
+      ? HelperDesk(
+        config: config,
+        house: HelperHouse(
+          data: data.appending(path: "helper"),
+          vault: KeychainVault(service: "\(HelperDesk.service(config)).house"),
+          plan: { helperPlan }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
+          network: helperPlan == nil ? NoNetwork() : SystemNetwork(), log: { log.write($0) }))
+      : nil
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock,
       signer: signer)
@@ -202,7 +215,7 @@ struct Assembly {
       clock: clock)
     let model = HostModel(
       core: core, watch: watch, backup: backup, exports: exports,
-      mac: OwnMacModel(.init(core: core, service: service, machine: machine)))
+      mac: OwnMacModel(.init(core: core, service: service, machine: machine)), helper: helper)
     self.model = model
     var installed = Set(handlers.keys)
     if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }

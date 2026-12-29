@@ -37,19 +37,23 @@ final class HostModel {
   @ObservationIgnored let exports: ExportFlow
   /// The bot's own Mac.
   @ObservationIgnored let mac: OwnMacModel
+  /// This Mac in the service of a bot on another one. Nil while that is off.
+  @ObservationIgnored let helper: HelperDesk?
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   /// Ends the app and has it started anew. Set by the part that knows how the app ends.
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
   init(
-    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel
+    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel,
+    helper: HelperDesk? = nil
   ) {
     self.core = core
     self.watch = watch
     self.backup = backup
     self.exports = exports
     self.mac = mac
+    self.helper = helper
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
@@ -78,6 +82,7 @@ final class HostModel {
         SMAppService.agent(plistName: HostConfig.agentFile).status
       }.value
       await show(view, login)
+      await helper?.runs(!isStopped && state != .stopping)
       await followBackup()
     }
   }

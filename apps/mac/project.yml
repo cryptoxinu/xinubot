@@ -31,6 +31,15 @@ packages:
     path: Packages/Docs
   LinkProgram:
     path: Tools/xinu-link
+  # For a Mac that helps the bot of another one: the same line to its host as the owner's phone.
+  XinuLink:
+    path: ../shared/Packages/XinuLink
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSecurity:
+    path: ../shared/Packages/XinuSecurity
+  XinuSync:
+    path: ../shared/Packages/XinuSync
   OwnMac:
     path: Packages/OwnMac
 targets:
@@ -61,6 +70,12 @@ targets:
       # The steps of making the bot's Mac, without the virtualization of macOS.
       - package: OwnMac
         product: MacCore
+      - package: XinuLink
+      - package: XinuPlatform
+        product: XinuCompat
+      - package: XinuSecurity
+        products: [XinuSecurity, XinuVerify]
+      - package: XinuSync
       - target: XinuPlace
         embed: true
         codeSign: true

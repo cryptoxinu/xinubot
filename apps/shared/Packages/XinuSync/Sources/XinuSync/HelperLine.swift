@@ -13,6 +13,8 @@ public protocol HelperWork: Sendable {
   func network() async -> NetworkSeen
   /// The line has ended, however that was. Nothing that ran for the host runs on.
   func ended() async
+  /// The pairing is over. Nothing that was kept for the host stays here.
+  func forget() async
 }
 
 public struct HelperRefusal: Error, Sendable, Equatable {
@@ -32,11 +34,14 @@ public final class HelperLine: Sendable {
   /// How often the host is asked whether it is still there, and how long it may be silent.
   static let pulse: Duration = .seconds(20)
   static let silence: Duration = .seconds(45)
+  /// How many bytes may wait to go out. Behind a host that does not keep up the line ends, and nothing piles up here.
+  static let mostWaiting = 16 * 1024 * 1024
 
   private struct State {
     var next: Int64 = 1
     var waiting: [Int64: CheckedContinuation<JSONValue, any Error>] = [:]
     var hasEnded = false
+    var queued = 0
     /// Something came since the last look.
     var hasHeard = true
   }
@@ -107,7 +112,10 @@ public final class HelperLine: Sendable {
   }
 
   private func write() async throws {
-    for await line in lines { try await socket.send(line) }
+    for await line in lines {
+      try await socket.send(line)
+      state.withLock { $0.queued -= line.utf8.count }
+    }
   }
 
   private func read(_ work: any HelperWork) async throws {
@@ -198,6 +206,11 @@ public final class HelperLine: Sendable {
     var message = fields
     message["jsonrpc"] = .string("2.0")
     guard let data = try? JSONEncoder().encode(message) else { return }
+    let isTooMuch = state.withLock { state in
+      state.queued += data.count
+      return state.queued > Self.mostWaiting
+    }
+    if isTooMuch { return out.finish() }
     out.yield(String(decoding: data, as: UTF8.self))
   }
 

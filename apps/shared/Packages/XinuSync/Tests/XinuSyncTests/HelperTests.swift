@@ -125,6 +125,7 @@ private actor Work: HelperWork {
   private(set) var said: [String] = []
   private(set) var line: HelperLine?
   private(set) var ends = 0
+  private(set) var hasForgotten = false
   func began(_ line: HelperLine) { self.line = line }
   func answer(_ method: HelperMethod, _ params: JSONValue) -> Result<JSONValue, HelperRefusal> {
     said.append(method.rawValue)
@@ -142,6 +143,7 @@ private actor Work: HelperWork {
     line = nil
     ends += 1
   }
+  func forget() { hasForgotten = true }
 }
 
 /// Waits between two tries take no time. A code stays good, and with `isStill` nobody asks whether the line lives, so a slow
@@ -304,11 +306,13 @@ private struct HelperClock: Clock {
     b.end.end(TransportError.closed(4401))
     try await eventually("it tries again") { b.end.opened > before }
     #expect(b.identities.load() != nil)
+    #expect(await !b.work.hasForgotten)
     await host.turn { $0.refusalsAreSigned = true }
     b.end.isGone = true
     b.end.end(TransportError.closed(4401))
     try await eventually("removed") { b.mac.state == .removed }
     #expect(b.identities.load() == nil && !b.mac.isPaired)
+    #expect(await b.work.hasForgotten)
     #expect(b.vault.state.withLock { $0.device.isEmpty && $0.link.isEmpty })
     // It can come again, as a new one.
     b.end.isGone = false
@@ -323,5 +327,6 @@ private struct HelperClock: Clock {
     #expect(b.mac.state == .alone && b.identities.load() == nil)
     #expect(b.vault.state.withLock { $0.device.isEmpty && $0.link.isEmpty })
     #expect(await b.work.line == nil)
+    #expect(await b.work.hasForgotten)
   }
 }

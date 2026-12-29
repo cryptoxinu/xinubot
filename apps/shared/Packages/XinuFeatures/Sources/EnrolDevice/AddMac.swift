@@ -93,7 +93,7 @@ struct OfferCamera: View {
   @State private var isRefused = false
   @State private var isOther = false
   /// As the menu of Xinu Host has it.
-  private static let helping = "Help another Mac’s bots"
+  private static let helping = "Help Another Mac’s Bots"
 
   var body: some View {
     Group { if isRefused { Color.clear } else { hint } }

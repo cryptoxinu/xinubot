@@ -126,6 +126,7 @@ public final class HelperMac {
   /// The owner ends it at this Mac. The phone shows it as away until it is removed there too.
   public func leave() async throws {
     await stop()
+    await work.forget()
     try erase()
     state = .alone
   }
@@ -166,13 +167,14 @@ public final class HelperMac {
       do { try await connect(daemon, identity.epoch) } catch { why = await reason(error, daemon) }
       if Task.isCancelled { break }
       if state == .connected { pauses.reset() }
-      state = why
       if why == .removed {
-        loop = nil
+        await work.forget()
         // When it cannot be erased now, the next start asks the host again and hears the same.
         try? erase()
+        (state, loop) = (.removed, nil)
         return
       }
+      state = why
       await rest(pauses.next())
     }
   }
