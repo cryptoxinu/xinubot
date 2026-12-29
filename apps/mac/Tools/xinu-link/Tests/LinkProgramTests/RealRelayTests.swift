@@ -57,8 +57,8 @@ final class StockRelay: Sendable {
   }
 }
 
-/// `xinu-link` in its sandbox with the real library, a real relay, and a phone. The sandbox lets no datagram of it out to
-/// this Mac, so everything here goes through a relay, as on mobile data without a direct way.
+/// `xinu-link` in its sandbox with the real library, a real relay and a phone transport on the same machine.
+/// The file and failover tests check which relay the transport reports.
 @Suite(
   "link.real_relay", .serialized, .timeLimit(.minutes(5)),
   .enabled(if: RealCarrier.isBuilt && StockRelay.program != nil))

@@ -189,9 +189,9 @@ relays.
 
 ## The library, and what is shown where
 
-Since 2026-12-28 `XinuLink/Sources/LinkReal` holds the carrier over the real library (R-716, R-717, changes 2100 to 2107).
-`RealCarrier.isBuilt` is the one switch: with it Xinu Host starts `xinu-link`, gives the daemon no port, and puts the
-link into the code.
+Since 2026-12-28 `XinuLink/Sources/LinkReal` holds the carrier over the real library (R-716, R-717, changes 2100 to 2106).
+`RealCarrier.isBuilt` stays off until the release gate below is met. When enabled, Xinu Host starts `xinu-link`,
+gives the daemon no port and puts the link into the pairing code.
 
 **How it does what rules 1 to 23 ask**
 
@@ -203,25 +203,33 @@ link into the code.
 - A call of the library does not end when nobody waits for it any more. `limited` lets go of it, and a stream wakes whoever waits
   and tells the other side as soon as its half is free.
 - Its log is never switched on. A test looks at all that the program writes.
-- Two ends on one Mac never speak directly: the sandbox refuses it. So on one machine the tests of `xinu-link` go through a
-  relay, and those of a direct way run without the sandbox.
+- On one Mac the tests of `xinu-link` use a relay. The direct tests run outside the sandbox.
 
-**Shown on GitHub's Mac, with the real library and the maker's relay on that machine** (`mac.yml`)
+**Checks for a GitHub Mac runner.** The real relay tests require the carrier enabled and the maker's relay on that machine.
+These are pass criteria. A skipped test gives no evidence.
 
 | What | Passes when | Test |
 |---|---|---|
-| Files of 25 MB each way through a relay, and the memory of `xinu-link` | whole, at most 60 MB | `link.files` in `link.real_relay` |
-| A relay that ends, one that falls silent, and both gone at once | within the times of R-355 | `link.relay_fails` |
-| `xinu-link` killed | the same transport goes on | `link.killed` |
-| A removed phone hears the daemon's word; a stranger gets nowhere | at once; no byte | `link.revoked`, `link.real` |
+| Files of 25 MiB each way through a relay, and the memory of `xinu-link` | whole, peak footprint below 60 MiB | `link.files` in `link.real_relay` |
+| A relay ends, falls silent, or returns after both are gone | answers in under 15, 20 and 40 seconds respectively | `link.relay_fails` |
+| `xinu-link` killed | the same transport answers in under 20 seconds with a new process | `link.killed` in `link.real_relay` |
+| A removed phone and an unlisted phone | only the removed phone receives the daemon's word | `link.revoked`, `link.real` |
 | A new Mac is dialled by the host and gets the pairing door | answered | `link.offered_mac` |
 | Direct: files, small requests beside them, a socket; the wrong key; a finished stream whose sender leaves at once | whole; refused; whole | `link.real` |
-| 200 dials that nobody waits for | no socket more than before | `link.real` |
-| A sign of Bonjour is found by its key alone | found, and it does not name the key | `link.near` |
-| The sandbox: own addresses over TCP and UDP, and addresses that come later | refused by the system | `LinkSandboxTests` |
+| 50 abandoned calls | open descriptor count returns to within four of the baseline | `link.real` |
+| Bonjour discovery | the right key finds an address and another key finds none. A known issue on a runner without a local network leaves discovery unproven | `link.near` |
+| Local TCP connections to the addresses in the test | refused inside the sandbox, allowed in the control | `LinkSandboxTests.noOtherProgramOfThisMacIsReached` |
+| Starting the enabled program outside the sandbox | exits with 77 | `ProcessTests.wrongOrders` |
 
-**To be shown on the host and a real phone**, in one sitting of about 40 minutes. The phone has no other network app. Each row
-is done once, unless it says more.
+**Owed beyond the library (release gate, change 1253).** The startup check covers IPv4 loopback at one instant.
+On each supported macOS version, evidence must cover both the carrier and the relay list client. The system must
+refuse local TCP and UDP destinations, including mapped and unspecified addresses, the Mac's own LAN addresses and
+addresses added while sockets are open. The UDP case for mapped unspecified addresses remains unsettled. Other
+LAN and internet peers, direct IPv6 datagrams, relay failover and the daemon's two sockets must still work.
+Keep the switch off until these requirements have been shown together.
+
+**To be shown on the host and a real phone**, allowing about 40 minutes of active work plus the hour idle in row 12.
+The phone has no other network app. Each row is done once, unless it says more.
 
 | | Do | Passes when |
 |---|---|---|

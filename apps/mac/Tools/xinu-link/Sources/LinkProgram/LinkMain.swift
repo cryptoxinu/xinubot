@@ -6,8 +6,8 @@ import XinuProtocol
 import XinuSigning
 
 public enum LinkMain {
-  /// The check runs outside the sandbox and only says whether there is a library. A start with the library needs the
-  /// sandbox, and that is asked before anything here has a socket of its own (R-716).
+  /// The check reports whether the carrier is enabled. Starting it also requires the loopback check before the
+  /// library opens any sockets (R-716).
   static func exitBeforeStart(
     _ arguments: [String], built: Bool, isConfined: @autoclosure () -> Bool, fixtures: Bool = false
   ) -> Int32? {

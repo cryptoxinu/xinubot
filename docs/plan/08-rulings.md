@@ -10808,22 +10808,21 @@ posted is never taken back, and nothing is done in a conversation that the owner
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
 
-**R-716. What keeps `xinu-link` away from the other programs of its Mac.** This settles the release gate of change 1253.
+**R-716. The startup check for `xinu-link`.** The release gate of change 1253 stays open.
 Programs on a Mac listen on addresses that only this Mac reaches, and trust whoever comes. The library of the link and
 the client that brings our relay its list choose by themselves where they send, so a list of addresses at start says
 nothing about later.
 
-1. **The boundary is the sandbox of macOS** in which Xinu Host starts `xinu-link` (`LinkSandbox`). The kernel holds each
-   connection and each datagram against it at the moment when it leaves, whoever in the program sends it. So it covers the
-   library and the client alike, and a change of the network opens nothing.
-2. **`xinu-link` starts nowhere else.** Before it has a socket of the library it tries a connection and a datagram to its
-   own Mac, and both have to be refused by the system. Otherwise it ends with 77. Xinu Host then shows the link as blocked,
-   leaves the daemon on its two sockets, and tries again after 1, 2, 4 seconds and so on, once a minute at most. So a sandbox
-   that a new macOS no longer takes costs the link and opens nothing.
-3. **No separate broker.** The Swift package takes no transport of ours: it opens its own sockets, and nothing can be put
-   between. A second program that owns the sockets would mean a library of our own making. The kernel is the stronger
-   place in any case, since a broker would again compare addresses by itself.
-4. **What this costs:** a chat app on the same Mac as Xinu Host has no direct way to it and goes over a relay.
+1. **Release requirement.** Xinu Host starts `xinu-link` in the macOS sandbox (`LinkSandbox`). For both clients the
+   system must refuse every connection and datagram to the Mac itself, including after a network change. L88 lists
+   the evidence still needed before enabling `RealCarrier.isBuilt`.
+2. **Startup.** With the carrier enabled, `Confinement` checks for a system refusal of a TCP connection and a UDP
+   datagram on IPv4 loopback before it starts the library. If either check fails, the program exits with 77. Xinu
+   Host shows the link as blocked, leaves the daemon on its two sockets and retries. The check says nothing about
+   other destinations or later changes. `--check` reports only whether the carrier is enabled.
+3. **Transport.** The pinned Swift package opens its own sockets and has no way to supply a separate transport.
+   This build relies on the system for enforcement. The choice is still subject to the release requirement above.
+4. **On the same Mac** the chat app must use a relay to reach Xinu Host.
 
 **R-717. Found at home without a relay, left within five seconds, and gone on with where it stopped.** Adds to R-355, R-358
 and R-519.

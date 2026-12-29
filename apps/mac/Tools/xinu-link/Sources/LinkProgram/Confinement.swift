@@ -1,8 +1,7 @@
 import Darwin
 
-/// Other programs of this Mac listen on loopback and trust whoever comes. The library chooses by itself where it sends,
-/// so the system has to refuse those places to this program: `LinkSandbox` of Xinu Host does, at each connection and at
-/// each datagram, also after the network has changed (R-716). Here the program only looks whether it is in there.
+/// Checks the system's response on IPv4 loopback at startup. R-716 also requires evidence for other destinations
+/// and for changes of network while the library is running.
 enum Confinement {
   /// Nobody has to listen there. Outside the sandbox the answer is another one than "not permitted".
   private static let port: UInt16 = 9
