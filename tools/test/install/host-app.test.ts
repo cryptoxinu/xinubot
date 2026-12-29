@@ -70,7 +70,10 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   write(join(app, 'Contents/Resources/Assets.car'), 'BOMStore');
   write(join(app, 'Contents/Resources/loss-export-retirement.md'), '# The page');
   for (const name of ['Install.command', 'install.sh', 'xinu.guest.plist', 'xinu.guest.desk.plist'])
-    write(join(app, 'Contents/Resources/GuestKit', name), 'of the disk for the guest');
+    write(
+      join(app, 'Contents/Resources/GuestKit', name),
+      readFileSync(join(ROOT, 'apps/mac/GuestKit', name), 'utf8'),
+    );
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of [
     ...['Xinu Host', 'xinu-docs', 'xinu-guest', 'xinu-link', 'xinu-media', 'xinu-place', 'xinu-stop'],
@@ -276,4 +279,26 @@ test('host-app: release.json says which schema the app brings', mac, (t) => {
   const image = write(join(scratchDir(t), 'one.dmg'), 'an image');
   const entry = hostEntry(app, image, 'c0'.repeat(20));
   assert.deepEqual([entry['schemaVersion'], entry['version'], entry['build']], [42, '1.2.0', 7]);
+});
+
+test('host-app: a kit with the hands off never installs the desktop agent or asks for Accessibility', (t) => {
+  const { app } = lab(t);
+  const shell = readFileSync(join(app, 'Contents/Resources/GuestKit/install.sh'), 'utf8');
+  assert.match(shell, /^hands=off$/m);
+  const guard = shell.indexOf('if [ "$hands" = on ]');
+  assert.ok(guard > 0);
+  for (const line of [
+    'install -o root -g wheel -m 644 "$here/xinu.guest.desk.plist"',
+    'launchctl bootstrap "gui/',
+    'Privacy_Accessibility',
+    'notifyutil -g',
+  ]) {
+    assert.ok(shell.indexOf(line) > guard && shell.indexOf(line) < shell.indexOf('\nfi', guard), line);
+  }
+});
+
+test('E4: the virtual guest check precedes any use of the desktop', () => {
+  const main = readFileSync(join(ROOT, 'spikes/E4/Sources/e4/main.swift'), 'utf8');
+  const guard = main.indexOf('guard ThisGuest.isVirtual');
+  assert.ok(guard >= 0 && guard < main.indexOf('AXIsProcessTrusted()'));
 });

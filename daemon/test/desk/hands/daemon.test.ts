@@ -352,3 +352,92 @@ test('hands.off: a build that ships offers no bot the tool, and Permissions says
   const present = JSON.stringify(PRESENT);
   for (const r of HANDS_MANIFEST.on) assert.ok(!present.includes(`"${r.rowId}"`), r.rowId);
 });
+
+test('hands.live: a changed draft cannot use the earlier approval', async (t) => {
+  const outside = { kind: 'send', what: 'Send the message', to: ['Ilse Brandt'], text: TEXT };
+  const x = await lab(t, [() => mac('see'), act('click', 'Send', { outside }), () => says('Checked.')]);
+  const { d, guest } = x;
+  writes(guest);
+  guest.front.things[1]!.value = TEXT;
+  const { runId } = await d.phone.send(await d.thread(), 'Send the open draft.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  guest.front.things = [
+    thing('field', 'From', { value: 'Other account' }),
+    thing('field', 'To', { value: 'Someone else' }),
+    thing('text area', 'Message', { value: 'Different draft' }),
+    thing('row', 'Another file'),
+    thing('button', 'Send', { y: 500 }),
+  ];
+  await d.approve();
+  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.deepEqual(guest.steps, []);
+  assert.match(lastAnswer(d), /Different draft/);
+});
+
+test('hands.hidden: no outline, window or picture during secure focus', async (t) => {
+  const x = await lab(t, [() => mac('see'), () => says('Waiting.')]);
+  const { d, guest } = x;
+  guest.front.window = 'Hidden window';
+  guest.front.things = [
+    thing('field', 'Password', { states: ['secret', 'focused'] }),
+    thing('row', 'Hidden row'),
+    thing('button', 'Hidden button'),
+  ];
+  const { runId } = await d.phone.send(await d.thread(), 'Look at your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.doesNotMatch(lastAnswer(d), /Hidden|Password/);
+  assert.match(lastAnswer(d), /secret/);
+});
+
+test('hands.saved: a file saved before the first files call belongs to the run', async (t) => {
+  const x = await lab(t, [() => mac('see'), act('click', 'Save'), () => mac('files'), () => says('Saved.')]);
+  const { d, guest } = x;
+  guest.folder.set('before.txt', Buffer.from('old'));
+  guest.front.things = [thing('button', 'Save'), thing('field', 'Title'), thing('text area', 'Body')];
+  guest.does = () => {
+    guest.folder.set('mine.txt', Buffer.from('new'));
+  };
+  const { runId } = await d.phone.send(await d.thread(), 'Save that file on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.match(lastAnswer(d), /mine\.txt/);
+  assert.doesNotMatch(lastAnswer(d), /before\.txt/);
+});
+
+for (const why of ['busy', 'disk'])
+  test(`hands.room: waits without a question for ${why}`, async (t) => {
+    const x = await lab(t, [() => mac('programs'), () => says('Listed.')]);
+    const { d, vm } = x;
+    const before = vm.about;
+    vm.about = { ...before, ...(why === 'busy' ? { hostInUse: true } : { volume: { used: 27e9, free: 1 } }) };
+    const { runId } = await d.phone.send(await d.thread(), 'List the programs on your Mac.');
+    assert.equal(await d.settled(String(runId)), 'needs_owner');
+    assert.equal(d.rows('SELECT needs FROM runs WHERE id = ?', String(runId))[0]?.['needs'], 'limit');
+    assert.equal(vm.starts.length, 0);
+    vm.about = before;
+    await d.waited(61_000);
+    await reachesDesktop(x);
+    assert.equal(await d.settled(String(runId), 'needs_owner'), 'succeeded');
+    assert.match(lastAnswer(d), /TextEdit/);
+  });
+
+test('hands.help: the owner hears what stopped when the window never changes', async (t) => {
+  const x = await lab(t, [
+    () => mac('see'),
+    ...Array.from({ length: 8 }, (_, i) => act('click', 'Box' + String(i))),
+    () => says('Waiting.'),
+  ]);
+  const { d, guest } = x;
+  guest.front.things = Array.from({ length: 8 }, (_, i) =>
+    thing('checkbox', 'Box' + String(i), { y: 50 * i }),
+  );
+  const { runId } = await d.phone.send(await d.thread(), 'Tick the boxes on your Mac.');
+  await reachesDesktop(x);
+  await d.settled(String(runId));
+  assert.match(
+    JSON.stringify(d.rows("SELECT payload FROM events WHERE type = 'step.progress'")),
+    /window on my Mac has stopped changing/,
+  );
+});

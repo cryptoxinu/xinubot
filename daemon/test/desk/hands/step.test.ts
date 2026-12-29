@@ -80,3 +80,21 @@ test('hands.weight: only an answer of the given form is one', () => {
     [undefined, undefined, undefined],
   );
 });
+
+test('hands.effects: a field, a shortcut and both ends of a drag are checked', () => {
+  assert.throws(() => acts({ step: 'type', ref: '7.1', text: 'hello' }), { code: 'invalid_argument' });
+  assert.throws(() => acts({ step: 'keys', ref: '7.1', keys: 'cmd+s' }), { code: 'stale_reference' });
+  assert.equal(presses({ step: 'keys', keys: 'delete' }), true);
+  assert.equal(presses({ step: 'drag', ref: '7.1', toRef: '7.3' }), true);
+  assert.equal(presses({ step: 'type', ref: '7.2', text: 'hello' }), true);
+  assert.equal(stepOf(WINDOW, { step: 'click', x: 20, y: 15 }).target?.sight, 7);
+});
+
+test('hands.batches: long text is confirmed in pieces without repeating replace', () => {
+  const text = 'é'.repeat(4000);
+  const parts = acts({ step: 'type', text, replace: true });
+  assert.ok(parts.length > 1);
+  assert.equal(parts.map((x) => x.text).join(''), text);
+  assert.deepEqual(parts.filter((x) => x.replace).length, 1);
+  assert.ok(parts.every((x) => (x.text?.length ?? 0) <= 512));
+});
