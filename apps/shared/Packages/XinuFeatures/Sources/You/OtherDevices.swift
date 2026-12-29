@@ -148,12 +148,12 @@ struct RemoveDeviceContent: View {
           Text("Nothing that it began is at work"),
           line: Text(
             model.asksOfWork
-              ? "Until it is out, it can still begin something. \(model.fate)"
+              ? "Until it is out, it can still begin something. \(model.fate ?? "")"
               : "Until it is out, it can still begin something."))
       } else {
         CardHead(
           Text(model.work == nil ? "What it began" : "It began this"),
-          line: Text(verbatim: model.fate))
+          line: model.fate.map { Text(verbatim: $0) })
       }
       if let work = model.work {
         ForEach(Array(work.prefix(Self.most).enumerated()), id: \.offset) { _, one in row(one) }

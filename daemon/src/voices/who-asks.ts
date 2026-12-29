@@ -4,7 +4,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import type { Clock } from '../ports.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { WHO_WRITES, onQuestion, openAsked, putQuestion, takeBack } from '../gateway/asked.ts';
+import { WHO_WRITES, onQuestion, openAsked, putQuestion, reword, takeBack } from '../gateway/asked.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { heldFor } from '../outbound/words.ts';
@@ -15,7 +15,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { isAmong } from './addresses.ts';
-import type { StoredDrafts } from './drafts.ts';
+import { type StoredDrafts, isHeld } from './drafts.ts';
 import type { Editor } from './editing.ts';
 import type { Waiting } from './ports.ts';
 import type { AskedIn, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
@@ -86,8 +86,16 @@ export function askedSince(
 }
 
 /** Who gets what the owner types. */
-const answeredTo = ({ recipients, askedIn }: DraftContext): Recipient[] =>
-  recipients.filter((p) => p.kind === 'to' && (askedIn?.who === undefined || isAmong(askedIn.who, p.handle)));
+function answeredTo({ recipients, askedIn }: DraftContext): Recipient[] {
+  const to = recipients.filter((p) => p.kind === 'to');
+  if (askedIn?.who === undefined) return to;
+  const { who } = askedIn;
+  const asked = to.filter((p) => isAmong(who, p.handle));
+  // Whoever gets only a copy and asks is answered as well, and then it is they who are written to.
+  return asked.length > 0
+    ? asked
+    : recipients.filter((p) => isAmong(who, p.handle)).map((p) => ({ ...p, kind: 'to' }));
+}
 const peopleIn = (to: readonly Recipient[]): string => digest(...to.map((p) => handleOf(p.handle)));
 
 export interface WhoAsksParts {
@@ -98,26 +106,59 @@ export interface WhoAsksParts {
   send: (draftId: string) => void;
 }
 
+/** So long the service may take to show an answer that has gone out through here. */
+const SHOWN_IN_MS = 10 * 60_000;
+/**
+ * They have typed their answer already: it is on its way, waits for them on a card of its own, or has gone just now. Or they
+ * have sent a draft there themself while this was asked.
+ */
+function isAnswered(r: Reader, { accountId, context }: Draft, now: number): boolean {
+  const { asksWho, askedIn } = context;
+  if (asksWho === undefined || askedIn === undefined) return false;
+  const own = r
+    .prepare(
+      `SELECT 1 AS n FROM drafts d WHERE d.account_id = ? AND d.context ->> '$.ownAnswer.place' = ?
+         AND d.context ->> '$.ownAnswer.asked' = ? AND (d.state IN ('open', 'prepared', 'sending')
+           OR d.state = 'sent' AND EXISTS (SELECT 1 FROM actions a WHERE a.id = d.action_id AND a.confirmed_at > ?))`,
+    )
+    .get([accountId, placeOf(askedIn.thread), digest(asksWho), now - SHOWN_IN_MS]);
+  if (own !== undefined) return true;
+  const sent = r
+    .prepare(
+      `SELECT d.context ->> '$.askedIn.thread' AS thread FROM drafts d JOIN actions a ON a.id = d.action_id
+       WHERE d.account_id = ? AND d.context ->> '$.asksWho' = ? AND a.authorised_by GLOB 'approval:*'
+         AND (a.state IN ('dispatched', 'unconfirmed') OR a.state = 'confirmed' AND a.confirmed_at > ?)`,
+    )
+    .all([accountId, asksWho, now - SHOWN_IN_MS]);
+  const place = placeOf(askedIn.thread);
+  return sent.some(
+    ({ thread }) => typeof thread === 'string' && placeOf(JSON.parse(thread) as ThreadRef) === place,
+  );
+}
+/** Whether the owner has the question of this draft before them, or has answered it. */
+export function isAsked(r: Reader, d: Draft, now: number): boolean {
+  const { askedIn } = d.context;
+  if (askedIn === undefined) return false;
+  const place = placeOf(askedIn.thread);
+  return openAsked(r, WHO_WRITES).some((q) => q.kept['place'] === place) || isAnswered(r, d, now);
+}
 /** Puts the question of this draft before the owner, once. */
 export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 'drafts'>, d: Draft): void {
   const { asksWho, askedIn, takenOver } = d.context;
-  if (typeof asksWho !== 'string' || askedIn === undefined || takenOver === true) return;
+  if (asksWho === undefined || askedIn === undefined || takenOver === true) return;
   const people = answeredTo(d.context);
   if (people.length === 0) return;
   const [place, asked, to] = [placeOf(askedIn.thread), digest(asksWho), peopleIn(people)];
-  // They have typed their answer already, and it is on its way or waits for them on a card of its own.
-  const isAnswered = t
-    .prepare(
-      `SELECT 1 AS n FROM drafts WHERE account_id = ? AND state IN ('open', 'prepared', 'sending')
-         AND context ->> '$.ownAnswer.place' = ? AND context ->> '$.ownAnswer.asked' = ?`,
-    )
-    .get([d.accountId, place, asked]);
-  if (isAnswered !== undefined) return;
+  if (isAnswered(t, d, clock.now())) return;
   const open = openAsked(t, WHO_WRITES).filter((q) => q.kept['place'] === place);
-  if (open.some((q) => q.kept['asked'] === asked && q.kept['to'] === to)) return;
-  for (const { cardId } of open) takeBack(t, cardId);
+  const same = open.find((q) => q.kept['asked'] === asked && q.kept['to'] === to);
   const names = people.map((p) => outsideName(p.name ?? p.handle, 60));
-  const { prompt, options } = whoWritesCard(asksWho, names.join(', '));
+  const { prompt, options } = whoWritesCard(asksWho, { to: names.join(', '), waits: isHeld(d) });
+  if (same !== undefined) {
+    if (isHeld(d)) reword(t, same.cardId, prompt);
+    return;
+  }
+  for (const { cardId } of open) takeBack(t, cardId);
   putQuestion(
     t,
     {
@@ -127,6 +168,23 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
     },
     clock.now(),
   );
+}
+/**
+ * The owner's own answer stands there as the newest message, and the draft knows all that was written before it. Then it says
+ * nothing of what the draft is about, and the draft that waited for it is as new as it was.
+ */
+export function readWithAnswer(r: Reader, d: Draft, now: Excerpt | null): Draft {
+  if (!isHeld(d) || now?.newest.own !== true || now.newestIncomingId !== d.newestMessageId) return d;
+  const typed = r
+    .prepare(
+      `SELECT c.body ->> 'answer' AS answer FROM drafts d JOIN cards c ON c.id = d.context ->> '$.ownAnswer.card'
+       WHERE d.account_id = ? AND d.state IN ('sending', 'sent')`,
+    )
+    .all([d.accountId]);
+  const isIt = typed.some(
+    ({ answer }) => typeof answer === 'string' && now.newest.text.trim().startsWith(answer.trim()),
+  );
+  return isIt ? { ...d, newestMessageId: now.newest.id } : d;
 }
 /** The owner has answered there in another way, so nobody asks them any more. */
 export function askNoMore(t: Tx, { askedIn }: DraftContext): void {
@@ -165,10 +223,11 @@ export function onWhoAnswer(o: WhoAsksParts): void {
     const d = drafts.read(t, kept['draftId'] as string);
     if (answer === TAKE_OVER) return takeOver(t, d);
     const people = answeredTo(d.context);
-    // The card has named them, so nobody else gets it.
-    if (d.context.askedIn === undefined || peopleIn(people) !== kept['to'])
+    const { askedIn } = d.context;
+    // The card has named them, and they asked in one conversation: nobody else gets it, and nowhere else.
+    if (askedIn === undefined || placeOf(askedIn.thread) !== kept['place'] || peopleIn(people) !== kept['to'])
       throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
-    const id = answerOf(t, d, people, d.context.askedIn, { ...kept, card: card.id, text: answer.trim() });
+    const id = answerOf(t, d, people, askedIn, { ...kept, card: card.id, text: answer.trim() });
     openOf(t).afterCommit.push(() => o.send(id));
   });
 

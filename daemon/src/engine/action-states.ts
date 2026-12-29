@@ -47,9 +47,12 @@ export class StoredActionStates implements ActionStates {
     const signed = byOwner({ authorisedBy: by });
     if (!signed && a.decision.answer !== 'allow')
       throw new XinuError('needs_approval', 'the policy did not allow this action');
+    // Allowed for no run, a draft that has waited for its owner goes at once, and the engine sends it.
+    const isFreed = !signed && gen === null && sentByEngine(a);
+    if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
     const undo =
-      signed && sentByEngine(a) && !isPaused(t)
-        ? { undo_until: this.#e.clock.now() + undoSeconds(t) * 1000 }
+      isFreed || (signed && sentByEngine(a) && !isPaused(t))
+        ? { undo_until: this.#e.clock.now() + (isFreed ? 0 : undoSeconds(t) * 1000) }
         : {};
     this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
   }
@@ -96,9 +99,13 @@ export class StoredActionStates implements ActionStates {
     this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
   }
 
-  /** Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). */
+  /**
+   * Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). What the owner
+   * has not approved has no such card: it is over, and its draft waits as before.
+   */
   hold(t: Tx, id: string): void {
-    this.#setUndo(t, id, null);
+    if (byOwner(readAction(t, id))) this.#setUndo(t, id, null);
+    else this.supersede(t, id, 'run_ended');
   }
 
   /** "Send now": the undo time ends at once. */

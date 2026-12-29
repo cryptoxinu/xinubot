@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Phase | 2 |
-| Size | L48a M, L48b M |
-| Needs | L48a: L09a, L35a. L48b: L04, L05, L08, L12, L48a |
+| Size | L48a M, L48b M, L48c M |
+| Needs | L48a: L09a, L35a. L48b: L04, L05, L08, L12, L48a. L48c: L04, L06, L48b |
 | Unblocks | Tasks K13 and K34; scanned pages for L45 and L47 |
 | Branch | `lane/L48a-attachments-in-apps`, `lane/L48b-pictures-read` |
 
@@ -24,6 +24,7 @@ is in it. What a bot sends back, a picture, a chart, a PDF, is shown properly, f
 |---|---|---|---|---|---|---|
 | L48a | 2 | L09a, L35a | 1 to 13 | `XinuFeatures/Attachments/`, `XinuFeatures/FileViewer/`, the platform sources | `Attach*`, `Upload*`, `Viewer*` | "In the apps" below |
 | L48b | 2 | L04, L05, L08, L12, L48a | 14 to 29 | `daemon/src/pictures/`, the tool `look`, the helper namespace `media` | `pictures.*`, `HelperMediaTests`, `daemon.pictures` | "Reading" below |
+| L48c | 2 | L04, L06, L48b | 30 to 37 | `daemon/src/pictures/make/`, `daemon/src/models/adapters/{openai,google}-pictures.ts`, the tool `picture` | `made.*` | "Made" below |
 
 ## Read first
 
@@ -44,18 +45,19 @@ is in it. What a bot sends back, a picture, a chart, a PDF, is shown properly, f
 - **L48b.** The copy a model gets. Choosing a model that can see. The note of a picture: its text, read on the host,
   and one description. Pictures in later turns. The tool `look`. Pages of a scanned PDF. Pictures in memory search.
   What is said about video, audio and live photos.
+- **L48c.** Pictures that a model makes or changes, with a key of the owner's own (X57, entry 1397).
 
 ## Out of scope
 
 | Do not add | Owner |
 |---|---|
 | The share extension, quick capture, widgets | L25c, still on demand |
-| Making a picture with an image model | nobody now: "Later" (R-183). A bot sends pictures it has or makes with code |
+| Pictures over a plan of a subscription, or from a model behind "another address" | nobody |
 | Transcribing audio; reading video | L26 for speech; video is "Later" |
 | A photo library permission, or reading the photo library | nobody. The system's picker needs none |
 | An image library inside the daemon | nobody. The apps and the helper use the system's own |
 | Drawing HTML, SVG or remote content in a card | nobody (L09a rule 29) |
-| Editing a picture | nobody |
+| Editing a picture by hand, with tools on a screen | nobody. A bot changes one in words (rules 30 to 37) |
 
 ## Interfaces
 
@@ -148,7 +150,7 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 | # | Rule |
 |---|---|
 | 23 | **Reserved before sending.** A picture's tokens are reserved by the catalogue's rule for that model, and by L04's fixed 5,000 where it has none. |
-| 24 | **What it costs.** With the model copy, one picture is about 2,400 tokens in. The note is that plus about 200 tokens out on the cheapest seeing model. The usage screen shows pictures as their own line. |
+| 24 | **What it costs.** With the model copy, one picture is about 2,400 tokens in. The note is that plus about 200 tokens out on the cheapest seeing model. The usage screen shows pictures as their own line. A picture that a model made has its cost on its card, and counts there with its provider (entry 1397). |
 | 25 | **A day's bound.** At most 40 model reads of pictures in a day for a space by default, each sending counted. Over that a picture keeps its text only, and the answer names what was not read. |
 | 26 | **The host's load.** `media.text` and `media.convert` run one at a time and wait while the host reports load above L03's admission mark, up to 30 seconds. After that the bot says the picture is not read yet and reads it when the host allows. The steps that open a file from outside run in a sandbox; the recogniser cannot, and gets only the JPEG that was drawn there (entry 515). |
 
@@ -159,6 +161,19 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 | 27 | **Said plainly.** A file no tool can read is named to the model with its kind and size and "not read" (L07 rule 29), and the bot tells the owner rather than guessing from the name. |
 | 28 | **Video and sound.** Stored and shown as files with their length. No model gets them. The bot says that it cannot watch or listen yet, and offers what it can do: a still the owner picks, or the text the owner dictates. |
 | 29 | **Purge.** `blob_notes`, the model copies and the entries are purge places; purging a picture removes all three, in the space of the message that brought it, once no other message there has it. |
+
+### Pictures made by a model (L48c, entry 1397)
+
+| # | Rule |
+|---|---|
+| 30 | **In words, from any bot.** The tool `picture` has two operations. `make` takes what is to be seen, `change` one picture and what is to be different: an attachment, one that was made here, or a file. A shape and a provider are named only when the owner names them, and nobody is asked about style. What comes back is a `file` card, so rules 9 to 13 hold for it and there is no second viewer. Its line says which model made it and what that cost. The bot gets the digest, so "now without the hat" changes the same picture. |
+| 31 | **With a key that is there.** A provider whose own API key is connected in the app, and which publishes a way to make pictures: OpenAI and Google. No new sign-in, no plan, no purchase. The cheapest that can do it is asked first. Without such a key the bot says in one line what is missing and where to connect it. The models that make pictures stand in a list of their own and in no chooser of models that bots think with. |
+| 32 | **Money as for text.** The same client, key store, rules of a space, prices and budgets. The most that a picture can cost is held before the request, what the provider counted is booked after it at its published price, and where a limit has no room nothing goes out and the work waits as it does for text. |
+| 33 | **What leaves.** The words, without the secrets in them, and for a change the model copy of the one picture that was named (rules 14 and 17): never the original, never one that shows a secret. A change counts as a look of the day (rule 25). The labels of the talk and of the picture together decide which provider may have them. |
+| 34 | **Words from outside start none.** The call needs no question when the run is the owner's and has read nothing from outside, or when the owner's own words, or the order of their own job, ask for a picture. Otherwise a card shows the words, the model and what it costs, with full access too. |
+| 35 | **A refusal** comes with the provider's reason in plain words and one other way, without a lecture. The words of a provider's answer are never quoted. Another provider is not asked by itself, but named. |
+| 36 | **Nothing is paid twice without a word.** After a line that broke once the request had left, all that was held is booked, nothing is asked again, the bot says that it may have been paid, and the same work makes no other picture until the owner has written again. A picture that was there when the daemon ended is given to the same call after the start. |
+| 37 | **Kept as made by a model.** The file stays as it came, with the provider's marks of origin in it. `made_pictures` holds the words, the model, the cost and the card. They go with a purge of the card or the talk, stand beside the file in an export, and are in a backup and what is restored from it. |
 
 ## Tasks this lane brings
 
@@ -176,6 +191,7 @@ apps/shared/Packages/XinuFeatures/Sources/Attachments/ (the row, sources, prepar
 apps/shared/Packages/XinuFeatures/Sources/FileViewer/ (in chat, full screen, save, share)
 apps/shared/Packages/XinuPlatform/Sources/{Pickers,Camera,Pasteboard,BackgroundUpload}/ (the two platform sides)
 apps/mac/Packages/HelperCore/Sources/Media/   daemon/src/pictures/{module,copy,note,seeing,history,index}.ts   daemon/src/tools/look/
+daemon/src/pictures/make/{maker,ordered,rows,words}.ts   daemon/src/tools/picture/   daemon/src/models/adapters/{openai,google}-pictures.ts   daemon/src/models/makers.ts
 daemon/test/pictures/   daemon/test/fixtures/pictures/ (invented: a receipt, a whiteboard, a page, a HEIC, a live photo)
 ```
 
@@ -198,6 +214,8 @@ daemon/test/pictures/   daemon/test/fixtures/pictures/ (invented: a receipt, a w
 | `pictures.bounds` | unit | 60 megapixels, a moving picture of 500 frames and 101 pages are refused before any allocation |
 | `HelperMediaTests` | unit, macOS | `convert`, `text` and `page` take blobs only, touch no network, and strip location |
 | `daemon.pictures` | integration, macOS | The built daemon starts; a message with a picture reaches the scripted provider as one image part with the model copy |
+| `made.*` (`made.test.ts`) | integration, the whole daemon and two played vendors | Rules 30 to 37 from the owner's message to the card: the requests that left, byte for byte what the vendors publish; what was held and booked; no key; a space that does not allow it; a refusal; a line that broke; a day without room; words from outside; a purge |
+| `made.wanted`, `made.words`, `made.name`, `made.price`, `made.once` | unit | Which words ask for a picture; what is said of a refusal; a name for the file that is no path; the price of words and of pictures in one answer; one picture for one call over a start |
 
 ## Gate
 
@@ -212,6 +230,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 | Reading | `pictures.policy`, `AttachPrepare`, `pictures.copy` | 0 bytes of a picture to a provider the space does not allow; 0 pictures with a location and 0 originals in any request |
 | Reading | `pictures.requests`; `cost.picture` on the scripted prices | Exactly 1 request with pixels for a picture; a picture adds at most 0.03 dollars to its turn, twelve in one message at most 0.10 |
 | Reading | `pnpm evals:live --suite pictures --cap 1` | On each provider of the catalogue that lists `images`: the receipt's total and the whiteboard's three words are read right from the model copy |
+| Made | `pnpm test:area pictures`; live, with the owner | Green; one picture made and one changed with each of the two keys, and the cost on the card is that on the bill |
 | Both | `cost.day_plus` with three pictures | As 06, section 4.13 |
 
 ## Security requirements
@@ -222,6 +241,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 | SEC-110 to SEC-112 | The seeing model is chosen by `allowedChain` over the picture's labels |
 | SEC-024, SEC-025 | Notes, copies and entries carry the picture's labels |
 | SEC-100, SEC-117 | No picture, note or name in a log |
+| SEC-206, SEC-024 | Rules 33 and 34 for a picture that is made: what leaves, to whom, and at whose word |
 
 ## Audit notes
 
@@ -240,5 +260,5 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 | A file over 50 MB | Not sent from a device. On the host it is read in place from a chosen folder |
 | The model that reads for a bot that cannot see | The cheapest in the catalogue with `images` that the space allows; the owner may pin one |
 | A note for a picture in mail | Only when a bot looks at it |
-| Making pictures with a model | "Later". With a connected provider it costs about 0.01 to 0.20 dollars a picture; it would be one deferred tool whose output is a `file` card, and an ask at first use for the cost |
+| Making pictures with a model | Built (rules 30 to 37). About 0.03 to 0.04 dollars for a square picture; no ask at first use, since the owner asks for it in words and the cost stands on the card |
 | The share extension | Stays in L25c, built only if the owner asks |

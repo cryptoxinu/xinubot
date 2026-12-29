@@ -87,7 +87,8 @@ test('features.owner_only: nothing but a device of the owner turns a switch', as
   await assert.rejects(switches(d.phone, { on: false, bot: 'nobody' }), isRefused);
   assert.deepEqual(await trackers(d.phone), before);
 
-  // One file writes the switches, and only the module behind the two routes calls it. A tool, a file of a bot, a release
+  // One file writes the switches, and only the module behind the two routes calls it, and what switches all of them off
+  // after a rescue. A tool, a file of a bot, a release
   // or a page has no other way.
   const src = join(import.meta.dirname, '../../src');
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
@@ -97,6 +98,7 @@ test('features.owner_only: nothing but a device of the owner turns a switch', as
   // The way back reads those of two databases, neither of which is the one that is open here.
   assert.deepEqual(having(/FROM feature_switches/), ['features/switches.ts', 'update/taken.ts']);
   assert.deepEqual(having(/import \{[^}]*\bturn\b[^}]*\} from '[./]*(?:features\/)?switches\.ts'/), [
+    'features/after-rescue.ts',
     'features/module.ts',
   ]);
 });

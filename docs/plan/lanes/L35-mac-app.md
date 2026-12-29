@@ -278,6 +278,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
     | Command-J; Command-1 to 9 | Needs you; the bot in that place | Command-L | Focus the composer |
     | Command-F; Command-G | Find in the thread; next | Command-Period | Stop the run |
     | Shift-Command-U | Show unread only | Option-Command-N | Open in New Window |
+    | Option-Command-P | Pin or unpin the open bot | Control-Command-Up; Control-Command-Down | Move it among the pinned ones |
     | Command-D, in the inbox | Deny, after a confirmation | Shift-Command-P | Pause, after a confirmation |
 39. **Drag and drop in.** Files, images and text land on the composer, a bot in the sidebar, the Dock icon and the
     quick panel, as `attached`. Nothing is sent, opened or run by the drop. A file over 50 MB is refused.

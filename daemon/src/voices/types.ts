@@ -267,6 +267,8 @@ export interface OwnAnswer {
   epoch: number;
   /** It was tried once. What became of it is on its card, and nothing tries it again by itself. */
   tried?: true;
+  /** The owner knows that a stop has kept it from going. */
+  told?: true;
 }
 /** `drafts.context`: what a draft must know to be resolved again. */
 export interface DraftContext {
@@ -322,12 +324,17 @@ export interface DraftContext {
   notSent?: string;
   /**
    * They ask outright whether a person or a program writes here, so only the owner sends this answer (R-547, point 6). It is
-   * the question as they wrote it; `true` in a draft from before that was kept.
+   * the question as they wrote it.
    */
-  asksWho?: string | true;
+  asksWho?: string;
   askedIn?: AskedIn;
   /** The owner has said "Take over" to that question, so whatever a bot writes to these people waits for them. */
   takenOver?: true;
+  /**
+   * A bot is to send it by itself, since then. `held`: it was tried, and nothing but that question or "Take over" keeps it.
+   * Once the owner has answered the question it goes, and it stands in the way of no other draft.
+   */
+  toGo?: { since: number; held?: true };
   ownAnswer?: OwnAnswer;
   /** What they wrote last could not be read, so nobody knows whether they ask that, and only the owner sends it. */
   unread?: true;
