@@ -6,7 +6,8 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// The way to a new plug-in: a file, or the link of a repository. It ends on the page of the plug-in, which still waits.
+/// The way to a new plug-in: its link, a file, or a bot that finds it. It ends on the page of the plug-in, which still
+/// waits.
 enum AddPlugInSurface: Surface {
   static let id = "plug_in_add"
   static let opensAsPage = true
@@ -33,17 +34,35 @@ struct AddPlugInPage: View {
 
   var body: some View {
     SidePage("Add a plug-in", id: "plug_in_add") {
-      content.padding(.top, Space.l)
+      AddPlugInView(model: model).padding(.top, Space.l)
     } buttons: {
-      buttons
+      AddPlugInButtons(
+        model: model, pick: { picks = true }, ask: { Task { await ask() } }, open: open)
     }
     .fileImporter(isPresented: $picks, allowedContentTypes: [.folder, .zip]) { picked in
       guard case .success(let url) = picked else { return }
       Task { await model.take(url) }
     }
+    .onDisappear { model.leave() }
   }
 
-  @ViewBuilder private var content: some View {
+  private func ask() async {
+    guard let wish = await model.ask() else { return }
+    stage.surface = nil
+    stage.wish = wish
+    stage.talk = wish.thread
+  }
+
+  private func open(_ plugIn: String) {
+    let route = PlugInSurface.route(plugIn)
+    Task { await stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
+  }
+}
+
+struct AddPlugInView: View {
+  @Bindable var model: AddPlugInModel
+
+  var body: some View {
     switch model.step {
     case .choosing: choosing
     case .sending:
@@ -56,13 +75,14 @@ struct AddPlugInPage: View {
       )
       .accessibilityIdentifier("plug_in_add.reading")
     case .list(let list): entries(list)
+    case .which(let meanings): which(meanings)
     case .failed(let problem):
       Hero(.app, state: .asleep, title: Text("It was not added"), line: Text(address: problem))
         .accessibilityIdentifier("plug_in_add.failed")
     case .done:
       Hero(
-        .app, state: .done, title: Text("Read, and not installed yet"),
-        line: Text("Look at what it brings. Then you decide.")
+        .app, state: .done, title: Text("Found it"),
+        line: Text("Nothing is installed yet. See what it can do, then you decide.")
       )
       .accessibilityIdentifier("plug_in_add.done")
     }
@@ -70,24 +90,21 @@ struct AddPlugInPage: View {
 
   private var choosing: some View {
     VStack(spacing: Space.xl) {
-      Hero(
-        .app, title: Text("Paste a link, or choose a file"),
-        line: Text(
-          "The link of a repository, or a folder or zip with the plug-in. \(PlugInWords.promise)"))
+      Hero(.app, title: Text("Paste its link"), line: Text("Or let a bot find one for you."))
       VStack(alignment: .leading, spacing: Space.ten) {
         TextField(
-          "Link of a repository", text: $model.link,
+          "Link of the plug-in", text: $model.link,
           prompt: Text(verbatim: "github.com/name/plug-in").foregroundStyle(Tint.text2)
         )
         .plainEntry().entryLook().accessibilityIdentifier("plug_in_add.link")
-        if model.needsVersion {
-          TextField(
-            "Version", text: $model.version,
-            prompt: Text("Which version, such as v1.2").foregroundStyle(Tint.text2)
-          )
-          .plainEntry().entryLook().accessibilityIdentifier("plug_in_add.version")
-          Text("Your Mac keeps exactly that one, whatever the name means later.")
-            .font(Letters.small).foregroundStyle(Tint.text2)
+        if !model.link.isEmpty {
+          TechnicalDetails(id: "plug_in_add.technical") {
+            TextField(
+              "Version", text: $model.version,
+              prompt: Text("The newest version").foregroundStyle(Tint.text2)
+            )
+            .plainEntry().entryLook().accessibilityIdentifier("plug_in_add.version")
+          }
         }
       }
       .padding(.horizontal, Space.page)
@@ -98,7 +115,7 @@ struct AddPlugInPage: View {
     LazyVStack(alignment: .leading, spacing: 0) {
       HeroWords(
         title: Text(MarkedText.attributed(list.name)).exactly(),
-        line: Text("A list of plug-ins. Choose one to look at.")
+        line: Text("There are several here. Choose one to look at.")
       )
       .frame(maxWidth: .infinity).padding(.horizontal, Space.xl).padding(.bottom, Space.l)
       ForEach(Array(list.entries.enumerated()), id: \.offset) { _, entry in
@@ -111,9 +128,7 @@ struct AddPlugInPage: View {
               MarkedText.attributed(entry.isImportable ? entry.description : entry.text)
             ).exactly(), isWhole: true
           ) {
-            Tile("puzzlepiece.extension")
-          } end: {
-            if let version = entry.version { Text(MarkedText.attributed(version)).exactly() }
+            VaultFace(service: entry.name)
           }
           .multilineTextAlignment(.leading)
         }
@@ -123,27 +138,61 @@ struct AddPlugInPage: View {
     }
   }
 
-  @ViewBuilder private var buttons: some View {
-    switch model.step {
-    case .choosing:
-      if !model.link.isEmpty {
-        Pill("Look at it", size: .large, id: "plug_in_add.fetch") { Task { await model.fetch() } }
-          .disabled(model.wish == nil || !model.workspace.link.isLive)
-      }
-      Pill(
-        "Choose a file", model.link.isEmpty ? .main : .pale, size: .large, id: "plug_in_add.pick"
-      ) { picks = true }
-      .disabled(!model.workspace.link.isLive)
-    case .sending: EmptyView()
-    case .reading:
-      Pill("Stop", .danger, size: .large, id: "plug_in_add.stop") { Task { await model.stop() } }
-    case .list, .failed:
-      Pill("Choose something else", .pale, size: .large, id: "plug_in_add.back") { model.back() }
-    case .done(let plugIn):
-      Pill("Look at it", size: .large, id: "plug_in_add.look") {
-        let route = PlugInSurface.route(plugIn)
-        Task { await stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
+  /// Both are there, and the link fits both.
+  private func which(_ meanings: [PlugInMeaning]) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HeroWords(
+        title: Text("Which one do you mean?"), line: Text("The link fits more than one version.")
+      )
+      .frame(maxWidth: .infinity).padding(.horizontal, Space.xl).padding(.bottom, Space.l)
+      ForEach(meanings, id: \.version) { meaning in
+        Button {
+          Task { await model.take(meaning) }
+        } label: {
+          ListRow(
+            Text(MarkedText.attributed(meaning.version)).exactly(),
+            line: meaning.subdir.map {
+              Text(MarkedText.attributed("Its folder \($0)")).exactly()
+            }, isWhole: true
+          ) {
+            VaultFace(service: meaning.version)
+          }
+          .multilineTextAlignment(.leading)
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityIdentifier("plug_in_add.meaning.\(meaning.version)")
       }
     }
   }
+}
+
+struct AddPlugInButtons: View {
+  let model: AddPlugInModel
+  let pick: () -> Void
+  let ask: () -> Void
+  let open: (String) -> Void
+
+  var body: some View {
+    switch model.step {
+    case .choosing:
+      if let problem = model.problem {
+        FootLine(Text(address: problem), isDanger: true, id: "plug_in_add.problem") {}
+      }
+      Pill("Look at it", size: .large, id: "plug_in_add.fetch") { Task { await model.fetch() } }
+        .disabled(model.wish == nil || !canAct)
+      ActRow {
+        WordButton("Ask a bot", .ink, id: "plug_in_add.ask") { ask() }
+        WordButton("Choose a file", id: "plug_in_add.pick") { pick() }
+      }
+      .disabled(!canAct)
+    case .sending, .reading:
+      Pill("Stop", .danger, size: .large, id: "plug_in_add.stop") { model.stop() }
+    case .list, .which, .failed:
+      Pill("Choose something else", .pale, size: .large, id: "plug_in_add.back") { model.back() }
+    case .done(let plugIn):
+      Pill("Look at it", size: .large, id: "plug_in_add.look") { open(plugIn) }
+    }
+  }
+
+  private var canAct: Bool { model.workspace.link.isLive && !model.isAsking }
 }

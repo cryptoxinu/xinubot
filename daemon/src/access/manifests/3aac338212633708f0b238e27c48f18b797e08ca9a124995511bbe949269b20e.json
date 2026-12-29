@@ -839,6 +839,15 @@
       "lane": "L27b"
     },
     {
+      "rowId": "plug_ins.add",
+      "kind": "operation",
+      "tool": "plug_in",
+      "operation": "add",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L28b"
+    },
+    {
       "rowId": "bots.read",
       "kind": "operation",
       "tool": "bot_admin",

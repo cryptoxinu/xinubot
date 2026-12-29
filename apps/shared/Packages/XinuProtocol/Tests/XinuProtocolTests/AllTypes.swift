@@ -748,6 +748,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ImportKept": ImportKept.self,
   "ExtensionsAnswer": ExtensionsAnswer.self,
   "ExtensionShown": ExtensionShown.self,
+  "ExtensionConnection": ExtensionConnection.self,
   "ExtensionUpdate": ExtensionUpdate.self,
   "ExtensionOff": ExtensionOff.self,
   "ExtensionSource": ExtensionSource.self,

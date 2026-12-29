@@ -2345,8 +2345,25 @@
           "description": "What waits for the signature of the owner: this version, or that of `update`."
         },
         "update": { "$ref": "#/$defs/ExtensionUpdate" },
-        "off": { "$ref": "#/$defs/ExtensionOff" }
+        "off": { "$ref": "#/$defs/ExtensionOff" },
+        "routines": {
+          "description": "The names of the routines that are on and have used something of it, as far as this device may know of them.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "connections": {
+          "description": "The connections to a server that it names. They stay when it is removed.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ExtensionConnection" }
+        }
       }
+    },
+    "ExtensionConnection": {
+      "description": "`id`: for DELETE /accounts/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": { "id": { "$ref": "common.json#/$defs/AccountId" }, "name": { "type": "string" } }
     },
     "ExtensionUpdate": {
       "description": "Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed.",
@@ -4890,10 +4907,10 @@
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
         "conversation": {
+          "description": "One conversation by its id, or a part of the name of some. A search by name also finds those that are too many for the list.",
           "type": "string",
-          "pattern": "^[CDG][A-Z0-9]{1,30}$",
-          "maxLength": 31,
-          "examples": ["C0TEAM"]
+          "maxLength": 80,
+          "examples": ["C0TEAM", "design"]
         }
       }
     },
