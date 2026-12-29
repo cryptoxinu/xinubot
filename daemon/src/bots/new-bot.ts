@@ -112,7 +112,7 @@ export function requireNew(t: Pick<Tx, 'prepare'>, o: Makers, { slug, files }: N
     });
   requireOwnSlug(t, o.roster, slug);
   requireOwnName(t, o.roster, slug, file.name);
-  o.roster.requireRoom(t, recordOf({ slug, file, rights, state: 'active' }));
+  o.roster.requireRoom(t, recordOf({ slug, file, rights, state: 'active', small: null }));
 }
 
 /** Makes the bot in one commit, with the rights that this signature gives. Nothing of it was there before. */

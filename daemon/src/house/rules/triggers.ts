@@ -7,22 +7,36 @@ import { type Automation, type Trigger, nameOf } from '../../scheduler/automatio
 import { LOOP, inForce } from '../../scheduler/holds.ts';
 import type { Fire, TriggerHost } from '../../scheduler/module.ts';
 import { firstOf, move, skipWaiting } from '../../scheduler/occurrences.ts';
-import { type Stored, findAutomation, occurrencesWhere } from '../../scheduler/rows.ts';
+import { OVER, type Stored, findAutomation, occurrencesWhere } from '../../scheduler/rows.ts';
 import type { TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
-import { type Watched, patchWatched, watchedBy } from '../../scheduler/triggers/rows.ts';
+import {
+  type Watched,
+  patchState,
+  patchWatched,
+  watchedBy,
+  watchedOfOne,
+} from '../../scheduler/triggers/rows.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
-import type { Cause } from '../acts.ts';
+import type { Cause, SameReading } from '../acts.ts';
 import type { House } from '../house.ts';
 import { isOfNow, stateOf } from '../model.ts';
 import { readPart } from '../rows.ts';
 import { startWords } from './overlap.ts';
 import { houseOf, placeOf } from './place.ts';
-import { type Phones, type PresenceRow, meansOf } from './presence.ts';
+import { type Phones, type PresenceRow, isSomebodyHome, meansOf } from './presence.ts';
 import { partIn } from './reach.ts';
 import { type SunTime, nextSun } from './sun.ts';
 import { type HouseRule, type HouseWhen, type WhenSun, WINDOW, isSame, isYes } from './types.ts';
-import { type News, crossed, isSo, isStartedBy, watchedBy as watchedIn } from './when.ts';
+import {
+  type News,
+  crossed,
+  isDanger,
+  isSo,
+  isStartedBy,
+  standsNow,
+  watchedBy as watchedIn,
+} from './when.ts';
 
 /** What cannot tell by itself is asked this often while a rule waits for it (rule 40 of L92). */
 export const ASK_MS = 5 * 60_000;
@@ -44,6 +58,8 @@ interface State {
   place?: string;
   /** The part cannot tell by itself. */
   asks?: true;
+  /** Of what goes on, a danger or "for ten minutes": the start that it has had since it began. */
+  begun?: string;
 }
 const asJson = (s: State): Json => s as unknown as Json;
 const whenOf = (t: Trigger): HouseWhen | null =>
@@ -168,11 +184,24 @@ export class Starts {
   #stillSo(r: Reader, w: Watch<HouseTrigger>): boolean {
     const when = w.trigger.when as unknown as HouseWhen;
     if (!('state' in when) || when.for === undefined) return true;
+    if (this.#p.house.acts.awaitsReading(when.state, when.ability)) return false;
     const part = partIn(houseOf(this.#p.house, r), when.state);
     return part !== undefined && isOfNow(part.reach) && isSo(when, stateOf(part.state, when.ability)?.value);
   }
 
   // What the house tells.
+
+  /** A gap ends an unfinished wait immediately. Completed starts and danger warnings stand. */
+  silent(t: Tx, parts: readonly string[]): void {
+    if (parts.length === 0) return;
+    const lost = new Set(parts);
+    this.#safely(t, () => {
+      for (const { when, s } of this.#watched(t, watchedBy(t, 'house'))) {
+        if ('state' in when && when.for !== undefined && lost.has(when.state))
+          endWait(this.#p.host().p, t, s, 'changed');
+      }
+    });
+  }
 
   /** A part is another than it was, or was pressed. */
   heard(t: Tx, n: News): void {
@@ -181,7 +210,7 @@ export class Starts {
     });
   }
   #heardOne(t: Tx, w: Waiting, n: News): void {
-    const { when, state, row, s, a } = w;
+    const { when, state, row, a } = w;
     const word = typeof n.value === 'object' ? (n.press ?? '') : String(n.value);
     // It may have turned as long ago as nobody had heard of it, and what is older than its window starts nothing.
     const isOld = n.since !== undefined && this.#p.clock.now() - n.since > windowOf(a);
@@ -189,6 +218,7 @@ export class Starts {
       ...{ at: n.at, cause: n.cause, ...(isOld ? { over: 'unseen' as const } : {}) },
       key: `t${n.at}:${n.row === null ? word : String(n.row)}`,
     };
+    if (n.press === undefined && standsNow(when, n.value) !== undefined) return this.#goesOn(t, w, n, event);
     if ('sensor' in when && !isYes(when.what)) {
       const was = state.armed === undefined ? n.before : undefined;
       const from =
@@ -205,28 +235,92 @@ export class Starts {
       if (fires) this.#fire(t, w, event);
       return;
     }
-    const lasts = 'state' in when ? when.for : undefined;
-    if (lasts !== undefined && 'state' in when && !isSo(when, n.value)) this.#endWait(t, s);
-    if (isStartedBy(when, n))
-      this.#fire(t, w, { ...event, ...(lasts === undefined ? {} : { after: lasts }) });
+    if (isStartedBy(when, n)) this.#fire(t, w, event);
   }
-  /** It did not stay so for as long as the rule says. A later step of an earlier start is none of this. */
-  #endWait(t: Tx, s: Stored): void {
-    const waits = `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB 'h:*'`;
-    for (const o of occurrencesWhere(t, waits, [s.bot, s.slug]))
-      move(this.#p.host().p, t, o.id, 'skipped', { reason: 'changed' });
+  /**
+   * What goes on by itself, a danger or "for ten minutes", is so now, whenever it began. So the first word after any silence
+   * starts the rule, or its wait, from now, also when it was so before: unless that has had its start already.
+   */
+  #goesOn(t: Tx, w: Waiting, n: News, event: Event): void {
+    const { when, s, state } = w;
+    const is = standsNow(when, n.value);
+    if (is === false) {
+      if ('state' in when) endWait(this.#p.host().p, t, s, 'changed');
+      if (state.begun !== undefined) this.#note(t, w, undefined);
+      return;
+    }
+    if (is !== true) return;
+    const isNew =
+      isStartedBy(when, n) ||
+      (isDanger(when) && n.before !== undefined && standsNow(when, n.before) !== true);
+    const resumed = n.since !== undefined || ('state' in when && n.resumed === true);
+    if (!isNew && !resumed) return;
+    // A silence breaks the evidence for a continuous wait, even if the old deadline is still ahead.
+    if ('state' in when && resumed) endWait(this.#p.host().p, t, s, 'changed');
+    if (this.#hasBegun(t, w)) return;
+    const at = resumed ? this.#p.clock.now() : event.at;
+    const key = resumed ? `t${at}:back` : event.key;
+    this.#starts(t, w, { at, key, cause: event.cause });
+  }
+  #starts(t: Tx, w: Waiting, event: Event): void {
+    const lasts = 'state' in w.when ? w.when.for : undefined;
+    const key = this.#fire(t, w, { ...event, ...(lasts === undefined ? {} : { after: lasts }) });
+    if (key !== null) this.#note(t, w, key);
+  }
+  #note(t: Tx, { row, state }: Waiting, begun: string | undefined): void {
+    const next = { ...state };
+    if (begun === undefined) delete next.begun;
+    else next.begun = begun;
+    patchState(t, row, asJson(next));
+  }
+  /** One that was left out, for the server was down or the thing silent when its time came, was none. */
+  #hasBegun(r: Reader, { s, a, state }: Waiting): boolean {
+    if (state.begun === undefined) return false;
+    const own = [s.bot, s.slug, state.begun];
+    const [o] = occurrencesWhere(r, 'bot = ? AND automation = ? AND trigger_key = ?', own);
+    if (o === undefined || ['skipped', 'gated_out'].includes(o.state)) return false;
+    // Too late, and nothing done: it will be left out as soon as somebody looks at it.
+    const isLate = !OVER.includes(o.state) && this.#p.clock.now() - o.dueAt > windowOf(a);
+    return (
+      !isLate || r.prepare('SELECT 1 AS n FROM house_log WHERE cause = ?').get([`rule:${o.id}`]) !== undefined
+    );
   }
 
+  /** The first word of a thing after a silence says that it is as it was. */
+  asBefore(t: Tx, n: SameReading): void {
+    this.heard(t, { ...n, before: n.value, cause: 'switch', row: null });
+  }
+  /** The house holds this rule no more. What began meanwhile and goes on starts it, and all else is over. */
+  freed(t: Tx, id: Stored): void {
+    this.#safely(t, () => {
+      for (const w of this.#watched(t, watchedOfOne(t, id))) {
+        const seen = watchedIn(w.when);
+        const part = seen === null ? null : readPart(t, seen.part);
+        if (seen === null || part === null || !isOfNow(part.reach)) continue;
+        if (this.#p.house.acts.isAwaited(part.id)) continue;
+        if ('state' in w.when && this.#p.house.acts.awaitsReading(part.id, seen.ability)) continue;
+        if (standsNow(w.when, stateOf(part.state, seen.ability)?.value) !== true || this.#hasBegun(t, w))
+          continue;
+        const at = this.#p.clock.now();
+        this.#starts(t, w, { key: `t${at}:free`, at, cause: null });
+      }
+    });
+  }
   /** A phone of the owner said that it is home or away. `before`: what each phone had said until then. */
   presence(t: Tx, row: PresenceRow, before: Phones): void {
     const means = meansOf(before, row.device, row.state);
+    // Of another phone nobody has heard for so long that it may be at home: nobody is the last then.
+    const isDoubt =
+      means.includes('i_leave') && isSomebodyHome(new Map([...before, [row.device, row.state]])) === null;
     this.#safely(t, () => {
       for (const w of this.#waiting(t, PRESENCE)) {
         const { when } = w;
-        if (!('presence' in when) || !means.includes(when.presence)) continue;
+        if (!('presence' in when)) continue;
+        const isUnsure = isDoubt && when.presence === 'last_leaves';
+        if (!isUnsure && !means.includes(when.presence)) continue;
         // A phone that was without a network says it when it is over. Nobody comes home by that.
         const isOld = this.#p.clock.now() - row.at > windowOf(w.a);
-        const over = isOld ? { over: 'missed' as const } : {};
+        const over = isUnsure ? { over: 'unseen' as const } : isOld ? { over: 'missed' as const } : {};
         this.#fire(t, w, { key: `${when.presence}:${row.id}`, at: row.at, cause: null, ...over });
       }
     });
@@ -241,11 +335,12 @@ export class Starts {
   }
 
   /** The rules that hear of this. One that is held or paused hears it too, so that it knows how things stand after that. */
-  #waiting(t: Tx, on: string): Waiting[] {
+  #waiting = (t: Tx, on: string): Waiting[] => this.#watched(t, watchedBy(t, 'house'), on);
+  #watched(t: Tx, rows: readonly Watched[], on?: string): Waiting[] {
     const { p } = this.#p.host();
-    return watchedBy(t, 'house').flatMap((row): Waiting[] => {
+    return rows.flatMap((row): Waiting[] => {
       const state = row.state === null ? null : (JSON.parse(row.state) as State);
-      if (state?.on !== on) return [];
+      if (row.source !== 'house' || state === null || (on !== undefined && state.on !== on)) return [];
       const s = findAutomation(t, row);
       const a = s?.enabled === true ? inForce(p, t, s) : null;
       const when = a === null ? null : whenOf(a.trigger);
@@ -253,22 +348,28 @@ export class Starts {
     });
   }
 
-  #fire(t: Tx, { s, state }: Waiting, { key, at, cause, after = 0, over }: Event): void {
-    if (isPaused(t) || s.holds.length > 0) return;
+  /** Gives the key of the start. Null: there is none. */
+  #fire(t: Tx, { s, state }: Waiting, { key, at, cause, after = 0, over }: Event): string | null {
+    if (isPaused(t) || s.holds.length > 0) return null;
     const now = this.#p.clock.now();
     const by = cause?.startsWith('rule:') === true ? cause.slice('rule:'.length) : null;
     const chain = by === null ? [] : chainOf(t, by);
     // What a rule does never starts itself.
-    if (chain[0] === nameOf(s)) return;
+    if (chain[0] === nameOf(s)) return null;
     // It stands in the log of the rule as left out, with this reason, and counts as no start.
     if (over === 'unseen') this.#p.log().info('house.rules.unseen', { rule: nameOf(s) });
-    else if (chain.length > DEEPEST || firedSince(t, s, now - MINUTE) >= MOST) return this.#stop(t, s);
+    else if (chain.length > DEEPEST || firedSince(t, s, now - MINUTE) >= MOST) {
+      this.#stop(t, s);
+      return null;
+    }
+    const its = `h:${state.on ?? ''}:${key}${by === null ? '' : `:by:${by}`}`;
     this.#p.fire()(t, s, {
-      ...{ key: `h:${state.on ?? ''}:${key}${by === null ? '' : `:by:${by}`}`, labels: NONE },
+      ...{ key: its, labels: NONE },
       // The clock of a device may be a little ahead, and nothing waits for that.
       dueAt: Math.min(at, now) + after * 1000,
       ...(over === undefined ? {} : { over }),
     });
+    return over === undefined ? its : null;
   }
   /** One card says it, and only the owner starts it again. */
   #stop(t: Tx, s: Stored): void {
@@ -284,6 +385,16 @@ export class Starts {
     } catch (e) {
       this.#p.log().error('house.rules.start', e);
     }
+  }
+}
+
+/** Only an unstarted house firing can be a wait. A later step belongs to a start that already happened. */
+export function endWait(p: TriggerHost['p'], t: Tx, s: Stored, reason: 'changed' | 'held'): void {
+  const waits = `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB 'h:*'`;
+  for (const o of occurrencesWhere(t, waits, [s.bot, s.slug])) {
+    // A restart puts interrupted work back among the due rows. An act already in the log is no wait.
+    if (t.prepare('SELECT 1 FROM house_log WHERE cause = ?').get([`rule:${o.id}`]) !== undefined) continue;
+    move(p, t, o.id, 'skipped', { reason });
   }
 }
 

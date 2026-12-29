@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
@@ -132,6 +133,11 @@ export function systemsModule(o: {
           fetchPage: () => h.optional('fetchPage'),
           changed: (at) => h.store.tx((t) => systems.changedOnDisk(t, at)),
         }),
+        code: {
+          run: (x, signal) => runner.code({ id: `code_${randomUUID()}`, ...x }, signal),
+          tests: ({ files, tests }, signal) =>
+            runner.tests({ id: `code_${randomUUID()}-tests`, draft: { files }, files: tests }, signal),
+        },
       });
       // The morning card names a step of its own that failed already. Of the others it hears from here.
       registerBriefSection('Systems', (space) =>

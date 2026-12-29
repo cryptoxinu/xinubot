@@ -99,7 +99,7 @@ A skill is a folder with a `SKILL.md`: YAML front matter, then Markdown. The pub
 | `metadata.xinu-spaces` | space-separated space slugs, in any capitals; absent means every space of the bot; a name that is no space makes the skill unusable, with the reason in `skill_admin.list` |
 | `metadata.xinu-enabled` | `"false"` on a skill that came in with an import, and on `learn-loop` until L27b; it is off until the owner enables it |
 | `metadata.xinu-when`, `metadata.xinu-not-for` | sentences, each ended by `;`: what a person says who means it, and what sounds like it and is something else. The finder alone reads them; no prompt holds them |
-| `disable-model-invocation` | `true`: it loads only when the owner's latest typed or spoken message holds `/<name>` |
+| `disable-model-invocation` | `true`: it stands in no list of the prompt. It starts by its name: `/<name>`, or the owner calls it by that name in words (R-699) |
 | `user-invocable`; any other key | honoured when present; ignored, never an error |
 
 A **script** is every file other than Markdown, plain text, JSON, YAML, CSV and images.
@@ -215,7 +215,7 @@ characters, no scripts.
 |---|---|
 | 12 | **For every change the owner did not say** (R-372): text that was pasted, forwarded, attached or linked, and what a bot or the learn loop wants. The owner's own typed or spoken words never come here; they are L89a's, in force at once. `propose` validates the folder, writes the row and a `proposal` card with the diff and the example, and changes no file. An old `baseDigest` returns `conflict`; the bot must load again. |
 | 13 | Only bot and shared skills can be targets. A proposal cannot change `task.json` or a file under `sites/` of a task, and cannot remove or loosen a rule the owner said: those are L89's alone (R-382). Any other returns `policy_blocked` and suggests a new bot skill. |
-| 14 | A proposal from an `untrusted` context has `tainted` set and names the source. If it adds or changes a script, or adds to `allowed-tools` or `metadata.xinu-tools`, it is refused with `policy_blocked`. |
+| 14 | A proposal from an `untrusted` context has `tainted` set and names the source. If it adds or changes a script, or adds to `allowed-tools` or `metadata.xinu-tools`, the sheet shows it in full with a line that the script was not tried, and it holds only with the owner's signature (R-709). |
 | 15 | On `create`, code writes `metadata.xinu-spaces` with the run's space. Only the owner widens it. |
 | 16 | Accepting applies the files in one `HomeRepo` commit that carries the proposal id and emits `home.changed`. A commit under `skills/` with the actor `owner` and no proposal id is valid too: that is how L89a saves what the owner said (R-388). A moved base gives `conflict`. After a crash there is no commit and an open proposal, or one commit and an accepted one. |
 | 17 | **Scripts.** Enabling a script is a floor prompt. A proposal with a new or changed script lists each in full, and accepting it needs the approval key (`OwnerBody` of kind `proposal`). That signature allows exactly the bytes shown. Until then a script is only tried: code runs it once in the sandbox on the proposal's `example`, without network, in every mode, and the card shows output and exit code. Accepting a `home_edit` that holds a script needs the same key and allows the bytes its diff shows. |
@@ -281,7 +281,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `skill-labels` | integration | a third-party body makes the next external effect ask; its approved line in the index does not (ST-12, ST-58) |
 | `script-gate` | integration, macOS | not copied until allowed, blocked again after one changed byte, refused without the sandbox; `unsupported` for every imported skill (ST-34); the trial of an unapproved script counts no request in any mode (ST-85, skills) |
 | `proposal-one-commit`, `proposal-script-signed` | integration | one commit; byte-identical revert; ten kill points; stale or moved base gives `conflict`; with a script, a device-key accept is refused, for `home_edit` too, and the approval key allows only the bytes shown |
-| `tainted-proposal` | integration | names its source; scripts and added tools are refused (ST-39) |
+| `tainted-proposal` | integration | names its source; scripts and added tools stand on the sheet in full and hold only once signed (ST-39) |
 | `learn-no-consent-no-change` | integration | a full loop leaves `home/` and every table unchanged except proposals, cards, events and the rows of the run itself |
 | `proposal-targets`, `proposal-space`, `retire-disables` | integration | Rule 13: a proposal for a builtin, an external skill, `task.json`, a file under `sites/` and one that removes a rule the owner said is `policy_blocked` and suggests a new bot skill. Rule 15: `create` in Work is written for Work, and no proposal widens it. Rule 18: `retire` switches the skill off and deletes nothing |
 | `words.no_skill` | UI, iPhone and Mac; check | Rule 33: no string of the apps' tables holds "skill" or `SKILL.md`; the proposal's card is the note with the changed lines marked, its reason and three actions; "Show all" holds the whole text and its source |
@@ -347,7 +347,7 @@ the list in the prompt and the hint beside the message (entries 938 and 1036). *
 | SEC-041, SEC-042 | Enabling a skill or script needs the approval key; no tool writes `home/` directly |
 | SEC-045, SEC-175 | Automations of a new bot are shown in full and stay off until signed, one signature naming each digest; unapproved scripts run without network |
 | SEC-086 to SEC-088 | External skills are copies, off until enabled, listed item by item and pinned by digest |
-| SEC-091, SEC-098 | Changes are diffs; tainted ones say so and add no tools or scripts; always-loaded text is owner-approved |
+| SEC-091, SEC-098 | Changes are diffs; tainted ones say so and show their tools and scripts in full; always-loaded text is owner-approved |
 | SEC-115, SEC-142, SEC-143 | Every change is audited; fixtures are synthetic; shipped text is original |
 
 ## Audit notes

@@ -252,6 +252,7 @@ export function gatewayModule(o: {
         push: (d) => serving?.streams.push(d),
         restart: (d) => serving?.streams.restart(d),
         house: (key, make) => serving?.streams.house(key, make),
+        lookScreen: (deviceId) => serving?.streams.lookScreen(deviceId),
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });

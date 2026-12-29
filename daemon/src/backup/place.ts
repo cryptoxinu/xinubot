@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { XinuError } from '../errors.ts';
 import { type Destination, type Stored, reasonOf, trouble } from './destination.ts';
@@ -120,6 +120,21 @@ export class SealedPlace {
       return await this.#worker.do('open', { from: path, to, key: this.#key });
     } finally {
       rmSync(path, { force: true });
+    }
+  }
+
+  /** Fetches the sealed file as it lies there, for who takes it along. Null when there is no such file. */
+  async raw(name: string, to: string): Promise<Stored | null> {
+    const path = this.#in('inbox', name);
+    try {
+      const got = await this.#to.get(name, path);
+      renameSync(path, to);
+      return got;
+    } catch (e) {
+      rmSync(path, { force: true });
+      if (this.#signal?.aborted === true) throw trouble('stopped');
+      if (e instanceof XinuError && e.code === 'not_found' && reasonOf(e) === undefined) return null;
+      throw e;
     }
   }
 

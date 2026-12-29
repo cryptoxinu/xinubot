@@ -1,8 +1,9 @@
 import type { HousePart, JsonObject } from '@xinu/proto';
 import type { JSONSchema } from '../../models/types.ts';
 import { argsFault } from '../../tools/schema.ts';
-import { isAct, isTold } from '../model.ts';
-import { refusal, sayWhat, showsOnly, tryFirst } from '../words.ts';
+import { hasChoice } from '../classes.ts';
+import { isAct, isObject, isPassing, isTold } from '../model.ts';
+import { isNeverOpened, notByProgram, refusal, sayWhat, showsOnly, tryFirst } from '../words.ts';
 import { allTargets, can, groupIn, isGuarded, partIn, targetsOf } from './reach.ts';
 import {
   ACTS,
@@ -34,8 +35,11 @@ export interface Fault {
 
 export const NO_PLACE =
   'The sun needs a place. Ask the owner once in which town the house is, and keep it with op place.';
+export const NO_STEP =
+  'a rule sets a speaker to a volume, not a step louder or quieter: say {volume: 0 to 100}, and ask the owner which when nobody knows';
 /** R-478, point 4. */
 export const ONLY_ON_ARRIVAL = 'A routine can unlock only when you arrive.';
+export const OPENS_ON_ARRIVAL = 'A routine can do this only when you arrive.';
 
 const fault = (field: string, what: string, schema?: JSONSchema): Fault => ({
   ...{ field, what },
@@ -105,7 +109,7 @@ function stands(s: Stands, field: string, h: RuleHouse): Fault[] {
   const isIt =
     (s.ability === 'cover' && s.is === 'open') ||
     (s.is !== null && isTold(s.ability, s.is)) ||
-    isAct(s.ability, s.is, p.limits);
+    (isAct(s.ability, s.is, p.limits) && !isPassing(s.ability, s.is));
   return isIt ? [] : [fault(`${field}.is`, `${p.name} is never that for ${s.ability}`)];
 }
 
@@ -145,6 +149,9 @@ function actFaults(a: RuleAct, field: string, rule: HouseRule, h: RuleHouse): Fa
   }
   const { ability, value } = a;
   if (ability === undefined || value === undefined) return [fault(field, 'an act has ability and value')];
+  // A rule asks again when nobody answers. A step whose answer got lost would then be two, and louder each time.
+  if (ability === 'media' && isObject(value) && value['step'] !== undefined)
+    return [fault(`${field}.value`, NO_STEP)];
   if (a.part !== undefined) {
     const p = partIn(h, a.part);
     if (p === undefined) return [noPart(`${field}.part`)];
@@ -154,7 +161,7 @@ function actFaults(a: RuleAct, field: string, rule: HouseRule, h: RuleHouse): Fa
     if (!p.abilities.includes(ability) || !isAct(ability, value, p.limits))
       return [fault(field, `a ${p.kind} takes no such value for ${ability}`)];
     if (p.limits.unsaid === true) return [{ ...fault(field, sayWhat(p.name)), refused: true }];
-    if (isGuarded(p, ability, value)) return [refused(p, field, rule, value)];
+    if (isGuarded(p, ability, value)) return opens(p, field, rule);
     return p.untried === true ? [{ ...fault(field, tryFirst(p.name)), refused: true }] : [];
   }
   if (a.group !== EVERYTHING) {
@@ -168,14 +175,27 @@ function actFaults(a: RuleAct, field: string, rule: HouseRule, h: RuleHouse): Fa
   }
   return targetsOf(a, except, h).length === 0 ? [fault(field, 'nothing in it can be set to that')] : [];
 }
-/** Until L92c is there no rule holds an act that needs a signature. */
-function refused(p: HousePart, field: string, { when }: HouseRule, value: unknown): Fault {
-  const isArrival = when !== null && 'presence' in when && when.presence === 'i_arrive';
-  const what = p.kind === 'lock' && value !== 'locked' && !isArrival ? ONLY_ON_ARRIVAL : refusal(p.kind);
-  return { field, what, refused: true };
+const isArrival = ({ when }: HouseRule): boolean =>
+  when !== null && 'presence' in when && when.presence === 'i_arrive';
+/** What opens as one of many: a scene or a group never holds it (rule 62). */
+function refused(p: HousePart, field: string, rule: HouseRule, value: unknown): Fault {
+  const isUnlock = p.kind === 'lock' && value !== 'locked';
+  return { field, what: isUnlock && !isArrival(rule) ? ONLY_ON_ARRIVAL : refusal(p.kind), refused: true };
+}
+/**
+ * One thing by its name is opened by a rule in one case (R-478, point 4): the owner arrives, and has signed that rule. Not
+ * by its later step, when that arrival is long over.
+ */
+function opens(p: HousePart, field: string, rule: HouseRule): Fault[] {
+  const no = (what: string): Fault[] => [{ field, what, refused: true }];
+  if (p.built === true) return no(notByProgram(p.name));
+  if (!hasChoice(p)) return no(refusal(p.kind));
+  if (!isArrival(rule) || !field.startsWith('do.'))
+    return no(p.kind === 'lock' ? ONLY_ON_ARRIVAL : OPENS_ON_ARRIVAL);
+  return p.choice === 'never' ? no(isNeverOpened(p.name)) : [];
 }
 
-/** What is wrong with it, or nothing. Every part is there, every act fits its part, and none needs a signature (R-479). */
+/** What is wrong with it, or nothing. Every part is there, every act fits its part, and none opens what it may not (R-479). */
 export function checkRule(v: unknown, h: RuleHouse): Fault[] {
   const shape = shapeFaults(v);
   if (shape.length > 0) return shape;

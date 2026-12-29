@@ -327,18 +327,6 @@ export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
   o,
   ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
 ];
-/** No new firing can join a started check. A source can still retire some or all of its keys. */
-export function stillTogether(r: Reader, all: readonly Occurrence[]): boolean {
-  const [head] = all;
-  if (head === undefined) return false;
-  const row = r
-    .prepare(
-      `SELECT (SELECT count(*) FROM occurrences WHERE folded_into = o.id) AS others
-       FROM occurrences o WHERE o.id = ? AND o.state = 'due'`,
-    )
-    .get([head.id]);
-  return row?.['others'] === all.length - 1;
-}
 /**
  * Those of which nobody can say yet whether they hold wait by themselves from now on, as one, and the others go on without
  * them. The one that is at work keeps its row: where it is among those that wait, it takes the place of one that goes on.
@@ -403,6 +391,31 @@ export function markUnknown(t: Tx, all: readonly Occurrence[], tried: Tried): Oc
   }
   return all.map((o) => readOccurrence(t, o.id));
 }
+/**
+ * One that waits for its sandbox can be full, or at work just when its next time comes. Then that one stands beside it, and
+ * waits for both, since the older one began to. False when there is none.
+ */
+export function handOn(t: Tx, id: AutomationId, all: readonly Occurrence[]): boolean {
+  const waited = all.filter((o) => o.unknownSince !== undefined);
+  if (waited.length === 0) return false;
+  const newer = occurrencesWhere(
+    t,
+    `bot = ? AND automation = ? AND state = 'due' AND due_at > ?
+       AND trigger_key NOT GLOB '${BOOKING_RETRY}*' AND trigger_key NOT GLOB '${LATER}*'`,
+    [id.bot, id.slug, Math.max(...all.map((o) => o.dueAt))],
+    'due_at DESC, id DESC LIMIT 1',
+  )[0];
+  if (newer === undefined) return false;
+  if (newer.unknownSince !== undefined) waited.push(newer);
+  // It goes on where the older one was, so its next try counts on from there.
+  t.prepare('UPDATE occurrences SET unknown_since = ?, unknown_at = ?, unknown_tries = ? WHERE id = ?').run([
+    Math.min(...waited.map((o) => o.unknownSince ?? Infinity)),
+    Math.max(...waited.map((o) => o.unknownAt ?? 0)),
+    Math.max(...waited.map((o) => o.unknownTries ?? 0)),
+    newer.id,
+  ]);
+  return true;
+}
 /** For a day nobody could say it. One failed try after a long sleep is no sign of that. */
 export const isUnknownTooLong = ({ unknownSince, unknownTries = 0 }: Occurrence, now: number): boolean =>
   unknownSince !== undefined && now - unknownSince >= KNOWN_WITHIN_MS && unknownTries >= FEWEST_TRIES;
@@ -424,6 +437,14 @@ export const begin = (p: Parts, t: Tx, id: string): boolean =>
   t
     .prepare("UPDATE occurrences SET started_at = ? WHERE id = ? AND state = 'due' AND started_at IS NULL")
     .run([p.clock.now(), id]).changes === 1;
+/** It waits for its turn again, with whatever is one with it. */
+export const giveBack = (t: Tx, id: string): void =>
+  void t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([id]);
+/** Its run counts for nothing: it waits for another one. */
+export const runAgain = (t: Tx, id: string): void =>
+  void t
+    .prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?")
+    .run([id]);
 /** What was at work when the daemon stopped begins again. */
 export function takeBack(t: Tx): void {
   t.prepare("UPDATE occurrences SET started_at = NULL WHERE state = 'due' AND started_at IS NOT NULL").run(

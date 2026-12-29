@@ -102,7 +102,10 @@ export class SkillProposals {
     this.#o = o;
   }
 
-  /** Puts the change on a card. The scripts in it are tried first, and what they did stands there too. */
+  /**
+   * Puts the change on a card. The scripts in it are tried first, and what they did stands there too. Where something from
+   * outside was read, nothing of them runs before the owner has signed, not even as a trial (R-700, R-709).
+   */
   async propose(ask: SkillProposal, by: Asking): Promise<Proposed> {
     const { store, library } = this.#o;
     // A name that ships, or that came with an extension, is never taken over by one that a bot has written.
@@ -112,7 +115,7 @@ export class SkillProposals {
     const isOthers = others.some((s) => !/^(?:bot|shared):/.test(s.qualifiedName));
     const plan = store().readTx((r) => this.#plan(r, ask, by, { isTaken: others.length > 0, isOthers }));
     const tried: ProposedProgram[] = [];
-    for (const path of plan.scripts)
+    for (const path of plan.labels.untrusted ? [] : plan.scripts)
       tried.push(await this.#o.trials.run(plan.after, path, ask.example?.input ?? '', by.signal));
     if (plan.loop !== null) {
       const verdict = await this.#o.sceptic(this.#doubted(plan, ask, by), by.signal);
@@ -232,7 +235,8 @@ export class SkillProposals {
       ...(drafted.change as JsonObject),
       ...{ skill: { ...skill } as unknown as JsonObject, ...(asks ? { asks: true } : {}) },
     };
-    const notes = plan.notes.map((note) => `\n${note}\n`).join('');
+    const isUntried = labels.untrusted && scripts.length > 0;
+    const notes = [...plan.notes, ...(isUntried ? [UNTRIED] : [])].map((note) => `\n${note}\n`).join('');
     const diff = drafted.diff + notes + allowing(key, plan.after, scripts);
     // A signature lets run what stood on the card, and nothing that stood in a file beside it.
     if (scripts.length > 0 && isLong(diff))
@@ -354,6 +358,8 @@ function switchedNow(
   return { isOn: whyOff(now, settings) === null, isSigned: isSignedOn(now, settings) };
 }
 
+const UNTRIED =
+  'Something from outside was read before this was written, so its scripts were not tried. They run only once you have signed.';
 const BECOMES = { create: 'new', edit: 'changed', retire: 'off' } as const;
 const changed = (): XinuError =>
   new XinuError('conflict', 'it has changed since you read it; load it again', { reason: 'changed_since' });

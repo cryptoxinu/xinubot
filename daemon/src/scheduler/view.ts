@@ -45,10 +45,14 @@ export function viewOf(
   const owner = ownerZone(r);
   const cost = versions.costLine(shown, s.bot);
   const isOn = a !== null && s.enabled && s.holds.length === 0;
-  const waits = isOn ? waitsIn(r, s, a) : null;
+  const lacks = a !== null && s.enabled ? versions.lacks(r, s, a) : null;
+  const waits = lacks?.line ?? (isOn ? waitsIn(r, s, a) : null);
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
-  const again = a !== null ? mayNot(p, r, versions, s) : {};
+  const again = a !== null ? mayNot(p, r, versions, s, lacks?.signs === true) : {};
+  const isOnItsCard =
+    waiting !== null &&
+    versions.lacks(r, s, waiting.sheet.automation as unknown as Automation)?.signs === true;
   const hooks = hooksOf(r, s);
   const models = mindsOf(p, r, shown, { bot: s.bot, mandateId: a === null ? null : s.mandateId });
   return {
@@ -66,6 +70,7 @@ export function viewOf(
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
     ...lastOf(r, s),
     ...(waiting === null ? {} : { waiting: waiting.sheet }),
+    ...(isOnItsCard ? { proposal: waiting.proposalId } : {}),
     ...again,
     ...(hooks.length === 0 ? {} : { hooks }),
   };
@@ -84,10 +89,10 @@ function nextOf(p: Parts, s: Stored, a: Automation, owner: string): number[] {
   return [s.nextDueAt, ...nextTimes(a.trigger, owner, Math.max(s.nextDueAt, p.clock.now()), 2)];
 }
 /** The sheet that starts it again, when only a signature does. */
-function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored): Partial<AutomationView> {
+function mayNot(p: Parts, r: Reader, versions: Versions, s: Stored, lacks: boolean): Partial<AutomationView> {
   const signs = s.holds.some((h) => h.cause === 'owner' || WAITS_FOR_OWNER.includes(h.cause));
   const why = s.holds.length > 0 ? null : judge(p, r, s);
-  const wants = signs || !s.enabled || (why !== null && !why.ok && why.why !== 'archived');
+  const wants = lacks || signs || !s.enabled || (why !== null && !why.ok && why.why !== 'archived');
   const sheet = wants ? versions.againSheet(r, s) : null;
   return sheet === null ? {} : { again: sheet };
 }
