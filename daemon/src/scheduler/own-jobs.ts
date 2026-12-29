@@ -1,10 +1,12 @@
 import type { JsonObject } from '@xinu/proto';
+import { appliedOf, headOf } from '../bots/home-log.ts';
+import { audienceOfThreads, isSameAudience } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { type AutomationId, automationText } from './automation.ts';
-import { inForce } from './holds.ts';
+import { type Automation, type AutomationId, automationText } from './automation.ts';
+import { inForce, tellIn } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { findJob } from './registries.ts';
 import { isBotThere, isOurs, isWanted } from './right.ts';
@@ -49,12 +51,21 @@ export interface OwnJobs {
   drop(t: Tx, id: AutomationId): void;
   /** As `why`, of the one of this bot. */
   whyOf(r: Reader, id: AutomationId): string | null;
+  /** The owner or a hold keeps it from starting. */
+  isStopped(r: Reader, id: AutomationId): boolean;
+  /** The talk in which it tells the owner something. One that is private has one of its own device. */
+  talkOf(t: Tx, id: AutomationId): string | null;
 }
 declare module '../host.ts' {
   interface PortMap {
     ownJobs: OwnJobs;
   }
 }
+
+const inHome =
+  (p: Parts, r: Reader) =>
+  (id: AutomationId): Automation | null =>
+    inForce(p, r, id);
 
 export class StoredOwnJobs implements OwnJobs {
   readonly #p: Parts;
@@ -127,7 +138,12 @@ export class StoredOwnJobs implements OwnJobs {
       ...{ bot, by: 'owner', provenance: 'system', isCode: true, labels: NONE, given: [] },
       ...(threadId === undefined ? {} : { threadId }),
     });
-    if (there !== null && there.threadId !== null) patchStored(t, id, { threadId: there.threadId });
+    // It keeps its thread, unless others read there than whom it is for now.
+    if (there === null || there.threadId === null) return;
+    const isTheirs =
+      threadId === undefined ||
+      isSameAudience(audienceOfThreads(t, [there.threadId]), audienceOfThreads(t, [threadId]));
+    patchStored(t, id, { threadId: isTheirs ? there.threadId : threadId });
   }
   halt(t: Tx, id: AutomationId): void {
     if (this.#ofBot(t, id) !== null) this.#versions.disable(t, id, 'disabled');
@@ -139,6 +155,14 @@ export class StoredOwnJobs implements OwnJobs {
   whyOf(r: Reader, id: AutomationId): string | null {
     return this.#why(r, this.#ofBot(r, id));
   }
+  isStopped(r: Reader, id: AutomationId): boolean {
+    const there = this.#ofBot(r, id);
+    return there !== null && (!there.enabled || there.holds.length > 0);
+  }
+  talkOf(t: Tx, id: AutomationId): string | null {
+    const there = this.#ofBot(t, id);
+    return there === null ? null : tellIn(this.#p, t, there);
+  }
   #ofBot(r: Reader, id: AutomationId): Stored | null {
     const there = findAutomation(r, id);
     return there?.provenance === 'system' ? there : null;
@@ -149,9 +173,10 @@ export class StoredOwnJobs implements OwnJobs {
   }
   #why(r: Reader, there: Stored | null): string | null {
     if (there === null) return 'Its automation is not there.';
-    return isOurs(inForce(this.#p, r, there))
-      ? whyNotNow(this.#p, r, there)
-      : 'Its automation is another one now.';
+    if (!isOurs(inForce(this.#p, r, there))) return 'Its automation is another one now.';
+    // In the transaction that writes its file the disk still has the one before, and that is no change by another hand.
+    const files = headOf(r) === appliedOf(r) ? this.#p.files : { read: inHome(this.#p, r) };
+    return whyNotNow({ ...this.#p, files }, r, there);
   }
 
   slugs(r: Reader, runner: string): string[] {

@@ -34,6 +34,7 @@ import {
   reportOf,
   spoilPlugIn,
   versionsOf,
+  wasShown,
 } from './rows.ts';
 import { type FoundSkill, skillsIn } from './skills.ts';
 import {
@@ -80,9 +81,9 @@ export interface PlugInParts extends SourceParts {
   audit: () => AuditSink;
   ids: Pick<ServerIds, 'isTaken' | 'isBegun' | 'hold'>;
   clean: Clean;
-  git: Pick<GitFetcher, 'fetch'>;
   /** Ends the connections of the servers that came with this plug-in. */
   disconnect: (t: Tx, id: string) => void;
+  git: Pick<GitFetcher, 'fetch' | 'commitOf'>;
 }
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
 export const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
@@ -619,6 +620,38 @@ export class PlugIns implements PlugInServers {
       })
       .finally(() => this.#fetching.delete(key));
     this.#fetching.set(key, done);
+  }
+
+  /**
+   * Whether the version of a repository that the owner named means another commit by now. What stands there then is
+   * imported as they did it themselves: they read what is different and sign it, and until then the one they have goes on. A
+   * commit that they were shown once is not brought a second time. One that was named by its commit stays as it is.
+   */
+  async lookForNewer(begin: (input: JsonObject) => void): Promise<void> {
+    const { git, log } = this.#p;
+    if (this.#p.proposals() === null) return;
+    for (const p of this.installed()) {
+      if (this.#isClosed) return;
+      const report = this.#read((r) => reportOf(r, p.importId));
+      const at = report?.source.kind === 'git' ? report.git : undefined;
+      if (at?.version === undefined) continue;
+      const { url, version, subdir } = at;
+      try {
+        const commit = await git.commitOf({ url, version }, this.#closing.signal);
+        // While something of it waits for the owner, that question stays as it is.
+        const isKnown = this.#read(
+          (r) => commit === at.commit || this.#asksOf(r, p.id).length > 0 || wasShown(r, p.id, commit),
+        );
+        if (isKnown) continue;
+        const source = { kind: 'git', url, version, ...(subdir === undefined ? {} : { subdir }) };
+        begin({ source });
+      } catch (e) {
+        if (this.#isClosed) return;
+        // A repository that is away keeps none of the others from being looked at, and the next look asks again.
+        if (e instanceof XinuError) log().info('plug_ins.no_look', { id: p.id, code: e.code });
+        else log().error('plug_ins.no_look', e, { id: p.id });
+      }
+    }
   }
 
   /** In the transaction of the owner's signature. */

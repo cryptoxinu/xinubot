@@ -207,12 +207,25 @@ export function unread(
   if (!hearsOwner(run)) return news;
   const messages = r
     .prepare(
-      `SELECT id, blocks, origin FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n`,
+      `SELECT id, blocks, origin, read_before FROM messages
+       WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n`,
     )
     .all([run.threadId])
-    .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
+    .map((m) => ({ id: String(m['id']), parts: [...ownersParts(m), ...readBefore(m['read_before'])] }));
   return [...news, ...messages];
 }
+
+const BEFORE =
+  ': you were given the message above once before, while a part of it was held back in the vault. ';
+const STANDS =
+  ' What was already done for it stands: use its results, and do no step of it a second time. Do only what was left undone or went wrong for want of those words.';
+const WHY = {
+  words: 'Those words stand in it again.',
+  name: 'Those words are in the vault under their own name now, which stands in the message.',
+};
+/** For a message that a run had read before its words were put right. */
+const readBefore = (why: unknown): Part[] =>
+  why === 'words' || why === 'name' ? [noted('told', `${BEFORE}${WHY[why]}${STANDS}`, NONE)] : [];
 
 const OVER =
   ': the owner stopped the work before this message, so it is over. Do not take it up again unless they ask for it.';

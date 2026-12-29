@@ -83,8 +83,12 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'the systems of a bot (L41a, their own rows in the list of L12)': {
     ...{ systems: 'authority', system_versions: 'manifest files given' },
-    ...{ system_runs: 'as_of because rows log', system_marks: 'instrument micro' },
-    system_orders: 'intent instrument quantity limit_micro fill_micro cost_micro',
+    ...{
+      system_runs: 'as_of because rows log',
+      system_marks: 'book instrument micro',
+      system_pages: 'view as_of',
+    },
+    system_orders: 'book intent instrument quantity limit_micro fill_micro cost_micro',
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   "work in the bot's own Mac (L60c, its own rows in the list of L12)": {

@@ -77,7 +77,7 @@ async function byNight(t: TestContext, first: First, answer: ActResult['result']
   const { runId, threadId } = h.wrote('Play in the kitchen');
   const value = first === 'alone' ? { with: prt(2) } : 'playing';
   const targets = [{ part: prt(1), ability: 'media' as const, value }];
-  h.store.tx((x) => h.talk.do(x, { threadId, runId }, targets, `bot:${runId}`));
+  h.store.tx((x) => h.talk.do(x, { threadId, runId }, targets, 'rule:night'));
   await h.clock.advance(20);
   const playing = { play: 'playing', with: first === 'alone' ? [prt(2)] : [], volume: 25 };
   h.driver.tells(1, 'media', playing);
@@ -153,12 +153,12 @@ test('house.media.undo: a newer volume wins while separation is pending', async 
   assert.match(h.last().body.line, /something else was asked/);
 });
 
-test('house.media.undo: the restored volume stays within the current limit', async (t) => {
+test('house.media.undo: "Undo" gives back what it was, also above a limit set since', async (t) => {
   const h = await byNight(t, 'paused', 'sent');
   h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { loudest: 30 }));
   await h.confirms();
-  assert.deepEqual(h.asked, ['paused', { volume: 30 }]);
-  assert.match(h.last().body.line, /no higher than 30/);
+  assert.deepEqual(h.asked, ['paused', { volume: 40 }]);
+  assert.equal(h.last().body.line, 'Set back as it was.');
 });
 
 test('house.media.undo: the card waits for the volume and reports its refusal', async (t) => {

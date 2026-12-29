@@ -24,7 +24,7 @@ struct KeptTiles: View {
             Button {
               go(.view(view.id))
             } label: {
-              HomeTile(view: view, bot: bot, stage: stage)
+              KeptTile(view: view, bot: bot, stage: stage)
             }
             .buttonStyle(RowStyle())
             .contextMenu { KeptViewItems(id: view.id, bot: bot, model: model, stage: stage) }
@@ -41,7 +41,8 @@ struct KeptTiles: View {
   }
 }
 
-private struct HomeTile: View {
+/// A kept view, small: on Home, and on the screen of the system that draws it.
+struct KeptTile: View {
   let view: KeptView
   let bot: BotFace
   @State private var reader: ViewReader

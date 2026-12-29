@@ -41,6 +41,10 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
     ],
     ['thing_setting', 'ada/work/mail.send', 7, 'Ada in work, mail.send: 7'],
     ['thing_setting', 'mac_approval_on_host', 'allow', 'This Mac may approve too'],
+    [
+      ...(['thing_setting', 'second_look', true] as const),
+      'A second model looks at what goes to others before it goes',
+    ],
     ['thing_setting', 'mcp:tasks', { enabled: true }, 'Your bots may use the connector tasks'],
     ['thing_setting', 'mcp:tasks', null, 'Your bots may no longer use the connector tasks'],
     [

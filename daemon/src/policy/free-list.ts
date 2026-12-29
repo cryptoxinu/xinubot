@@ -42,6 +42,10 @@ const keepsPlain = (a: ProposedAction): boolean => a.keepsEarlier === true && a.
 const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['mail.label', { item: 'label' }],
   ['mail.archive', { item: 'archive' }],
+  ['mail.save_draft', { item: 'draft', holds: comesBack }],
+  ['things.add', { item: 'todo', holds: comesBack }],
+  ['bear.add', { item: 'note', holds: comesBack }],
+  ['bear.change', { item: 'note', holds: comesBack }],
   ['calendar.create', EVENT],
   ['calendar.update', EVENT],
   ['calendar.delete', EVENT],

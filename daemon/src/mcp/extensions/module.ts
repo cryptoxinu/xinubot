@@ -6,6 +6,7 @@ import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
 import { mountExtensions } from '../../gateway/routes/extensions.ts';
 import type { DaemonModule } from '../../host.ts';
+import { registerSystemJob } from '../../engine/registry.ts';
 import { onPolicyChange, onPolicyConfirm } from '../../policy/index.ts';
 import type { ChangedItem } from '../../policy/registries.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -25,6 +26,15 @@ import { currentOf, reportOf, versionsOf } from './rows.ts';
 import { filesOfSource, inputOf } from './source.ts';
 import { CONTAINERS, notNow } from './types.ts';
 import { outsideName } from '../../policy/outside-name.ts';
+
+declare module '../../host.ts' {
+  interface PortMap {
+    extensions: {
+      /** Looks whether a repository has something newer under the name that the owner gave, and asks them. */
+      lookForNewer(): Promise<void>;
+    };
+  }
+}
 
 /** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
 const PARTS = 'extension:';
@@ -169,6 +179,10 @@ export function extensionsModule(o: {
           refused: (t, proposal) => made.refuse(t, proposal),
         }),
       );
+      const lookForNewer = (): Promise<void> =>
+        made.lookForNewer((input) => imports?.begin('extension', input));
+      h.provide('extensions', { lookForNewer });
+      registerSystemJob('plug-ins.newer', 'daily@03:50', lookForNewer);
       h.extend('skills', (s) => s.addSource(new InstalledSkills(made)));
       // While the skills are off, the policy itself refuses such a key: nobody would carry it out.
       onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);

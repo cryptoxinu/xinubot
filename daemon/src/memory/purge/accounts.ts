@@ -62,7 +62,7 @@ const CAME: Readonly<Record<string, string>> = {
   // What a bot had run in its own Mac.
   ...{ desk_projects: NAMES, desk_jobs: NAMES },
   // The code of a system can hold what its bot had read, and so can what its steps kept.
-  ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES },
+  ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES, system_pages: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   // So can the words that a bot had a picture made with.
