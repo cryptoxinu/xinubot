@@ -14,8 +14,10 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { ABILITIES, isWatched } from '../model.ts';
 import type { HouseDriver, SignSource } from '../ports.ts';
+import type { Authorities } from './authority.ts';
 import { HouseError } from './fault.ts';
 import { Finder } from './finder.ts';
+import { LocalLooks } from './looks.ts';
 import { linesOf } from '../lines.ts';
 
 /** How long each request may take at the devices. An act brings its own. */
@@ -27,12 +29,17 @@ const FORGET_MS = 25_000;
 /** An act goes out within this or not at all (R-537, point 7): `xinud` has said by then that nothing answered. */
 const TURN_MS = 3_000;
 
+/** So many bytes wait for `xinud`. A picture that comes now would be an old one before it is seen. */
+const BEHIND = 1024 * 1024;
+
 export interface ProgramOptions {
   stream: Duplex;
   signs: SignSource;
   drivers: readonly HouseDriver[];
   clock: Clock;
   log: Logger;
+  /** Who says whether the owner has signed an act. Without it nothing that needs a signature is done. */
+  authorities?: Authorities;
   /** The interface that the home stands on, for whoever dials a thing that was heard here. */
   interface?: () => string | null;
 }
@@ -47,6 +54,7 @@ export class HouseProgram {
   /** Two acts on one part keep their order. */
   readonly #turns = new Map<string, Promise<unknown>>();
   readonly #closers: (() => void)[] = [];
+  readonly #looks: LocalLooks;
   #stopped: Promise<void> | null = null;
 
   constructor(o: ProgramOptions) {
@@ -54,6 +62,11 @@ export class HouseProgram {
       if (!d.abilities.every((a) => ABILITIES.includes(a)))
         throw new TypeError(`the driver ${d.name} names an ability that is not in the list`);
     this.#o = o;
+    this.#looks = new LocalLooks({
+      clock: o.clock,
+      say: (e) => this.#say(e),
+      isBehind: () => o.stream.writableLength > BEHIND,
+    });
     this.#finder = new Finder({
       ...o,
       tell: {
@@ -91,6 +104,7 @@ export class HouseProgram {
     return this.#stopped;
   }
   async #end(): Promise<void> {
+    this.#looks.endAll();
     this.#finder.stop();
     for (const close of this.#closers) close();
     for (const d of this.#o.drivers)
@@ -154,15 +168,19 @@ export class HouseProgram {
         this.#finder.again();
         return { unanswered };
       }),
-    act: ({ part, ability, value, deadlineMs, quiet = false }) => {
+    act: ({ part, ability, value, deadlineMs, quiet = false, authority, sheet }) => {
       const { clock } = this.#o;
       const since = clock.elapsed();
       return this.#inTurn(part, () => {
         // The act before it took too long. A blind that moves now moves behind his back.
         if (clock.elapsed() - since > TURN_MS)
           return Promise.resolve({ result: 'no_answer' as const, at: clock.now() });
+        // Looked at when it goes out: a signature may have waited behind another act, and its time is short.
+        const isSigned =
+          authority !== undefined &&
+          this.#o.authorities?.allows({ part, ability, value }, authority, sheet) === true;
         return this.#within(deadlineMs, (signal) =>
-          this.#ofPart(part).act(part, ability, value, { signal, quiet }),
+          this.#ofPart(part).act(part, ability, value, { signal, quiet, isSigned }),
         );
       });
     },
@@ -183,6 +201,15 @@ export class HouseProgram {
       const at = await this.#finder.where(key, (address) => hashOf(address) === known);
       if (typeof at === 'string') return { found: at };
       return { found: 'here', ...at, interface: this.#o.interface?.() ?? null };
+    },
+    look: ({ look, part, until, sound, again }) => {
+      if (again === true) this.#looks.renew(look);
+      else this.#looks.begin({ look, part, until, sound }, this.#ofPart(part));
+      return Promise.resolve({});
+    },
+    look_end: ({ look }) => {
+      this.#looks.end(look);
+      return Promise.resolve({});
     },
     stop: () => {
       // The answer goes out first; what is left of the program is ended by what follows.

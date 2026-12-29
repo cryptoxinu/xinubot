@@ -908,14 +908,14 @@ a card hands the file over and the bot goes on from what the owner saved:
 | Read and fill a form | L45 | |
 | Change text in place; remove hidden information from a file kept as it is | No row | "Open in Acrobat" |
 | Anything through Acrobat's or Office's own interface | One switched-off row for each, with its reason: the vendor's terms do not clearly allow another program to drive the app | The owner's own hand |
-| Sign, certify, accept | Never | Only the owner signs |
+| Name, date, initials or a picture of the signature in a field | By the owner's order (R-710) | |
+| Sign with a key, certify, accept | Never unasked; signing with a key is not built | Only the owner signs |
 
 **Documents** (R-193). Lane L45 owns file formats. On top of it a bot writes a tree of typed blocks, and code builds a
 PDF from the tree, the space's house style and a template. Values that come from a source are fields that code reads
 and then finds again at their own places in the built file. Fixed blocks of a template are copied by code. After each
-build code draws the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at most
-over all builds. A field is changed as a field, and a version in which anything else changed is discarded. Every
-build is a version. A file the bot makes loads nothing from outside. Only the owner signs.
+build code draws the pages and runs nine checks. A field is changed as a field, and a version in which anything else changed is discarded. Every
+build is a version. A file the bot makes loads nothing from outside. Nobody signs without the owner's order (R-710).
 
 **The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface; in this round it
 is the browser. The screen "Computer" in both apps shows the live picture with the site's address, the task, the step
@@ -1317,9 +1317,9 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
   model and no new process on the way (R-472, R-473).
 - **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
-  signature to the last hop, and the process checks it again. A run that holds text from outside can neither
-  move a lock nor ask to: the operation refuses by the labels the daemon recorded, before the policy asks, with
-  no card and no notice. A proposal exists only for the owner's own words (R-476 to R-478).
+  signature to the last hop, and the process checks it again. Where only a text from outside asks for it, the
+  operation refuses by the labels the daemon recorded, before the policy asks, with no card and no notice. The
+  owner's own order counts whatever was read beside it (R-476 to R-478, R-709).
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).

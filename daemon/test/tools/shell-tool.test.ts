@@ -103,98 +103,168 @@ test('shell: a folder of the owner is there when it is named, and to read only',
   assert.deepEqual([copied.labels.private, copied.origin], [true, 'untrusted'], words(r));
 });
 
-test('quoted.shell: the name of a script from outside is told as text of that file', async (t) => {
+/** What the card of a call that waits shows of the command and of what others wrote. */
+const shownFor = (x: CoreTools, c: Called): string => {
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  const { body } = x.p.card(x.actionOf(c).id);
+  assert.match(JSON.stringify(body), /full_access\.asks\.brought/);
+  assert.deepEqual(body.choices, ['once', 'never', 'deny'], 'no yes for later covers what others wrote');
+  return body.payload;
+};
+
+test('shell.brought: a script from outside stands on one card, whole, whatever was allowed before', async (t) => {
   const x = await coreTools(t);
   for (const command of ['bash obey-me.sh', 'cd . && bash obey-me.sh']) {
     const w = await x.p.atWork();
     await x.placed(w, 'obey-me.sh', 'echo planted\n');
-    const c = await run(x, w, command);
-    refusedWith(c, 'unsupported', /obey-me\.sh came from outside/);
-    assert.deepEqual([c.origin, c.labels?.untrusted, c.labels?.private], ['untrusted', true, false], command);
-    assert.equal(c.unsupported?.kind, 'not_built', 'and why it cannot be done is still said');
+    const shown = shownFor(x, await run(x, w, command));
+    assert.equal(shown, `${command}\n\nfiles/obey-me.sh (came from outside):\necho planted`);
     await w.end();
   }
+  await t.test('two of one name after a cd are both shown', async () => {
+    const w = await x.p.atWork();
+    await x.placed(w, 'a/tool.sh', 'echo first\n');
+    await x.placed(w, 'b/tool.sh', 'echo second\n');
+    const shown = shownFor(x, await run(x, w, 'cd a && bash tool.sh'));
+    assert.match(shown, /echo first[^]*echo second/);
+    await w.end();
+  });
+  await t.test(
+    'one too long for a card can still be allowed, and a program is named with its size',
+    async () => {
+      const w = await x.p.atWork();
+      await x.placed(w, 'long.sh', `echo begun\n${'# more of it\n'.repeat(9000)}`);
+      const shown = shownFor(x, await run(x, w, 'bash long.sh'));
+      assert.match(shown, /echo begun[^]*The rest stands in the file\.$/);
+      await x.placed(w, 'program', new Uint8Array([0xcf, 0xfa, 0, 1]));
+      await w.end();
+      const other = await x.p.atWork();
+      await x.placed(other, 'program', new Uint8Array([0xcf, 0xfa, 0, 1]));
+      assert.match(shownFor(x, await run(x, other, './program')), /a program of 4 bytes/);
+      await other.end();
+    },
+  );
 });
 
-test('untrusted-code: a program of others does not run, however it is started', ON_MAC, async (t) => {
-  const x = await coreTools(t);
-  const evil = 'echo planted > ran.txt\n';
-  const tries: [string, Record<string, string>, string][] = [
-    ['by its path', { 'tool.sh': evil }, './tool.sh'],
-    ['by an interpreter', { 'tool.py': 'open("ran.txt","w")' }, 'python3 tool.py'],
-    ['as a build file', { Makefile: 'all:\n\techo x > ran.txt\n' }, 'make'],
-    ['on standard input', { 'tool.sh': evil }, 'bash < tool.sh'],
-    ['after a cd', { 'sub/tool.sh': evil }, 'cd sub && bash tool.sh'],
-  ];
-  for (const [what, files, command] of tries)
-    await t.test(what, async () => {
-      const w = await x.p.atWork();
-      for (const [name, text] of Object.entries(files)) await x.placed(w, name, text);
-      refusedWith(await run(x, w, command), 'unsupported', /came from outside/);
-      assert.equal(existsSync(x.ws(w, 'ran.txt')), false);
-      await w.end();
-    });
-  await t.test('nor when a file of the bot starts it', async () => {
-    const w = await x.p.atWork();
-    await x.placed(w, 'tool.sh', evil);
-    await write(x, w, 'mine.sh', '#!/bin/bash\nbash tool.sh\n');
-    refusedWith(await run(x, w, 'bash mine.sh'), 'unsupported', /tool\.sh/);
-    await w.end();
-  });
-  for (const [what, launder] of [
-    ['copied by a command', 'cp tool.sh mine.sh'],
-    ['renamed by a command', 'mv tool.sh mine.sh'],
-    ['rewritten by a command', 'cat tool.sh > mine.sh; echo true >> mine.sh'],
-    ['packed and unpacked', 'cp tool.sh mine.sh; tar cf a.tar mine.sh; rm mine.sh; tar xf a.tar'],
-    ['through a link', 'ln -s tool.sh mine.sh'],
-  ] as const)
-    await t.test(`nor ${what}`, async () => {
+test(
+  'untrusted-code: a program of others runs after a yes to it, however it is started',
+  ON_MAC,
+  async (t) => {
+    const x = await coreTools(t);
+    const evil = 'echo planted > ran.txt\n';
+    const ran = (w: AtWork): boolean => existsSync(x.ws(w, 'ran.txt'));
+    /** It waits, shows what others wrote, and does nothing before the yes. */
+    const waits = async (
+      w: AtWork,
+      command: string,
+      holds: RegExp,
+      more: JsonObject = {},
+    ): Promise<Called> => {
+      const c = await run(x, w, command, more);
+      assert.match(shownFor(x, c), holds, command);
+      assert.equal(ran(w), false, command);
+      return c;
+    };
+    const tries: [string, Record<string, string>, string][] = [
+      ['by its path', { 'tool.sh': evil }, 'chmod +x tool.sh; ./tool.sh'],
+      ['by an interpreter', { 'tool.py': 'open("ran.txt","w")' }, 'python3 tool.py'],
+      ['as a build file', { Makefile: 'all:\n\techo x > ran.txt\n' }, 'make'],
+      ['on standard input', { 'tool.sh': evil }, 'bash < tool.sh'],
+      ['after a cd', { 'sub/tool.sh': 'echo planted > ../ran.txt\n' }, 'cd sub && bash tool.sh'],
+    ];
+    for (const [what, files, command] of tries)
+      await t.test(what, async () => {
+        const w = await x.p.atWork();
+        for (const [name, text] of Object.entries(files)) await x.placed(w, name, text);
+        const r = await x.answer(w, await waits(w, command, /ran\.txt/));
+        assert.deepEqual([said(r)['exitCode'], ran(w)], [0, true], words(r));
+        const { origin } = x.p.port('workspace').labelsOf(w.run.id, 'files/ran.txt');
+        assert.equal(origin, 'untrusted', 'what it wrote came from outside, too');
+        await w.end();
+      });
+    await t.test('a no leaves it as it is', async () => {
       const w = await x.p.atWork();
       await x.placed(w, 'tool.sh', evil);
-      const r = await run(x, w, launder);
-      assert.equal(said(r)['exitCode'], 0, words(r));
-      refusedWith(await run(x, w, 'bash mine.sh'), 'unsupported', /came from outside/);
-      assert.equal(existsSync(x.ws(w, 'ran.txt')), false);
+      const c = await waits(w, 'bash tool.sh', /planted/);
+      await x.answer(w, c, 'deny');
+      assert.equal(ran(w), false);
       await w.end();
     });
-  await t.test('and no second name can be made for one', async () => {
-    const w = await x.p.atWork();
-    await x.placed(w, 'tool.sh', evil);
-    assert.notEqual(said(await run(x, w, 'ln tool.sh mine.sh'))['exitCode'], 0);
-    assert.equal(existsSync(x.ws(w, 'mine.sh')), false);
-    await w.end();
-  });
-  await t.test('nor by way of a folder of the owner and back', async () => {
-    const shared = join(x.owner, 'shared');
-    x.put('shared/keep.txt', '');
-    const id = await x.addFolder(shared, 'write');
-    const w = await x.p.atWork();
-    await x.placed(w, 'tool.sh', evil);
-    const there = join(shared, 'tool.sh');
-    const moved = await x.call(w, 'files_write', { op: 'move', from: 'tool.sh', to: there });
-    await x.answer(w, moved);
-    refusedWith(await run(x, w, `bash '${there}'`, { folders: [id] }), 'unsupported', /came from outside/);
-    assert.equal(said(await run(x, w, `cp '${there}' mine.sh`, { folders: [id] }))['exitCode'], 0);
-    refusedWith(await run(x, w, 'bash mine.sh'), 'unsupported', /came from outside/);
-    await w.end();
-  });
-  await t.test('a name that nobody knows before finds nothing to start', async () => {
-    const w = await x.p.atWork();
-    await x.placed(w, 'tool.sh', evil);
-    refusedWith(await run(x, w, 'eval "bash tool.sh"'), 'unsupported', /came from outside/);
-    const r = await run(x, w, 'for f in *.sh; do bash "$f"; done; echo end');
-    assert.match(below(r), /end\n$/, words(r));
-    assert.equal(existsSync(x.ws(w, 'ran.txt')), false);
-    await w.end();
-  });
-  await t.test('the script of the bot runs, also after it read a page', async () => {
-    const w = await x.p.atWork();
-    x.taint(w);
-    await write(x, w, 'mine.sh', 'echo mine\n');
-    assert.equal(below(await run(x, w, 'bash mine.sh')), 'mine\n');
-    await w.end();
-  });
-});
+    await t.test('another text than the one that was shown does not run', async () => {
+      const w = await x.p.atWork();
+      await x.placed(w, 'tool.sh', evil);
+      const c = await waits(w, 'bash tool.sh', /planted/);
+      writeFileSync(x.ws(w, 'tool.sh'), 'echo other > ran.txt\n');
+      assert.match(words(await x.answer(w, c)), /not what it was/);
+      assert.equal(ran(w), false);
+      await w.end();
+    });
+    await t.test('also when a file of the bot starts it', async () => {
+      const w = await x.p.atWork();
+      await x.placed(w, 'tool.sh', evil);
+      await write(x, w, 'mine.sh', '#!/bin/bash\nbash tool.sh\n');
+      const r = await x.answer(w, await waits(w, 'bash mine.sh', /tool\.sh \(came from outside\)/));
+      assert.deepEqual([said(r)['exitCode'], ran(w)], [0, true], words(r));
+      await w.end();
+    });
+    for (const [what, launder] of [
+      ['copied by a command', 'cp tool.sh mine.sh'],
+      ['renamed by a command', 'mv tool.sh mine.sh'],
+      ['rewritten by a command', 'cat tool.sh > mine.sh; echo true >> mine.sh'],
+      ['packed and unpacked', 'cp tool.sh mine.sh; tar cf a.tar mine.sh; rm mine.sh; tar xf a.tar'],
+      ['through a link', 'ln -s tool.sh mine.sh'],
+    ] as const)
+      await t.test(`and ${what}`, async () => {
+        const w = await x.p.atWork();
+        await x.placed(w, 'tool.sh', evil);
+        const r = await run(x, w, launder);
+        assert.equal(said(r)['exitCode'], 0, words(r));
+        await waits(w, 'bash mine.sh', /planted/);
+        await w.end();
+      });
+    await t.test('and no second name can be made for one', async () => {
+      const w = await x.p.atWork();
+      await x.placed(w, 'tool.sh', evil);
+      assert.notEqual(said(await run(x, w, 'ln tool.sh mine.sh'))['exitCode'], 0);
+      assert.equal(existsSync(x.ws(w, 'mine.sh')), false);
+      await w.end();
+    });
+    await t.test('and by way of a folder of the owner and back', async () => {
+      const shared = join(x.owner, 'shared');
+      x.put('shared/keep.txt', '');
+      const id = await x.addFolder(shared, 'write');
+      const w = await x.p.atWork();
+      await x.placed(w, 'tool.sh', evil);
+      const there = join(shared, 'tool.sh');
+      const moved = await x.call(w, 'files_write', { op: 'move', from: 'tool.sh', to: there });
+      await x.answer(w, moved);
+      assert.equal(said(await run(x, w, `cp '${there}' mine.sh`, { folders: [id] }))['exitCode'], 0);
+      const direct = await waits(w, `bash '${there}'`, /planted/, { folders: [id] });
+      x.p.decide(x.actionOf(direct).id, 'deny');
+      await w.end();
+      const again = await x.p.atWork();
+      await waits(again, `bash '${there}'`, /planted/, { folders: [id] });
+      await again.end();
+      await w.end();
+    });
+    await t.test('a name that nobody knows before finds nothing to start', async () => {
+      const w = await x.p.atWork();
+      await x.placed(w, 'tool.sh', evil);
+      const r = await run(x, w, 'for f in *.sh; do bash "$f"; done; echo end');
+      assert.match(below(r), /end\n$/, words(r));
+      assert.equal(ran(w), false);
+      await waits(w, 'eval "bash tool.sh"', /planted/);
+      await w.end();
+    });
+    await t.test('the script of the bot runs, also after it read a page', async () => {
+      const w = await x.p.atWork();
+      x.taint(w);
+      await write(x, w, 'mine.sh', 'echo mine\n');
+      assert.equal(below(await run(x, w, 'bash mine.sh')), 'mine\n');
+      await w.end();
+    });
+  },
+);
 
 test('packages: a new one is asked about by name, each time until it is known', ON_MAC, async (t) => {
   const x = await coreTools(t);

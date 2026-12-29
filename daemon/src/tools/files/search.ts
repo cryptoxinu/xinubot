@@ -1,5 +1,5 @@
 import { type Dirent, constants } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { opendir } from 'node:fs/promises';
 import { join, matchesGlob, relative } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { XinuError } from '../../errors.ts';
@@ -49,9 +49,27 @@ const QUIET = new Set(['.git', 'node_modules', '.venv', '__pycache__']);
 const kindOf = (e: Dirent): Entry['kind'] =>
   e.isFile() ? 'file' : e.isDirectory() ? 'folder' : e.isSymbolicLink() ? 'link' : 'other';
 
+/** So many names come from the disk at once. */
+const AT_ONCE = 256;
+
+/** At most so many things of one folder. Of a wider one nobody reads the rest, however many they are. */
+async function thingsIn(
+  real: string,
+  o: { most: number; signal: AbortSignal; isLate?: () => boolean },
+): Promise<{ things: Dirent[]; isCut: boolean }> {
+  const things: Dirent[] = [];
+  for await (const e of await opendir(real, { bufferSize: AT_ONCE })) {
+    o.signal.throwIfAborted();
+    if (things.length >= o.most || o.isLate?.() === true) return { things, isCut: true };
+    things.push(e);
+  }
+  return { things, isCut: false };
+}
+
 /**
  * What is in a real folder, folder by folder and by name. A link is named and never followed. `mayEnter` leaves out what
- * the caller may not see. `leftOut` hears of each thing that is not looked at, and of `rest` when there are too many.
+ * the caller may not see. `leftOut` hears of each thing that is not looked at, and of `rest` when there are too many, or
+ * when it is late.
  */
 export async function* walk(
   root: string,
@@ -62,20 +80,22 @@ export async function* walk(
     quiet?: ReadonlySet<string>;
     leftOut?: (what: Entry['kind'] | 'rest') => void;
     most?: number;
+    isLate?: () => boolean;
   },
 ): AsyncGenerator<Entry> {
   const waiting: { real: string; depth: number }[] = [{ real: root, depth: 1 }];
-  for (let seen = 0, next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+  let left = o.most ?? MOST_ENTRIES;
+  for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
     const { real, depth } = next;
     // One that macOS keeps from us, or that is gone meanwhile, is left out. The root itself says why.
-    const entries = await readdir(real, { withFileTypes: true }).catch((e: unknown) => {
-      if (real === root) throw e;
+    const { things, isCut } = await thingsIn(real, { ...o, most: left }).catch((e: unknown) => {
+      if (real === root || o.signal.aborted) throw e;
       o.leftOut?.('folder');
-      return [];
+      return { things: [], isCut: false };
     });
-    for (const e of entries.toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
+    left -= things.length;
+    for (const e of things.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       o.signal.throwIfAborted();
-      if (++seen > (o.most ?? MOST_ENTRIES)) return o.leftOut?.('rest');
       const path = join(real, e.name);
       if (!o.mayEnter(path)) {
         o.leftOut?.(kindOf(e));
@@ -86,6 +106,7 @@ export async function* walk(
       if (o.quiet?.has(e.name) === true) o.leftOut?.('folder');
       else waiting.push({ real: path, depth: depth + 1 });
     }
+    if (isCut) return o.leftOut?.('rest');
   }
 }
 

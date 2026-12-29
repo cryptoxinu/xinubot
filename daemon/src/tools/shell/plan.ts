@@ -1,6 +1,5 @@
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import type { Labels } from '@xinu/proto';
-import { Quoted, XinuError } from '../../errors.ts';
+import { XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { type FileParts, knownOf } from '../files/parts.ts';
 import { textOf } from '../files/read.ts';
@@ -23,6 +22,11 @@ export interface Started {
   path: string;
   sha256: string;
 }
+/** One that came from outside, with what stands in it. Null: it is no text. */
+export interface Brought extends Started {
+  bytes: number;
+  text: string | null;
+}
 /** All that is known of a command before it runs. */
 export interface JobPlan {
   command: string;
@@ -30,6 +34,8 @@ export interface JobPlan {
   cwd: string;
   mounts: Folder[];
   runs: Started[];
+  /** Those of `runs` that came from outside. They run once the owner has seen what stands in them. */
+  brought: Brought[];
   /** The real paths of the files that came from outside. */
   strange: string[];
 }
@@ -50,37 +56,28 @@ export async function planJob(
   const root = await p.workspaces.open(ctx.runId);
   const strange = p.workspaces.untrusted(ctx.runId).map((path) => join(root, path));
   const runs = new Map<string, Started>();
+  const brought: Brought[] = [];
 
   /** Every file that this text starts, and those that a shell script among them starts in turn. */
   const follow = async (text: string, said: CommandReport, depth: number): Promise<void> => {
     const moves = parse(text).commands.some(({ words }) => /^(?:cd|pushd)$/.test(words[0]?.text ?? ''));
     for (const start of said.starts) {
-      // After a `cd` nobody knows which folder a relative path begins at, so the name decides.
-      const named =
-        moves && !isAbsolute(start) ? strange.find((s) => basename(s) === basename(start)) : undefined;
-      const found = await startedFile(p, named ?? resolve(cwd, start), ctx.runId);
-      if (named !== undefined) throw untrustedCode(start, found?.labels);
-      if (found === null || runs.has(found.at.real)) continue;
-      if (found.strange) throw untrustedCode(start, found.labels);
-      runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
-      if (depth < DEPTH && found.script !== null)
-        await follow(found.script, classify(found.script, parse), depth + 1);
+      // After a `cd` nobody knows which folder a relative path begins at, so each one with that name counts.
+      const named = moves && !isAbsolute(start) ? strange.filter((s) => basename(s) === basename(start)) : [];
+      for (const path of named.length > 0 ? named : [resolve(cwd, start)]) {
+        const found = await startedFile(p, path, ctx.runId);
+        if (found === null || runs.has(found.at.real)) continue;
+        const started = { path: found.name, sha256: found.sha256 };
+        runs.set(found.at.real, started);
+        if (found.strange) brought.push({ ...started, bytes: found.bytes, text: found.text });
+        if (depth < DEPTH && found.script !== null)
+          await follow(found.script, classify(found.script, parse), depth + 1);
+      }
     }
   };
   await follow(args.command, report, 0);
-  return { command: args.command, report, cwd, mounts, strange, runs: [...runs.values()] };
+  return { command: args.command, report, cwd, mounts, strange, brought, runs: [...runs.values()] };
 }
-
-/** Whoever sent the file has named it. `labels`: of the file, where they are known. */
-const untrustedCode = (name: string, labels: Labels | undefined): XinuError =>
-  new Quoted(
-    new XinuError(
-      'unsupported',
-      `${name} came from outside, and code of others is not run on this Mac before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
-      { notYet: 'strangers' },
-    ),
-    labels,
-  );
 
 function mountsOf(p: FileParts, ids: readonly string[], space: string): Folder[] {
   const own = p.folders.list(space);
@@ -124,8 +121,9 @@ interface StartedFile {
   at: Resolved;
   name: string;
   sha256: string;
+  bytes: number;
   strange: boolean;
-  labels: Labels;
+  text: string | null;
   script: string | null;
 }
 /** Null for a program of the system, and for what is not there: the shell will say so. */
@@ -142,10 +140,10 @@ async function startedFile(p: FileParts, path: string, runId: string): Promise<S
   const digest = sha256(file.data);
   const text = textOf(file.data);
   const isScript = /\.(?:sh|bash|zsh|command)$/.test(at.real) || /^#!.*\b(?:ba|z|k)?sh\b/.test(text ?? '');
-  const { origin, labels } = knownOf(p, at, digest, runId);
+  const { origin } = knownOf(p, at, digest, runId);
   return {
     ...{ at, name: at.inWorkspace ?? at.real, sha256: digest },
-    ...{ strange: origin === 'untrusted', labels },
+    ...{ strange: origin === 'untrusted', bytes: file.data.byteLength, text },
     script: isScript ? text : null,
   };
 }

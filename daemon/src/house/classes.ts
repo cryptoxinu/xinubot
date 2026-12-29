@@ -58,11 +58,31 @@ export function classOf(kind: Kind, ability: Ability, value: Value, limits: Limi
 }
 
 /**
- * An act that closes a way or shuts a thing off. Somebody may go to bed on the word that it is so, so what a thing of
- * these is stands only on its own word: until then it is said to be asked, and after that not to have said so.
+ * An act that shows nothing as done before the thing itself says so (R-537, rule 61): one that somebody goes to bed on, and
+ * one that opens a way or lets something heat.
  */
-export const isSafer = (kind: Kind, ability: Ability, value: Value, limits: Limits): boolean =>
-  classOf(kind, ability, value, limits) === 'safer';
+export const needsItsWord = (kind: Kind, ability: Ability, value: Value, limits: Limits): boolean =>
+  classOf(kind, ability, value, limits) !== 'open';
+
+/**
+ * Whether bots and rules have a choice of the owner's for this thing (R-478): each that a signature opens or switches on. A
+ * thermostat has its limits instead, nobody but the owner looks through a camera, and through a program of a bot nothing of
+ * this goes at all.
+ */
+export const hasChoice = ({
+  kind,
+  class: is,
+  built,
+}: {
+  kind: Kind;
+  class: Class;
+  built?: boolean;
+}): boolean => built !== true && is === 'guarded' && !['camera', 'thermostat', 'sensor'].includes(kind);
+
+const EASY: ReadonlySet<Kind> = new Set(['light', 'speaker', 'blind', 'fan']);
+/** What one tap sets back, and nobody misses meanwhile. On the owner's order it is done, and nothing is asked first (R-709). */
+export const isEasy = ({ kind, leaveAlone }: { kind: Kind; leaveAlone: boolean }): boolean =>
+  EASY.has(kind) && !leaveAlone;
 
 /** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
 export function classOfPart(kind: Kind, limits: Limits): Class {

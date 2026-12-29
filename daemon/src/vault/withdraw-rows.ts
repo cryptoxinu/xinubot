@@ -94,6 +94,7 @@ export class Rows {
     this.#edits();
     this.#files();
     this.#jobs();
+    this.#documents();
     this.#found();
     this.#made();
     return { seqs, reworded: [...this.#reworded] };
@@ -310,6 +311,28 @@ export class Rows {
         this.#t
           .prepare('UPDATE file_jobs SET args = ?, checks = ?, outputs = ?, fault = ? WHERE id = ?')
           .run([...next, String(j['id'])]);
+    }
+  }
+
+  /** The documents that a bot composed: their names, and what stands in each version. A file that was built stays. */
+  #documents(): void {
+    for (const d of this.#rows(`SELECT id, thread_id, title FROM documents WHERE thread_id ${inThreads}`)) {
+      const swaps = this.#reach.at(String(d['thread_id']), Infinity);
+      const title = swapped(String(d['title']), swaps);
+      if (title !== d['title'])
+        this.#t.prepare('UPDATE documents SET title = ? WHERE id = ?').run([title, String(d['id'])]);
+    }
+    for (const v of this.#rows(
+      `SELECT v.rowid AS row, d.thread_id, v.tree, v.fields, v.findings, v.created_at FROM doc_versions v
+         JOIN documents d ON d.id = v.doc_id WHERE d.thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(v['thread_id']), Number(v['created_at']));
+      const was = ['tree', 'fields', 'findings'].map((c) => parsed(v[c]));
+      const next = was.map((x) => swapped(x, swaps, { whole: 'all' }));
+      if (!isSame(next, was))
+        this.#t
+          .prepare('UPDATE doc_versions SET tree = ?, fields = ?, findings = ? WHERE rowid = ?')
+          .run([...next.map((x) => JSON.stringify(x)), Number(v['row'])]);
     }
   }
 

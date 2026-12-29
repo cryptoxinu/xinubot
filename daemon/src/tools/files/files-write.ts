@@ -9,11 +9,10 @@ import { placeAttachments } from './attachments.ts';
 import { type EditArgs, type WriteArgs, makeChange, planChange, targetOfChange } from './change.ts';
 import { presentAt } from './safe-write.ts';
 import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
-import { type FileParts, bytes, provably, textAt } from './parts.ts';
+import { type FileParts, bytes, isFree, isUnopened, provably, textAt } from './parts.ts';
 import {
   type MoveArgs,
   type TrashArgs,
-  folderIdsOf,
   makeMove,
   makeTrash,
   planMove,
@@ -23,7 +22,6 @@ import {
 } from './relocate.ts';
 
 /** Above so many files, folder contents counted, the owner signs each time (contracts, section 11). */
-/** Above so many at once the owner is asked (contracts, section 11). */
 export const BULK = 20;
 const MAX_CONTENT = 1_000_000;
 
@@ -90,8 +88,9 @@ export function filesWriteTool(p: FileParts): Tool {
   const effect = (args: unknown, ctx: ToolContext): Effect => {
     try {
       // Into the workspace goes a copy, which changes nothing where it comes from.
-      const { to } = args as Partial<MoveArgs>;
-      if (to !== undefined && forRead(p.guard, to, ctx.runId).zone === 'workspace') return 'internal_write';
+      const { from, to } = args as Partial<MoveArgs>;
+      if (to !== undefined && forRead(p.guard, to, ctx.runId).zone === 'workspace')
+        return isFree(forRead(p.guard, from ?? to, ctx.runId)) ? 'internal_write' : 'external_effect';
       return pathsIn(args).every((x) => forRead(p.guard, x, ctx.runId).zone === 'workspace')
         ? 'internal_write'
         : 'external_effect';
@@ -121,18 +120,20 @@ export function filesWriteTool(p: FileParts): Tool {
       const m = await planMove(p, move, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return {
-        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says), keepsEarlier: true },
+        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
+        ...([m.from, m.to].some(isUnopened) ? EACH_TIME : { keepsEarlier: true }),
         // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
-        ...(m.from.inWorkspace === undefined ? { trashes: m.files } : {}),
+        ...(m.from.inWorkspace === undefined && !m.isCopy ? { trashes: m.files } : {}),
         ...(m.starts === undefined ? {} : { starts: m.starts }),
       };
     }
     if (op === 'trash') {
       const t = await planTrash(p, args as TrashArgs, ctx);
-      const isOutside = folderIdsOf(t.all).length > 0;
+      const isOutside = t.all.some((at) => at.inWorkspace === undefined);
       return {
         ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
         ...(t.isKept ? { keepsEarlier: true } : {}),
+        ...(t.all.some(isUnopened) ? EACH_TIME : {}),
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
@@ -144,6 +145,7 @@ export function filesWriteTool(p: FileParts): Tool {
       ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
       ...(c.isKept ? { keepsEarlier: true } : {}),
       ...(c.isPlain ? { plain: true } : {}),
+      ...(isUnopened(c.at) ? EACH_TIME : {}),
       ...(c.starts === undefined ? {} : { starts: c.starts }),
     };
   }
@@ -193,6 +195,9 @@ export function filesWriteTool(p: FileParts): Tool {
   };
 }
 
+/** The owner has opened no folder around it, so only their word for this one act lets it stand there. */
+const EACH_TIME = { asksEachTime: true as const };
+
 const aimed = (target: JsonObject): Pick<ActionFacts, 'target' | 'subject'> => ({
   target,
   subject: folderSubjects(target)[0] ?? null,
@@ -212,7 +217,11 @@ async function outcome(
       return (t['paths'] as string[]).every(isThere) ? 'not_applied' : 'unknown';
     }
     const at = forRead(p.guard, textAt(t, 'path'), runId);
-    if (at.zone === 'sensitive' || at.zone === 'outside') return 'unknown';
+    if (
+      at.zone === 'sensitive' ||
+      (typeof t['folderId'] === 'string' && t['folderId'] !== (at.folderId ?? ''))
+    )
+      return 'unknown';
     const now = (await presentAt(at, p.host))?.sha256 ?? null;
     if (now === t['newSha256']) return 'applied';
     return now === t['oldSha256'] ? 'not_applied' : 'unknown';

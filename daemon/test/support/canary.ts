@@ -31,6 +31,7 @@ const VIEW = ulid('vw', 1);
 const ITEM = ulid('itm', 1);
 const HOUSE_PART = ulid('prt', 1);
 const ERRAND = ulid('ern', 1);
+const DOCUMENT = ulid('doc', 1);
 const HOUSE_DEVICE = ulid('dev', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
@@ -89,9 +90,19 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     id: ITEM,
     origin: 'owner',
   },
-  vault_versions: { item_id: ITEM, version: 1 },
+  // Given in a talk that every device sees, as the card names nothing else.
+  vault_versions: { item_id: ITEM, version: 1, source_thread: '' },
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
+  vault_uses: {
+    id: ulid('act', 9),
+    item_id: ITEM,
+    version: 1,
+    origin: 'owner',
+    under: 'once',
+    phase: 'asked',
+    held: 'held',
+  },
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },
   systems: { bot: 'primary', slug: 'planted', state: 'removed' },
@@ -118,6 +129,11 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
+  documents: {
+    ...{ id: DOCUMENT, kind: 'contract', state: 'draft', template: 'lease', template_digest: 'as-it-was' },
+    form_sha: 'e'.repeat(64),
+  },
+  doc_versions: { doc_id: DOCUMENT, n: 1, made_by: 'owner', format: 'pdf', finished: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -192,6 +208,8 @@ const OF_DEVICES = ['house_rooms', 'house_parts', 'house_state', 'house_log', 'h
 /** Every table with such a column, or with labels, which can name one, and what hangs on it. */
 export const tablesOfAccounts = (x: MemoryTest): string[] => [
   ...OF_DEVICES,
+  // Its versions say where it came from.
+  'documents',
   ...x.store.readTx((r) =>
     r
       .prepare(

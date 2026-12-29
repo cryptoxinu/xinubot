@@ -20,6 +20,7 @@ export interface Resolved {
 export interface PathGuard {
   /** Only for reads through Host, which checks the selected root and every component itself. */
   chosen?(path: string, runId: string): Resolved | undefined;
+  chosenInSpace?(path: string, space: string): Resolved | undefined;
   /** Relative paths begin at the run's `files/`. */
   resolve(input: string, runId: string, journalMate?: string): Resolved;
   /** Whether the last part of a path as it was given is a link itself. `resolve` has followed it. */
@@ -55,7 +56,10 @@ export class FileGuard implements PathGuard {
 
   chosen(input: string, runId: string): Resolved | undefined {
     if (!isAbsolute(input)) return;
-    return chosenIn(input, this.#layers(this.#spaceOf(runId)), this.#root);
+    return this.chosenInSpace(input, this.#spaceOf(runId));
+  }
+  chosenInSpace(input: string, space: string): Resolved | undefined {
+    return chosenIn(input, this.#layers(space), this.#root);
   }
   resolve(input: string, runId: string, journalMate?: string): Resolved {
     const raw = this.#whole(input, runId);
@@ -171,7 +175,7 @@ function isPair(path: string, other: string): boolean {
   return b?.isFile() === true && a.ino === b.ino && a.dev === b.dev && realpathSync.native(other) === other;
 }
 
-export function chosenIn(input: string, layers: readonly Layer[], root?: string): Resolved | undefined {
+function chosenIn(input: string, layers: readonly Layer[], root: string): Resolved | undefined {
   if (
     !isAbsolute(input) ||
     input.includes('\0') ||
@@ -182,7 +186,7 @@ export function chosenIn(input: string, layers: readonly Layer[], root?: string)
   const real = withoutEnd(input);
   const folder = layers.findLast((l) => isIn(real, l.path))?.folder;
   if (!folder?.hostChoice) return;
-  if (isSensitive(real) || (root !== undefined && isIn(folded(real), folded(realpathSync.native(root)))))
+  if (isSensitive(real) || isIn(folded(real), folded(realpathSync.native(root))))
     throw new XinuError('permission_missing', 'This path is private.');
   return {
     real,

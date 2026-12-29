@@ -6,7 +6,7 @@ import type { JSONSchema } from '../../models/types.ts';
 import { type Link, type ReadStep, addressesIn } from '../../web/address-record.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
-import { onHost, fromHost, placeOf } from './host-folder.ts';
+import { onHost, fromHost, placeOf, requireHost } from './host-folder.ts';
 import { readWhole, sha256 } from './hash.ts';
 import { type FileParts, type Known, facts, labelsOutside, nameOf, ownIn, textAt } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
@@ -75,15 +75,14 @@ export function filesTool(p: FileParts): Tool {
     const entries: Json[] = [];
     const seen: string[] = [];
     let truncated = false;
-    const found =
-      at.hostChoice && p.host
-        ? onHost(p.host, at.real, placeOf(at), depth, mayEnter(ctx.runId, at), () => {
-            truncated = true;
-          })
-        : walk(at.real, {
-            ...{ depth, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
-            leftOut: (what) => (truncated ||= what === 'rest'),
-          });
+    const found = at.hostChoice
+      ? onHost(requireHost(p.host), at.real, placeOf(at), depth, mayEnter(ctx.runId, at), () => {
+          truncated = true;
+        })
+      : walk(at.real, {
+          ...{ depth, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
+          leftOut: (what) => (truncated ||= what === 'rest'),
+        });
     for await (const e of found) {
       ctx.signal.throwIfAborted();
       if (entries.length === limit) {
@@ -119,24 +118,22 @@ export function filesTool(p: FileParts): Tool {
   async function find(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     const at = await look(args, ctx);
     if (!at.hostChoice) folderAt(at.real, args.path);
-    const host = p.host;
+    const host = at.hostChoice ? requireHost(p.host) : undefined;
     const from = new Map<string, string>();
-    const byHost =
-      at.hostChoice && host
-        ? {
-            entries: (cut: () => void) =>
-              onHost(host, at.real, placeOf(at), 100, mayEnter(ctx.runId, at), cut),
-            read: async (real: string) => {
-              const file = await fromHost(
-                host,
-                placeOf(p.guard.chosen?.(real, ctx.runId) ?? p.guard.zoneOf(real, ctx.runId)),
-                5 * 1024 * 1024,
-              );
-              from.set(real, file.sha256);
-              return file.data;
-            },
-          }
-        : {};
+    const byHost = host
+      ? {
+          entries: (cut: () => void) => onHost(host, at.real, placeOf(at), 100, mayEnter(ctx.runId, at), cut),
+          read: async (real: string) => {
+            const file = await fromHost(
+              host,
+              placeOf(p.guard.chosen?.(real, ctx.runId) ?? {}),
+              5 * 1024 * 1024,
+            );
+            from.set(real, file.sha256);
+            return file.data;
+          },
+        }
+      : {};
     const { matches, files, skipped, skippedFolders, isCut, truncated } = await search(
       at.real,
       {
@@ -156,7 +153,14 @@ export function filesTool(p: FileParts): Tool {
       : `Only the first ${MOST_ENTRIES} files and folders were looked at. Search a folder inside`;
     const digests: string[] = [];
     if (at.inWorkspace === undefined)
-      for (const real of files) digests.push(from.get(real) ?? sha256((await readWhole(real)).data));
+      for (const real of files) {
+        if (!at.hostChoice) digests.push(sha256((await readWhole(real)).data));
+        else {
+          const digest = from.get(real);
+          if (!digest) throw new XinuError('conflict', 'This file changed. Search again.');
+          digests.push(digest);
+        }
+      }
     return {
       ...(await knownIn(at, ctx.runId, { paths: matches.map((m) => join(at.real, m.path)), digests })),
       content: facts({

@@ -51,6 +51,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: `UPDATE policy_items SET value = '"allow"' WHERE key = '*/*/post.shout'`,
   },
   { letter: 'b', part: 'rivals', does: 'DELETE FROM fact_rivals' },
+  // Without it a split can give back nothing of who they were.
+  { letter: 'b', part: 'people', does: 'UPDATE entities SET own_record = NULL, join_state = NULL' },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },
@@ -69,6 +71,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   // What an edit online has left is known here alone, so without it nothing can be put back.
   { letter: 'b', part: 'online-sheets', does: 'UPDATE doc_edits SET online = NULL WHERE online IS NOT NULL' },
+  // An older version can be put back, and a change of one value starts from the newest.
+  { letter: 'b', part: 'composed documents', does: 'DELETE FROM doc_versions' },
   // By these two alone it is known which sheet a tracker can be kept in step with.
   {
     letter: 'b',

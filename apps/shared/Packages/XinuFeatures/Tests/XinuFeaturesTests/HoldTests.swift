@@ -3,6 +3,7 @@ import Testing
 import XinuCards
 import XinuCardsTesting
 import XinuProtocol
+import XinuSigning
 import XinuSync
 
 @testable import XinuFeatures
@@ -118,6 +119,34 @@ import XinuSync
     let shop = try #require(items.first { $0.slug == "shop" })
     #expect(shop.version == 2, "the change that waits, and not what goes on already")
     #expect(shop.digest == String(repeating: "c", count: 64))
+  }
+
+  /// What opens a door goes with the signature on its own text, and never with one on a list.
+  @Test func oneThatOpensSomethingIsSignedByItself() async throws {
+    var all = Samples.routines()
+    let place = try #require(all.automations.firstIndex { $0.slug == "letters" })
+    all.automations[place].proposal = "prp_door"
+    all.automations[place].waits =
+      "Does not unlock the front door yet: that waits for your signature."
+    let (host, stage, model) = try await opened(all)
+    let door = try #require(model.routine("poppy", "letters"))
+    #expect(Set(model.asking.map(\.slug)) == ["news", "rent", "shop"])
+    #expect(door.state == .needsApproval && !door.canStartNow)
+
+    await model.approve([door])
+    #expect(stage.signing == nil, "it was answered elsewhere, so there is nothing to sign")
+    let waits = ProposalRecord(
+      id: "prp_door", kind: .automation, target: "bots/poppy/automations/letters/automation.json",
+      diff: "Coming home", origin: .agent, source: .object([:]), tainted: false, state: .open,
+      createdAt: 1)
+    host.suggestions = [waits]
+    await model.approve([door])
+    let item = try #require(stage.signing)
+    guard case .owner(.proposal(let body)) = item.request else {
+      Issue.record("it asks for something else")
+      return
+    }
+    #expect(body.proposalId == waits.id && body.diffDigest == sha256Hex(waits.diff))
   }
 
   /// What the owner read is what they sign. The sheet reads the list anew and refuses a number that is gone.

@@ -3,7 +3,7 @@ import type { OpenServices } from '../connections/open-services.ts';
 import { readRun } from '../engine/rows.ts';
 import { isCoveredByAccess } from '../policy/access.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/ask-owner.ts';
+import { forAnswer } from '../tools/cards/for-answer.ts';
 import type { ToolContext, ToolResult, Unsupported, WaitEnd } from '../tools/types.ts';
 import { SERVICES, type Service } from './services.ts';
 

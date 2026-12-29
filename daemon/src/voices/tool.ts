@@ -1,7 +1,7 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/ask-owner.ts';
+import { forAnswer, untilAnswer } from '../tools/cards/for-answer.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
@@ -17,8 +17,6 @@ import { isAsked } from './who-asks.ts';
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
 const TIMEOUT_MS = 300_000;
 const READ_MS = 30_000;
-/** How long a run that is to send waits for its owner (contracts, section 11). */
-const REVIEW_MS = 24 * 60 * 60_000;
 const MOST_OPTIONS = 6;
 const MOST = { brief: 500, points: 12, verbatim: 5, subject: 200, recipients: 20, channel: 40 } as const;
 
@@ -191,9 +189,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       return told(made, came, came.notSent.why === 'taken_over' ? TAKEN_OVER : whoNote(made.draft, ctx));
     return {
       ...told(made, came),
-      ...(isOver
-        ? {}
-        : { wait: { needs: 'draft_review', draftId: id, expiresAt: ctx.clock.now() + REVIEW_MS } }),
+      ...(isOver ? {} : { wait: { needs: 'draft_review', draftId: id, expiresAt: untilAnswer(ctx) } }),
     };
   }
   const whoNote = (d: Draft, { clock }: ToolContext): string =>

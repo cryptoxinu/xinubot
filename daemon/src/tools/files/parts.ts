@@ -120,9 +120,7 @@ export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels
 
 /** The path of something that may be read, or why it may not. `outside` still needs the owner's word. */
 export function readable(p: FileParts, input: string, runId: string): Resolved {
-  return permitted(forRead(p.guard, input, runId), input);
-}
-function permitted(at: Resolved, input: string): Resolved {
+  const at = forRead(p.guard, input, runId);
   if (at.zone === 'sensitive')
     throw new XinuError(
       'policy_blocked',
@@ -131,21 +129,12 @@ function permitted(at: Resolved, input: string): Resolved {
   return at;
 }
 
-/** The path of something that may be written, or why it may not (rule 2). */
-export function writable(p: FileParts, input: string, runId: string, byHost = false): Resolved {
-  const at = byHost ? readable(p, input, runId) : permitted(p.guard.resolve(input, runId), input);
-  if (at.zone === 'outside')
-    throw new XinuError(
-      'policy_blocked',
-      `${input} is outside the workspace. Write to a relative path, or ask the owner to add its folder for writing in the settings`,
-    );
-  if (at.zone === 'folder_read')
-    throw new XinuError(
-      'policy_blocked',
-      `the owner has opened this folder for reading only: ${input}. Write to a relative path instead`,
-    );
-  return at;
-}
+/**
+ * Whether the owner has opened no folder for writing around it. Their order opens this one place: whoever writes there
+ * states `asksEachTime`, and no version before is kept, since Undo reaches opened folders alone (rule 2).
+ */
+export const isUnopened = (at: Pick<Resolved, 'zone'>): boolean =>
+  at.zone === 'outside' || at.zone === 'folder_read';
 
 /** Whether nobody has to be asked before this is read. */
 export const isFree = (at: Resolved): boolean => at.zone !== 'outside' && at.zone !== 'sensitive';

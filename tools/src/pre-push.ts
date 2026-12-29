@@ -10,21 +10,21 @@ import { hideNames } from './show.ts';
 
 const NONE = /^0+$/;
 
-type Lines = (text: string) => number[];
+export type Lines = (text: string) => number[];
 
-const wordsIn = (find: Lines, text: string, at: Omit<Finding, 'rule' | 'line'>): Finding[] =>
+export const wordsIn = (find: Lines, text: string, at: Omit<Finding, 'rule' | 'line'>): Finding[] =>
   find(text).map((line) => ({ rule: 'private-word', ...at, line }));
 /** The same where a line number says nothing. */
-const wordIn = (find: Lines, text: string, at: Omit<Finding, 'rule' | 'line'>): Finding[] =>
+export const wordIn = (find: Lines, text: string, at: Omit<Finding, 'rule' | 'line'>): Finding[] =>
   find(text).length > 0 ? [{ rule: 'private-word', ...at }] : [];
 
 /** Text in another encoding than UTF-8 is read as Latin-1, so that its accents are seen. */
-function decoded(content: Buffer): string {
+export function decoded(content: Buffer): string {
   const text = content.toString('utf8');
   return text.includes('\uFFFD') ? content.toString('latin1') : text;
 }
 
-const wordsInAnnotation = (find: Lines, c: Commit): Finding[] => [
+export const wordsInAnnotation = (find: Lines, c: Commit): Finding[] => [
   ...wordsIn(find, c.message, { file: `(${c.kind} message)`, commit: c.hash }),
   // The names one by one, so that two of them never read as one phrase.
   ...wordIn((t) => t.split('\n').flatMap(find), [c.authorName, c.committerName].join('\n'), {

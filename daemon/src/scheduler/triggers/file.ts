@@ -4,7 +4,6 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import { NONE } from '../../tools/labels.ts';
-import { readWhole, sha256 } from '../../tools/files/hash.ts';
 import type { Trigger } from '../automation.ts';
 import type { Parts } from '../parts.ts';
 import { FolderEars, type WatchFolder, watchFolder } from './folder-ears.ts';
@@ -115,7 +114,7 @@ export class FileSource implements TriggerSource<FileTrigger> {
   /** Each change with the run of ours that made it, so that nobody is started by their own work. */
   async #behind(
     w: Watch,
-    { folder, entries }: Looked,
+    { folder, entries, hosted }: Looked,
     changes: readonly Change[],
     { since, at }: { since: number; at: number },
   ) {
@@ -125,7 +124,10 @@ export class FileSource implements TriggerSource<FileTrigger> {
       // When it was written; of what is gone only when somebody saw that.
       const when = Number(entries[c.name]?.split(':')[1] ?? at);
       const found = this.#p.store().readTx((r) => keptBy(r, path, since) ?? commandAt(r, w.space, when));
-      const isOurs = found === null || c.change === 'gone' || (await stillAs(path, found.digest));
+      const isOurs =
+        found === null ||
+        c.change === 'gone' ||
+        (await this.#p.places.stillAs(w.space, path, found.digest, !!hosted));
       all.push({ ...c, run: found !== null && isOurs ? found.run : null });
     }
     return all;
@@ -169,13 +171,4 @@ function commandAt(r: Reader, space: string, at: number): { run: string; digest:
     )
     .get([space, at, at - NEAR_MS]);
   return row === undefined ? null : { run: String(row['run_id']), digest: null };
-}
-/** The owner may have changed it after the bot did. */
-async function stillAs(path: string, digest: string | null): Promise<boolean> {
-  if (digest === null) return true;
-  try {
-    return sha256((await readWhole(path)).data) === digest;
-  } catch {
-    return true;
-  }
 }

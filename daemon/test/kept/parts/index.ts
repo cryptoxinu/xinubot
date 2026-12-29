@@ -4,6 +4,7 @@ import { automations } from './automations.ts';
 import { bots } from './bots.ts';
 import { calls } from './calls.ts';
 import { choices } from './choices.ts';
+import { composed } from './composed.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
 import { earlier } from './earlier.ts';
@@ -22,6 +23,7 @@ import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
+import { people } from './people.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
 import { rules } from './rules.ts';
@@ -48,6 +50,7 @@ export const PARTS: readonly Part[] = [
     choices,
     memory,
     rivals,
+    people,
     told,
     tasks,
     files,
@@ -56,6 +59,7 @@ export const PARTS: readonly Part[] = [
     madePictures,
     sheets,
     onlineSheets,
+    composed,
     views,
     vault,
     connection,

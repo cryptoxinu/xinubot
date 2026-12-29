@@ -1,8 +1,9 @@
 import { Readable } from 'node:stream';
-import { type Stats, constants } from 'node:fs';
+import { type BigIntStats, constants } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import type { HelperResults, Labels, LookedLimit } from '@xinu/proto';
+import { eachOf } from '../connectors/shared/api-reader.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { Clock } from '../ports.ts';
@@ -17,9 +18,10 @@ import { openReal } from '../tools/paths/open.ts';
 import { folded, isHome, isSensitive, SECRET_FILE } from '../tools/paths/sensitive.ts';
 import { without } from '../voices/without.ts';
 import { type Question, asking } from './account-source.ts';
+import { type FlagsOf, hiddenOf } from './hidden.ts';
 import type { Saying } from './index-source.ts';
 import { kindOf, typeByEnding } from './kinds.ts';
-import { better, rankOf } from './rank.ts';
+import { better, changedAt, rankOf } from './rank.ts';
 import type { Asked, Asker, Checked, FileKind, FileSource, SourceAnswer, SourceHit } from './types.ts';
 import { wordsIn } from './words.ts';
 
@@ -33,6 +35,11 @@ const WALK_MS = 2000;
 const WALK_ENTRIES = 20_000;
 /** What the index and a walk after it take together, still less than a place has. */
 const WITH_WALK_MS = 3800;
+/** Of so many files the disk is asked, those whose name holds the most first, and of so many of them at once. */
+const MOST_LOOKED_AT = 1000;
+const LOOKS_AT_ONCE = 16;
+/** So many of the best are held against the marks of the Finder with one question. */
+const MARKS_AT_ONCE = 50;
 /** Where macOS keeps the files of clouds, of which some are a name and nothing else on this disk. */
 const IN_CLOUD = /\/Library\/(?:Mobile Documents|CloudStorage)(?:\/|$)/;
 /** What programs keep for themselves. */
@@ -48,6 +55,8 @@ export interface FolderSourceParts {
   blobs: () => Pick<BlobStore, 'put'>;
   /** What bots have read in documents of this space, and in which of them it stands. */
   saying: (q: Asked) => Promise<Saying[]>;
+  /** Only a test gives it. */
+  flagsOf?: FlagsOf;
 }
 /** One file that may be the one, before its folder is asked whether this run may see it. */
 interface Candidate {
@@ -103,7 +112,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
   };
   async function metadata(real: string): Promise<FileFacts | null> {
     if (!folder.hostChoice) {
-      const s = await lstat(real).catch(() => null);
+      const s = await factsOf(real);
       return s?.isFile() ? s : null;
     }
     if (!isOpen(real)) return null;
@@ -111,7 +120,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       .call('files.stat', { place: { folderId: folder.hostChoice, relPath: relative(folder.path, real) } })
       .catch(() => null);
     return s?.kind === 'file'
-      ? { size: s.size, mtimeMs: s.modifiedAt, ...(s.version ? { version: s.version } : {}) }
+      ? { size: s.size, mtimeMs: s.modifiedAt, version: s.version ?? [s.size, s.modifiedAt].join('-') }
       : null;
   }
 
@@ -125,15 +134,18 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
   /** What a path says by itself. That it lies in this folder and is open to the run is asked for the few that are left. */
   const isShown = (real: string, inner: readonly string[]): boolean => {
     const parts = relative(folder.path, real).split('/');
-    const name = parts.at(-1) ?? '';
     return (
       !parts.some((x) => x.startsWith('.') || QUIET.has(x)) &&
       !parts.slice(0, -1).some((x) => PACKAGE.test(x)) &&
-      !SECRET_FILE.test(name) &&
+      // The store of a password program is a folder too, and its files have names of their own.
+      !real.split('/').some((x) => SECRET_FILE.test(x)) &&
       !inner.some((path) => isIn(real, path)) &&
       !isSensitive(real)
     );
   };
+  // For a chosen folder Host checks the Finder flags on the open handles, including each parent.
+  const hiddenIn = (files: readonly string[]): Promise<ReadonlySet<string>> =>
+    folder.hostChoice ? Promise.resolve(new Set<string>()) : hiddenOf(folder.path, files, p.flagsOf);
   /** The path guard has the last word on each file that is told of. */
   const isOpen = (real: string): boolean => {
     try {
@@ -204,8 +216,9 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       isWithheld ||= what === 'folder' && !isOurs;
       isOurs = false;
     };
+    const isLate = (): boolean => clock.now() > until;
     for (const root of o.roots) {
-      if (left <= 0 || clock.now() > until) return { hits, truncated: true, isWithheld };
+      if (left <= 0 || isLate()) return { hits, truncated: true, isWithheld };
       try {
         const entries = folder.hostChoice
           ? onHost(
@@ -217,7 +230,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
               () => leftOut('rest'),
               left,
             )
-          : walk(root, { depth: Infinity, most: left, mayEnter, signal, leftOut });
+          : walk(root, { depth: Infinity, most: left, mayEnter, signal, leftOut, isLate });
         for await (const e of entries) {
           signal.throwIfAborted();
           if (e.kind === 'file' && wordsIn(q.words, basename(e.real)).some)
@@ -225,7 +238,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
               ...{ real: e.real, kind: kindOf(typeByEnding(basename(e.real))) },
               ...{ inText: false, isWhole: false, isPart: false },
             });
-          if (clock.now() > until) return { hits, truncated: true, isWithheld };
+          if (isLate()) return { hits, truncated: true, isWithheld };
         }
       } catch (e) {
         // Of the opened folder itself its place says that it cannot be read.
@@ -290,7 +303,12 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     }
     const seen = new Map<string, SourceHit>();
     const all = [...found, ...known].filter((c) => isIn(c.real, folder.path) && isShown(c.real, inner));
-    for (const h of await Promise.all(all.map(hitOf))) {
+    const isNamedWhole = (c: Candidate): boolean => wordsIn(q.words, basename(c.real)).all;
+    const isWide = all.length > MOST_LOOKED_AT;
+    const first = isWide ? [...all.filter(isNamedWhole), ...all.filter((c) => !isNamedWhole(c))] : all;
+    truncated ||= isWide;
+    for (const h of await eachOf(first.slice(0, MOST_LOOKED_AT), LOOKS_AT_ONCE, hitOf)) {
+      signal.throwIfAborted();
       if (h === null) continue;
       const there = seen.get(h.ref);
       seen.set(h.ref, there === undefined ? h : joined(there, h));
@@ -300,15 +318,17 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       .map((h) => rankOf({ ...h, source }, q, { now, picks: [] }))
       .filter((r) => r.why.some((w) => w === 'name' || w === 'content' || w === 'who'))
       .sort(better);
-    const hits: SourceHit[] = [];
-    let isMore = false;
-    for (const { hit } of best) {
-      const h = without(hit, 'source');
-      if (!isOpen(join(folder.path, h.ref))) continue;
-      isMore = hits.length === limit;
-      if (isMore) break;
-      hits.push(h);
+    const shown: SourceHit[] = [];
+    for (let n = 0; n < best.length && shown.length <= limit; n += MARKS_AT_ONCE) {
+      const open = best
+        .slice(n, n + MARKS_AT_ONCE)
+        .map(({ hit }) => ({ h: without(hit, 'source'), real: join(folder.path, hit.ref) }))
+        .filter(({ real }) => isOpen(real));
+      const hidden = await hiddenIn(open.map(({ real }) => real));
+      shown.push(...open.flatMap(({ h, real }) => (hidden.has(real) ? [] : [h])));
+      signal.throwIfAborted();
     }
+    const [hits, isMore] = [shown.slice(0, limit), shown.length > limit];
     if (hits.some((h) => h.notDownloaded === true)) limits.push('not_downloaded');
     if (hits.some((h) => h.kind === 'scan')) limits.push('scans');
     return {
@@ -317,6 +337,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     };
 
     async function hitOf(c: Candidate): Promise<SourceHit | null> {
+      if (signal.aborted) return null;
       const s = await metadata(c.real);
       if (s === null) return null;
       // An index may write an accent in another way than the disk does. What leads elsewhere is a link, and no hit.
@@ -326,11 +347,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       const { some: isNamed } = wordsIn(q.words, name);
       const where = dirname(ref);
       return {
-        ...{ ref, name, kind: c.kind, size: s.size, version: versionOf(s) },
-        dates: {
-          ...(s.birthtimeMs === undefined ? {} : { made: Math.round(s.birthtimeMs) }),
-          changed: Math.round(s.mtimeMs),
-        },
+        ...{ ref, name, kind: c.kind, size: Number(s.size), version: versionOf(s), dates: datesOf(s) },
         matched: [
           ...(isNamed || c.isPart ? (['name'] as const) : []),
           ...(c.inText ? (['content'] as const) : []),
@@ -339,7 +356,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
         ...(where === '.' ? {} : { folder: where }),
         ...(c.who === undefined ? {} : { who: c.who }),
         // A cloud folder shows a file with its size and keeps nothing of it on the disk.
-        ...(s.size > 0 && s.blocks === 0 ? { notDownloaded: true } : {}),
+        ...(isAway(s) ? { notDownloaded: true } : {}),
         place: `folder:${folder.id}/${ref}`,
       };
     }
@@ -352,7 +369,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     if (isAbsolute(ref) || !isIn(real, folder.path) || !isShown(real, innerOnes())) return 'not_allowed';
     const s = await metadata(real);
     if (s === null) return 'gone';
-    return isOpen(real) ? { real, s } : 'not_allowed';
+    return isOpen(real) && !(await hiddenIn([real])).has(real) ? { real, s } : 'not_allowed';
   }
 
   const source: FileSource = {
@@ -360,7 +377,12 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     search,
     async check(ref): Promise<Checked | 'gone' | 'not_allowed'> {
       const at = await look(ref);
-      return typeof at === 'string' ? at : { version: versionOf(at.s), size: at.s.size };
+      if (typeof at === 'string') return at;
+      const { s } = at;
+      return {
+        ...{ version: versionOf(s), size: Number(s.size), name: basename(ref) },
+        ...{ changedAt: changedAt({ dates: datesOf(s) }), notDownloaded: isAway(s) },
+      };
     },
     pathOf: (ref) => join(folder.path, ref),
     async fetch(ref, { maxBytes, signal, expected }) {
@@ -370,8 +392,9 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       if (at === 'not_allowed') throw new XinuError('policy_blocked', 'this file is not open to this space');
       if (at.s.size > maxBytes) throw new XinuError('invalid_argument', 'the file is too large');
       const { real } = at;
+      let version = expected.version;
       const mustBeSame = (s: FileFacts): void => {
-        if (versionOf(s) !== expected.version)
+        if (versionOf(s) !== version)
           throw new XinuError('conflict', 'the file has changed since it was looked at');
       };
       mustBeSame(at.s);
@@ -406,9 +429,12 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       const file = await openReal(real, constants.O_RDONLY);
       // What it throws at its end reaches the store, which then keeps nothing.
       const whole = async function* (): AsyncGenerator<Uint8Array> {
-        mustBeSame(await file.stat());
+        const now = await file.stat({ bigint: true });
+        // To read one that lies in a cloud alone brings it here, which is no change of it. From then on it is held to that.
+        if (isAway(at.s) && isBroughtHere(at.s, now)) version = versionOf(now);
+        mustBeSame(now);
         yield* file.createReadStream({ autoClose: false, signal }) as AsyncIterable<Uint8Array>;
-        mustBeSame(await file.stat());
+        mustBeSame(await file.stat({ bigint: true }));
       };
       try {
         const { sha256: blob } = await p.blobs().put(whole(), {
@@ -432,10 +458,24 @@ const joined = (a: SourceHit, b: SourceHit): SourceHit => ({
   ...{ ...b, ...a, matched: [...new Set([...a.matched, ...b.matched])] },
   ...(a.holdsAll === true || b.holdsAll === true ? { holdsAll: true } : {}),
 });
-/** Another file at the same path has another number, and one that was written to has another time. */
-type FileFacts = Pick<Stats, 'size' | 'mtimeMs'> &
-  Partial<Pick<Stats, 'ino' | 'blocks' | 'birthtimeMs'>> & { version?: string };
+const factsOf = (real: string): Promise<BigIntStats | null> =>
+  lstat(real, { bigint: true }).catch(() => null);
+type FileFacts = BigIntStats | { version: string; size: number; mtimeMs: number };
+const datesOf = (s: FileFacts): { made?: number; changed: number } =>
+  'version' in s
+    ? { changed: s.mtimeMs }
+    : {
+        ...{ made: Number(s.birthtimeMs), changed: Number(s.mtimeMs) },
+      };
+/**
+ * Another file at the same path has another number. Every write moves the time of its last change of any kind (`ctime`),
+ * which no program can set back, as it can the time of its last writing. Both are taken as the disk has them.
+ */
 const versionOf = (s: FileFacts): string =>
-  s.version ?? `${s.ino ?? 'host'}-${Math.round(s.mtimeMs)}-${s.size}`;
+  'version' in s ? s.version : `${s.ino}-${s.ctimeNs}-${s.mtimeNs}-${s.size}`;
+/** A cloud folder shows the file with its size, and nothing of it is on the disk. */
+const isAway = (s: FileFacts): s is BigIntStats => !('version' in s) && s.size > 0n && s.blocks === 0n;
+const isBroughtHere = (before: BigIntStats, now: BigIntStats): boolean =>
+  before.ino === now.ino && before.mtimeNs === now.mtimeNs && before.size === now.size;
 /** The index knows no plural. Of "leases" it is asked for what begins with "lease". */
 const singular = (word: string): string => (/^\p{L}{4,}[^s]s$/iu.test(word) ? word.slice(0, -1) : word);

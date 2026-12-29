@@ -61,6 +61,9 @@ public let registrations: [Registration] = [
   .surface(ComputerSurface.self),
   .surface(ComputersSurface.self),
   .card(ScreenHelpModule.self),
+  .card(RedactReviewModule.self),
+  .card(FileHandoffModule.self),
+  .card(DocumentModule.self),
   .surface(ImportSurface.self),
   .surface(PlugInsSurface.self),
   .surface(PlugInSurface.self),
@@ -74,4 +77,6 @@ public let registrations: [Registration] = [
   .part(TripCardPart.self),
   .surface(TalkingSurface.self),
   .surface(HostSurface.self),
+  .surface(HostedSurface.self),
+  .surface(RecoverySurface.self),
 ]

@@ -25,6 +25,16 @@ import XinuProtocol
   await #expect(throws: HelperFailure.self) {
     try await folders.handle(.filesTrash, jsonValue(FileStatParams(place: place)))
   }
+  var folder = root.appending(path: "private")
+  try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+  try Data("hidden".utf8).write(to: folder.appending(path: "inside.txt"))
+  var attributes = URLResourceValues()
+  attributes.isHidden = true
+  try folder.setResourceValues(attributes)
+  let hidden = Place(folderId: choice.folderId, relPath: "private/inside.txt")
+  await #expect(throws: HelperFailure.self) {
+    try await folders.handle(.filesStat, jsonValue(FileStatParams(place: hidden)))
+  }
   try fm.createSymbolicLink(at: root.appending(path: "link"), withDestinationURL: root)
   for name in ["link/note.txt", "../note.txt", "/note.txt", ".ssh/key"] {
     let params = FileStatParams(place: Place(folderId: choice.folderId, relPath: name))
@@ -62,6 +72,10 @@ import XinuProtocol
   await #expect(throws: HelperFailure.self) { try await folders.handle(.filesWrite, missing) }
   write.expectedSha256 = .value(digest)
   let saved = try jsonValue(write)
+  let lock = root.appending(path: "~$first.txt")
+  try Data().write(to: lock)
+  await #expect(throws: HelperFailure.self) { try await folders.handle(.filesWrite, saved) }
+  try fm.removeItem(at: lock)
   _ = try await folders.handle(.filesWrite, saved)
   await #expect(throws: HelperFailure.self) { try await folders.handle(.filesWrite, saved) }
   let result = try Data(contentsOf: root.appending(path: "first.txt"))

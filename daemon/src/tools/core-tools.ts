@@ -31,7 +31,7 @@ import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
 import { OutsideFiles, type Quarantined, macQuarantine } from './files/outside.ts';
 import type { FileParts } from './files/parts.ts';
-import { accessAt, placeFinder } from './files/place.ts';
+import { accessAt, noFolder, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
 import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
@@ -174,8 +174,7 @@ export function coreToolsModule(o: {
         // A workspace is nobody's but the bot's, and what leaves it for a folder is judged by the folder.
         const isOutside = (path: string): boolean => !isIn(path, join(realpathSync(o.folder), 'workspaces'));
         for (const path of touchedBy(target).filter(isOutside)) {
-          const folder = all.find((f) => isIn(path, f.path));
-          if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
+          const folder = all.find((f) => isIn(path, f.path)) ?? noFolder(path);
           found.push(accessAt(await placeOf(path), folder));
         }
         const [first] = found;

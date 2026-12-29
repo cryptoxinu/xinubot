@@ -7,6 +7,11 @@ import { MAX_READ_BYTES, sha256, readWhole } from './hash.ts';
 import type { Entry } from './search.ts';
 
 export type FileHost = () => Pick<Helper, 'call'>;
+export function requireHost(host: FileHost | undefined): FileHost {
+  if (!host) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+  return host;
+}
+
 export function placeOf(at: Pick<Resolved, 'hostChoice' | 'relPath'>): Place {
   if (!at.hostChoice || at.relPath === undefined)
     throw new XinuError('permission_missing', 'This folder needs Xinu Host.');
@@ -15,8 +20,7 @@ export function placeOf(at: Pick<Resolved, 'hostChoice' | 'relPath'>): Place {
 
 export async function readAt(at: Resolved, host: FileHost | undefined, max = MAX_READ_BYTES) {
   if (!at.hostChoice) return readWhole(at.real, max);
-  if (!host) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
-  return fromHost(host, placeOf(at), max);
+  return fromHost(requireHost(host), placeOf(at), max);
 }
 
 export const chunkSize = 512 * 1024;

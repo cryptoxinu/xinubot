@@ -20,6 +20,11 @@ export const SIGNED: JSONSchema = {
   ...{ type: 'string', enum: ['take_out', 'blank'] },
   description: 'said by the owner: leave the signature out, or nobody has signed',
 };
+/** The owner's order to sign for them (R-710). */
+export const SIGNS: JSONSchema = {
+  type: 'boolean',
+  description: 'the owner told you to sign',
+};
 export const SOURCE: JSONSchema = {
   type: 'object',
   properties: {

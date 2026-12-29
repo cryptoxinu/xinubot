@@ -17,8 +17,21 @@ export interface Pen {
   outlineOf(font: string, letter: string): ArrayLike<number> | null;
 }
 
+/** A part of a page in grey, a byte for each dot, the first row at the top. */
+export interface Dots {
+  bytes: Buffer;
+  wide: number;
+  high: number;
+  /** Dots for a point. */
+  scale: number;
+}
 /** Draws a part of a page in grey, as a PNG: lines, letters and pictures as they lie, and nothing that is cut off by a clip. */
 export async function drawPart(marks: readonly PageMark[], part: Rect, pen: Pen): Promise<Buffer> {
+  const { bytes, wide, high } = await dotsOf(marks, part, pen);
+  return png(bytes, wide, high);
+}
+/** The same as bare dots, for code that holds two pages against each other. */
+export async function dotsOf(marks: readonly PageMark[], part: Rect, pen: Pen): Promise<Dots> {
   const [left, bottom, right, top] = part;
   const scale = Math.min(2, MOST / Math.max(right - left, top - bottom));
   const [wide, high] = [Math.ceil((right - left) * scale), Math.ceil((top - bottom) * scale)];
@@ -42,7 +55,7 @@ export async function drawPart(marks: readonly PageMark[], part: Rect, pen: Pen)
           );
       }
   }
-  return png(fine.shrunk(wide, high), wide, high);
+  return { bytes: fine.shrunk(wide, high), wide, high, scale };
 }
 
 /** A sheet with more dots than the picture will have. Its first row is the top one. */

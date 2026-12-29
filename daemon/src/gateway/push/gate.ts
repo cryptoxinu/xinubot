@@ -13,7 +13,7 @@ import { WHO_WRITES } from '../asked.ts';
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
 const NEEDS_OWNER = new Set([
   ...['approval', 'question', 'secret_form', 'draft', 'challenge', 'sign_in', 'reminder', 'files'],
-  ...['screen_help', 'hand_back'],
+  ...['screen_help', 'hand_back', 'redact_review', 'file_handoff'],
 ]);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
@@ -24,6 +24,10 @@ const SAFETY = new Set([
   'audit_changed',
   // A door that a rule was to lock, or a stove that it was to switch off, did not say that it is done.
   'house_not_safe',
+  // A rule of the owner's has opened a door or a gate because they arrived.
+  'house_opened',
+  // A sensor that nobody could hear for a while finds smoke, gas or water.
+  'house_danger',
   'outcome_unchecked',
   'outcome_unknown',
 ]);

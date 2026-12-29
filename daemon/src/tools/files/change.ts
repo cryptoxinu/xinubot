@@ -9,7 +9,7 @@ import type { ToolContext, ToolResult } from '../types.ts';
 import { type Edit, applyEdits, diffOf } from './edit.ts';
 import { addsOnlyGiven } from './given-addresses.ts';
 import { sha256 } from './hash.ts';
-import { isPage, withoutOutward } from './outward.ts';
+import { type Cleaned, gainsOutward, isPage, isQuiet, withoutOutward } from './outward.ts';
 import { saysKept } from './kept.ts';
 import {
   type FileParts,
@@ -17,10 +17,11 @@ import {
   bytes,
   facts,
   holdOf,
+  isUnopened,
   joined,
   nameOf,
+  readable,
   requireOpen,
-  writable,
 } from './parts.ts';
 import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
@@ -49,6 +50,8 @@ export interface Change {
   replacements?: number;
   /** Outward references that were taken out of a page (S1). */
   removed: number;
+  /** Whether that was a page of a stranger. */
+  isTheirs: boolean;
   /** What the owner reads. */
   diff: string;
   record: Pick<FileRecord, 'origin' | 'labels'>;
@@ -65,7 +68,7 @@ export async function planChange(
   args: WriteArgs | EditArgs,
   ctx: ToolContext,
 ): Promise<Change> {
-  const at = writable(p, args.path, ctx.runId, true);
+  const at = readable(p, args.path, ctx.runId);
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp')
     throw new XinuError('invalid_argument', `${args.path} is a folder; name a file in it`);
   const now = await presentAt(at, p.host);
@@ -80,15 +83,24 @@ export async function planChange(
   const was =
     now === null || at.inWorkspace === undefined ? null : p.workspaces.labelsOf(ctx.runId, at.inWorkspace);
   const labels = joined([context, ...('edits' in args && was !== null ? [was.labels] : [])]);
-  // A page that a stranger had a word in could tell the outside that it was opened (S1).
-  const cleaned =
-    labels.untrusted && isPage(at.real, made.text)
-      ? withoutOutward(made.text)
-      : { text: made.text, removed: 0 };
+  const isLooked = labels.untrusted && isPage(at.real, made.text);
+  // Whether what stands there is a stranger's. What runs in it is theirs, and not what the owner asked for.
+  const isStrange =
+    isLooked &&
+    now !== null &&
+    !isQuiet(before ?? '') &&
+    (at.inWorkspace === undefined
+      ? await p.outside.anyOf([at.real], [now.sha256])
+      : was?.origin === 'untrusted');
+  const isTheirs = 'edits' in args && isStrange;
+  const cleaned = isLooked
+    ? quietPage(isStrange ? null : before, made.text, isTheirs)
+    : { text: made.text, removed: 0 };
   const next = bytes(cleaned.text);
   const kept = await keptOf(p, { at, named: asNamed(args.path, at.real), now, next, labels, ctx });
   return {
-    ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next), removed: cleaned.removed },
+    ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next) },
+    ...{ removed: cleaned.removed, isTheirs },
     ...('replacements' in made ? { replacements: made.replacements } : {}),
     diff:
       now !== null && before === null ? 'It replaces a file that is no text.' : diffOf(before, cleaned.text),
@@ -97,6 +109,16 @@ export async function planChange(
     record: { labels, origin: 'edits' in args && was?.origin === 'untrusted' ? 'untrusted' : 'agent' },
   };
 }
+
+/**
+ * A page that a stranger had a word in could tell the outside that it was opened (S1). What the owner asked for runs in it
+ * and reaches nobody. One that gains nothing that loads or runs stays as it was, letter for letter. `before`: what stood
+ * there, when it was no stranger's.
+ */
+const quietPage = (before: string | null, next: string, isTheirs: boolean): Cleaned =>
+  before !== null && !gainsOutward(before, next)
+    ? { text: next, removed: 0 }
+    : withoutOutward(next, { keepsScripts: !isTheirs });
 
 const ANY_EXECUTE = 0o111;
 /** Whether this change of a file of the owner can be taken back, and what the file is (rule 7, R-535). */
@@ -114,8 +136,7 @@ async function keptOf(
   const { at, now, next, ctx } = c;
   const { untrusted } = c.labels;
   const folder = p.folders.list(ctx.space).find((f) => f.id === at.folderId);
-  if (at.zone !== 'folder_write' || folder === undefined)
-    return { isKept: false, isPlain: false, starts: undefined };
+  if (at.inWorkspace !== undefined) return { isKept: false, isPlain: false, starts: undefined };
   const isSimple = !at.hostChoice && WITHOUT_MODES.has((await p.diskOf(at.real).catch(() => null)) ?? '');
   // On such a disk tags and rules lie in a file beside it, and they cannot go along in one step.
   const loses = isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`));
@@ -125,11 +146,13 @@ async function keptOf(
   const written = [...new Set([at.real, c.named])].map((path) => ({
     ...{ path, before, next, besideBuild: isBesideBuild(path) },
   }));
-  const isKept = !loses && p.kept.hasRoomFor(now?.data.length ?? 0);
+  const isOpened = at.zone === 'folder_write' && folder !== undefined;
+  const isKept = isOpened && !loses && p.kept.hasRoomFor(now?.data.length ?? 0);
   const starts = strictest(written.map(startsOf));
   if (!isKept || starts === 'itself' || !written.every((w) => isPlainDocument({ ...w, untrusted })))
     return { isKept, isPlain: false, starts };
-  if (!untrusted || !c.labels.private) return { isKept, isPlain: true, starts };
+  // A new file goes again with Undo, and an address in it is one that somebody has to follow.
+  if (now === null || !untrusted || !c.labels.private) return { isKept, isPlain: true, starts };
   // Words of the owner can hide in an address that somebody else made the bot put together.
   const [was, is] = [now?.data, next].map((data) => new TextDecoder().decode(data));
   const isTable = isTableAt(at.real);
@@ -176,13 +199,15 @@ export async function makeChange(
   if (c.at.inWorkspace !== undefined)
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
   const { real: path, folderId } = c.at;
-  if (folderId !== undefined && isFromOutside(c.record.labels))
-    p.outside.note([{ path, folderId, sha256: c.sha256 }]);
+  if (c.at.inWorkspace === undefined && isFromOutside(c.record.labels))
+    p.outside.note([{ path, folderId: folderId ?? '', sha256: c.sha256 }]);
   // What the owner said yes to is kept as well, for a yes can be a mistake. It is the one change that goes on without room.
   const isChanged = c.old !== c.sha256;
   const replaced = isChanged && c.at.inWorkspace === undefined ? c.before : null;
   const keeps =
-    isChanged && (saysKept(allowed) || (replaced !== null && p.kept.hasRoomFor(replaced.data.length)));
+    isChanged &&
+    !isUnopened(c.at) &&
+    (saysKept(allowed) || (replaced !== null && p.kept.hasRoomFor(replaced.data.length)));
   if (c.at.hostChoice && (!c.isKept || c.next.length > 1048576 || (c.before?.data.length ?? 0) > 1048576))
     throw new XinuError('conflict', 'This change cannot be kept for Undo.');
   const hold = holdOf(p, [c.at], ctx);
@@ -193,10 +218,9 @@ export async function makeChange(
   const own = { runId: ctx.runId, path, old: c.before, next: c.next, mayGo };
   try {
     mayGo();
-    if (c.at.inWorkspace !== undefined || folderId === undefined)
-      await replaceFile(path, c.next, { old: c.old, folders: true });
-    else if (keeps || c.at.hostChoice) await p.kept.replace({ ...own, folderId });
-    else await p.kept.write({ ...own, folderId });
+    if (c.at.inWorkspace !== undefined) await replaceFile(path, c.next, { old: c.old, folders: true });
+    else if ((keeps || c.at.hostChoice) && folderId !== undefined) await p.kept.replace({ ...own, folderId });
+    else await p.kept.write({ ...own, folderId: folderId ?? '' });
   } finally {
     hold.release();
   }
@@ -204,10 +228,14 @@ export async function makeChange(
     ...(c.removed === 0
       ? []
       : [
-          'Scripts and whatever the page would load from outside were taken out, because this conversation holds text of others. Put pictures and styles into the file itself.',
+          c.isTheirs
+            ? 'What this page of somebody else runs or loads by itself was taken out.'
+            : 'What the page would load from outside was taken out, because this conversation holds text of others. Scripts in the file itself stay and run. Put pictures, styles and libraries into the file.',
         ]),
     ...(replaced !== null && !keeps
-      ? ['The version before is not kept, because there was no room for it.']
+      ? [
+          `The version before is not kept, because ${isUnopened(c.at) ? 'the owner has opened no folder there for writing' : 'there was no room for it'}.`,
+        ]
       : []),
   ];
   return {

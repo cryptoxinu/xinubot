@@ -7,6 +7,7 @@ import { bearing } from '../outcome.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import { type FileParts, type InRun, bytes, isFree, readable, textAt } from './parts.ts';
+import { requireHost, placeOf } from './host-folder.ts';
 import { isDigest } from './read.ts';
 
 /** A read is free in the workspace and in the folders of the owner; anywhere else the owner is asked about it once. */
@@ -45,8 +46,7 @@ export async function readFacts(
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
   try {
-    if (at.hostChoice && p.host)
-      await p.host().call('files.stat', { place: { folderId: at.hostChoice, relPath: at.relPath ?? '' } });
+    if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
     else statSync(at.real);
   } catch (e) {
     throw pathError(e, path);

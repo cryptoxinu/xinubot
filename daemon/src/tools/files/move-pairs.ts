@@ -9,7 +9,7 @@ import { visible } from '../../policy/odd-characters.ts';
 import { isIn } from '../paths/guard.ts';
 import { folded } from '../paths/sensitive.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
-import { type FileParts, facts } from './parts.ts';
+import { type FileParts, facts, isUnopened } from './parts.ts';
 import { type MoveArgs, folderIdsOf, makeMove, planMove, targetOfMove } from './relocate.ts';
 import { treeDigest } from './tree.ts';
 import { hasName, isSameEntry } from './move.ts';
@@ -34,8 +34,9 @@ export async function planPairs(p: FileParts, args: Pairs, ctx: ToolContext) {
     const move = await planMove(p, pair, ctx);
     const { from, to } = move;
     if (
-      !lstatSync(from.real).isFile() ||
       move.isCopy ||
+      [from, to].some(isUnopened) ||
+      !lstatSync(from.real).isFile() ||
       [from, to].some((at) => !at.folderId && !at.inWorkspace)
     )
       throw new XinuError('invalid_argument', 'Move plain files in open folders or the workspace together.');
@@ -48,7 +49,16 @@ export async function planPairs(p: FileParts, args: Pairs, ctx: ToolContext) {
     planned.push(move);
   }
   const paths = planned.flatMap((m) => [m.from, m.to]);
-  const pairs = planned.map(targetOfMove);
+  // The first plan has already removed outward loads from workspace copies. Preserve its note
+  // across approval, but compare both names, grants and the complete resulting tree again.
+  const signed = ctx.approved?.target['pairs'];
+  const pairs = planned.map((m, index) => {
+    const pair = targetOfMove(m);
+    const prior = Array.isArray(signed) ? signed[index] : undefined;
+    if (prior && typeof prior === 'object' && !Array.isArray(prior) && typeof prior['quieted'] === 'number')
+      pair['quieted'] = prior['quieted'];
+    return pair;
+  });
   const starts = strictest(planned.map((m) => m.starts));
   const ids = folderIdsOf(paths);
   const plain =
@@ -77,6 +87,7 @@ export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Pr
     throw new XinuError('conflict', 'The files changed. Look again before moving them.');
   const moved: JsonObject[] = [];
   const failed: JsonObject[] = [];
+  let cutOff = 0;
   // There is no multi-file rename on this volume. Each step uses the same digest checks, journal and run-wide Undo.
   for (const [index, pair] of args.pairs.entries()) {
     const one = target.pairs[index];
@@ -86,6 +97,7 @@ export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Pr
         ...ctx,
         approved: { target: one, payload: ctx.approved?.payload ?? new Uint8Array() },
       });
+      if (typeof one['quieted'] === 'number') cutOff += one['quieted'];
       moved.push({ ...pair });
     } catch (e) {
       if (e instanceof XinuError && e.code === 'outcome_unknown')
@@ -98,7 +110,13 @@ export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Pr
       break;
     }
   }
-  const content = facts({ moved, failed });
+  const content = facts({
+    moved,
+    failed,
+    ...(cutOff
+      ? { cutOff, note: 'Automatic loads were removed from workspace files before delivery. Tell the owner.' }
+      : {}),
+  });
   if (moved.length === 0) return { origin: 'system', content, isError: true, applied: false };
   return {
     origin: 'system',

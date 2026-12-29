@@ -35,7 +35,7 @@ export interface EditedBook {
 export async function editBook(
   bytes: Buffer,
   book: Book,
-  o: { changes: readonly LocalChange[]; formulasAsText: boolean; onSigned?: OwnersWord },
+  o: { changes: readonly LocalChange[]; formulasAsText: boolean; onSigned?: OwnersWord; signs?: true },
 ): Promise<EditedBook> {
   const added = rowsOf(o.changes);
   if (added !== null) {

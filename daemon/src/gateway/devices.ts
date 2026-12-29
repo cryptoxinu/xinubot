@@ -71,7 +71,7 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
   theirs (id) AS (
     SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
     UNION SELECT c.run_id FROM cards c
-    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'draft')
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'redact_review', 'file_handoff', 'draft')
       AND c.resolved_by IN (SELECT value FROM json_each(?1))
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;
@@ -209,6 +209,12 @@ export class Devices implements DeviceService {
   approvers(r: Reader): number {
     const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
     return rows.filter((row) => this.approvalKey(r, toDevice(row)) !== null).length;
+  }
+
+  /** Every other device that is let in now. */
+  enrolledBeside(r: Reader, deviceId: string): string[] {
+    const rows = r.prepare("SELECT id FROM devices WHERE state = 'enrolled' AND id <> ?").all([deviceId]);
+    return rows.map((row) => String(row['id']));
   }
 
   /** Whether an approval key id is in the table or in the ledger. Such an id never comes back (R-111). */

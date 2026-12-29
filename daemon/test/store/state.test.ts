@@ -190,6 +190,35 @@ test('inbox.screen_help: only a bot asks, and the badge clears on hand-back', (t
   );
 });
 
+test('inbox.file_cards: the places to look at and a file to work on wait for the owner, a document does not', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const { sha256 } = s.store.tx((tx) =>
+    s.blobs.putIn(tx, Buffer.from('a page'), {
+      ...{ mediaType: 'image/png', origin: 'agent' as const, labels: NO_LABELS },
+    }),
+  );
+  const jobId = 'fjb_01JZ0000000000000000000001';
+  const put = (card: CardContent): string =>
+    s.store.tx((tx) => tx.putCard({ ...card, threadId, createdBy: 'bot', labels: NO_LABELS }));
+  put({
+    kind: 'redact_review',
+    body: { jobId, name: 'a.pdf', digest: 'b'.repeat(64), pages: [{ page: 1, picture: sha256 }], places: [] },
+  });
+  put({
+    kind: 'file_handoff',
+    body: { jobId, blob: sha256, name: 'a.pdf', wanted: 'A Word file made of it', opens: true },
+  });
+  put({
+    kind: 'document',
+    body: {
+      ...{ docId: 'doc_01JZ0000000000000000000001', version: 1, title: 'The lease', finished: false },
+      ...{ pages: [], findings: [], fields: [] },
+    },
+  });
+  assert.deepEqual(s.store.inbox(null), { counts: { redact_review: 1, file_handoff: 1 }, badge: 2 });
+});
+
 test('inbox.quiet: what was changed and can be taken back counts nowhere, and any other notice does', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();

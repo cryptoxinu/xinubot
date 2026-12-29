@@ -10,7 +10,7 @@ import { heldFile } from '../tools/files/attachments.ts';
 import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
-import { type Resolved, isIn, chosenIn } from '../tools/paths/guard.ts';
+import { type Resolved, isIn } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
 import { isSensitive } from '../tools/paths/sensitive.ts';
 import type { ToolContext } from '../tools/types.ts';
@@ -157,7 +157,7 @@ function placeIn(p: FileParts, { folderId, real }: Resolved, space: string): { p
 export type Looked = { real: string; size: number; writtenAt: number } | 'away' | 'closed' | 'gone';
 /** The facts of such a file. Nothing of it is read. */
 export async function lookIn(
-  p: Pick<FileParts, 'folders' | 'host'>,
+  p: Pick<FileParts, 'guard' | 'folders' | 'host'>,
   space: string,
   at: FolderPlace,
 ): Promise<Looked> {
@@ -165,7 +165,7 @@ export async function lookIn(
   const folder = p.folders.list(space).find((f) => f.id === at.folderId);
   if (folder === undefined) return p.folders.isAway(at.folderId) ? 'away' : 'closed';
   try {
-    const selected = chosenIn(join(folder.path, at.relPath), p.folders.layers(space));
+    const selected = p.guard.chosenInSpace?.(join(folder.path, at.relPath), space);
     if (folder.hostChoice || selected) {
       if (!selected || selected.folderId !== at.folderId || selected.relPath !== at.relPath) return 'closed';
       if (!p.host) return 'away';

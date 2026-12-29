@@ -1,6 +1,6 @@
 import type { Block, Json, ListBlock, TableBlock, View } from '@xinu/proto';
 import { isComputed, unitOf } from './derive.ts';
-import { type Amount, amountOf, canonical, sayAmount, tidy } from './numbers.ts';
+import { type Amount, amountOf, canonical, sayAmount, sumOf, tidy } from './numbers.ts';
 import type { Report } from './report.ts';
 import { type Row, flat, isEmpty, isWorked, matches, omit, stateOf, textOf } from './rows.ts';
 import { workedAt } from './sums.ts';
@@ -83,7 +83,6 @@ const amountsOf = (line: Line | undefined): string[] =>
   [...(line?.cells ?? [])].flatMap(([field, cell]) => (cell === null ? [] : [field]));
 const added = (lines: readonly Line[], field: string): number[] =>
   lines.flatMap((l) => l.cells.get(field)?.n ?? []);
-const sum = (list: readonly number[]): number => tidy(list.reduce((a, b) => a + b, 0));
 
 const ROWS: readonly Kind[] = ['row', 'unclear'];
 const ALL: readonly Kind[] = [...ROWS, 'tax', 'tax_between'];
@@ -133,7 +132,7 @@ class Reading {
     const parts = rest.every((l) => l.name === 'tax' || l.name === 'net');
     const within =
       parts &&
-      [...total.cells].some(([f, c]) => c !== null && rest.length > 1 && sum(added(rest, f)) === c.n);
+      [...total.cells].some(([f, c]) => c !== null && rest.length > 1 && sumOf(added(rest, f)) === c.n);
     for (const [i, l] of rest.entries())
       if (within) this.kinds[at + 1 + i] = 'tax_within';
       else if (l.name === 'tax' && this.kinds[at + 1 + i] === 'tax') this.kinds[at + 1 + i] = 'unclear';
@@ -147,10 +146,10 @@ class Reading {
       const cells = lines.flatMap((l) => l.cells.get(field) ?? (l.cells.has(field) ? [null] : []));
       if (cells.length === 0 || cells.some((c) => c === null || c.unit !== own.unit)) return false;
       const list = added(lines, field);
-      if (agrees(own.n, own.text, sum(list))) return true;
+      if (agrees(own.n, own.text, sumOf(list))) return true;
       // At the foot of a column of marks stands their mean.
       const plain = this.lines[i]?.name === 'total' && list.length > 1;
-      return plain && agrees(own.n, own.text, sum(list) / list.length);
+      return plain && agrees(own.n, own.text, sumOf(list) / list.length);
     });
     return way ?? this.#totalsTo(i, field, own);
   }
@@ -166,7 +165,7 @@ class Reading {
     const makes = (n: number, count: number): boolean =>
       agrees(own.n, own.text, tidy(n)) ||
       (this.lines[i]?.name === 'total' && agrees(own.n, own.text, tidy(n) / count));
-    const rest = below.every(fits) ? sum(added(below, field)) : undefined;
+    const rest = below.every(fits) ? sumOf(added(below, field)) : undefined;
     let n = 0;
     for (const [k, line] of totals.toReversed().entries()) {
       if (!fits(line)) return undefined;
@@ -212,7 +211,7 @@ class Reading {
   sumOf(i: number, field: string, unit: string): number | undefined {
     const cells = this.others(i).map((l) => l.cells.get(field));
     const read = cells.flatMap((c) => (c?.unit === unit ? [c.n] : []));
-    return read.length > 1 && read.length === cells.length ? sum(read) : undefined;
+    return read.length > 1 && read.length === cells.length ? sumOf(read) : undefined;
   }
 }
 

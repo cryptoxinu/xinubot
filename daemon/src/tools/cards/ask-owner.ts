@@ -1,9 +1,10 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import { IS_ASKED } from '../../engine/after-break.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
-import { OF_DRAFTS } from '../../voices/figure-question.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
-import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './for-answer.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -19,19 +20,6 @@ export interface QuestionPort {
   /** Reads the answer for what was missing, and says what is known now. */
   answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
 }
-/** For a run that began by itself: the next one of its kind asks again, and must not find this one still waiting. */
-const UNATTENDED_MS = 24 * 60 * 60_000;
-const NO_END = Number.MAX_SAFE_INTEGER;
-/**
- * The wait of a run for the answer to its question. What the owner has asked for waits until they answer, write something
- * else or stop it: no time takes a question from them, however long they were away.
- */
-export const forAnswer = (
-  ctx: Pick<ToolContext, 'clock' | 'attended'>,
-): ToolWait & { needs: 'question' } => ({
-  needs: 'question',
-  expiresAt: ctx.attended ? NO_END : ctx.clock.now() + UNATTENDED_MS,
-});
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
@@ -150,18 +138,19 @@ export function questionEnded(
 }
 
 /**
- * Closes the questions and forms of runs that are over: nobody would read an answer. The buttons at the end of a task are
- * for a run that is over, so they stay until the talk goes on. The question for the figure of a draft ends with the draft.
+ * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code asks beside a
+ * run is not among them: code acts on the answer itself, and the run is mostly over before the owner has read the question.
  */
 export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE (c.kind IN ('question', 'screen_help', 'secret_form') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
-         AND c.state = 'open' AND r.ended_at IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
-         AND NOT EXISTS (SELECT 1 FROM cursors q WHERE q.account_id = ? AND q.stream = 'card:' || c.id)`,
+       WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
+           OR c.kind IN ('redact_review', 'file_handoff') AND NOT EXISTS (
+             SELECT 1 FROM file_jobs j WHERE j.id = c.body ->> '$.jobId' AND j.ended_at IS NULL)
+           OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
+         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
     )
-    .all([`question:${OF_DRAFTS}`]);
+    .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
 }

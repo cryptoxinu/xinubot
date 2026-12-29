@@ -1,4 +1,4 @@
-import type { CodeMatch, SignedAuthority } from '@xinu/proto';
+import type { CodeMatch } from '@xinu/proto';
 import { findRow, rootOf } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -13,6 +13,7 @@ import {
   type CodesSince,
   FRESH_MS,
   type SentCode,
+  type SignInProof,
   codeRule,
   signInOf,
 } from '../shared/codes.ts';
@@ -67,10 +68,10 @@ export class MailCodes implements CodeReader {
     this.#startedAt = p.clock.now();
   }
 
-  async latestCode(m: CodeMatch, authority: SignedAuthority): Promise<string | null> {
+  async latestCode(m: CodeMatch, proof: SignInProof): Promise<string | null> {
     const allowed = (): Allowed | null =>
       this.#allowed(m.source, m, (r, now) => {
-        const signIn = signInOf(r, m, authority, { now, over: false });
+        const signIn = signInOf(r, m, proof, { now, over: false });
         return signIn !== null && codeRule()?.reads(r, m) === true ? signIn.began : null;
       });
     const may = allowed();
@@ -94,10 +95,10 @@ export class MailCodes implements CodeReader {
     return only.code === MANY ? null : only.code;
   }
 
-  async codesSince(q: CodesSince, authority: SignedAuthority): Promise<SentCode[]> {
+  async codesSince(q: CodesSince, proof: SignInProof): Promise<SentCode[]> {
     const allowed = (): Allowed | null =>
       this.#allowed(q.account, q, (r, now) => {
-        const signIn = signInOf(r, { space: q.space }, authority, { now, over: true });
+        const signIn = signInOf(r, { space: q.space }, proof, { now, over: true });
         if (signIn === null) return null;
         const { account, began } = signIn;
         return codeRule()?.compares(r, { space: q.space, account }) === true ? began : null;

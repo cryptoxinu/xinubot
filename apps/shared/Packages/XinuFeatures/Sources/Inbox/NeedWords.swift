@@ -58,6 +58,8 @@ enum NeedWords {
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .screenHelp(let help): return first(help.question) ?? "Your bot needs your hand"
+    case .redactReview: return "Are these all the places to black out?"
+    case .fileHandoff(let handoff): return handoff.wanted
     case .file(let file): return file.name
     case .files(let files): return FilesModule.title(files)
     case .notice(let notice): return notice.text
@@ -86,6 +88,8 @@ enum NeedWords {
     case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
     case .call(let call): return "\(CallWords.line(call)): \(call.asks)"
     case .files(let files): return files.request
+    case .redactReview(let review): return RedactReviewModule.line(review)
+    case .fileHandoff(let handoff): return handoff.name
     case .signIn(let account) where account.of == .site: return SiteWords.card(account.reason)
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }

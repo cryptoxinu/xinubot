@@ -71,7 +71,14 @@ function answered(
       return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
     // A bot that asked for the owner at its computer goes on when it was given back (L54).
     case 'question':
-      return cardAnswer(t, run, ['question', 'files', 'screen_help', 'secret_form']);
+      return cardAnswer(t, run, [
+        'question',
+        'files',
+        'screen_help',
+        'secret_form',
+        'redact_review',
+        'file_handoff',
+      ]);
     case 'challenge':
       return cardAnswer(t, run, [needs]);
     case 'unlock':
@@ -113,7 +120,8 @@ function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy 
 /**
  * A card of this run that somebody settled since the run last looked. By `seq` and not by the thread (`+`), so that the age
  * of the thread does not matter. A card with found files counts only when the run asked for one of
- * them, and the one that asks whether to go on is no part of it.
+ * them, what the checks have said of a file that was given back is no answer, and the one that asks whether to go on is no
+ * part of it.
  */
 function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
   const row = t
@@ -123,6 +131,7 @@ function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]
          AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
          AND json_extract(payload, '$.card.state') <> 'open'
          AND (json_extract(payload, '$.card.kind') <> 'files' OR json_extract(payload, '$.card.body.waits') IS 1)
+         AND (json_extract(payload, '$.card.kind') <> 'file_handoff' OR json_extract(payload, '$.card.body.checked') IS NULL)
          AND NOT (json_extract(payload, '$.card.createdBy') = 'engine'
            AND ifnull(json_extract(payload, '$.card.body.options[0]'), '') = '${GO_ON}')
        ORDER BY seq DESC LIMIT 1`,

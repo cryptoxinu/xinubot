@@ -63,6 +63,8 @@ export interface BackupsParts {
   test: () => LightTest | null;
   /** The state of the ledger, for the screens. */
   ledger: () => string;
+  /** Waits for the one lock of a host that holds several installations (R-246). Null: not now. */
+  heavy?: () => Promise<(() => void) | null>;
   /** Whether a test may begin by itself now. */
   mayTest?: () => boolean;
   /** After each run. `why`: it did not work. */
@@ -85,6 +87,16 @@ export class Backups {
   // -- Runs
 
   async run(reason: Reason): Promise<RunResult> {
+    if (this.#p.runner.running) throw trouble('busy');
+    const letGo = this.#p.heavy === undefined ? undefined : await this.#p.heavy();
+    if (letGo === null) throw trouble('host_short');
+    try {
+      return await this.#run(reason);
+    } finally {
+      letGo?.();
+    }
+  }
+  async #run(reason: Reason): Promise<RunResult> {
     const { runner } = this.#p;
     if (runner.running) throw trouble('busy');
     try {
@@ -167,6 +179,13 @@ export class Backups {
   /** For the test of a set. */
   lend<T>(fn: (t: Trial) => Promise<T>): Promise<T> {
     return this.#p.runner.lend(fn);
+  }
+  /** What a person takes along of the newest whole set (L70, rule 25), and one file of it. */
+  carries(): ReturnType<BackupRunner['carries']> {
+    return this.#p.runner.carries();
+  }
+  carry(name: string, to: string): ReturnType<BackupRunner['carry']> {
+    return this.#p.runner.carry(name, to);
   }
   /** The name of the newest set that is whole, or else of the newest; null: there is none. */
   newestToTest(): string | null {
@@ -593,6 +612,8 @@ const SAYS: Record<Why, string> = {
   not_as_written: 'The backup disk does not keep what is written to it. Use another disk.',
   stopped: 'It was stopped before its end. It is tried again each hour.',
   switched_off: 'Backups are turned off. Turn them on in Xinu Host, under Permissions.',
+  host_short:
+    'This computer is short of memory, and other work on it goes first. It is tried again each hour.',
   disk_low: 'This Mac has too little free space to copy its data. Make room on it.',
   host_locked: 'The Mac is locked since it was started. Sign in there once.',
   set_forged:

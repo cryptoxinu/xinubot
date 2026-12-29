@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import { decoded } from '../../web/fetch/decode.ts';
 import { fromHost, onHost, type FileHost } from '../../tools/files/host-folder.ts';
-import { readWhole } from '../../tools/files/hash.ts';
+import { readWhole, sha256 } from '../../tools/files/hash.ts';
 import type { Folders } from '../../tools/paths/folders.ts';
 import { FileGuard, isIn } from '../../tools/paths/guard.ts';
 import { pathError } from '../../tools/paths/open.ts';
@@ -160,6 +160,23 @@ export class OwnPlaces {
       entries: Object.fromEntries(marks),
       ...(names.length > MOST_ENTRIES ? { truncated: true } : {}),
     };
+  }
+
+  /** The owner may have changed it after the bot did. Keep the original reader for this check. */
+  async stillAs(space: string, path: string, digest: string | null, hosted: boolean): Promise<boolean> {
+    if (digest === null) return true;
+    try {
+      const at = this.#guard.chosen(path, space);
+      if (at?.hostChoice)
+        return (
+          (await fromHost(this.#host, { folderId: at.hostChoice, relPath: at.relPath ?? '' })).sha256 ===
+          digest
+        );
+      if (hosted) return true;
+      return sha256((await readWhole(path)).data) === digest;
+    } catch {
+      return true;
+    }
   }
 
   async read(space: string, path: InFolder): Promise<{ text: string; name: string }> {

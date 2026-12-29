@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -13,11 +13,13 @@ import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
+import { headOf } from '../cut.ts';
+import { type Standing, removeMade, standingIn } from './made.ts';
 import { takeOutput } from './output.ts';
 import type { Coming } from '../packages/types.ts';
-import { type Installing, approvedIn, bring, comingWith, hadBefore } from './installs.ts';
+import { type Installing, approvedIn, bring, comingWith, hadBefore, lineOf, newIn } from './installs.ts';
 import type { ShellParser } from './parse.ts';
-import { type JobPlan, type RunArgs, planJob } from './plan.ts';
+import { type Brought, type JobPlan, type RunArgs, planJob } from './plan.ts';
 import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
 import { wasInstalled } from './used-packages.ts';
 
@@ -25,6 +27,8 @@ const MAX_SECONDS = 600;
 /** Beside the time of the job: to put the sandbox up, and to clear away what is left. */
 const AROUND_MS = 60_000;
 const MOST_CHANGED = 20;
+/** Of the scripts from outside on one card: a card holds 64 KB, and a longer text could only be refused there. */
+const MOST_SHOWN = 24_000;
 
 export interface ShellParts extends FileParts {
   sandbox: SandboxRunner;
@@ -56,8 +60,24 @@ const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
   disk: 'it wrote more than 1 GB to the disk',
 };
 
+/**
+ * Something of the owner's that a command reads from its standard input (L82b). It can print it or write it down in any
+ * form, so nobody hears more of such a command than how it ended.
+ */
+export interface CommandInput {
+  value: Uint8Array;
+  /** Right before the command begins. When it throws, nothing was run. */
+  begins(): void;
+}
+/** Runs a command that reads something out of the vault. */
+export interface Commands {
+  /** Its words. Throws for one that gets nothing: more than one simple command, an install, or what is never run. */
+  wordsOf(command: string): string[];
+  run(args: RunArgs, input: CommandInput, ctx: ToolContext): Promise<ToolResult>;
+}
+
 /** Runs a command in a sandbox that can write only the workspace of its run and has no network (rules 14 to 25). */
-export function shellTool(p: ShellParts): Tool {
+export function shellTool(p: ShellParts): Tool & { commands: Commands } {
   const parser = (): ShellParser => {
     const parse = p.parser();
     if (parse === null) throw unavailable();
@@ -93,39 +113,70 @@ export function shellTool(p: ShellParts): Tool {
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
     const { packages, argv } = plan.report;
+    const isBrought = plan.brought.length > 0;
     const fetcher = p.packages();
     const coming =
       packages.length === 0 || fetcher === null
         ? null
         : await comingWith({ parts: p, parse: parser(), fetcher, developer: p.developer }, plan, ctx);
-    const isKnown = p
-      .store()
-      .readTx(
-        (r) =>
-          packages.every((x) => wasInstalled(r, ctx.bot, x)) &&
-          (coming?.packages.every((x) => hadBefore(r, ctx.bot, x)) ?? true),
-      );
+    const { fresh, isKnown } = p.store().readTx((r) => {
+      const fresh = coming?.packages.filter((x) => !hadBefore(r, ctx.bot, x)) ?? null;
+      const wasHere = packages.every((x) => wasInstalled(r, ctx.bot, x));
+      return { fresh, isKnown: wasHere && (fresh ?? []).length === 0 };
+    });
+    // Without a look at the source nobody knows what would come, so it counts as new.
+    const isNew = packages.length > 0 && (fresh === null ? !isKnown : fresh.length > 0);
+    const installs = isNew && fresh !== null ? newIn(fresh) : undefined;
     const target = {
+      ...(installs === undefined ? {} : { installs: installs.map(lineOf) }),
       ...targetOf(plan),
       ...(coming === null ? {} : { downloads: coming.packages as unknown as Json }),
       ...noteOn(plan, coming),
       // Without it no grant fits: one can cover what this bot has installed before, and never a new package.
-      ...(packages.length > 0 && isKnown && argv !== null ? { argv } : {}),
+      ...(packages.length > 0 && isKnown && argv !== null && !isBrought ? { argv } : {}),
       ...(args.reason === undefined ? {} : { reason: args.reason }),
     };
     return {
       ...{ ...common, target, subject: commandSubjects(target)[0] ?? null },
+      // The owner reads the script and says yes to these very bytes, in every mode.
+      ...(isBrought
+        ? { payload: bytes(shownText(plan, p.redactor(), ctx.threadId)), asksEachTime: true as const }
+        : {}),
+      // What is new comes in by the owner's order or by their yes to this very list, and by no permission (R-700). Whether
+      // they have ordered it is no question for a tool: it says what would really come, and the policy judges.
+      ...(isNew ? { risks: ['install' as const] } : {}),
+      ...(installs === undefined
+        ? {}
+        : { installs: installs.map(({ manager, name, version }) => ({ manager, name, version })) }),
       // Pinned by digest and out for seven days: it stays in the workspace of the bot, so full access answers it (R-163).
       ...(coming !== null && coming.young.length === 0 ? { reach: 'own' as const } : {}),
     };
   }
 
-  async function job(args: RunArgs, ctx: ToolContext): Promise<ToolResult> {
+  function wordsOf(command: string): string[] {
+    const { class: kind, argv, reason, starts, opaque } = classify(command, parser());
+    if (kind === 'refuse') throw new XinuError('invalid_argument', reason);
+    if (kind === 'install' || argv === null)
+      throw new XinuError(
+        'invalid_argument',
+        'what reads something out of the vault is one plain command: no pipe, no redirect, no second command, no variable and no install',
+      );
+    // The bot could write one thing into such a file for the owner's yes, and another one before the next use.
+    if (opaque || starts.length > 0)
+      throw new XinuError(
+        'invalid_argument',
+        'what reads something out of the vault starts no file and no code that the owner cannot read in the command itself',
+      );
+    return argv;
+  }
+
+  async function job(args: RunArgs, ctx: ToolContext, input?: CommandInput): Promise<ToolResult> {
     if (!(await p.sandbox.available())) throw unavailable();
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
-    if (plan.report.class === 'install') requireAllowed(plan, ctx);
-    const reads = plan.report.class === 'read_only';
+    if (plan.report.class === 'install' || plan.brought.length > 0) requireAllowed(plan, ctx);
+    // With something of the vault it writes only in the folder of the job, which goes however it ends, also after a crash.
+    const reads = input !== undefined || plan.report.class === 'read_only';
     if (!reads) p.room();
 
     const root = await p.workspaces.open(ctx.runId);
@@ -137,7 +188,7 @@ export function shellTool(p: ShellParts): Tool {
     );
     p.atWork.add(ctx.stepId);
     try {
-      return await inFolder({ plan, args, root, folder, reads, closed: held.signal }, ctx);
+      return await inFolder({ plan, args, root, folder, reads, input, closed: held.signal }, ctx);
     } finally {
       held.release();
       p.atWork.delete(ctx.stepId);
@@ -158,10 +209,18 @@ export function shellTool(p: ShellParts): Tool {
   }
 
   async function inFolder(
-    o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean; closed: AbortSignal },
+    o: {
+      plan: JobPlan;
+      args: RunArgs;
+      root: string;
+      folder: string;
+      reads: boolean;
+      closed: AbortSignal;
+      input: CommandInput | undefined;
+    },
     ctx: ToolContext,
   ): Promise<ToolResult> {
-    const { plan, args, root, folder, reads, closed } = o;
+    const { plan, args, root, folder, reads, input, closed } = o;
     const isInstall = plan.report.packages.length > 0;
     // What only reads has a folder of its own for what programs drop, so that several can run at once.
     const own = join(folder, 'tmp');
@@ -170,14 +229,16 @@ export function shellTool(p: ShellParts): Tool {
     writeFileSync(commandFile, plan.command, { mode: 0o600 });
     const [files, tmp] = [join(root, 'files'), join(root, 'tmp')];
     const installing = await installingFor(folder, ctx);
-    const { opaque } = plan.report;
+    // A script that the owner let run may use what came with it: nothing in here could tell apart what it only reads.
+    const shut = plan.brought.length > 0 ? [] : plan.strange;
+    const noRead = plan.report.opaque ? shut : [];
     const reach = {
       readFiles: [],
       readRoots: [...(reads ? [files, tmp] : []), ...installing.readRoots],
       startRoots: installing.startRoots,
       writeRoots: reads ? [own] : [files, tmp],
-      noStart: plan.strange,
-      noRead: opaque ? plan.strange : [],
+      noStart: shut,
+      noRead,
       owner: {
         layers: p.folders
           .layers(ctx.space)
@@ -187,17 +248,21 @@ export function shellTool(p: ShellParts): Tool {
     };
     const mounted = await Promise.all(plan.mounts.map((f) => labelsOfMount(f, ctx)));
     // A folder of the owner, or a file from outside that it could read, may be in all that it has written.
-    const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
+    const strange = mounted.length > 0 || plan.strange.length > noRead.length;
     const before = reads ? null : p.workspaces.look(ctx.runId);
     // What it could read, it could write into any file, and print.
     const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, isInstall ? OF_PACKAGES : OWN_OUTPUT]);
     let result: JobResult;
     let changed: string[] = [];
+    let made = { files: 0, bytes: 0 };
+    const stood: Standing | null = input === undefined ? null : standingIn([files, tmp]);
     requireGoing(ctx);
+    input?.begins();
     try {
       result = await p.sandbox.run(
         {
           ...{ folder, commandFile, cwd: plan.cwd, reach },
+          ...(input === undefined ? {} : { input: input.value }),
           env: withPrograms(jobEnvironment(reads ? own : tmp, p.developer), installing),
           limits: {
             ...JOB_LIMITS,
@@ -212,12 +277,15 @@ export function shellTool(p: ShellParts): Tool {
           origin: strange ? 'untrusted' : 'agent',
           labels: joined([p.labels(ctx.threadId), read]),
         });
+      // Where no sandbox held it, that goes as well.
+      if (stood !== null) made = removeMade([files, tmp], stood);
       rmSync(own, { recursive: true, force: true });
     }
     const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
     const isClosed = closed.aborted && result.status === 'cancelled';
     // The sandbox may not have been up yet, and then there is no output.
     if (isClosed && !existsSync(result.output)) throw folderClosed();
+    if (input !== undefined) return onlyHow({ result, made, labels }, ctx);
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
       threadId: ctx.threadId,
@@ -227,6 +295,10 @@ export function shellTool(p: ShellParts): Tool {
   }
 
   return {
+    commands: {
+      wordsOf,
+      run: (args, input, ctx) => provably(ctx, () => job(args, ctx, input)),
+    },
     name: 'shell',
     description: `Run bash (with ${interpreters(p.developer)}) in your workspace. It reads \`folders\` by id, and has no network but npm or pip3 install.`,
     load: 'always',
@@ -259,12 +331,6 @@ export function shellTool(p: ShellParts): Tool {
         kind: 'not_built',
         what: 'Xinu Bot cannot run commands in a container yet.',
         nearest: 'They run in the workspace.',
-        lane: 'L31',
-      },
-      strangers: {
-        kind: 'not_built',
-        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
-        nearest: 'It reads that code and writes what is needed itself.',
         lane: 'L31',
       },
       packages: {
@@ -308,15 +374,35 @@ function targetOf(plan: JobPlan): JsonObject {
   };
 }
 
+/** What stands on the card: the command, and below it whole what others wrote and it would run. */
+function shownText(plan: JobPlan, redactor: Redactor, thread: string): string {
+  const clean = (text: string): string => redactor.redact(text, 'store', { thread }).text;
+  let left = MOST_SHOWN;
+  const shown = plan.brought.map(({ path, bytes: size, text }: Brought) => {
+    if (text === null) return `${path} (came from outside): a program of ${size} bytes, and no text to read.`;
+    const all = clean(text);
+    const part = headOf(all, left);
+    left -= part.length;
+    const rest = part.length < all.length ? '\n… The rest stands in the file.' : '';
+    return `${path} (came from outside):\n${part.trimEnd()}${rest}`;
+  });
+  return [plan.command, ...shown].join('\n\n');
+}
+
 /** What the owner should know of the packages before they say yes. */
 function noteOn(plan: JobPlan, coming: Coming | null): { note?: string } {
   if (plan.report.packages.length === 0) return {};
   if (coming === null)
     return { note: 'Commands have no network, so a package that is not on this Mac cannot be downloaded.' };
   const { young } = coming;
-  return young.length === 0
-    ? {}
-    : { note: `Out for less than a week, so few have tried it: ${young.join(', ')}.` };
+  const others = coming.packages.flatMap(({ calledAs, name, version }) =>
+    calledAs === undefined ? [] : [`${calledAs} is really ${name} ${version}`],
+  );
+  const notes = [
+    ...(others.length === 0 ? [] : [`Another package under this name: ${others.join(', ')}.`]),
+    ...(young.length === 0 ? [] : [`Out for less than a week, so few have tried it: ${young.join(', ')}.`]),
+  ];
+  return notes.length === 0 ? {} : { note: notes.join(' ') };
 }
 
 /** The programs that an install brings come first, and an install finds its files by them. */
@@ -337,12 +423,10 @@ const folderClosed = (): XinuError =>
 
 /** What runs is what was allowed: the same text at the same place with the same files. */
 function requireAllowed(plan: JobPlan, ctx: ToolContext): void {
-  if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this install was not allowed');
-  const { target, payload } = ctx.approved;
+  if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this was not allowed');
+  const { target } = ctx.approved;
   const now = targetOf(plan);
-  const same =
-    new TextDecoder().decode(payload) === plan.command &&
-    Object.entries(now).every(([k, v]) => JSON.stringify(target[k]) === JSON.stringify(v));
+  const same = Object.entries(now).every(([k, v]) => JSON.stringify(target[k]) === JSON.stringify(v));
   if (!same)
     throw new XinuError(
       'conflict',
@@ -390,14 +474,36 @@ function told(
       },
       output.text,
     ),
-    // One that was stopped may have done a part of its work, so it gets none and is never run again (rule 25).
-    ...(finished
-      ? {
-          receipt: {
-            ...{ level: 'read_back' as const, at: ctx.clock.now() },
-            ref: { stepId: ctx.stepId, exitCode: exitCode ?? null },
-          },
-        }
-      : {}),
+    ...receiptOf(result, ctx),
+  };
+}
+
+/** One that was stopped may have done a part of its work, so it gets none and is never run again (rule 25). */
+const receiptOf = ({ status, exitCode }: JobResult, ctx: ToolContext): Pick<ToolResult, 'receipt'> =>
+  status === 'exited'
+    ? {
+        receipt: {
+          ...{ level: 'read_back' as const, at: ctx.clock.now() },
+          ref: { stepId: ctx.stepId, exitCode: exitCode ?? null },
+        },
+      }
+    : {};
+
+/** Of a command that read something of the vault: how it ended, and how much it printed and wrote. */
+function onlyHow(
+  o: { result: JobResult; made: { files: number; bytes: number }; labels: Labels },
+  ctx: ToolContext,
+): ToolResult {
+  const { status, exitCode, limit, output } = o.result;
+  const outputBytes = statSync(output, { throwIfNoEntry: false })?.size ?? 0;
+  return {
+    ...{ origin: 'untrusted', labels: o.labels, isError: status !== 'exited' },
+    content: facts({
+      ...{ status, ...(exitCode === undefined ? {} : { exitCode }) },
+      ...(limit === undefined ? {} : { limit }),
+      ...{ outputBytes, deletedFiles: o.made.files, deletedBytes: o.made.bytes },
+      note: 'It read a secret, so what it printed or wrote is thrown away. The workspace is read-only for it.',
+    }),
+    ...receiptOf(o.result, ctx),
   };
 }

@@ -28,7 +28,10 @@
         "errand",
         "files",
         "screen_help",
-        "call"
+        "call",
+        "redact_review",
+        "file_handoff",
+        "document"
       ]
     },
     "CardState": {
@@ -121,7 +124,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["handle"],
-      "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
+      "properties": {
+        "handle": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": {
+          "description": "How this one gets a mail. Left out where it is told in another way, or where there is one kind alone.",
+          "type": "string",
+          "enum": ["to", "cc", "bcc"]
+        }
+      }
     },
     "EarlierCopy": {
       "description": "An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.",
@@ -179,7 +190,10 @@
       "required": ["flag", "text"],
       "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
     },
-    "DraftFactKind": { "type": "string", "enum": ["calls_everyone", "other_company", "first_post", "readers"] },
+    "DraftFactKind": {
+      "type": "string",
+      "enum": ["calls_everyone", "other_company", "first_post", "readers"]
+    },
     "DraftFact": {
       "description": "One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.",
       "type": "object",
@@ -295,6 +309,23 @@
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } }
       }
     },
+    "VaultUseShown": {
+      "description": "What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "kind", "title", "hint", "fields", "place"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "hint": { "$ref": "entities.json#/$defs/VaultHint" },
+        "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 } },
+        "place": { "$ref": "signing.json#/$defs/VaultPlace" },
+        "keptFor": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
+        "offer": { "$ref": "signing.json#/$defs/VaultWord" }
+      }
+    },
     "ApprovalCard": {
       "description": "digestInput is the canonical ActionContent that is hashed.",
       "type": "object",
@@ -334,7 +365,8 @@
         "choices": { "type": "array", "items": { "$ref": "entities.json#/$defs/ApprovalDecision" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" },
         "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } },
-        "selection": { "$ref": "#/$defs/MandateOffer" }
+        "selection": { "$ref": "#/$defs/MandateOffer" },
+        "vault": { "$ref": "#/$defs/VaultUseShown" }
       }
     },
     "GrantSwitch": { "type": "string", "enum": ["tainted", "disclosure"] },
@@ -346,6 +378,11 @@
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "name": { "type": "string" },
         "preview": { "type": "string" },
+        "note": {
+          "description": "What has to be known of the file, by code: that it is a draft whose layout was not kept.",
+          "type": "string",
+          "maxLength": 200
+        },
         "lost": { "type": "boolean", "description": "As in AttachmentBlock." }
       }
     },
@@ -588,7 +625,7 @@
       }
     },
     "ProposedRule": {
-      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither.",
+      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bot", "slug", "name", "spans", "tested", "changes", "overlaps", "isTapEnough"],
@@ -601,7 +638,9 @@
         "tested": { "type": "string", "maxLength": 1000 },
         "changes": { "type": "string", "maxLength": 20000 },
         "overlaps": { "type": "array", "items": { "type": "string", "maxLength": 20000 }, "maxItems": 100 },
-        "isTapEnough": { "type": "boolean" }
+        "isTapEnough": { "type": "boolean" },
+        "offer": { "type": "string", "maxLength": 500 },
+        "presence": { "type": "string", "enum": ["told", "untold"] }
       }
     },
     "RuleSpan": {
@@ -724,7 +763,8 @@
         "use_now",
         "look_again",
         "not_there",
-        "not_done"
+        "not_done",
+        "read_codes"
       ]
     },
     "NoticeCard": {
@@ -737,6 +777,7 @@
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "raise": { "$ref": "#/$defs/NoticeRaise" },
+        "codes": { "$ref": "#/$defs/NoticeCodes" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
         "other": { "$ref": "#/$defs/NoticeOther" },
         "chips": {
@@ -770,7 +811,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["label"],
-      "properties": { "label": { "type": "string", "maxLength": 80 } }
+      "properties": {
+        "label": { "type": "string", "maxLength": 80 },
+        "about": { "description": "What it is done to, for the server alone.", "type": "string", "maxLength": 64 }
+      }
     },
     "NoticeRaise": {
       "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing.",
@@ -798,6 +842,19 @@
         "ceilingMicro": { "type": "integer", "minimum": 0 }
       }
     },
+    "NoticeCodes": {
+      "description": "What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "site", "source", "sourceName", "sender"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "site": { "type": "string", "maxLength": 512 },
+        "source": { "$ref": "common.json#/$defs/AccountId" },
+        "sourceName": { "type": "string", "maxLength": 512 },
+        "sender": { "type": "string", "maxLength": 512 }
+      }
+    },
     "NoticePlace": {
       "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691).",
       "type": "object",
@@ -806,7 +863,17 @@
       "properties": {
         "place": {
           "type": "string",
-          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on", "vault_unseen"]
+          "enum": [
+            "connection_sheet",
+            "import_folder",
+            "import_list",
+            "editor_at",
+            "host",
+            "host_restart",
+            "lost_device",
+            "vault_turn_on",
+            "vault_unseen"
+          ]
         },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
@@ -1008,12 +1075,12 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
       "properties": {
-        "kind": { "type": "string", "enum": ["which", "do"] },
+        "kind": { "type": "string", "enum": ["which", "do", "sign"] },
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
@@ -1032,7 +1099,7 @@
       }
     },
     "HouseCard": {
-      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["line", "parts"],
@@ -1054,6 +1121,120 @@
         "computer": { "$ref": "common.json#/$defs/ComputerId" },
         "question": { "type": "string", "maxLength": 200 },
         "at": { "$ref": "common.json#/$defs/LeaseId" }
+      }
+    },
+    "RedactPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "picture"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "picture": { "description": "A stored picture of the page.", "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "RedactPlace": {
+      "description": "by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "area", "by"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "area": { "$ref": "common.json#/$defs/PageArea" },
+        "by": { "type": "string", "enum": ["text", "picture", "owner"] }
+      }
+    },
+    "RedactReviewCard": {
+      "description": "Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "name", "digest", "pages", "places"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "name": { "type": "string", "maxLength": 300 },
+        "digest": { "description": "Of the file and the list.", "$ref": "common.json#/$defs/Sha256" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/RedactPage" }, "maxItems": 100 },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/RedactPlace" }, "maxItems": 500 },
+        "look": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 100 },
+        "answer": { "type": "string", "enum": ["all"] }
+      }
+    },
+    "FileHandoffCard": {
+      "description": "A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "blob", "name", "wanted", "opens"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 300 },
+        "wanted": { "type": "string", "maxLength": 300 },
+        "why": { "type": "string", "maxLength": 400 },
+        "app": { "type": "string", "enum": ["acrobat", "office"] },
+        "opens": { "type": "boolean" },
+        "returned": { "$ref": "#/$defs/ReturnedFile" },
+        "checked": { "type": "string", "enum": ["passed", "failed", "none"] },
+        "failed": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 20 }
+      }
+    },
+    "ReturnedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "name"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "detail"],
+      "properties": {
+        "check": { "type": "string", "maxLength": 40 },
+        "page": { "type": "integer", "minimum": 1 },
+        "detail": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentField": {
+      "description": "A value that code took from its source. from: the source in words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "from"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "value": { "type": "string", "maxLength": 500 },
+        "from": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentCard": {
+      "description": "One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "title", "finished", "pages", "findings", "fields"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 200 },
+        "finished": { "type": "boolean" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "format": {
+          "description": "The ending of the file. Left out: pdf.",
+          "type": "string",
+          "enum": ["pdf", "docx", "pptx"]
+        },
+        "note": {
+          "description": "What the owner has to know of it beside the findings, as that its pages were not looked at.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "comparedWith": {
+          "description": "The owner gave this file back. The version that was given out, which it was held against: the findings are what else is not as it was.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "pages": { "type": "array", "items": { "$ref": "common.json#/$defs/Sha256" }, "maxItems": 6 },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/DocumentFinding" }, "maxItems": 50 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/DocumentField" }, "maxItems": 100 }
       }
     },
     "ViewCard": {
@@ -1709,7 +1890,11 @@
         "number": { "type": "string", "maxLength": 16 },
         "site": { "description": "Whose page has the number.", "type": "string", "maxLength": 300 },
         "asks": { "type": "string", "maxLength": 400 },
-        "ordered": { "description": "The owner's own words that asked for it.", "type": "string", "maxLength": 300 },
+        "ordered": {
+          "description": "The owner's own words that asked for it.",
+          "type": "string",
+          "maxLength": 300
+        },
         "sheet": { "$ref": "signing.json#/$defs/CallSheet" },
         "lookUps": { "$ref": "#/$defs/CallLookUps" },
         "changes": {
@@ -1721,10 +1906,17 @@
         "callback": { "description": "Where the code went.", "type": "string", "maxLength": 16 },
         "problem": { "type": "string", "maxLength": 300 },
         "outcome": { "$ref": "#/$defs/CallOutcome" },
-        "said": { "description": "The note: what came of it, or why nothing was dialled.", "type": "string", "maxLength": 1000 },
+        "said": {
+          "description": "The note: what came of it, or why nothing was dialled.",
+          "type": "string",
+          "maxLength": 1000
+        },
         "seconds": { "type": "integer", "minimum": 0 },
         "costMicro": { "type": "integer", "minimum": 0 },
-        "again": { "description": "Another try is offered: a new sheet, with a new signature.", "type": "boolean" },
+        "again": {
+          "description": "Another try is offered: a new sheet, with a new signature.",
+          "type": "boolean"
+        },
         "stopped": { "description": "This number is never called again.", "type": "boolean" }
       }
     },
@@ -1894,8 +2086,17 @@
           "type": "string",
           "maxLength": 300
         },
-        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" }, "maxItems": 10 },
-        "more": { "description": "How many others it goes to.", "type": "integer", "minimum": 0 }
+        "recipients": {
+          "description": "Each with its kind: first those it goes to, then the copies, then the hidden ones.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RecipientName" },
+          "maxItems": 100
+        },
+        "more": {
+          "description": "How many others it goes to. None of them is a hidden one while fewer than 100 are hidden.",
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "FilesCard": {
@@ -1957,6 +2158,9 @@
     "errand": { "$ref": "#/$defs/ErrandCard" },
     "files": { "$ref": "#/$defs/FilesCard" },
     "screen_help": { "$ref": "#/$defs/ScreenHelpCard" },
-    "call": { "$ref": "#/$defs/CallCard" }
+    "call": { "$ref": "#/$defs/CallCard" },
+    "redact_review": { "$ref": "#/$defs/RedactReviewCard" },
+    "file_handoff": { "$ref": "#/$defs/FileHandoffCard" },
+    "document": { "$ref": "#/$defs/DocumentCard" }
   }
 }

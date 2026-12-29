@@ -10,7 +10,7 @@ import store from '@xinu/proto/store.json' with { type: 'json' };
 const GOES: Record<string, Record<string, string>> = {
   'the rows of memory (L12)': {
     ...{ facts: 'subject predicate value reason search_terms', chunks: 'path heading text' },
-    ...{ entities: 'name handles card_names', contacts_sent: 'handle', recall_log: 'query items' },
+    ...{ entities: 'name handles card_names own_record', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
     ...{ import_parts: 'report', imported_chats: 'text' },
@@ -56,6 +56,7 @@ const GOES: Record<string, Record<string, string>> = {
       vault_takes: 'said',
     },
     ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
+    vault_uses: 'place',
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
@@ -86,6 +87,10 @@ const GOES: Record<string, Record<string, string>> = {
     system_orders: 'intent instrument quantity limit_micro fill_micro cost_micro',
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
+  'the documents that a bot composes (L51a, their own rows in the list of L12)': {
+    documents: 'title template_body form_body',
+    doc_versions: 'tree fields findings',
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },

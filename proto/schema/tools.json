@@ -107,6 +107,15 @@
         "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
     },
+    "vault": {
+      "load": "always",
+      "lane": "L82b",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "find": { "effect": "read" },
+        "use": { "effect": "external_effect", "floor": "when a stored credential is released" }
+      }
+    },
     "earlier_assistant": {
       "load": "deferred",
       "lane": "L15",
@@ -120,7 +129,8 @@
       "operations": {
         "search": { "effect": "read" },
         "save": { "effect": "internal_write" },
-        "forget_request": { "effect": "internal_write" }
+        "forget_request": { "effect": "internal_write" },
+        "risk": { "effect": "internal_write" }
       }
     },
     "find_file": {
@@ -225,6 +235,21 @@
         "status": { "effect": "read" },
         "cancel": { "effect": "internal_write" },
         "save": { "effect": "by_zone" }
+      }
+    },
+    "document": {
+      "load": "deferred",
+      "lane": "L51a",
+      "labels": ["per_result"],
+      "operations": {
+        "start": { "effect": "internal_write" },
+        "write": { "effect": "internal_write" },
+        "set_field": { "effect": "internal_write" },
+        "render": { "effect": "read" },
+        "versions": { "effect": "read" },
+        "compare": { "effect": "read" },
+        "restore": { "effect": "internal_write" },
+        "deliver": { "effect": "by_zone" }
       }
     },
     "look": {
@@ -387,6 +412,7 @@
       "labels": [],
       "operations": {
         "propose_edit": { "effect": "internal_write" },
+        "set_picture": { "effect": "internal_write" },
         "export": { "effect": "internal_write" },
         "create": { "effect": "external_effect", "floor": "always" }
       }

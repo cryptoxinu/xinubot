@@ -12,6 +12,8 @@ const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const COMPOSE =
+  'Write letters, reports and contracts for you in versions, with the source of each value, and save a finished one in the folders you opened for writing. A document of yours becomes a template only after your yes. It replaces no file and signs nothing';
 const ONLINE =
   'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
@@ -61,7 +63,8 @@ const LOOKING_UP = 'looking something up on a site where you told it to look or 
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
-const BOTS = 'Read and export your bots, and suggest changes to them';
+const BOTS =
+  'Read and export your bots, suggest changes to them, and give one the picture that you sent for it';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
 const SYSTEMS =
   'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
@@ -123,6 +126,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'filejobs.status': PAGES,
   'filejobs.cancel': PAGES,
   'filejobs.save': PAPERS,
+  'compose.start': COMPOSE,
+  'compose.write': COMPOSE,
+  'compose.set_field': COMPOSE,
+  'compose.render': COMPOSE,
+  'compose.versions': COMPOSE,
+  'compose.compare': COMPOSE,
+  'compose.restore': COMPOSE,
+  'compose.deliver': COMPOSE,
+  'compose.propose_template': COMPOSE,
+  'compose.returned': COMPOSE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -170,15 +183,18 @@ const ROWS: Readonly<Record<string, string>> = {
   'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
   'bots.propose': BOTS,
+  'bots.picture': BOTS,
   'bots.export': BOTS,
   'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
+  'memory.risk': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'vault.find': 'See the names of what is in your vault, never a value',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -240,6 +256,8 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault:
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
+  'vault.use':
+    'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',

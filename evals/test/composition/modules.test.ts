@@ -56,6 +56,7 @@ test('modules.real: the list that ships starts with no stand-in, every extension
     Object.fromEntries(all.flatMap((x) => (x.lookup === undefined ? [] : [[x.name, x.about]]))),
     {
       ...{ bot_admin: 'your bots', calendar: 'your calendar', doc: 'a document of yours' },
+      document: 'your files',
       ...{ file_job: 'your files', files_write: 'your files', house: 'the description of your home' },
       ...{ mail: 'your mail', schedule: 'your reminders and planned work', sheet: 'a table of yours' },
       ...{ slack: 'your Slack', system: 'the systems that your bots have built', task: 'your tasks' },

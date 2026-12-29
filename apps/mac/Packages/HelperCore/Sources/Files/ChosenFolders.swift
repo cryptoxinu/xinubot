@@ -76,7 +76,7 @@ public struct ChosenFolders: NamespaceHandling {
     }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var s = stat()
-    guard fstat(fd, &s) == 0,
+    guard fstat(fd, &s) == 0, s.st_flags & UInt32(UF_HIDDEN) == 0,
       s.st_mode & S_IFMT == S_IFDIR || (s.st_mode & S_IFMT == S_IFREG && s.st_nlink == 1)
     else { throw closed }
     return Opened(handle: handle, facts: s)
@@ -95,6 +95,12 @@ public struct ChosenFolders: NamespaceHandling {
     if place.relPath.isEmpty && !writing { return choice.info.path }
     let path = try OwnerFiles.absolute(choice.info.path + "/" + place.relPath)
     guard safe(path) else { throw closed }
+    // The daemon cannot inspect Finder flags here. A hidden parent hides the file too.
+    var parent = choice.info.path
+    for component in place.relPath.split(separator: "/").dropLast() {
+      parent += "/" + String(component)
+      guard try opened(parent).folder else { throw closed }
+    }
     return path
   }
 
@@ -229,6 +235,14 @@ public struct ChosenFolders: NamespaceHandling {
     try handle.write(contentsOf: bytes)
     try handle.synchronize()
     if let old {
+      let name = (dest as NSString).lastPathComponent
+      let locks = ["~$" + name, "~$" + String(name.dropFirst(2)), ".~lock." + name + "#"]
+      var info = stat()
+      for lock in locks {
+        guard fstatat(directory.handle.fileDescriptor, lock, &info, AT_SYMLINK_NOFOLLOW) != 0,
+          errno == ENOENT
+        else { throw changed }
+      }
       let was = try opened(dest)
       guard try digest(data(was)) == old,
         fchmod(handle.fileDescriptor, was.facts.st_mode & 0o777) == 0
