@@ -13,6 +13,7 @@ import { BUILD_KIND } from './build-info.ts';
 import { composeModule } from './compose/module.ts';
 import { macModule } from './desk/module.ts';
 import { deskWorkModule } from './desk/work-module.ts';
+import { WORK } from './desk/work-open.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -298,7 +299,7 @@ export const modules = (o: {
           // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
           {
             module: mcpModule({
-              ...{ folder: o.dir.root, directory: o.connections?.directory },
+              ...{ folder: o.dir.root, directory: o.connections?.directory, ownMac: WORK.open },
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
