@@ -10,7 +10,7 @@ import { endStanding, giveStanding, standingOf } from '../../src/policy/standing
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
-import { OPEN, isRoutine, joins } from '../support/joins.ts';
+import { OPEN, isRoutine, joins, takeOut } from '../support/joins.ts';
 import { BOTH, TAINTED, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -350,9 +350,7 @@ test('policy.routine: what the owner writes to a routine at work orders that act
     joins(p, w.run, 'Send Mira the summary', null);
     assert.match(await asks(summary), /^ask /);
     assert.equal(model.asked, before, 'and no model is asked');
-    p.tx((x) =>
-      x.prepare("UPDATE messages SET run_id = NULL WHERE run_id = ? AND role = 'owner'").run([w.run.id]),
-    );
+    takeOut(p, w.run);
 
     joins(p, w.run, 'Send Mira the summary');
     assert.equal(await asks(summary), 'allow order.session', mode);
