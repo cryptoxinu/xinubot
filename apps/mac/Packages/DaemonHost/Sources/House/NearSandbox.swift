@@ -45,8 +45,8 @@ enum NearSandbox {
     (allow file-read-metadata (literal "/etc") (literal "/var") (literal "/tmp"))
     (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow system-socket)
-    ; Both rules name localhost. The port test alone cannot show that the profile excludes this Mac.
-    (allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:@PORT@")))
-    (deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
+    ; The exception names the same port as the permission. All other ports are closed by default.
+    (allow network-outbound (remote tcp4 "*:@PORT@"))
+    (deny network-outbound (remote tcp4 "localhost:@PORT@") (remote tcp6 "localhost:@PORT@"))
     """
 }

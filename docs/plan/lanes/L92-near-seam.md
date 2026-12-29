@@ -38,12 +38,12 @@ Another device, or the same one at another port, is another process. At most fou
 ## The profile
 
 **One port over IPv4.** On GitHub's Mac, `onePortIsOpenAndNoOther` used this Mac in place of the device and left out
-the `localhost` conditions. The selected port answered and a second port did not. The test also confirmed that the
+the `localhost` exclusion. The selected port answered and a second port did not. The test also confirmed that the
 profile refused a Unix socket. A device with only an IPv6 address is out of reach, and `xinud` tells the owner so.
 
-**Excluding this Mac is a separate release check.** The profile names `localhost` in both network rules.
-The checks for this Mac did not pass on the hosted runner. The program checks the address
-before connecting and checks the peer again before sending anything. The three release checks below still apply.
+**Excluding this Mac is a separate release check.** The exclusion for `localhost` names the same port as the
+permission. The earlier profile failed the hosted check. The program checks the address before connecting and checks
+the peer again before sending anything. The three release checks below still apply.
 
 Text for `/usr/bin/sandbox-exec -p`. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
 
@@ -66,8 +66,8 @@ Text for `/usr/bin/sandbox-exec -p`. `NODE` and `PROGRAM` are real paths, `PORT`
   (literal "/etc") (literal "/var") (literal "/tmp"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow system-socket)
-(allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:PORT")))
-(deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
+(allow network-outbound (remote tcp4 "*:PORT"))
+(deny network-outbound (remote tcp4 "localhost:PORT") (remote tcp6 "localhost:PORT"))
 ```
 
 No service of the system, so no name is looked up and no key of the Keychain is asked for; no datagram, no listening, no file but
