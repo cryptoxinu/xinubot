@@ -44,12 +44,14 @@ public enum DaemonCondition: Sendable, Equatable {
 
 /// What texting is on this host. Spike E6 has not measured it, so the careful form is shown.
 public enum Texting {
-  public static let isMeasured = false
   public static let sentence =
     "Whether texts can be sent from this Mac has not been measured. Until then you send them yourself."
   public static let button = "Copy and open Messages"
   /// What it is on this Mac, and the button that the chat app here shows for it.
   public static let row = "\(sentence) The button for it here is “\(button)”."
+  /// Once the owner's test text was seen to leave.
+  public static let works =
+    "Xinu Bot reads the texts of this Mac, and sends one after you have signed it."
 }
 
 /// Everything the rows are made of, read before with status calls only.
@@ -65,6 +67,8 @@ public struct HealthInputs: Sendable {
   public var epoch: Int?
   public var daemonEpoch: Int?
   public var permissions: [HelperNamespace] = []
+  /// Texts can be sent from this Mac.
+  public var textsLeave = false
   /// The version under which each permission was last seen to be there, and the version now.
   public var lastGood: [String: String] = [:]
   public var version = ""
@@ -230,7 +234,7 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   let component = "permission.\(row.name)"
   let name = namespaceTitle(row.name)
   if row.name == "apple.messages" && row.switchOn && row.permission == .ok {
-    return .init(component, "ok", Texting.row, .fine)
+    return .init(component, "ok", i.textsLeave ? Texting.works : Texting.row, .fine)
   }
   // Nothing is missing for a feature that the owner has not turned on.
   guard row.switchOn else { return nil }
@@ -390,6 +394,7 @@ public func namespaceTitle(_ name: String) -> String {
   case "files": "Folders you choose"
   case "node": "Other Macs"
   case AuthorityVerifier.textGrants: "Texts under a standing permission"
+  case Switches.texting: "Sending texts, with a test text to yourself"
   default: name
   }
 }

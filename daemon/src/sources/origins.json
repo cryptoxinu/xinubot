@@ -33,5 +33,11 @@
       "viewbox": { "type": "box", "decimals": 2, "optional": true },
       "bounded": { "type": "one_of", "values": ["1"], "optional": true }
     }
+  },
+  {
+    "name": "rates",
+    "origin": "https://www.ecb.europa.eu",
+    "path": "/stats/eurofxref/eurofxref-daily.xml",
+    "fields": {}
   }
 ]

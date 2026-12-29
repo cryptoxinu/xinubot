@@ -13,6 +13,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',
+  work_behind: 'only once code has written what a run changed in a tracker into its sheet, and for some days',
   house_cameras:
     'only once the owner has switched on the picture of a camera, which no driver that ships has',
   house_presence: 'only once a phone of the owner says whether it is at home',
@@ -29,6 +30,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
   learn_findings: PASSING,
+  finds: 'only once something was noticed in a mailbox or a calendar, which no kept installation has',
+  find_history: 'what became of what was noticed',
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',

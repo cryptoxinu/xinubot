@@ -69,6 +69,7 @@ const ON: OnRow[] = [
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
   op('pictures.look', 'look.at', 'by_call', 'L48b'),
+  op('files.transcript', 'transcript.file', 'by_call', 'W37'),
   // One that the owner did not ask for in their own words asks each time, whatever was signed (X57).
   op('pictures.make', 'picture.make', 'by_call', 'L48'),
   op('pictures.change', 'picture.change', 'by_call', 'L48'),
@@ -91,6 +92,8 @@ const ON: OnRow[] = [
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
   op('web.check', 'web_check.check', 'read', 'W40'),
+  op('web.feeds', 'feeds.find', 'read', 'W41'),
+  op('web.transcript', 'transcript.link', 'read', 'W37'),
   op('browse.open', 'browser.open', 'by_call', 'L17'),
   op('browse.read', 'browser.snapshot', 'read', 'L17'),
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),
@@ -107,6 +110,9 @@ const ON: OnRow[] = [
   op('telegram.history', 'telegram.history', 'read', 'L37a'),
   op('telegram.search', 'telegram.search', 'read', 'L37a'),
   op('telegram.save', 'telegram.save_attachment', 'internal_write', 'L37a'),
+  op('texts.chats', 'messages.chats', 'read', 'L23'),
+  op('texts.search', 'messages.search', 'read', 'L23'),
+  op('texts.history', 'messages.history', 'read', 'L23'),
   op('notes.find', 'notes.find', 'read', 'L91b'),
   op('notes.get', 'notes.get', 'read', 'L91b'),
   op('notes.folders', 'notes.folders', 'read', 'L91b'),
@@ -198,6 +204,9 @@ const ON: OnRow[] = [
   op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
   op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
   op('schedule.alarm_kind', 'schedule.alarm_kind', 'internal_write', 'L25d'),
+  op('finds.list', 'finds.list', 'read', 'L91b'),
+  op('finds.why', 'finds.why', 'read', 'L91b'),
+  op('finds.act', 'finds.act', 'internal_write', 'L91b'),
   op('systems.list', 'system.list', 'read', 'L41a'),
   op('systems.status', 'system.status', 'read', 'L41a'),
   op('systems.logs', 'system.logs', 'read', 'L41a'),
@@ -235,6 +244,8 @@ const NEVER: NeverRow[] = [
   { what: 'near', rule: 'R-631' },
   // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
   { what: 'cred', rule: 'R-619' },
+  // It reads and sends the texts of the Mac. Its switch is at the Mac, and each text is signed by itself.
+  { what: 'apple.messages', rule: 'R-668' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },

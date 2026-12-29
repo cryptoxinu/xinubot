@@ -3,6 +3,7 @@ import { othersFirst } from '../../clock.ts';
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
 import type { Account } from '../../connections/types.ts';
 import { onActionState } from '../../engine/registry.ts';
+import { XinuError } from '../../errors.ts';
 import { mountTransient, onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerHandoff } from '../../outbound/handoff.ts';
@@ -56,10 +57,8 @@ export function xModule(o: {
   return {
     name: X,
     core: false,
-    requires: [
-      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['budget', 'prices', 'labels'] as const),
-    ],
+    requires: ['policy', 'toolRegistry', 'redactor', 'budget', 'labels'],
+    wants: ['connections', 'guardedDialer', 'prices'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -73,17 +72,34 @@ export function xModule(o: {
           });
       };
       const http = new Http({
-        ...{ dialer: () => h.port('guardedDialer'), clock },
+        clock,
+        dialer: () => {
+          const dialer = h.optional('guardedDialer');
+          if (dialer === null) throw new XinuError('unsupported', 'X needs web access, which is off now.');
+          return dialer;
+        },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
-      const meter = new Meter({ prices: () => h.port('prices'), budget: () => h.port('budget') });
+      const meter = new Meter({
+        prices: () => {
+          const prices = h.optional('prices');
+          if (prices === null) throw new XinuError('price_unknown', 'The prices for X are unavailable.');
+          return prices;
+        },
+        budget: () => h.port('budget'),
+      });
       const book = new Claims(clock);
       claims = book;
       const api = new XApi({
         ...{ http, clock, meter },
         remember: (histories) => store().tx((t) => book.remember(t, histories)),
       });
-      const connections = () => h.port('connections');
+      const connections = () => {
+        const service = h.optional('connections');
+        if (service === null)
+          throw new XinuError('unsupported', 'X cannot use your connected accounts right now.');
+        return service;
+      };
       const connector = new XConnector({ clock, store, connections, api });
       registerGuide(xGuide);
       // A sign-in is no part of any work, so it counts with the last talk of the owner's in that space.

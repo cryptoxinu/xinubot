@@ -1,9 +1,12 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { namesDay, namesTime } from '../../memory/days-said.ts';
 import type { Day } from '../../memory/dates.ts';
+import { saysCancelled } from '../called-off.ts';
 import { type Extractor, linesOf, literal, quoted } from '../extract.ts';
 import type { SourceItem } from '../items.ts';
 import { SEGMENTS, type SegmentKind, type When, hourOfWhen } from '../segments.ts';
+import { clockAt, speaksFor } from '../towns.ts';
+import { type ToldTime, minuteOf } from '../told-times.ts';
 import { folded, isDay, isZone, momentOf } from '../values.ts';
 
 const MOST_PARTS = 10;
@@ -23,6 +26,14 @@ export interface Booked {
   endPlace: string | null;
   hours: string | null;
   isCancelled: boolean;
+  /** What the model says and code cannot find to be so. It is in no field above, and only the owner makes it true. */
+  unsure?: Unsure;
+}
+export interface Unsure {
+  /** The hour stands in the mail, and nothing says that the place has this clock. */
+  start?: When;
+  end?: When;
+  isCancelled?: true;
 }
 
 const line: JsonObject = { type: ['string', 'null'] };
@@ -57,14 +68,15 @@ With none of them the list is empty.
 - \`hours\`: the opening hours of the desk of a rented car, or when one can arrive at the hotel, as the text writes them.
 - \`cancelled\`: true only when the text says that this part does not take place any more.
 
+A file for a calendar or a pass can give a time by UTC, by a clock some hours behind or ahead of it, or on the clock of
+another zone. Work out what the clock of the place shows at that moment, and give that day and hour with the zone of the
+place. A time that names no clock is on the clock of its place.
+
 When a time was moved, give the new one and not the old one. Copy, and never put anything into other words. Whatever the text
 does not say is null.`;
 
 /** A code: signs without words around it, with a figure in it or in capitals. */
 const CODE = /^(?=[A-Za-z0-9 ./-]*\d|[A-Z]{5,}$)[A-Za-z0-9][A-Za-z0-9 ./-]{2,39}$/;
-const CANCELLED =
-  /(?<!\p{L})(?:cancel\p{L}*|call(?:ed)? off|storn\p{L}*|abgesagt|annul\p{L}*|cancelad\p{L}*|cancelaci[oó]n|cancelamento|annullat\p{L}*|geannuleerd)(?!\p{L})/iu;
-
 /** A code of its own in the text, and no piece of a longer one. */
 function codeIn(text: string, v: Json | undefined): string | null {
   const said = literal(text, v, 40);
@@ -82,21 +94,42 @@ const isNear = (day: Day, from: Day): boolean => {
   });
   return Math.abs(years) < MOST_YEARS;
 };
-/** Only a day and an hour that the text names, in a zone that there is. A stay without an hour begins with its day. */
+/** The same moment on the clock of another zone. */
+const onClockOf = (timeZone: string, w: When): When => ({
+  local: Temporal.Instant.fromEpochMilliseconds(momentOf(w))
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDateTime()
+    .toString({ smallestUnit: 'minute' }),
+  timeZone,
+});
+/**
+ * Only a day and an hour that the text names, in a zone that there is and that the place has. `unsure`: the hour is there, and
+ * nothing speaks for the zone. A stay without an hour begins with its day.
+ */
 function whenIn(
   text: string,
   raw: JsonObject,
   side: 'start' | 'end',
-  o: { from: Day; isStay: boolean },
-): When | null {
+  o: { from: Day; isStay: boolean; place: string | null; times: readonly ToldTime[] },
+): { is: When } | { unsure: When } | null {
   const [day, time, zone] = ['day', 'time', 'zone'].map((x) => raw[`${side}_${x}`]);
-  if (typeof day !== 'string' || !isDay(day) || !isNear(day, o.from) || !namesDay(text, day, o.from))
-    return null;
+  if (typeof day !== 'string' || !isDay(day) || !isNear(day, o.from)) return null;
   if (typeof zone !== 'string' || !isZone(zone)) return null;
-  const isSaid =
-    typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) && namesTime(text, time);
+  const isTime = typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const local = `${day}T${isTime ? time : '00:00'}`;
+  // One that a program wrote by another clock names this very moment.
+  const isTold = isTime && o.times.some((x) => x.minute === minuteOf(momentOf({ local, timeZone: zone })));
+  if (!isTold && !namesDay(text, day, o.from)) return null;
+  const isSaid = isTold || (isTime && namesTime(text, time));
   if (!isSaid && !o.isStay) return null;
-  return { local: `${day}T${isSaid ? time : '00:00'}`, timeZone: zone };
+  const when = { local: `${day}T${isSaid ? time : '00:00'}`, timeZone: zone };
+  const clock = clockAt(o.place, when);
+  if (clock.is === 'no') {
+    if (clock.own === null) return { unsure: when };
+    return isTold ? { is: onClockOf(clock.own.timeZone, when) } : { unsure: clock.own };
+  }
+  // The day of a stay is the same day, whoever knows the town or not.
+  return clock.is === 'yes' || !isSaid || speaksFor(text, when) ? { is: when } : { unsure: when };
 }
 
 const RETURN_LABEL =
@@ -135,23 +168,37 @@ function partOf(raw: JsonObject, item: SourceItem, from: Day): Booked | null {
     literal(item.people[0]?.name ?? '', raw['provider'], MOST_NAME);
   if (provider === null) return null;
   const isStay = kind === 'hotel';
-  const [start, end] = [
-    whenIn(text, raw, 'start', { from, isStay }),
-    whenIn(text, raw, 'end', { from, isStay }),
-  ];
-  const isInOrder = start === null || end === null || momentOf(end) > momentOf(start);
+  const { times = [] } = item;
+  // An hour by another clock is no hour of the place, and nobody may take it for one.
+  const own = times.reduce((rest, { line: x }) => rest.replaceAll(x, ''), text);
   const place = (side: 'start' | 'end'): string | null => literal(text, raw[`${side}_place`], MOST_NAME);
   const startPlace = place('start');
+  const begins = whenIn(own, raw, 'start', { from, isStay, place: startPlace, times });
+  // A stay ends where it began, and a car too when nobody says where.
+  const goesBackTo = isStay ? startPlace : (place('end') ?? (kind === 'car' ? startPlace : null));
+  let ends = whenIn(own, raw, 'end', { from, isStay, place: goesBackTo, times });
+  const [start, end] = [begins, ends].map((w) => (w === null ? null : 'is' in w ? w.is : w.unsure));
+  if (start != null && end != null && momentOf(end) <= momentOf(start)) ends = null;
   let endPlace = isStay ? null : place('end');
   if (endPlace !== null && startPlace !== null && folded(endPlace) === folded(startPlace)) {
-    if (kind !== 'car' || !namesReturn(text, endPlace, end)) endPlace = null;
+    if (kind !== 'car' || !namesReturn(text, endPlace, end ?? null)) endPlace = null;
   }
+  const isOff = raw['cancelled'] === true;
+  const isCancelled = isOff && saysCancelled(item);
+  const unsure: Unsure = {
+    ...(begins !== null && 'unsure' in begins ? { start: begins.unsure } : {}),
+    ...(ends !== null && 'unsure' in ends ? { end: ends.unsure } : {}),
+    ...(isOff && !isCancelled ? { isCancelled: true } : {}),
+  };
   return {
     ...{ kind, provider, reference: codeIn(text, raw['reference']) },
     service: kind === 'flight' || kind === 'other' ? codeIn(text, raw['service']) : null,
-    ...{ start, end: isInOrder ? end : null, startPlace, endPlace },
+    start: begins !== null && 'is' in begins ? begins.is : null,
+    end: ends !== null && 'is' in ends ? ends.is : null,
+    ...{ startPlace, endPlace },
     hours: isStay || kind === 'car' ? literal(text, raw['hours'], MOST_LINE) : null,
-    isCancelled: raw['cancelled'] === true && CANCELLED.test(text),
+    isCancelled,
+    ...(Object.keys(unsure).length === 0 ? {} : { unsure }),
   };
 }
 

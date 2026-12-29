@@ -172,6 +172,11 @@ administrator() {
   { "$SUDO" -k && "$SUDO" -p "Your own password, the one of $me: " -v; } ||
     fail "macOS did not take the password of $me. $unchanged. Run this again and type the password that you sign in with"
   trap '[ -z "$keeper" ] || kill "$keeper" 2>/dev/null || true; "$SUDO" -k' EXIT
+  # So that no other question comes, however long somebody thinks about an answer or the app takes. It ends with this script,
+  # and without a word of bash about it.
+  (while kill -0 $$ 2>/dev/null && "$SUDO" -n -v; do sleep 50; done) </dev/null >/dev/null 2>&1 8<&- &
+  keeper=$!
+  disown "$keeper"
 }
 
 # -- The list: one line for each thing, a word and its value, and last the digest of the lines above it
@@ -502,6 +507,7 @@ if [ -n "$remove" ]; then
   [ -z "${lost[1]}" ] || echo "  - the key of another volume that is not on this Mac now: ${lost[1]}, with the bot's own Mac"
   [ -z "$number" ] || echo "  - the user $account with its passwords and the home folder $home. In it: ${inside//$'\n'/, }"
   [ -z "$(entry app)" ] || echo "  - the app $app"
+  [ -z "$uid" ] || echo "  - what macOS keeps for $account outside of its home folder: temporary files, timetables and mail"
   echo "  - the jobs of root for it, the key and the list in $folder"
   echo "  Without a backup nobody can bring the data back."
   if [ -n "$dry" ]; then
@@ -529,7 +535,7 @@ if [ -n "$remove" ]; then
   }
   # macOS gives each account a folder for temporary files and caches, outside of its home folder and of the volumes. Only root
   # can change the two folders above it. It is found by the number on the list, once nobody has that number any more.
-  # What macOS does not let even root delete is named at the end.
+  # What could not be deleted is named at the end, and why is said at once: the last lines are enough.
   rest=
   forget_temporary() {
     local all
@@ -537,7 +543,7 @@ if [ -n "$remove" ]; then
     if [ -z "$dry" ] && [[ $all$'\n' == *" $uid"$'\n'* ]]; then return 0; fi
     # shellcheck disable=SC2016
     as_root "Take away the temporary files of $account" /bin/sh -c '
-      /usr/bin/find "$1/folders" -mindepth 2 -maxdepth 2 -type d -user "$2" -exec /bin/rm -rfx {} + 2>/dev/null; exit 0' sh "$VAR" "$uid"
+      /usr/bin/find "$1/folders" -mindepth 2 -maxdepth 2 -type d -user "$2" -exec /bin/rm -rfx {} + 2>&1 | /usr/bin/tail -n 3 >&2; exit 0' sh "$VAR" "$uid"
     [ -z "$dry" ] || return 0
     rest=$("$SUDO" /usr/bin/find "$VAR/folders" -mindepth 2 -maxdepth 2 -type d -user "$uid") ||
       fail "$VAR/folders could not be read. Nothing more was changed. Run this again"
@@ -613,7 +619,7 @@ if [ -n "$remove" ]; then
   if [ -d "$reader" ]; then
     say "What stays is the reader, $(du -sh "$reader" 2>/dev/null | cut -f 1 | tr -d ' ') that every Xinu Bot of this Mac shares. If there is no other one: sudo rm -r $(printf %q "$reader")"
   fi
-  if [ -n "$rest" ]; then say "A part of the temporary files of $account stays too, as macOS lets nobody delete it: ${rest//$'\n'/, }"; fi
+  if [ -n "$rest" ]; then say "A part of the temporary files of $account could not be deleted and stays too: ${rest//$'\n'/, }"; fi
   if [ -z "$number" ] && [ -z "$dry" ] && [ -e "$home" ]; then say "$home stays too. It is no longer the home folder of a user that this script made"; fi
   exit 0
 fi
@@ -750,13 +756,6 @@ while [ "$n" -lt "${#asks[@]}" ]; do
   n=$((n + 1))
 done
 administrator
-if [ -z "$dry" ]; then
-  # So that no other question comes, however long somebody thinks about a new password or the app takes. It ends with this script.
-  (while kill -0 $$ 2>/dev/null && "$SUDO" -n -v; do sleep 50; done) </dev/null >/dev/null 2>&1 8<&- &
-  keeper=$!
-  # Without a word of bash about it when it ends.
-  disown "$keeper"
-fi
 if [ -n "$dry" ]; then
   say "Only shown, nothing is changed. Links, and what the new user could reach, are looked at in the real run"
 else

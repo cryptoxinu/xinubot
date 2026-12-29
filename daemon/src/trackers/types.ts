@@ -109,11 +109,19 @@ export interface Evidence {
   /** The mailbox that returned this message id, when known. */
   account?: string;
   senderDomain?: string;
+  /** Of a mail with a receipt: when it was sent. */
+  sentAt?: number;
+  /** Of a company figure that was read in a file: which one, so that all its figures wait on one card. */
+  document?: { key: string; name: string; page?: number };
+  /** Of a receipt: it says itself that it takes the place of an earlier one. */
+  corrects?: true;
   /** Of what stood there. */
   digest: string;
   observedAt: number;
-  /** Of a protected field alone. */
+  /** Of a protected field, and of a day that the source does not give. */
   field?: string;
+  /** The bot worked this day out. */
+  isGuess?: true;
 }
 
 /** The values of a row by their fields. A field that is not here is empty. */
@@ -170,6 +178,8 @@ export interface WriteRequest {
   said?: string;
   /** With `said`: code has read it in the picture that came with that message. No bot can say so. */
   photo?: true;
+  /** The message in which the owner told the bot to do this. */
+  order?: string;
   /** The device on which the owner changed it by hand. Only a route has one. */
   deviceId?: string;
   /** What this is a part of, for one Undo of all of it. */
