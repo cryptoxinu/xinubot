@@ -52,10 +52,13 @@ test('proof-pages: with the last row that a page proves, its bytes go in the sam
     });
   };
   drops(first, 'larkwing');
-  assert.deepEqual([x.has(own), x.has(shared)], [
-    [false, false],
-    [true, true],
-  ]);
+  assert.deepEqual(
+    [x.has(own), x.has(shared)],
+    [
+      [false, false],
+      [true, true],
+    ],
+  );
   drops(first, 'farefinch');
   assert.deepEqual(x.has(shared), [true, true]);
   drops(next, 'farefinch');
@@ -88,8 +91,11 @@ test('proof-pages: after thirty days the rows and their pages go together', asyn
   x.store.tx((tx) => {
     expireOffers(tx, x.blobs, x.clock.now());
   });
-  assert.deepEqual([x.has(old), x.has(young)], [
-    [false, false],
-    [true, true],
-  ]);
+  assert.deepEqual(
+    [x.has(old), x.has(young)],
+    [
+      [false, false],
+      [true, true],
+    ],
+  );
 });

@@ -170,11 +170,16 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
   const run = ({ attended = true, place, after }: RunOf = {}): string =>
     store.tx((tx) => {
       const id = finished(newId, tx, { bot: 'primary', state: 'running' });
-      if (after !== undefined)
+      if (after !== undefined) {
+        tx.prepare("UPDATE runs SET state = 'succeeded', ended_at = ? WHERE id = ?").run([
+          clock.now(),
+          after,
+        ]);
         tx.prepare('UPDATE runs SET thread_id = (SELECT thread_id FROM runs WHERE id = ?) WHERE id = ?').run([
           after,
           id,
         ]);
+      }
       const inputs = place === undefined ? [] : [{ name: 'place', value: place, from: 'message' }];
       const plan = JSON.stringify({ inputs, missing: [], steps: [], sources: [] });
       tx.prepare('UPDATE runs SET ended_at = NULL, attended = ? WHERE id = ?').run([attended ? 1 : 0, id]);
@@ -215,7 +220,8 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     resumes: (runId: string, args: JsonObject, wait: ToolWait, by: WaitEnd['by'] = 'answer') => {
       const stepId = newId('stp');
       const resume = tool.resume?.bind(tool) ?? assert.fail('it waits and cannot go on');
-      return done(Promise.resolve(resume('open', args, context(runId, stepId), { stepId, by, wait })));
+      const asked = 'cards' in wait ? wait.cards : [];
+      return done(Promise.resolve(resume('open', args, context(runId, stepId), { stepId, by, wait, asked })));
     },
     /** What the plan was typed as at a place, which only a real page can take. */
     typed: (runId: string, source: string, used: Used[]): void =>
@@ -231,7 +237,9 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
       store.tx((tx) => {
         const [row] = taskRunsOf(tx, runId);
         const look = row?.look ?? { used: {}, over: [] };
-        writeNote(tx, row ?? assert.fail('no such run'), { look: { ...look, view: look.view ?? newId('crd') } });
+        writeNote(tx, row ?? assert.fail('no such run'), {
+          look: { ...look, view: look.view ?? newId('crd') },
+        });
         const text = mendedFor(tx, () => view, runId, words);
         const thread = tx.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id'];
         tx.putMessage({

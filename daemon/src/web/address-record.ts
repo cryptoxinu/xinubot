@@ -16,6 +16,8 @@ export interface Link {
   url: string;
   /** `owner`, `search`, the origin of a page, or a stable id as `mail:<id>`. Without white space. */
   from: string;
+  /** Address from the mail header, separate from the message id and its display name. */
+  sender?: string;
 }
 /** A tool step as it was stored. */
 export interface ReadStep {
@@ -60,6 +62,8 @@ const readerOf = (tool: string): ReaderOfLinks | undefined =>
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
+  /** A form offered by a mail. Its link gives no permission to open a page. */
+  formMail(threadId: string, url: string): Promise<Link | undefined>;
   /**
    * Who named this address in this thread, as `Link.from` says it: the owner before everybody else, and then the first that
    * was read with it, or with a page below or above it. Null: nothing here holds it.
@@ -215,6 +219,14 @@ export class StoredAddresses implements AddressRecord {
       ...{ url, unchanged: nearest.composed === 0, siteGiven: true, composedLength: nearest.composed },
       ...{ ownerNamed: given.some((g) => g.from === 'owner'), learnedFrom: nearest.from, masked: false },
     };
+  }
+
+  async formMail(threadId: string, url: string): Promise<Link | undefined> {
+    // A fragment can carry text to a form, even though it is not sent in an HTTP request.
+    const asked = URL.parse(url);
+    if (asked?.protocol !== 'https:') return undefined;
+    const links = await this.#given(threadId, { all: true });
+    return links.find((l) => l.from.startsWith('mail:') && URL.parse(l.url)?.href === asked.href);
   }
 
   async sourceOf(threadId: string, url: string): Promise<string | null> {

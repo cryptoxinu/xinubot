@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ConnectionView, JsonObject, SignInAnswer, SignInCard } from '@xinu/proto';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { Sites } from '../../src/browser/sites.ts';
 import { computerOf } from '../../src/browser/tabs.ts';
 import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
 import type { ConnectionReason } from '../../src/connections/types.ts';
@@ -140,6 +141,29 @@ test('sites.same: where the site names nobody, the word of the owner keeps what 
   x.signIn(SECOND, who('alex'));
   assert.equal(x.signIn(SECOND, who('sam'), 1, { same: true }), null);
   assert.equal(x.signIn(SECOND, null, 1, { same: true }), 2, 'it named somebody before and now nobody');
+});
+
+test('sites.confirmed: a password prompt ends the owner’s confirmation until they confirm again', (t) => {
+  const x = lab(t);
+  x.put(FIRST);
+  const sites = new Sites({ clock: x.s.clock, store: () => x.s.store, connections: () => x.sites });
+  const current = () => sites.need(FIRST, { runId: null, space: 'work', signingIn: true });
+  assert.equal(sites.isConfirmed(current()), false);
+  assert.equal(x.signIn(FIRST, null), 2);
+  const before = current();
+  assert.equal(sites.isConfirmed(before), true);
+  sites.signedOut(FIRST);
+  assert.equal(sites.isConfirmed(before), false, 'a password prompt ends the earlier confirmation');
+  assert.equal(sites.isConfirmed(current()), false);
+  x.s.reopen();
+  assert.equal(sites.isConfirmed(current()), false);
+  const again = x.s.store.tx((tx) =>
+    sites.claim(tx, { account: FIRST, binding: before.binding, who: null, same: true }),
+  );
+  assert.deepEqual(again, { from: 2, to: 2 });
+  assert.equal(sites.isConfirmed(current()), true);
+  x.s.store.tx((tx) => sites.refused(tx, FIRST));
+  assert.equal(sites.isConfirmed(before), false);
 });
 
 test('sites.begins: from the first moment of a sign-in nobody counts as signed in, also after a new start', (t) => {

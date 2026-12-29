@@ -68,8 +68,9 @@ test('member-prices: whose prices these are is what the bot was told, and those 
   d.chooses(() => {
     throw new XinuError('unsupported', 'connections to sites are not open yet');
   });
-  const open = await d.does(off, 'open', { source: 'Larkwing', signIn: true });
-  assert.match(JSON.stringify(open.content), /not open yet.*prices for everyone/);
+  const open = d.does(off, 'open', { source: 'Larkwing', signIn: true });
+  await assert.doesNotReject(open, 'when connections are off the guest search must still open');
+  assert.match(JSON.stringify((await open).content), /not open yet.*prices for everyone/);
   assert.equal(await reads(off), 'Done · 1 flight, prices for everyone');
 
   // "Do not sign in there" holds although there is an account. Without a word of it the open search is enough.
@@ -114,8 +115,8 @@ for (const { name, now = {}, place = 'Lisbon', typed = LISBON, later = 0 } of KE
     assert.equal(d.visits.length, 1);
     assert.match(d.said(same), /300 EUR/);
 
-    d.typed(first, 'larkwing', typed);
-    const run = place === 'Lisbon' ? first : d.run({ place, after: first });
+    d.typed(same, 'larkwing', typed);
+    const run = place === 'Lisbon' ? same : d.run({ place, after: same });
     if (later > 0) await d.clock.advance(later);
     const fails = () => new XinuError('timeout', 'the page did not come');
     d.guests.set('larkwing.example', fails);
@@ -179,7 +180,7 @@ test('go-on: a site that refused is asked again when the owner wants it, and not
   assert.equal(d.visits.length, 1);
   d.guests.set('farefinch.example', () => FARE);
   d.goesOn(run);
-  await d.does(run, 'open', { source: 'Farefinch' });
+  await assert.doesNotReject(d.does(run, 'open', { source: 'Farefinch' }), 'the owner asked to try again');
   await d.does(run, 'read', { source: 'Farefinch', ...READS });
   assert.match(d.said(run), /^Flights: Farefinch, 241 EUR/);
 });
@@ -214,7 +215,7 @@ for (const [first, second] of [
 ] as const)
   test(`first-settled: the run goes on at ${first} when the owner is done there first, and then at ${second}`, async (t) => {
     const d = await bothWait(t);
-    assert.equal(d.wait.cards?.length, 2);
+    assert.equal('cards' in d.wait ? d.wait.cards.length : 0, 2);
     assert.equal(d.ends(), null);
     d.ownerDid('solved', `${first}.example`);
     assert.equal(d.ends(), 'answer');
@@ -224,7 +225,7 @@ for (const [first, second] of [
 
     // The other card still waits, and the run rests on that one alone.
     const { wait } = await d.does(d.id, 'open', { source: second });
-    assert.equal(wait !== undefined && 'cards' in wait ? wait.cards?.length : 0, 1);
+    assert.equal(wait !== undefined && 'cards' in wait ? wait.cards.length : 0, 1);
     d.ownerDid();
     await d.resumes(d.id, { source: second }, wait ?? assert.fail());
     await d.does(d.id, 'read', { source: second, ...READS });

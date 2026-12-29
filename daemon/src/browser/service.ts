@@ -441,7 +441,7 @@ export class Browser implements BrowserService {
     if (as !== 'public') await this.#profiles.ready();
     const { signal = NEVER } = o;
     // Whoever has every tab itself would wait for itself.
-    const wait = o.wait !== false && !(runId !== null && this.tabs.line.isFullOf(runId));
+    const wait = o.wait !== false && !(runId !== null && this.tabs.isFullOf(runId));
     // It can have been paused or removed meanwhile, and a tab that is listed is closed by that.
     const site = mine();
     const chrome = site === null ? space : this.sites.profileOf(site);

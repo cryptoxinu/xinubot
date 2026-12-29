@@ -36,7 +36,12 @@ function offerFrom(random: Random): Offer {
     case 1:
       return { ...base, points, fields: { ...said, cash: 'CA$300' } };
     default:
-      return { ...base, points, fields: { ...said, cash: `${amount} ${currency}` }, cash: { amount, currency } };
+      return {
+        ...base,
+        points,
+        fields: { ...said, cash: `${amount} ${currency}` },
+        cash: { amount, currency },
+      };
   }
 }
 const unitOf = (o: Offer): string => String(o.fields['points']).split(' ')[1] ?? '';
@@ -143,7 +148,10 @@ test('no-wrong-winner: with a worth that the owner gave, a pick is the least by 
           ? Number(first.total?.amount)
           : first.points * (said.get(`${first.source} ${unitOf(first)}`) ?? Number.NaN) +
             Number(first.cash?.amount ?? 0);
-      assert.ok(costs.every((x) => its <= x + 1e-6), told);
+      assert.ok(
+        costs.every((x) => its <= x + 1e-6),
+        told,
+      );
       held += 1;
     }
   }

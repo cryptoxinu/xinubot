@@ -155,6 +155,8 @@ export class Sites {
   readonly #p: SitesParts;
   /** When it was last seen who is signed in. Nothing of it outlives the Chrome that it was seen in. */
   readonly #seen = new Map<string, number>();
+  /** Those that asked for a password since the owner said that they are signed in. */
+  readonly #asks = new Set<string>();
   /** The answer for each host, for as long as the policy stands. */
   #control: { version: string; hosts: string[] } = { version: '', hosts: [] };
 
@@ -296,9 +298,7 @@ export class Sites {
   /** The same in the transaction of whoever ends it. */
   ended(t: Tx, account: string): void {
     this.#p.connections()?.reportFailure(t, account, 'expired');
-    openOf(t).afterCommit.push(() => {
-      this.forget(account);
-    });
+    this.#asked(t, account);
   }
   /** Before the page of a sign-in opens. */
   begins(account: string): void {
@@ -314,9 +314,20 @@ export class Sites {
   /** The site itself said that the login is wrong (L18, rule 27): the account waits for its owner. */
   refused(t: Tx, account: string): void {
     this.#connections().reportFailure(t, account, 'rejected');
+    this.#asked(t, account);
+  }
+  #asked(t: Tx, account: string): void {
     openOf(t).afterCommit.push(() => {
       this.forget(account);
+      this.#asks.add(account);
     });
+  }
+  /**
+   * Whether the owner's word that they are signed in still stands, at a site that shows no name. It does until the site
+   * asks for a password.
+   */
+  isConfirmed(site: Site): boolean {
+    return site.isSignedIn && (site.identity !== null || !this.#asks.has(site.account));
   }
 
   /**
@@ -380,6 +391,7 @@ export class Sites {
     if (to === null) return null;
     openOf(t).afterCommit.push(() => {
       this.#seen.set(account, this.#p.clock.elapsed());
+      this.#asks.delete(account);
     });
     return { from, to };
   }

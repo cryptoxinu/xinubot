@@ -25,7 +25,10 @@ const UNITS: readonly [RegExp, string][] = [
 /** The name of the programme, once it is found. No fact holds this sign. */
 const NAME = '§';
 /** "10,000 Larkwing miles": of how many the owner says it. */
-const OF_MANY = new RegExp(String.raw`(${NUMBER})\s?(?=(?:${NAME}\s)?(?:points?|miles?|avios)(?![\p{L}\d]))`, 'gu');
+const OF_MANY = new RegExp(
+  String.raw`(${NUMBER})\s?(?=(?:${NAME}\s)?(?:points?|miles?|avios)(?![\p{L}\d]))`,
+  'gu',
+);
 /** "A Larkwing mile", "per mile". */
 const OF_ONE = new RegExp(
   String.raw`(?<=\s)(?:a|an|one|every|each|per)\s(?:${NAME}\s)?(?=(?:point|mile|avios)(?![\p{L}\d]))`,
@@ -67,7 +70,10 @@ export interface SaidWorth {
  * What the owner says that points are worth: a sum with its currency, for a number of points, of one programme that is a
  * place of the task. Every word has to be one of such a sentence. Null: it is not, or something of it is missing.
  */
-export function worthIn(words: string, sources: readonly Pick<TaskSource, 'id' | 'label'>[]): SaidWorth | null {
+export function worthIn(
+  words: string,
+  sources: readonly Pick<TaskSource, 'id' | 'label'>[],
+): SaidWorth | null {
   let said = ` ${plain(words.replaceAll('_', ' '))} `;
   if (said.includes(NAME)) return null;
   const named: string[] = [];
@@ -112,11 +118,14 @@ export function worthIn(words: string, sources: readonly Pick<TaskSource, 'id' |
 }
 const plain = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const isSameWorth = (x: Worth, y: Worth): boolean =>
-  x.currency === y.currency &&
-  minor(x.amount) * BigInt(y.per ?? 1) === minor(y.amount) * BigInt(x.per ?? 1);
+  x.currency === y.currency && minor(x.amount) * BigInt(y.per ?? 1) === minor(y.amount) * BigInt(x.per ?? 1);
 
 /** By the rows of memory that the owner said and this bot may know. Two that say different things count for nothing. */
-function worthOf(r: Reader, row: TaskRun, task: TaskJson): (source: string, unit: PointsUnit) => Worth | null {
+function worthOf(
+  r: Reader,
+  row: TaskRun,
+  task: TaskJson,
+): (source: string, unit: PointsUnit) => Worth | null {
   const { space } = readRun(r, row.runId);
   const said = r
     .prepare(
