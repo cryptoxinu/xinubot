@@ -7,7 +7,7 @@ import { idMaker } from '../ids.ts';
 import { SHOWS_SECRET } from '../pictures/warning.ts';
 import { purgeDraft } from '../policy/mandates/purge.ts';
 import type { RedactKind } from '../ports.ts';
-import { type Swap, swapped } from '../redact/withheld.ts';
+import { type Swap, findsOf, isSaid, swapped } from '../redact/withheld.ts';
 import type { Row } from '../store/index.ts';
 import type { Reach } from './reach.ts';
 import { endLink, forgetLink } from '../sheet-links/purge.ts';
@@ -252,6 +252,27 @@ export const OF_SPACE = {
   aims: {
     ...{ columns: ['what', 'before'], from: `aims x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => void rewrite(t, 'aims', x, ['what', 'before'], swaps),
+  },
+  apple_lists: {
+    columns: ['snapshot', 'pending'],
+    ...{ from: `apple_lists x ${NO_TALK}`, space: "'personal'", at: 'x.created_at' },
+    change({ t, threadId }, x, swaps) {
+      rewrite(t, 'apple_lists', x, ['snapshot'], swaps);
+      // Never send a stand-in to Apple in place of the edit the owner ordered.
+      const finds = findsOf(swaps);
+      const pending = parsed(x['pending']) as Json[];
+      const keep = pending.filter((edit) => !isSaid(JSON.stringify(edit), finds));
+      if (keep.length === pending.length) return;
+      t.prepare('UPDATE apple_lists SET pending = ? WHERE rowid = ?').run([
+        JSON.stringify(keep),
+        Number(x['n']),
+      ]);
+      putNotice(t, {
+        code: 'vault_apple_edit',
+        threadId,
+        text: 'I removed queued changes to Apple Reminders that contained a value now in your vault. Check the list on your Mac before asking again.',
+      });
+    },
   },
   // It is read out of a mail, which still has it, and is not made once more.
   finds: {

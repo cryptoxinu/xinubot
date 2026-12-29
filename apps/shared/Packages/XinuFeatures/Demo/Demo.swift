@@ -296,6 +296,9 @@
         connections.fill(name)
         models.fill(name)
       }
+      if !models.turn({ $0.signIns.isEmpty }) {
+        await daemon.turn { $0.leaves = DemoModels.leaves(now: SampleTime.now()) }
+      }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

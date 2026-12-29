@@ -145,6 +145,7 @@ export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
   },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  apple_lists: { why: 'the Mac reads Apple Reminders anew and must never replay edits from a backup' },
   // The list that it belongs to, `run/mac-files/names.json`, is in no set either, so after a restore nobody is shown a file.
   mac_holds: { why: "who was inside the bot's own Mac since the last look into its folder" },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.

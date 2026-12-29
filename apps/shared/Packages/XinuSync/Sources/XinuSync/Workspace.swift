@@ -1509,6 +1509,7 @@ public final class Workspace {
     case .linkRelay: ("PUT /link/relay", [:])
     case .healthKinds: ("PUT /health-days/kinds", [:])
     case .ownerPlace: (placeRoute, [:])
+    case .planLeave: ("PUT /models/leaves", [:])
     case .export(let export):
       (
         "POST /exports",

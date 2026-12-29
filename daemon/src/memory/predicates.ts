@@ -81,6 +81,8 @@ export const besideKey = (key: string, value: string): string =>
   `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;
 /** The words of a predicate as people write them. */
 export const spoken = (key: string): string => shownKey(key).replaceAll('_', ' ').replaceAll('/', ' ');
+/** A pending statement of a dose, distinct from a statement that the medicine is over. */
+export const SAID_DOSE = '/medication/dose';
 /** The key of a risk that the owner knows begins so (`risks.ts`). */
 export const RISK_KEY = 'way/risk:';
 /** The same where the owner reads it. What such a key says besides stands in the value, in whole words. */
@@ -106,7 +108,10 @@ export function predicateKey(given: string, value: string): string {
 }
 
 const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
-const NUMBER = `\\d+(?:[.,]\\d+)*`;
+const COUNT_WORD = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter';
+// Read fractions before integers. Otherwise the denominator of "1/2 tablet" can stand alone as a dose.
+const FRACTION = String.raw`(?:\d+\s*[/⁄]\s*\d+|[¼½¾⅐-⅞])`;
+const NUMBER = String.raw`(?:(?:\d+\s*)?${FRACTION}|\d+(?:[.,]\d+)*|[.,]\d+|(?:half|quarter)(?: of)? an?|(?:${COUNT_WORD}))`;
 const AMOUNT = new RegExp(
   `(?<![\\p{L}\\p{N}])(?:(?:[$€£¥]|usd|eur|gbp|chf|jpy)\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
   'giu',

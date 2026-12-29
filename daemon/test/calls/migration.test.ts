@@ -101,27 +101,44 @@ test('calls.migration: a home of before opens with every card where it was, of e
   });
 });
 
-test('calls.migration_late: a home that has every later migration and not this one gets it, and keeps its cards', (t) => {
-  const shipped = shippedMigrations();
-  const others = shipped.filter((m) => !m.name.endsWith('_calls.sql'));
-  assert.equal(others.length, shipped.length - 1);
+function putCard(db: DatabaseSync, thread: string, n: number, kind: string): void {
+  db.prepare(
+    `INSERT INTO cards (id, thread_id, kind, state, body, created_by, labels, created_at)
+     VALUES (?, ?, ?, 'open', '{}', 'engine', '{}', 1)`,
+  ).run(`crd_${String(n).padStart(26, '0')}`, thread, kind);
+}
+
+test('calls.migration_late: a home with later migrations up to the next rebuild of cards gets calls and keeps its cards', (t) => {
+  // 0238 rebuilds cards from the schema of 0110. Every build with this version of 0238 already had 0110.
+  const beforeFinds = shippedMigrations().filter((m) => m.version < 238);
+  const others = beforeFinds.filter((m) => !m.name.endsWith('_calls.sql'));
+  assert.equal(others.length, beforeFinds.length - 1);
   assert.ok((others.at(-1)?.version ?? 0) > 110, 'one of a higher number has run already');
   const old = tempStore(t, { migrations: others });
   const thread = old.thread();
   const before = old.raw((db) => {
-    const put = db.prepare(
-      `INSERT INTO cards (id, thread_id, kind, state, body, created_by, labels, created_at)
-       VALUES (?, ?, ?, 'open', '{}', 'engine', '{}', 1)`,
-    );
-    for (const [n, kind] of allowed(db, 'kind').entries())
-      put.run(`crd_${String(n).padStart(26, '0')}`, thread, kind);
+    for (const [n, kind] of allowed(db, 'kind').entries()) putCard(db, thread, n, kind);
     return cardsOf(db);
   });
-  const made = tempStore(t, { dir: old.dir, migrations: shipped });
+  const made = tempStore(t, { dir: old.dir, migrations: beforeFinds });
   made.raw((db) => {
     assert.deepEqual(cardsOf(db), before);
     assert.ok(allowed(db, 'kind').includes('call'));
     assert.deepEqual(all(db, 'SELECT * FROM calls'), []);
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+  });
+});
+
+test('calls.migration_in_order: a home with every migration keeps both call and find cards', (t) => {
+  const shipped = shippedMigrations();
+  const calls = tempStore(t, { migrations: shipped.filter((m) => m.version < 238) });
+  const thread = calls.thread();
+  calls.raw((db) => putCard(db, thread, 1, 'call'));
+  const finds = tempStore(t, { dir: calls.dir, migrations: shipped.filter((m) => m.version <= 238) });
+  finds.raw((db) => putCard(db, thread, 2, 'find'));
+  const current = tempStore(t, { dir: calls.dir, migrations: shipped });
+  current.raw((db) => {
+    assert.deepEqual(all(db, 'SELECT kind FROM cards ORDER BY rowid'), [{ kind: 'call' }, { kind: 'find' }]);
     assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
   });
 });
