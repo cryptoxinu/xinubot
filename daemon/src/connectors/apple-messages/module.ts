@@ -8,6 +8,7 @@ import {
   registerFacts,
   registerFloor,
   registerHelperGated,
+  registerNames,
   registerSubjectRule,
   signature,
 } from '../../policy/index.ts';
@@ -36,9 +37,15 @@ declare module '../../host.ts' {
   }
 }
 
+/** The app signs this revision even when the owner's order answers the question (R-708). */
+export function registerTextSignature(): void {
+  registerHelperGated('draft_message', 'send', APPLE_MESSAGES);
+  registerFloor('draft_message', 'send', APPLE_MESSAGES, () => [signature('text_signature')]);
+}
+
 /**
  * The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them; without its rights every other part goes
- * on, and a text opens in the owner's own Messages instead. Each text waits for a signature.
+ * on, and a text opens in the owner's own Messages instead. Each text is signed by itself.
  */
 export function appleMessagesModule(): DaemonModule {
   return {
@@ -67,11 +74,10 @@ export function appleMessagesModule(): DaemonModule {
       registerTriggerSource('message:apple_messages', new TextSource({ clock, store, texts, mask }));
 
       registerSender(APPLE_MESSAGES, new TextSender({ store, helper, texts }));
-      registerSendFacts(APPLE_MESSAGES, textFacts({ store }));
+      registerNames(APPLE_MESSAGES, (_, account) => texts.groupNames(account));
+      registerSendFacts(APPLE_MESSAGES, textFacts({ store, texts }));
       registerSubjectRule('draft_message', 'send', APPLE_MESSAGES, textSubjects);
-      registerHelperGated('draft_message', 'send', APPLE_MESSAGES);
-      // Each text is the owner's own word, whatever the mode is and whatever was allowed before (R-668).
-      registerFloor('draft_message', 'send', APPLE_MESSAGES, () => [signature('always_ask')]);
+      registerTextSignature();
       const voices = { clock, store, texts, mask };
       registerThreadSource(APPLE_MESSAGES, textThreads(voices));
       registerTargetBuilder(APPLE_MESSAGES, textTargets(voices));

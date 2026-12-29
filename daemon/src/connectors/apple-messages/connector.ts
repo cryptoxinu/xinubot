@@ -43,6 +43,7 @@ export function troubleIn(e: unknown): unknown {
 /** The texts of the Mac on which this runs. Xinu Host reads them, and nothing of them is kept here. */
 export class TextConnector {
   readonly #p: TextParts;
+  #groups: { account: string; names: { handle: string; name: string }[] } | undefined;
 
   constructor(p: TextParts) {
     this.#p = p;
@@ -81,6 +82,19 @@ export class TextConnector {
   }
   async chats(a: Account, limit = MOST_CHATS, under: Under = {}): Promise<TextChat[]> {
     return (await this.ask(a, 'apple.messages.chats', { limit }, under)).chats;
+  }
+  /** The policy reads synchronously. Refresh before judging, never treating a partial list as unique. */
+  async readGroupNames(a: Account): Promise<void> {
+    this.#groups = undefined;
+    const chats = await this.chats(a);
+    if (chats.length >= MOST_CHATS) return;
+    const names = chats.flatMap(({ chat, name, group }) =>
+      group && name?.trim() ? [{ handle: chat, name }] : [],
+    );
+    this.#groups = { account: a.id, names };
+  }
+  groupNames(account: string): { handle: string; name: string }[] {
+    return this.#groups?.account === account ? this.#groups.names : [];
   }
   async chat(a: Account, id: string, under: Under = {}): Promise<TextChat | null> {
     if (id === '') return null;

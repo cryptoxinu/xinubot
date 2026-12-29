@@ -344,7 +344,11 @@ export function lookupTool(p: LookupParts): Tool {
       const note = `everything else is done; this goes on by itself when the owner is ready at ${w.source.label}`;
       return {
         ...result(NONE, { source: w.source.label, waits: waits.needs, note }),
-        wait: { needs: waits.needs, expiresAt: Math.min(waits.until, clock.now() + OWNER_MS) },
+        wait: {
+          needs: waits.needs,
+          card: waits.cardId,
+          expiresAt: Math.min(waits.until, clock.now() + OWNER_MS),
+        },
       };
     }
     delete w.waits;

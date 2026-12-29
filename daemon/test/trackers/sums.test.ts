@@ -23,6 +23,8 @@ test('sums.every_row: code adds up all rows of a tracker for each currency, and 
     where: [{ field: 'firm', op: 'in', value: ['Firm 1', 'Firm 2'] }],
   });
   assert.deepEqual(some.value['sums'], [{ field: 'amount', sum: '20.20 EUR', rows: 2 }]);
+  const names = await x.use(talk, 'query', { collection: 'pipeline', fields: ['firm'] });
+  assert.equal(names.value['sums'], undefined);
 });
 
 test('sums.double: a receipt that may be there twice stays in the sum, which says so', async (t) => {
@@ -42,6 +44,9 @@ test('sums.double: a receipt that may be there twice stays in the sum, which say
       includes: 'including 1 that may be a double: 49.90 EUR',
     },
   ]);
+  const one = await x.use(talk, 'query', { collection: 'receipts', oneSumIn: 'EUR', limit: 1 });
+  assert.deepEqual(one.value['oneSum'], [{ field: 'total', sum: '99.80 EUR' }]);
+  assert.deepEqual(one.value['sums'], value['sums'], 'the same rows and warning, even on a single-row page');
   // One of the two alone is counted once, so there is nothing to doubt.
   const day = await x.use(talk, 'query', {
     collection: 'receipts',

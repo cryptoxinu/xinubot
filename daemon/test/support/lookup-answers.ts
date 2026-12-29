@@ -6,6 +6,29 @@ import type { FixtureWeb } from './fixture-web.ts';
 export const FORECAST = 'api.open-meteo.com/v1/forecast';
 export const TOWNS = 'geocoding-api.open-meteo.com/v1/search';
 export const PLACES = 'nominatim.openstreetmap.org/search';
+export const RATES = 'www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
+
+/** Made-up rates in the form in which the bank gives them. */
+export const ratesAnswer = (
+  day: string,
+  rates: Record<string, string> = { USD: '1.0800', JPY: '162.00', GBP: '0.80000' },
+): string => {
+  const others = Object.fromEntries(
+    ['CZK', 'DKK', 'HUF', 'PLN', 'SEK', 'NOK', 'TRY', 'AUD'].map((c) => [c, '10.5']),
+  );
+  const lines = Object.entries({ ...others, ...rates }).map(
+    ([currency, rate]) => `\t\t\t<Cube currency='${currency}' rate='${rate}'/>`,
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+\t<gesmes:subject>Reference rates</gesmes:subject>
+\t<Cube>
+\t\t<Cube time='${day}'>
+${lines.join('\n')}
+\t\t</Cube>
+\t</Cube>
+</gesmes:Envelope>`;
+};
 
 /** Ten days there from that moment on. `wet`: on this day, counted from 0, it rains from 14:00 to 18:00. */
 export function forecastAnswer(o: { zone: string; now: number; wet?: number }): JsonObject {
@@ -99,6 +122,7 @@ export function openServices(
   web.set(FORECAST, () =>
     answers(forecastAnswer({ zone: 'Europe/Lisbon', now: Date.now(), wet: o.wet ?? 1 })),
   );
+  web.set(RATES, () => ({ type: 'text/xml', body: ratesAnswer(new Date().toISOString().slice(0, 10)) }));
   web.set(PLACES, (_, asked) =>
     answers(o.places?.(new URL(asked.path, 'https://nominatim.openstreetmap.org').searchParams) ?? []),
   );

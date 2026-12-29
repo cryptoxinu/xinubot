@@ -19,7 +19,8 @@ final class InventedTexts: @unchecked Sendable {
       attributedBody BLOB, handle_id INTEGER DEFAULT 0, service TEXT, date INTEGER,
       is_from_me INTEGER DEFAULT 0, error INTEGER DEFAULT 0, is_sent INTEGER DEFAULT 0,
       item_type INTEGER DEFAULT 0, associated_message_type INTEGER DEFAULT 0,
-      cache_has_attachments INTEGER DEFAULT 0, is_audio_message INTEGER DEFAULT 0);
+      cache_has_attachments INTEGER DEFAULT 0, is_audio_message INTEGER DEFAULT 0,
+      destination_caller_id TEXT);
     CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT, style INTEGER,
       display_name TEXT, service_name TEXT, account_login TEXT);
     CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, service TEXT);
@@ -111,6 +112,17 @@ final class InventedTexts: @unchecked Sendable {
     }
     return id
   }
+  /// Messages goes on with the newest text later.
+  func ends(sent: Bool) {
+    let values = sent ? "is_sent = 1, error = 0" : "is_sent = 0, error = 22"
+    run("UPDATE message SET \(values) WHERE ROWID = (SELECT max(ROWID) FROM message)")
+  }
+  /// The sender writes it anew, in the same row.
+  func edit(_ id: String, _ words: String) {
+    let archive = Self.archive(words).map { String(format: "%02x", $0) }.joined()
+    run(
+      "UPDATE message SET text = NULL, attributedBody = x'\(archive)' WHERE guid = \(quoted(id))")
+  }
   func place(_ id: String, in chat: String, at: Millis) {
     run(
       """
@@ -138,7 +150,7 @@ final class InventedTexts: @unchecked Sendable {
 /// Messages as a test wants it. What it is told is written into the invented store, as the real one does.
 final class InventedMessages: MessagesApp {
   enum Way: Sendable {
-    case sends, failsOnTheWay, saysNothing
+    case sends, staysUnsent, failsOnTheWay, saysNothing
     case refuses(MessagesFault)
   }
   let way = Mutex(Way.sends)
@@ -159,6 +171,7 @@ final class InventedMessages: MessagesApp {
     taken.withLock { $0.append((text, chat)) }
     switch way {
     case .sends: texts.text(text, in: chat, at: clock.millis())
+    case .staysUnsent: texts.text(text, in: chat, at: clock.millis(), .init(isSent: 0))
     case .failsOnTheWay:
       texts.text(text, in: chat, at: clock.millis(), .init(error: 22, isSent: 0))
     default: break
@@ -233,10 +246,9 @@ struct TextWorld {
   func send(_ p: SignedParams) async throws -> Receipt {
     try fromJSON(Receipt.self, await desk.handle(.appleMessagesSend, jsonValue(p)))
   }
-  func kept(_ action: String) async throws -> Receipt? {
-    let said = try await desk.handle(
-      .appleMessagesSent, jsonValue(TextSentParams(actionId: action)))
-    return try fromJSON(TextSent.self, said).receipt
+  func became(_ action: String, in chat: String = samChat) async throws -> TextSent {
+    let asked = try jsonValue(TextSentParams(actionId: action, chat: chat))
+    return try fromJSON(TextSent.self, await desk.handle(.appleMessagesSent, asked))
   }
   func state() async throws -> TextState {
     try fromJSON(TextState.self, await desk.handle(.appleMessagesState, .object([:])))

@@ -54,10 +54,15 @@ export class InventedTexts {
   after: ErrorCode | null = null;
   /** Where the value of a text with a secret in it comes from. */
   vault: FakeVault | null = null;
+  /** Messages takes a text and keeps it, as without a network. `ends` says what becomes of it. */
+  isOffline = false;
+  /** The list cannot be read at the moment before a text is handed over. */
+  isBusy = false;
   /** Another store than the one that a place was given for. */
   #store = 1;
   #n = 0;
   readonly #receipts = new Map<string, Receipt | null>();
+  readonly #ends = new Map<string, HelperResults[Of<'sent'>]['state']>();
 
   /** A chat with these people. `own`: the one that the owner has with themself. */
   chat(members: string[], more: Partial<TextChat> = {}): TextChat {
@@ -84,13 +89,21 @@ export class InventedTexts {
     this.#store += 1;
   }
 
+  /** What became of a text that Messages has kept. */
+  ends(actionId: string, state: 'sent' | 'not_delivered'): void {
+    this.#ends.set(actionId, state);
+  }
+  #sent({ actionId, chat }: HelperParams[Of<'sent'>]): HelperResults[Of<'sent'>] {
+    const receipt = this.#receipts.get(actionId);
+    const state = this.#ends.get(actionId) ?? (receipt == null ? 'not_found' : 'sent');
+    if (state !== 'sent') return { state };
+    return { state, receipt: receipt ?? { level: 'read_back', ref: { chat }, at: this.now() } };
+  }
+
   #answer(method: Method, params: unknown): unknown {
     this.asked.push(method.slice('apple.messages.'.length));
     if (method === 'apple.messages.state') return { ...this.state };
-    if (method === 'apple.messages.sent') {
-      const receipt = this.#receipts.get((params as HelperParams[Of<'sent'>]).actionId);
-      return receipt == null ? {} : { receipt };
-    }
+    if (method === 'apple.messages.sent') return this.#sent(params as HelperParams[Of<'sent'>]);
     if (method === 'apple.messages.send') return this.#send(params as HelperParams[Of<'send'>]);
     if (method === 'apple.messages.give') return this.#give(params as HelperParams[Of<'give'>]);
     this.#open();
@@ -142,6 +155,7 @@ export class InventedTexts {
   #send({ content, payload, authority }: HelperParams[Of<'send'>]): Receipt {
     this.#mayGo();
     this.before();
+    if (this.isBusy) throw new Says('tool_failed', { left: false });
     const target = content.target as { chat: string; membersDigest: string };
     const chat = this.chats.find((c) => c.chat === target.chat);
     if (chat === undefined) throw new Says('not_found');
@@ -175,6 +189,10 @@ export class InventedTexts {
   #handOver(chat: TextChat, actionId: string, text: string): Receipt {
     this.#receipts.set(actionId, null);
     this.taken.push({ chat: chat.chat, text, actionId });
+    if (this.isOffline) {
+      this.#ends.set(actionId, 'waiting');
+      return { level: 'submitted', ref: { chat: chat.chat, unseen: true }, at: this.now() };
+    }
     const { id, at } = this.says(chat, text, { sender: 'owner' });
     if (this.after !== null) throw new Says(this.after);
     const receipt: Receipt = { level: 'read_back', ref: { chat: chat.chat, messageId: id }, at };

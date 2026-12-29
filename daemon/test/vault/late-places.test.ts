@@ -47,6 +47,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
+  finds: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
   // Trip bookings and company metrics share these tracker rows and their history.
@@ -108,10 +109,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   vault_takes: { said: VAULT },
   vault_uses: { place: VAULT },
-  purchases: {
-    ...{ shop: VAULT, cart: VAULT, service_ref: VAULT },
-    total: 'the sum that was paid, read by code, and no words of anybody',
-  },
+  purchases: { shop: VAULT, cart: VAULT, service_ref: VAULT },
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },

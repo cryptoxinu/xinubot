@@ -119,6 +119,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     prp_: itself('proposalId'),
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
+    /** What was noticed, once it has a card: as with the card. */
+    fnd_: ofThread('SELECT c.thread_id FROM finds f JOIN cards c ON c.id = f.card_id WHERE f.id = ?'),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
@@ -166,6 +168,14 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       return x.seen.vault(item) && (!RULES.has(startOf(source)) || x.other(source));
     },
     /** Where a kept item was used: for whoever is told of the item and of the run. */
+    'pay:': (x, key) => {
+      const purchase = x.row('SELECT item_id, run_id FROM purchases WHERE id = ?', key);
+      return (
+        purchase !== undefined &&
+        x.seen.vault(String(purchase['item_id'])) &&
+        x.seen.run(String(purchase['run_id']))
+      );
+    },
     'vlu:': (x, key) => {
       const use = x.row('SELECT item_id, run_id FROM vault_uses WHERE id = ?', key);
       return use === undefined || (x.seen.vault(String(use['item_id'])) && isIn(x, 'runId', use['run_id']));

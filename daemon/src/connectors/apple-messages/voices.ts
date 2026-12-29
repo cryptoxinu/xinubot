@@ -3,7 +3,7 @@ import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import type { SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { SampleSource, TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type { SampleBatch } from '../../voices/samples.ts';
 import type {
   Account as VoiceAccount,
@@ -23,6 +23,9 @@ import { namesIn, wordsOf } from './names.ts';
 
 const MOST_READ = 30;
 const MOST_OWN = 2;
+/** For what still waits for an answer: so far back, and so many texts of each talk. */
+const LATELY_MS = 30 * 86_400_000;
+const MOST_LATELY = 100;
 const CHARS_A_TOKEN = 3;
 /** The sampler reads the newest chats, and of each its newest texts. */
 const SAMPLED_CHATS = 60;
@@ -42,7 +45,7 @@ function chatOf(thread: ThreadRef): string {
 }
 const isOwn = (m: TextMessage): boolean => m.sender === 'owner';
 
-export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource => ({
+export const textThreads = ({ clock, store, texts, mask }: VoiceParts): ThreadSource => ({
   async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
     const chat = chatOf(thread);
     const a = texts.row(thread.account);
@@ -68,9 +71,11 @@ export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource =>
       },
       newest: { id: newest.id, own: isOwn(newest), at: newest.at, text: wordsOf(newest, mask) },
       newestIncomingId: all.findLast((m) => !isOwn(m))?.id ?? null,
-      unanswered: unanswered(all, isOwn).map((m) => wordsOf(m, mask)),
+      unanswered: unanswered(all, isOwn).map((m) => ({ id: m.id, text: wordsOf(m, mask) })),
     };
   },
+  waiting: (account: VoiceAccount, to: string[]): Promise<Waiting[]> =>
+    waitingFrom({ texts, mask }, texts.row(account.id), to, clock.now() - LATELY_MS),
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
     const a = texts.row(account.id);
     const chat = await ownChatWith(texts, a, to, thread);
@@ -83,6 +88,44 @@ export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource =>
       .map((m) => mask(m.text).text);
   },
 });
+
+/**
+ * What these people wrote lately and the owner has not answered, the newest last: in a chat with one of them, and in every
+ * group that they are in. The chats of one person, one for each service, are one talk. `from` is left out where the chat has
+ * exactly these people: an answer goes to the chat there, and else to that one alone.
+ */
+async function waitingFrom(
+  { texts, mask }: Pick<VoiceParts, 'texts' | 'mask'>,
+  a: Account,
+  to: readonly string[],
+  since: number,
+): Promise<Waiting[]> {
+  const wanted = people(to);
+  const talks = new Map<string, TextChat[]>();
+  for (const c of await texts.chats(a)) {
+    const members = people(c.members);
+    if (c.own || c.lastAt < since || !members.some((m) => wanted.includes(m))) continue;
+    const talk = c.group ? c.chat : members.join();
+    talks.set(talk, [...(talks.get(talk) ?? []), c]);
+  }
+  const found: TextMessage[] = [];
+  for (const chats of talks.values()) {
+    const all = await texts.history(
+      a,
+      chats.map((c) => c.chat),
+      { limit: MOST_LATELY },
+    );
+    const isTheirs = (m: TextMessage): boolean => !m.group || wanted.includes(normal(m.sender));
+    found.push(...unanswered(all, isOwn).filter((m) => m.at >= since && isTheirs(m)));
+  }
+  return found
+    .toSorted((x, y) => x.at - y.at)
+    .map((m) => ({
+      text: wordsOf(m, mask),
+      thread: { channel: 'text', account: a.id, chat: m.chat },
+      ...(people(m.members).join() === wanted.join() ? {} : { from: normal(m.sender) }),
+    }));
+}
 
 /** Exactly these people, and this chat first. What the owner says in a group is no example for one of them alone. */
 async function ownChatWith(
@@ -117,14 +160,6 @@ export async function chatFor(
 ): Promise<Pick<TextChat, 'chat' | 'members'>> {
   const wanted = people(to);
   const [only, ...more] = wanted;
-  if (only === undefined || !wanted.every(isReachable))
-    throw new XinuError(
-      'invalid_argument',
-      'a text goes to telephone numbers with their country, or to mail addresses',
-      {
-        field: 'recipients',
-      },
-    );
   const a = texts.row(account);
   if (thread !== undefined) {
     const there = await texts.chat(a, chatOf(thread));
@@ -133,6 +168,13 @@ export async function chatFor(
   const isGroup = more.length > 0;
   const chats = (await texts.with(a, wanted)).filter((c) => c.group === isGroup);
   const [chat, second] = chats;
+  // Who has a chat here can be answered, also at the short number of a service. Anybody else needs an address in full.
+  if (only === undefined || (chat === undefined && !wanted.every(isReachable)))
+    throw new XinuError(
+      'invalid_argument',
+      'a text goes to telephone numbers with their country, or to mail addresses',
+      { field: 'recipients' },
+    );
   if (!isGroup) return chat ?? { chat: newChat(only), members: [only] };
   if (chat === undefined)
     throw new XinuError(
@@ -152,6 +194,13 @@ export async function chatFor(
 export const textTargets = ({ texts, store }: VoiceParts): TargetBuilder => ({
   channel: 'text',
   fits: isReachable,
+  /** Those with whom there is a chat of the two of them. */
+  async known(account: VoiceAccount, handles: readonly string[]): Promise<string[]> {
+    const a = texts.row(account.id);
+    const known: string[] = [];
+    for (const h of handles) if ((await texts.with(a, [h])).some((c) => !c.group)) known.push(h);
+    return known;
+  },
   nameOf: (account: VoiceAccount, handle: string): Promise<string | null> =>
     Promise.resolve(
       store().readTx((r) => namesIn(r, texts.row(account.id).space).get(normal(handle)) ?? null),

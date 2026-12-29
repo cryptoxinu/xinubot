@@ -2216,9 +2216,11 @@ public struct TextState: Codable, Sendable, Equatable {
 
 public struct TextSentParams: Codable, Sendable, Equatable {
   public var actionId: ActionId
+  public var chat: String
 
-  public init(actionId: ActionId) {
+  public init(actionId: ActionId, chat: String) {
     self.actionId = actionId
+    self.chat = chat
   }
 }
 
@@ -2237,12 +2239,44 @@ public struct TextGiveParams: Codable, Sendable, Equatable {
   }
 }
 
-/// Without a receipt: Xinu Host did not see that this text left.
+/// What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt.
 public struct TextSent: Codable, Sendable, Equatable {
+  public var state: State
   public var receipt: Receipt?
 
-  public init(receipt: Receipt? = nil) {
+  public init(state: State, receipt: Receipt? = nil) {
+    self.state = state
     self.receipt = receipt
+  }
+
+  public enum State: OpenEnum {
+    case sent
+    case waiting
+    case notDelivered
+    case notFound
+    case unknown(String)
+
+    public static let known: [Self] = [.sent, .waiting, .notDelivered, .notFound]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sent": self = .sent
+      case "waiting": self = .waiting
+      case "not_delivered": self = .notDelivered
+      case "not_found": self = .notFound
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sent: "sent"
+      case .waiting: "waiting"
+      case .notDelivered: "not_delivered"
+      case .notFound: "not_found"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

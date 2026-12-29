@@ -26,6 +26,7 @@ import { sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { Under } from '../shared/account-work.ts';
 import type { TextConnector } from './connector.ts';
+import { found } from './found.ts';
 import { isReachable, normal } from './members.ts';
 import { namesIn, wordsOf } from './names.ts';
 
@@ -191,16 +192,13 @@ export function textsTool(p: TextToolParts): Tool {
     const among = q.person === undefined ? null : await chatsOf(a, q.person, ctx, under);
     if (among?.length === 0) return noChat(a);
     const o = {
-      text,
-      limit,
+      ...{ text, limit },
       ...(after === undefined ? {} : { after }),
       ...(before === undefined ? {} : { before }),
     };
     const said = [];
     for (const chat of among ?? [null])
-      said.push(
-        await texts.ask(a, 'apple.messages.search', { ...o, ...(chat === null ? {} : { chat }) }, under),
-      );
+      said.push(await found({ texts, mask }, a, { ...o, ...(chat === null ? {} : { chat }) }, under));
     const items = said
       .flatMap((s) => s.messages)
       .toSorted((x, y) => y.at - x.at)

@@ -3,10 +3,11 @@ import XinuProtocol
 
 /// What became of one text that was handed to Messages.
 struct TextLeft: Sendable, Equatable {
-  /// Its row in the store. Nil: Messages took it without an error, and it was not seen there in time.
-  var row: Int?
+  /// What Messages calls it. Nil: Messages took it without an error, and it was not seen in the store in time.
   var id: String?
   var service: String?
+  /// The store says that it left. Without that Messages has it, and it can still leave, or not.
+  var isSent = false
 }
 
 /// Hands a text to Messages and looks into the store for it. One at a time, and never a second time.
@@ -41,27 +42,31 @@ actor TextSending {
       switch error {
       case .notAllowed: throw Self.notAllowed
       case .noChat: throw TextStore.noChat
+      case .notTold: throw Self.notTold
       case .unsure: throw Self.unsure
       }
     }
-    var seen: TextStore.Outgoing?
+    // From here on Messages has it, so nothing is thrown any more: what was seen is the answer.
+    let words = TextStore.digest(text)
+    var left = TextLeft()
     for _ in 0..<Int(Self.watch / Self.pause) {
       // A store that is busy for a moment is asked again. An error can still go away, when Messages tries another way.
-      if let found = try? store.outgoing(after: row, chat: chat, text: text), !found.isEmpty {
-        seen = found.first { $0.isSent && !$0.hasError } ?? found[0]
+      if let found = try? store.outgoing(after: row, chat: chat, words: words), !found.isEmpty {
+        let seen = found.first(where: \.hasLeft) ?? found[0]
+        left = TextLeft(id: seen.id, service: seen.service.rawValue, isSent: seen.hasLeft)
       }
-      if let seen, seen.isSent, !seen.hasError {
-        return TextLeft(row: seen.row, id: seen.id, service: seen.service.rawValue)
-      }
-      try await clock.sleep(seconds: Self.pause)
+      if left.isSent { break }
+      do { try await clock.sleep(seconds: Self.pause) } catch { break }
     }
-    if seen?.hasError == true { throw Self.unsure }
-    return TextLeft()
+    return left
   }
 
   static let notAllowed = HelperFailure(
     .permissionMissing, "macOS does not let Xinu Host use Messages",
     details: ["reason": .string("automation")])
+  static let notTold = HelperFailure(
+    .toolFailed, "Messages did not start or could not be told the chat",
+    details: ["left": .bool(false)])
   static let unsure = HelperFailure(.toolFailed, "nobody knows whether Messages sent it")
 }
 
@@ -112,7 +117,7 @@ public final class TextProof: Sendable {
     let left = try? await sending.inTurn {
       try await sending.one(Self.test, chat: own, after: store.newestRow())
     }
-    guard left?.row != nil else { throw Problem.notSeen }
+    guard left?.isSent == true else { throw Problem.notSeen }
     let build = mac.macosBuild()
     try state.change { $0.textsProvenOn = build }
   }

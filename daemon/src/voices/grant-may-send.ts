@@ -7,7 +7,7 @@ type Known = Pick<Draft, 'lint'> & {
   context: Pick<Draft['context'], 'accepted' | 'flags' | 'mayHaveGone'>;
 };
 /** The first reason why nothing but the owner's own Send may send this draft (R-119). Null: a grant may. */
-export function grantMaySend(d: Known): NoGrant | null {
+export function grantMaySend(d: Known, forSignature = false): NoGrant | null {
   const has = (flag: Draft['context']['flags'][number]): boolean => d.context.flags.includes(flag);
   // The mail asks for its answers at another address than its sender's. The owner sees that every time (R-601).
   if (has('answers_elsewhere')) return 'answers_elsewhere';
@@ -16,7 +16,7 @@ export function grantMaySend(d: Known): NoGrant | null {
   // Nobody but the owner can look whether it went after the backup was made.
   if (d.context.mayHaveGone === true) return 'may_have_gone';
   if (!d.lint.firstPass) return 'lint';
-  if (d.context.accepted < ENOUGH_EXEMPLARS) return 'exemplars';
+  if (!forSignature && d.context.accepted < ENOUGH_EXEMPLARS) return 'exemplars';
   if (has('other_language')) return 'language';
   if (has('claim_open')) return 'claim';
   if (has('same_person')) return 'same_person';

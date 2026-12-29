@@ -277,7 +277,6 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
-        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         guard case .resume(let body) = try owner(fields, [.resume], device) else {
@@ -296,7 +295,6 @@
         settings.isPaused = false
         settings.host.restart.state = .none
         settings.host.restart.expectedBackAt = nil
-        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("host", "leave"):
         guard
