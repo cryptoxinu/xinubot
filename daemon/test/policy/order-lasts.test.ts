@@ -11,7 +11,7 @@ import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
 import { OPEN, isRoutine, joins } from '../support/joins.ts';
-import { TAINTED, policyStart } from '../support/policy-start.ts';
+import { BOTH, TAINTED, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-707: what the owner ordered has force to the end of its work, and a routine that they ordered does each time what they
@@ -185,6 +185,50 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   for (let i = 0; i < 3; i++)
     await p.judge(w.ctx, { ...change('trash', i), keepsEarlier: false }, { labels: TAINTED });
   assert.equal(model.asked - before, 3);
+  await w.end();
+});
+
+test('policy.lasts: what cannot be brought back and what goes to a new place is read each time, whatever its set', async (t) => {
+  const { p, model } = await lab(t);
+  Object.assign(model, { isSet: true, receivers: [], notes: ['title', 'body'] });
+  const w = await p.atWork({ words: 'Clear out the old tickets', proof: OPEN, mode: 'ask' });
+  const readings = async (call: (i: number) => Call, labels = TAINTED): Promise<number> => {
+    const had = model.asked;
+    for (let i = 0; i < 3; i++)
+      assert.equal((await p.judge(w.ctx, call(i), { labels })).answer, 'allow', String(i));
+    return model.asked - had;
+  };
+  const ticket = (args: JsonObject): Call => mcp(p.server, { do: 'change', ...args });
+  assert.equal(await readings((i) => ticket({ title: `Old ${i}` })), 1);
+  const gone = (i: number): Call => ({
+    ...{ tool: 'mail', operation: 'trash', effect: 'external_effect', account: p.mail, risks: [] },
+    ...{
+      target: { account: p.mail, messageId: `mail-${i}` },
+      subject: null,
+      reach: 'own',
+      keepsEarlier: false,
+    },
+    ...{ payload: new TextEncoder().encode(`gone ${i}`), trashes: 1 },
+  });
+  assert.equal(await readings(gone), 3);
+  assert.equal(await readings((i) => ticket({ do: 'tell', title: `Mine ${i}` }), BOTH), 3);
+  await w.end();
+});
+
+test('policy.lasts: a letter of a set that names a site, a person or a command is read by itself', async (t) => {
+  const { p, model } = await lab(t);
+  Object.assign(model, { isSet: true, receivers: [], notes: ['title', 'body'] });
+  const w = await p.atWork({ words: 'Make a ticket for each of these offers', proof: OPEN, mode: 'ask' });
+  const judged = async (body: string): Promise<string> => {
+    const had = model.asked;
+    const { answer } = await p.judge(w.ctx, mcp(p.server, { do: 'create', body }), { labels: TAINTED });
+    return `${answer} ${model.asked - had}`;
+  };
+  assert.equal(await judged('They want 900.50 euros by 3.5.2027.'), 'allow 1');
+  assert.equal(await judged('They want 950.25 euros by 4.6.2027. It is fine.'), 'allow 0');
+  model.says = 'not';
+  for (const more of ['see roof.zip', 'ask @everyone', '/close', 'Fixes #12', '<!channel>', 'offer.xyz/now'])
+    assert.equal(await judged(`They want 910 euros. ${more}`), 'ask 1', more);
   await w.end();
 });
 
@@ -431,4 +475,100 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   });
   assert.equal(await may(), false, 'taken back');
   await next.end();
+});
+
+test('policy.routine: money, a package, a site and another bot go by a routine only as the order names them', async (t) => {
+  const { p } = await lab(t);
+  const routine = { bot: 'primary', automation: 'friday' };
+  p.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO automations (bot, slug, own_id, file_sha, version, approved_version, approved_digest, enabled,
+           priority, provenance, unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro,
+           created_at)
+         VALUES ('primary', 'friday', 'own-1', 'x', 1, 1, 'plan-1', 1, 'normal', 'user', 0, 0, 0, '[]', 'work', 0, 0, 0)`,
+      )
+      .run(),
+  );
+  const pays = { names: ['City Power'], minor: 4990, currency: 'EUR' };
+  const pkg = { manager: 'npm', name: 'tidy', version: '2.0.0' } as const;
+  const act = { operation: 'call', account: p.server, people: [] };
+  const acts: StandingAct[] = [
+    { ...act, tool: 'mcp:tickets:pay', only: { pays } },
+    { ...act, tool: 'mcp:tickets:install', only: { installs: [pkg] } },
+    { ...act, tool: 'mcp:tickets:visit', only: { site: 'shop.example' } },
+    { ...act, tool: 'mcp:tickets:tell', only: { tells: { bot: 'helper', what: 'the bill' } } },
+    // These two the owner has never named.
+    { ...act, tool: 'mcp:tickets:other', only: { pays: { ...pays, minor: 90_000 } } },
+    { ...act, tool: 'mcp:tickets:there', only: { site: 'other.example' } },
+  ];
+  const words =
+    'Every Friday pay City Power 49.90 euros, install tidy 2.0.0, look at shop.example and tell helper about the bill';
+  const made = await p.atWork({ words, proof: OPEN, mode: 'ask' });
+  const { action } = await p.propose(made.ctx, mcp(p.server, { do: 'schedule' }));
+  const own = {
+    message: p.read((r) => String(r.prepare('SELECT id FROM messages').get()?.['id'])),
+    receivers: [],
+  };
+  const given = p.action(action?.id ?? '');
+  assert.equal(
+    p.tx((x) =>
+      giveStanding(x, routine, { ...given, facts: { ...given.facts, own, standing: acts } }, p.clock.now()),
+    ),
+    true,
+  );
+  await made.end();
+  const kept = p.read((r) => standingOf(r, routine));
+  assert.deepEqual(
+    kept.map((a) => a.tool.split(':')[2]),
+    ['pay', 'install', 'visit', 'tell'],
+  );
+
+  const asks = async (tool: string, more: Partial<ProposedAction>): Promise<string> => {
+    const w = await p.atWork({ words: 'x', mode: 'ask' });
+    isRoutine(p, w.run);
+    p.tx((x) => x.prepare("UPDATE runs SET automation = 'friday' WHERE id = ?").run([w.run.id]));
+    const { answer } = await p.judge(
+      w.ctx,
+      mcp(p.server, { note: tool }, { tool: `mcp:tickets:${tool}` }),
+      more,
+    );
+    await w.end();
+    return answer;
+  };
+  const at = (origin: string): Partial<ProposedAction> => ({ target: { account: p.server, origin } });
+  const rows: readonly [string, Partial<ProposedAction>, 'allow' | 'ask'][] = [
+    ['pay', { pays }, 'allow'],
+    ['pay', { pays: { ...pays, minor: 100 } }, 'allow'],
+    ['pay', { pays: { ...pays, minor: 4991 } }, 'ask'],
+    ['pay', { pays: { ...pays, currency: 'USD' } }, 'ask'],
+    ['pay', { pays: { ...pays, names: ['City Water'] } }, 'ask'],
+    ['install', { installs: [pkg] }, 'allow'],
+    ['install', { installs: [{ ...pkg, version: '3.0.0' }] }, 'ask'],
+    ['install', { installs: [pkg, { ...pkg, name: 'more' }] }, 'ask'],
+    ['visit', at('https://www.shop.example'), 'allow'],
+    ['visit', at('https://evil.example'), 'ask'],
+    ['tell', { tells: { bot: 'helper', what: 'this week' } }, 'allow'],
+    ['tell', { tells: { bot: 'another', what: 'this week' } }, 'ask'],
+    ['other', { pays: { ...pays, minor: 90_000 } }, 'ask'],
+    ['there', at('https://other.example'), 'ask'],
+  ];
+  const wrong: string[] = [];
+  for (const [tool, more, answer] of rows) {
+    const got = await asks(tool, more);
+    if (got !== answer) wrong.push(`${tool} ${JSON.stringify(more)}: ${got}`);
+  }
+  assert.deepEqual(wrong, []);
+
+  // Once in each run, whatever a page makes the routine write.
+  const w = await p.atWork({ words: 'x', mode: 'ask' });
+  isRoutine(p, w.run);
+  p.tx((x) => x.prepare("UPDATE runs SET automation = 'friday' WHERE id = ?").run([w.run.id]));
+  const visit = (note: string): Call => ({
+    ...mcp(p.server, { note }, { tool: 'mcp:tickets:visit' }),
+    ...at('https://shop.example'),
+  });
+  assert.equal((await p.act(w.ctx, visit('one'))).action?.state, 'confirmed');
+  assert.equal((await p.judge(w.ctx, visit('two'))).answer, 'ask');
+  await w.end();
 });

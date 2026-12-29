@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { laterEnd } from '../../src/engine/registry.ts';
+import { readAction } from '../../src/engine/rows.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { triesModule } from '../../src/tries/module.ts';
@@ -64,7 +66,7 @@ async function lab(t: TestContext): Promise<Lab> {
 }
 
 test('unlock.requests: one notice says who, how and what, and “It was me” is proved over the very words', async (t) => {
-  const { app, asks, waiting, notices, g } = await lab(t);
+  const { app, asks, waiting, notices, end, g } = await lab(t);
   const q = await asks('pay the plumber');
   assert.match(notices('while_closed')[0]?.text ?? '', /asked by Siri: “pay the plumber”/);
   const [shown] = await waiting();
@@ -74,11 +76,17 @@ test('unlock.requests: one notice says who, how and what, and “It was me” is
   await assert.rejects(app.mine(q.id, 'pay the painter'), { code: 'bad_signature' });
   assert.deepEqual(await app.mine(q.id, 'pay the plumber'), { threadId: q.thread });
   const [m, ...more] = g.rows("SELECT proof FROM messages WHERE role = 'owner'");
-  assert.equal(m?.['proof'], `held:${app.id}`);
+  assert.equal(m?.['proof'], `held:${app.id}:siri`);
   assert.equal(more.length, 0, 'its sheet still waits, so nothing begins anew');
+  // Until that is signed it stands here, whatever became of the app that said yes.
+  assert.deepEqual((await waiting())[0]?.['actions'], [q.act]);
+  assert.equal(notices('while_closed')[0]?.state, 'open');
+  assert.deepEqual(await app.mine(q.id, 'pay the plumber'), { threadId: q.thread });
+  end(q.act, 'approved');
   assert.deepEqual(await waiting(), []);
+  await g.clock.advance(60_000);
   assert.equal(notices('while_closed')[0]?.state, 'resolved');
-  await assert.rejects(app.mine(q.id, 'pay the plumber'), { code: 'conflict' }, 'once');
+  await assert.rejects(app.mine(q.id, 'pay the plumber'), { code: 'conflict' }, 'it is settled');
 });
 
 test('unlock.requests: many share one notice, “Not me” ends one, and it stands on “Who tried”', async (t) => {
@@ -100,7 +108,7 @@ test('unlock.requests: many share one notice, “Not me” ends one, and it stan
   assert.match(tried['done'] as string, /not you/);
 });
 
-test('unlock.requests: nothing is lost when its sheet has ended, and a late yes says it anew', async (t) => {
+test('unlock.requests: nothing is lost when its sheet has ended, and a late yes has the same words read again', async (t) => {
   const { app, asks, waiting, notices, end, g } = await lab(t);
   const q = await asks('send Anna the times');
   end(q.act, 'expired');
@@ -115,12 +123,94 @@ test('unlock.requests: nothing is lost when its sheet has ended, and a late yes 
   await g.clock.advance(25 * HOUR);
   assert.equal(notices('while_closed').length, 2, 'and not each day');
   assert.deepEqual((await waiting())[0]?.['actions'], []);
+  await g.clock.advance(8 * 24 * HOUR);
+  assert.equal((await waiting())[0]?.['id'], q.id, 'also a week later');
   await app.open();
   await app.mine(q.id, 'send Anna the times');
-  const [, anew] = g.rows("SELECT proof, thread_id FROM messages WHERE role = 'owner' ORDER BY n");
-  assert.deepEqual(anew, { proof: `held:${app.id}`, thread_id: q.thread });
+  const said = g.rows("SELECT id, proof, run_id FROM messages WHERE role = 'owner'");
+  assert.deepEqual(said, [{ id: q.id, proof: `held:${app.id}:siri`, run_id: null }]);
+  const told = g.rows("SELECT blocks FROM messages WHERE role = 'system' AND thread_id = ?", q.thread);
+  assert.match(String(told.at(-1)?.['blocks']), /what is done already stays done/);
   assert.ok(g.engine.told.includes(`notify ${q.thread}`));
   assert.deepEqual(await waiting(), []);
+});
+
+test('unlock.requests: a sheet lasts as long as its request, and no other sheet does', async (t) => {
+  const { app, asks, g, end, waiting } = await lab(t);
+  const q = await asks('send Anna the times');
+  const later = (id: string): number | null => g.host.store.tx((x) => laterEnd(x, readAction(x, id)));
+  assert.equal(later(q.act), g.clock.now() + 24 * HOUR);
+  await app.open();
+  await app.mine(q.id, 'send Anna the times');
+  assert.equal(later(q.act), g.clock.now() + 24 * HOUR, 'also while the app signs it');
+  const { actionId } = putAction(g, q.thread, q.run, { decision: { answer: 'ask', rules: [] } });
+  assert.equal(later(actionId), null);
+  end(q.act, 'approved');
+  end(actionId, 'expired');
+  assert.deepEqual(await waiting(), []);
+});
+
+test('unlock.requests: “Got it” is an answer until something new waits or a day is over', async (t) => {
+  const { asks, notices, phone, g } = await lab(t);
+  await asks('one');
+  const open = (): number => notices('while_closed').filter((n) => n.state === 'open').length;
+  const gotIt = async (): Promise<void> => {
+    const [card] = g.rows("SELECT id FROM cards WHERE kind = 'notice' AND state = 'open'");
+    await phone.change('POST', `/cards/${String(card?.['id'])}/answer`, { answer: { action: 'ack' } });
+  };
+  await gotIt();
+  await g.clock.advance(5 * 60_000);
+  assert.equal(open(), 0);
+  await asks('two');
+  await g.clock.advance(60_000);
+  assert.equal(open(), 1, 'a new one is told');
+  await gotIt();
+  await g.clock.advance(23 * HOUR);
+  assert.equal(open(), 0);
+  await g.clock.advance(2 * HOUR);
+  assert.equal(open(), 1, 'and once a day it is said again');
+});
+
+test('unlock.requests: one whose talk was put away goes from the list, and one line says so', async (t) => {
+  const { asks, waiting, notices, end, g } = await lab(t);
+  const q = await asks('send Anna the times');
+  end(q.act, 'superseded');
+  g.host.store.tx((x) => x.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([q.thread]));
+  await g.clock.advance(2 * 60_000);
+  assert.deepEqual(await waiting(), []);
+  const [line, ...more] = notices('closed_request_over');
+  assert.equal(more.length, 0);
+  assert.match(line?.text ?? '', /“send Anna the times”.*You have put that talk away/);
+  assert.equal(g.rows('SELECT proof FROM messages WHERE id = ?', q.id)[0]?.['proof'], 'over:siri');
+});
+
+test('unlock.requests: with no talk that every device shows, the notice begins one', async (t) => {
+  const { asks, phone, notices, g } = await lab(t);
+  g.host.store.tx((x) => x.prepare('UPDATE threads SET archived_at = 1').run());
+  await asks('mail the clinic', g.thread({ privateTo: phone.id }));
+  assert.equal(notices('while_closed')[0]?.state, 'open');
+  const [talk] = g.rows(
+    `SELECT h.private_to, h.archived_at FROM cards c JOIN threads h ON h.id = c.thread_id
+     WHERE json_extract(c.body, '$.code') = 'while_closed'`,
+  );
+  assert.deepEqual(talk, { private_to: null, archived_at: null });
+});
+
+test('unlock.requests: switching the lock off takes its notices away and leaves the sheets', async (t) => {
+  const { asks, notices, phone, g } = await lab(t);
+  const q = await asks('pay the plumber');
+  const authority = phone.own({
+    ...{ kind: 'lock', isOn: false, idleMinutes: 15, pausesStanding: false },
+  }) as unknown as JsonObject;
+  await phone.change('POST', '/lock/settings', { authority });
+  await g.clock.advance(60_000);
+  assert.deepEqual(
+    notices('while_closed').map((n) => n.state),
+    ['resolved'],
+  );
+  assert.equal(g.rows('SELECT state FROM actions WHERE id = ?', q.act)[0]?.['state'], 'proposed');
+  assert.equal(g.rows('SELECT state FROM cards WHERE action_id = ?', q.act)[0]?.['state'], 'open');
+  assert.match(notices('lock_changed')[0]?.text ?? '', /switched off on “/);
 });
 
 test('unlock.requests: a private talk shows its request to its own device alone, and no words of it in the notice', async (t) => {

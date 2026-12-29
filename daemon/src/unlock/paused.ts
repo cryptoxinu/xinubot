@@ -1,7 +1,9 @@
-import { noticeThread, putNotice } from '../engine/health.ts';
+import { noticeThread } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import type { Host } from '../host.ts';
 import type { Tx } from '../store/index.ts';
+import { putSure } from '../tries/notices.ts';
 import { lockSettings } from './settings.ts';
 
 const CODE = 'standing_paused';
@@ -19,14 +21,13 @@ const isOrdered = (r: Reader, root: string): boolean =>
     .get([root]) !== undefined;
 
 /** One open notice, however much rests. */
-export function tellPaused(t: Tx, { space }: Pick<Run, 'space'>): void {
+export function tellPaused(t: Tx, h: Host, { space }: Pick<Run, 'space'>): void {
   if (openOne(t) !== null) return;
   const threadId = noticeThread(t, [space]);
-  if (threadId === null) return;
   const text =
     'Your app is closed, and you chose “Pause these too”. So work that goes on alone does nothing outside. ' +
     'It goes on once you open the app.';
-  putNotice(t, { code: CODE, text, threadId });
+  putSure(t, h, { code: CODE, text, ...(threadId === null ? {} : { threadId }) });
 }
 /** An app is open: nothing rests any more. */
 export function endPaused(t: Tx): void {

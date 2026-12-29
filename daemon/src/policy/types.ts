@@ -151,6 +151,9 @@ export interface Place {
   others: string[];
 }
 
+/** How a site came up: from the owner's words or accounts, by an earlier act there with their yes, or by what was read. */
+export type Reached = 'named by the owner' | 'used before' | 'new';
+
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
 export interface Payment {
   /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
@@ -168,6 +171,19 @@ export interface StandingAct {
   account: string | null;
   /** Every address, name of a channel or number that gets something by it. Empty: nobody does. */
   people: string[];
+  /** Of an act that goes to a site, pays, installs, signs in or tells something private. Without it the routine asks. */
+  only?: StandingOnly;
+}
+/** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
+export interface StandingOnly {
+  /** The name of the site, without `www.`: where it goes, types or signs in. */
+  site?: string;
+  /** The same names, in this currency, and never more than this. */
+  pays?: Payment;
+  /** An empty version is any. */
+  installs?: Installed[];
+  /** What it is about, for the reader of the order. Each time only the bot is compared. */
+  tells?: { bot?: string; what: string };
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */
@@ -204,8 +220,8 @@ export interface StoredFacts extends EffectFacts {
   installs?: Installed[];
   /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
   sites?: Place;
-  /** Of an act that tells another bot something private: which one, and only the sentences that tell it. */
-  tells?: { bot: string; what: string };
+  /** Of an act that tells something private: the bot, or none where a person gets the message, and only the sentences that tell it. */
+  tells?: { bot?: string; what: string };
   /** Of a draft: the amounts, days and numbers in it that nothing of the owner's backs. */
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */

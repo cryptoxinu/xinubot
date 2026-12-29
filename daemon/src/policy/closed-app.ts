@@ -9,11 +9,13 @@ import { freeRule } from './free-list.ts';
  */
 export const WHILE_CLOSED = 'while_closed';
 
-/** In SQL: the ids of such words behind the run `?`: its own, those of its work, and those of whatever handed it on. */
-export const CLOSED_WORDS = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM up JOIN runs r ON r.id = up.id,
+/** In SQL: the ids of the owner's words behind the run `?`: its own, those of its work, and those of whatever handed it on. */
+const BEHIND = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM up JOIN runs r ON r.id = up.id,
     json_each(json_array(r.root_id, r.parent_id)) x WHERE x.value IS NOT NULL)
-  SELECT id FROM messages WHERE run_id IN (SELECT id FROM up) AND role = 'owner'
-    AND proof NOT GLOB 'session:*' AND proof NOT GLOB 'held:*'`;
+  SELECT id FROM messages WHERE run_id IN (SELECT id FROM up) AND role = 'owner'`;
+const CLOSED_WORDS = `${BEHIND} AND proof NOT GLOB 'session:*' AND proof NOT GLOB 'held:*'`;
+/** Those that make up a request: nobody has answered them, or the owner has said that they were theirs. */
+export const ASKED_WORDS = `${BEHIND} AND (proof GLOB 'closed:*' OR proof GLOB 'held:*:*')`;
 
 export const isWhileClosed = ({ t, run }: Pick<Case, 't' | 'run'>): boolean =>
   isLockOn(t) && t.prepare(`${CLOSED_WORDS} LIMIT 1`).get([run.id]) !== undefined;

@@ -73,6 +73,18 @@ test('unlock.session: an order that found no network counts for a day after it w
   assert.equal(g.rows('SELECT id FROM messages').length, before);
 });
 
+test('unlock.session: a phone whose clock is days off orders as any other', async (t) => {
+  const { thread, proof, phone, g } = await lab(t);
+  for (const off of [-3 * 24 * 60 * MINUTE, 3 * 24 * 60 * MINUTE]) {
+    const a = new OpenApp(phone, () => g.clock.now() + off);
+    await a.open();
+    await a.say(thread, 'on a wrong clock');
+    assert.equal(proof(), `session:${a.id}`);
+    await g.clock.advance(25 * 60 * MINUTE);
+    await assert.rejects(a.say(thread, 'a day later'), OVER);
+  }
+});
+
 test('unlock.session: a clock that is set back gives nobody a session', async (t) => {
   const { app, thread, proof, phone, g } = await lab(t);
   // The daemon takes no request from before its own start.

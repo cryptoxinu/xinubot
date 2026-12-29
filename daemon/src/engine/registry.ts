@@ -131,6 +131,15 @@ export const goesByItself = (a: Action): boolean => sentByEngine(a) && (byOwner(
 export const isOrdered = (a: Pick<Action, 'authorisedBy' | 'decision'>): boolean =>
   a.authorisedBy === 'policy' && a.decision.rules.some((r) => r.ruleId === 'order.session');
 
+/** Asked when the time of a sheet is over: a later end for one that has to wait for the owner, or null. */
+export type LastingSheet = (t: Tx, a: Action) => number | null;
+const lasting = new Registry<string, LastingSheet>('lasting sheet');
+export function onSheetDue(name: string, fn: LastingSheet): void {
+  lasting.add(name, fn);
+}
+export const laterEnd = (t: Tx, a: Action): number | null =>
+  lasting.keys().reduce<number | null>((at, name) => at ?? lasting.get(name)?.(t, a) ?? null, null);
+
 /** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
 export function onActionState(tool: string, operation: string, fn: TransitionHook): void {
   hooks.add(`${tool} ${operation} ${hooks.keys().length}`, { tool, operation, fn });
