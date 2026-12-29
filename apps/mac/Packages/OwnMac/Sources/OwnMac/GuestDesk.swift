@@ -37,9 +37,11 @@ import MacCore
   static let stepPause: Double = 0.01
   /// Between two touches of a bot, as a hand would make them. Two clicks within it are a double click.
   static let touchPause: Double = 0.03
-  static let mostKeys = 5
   /// After so long without one picture of what is new, a capture is no still one: the next want is told so.
   static let stuckAfter = 10_000
+
+  static let size = ScreenSize(
+    width: Double(GuestConfiguration.width), height: Double(GuestConfiguration.height))
 
   private struct Capture {
     var want: ScreenLook
@@ -335,7 +337,7 @@ import MacCore
     guard let screen = open() else { return .refused(.unsupported) }
     var next = hands
     let steps: [ScreenStep]
-    do { steps = try next.steps(for: touch) } catch {
+    do { steps = try next.steps(for: touch, on: Self.size) } catch {
       if error == .unsupported, case .text(let text) = touch {
         return await type(text, on: screen, unless: cut)
       }
@@ -438,7 +440,7 @@ import MacCore
       if aim == nil, await inFront().isSecret == true { return .refused(.secret) }
     }
     let touches: [Touch]
-    do { touches = try Self.touches(for: act, at: Self.place(of: act.target, as: aim)) } catch {
+    do { touches = try act.touches(at: act.place(as: aim, on: Self.size)) } catch {
       return .refused(error)
     }
     for (index, touch) in touches.enumerated() {
@@ -458,66 +460,6 @@ import MacCore
     case .element(let one): .aim(sight: one.sight, ref: one.ref)
     case .point(let x, let y): .under(x: x, y: y)
     }
-  }
-
-  /// The middle of what is seen of an element.
-  private static func place(of target: BotAct.Target?, as aim: InsideAim?) -> ScreenPoint? {
-    switch target {
-    case nil: return nil
-    case .point(let x, let y): return ScreenPoint(x: x, y: y)
-    case .element:
-      guard let one = aim?.element else { return nil }
-      let (right, below) = (Double(GuestConfiguration.width), Double(GuestConfiguration.height))
-      let (left, top) = (max(one.x, 0), max(one.y, 0))
-      let (end, foot) = (min(one.x + one.width, right), min(one.y + one.height, below))
-      guard end > left, foot > top else { return nil }
-      return ScreenPoint(x: (left + end) / 2, y: (top + foot) / 2)
-    }
-  }
-
-  private static func touches(
-    for act: BotAct, at place: ScreenPoint?
-  ) throws(DeskFault) -> [Touch] {
-    // It was there, and nothing of it lies on the screen any more.
-    if act.target != nil, place == nil { throw .conflict }
-    let press = { (button: Touch.Button, at: ScreenPoint) -> [Touch] in
-      [
-        .pointer(phase: .down, x: at.x, y: at.y, button: button),
-        .pointer(phase: .up, x: at.x, y: at.y, button: button),
-      ]
-    }
-    switch act.doing {
-    case .text(let text, let replaces):
-      let goThere = place.map { press(.left, $0) } ?? []
-      return goThere + (replaces ? chord(["MetaLeft", "KeyA"]) : []) + [.text(text)]
-    case .keys(let names):
-      guard (1...mostKeys).contains(names.count) else { throw .invalid }
-      return chord(names)
-    default: break
-    }
-    guard let place else { throw .invalid }
-    let move = Touch.pointer(phase: .move, x: place.x, y: place.y, button: .left)
-    switch act.doing {
-    case .click(let button, let count):
-      guard (1...3).contains(count) else { throw .invalid }
-      return [move] + (0..<count).flatMap { _ in press(button, place) }
-    case .hover: return [move]
-    case .scroll(let dx, let dy): return [.scroll(x: place.x, y: place.y, dx: dx, dy: dy)]
-    case .drag(let toX, let toY):
-      let half = (x: (place.x + toX) / 2, y: (place.y + toY) / 2)
-      return [
-        move, .pointer(phase: .down, x: place.x, y: place.y, button: .left),
-        .pointer(phase: .move, x: half.x, y: half.y, button: .left),
-        .pointer(phase: .move, x: toX, y: toY, button: .left),
-        .pointer(phase: .up, x: toX, y: toY, button: .left),
-      ]
-    case .text, .keys: throw .invalid
-    }
-  }
-
-  private static func chord(_ names: [String]) -> [Touch] {
-    names.map { .key(code: $0, isDown: true) }
-      + names.reversed().map { .key(code: $0, isDown: false) }
   }
 
   // MARK: What only a program inside can do
