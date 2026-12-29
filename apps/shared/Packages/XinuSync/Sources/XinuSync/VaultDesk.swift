@@ -549,6 +549,16 @@ public final class VaultDesk {
     try await choose(VaultWish(of: old), for: new, reason: reason)
   }
 
+  /// Where a program that waits for the owner wants them to sign in. Nil: at no page that may be opened.
+  public func page(for form: CardId) async throws -> URL? {
+    let answer: SecretOnceAnswer = try await get("/secrets/once/\(form)")
+    return URL(string: answer.page).flatMap { $0.scheme == "https" ? $0 : nil }
+  }
+  /// What that page showed. It goes to that program at once or not at all, and into no vault.
+  public func hand(_ code: String, to form: CardId) async throws {
+    _ = try await post("/secrets/once/\(form)", ["value": .string(code)], as: JSONValue.self)
+  }
+
   /// A message with something that was typed under the lock. The thread gets its stand-in.
   public func say(before: String, secret: String, after: String, in thread: ThreadId) async throws {
     let words = VaultGivenWords(threadId: thread, before: before, secret: secret, after: after)

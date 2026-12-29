@@ -111,7 +111,7 @@
         DayServices.log.error("The phone could not show a place reminder.")
       }
     }
-    func exchange(with daemon: Daemon) async throws {
+    func exchange(with daemon: any DayReporting) async throws {
       guard !busy else { return }
       busy = true
       defer { busy = false }

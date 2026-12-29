@@ -11,8 +11,24 @@ public final class Passage: Sendable {
   private let host: @Sendable () -> Int32?
   private let open = Mutex(0)
 
+  /// Whether whoever has come in from that port of the loopback may go on.
+  private let isFor: @Sendable (UInt16) -> Bool
+
   /// `host` calls the port of the relay at the host. Nil while nothing answers there.
-  public init(host: @escaping @Sendable () -> Int32?) { self.host = host }
+  public init(
+    isFor: @escaping @Sendable (UInt16) -> Bool = { _ in true },
+    host: @escaping @Sendable () -> Int32?
+  ) {
+    self.isFor = isFor
+    self.host = host
+  }
+
+  /// For everybody but the account for work, whose programs have a way of their own with their own credential (L60, rule 38).
+  /// While nothing but our helper runs there nobody has to be looked for.
+  public static func isNoWork(_ port: UInt16) -> Bool {
+    WorkProcesses.all(of: WorkAccount.number).count <= 1
+      || LoopbackOwner.isOther(than: WorkAccount.number, port: port)
+  }
 
   /// The port it stands at, or nil when the system gives it none. 0 asks for any, in tests only.
   public func stand(at port: UInt16) -> UInt16? {
@@ -35,9 +51,16 @@ public final class Passage: Sendable {
     }
     Thread.detachNewThread { [self] in
       while true {
-        let client = accept(made, nil, nil)
+        var (from, size) = (sockaddr_in(), socklen_t(MemoryLayout<sockaddr_in>.size))
+        let client = withUnsafeMutablePointer(to: &from) {
+          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(made, $0, &size) }
+        }
         // One that went again before its turn is no reason to end.
-        if client >= 0 { pass(client) } else if errno == EBADF || errno == EINVAL { break }
+        if client >= 0 {
+          pass(client, from: UInt16(bigEndian: from.sin_port))
+        } else if errno == EBADF || errno == EINVAL {
+          break
+        }
       }
     }
     return UInt16(bigEndian: at.sin_port)
@@ -67,14 +90,14 @@ public final class Passage: Sendable {
     return at
   }
 
-  private func pass(_ client: Int32) {
+  private func pass(_ client: Int32, from port: UInt16) {
     Wire.quiet(client)
     let isOneTooMany = open.withLock { count in
       count += 1
       return count > Self.mostOpen
     }
     Thread.detachNewThread { [self] in
-      if !isOneTooMany, let far = host() {
+      if !isOneTooMany, isFor(port), let far = host() {
         let back = DispatchGroup()
         back.enter()
         Thread.detachNewThread {

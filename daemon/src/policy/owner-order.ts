@@ -390,6 +390,27 @@ export function reachedBy(c: Case): Reached | undefined {
 
 /** They named this very package, and no other version or manager than what would come. "18" is any 18. */
 function isNamed({ packages = [] }: OwnOrder, words: string, { name, version, manager }: Installed): boolean {
+  // A short owner/name means GitHub alone. Keep the whole path, including case on other hosts.
+  if (manager === 'git') {
+    const names = [name];
+    const short = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(name)?.[1];
+    if (short !== undefined) names.push(short);
+    const matches = packages.some(
+      (p) =>
+        p.version === '' &&
+        (p.manager === '' || p.manager === 'git') &&
+        names.includes(p.name.replace(/\/+$/, '').replace(/\.git$/, '')),
+    );
+    return (
+      matches &&
+      names.some((path) =>
+        new RegExp(
+          `(?:^|[\\s("'“‘])${RegExp.escape(path)}(?:\\.git)?/*(?=$|[\\s)"'”’,;!]|\\.(?:\\s|$))`,
+          'u',
+        ).test(words),
+      )
+    );
+  }
   const said = packages.find((p) => p.name.toLowerCase() === name.toLowerCase());
   if (said === undefined || !stands(words, said.name)) return false;
   const number = said.version.replace(/^\D+/, '');

@@ -290,6 +290,8 @@ struct ComputerView: View {
   @ViewBuilder private var note: some View {
     if model.line == .lost, model.picture != nil {
       Banner(Text("Not connected. Trying again."), symbol: "wifi.exclamationmark")
+    } else if model.status?.state == .awake, model.status?.reason == .ownerInControl {
+      Banner(Text("Giving the Mac back…"), symbol: "arrow.clockwise")
     } else if let check = model.control?.challenge, !model.isMine, !model.isElsewhere {
       Banner(Text("\(check.name) asks if you are a person"), symbol: "person") {
         Pill("Solve it", size: .small, id: "computer.solve") {

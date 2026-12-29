@@ -101,6 +101,7 @@ targets:
         # For the answer of a sign-in in the browser, which comes to 127.0.0.1.
         com.apple.security.network.server: true
         com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
         # For talking to a bot (L26). The app turns the sound into text itself and keeps none of it.
         com.apple.security.device.audio-input: true
         # For reading Apple's Notes on this Mac (R-640), and no other app. macOS asks the owner before the first time.

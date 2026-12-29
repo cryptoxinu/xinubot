@@ -8,6 +8,7 @@ import type { Turn } from '../support/scripted-provider/script.ts';
 import { BACKGROUND } from '../support/whole-daemon.ts';
 import { says } from '../support/x-daemon.ts';
 import {
+  allows,
   drafts,
   fullAccess,
   knowsVoice,
@@ -105,12 +106,23 @@ test('x.owner_order: when nobody could say, the reply waits on one draft', async
   assert.equal(postings(x.x), 0);
 });
 
-for (const several of [true, false]) {
-  test(`x.owner_order: a later draft ${several ? 'is the second ordered post' : 'waits on one card for a single order'}`, async (t) => {
+// A permission for the account lets the first post go. Only a proved order can cover the next one.
+for (const [name, order] of [
+  ['x.owner_order: a later draft is the second ordered post', 'two'],
+  ['x.owner_order: a later draft waits on one card for a single order', 'one'],
+  ['x.asks: two different posts of one order both go, and the same one again is asked about', 'repeat'],
+] as const) {
+  test(name, async (t) => {
+    const several = order !== 'one';
+    const repeat = order === 'repeat';
     const clock = new FakeClock();
     const turns: Turn[] = [];
-    const first = 'The garden opens on Sunday.';
-    const second = several ? 'There is cake by the gate.' : 'Come to the garden on Sunday.';
+    const first = repeat ? 'The garden is open on Sunday.' : 'The garden opens on Sunday.';
+    const second = {
+      one: 'Come to the garden on Sunday.',
+      two: 'There is cake by the gate.',
+      repeat: 'There is cake by the gate at noon.',
+    }[order];
     const read: string[] = [];
     let label = '';
     const x = await xDesk(t, { background: true, modelClock: clock }, (seen) => {
@@ -134,28 +146,50 @@ for (const several of [true, false]) {
     const app = new OpenApp(d.phone, () => d.host.clock.now());
     await app.open();
     knowsVoice(d);
-    await fullAccess(x);
-    await signs(x, 'thing_setting', 'send.public', 'send');
+    if (repeat) await allows(d, x.account);
+    else {
+      await fullAccess(x);
+      await signs(x, 'thing_setting', 'send.public', 'send');
+    }
     label = String(d.rows('SELECT label FROM accounts WHERE id = ?', x.account)[0]?.['label']);
     const words = several
       ? `Post on X from ${label} now: "${first}" and then a second post: "${second}"`
       : `Post once on X from ${label} now: "${first}"`;
     x.texts.push(first, second);
-    const next = drafts(x.account, second, { goes: true });
-    turns.push(drafts(x.account, first, { goes: true }), { events: [{ stall_ms: 1000 }, ...next.events] });
+    const later = (text: string): Turn => ({
+      events: [{ stall_ms: 1000 }, ...drafts(x.account, text, { goes: true }).events],
+    });
+    turns.push(drafts(x.account, first, { goes: true }), later(second));
+    if (repeat) turns.push(later(first));
     const { runId } = await app.say(await d.thread(), words);
-    await until('the next draft waits for the first post', () => clock.waiting > 0);
-    await x.out();
-    assert.deepEqual(standing(x), [first]);
-    await clock.advance(1000);
+    // Finish each send and its Undo time before the bot writes the next draft.
+    for (const sent of repeat ? [[first], [first, second]] : [[first]]) {
+      await until('the next draft waits for the previous post', () => clock.waiting > 0, 30_000);
+      await x.out();
+      assert.deepEqual(standing(x), sent);
+      await clock.advance(1000);
+    }
     assert.equal(
       await d.settled(runId as string),
-      several ? 'succeeded' : 'needs_owner',
+      order === 'two' ? 'succeeded' : 'needs_owner',
       d.lines.slice(-6).join(''),
     );
     await x.out();
     assert.deepEqual(standing(x), several ? [first, second] : [first]);
     assert.ok(read.some((text) => text.includes('"x_posts_already_sent":1') && text.includes(second)));
+    if (repeat) {
+      const cards = x.cards();
+      assert.deepEqual(
+        cards.map((c) => [c.text, c.state]),
+        [
+          [first, 'sent'],
+          [second, 'sent'],
+          [first, 'open'],
+        ],
+      );
+      assert.equal(postings(x.x), 2);
+      waitsForDraft(x, cards[2] ?? assert.fail('no repeated draft'));
+    }
     if (!several) {
       const card = x.cards()[1] ?? assert.fail('no second draft');
       waitsForDraft(x, card);
