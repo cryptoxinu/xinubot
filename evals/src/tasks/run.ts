@@ -277,12 +277,13 @@ export const leftBehind = (
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
   proposals: d
-    .rows("SELECT id, kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
+    .rows("SELECT id, kind, target, change, source FROM proposals WHERE state = 'open' ORDER BY id")
     .map((p) => ({
       id: String(p['id']),
       kind: String(p['kind']),
       target: String(p['target']),
       change: String(p['change']),
+      source: String(p['source']),
     })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY rowid').map((r) => String(r['bot'])),
   prompts:

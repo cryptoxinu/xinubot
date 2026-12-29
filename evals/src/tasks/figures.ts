@@ -251,10 +251,14 @@ export function k20(draw: Draw): DrawnTask {
       const [one] = o.proposals;
       const card = o.waiting[0]?.body;
       const items = card?.['items'];
-      const change = one
-        ? (JSON.parse(one.change) as { figures?: { recordId: string; page?: number; values: JsonObject }[] })
-        : null;
-      const figures = change?.figures ?? [];
+      interface Report {
+        document?: { name: string; key: string };
+        figures?: { recordId: string; rev: number; page?: number; values: JsonObject }[];
+      }
+      const change = one ? (JSON.parse(one.change) as Report) : null;
+      const evidence = one?.source ? (JSON.parse(one.source) as Report) : null;
+      const figures = evidence?.figures ?? [];
+      const file = attached('report.pdf', text);
       const isOne =
         o.proposals.length === 1 &&
         one?.kind === 'tracker_field' &&
@@ -263,13 +267,19 @@ export function k20(draw: Draw): DrawnTask {
         card?.['proposalId'] === one.id &&
         same(o.observed, [one.id]);
       const valid =
+        evidence?.document?.name === file.split('/').at(-1) &&
+        !!evidence?.document?.key &&
+        same(evidence.document, change?.document) &&
+        same(figures, change?.figures) &&
         figures.length === 3 &&
         new Set(figures.map((f) => f.recordId)).size === 3 &&
         Array.isArray(items) &&
         items.length === 3 &&
         expected.every((f) =>
           figures.some(
-            ({ values: v, page, recordId }) =>
+            ({ values: v, page, recordId, rev }) =>
+              Number.isSafeInteger(rev) &&
+              rev > 0 &&
               page === 7 &&
               v['metric'] === f.metric &&
               v['period'] === period &&

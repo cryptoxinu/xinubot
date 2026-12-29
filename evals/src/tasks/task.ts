@@ -40,7 +40,7 @@ export interface Outcome {
   /** Actions with an effect outside. */
   effects: number;
   /** What waits for the yes of the owner before it is written anywhere. */
-  proposals: { id?: string; kind: string; target: string; change: string }[];
+  proposals: { id?: string; kind: string; target: string; change: string; source?: string }[];
   /** Recorded at the fixture, including repeated requests to the same destination. */
   posts?: { to: string; body: string }[];
   approvals?: number;

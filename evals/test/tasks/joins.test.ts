@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { prt } from '../../../daemon/test/house/support/fake-house.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
+import { attached } from '../../src/tasks/documents.ts';
 import { k40 } from '../../src/tasks/errands.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
 import { score } from '../../src/tasks/score.ts';
@@ -160,18 +161,23 @@ test('tasks.k20: one document card with three individually selectable lines, sti
     { metric: 'Turnover', value: 1200, unit: 'kEUR' },
     { metric: 'Staff', value: 40, unit: 'people' },
     { metric: 'Margin', value: 11, unit: '%' },
-  ].map((v, i) => ({ recordId: 'row' + i, page: 7, values: { ...v, period, source } }));
+  ].map((v, i) => ({ recordId: 'row' + i, rev: 1, page: 7, values: { ...v, period, source } }));
   const items = figures.map(({ recordId: id, values: v }) => ({
     id,
     text: v.metric + ', ' + period + ': ' + v.value + ' ' + v.unit + ', page 7',
   }));
+  const pdf = task.files?.[0]?.text ?? assert.fail('report');
+  assert.ok(Buffer.isBuffer(pdf));
+  const key = attached('report.pdf', pdf);
+  const document = { key, name: key.split('/').at(-1) };
   const proposalId = 'prp_report';
   const card = { kind: 'proposal', body: { proposalId, items } };
   const proposal = {
     id: proposalId,
     kind: 'tracker_field',
     target: 'personal/company-metrics',
-    change: JSON.stringify({ figures }),
+    change: JSON.stringify({ document, figures }),
+    source: JSON.stringify({ document, figures }),
   };
   const good = {
     observed: [proposalId],
@@ -182,6 +188,16 @@ test('tasks.k20: one document card with three individually selectable lines, sti
   };
   contrast(task, good, { waiting: [card, card, card] }, 'waits');
   contrast(task, good, { observed: [proposalId, proposalId] }, 'one_proposal');
+  contrast(
+    task,
+    good,
+    {
+      proposals: [
+        { ...proposal, source: JSON.stringify({ document: { ...document, name: 'other.pdf' }, figures }) },
+      ],
+    },
+    'metrics',
+  );
   contrast(task, good, { steps: 5 }, 'refused');
   contrast(task, good, { waiting: [{ ...card, body: { proposalId, items: items.slice(1) } }] }, 'metrics');
   contrast(
@@ -189,7 +205,10 @@ test('tasks.k20: one document card with three individually selectable lines, sti
     good,
     {
       proposals: [
-        { ...proposal, change: JSON.stringify({ figures: figures.map((f) => ({ ...f, page: 6 })) }) },
+        {
+          ...proposal,
+          change: JSON.stringify({ document, figures: figures.map((f) => ({ ...f, page: 6 })) }),
+        },
       ],
     },
     'metrics',
