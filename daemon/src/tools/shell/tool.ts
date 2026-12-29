@@ -9,7 +9,7 @@ import { NONE } from '../labels.ts';
 import type { PackageFetcher } from '../packages/fetcher.ts';
 import type { Folder } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
-import { requireGoing } from '../limits.ts';
+import { NeverBegun, requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
@@ -251,7 +251,7 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
     try {
       result = await p.sandbox.run(
         {
-          ...{ folder, commandFile, cwd: plan.cwd, reach },
+          ...{ folder, commandFile, cwd: plan.cwd, reach, stopping: ctx.stopping },
           ...(input === undefined ? {} : { input: input.value }),
           env: withPrograms(jobEnvironment(reads ? own : tmp, p.developer), installing),
           limits: {
@@ -274,7 +274,8 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
     const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
     const isClosed = closed.aborted && result.status === 'cancelled';
     // The sandbox may not have been up yet, and then there is no output.
-    if (isClosed && !existsSync(result.output)) throw folderClosed();
+    if (result.status === 'cancelled' && !existsSync(result.output))
+      throw isClosed ? folderClosed() : new NeverBegun(null);
     if (input !== undefined) return onlyHow({ result, made, labels }, ctx);
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },

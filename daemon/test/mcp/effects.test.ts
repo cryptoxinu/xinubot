@@ -197,6 +197,17 @@ test('effects.once: a server that cannot be reached got nothing, so the action h
   assert.equal(s.calls.length, 0);
 });
 
+test('effects.once: a stop while the server is asked for its tools keeps the call from going out', async (t) => {
+  const { x, s, w } = await lab(t);
+  const asked = await x.call(w, make, { title: 'Too late' });
+  // The list is old by now, so it is asked for first.
+  await x.clock.advance(6 * 60_000);
+  s.before = (m) => Promise.resolve(void (m['method'] === 'tools/list' && x.e.cancel(w.run.id, 'owner')));
+  await x.answer(w, asked).catch(() => null);
+  assert.equal(s.calls.length, 0);
+  assert.equal(x.action(x.actionOf(asked).id).state, 'failed');
+});
+
 for (const [point, sent] of [
   ['after_dispatch_commit', 0],
   ['before_receipt_commit', 1],

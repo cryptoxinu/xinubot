@@ -414,10 +414,17 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
   const w = await x.p.atWork();
   const parser = await shellParser();
   let started = 0;
+  const stop = new AbortController();
   const sandbox: SandboxRunner = {
     available: () => Promise.resolve(true),
-    run: () => {
+    run: ({ folder, stopping }) => {
       started += 1;
+      if (stopping === stop.signal) {
+        // As when the stop comes while the sandbox is put up: it has not begun, and there is no output.
+        stop.abort();
+        const used = { memoryBytes: 0, cpuMs: 0 };
+        return Promise.resolve({ status: 'cancelled', output: join(folder, 'output'), durationMs: 1, used });
+      }
       return Promise.reject(new Error('it started'));
     },
     serve: () => Promise.reject(new Error('no server is started here')),
@@ -445,4 +452,6 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
   assert.equal(started, 0);
   await assert.rejects(go(signal), /it started/);
   assert.equal(started, 1, 'without a stop it does');
+  await assert.rejects(go(stop.signal), NeverBegun);
+  assert.equal(started, 2);
 });

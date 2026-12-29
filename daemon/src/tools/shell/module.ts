@@ -69,10 +69,15 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     for (const runId of alive) files.hold(runId);
     if (alive.length > 0) return later(h, mac, signal);
     files.releaseAll();
-    const worked =
-      holes.length > 0
-        ? holes
-        : await (o.canary ?? canary)(mac, join(workspaces, '.canary', 'jobs', 'one'), signal);
+    let worked = holes;
+    if (holes.length === 0)
+      try {
+        worked = await (o.canary ?? canary)(mac, join(workspaces, '.canary', 'jobs', 'one'), signal);
+      } catch (e) {
+        // It has left something, so the next look is under way already, and that one tries again.
+        if (finds === before) throw e;
+        return h.log.error('shell.canary', e);
+      }
     if (signal.aborted) return;
     const isUnknown = worked.length > 0 && worked.every((word) => word === UNFINISHED);
     if (!isUnknown) holes = worked;

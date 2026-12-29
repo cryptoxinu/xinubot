@@ -62,6 +62,8 @@ export interface Job {
   input?: Uint8Array;
   /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
   background?: true;
+  /** After it the command does not begin any more. One that has begun goes on until its signal ends it. */
+  stopping?: AbortSignal;
 }
 export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -403,7 +405,7 @@ class RunningJob {
     if (kept === null) throw unavailable();
     this.#keeper = kept.keeper;
     // The keeper can take seconds to come up.
-    if (signal.aborted) return false;
+    if (signal.aborted || this.#job.stopping?.aborted === true) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
     const isPeakBound = limits.isPeakBound === true && this.#up === null;
