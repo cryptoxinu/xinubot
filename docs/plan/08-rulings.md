@@ -10624,3 +10624,19 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-723. A Mac folder has one choice on the Mac and one signed grant per space.** The owner picks a
+folder and a ceiling of read or change in Xinu Host. In the app they name or tap that choice and sign
+the path, space and access. A new selection at the same path cannot revive a signature for the old
+one. Either side may close it. The file tools work for jobs while the chat app is closed. A file named
+with @ travels as an attachment, so closing the folder later stops further reads but does not recall
+the copy the owner sent.
+
+A list of moves uses the existing move operation. Before starting it checks each source and destination,
+including collisions with other names in the list. A rename on disk is indivisible. A set of renames
+is not. The answer reports the completed pairs and those left where they were, and the change notice
+puts the run back together. Renaming ordinary files in place in one signed, owner-only folder uses the
+same reversible-file permission as an edit. Moving between audiences still goes through the store check.
+
+*Tests:* `files.rename`, `folder mentions`, `folder choice and signature`, `chosenFolder`,
+`phone.guest_mentions`, `phone.log`, `daemon.google_picked`, `sent`, `sheet.along`.
