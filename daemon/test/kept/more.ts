@@ -4,11 +4,15 @@ import { sha256Hex } from '@xinu/proto/signing';
 import {
   validateComputerChanged,
   validateComputerInfo,
+  validateFindStateAnswer,
   validateNoticeCard,
   validateReadyDone,
   validateSecondOpinionAsked,
 } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { Finds } from '../../src/finders/book.ts';
+import { BILL } from '../finders/support/lab.ts';
+import { switchOff, withSteps } from '../health-days/support/lab.ts';
 import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
@@ -21,17 +25,23 @@ import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
-import { type Said, allEvents } from './said.ts';
+import { NO_LOCK, type Said, allEvents } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
 const NEEDS_PAGE = 'needs a page with a field for a password, in a browser';
+const HOSTED = 'only where the computer is that of another person';
 const NOT_DONE = 'no part does this yet';
 /** The routes that do something and that nobody calls here, each with its reason. A new one needs a call or a reason. */
 export const UNDONE: Readonly<Record<string, string>> = {
   'POST /pair/complete': 'the phone is paired before the first part begins',
   'POST /pair/successor': NEEDS_OTHER,
   'POST /devices/enrol': NEEDS_OTHER,
+  'POST /recovery/proof': HOSTED,
+  'POST /installation/notice': HOSTED,
+  'POST /installation/ready': HOSTED,
+  'POST /installation/retire': HOSTED,
+  'POST /backup/relay/carried': HOSTED,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
@@ -39,9 +49,13 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
+  ...{ 'POST /lock/unlock': NO_LOCK, 'POST /lock/pin': NO_LOCK, 'POST /lock/requests/{id}': NO_LOCK },
+  'POST /accounts/{id}/x-looked': 'only for an account at X, and here there is none',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
+  'PUT /owner-place': NEEDS_OTHER,
+  'DELETE /owner-place': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
   'POST /host/readiness/{id}/leave': 'only for a row that is wrong, and here none was read',
   'POST /host/restart/prepare': 'it stops everything until the Mac was restarted',
@@ -49,17 +63,15 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
-  'POST /entities/{id}/merge': NOT_DONE,
-  'POST /entities/{id}/split': NOT_DONE,
   'POST /entities/{id}/voice': NOT_DONE,
-  'POST /wiki/{space}/pages': NOT_DONE,
-  'POST /wiki/{space}/sources': NOT_DONE,
-  'PUT /wiki/{space}/pages/{id}/lines/{line}': NOT_DONE,
   'POST /vault/items/{id}/use': NOT_DONE,
+  'POST /vault/items/{id}/edge': 'only for a password whose end is in doubt, and here each is sure',
   'POST /vault/save': NOT_DONE,
   'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
   'POST /house/act': NOT_DONE,
+  'POST /house/act/signed': NOT_DONE,
   'POST /house/find': NOT_DONE,
+  'POST /house/look': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,
   'POST /house/remove': NOT_DONE,
 };
@@ -73,6 +85,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
+  'installation.changed': HOSTED,
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',
@@ -96,6 +109,22 @@ async function doesMore(w: World): Promise<void> {
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
     ledger: () => phone.call('POST', '/sync/ledger', { entries: [] }),
+    async noticing() {
+      // No mailbox is connected here. Offer one bill after packing, then answer it as the phone does.
+      const finds = new Finds(d.host);
+      const now = d.host.clock.now();
+      const day = 24 * 60 * 60_000;
+      const bill = { ...BILL, showsAt: now, clock: now + 10 * day, endsAt: now + 24 * day };
+      assert.equal(
+        d.store.tx((t) => finds.offer(t, bill)),
+        'made',
+      );
+      const id = only("SELECT id FROM finds WHERE kind = 'bill'");
+      const answer: unknown = await phone.change('POST', `/finds/${id}/state`, { state: 'dismissed' });
+      assert.ok(validateFindStateAnswer(answer));
+      assert.deepEqual([answer.find.id, answer.find.state], [id, 'dismissed']);
+      assert.deepEqual(await phone.change('POST', '/finds/noticing', { on: false }), { on: false });
+    },
     async computer() {
       const path = `/computers/${SCREEN}`;
       const asleep = await phone.change('POST', `${path}/stop`);
@@ -222,6 +251,10 @@ async function doesMore(w: World): Promise<void> {
       );
       await app.enable(ref);
       await phone.change('POST', '/automations/primary/parcel/hooks/parcel/key');
+    },
+    async numbers() {
+      await withSteps(d);
+      await switchOff(d);
     },
     async models() {
       const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");

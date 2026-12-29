@@ -35,7 +35,8 @@ struct YouPage: View {
           }
           if let next = roster.setUp.next, roster.setUp.isUnfinished {
             PageCard(
-              "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
+              "checklist", "Set up", line: SetUpWords(next, host: workspace.hostedBy).title,
+              id: "you.setup"
             ) { go(.setUp) }
           }
           PageCard(
@@ -54,6 +55,17 @@ struct YouPage: View {
           PageCard("repeat", "Routines", line: RoutineWords.card, id: "you.routines") {
             go(.surface(RoutinesSurface.route()))
           }
+          PageCard(
+            "clock", "Your hours", line: "What morning and evening mean for reminders",
+            id: "you.day_hours"
+          ) { go(.surface(SurfaceRoute(surface: DayHoursSurface.id))) }
+          PageCard(
+            "eye", "What your bots notice", line: "Bills, promises and who waits for you",
+            id: "you.noticing"
+          ) { go(.surface(SurfaceRoute(surface: NoticingSurface.id))) }
+          PageCard(SystemWords.symbol, "Systems", line: SystemWords.card, id: "you.systems") {
+            go(.surface(SystemsSurface.route()))
+          }
           PageCard("lightbulb", "Ideas", line: IdeaWords.card, id: "you.ideas") {
             go(.surface(IdeasSurface.route()))
           }
@@ -65,6 +77,14 @@ struct YouPage: View {
           PageCard(
             "lock", "Vault", line: VaultWords.summary(workspace.secrets.content), id: "you.vault"
           ) { go(.vault) }
+          if !isTryOut, let lock = workspace.lock?.known {
+            PageCard(
+              "checkmark.shield", "Lock",
+              line: LockWords.card(isOn: lock.isOn, hasPin: lock.hasPin), id: "you.lock"
+            ) {
+              go(.surface(LockSurface.page))
+            }
+          }
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
@@ -108,10 +128,23 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }
+          if let host = workspace.hostedBy, !isTryOut {
+            PageCard(
+              "person.2", "Whose computer", line: "\(host) runs it", id: "you.hosted"
+            ) { go(.surface(HostedSurface.page)) }
+          }
           if !isTryOut {
+            PageCard("heart", "From your phone", line: fromPhone, id: "you.from_phone") {
+              go(.fromPhone)
+            }
             PageCard(
               Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
             ) { go(.mac) }
+            if workspace.nearMe.isPossible {
+              PageCard(
+                "location", "Near me", line: NearMeWords(workspace.nearMe).card, id: "you.near_me"
+              ) { go(.nearMe) }
+            }
             PageCard(
               Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
               line: String(localized: workspace.approving.short),
@@ -160,12 +193,18 @@ struct YouPage: View {
     }
   }
 
+  private var fromPhone: String {
+    guard workspace.healthDays.state != nil else { return "Not known yet" }
+    return workspace.healthDays.isOn ? "Numbers a day from Health" : "Nothing yet"
+  }
+
   private var mac: String {
     switch workspace.link {
     case .live: "Connected"
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .tooOld, .updateWaits, .noticeWaits, .clock, .notVerified, .notListed, .revoked:
+      "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }

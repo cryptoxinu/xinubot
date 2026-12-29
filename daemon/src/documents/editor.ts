@@ -49,10 +49,12 @@ FAULT: defineFaultPoints('L45b', POINTS);
 
 /**
  * Code makes the change, for a tracker that the owner keeps in step with this file (L94, rule 12). It goes into the file
- * itself or nowhere, and no conversation hears of what stands there. `labels`: what the values bring with them.
+ * itself or nowhere, and no conversation hears of what stands there. `labels`: what the values bring with them. `records`: the
+ * rows that they are from, with which what is kept of the edit goes.
  */
 export interface ByCode {
   labels: Labels;
+  records?: readonly string[];
 }
 /** What a tool asks for. `to` of a changed table: in the place of the old file unless a copy was asked for. */
 export type EditAsk =
@@ -128,6 +130,8 @@ export interface Plan {
   undoes?: string;
   /** Where the file itself cannot be changed after all, nothing is: no copy is made. */
   isOnlyThere?: true;
+  /** The rows of a tracker whose values it writes. */
+  records?: readonly string[];
 }
 export interface Edited {
   answer: JsonObject;
@@ -136,8 +140,11 @@ export interface Edited {
   labels: Labels;
   origin: Origin;
   pictures: Buffer[];
-  /** Whether the new bytes were read at their place afterwards. */
-  isSeen: boolean;
+  /**
+   * `written`: the new bytes were read at their place afterwards. `crossed`: somebody saved over them at once, so they stand
+   * nowhere. `unseen`: nobody could read what stands there.
+   */
+  seen: Seen;
 }
 
 /**
@@ -297,17 +304,19 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
 
   /** What became of an action after a stop: the files themselves say it. */
-  async outcome(actionId: string): Promise<'applied' | 'not_applied' | 'unknown'> {
+  async outcome(actionId: string): Promise<'applied' | 'in_part' | 'not_applied' | 'unknown'> {
     const { journal } = this.#p;
     const row = journal.ofAction(actionId);
-    // It is written down before the first byte of the file.
-    if (row === null) return 'not_applied';
+    // It is written down before the first byte of the file. No set has these rows, so after a restore that proves nothing.
+    if (row === null) return journal.standing(actionId).isOfNow ? 'not_applied' : 'unknown';
     // It is too old for anything to be left of it but its days.
     if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();
-    if (row.state !== 'staged') return 'applied';
+    if (row.state !== 'staged' && row.state !== 'overwritten') return 'applied';
     const now = await digestAt(row);
     if (now === undefined) return 'unknown';
+    // Somebody saved over it once already. Only what stands there now says whether the copy of it is whole.
+    if (row.state === 'overwritten') return now === row.afterTag ? 'applied' : 'in_part';
     return (await journal.settle(row.id, digestAt))
       ? 'applied'
       : now === row.beforeTag || now === null
@@ -361,7 +370,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
 
     if ('onSigned' in ask && ask.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
     const source = await this.#source(ask.path, ctx);
-    const change = changeOf(ask, context.untrusted);
+    // A sign before a text would come back out of the file as a part of it, so code writes it as it is or not at all.
+    const change = changeOf(ask, context.untrusted && codeOf(ask) === undefined);
     const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
     const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
     let done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
@@ -434,7 +444,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (isUnchecked && !this.#p.journal.isOurs(at.real, now.sha256)) return beside(NOT_CHECKED);
     return this.#placed(ask, ctx, {
       ...{ ...draft, kind: 'in_place', at, old: now },
-      ...(byCode === undefined ? {} : { isOnlyThere: true }),
+      ...(byCode === undefined ? {} : { isOnlyThere: true, records: byCode.records ?? [] }),
     });
   }
 
@@ -680,6 +690,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         ...{ path: plan.at.real, beforeTag: plan.beforeTag, afterTag: plan.tag, ownFlag: plan.ownFlag },
         isAltered: plan.isAltered,
         ...{ diff: plan.lines as unknown as Json[], labels: plan.labels },
+        ...(plan.records === undefined ? {} : { records: plan.records }),
       },
       plan.kind === 'in_place' && plan.at.inWorkspace !== undefined ? (plan.old?.data ?? null) : null,
     );
@@ -750,7 +761,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...plan.told,
     };
     const { tag, labels, origin, pictures } = plan;
-    return { answer, path: at.real, tag, labels, origin, pictures, isSeen };
+    return { answer, path: at.real, tag, labels, origin, pictures, seen };
   }
 
   /** Writes the new bytes. In a folder of the owner through the keeper alone. */

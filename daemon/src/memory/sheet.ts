@@ -4,9 +4,9 @@ import type { Clock } from '../ports.ts';
 import { dayIn } from './dates.ts';
 import { knownLines } from './known-lines.ts';
 import { isOldChat, oldChat, oldChatsOf, searchOldChats } from './old-chats.ts';
-import { NONE_VALUE, factOf } from './ledger.ts';
+import { NONE_VALUE, factOf, inDoubt } from './ledger.ts';
 import { lineOf } from './rivals.ts';
-import { spoken } from './predicates.ts';
+import { spokenToOwner } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
 import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
 import { HIDDEN, between } from './tombstones.ts';
@@ -134,12 +134,13 @@ function item(r: Reader, f: Fact): JsonObject {
   const beside = besideIt(r, f);
   const thread = r.prepare('SELECT thread_id AS id FROM messages WHERE id = ?').get([f.source ?? ''])?.['id'];
   return {
-    ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: spoken(f.predicate), value: f.value },
+    ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: spokenToOwner(f.predicate), value: f.value },
     ...(f.reason === null ? {} : { reason: f.reason }),
     ...(f.due === null ? {} : { due: f.due }),
     ...(f.open === null ? {} : { open: f.open }),
     ...{ scope: f.scope, since: f.validFrom, origin: f.origin, source: f.source ?? f.id },
-    ...{ knownTo: f.knownTo, knownBy: f.knownBy, sensitive: f.sensitive, unsure: f.unsure },
+    ...{ knownTo: f.knownTo, knownBy: f.knownBy, sensitive: f.sensitive },
+    unsure: f.unsure || inDoubt(r, [f.id]).has(f.id),
     ...(f.validTo === null ? {} : { closed: true, until: f.validTo }),
     ...(typeof gone === 'string' ? { forgotten: true, tombstoneId: gone } : {}),
     ...(f.vaultRef === null ? {} : { vaultRef: f.vaultRef }),

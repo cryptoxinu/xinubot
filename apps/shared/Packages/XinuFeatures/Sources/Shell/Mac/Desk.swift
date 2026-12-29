@@ -25,6 +25,7 @@ public final class Desk {
   public nonisolated static let comparison = "comparison"
   public nonisolated static let vault = "vault"
   public nonisolated static let routines = "routines"
+  public nonisolated static let systems = SystemsSurface.id
   public nonisolated static let canDo = "can-do"
 
   public internal(set) var spot: Spot?
@@ -217,7 +218,10 @@ public final class Desk {
   var isInSettings: Bool {
     guard case .page(let place)? = spot else { return false }
     return switch place {
-    case .thread, .inbox, .bot, .card, .view, .rooms, .newBot, .access(.some), .memory(.some): false
+    case .thread, .inbox, .today, .heldBack, .activity, .bot, .card, .view, .rooms, .newBot,
+      .access(.some),
+      .memory(.some):
+      false
     case .library: library?.scope.bot == nil
     default: true
     }

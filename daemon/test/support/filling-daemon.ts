@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { DigestCard, Json, JsonObject, Labels } from '@xinu/proto';
+import type { DigestCard, JsonObject, Labels } from '@xinu/proto';
 import { folderOf } from '../../src/bots/recipe.ts';
 import { documentsModule } from '../../src/documents/module.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { starter } from '../../src/bots/starters.ts';
 import { NEAR_MS, PRECISION_MS } from '../../src/connectors/mail/news.ts';
+import type { Automation } from '../../src/scheduler/automation.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import type { Eyes } from '../pictures/support/eyes.ts';
+import { automationApp } from './automation-app.ts';
 import { signed } from './engine-start.ts';
 import { samAtWork } from './fake-auth/profiles.ts';
 import type { Mail, MailBox } from './fake-mail/box.ts';
@@ -16,6 +18,7 @@ import { textOf } from './loop-lab.ts';
 import { type MailDaemon, knowsWhose, mailDaemon, switchMail } from './mail-daemon.ts';
 import { until } from './model-lab.ts';
 import type { ScriptEvent, Seen, Turn } from './scripted-provider/script.ts';
+import { onPlain } from './plain-runner.ts';
 
 // A bot of those that ship whose tracker fills itself from mail, as its recipe makes it, in the daemon as it ships.
 
@@ -126,7 +129,9 @@ export async function fillingDaemon(
       : {
           fixtures: o.eyes.fixtures,
           swap: (module, folder) =>
-            module.name === 'documents' ? documentsModule({ folder, sandbox: new PlainRunner() }) : module,
+            module.name === 'documents'
+              ? onPlain((sandbox) => documentsModule({ folder, sandbox }), new PlainRunner())
+              : module,
         }),
   });
   const { d } = m;
@@ -150,6 +155,7 @@ export async function fillingDaemon(
     });
     signed(tx, { kind: 'bot_permission', key: `${o.bot}.spaces`, value: [o.space], at });
   });
+  const owner = automationApp(d.phone, o.bot);
   for (const { slug, automation } of recipe.automations.filter((a) => o.only.includes(a.slug))) {
     const trigger = automation['trigger'] as JsonObject;
     const kind = trigger['kind'];
@@ -164,13 +170,7 @@ export async function fillingDaemon(
         ? {}
         : { tools: ((automation['tools'] ?? []) as string[]).filter((name) => !o.lacks?.includes(name)) }),
     } as JsonObject;
-    const path = `/automations/${o.bot}/${slug}`;
-    const made = await d.phone.change('PUT', path, { automation: mine });
-    if (made['free'] !== true) {
-      const items = [made['ref']] as Json;
-      const authority = d.phone.own({ kind: 'automation', items, purpose: 'enable' });
-      await d.phone.change('POST', '/automations/enable', { authority: authority as unknown as Json });
-    }
+    await owner.on(mine as unknown as Automation);
   }
   /** When the last look that came to its end began. */
   const place = (source: string, field: string): number => {

@@ -49,6 +49,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
   mandate_drafts: { why: 'new', state: 'open' },
   automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
+  owner_attempts: { id: 'try_1', way: 'siri', kind: 'while_closed', count: 1 },
+  standing_orders: { bot: 'primary', automation: 'planted', people: JSON.stringify([CANARY]) },
   watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },
@@ -73,6 +75,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok' },
   collections: { space: 'work', slug: 'planted' },
+  finds: { kind: 'bill', state: 'told', stage: 'found' },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
   model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
@@ -89,9 +92,19 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     id: ITEM,
     origin: 'owner',
   },
-  vault_versions: { item_id: ITEM, version: 1 },
+  // Given in a talk that every device sees, as the card names nothing else.
+  vault_versions: { item_id: ITEM, version: 1, source_thread: '' },
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
+  vault_uses: {
+    id: ulid('act', 9),
+    item_id: ITEM,
+    version: 1,
+    origin: 'owner',
+    under: 'once',
+    phase: 'asked',
+    held: 'held',
+  },
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },
   systems: { bot: 'primary', slug: 'planted', state: 'removed' },
@@ -101,7 +114,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     ...{ bot: 'primary', slug: 'planted', side: 'buy', state: 'open' },
     ...{ quantity: 1, limit_micro: 1, fill_micro: 1, cost_micro: 1 },
   },
-  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1 },
+  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1, per: 1 },
+  system_pages: { bot: 'primary', slug: 'planted', view: VIEW_BODY },
   contact_times: { kind: 'mail' },
   extracted_items: { kind: 'mail', state: 'done' },
   doc_files: { kind: 'xlsx' },
@@ -130,6 +144,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
   house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
   house_days: { part_id: HOUSE_PART, meter_sum: 1 },
+  health_days: { kind: 'steps', unit: 'count', value: 1 },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{
@@ -179,6 +194,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     doc_edits: 'dce',
     file_jobs: 'fjb',
     find_picks: 'fpk',
+    finds: 'fnd',
     wishes: 'wsh',
   },
 };
@@ -210,6 +226,8 @@ export const tablesOfAccounts = (x: MemoryTest): string[] => [
 function plantRows(x: MemoryTest, t: Tx, from?: string): void {
   const only = from === undefined ? null : new Set(tablesOfAccounts(x));
   const { db } = openOf(t);
+  // An order of a routine comes before the routine in the list of tables.
+  db.prepare('PRAGMA defer_foreign_keys = ON').run();
   const run =
     x.count('SELECT count(*) FROM runs') > 0 ? String(db.prepare('SELECT id FROM runs').get()?.['id']) : '';
   const thread = String(db.prepare('SELECT thread_id FROM runs').get()?.['thread_id']);

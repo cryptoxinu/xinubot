@@ -6,10 +6,11 @@ import type { Tx } from '../store/index.ts';
 import { sameHandle } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import { type MetricClaims, claimsOf, figuresFor } from './claims.ts';
-import { type StoredDrafts, flagged } from './drafts.ts';
+import { type StoredDrafts, claimed, contextAfterEdit, flagged } from './drafts.ts';
 import { givenIn } from './figures.ts';
 import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
+import { byOwnersHand } from './owner-acts.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { targetBuilder } from './ports.ts';
 import { peopleIn, retarget } from './retarget.ts';
@@ -60,17 +61,16 @@ export function draftEditor(o: EditorParts): Editor {
     // What the model did not know is for the owner to see to once they write themselves.
     const missing = isOther ? [] : d.context.missing;
     const given = givenIn(t, drafts, d, text);
-    const { claims, open } = claimsOf(o.metricClaims(), { space: d.space, text, figures, missing, given });
+    const state = claimsOf(o.metricClaims(), { space: d.space, text, figures, missing, given });
+    const { claims } = state;
     const language = (isOther ? languageOf(text) : null) ?? d.language;
     const known = hasList(book.voices(t).antislop, language);
-    const context = [
-      ['claim_open', open.length > 0, open.join('. ')] as const,
-      ['other_language', !known] as const,
-    ].reduce<DraftContext>((c, [flag, on, note]) => flagged(c, flag, on, note), {
-      ...without(moved.context, 'notSent', 'canSend', 'copies'),
-      ...{ missing, untouched: text === modelText, touched: true as const },
+    const changed: DraftContext = {
+      ...byOwnersHand(t, contextAfterEdit(moved)),
+      ...{ missing, untouched: text === modelText },
       ...(typeof target['subject'] === 'string' ? { subject: target['subject'] } : {}),
-    });
+    };
+    const context = flagged(claimed(changed, state), 'other_language', !known);
     const { d: saved } = drafts.save(
       t,
       {

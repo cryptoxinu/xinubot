@@ -223,6 +223,9 @@
       case ("bot", let bot?): open(bot)
       case ("inbox", _): go(.inbox)
       case ("page", let bot?): go(to: .bot(bot))
+      case ("today", _): go(to: .today)
+      case ("held_back", _): go(to: .heldBack)
+      case ("activity", _): go(to: .activity)
       case ("rooms", _): go(to: .rooms)
       case ("you", _): go(to: .you)
       case ("mac", _): go(to: .mac)
@@ -246,6 +249,7 @@
       case ("access", let bot): go(to: .access(bot))
       case ("new_bot", _): go(to: .newBot)
       case ("memory", let bot): go(to: .memory(bot))
+      case ("ways", _): go(to: .ways("personal"))
       case ("connections", _): go(to: .surface(SurfaceRoute(surface: "connections")))
       case ("computers", _): go(to: .surface(SurfaceRoute(surface: "computers")))
       case (let surface?, let bot):

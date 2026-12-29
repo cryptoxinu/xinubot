@@ -66,6 +66,29 @@ for (const status of [403, 404])
     },
   );
 
+davTest(
+  'calendar.taken, one of a series that nobody could read after it was taken out is looked for',
+  async (d) => {
+    const { x, dav, home } = d;
+    dav.put(home, 'choir.ics', [
+      ...[`${VIENNA}20270202T190000`, 'DURATION:PT2H', 'SUMMARY:Choir', 'RRULE:FREQ=WEEKLY;COUNT=3;BYDAY=TU'],
+    ]);
+    const second = await named(x, 'Choir', '2027-02-09');
+    const w = await x.atWork();
+    const asked = await x.tool(w, 'delete', { ...second, scope: 'this' });
+    dav.afterWrite = { status: 403, body: '' };
+    const out = await x.answer(w, asked);
+    const { state, stateReason, receiptLevel } = x.actionOf(asked);
+    assert.deepEqual([state, stateReason, receiptLevel], ['confirmed', 'lookup', 'read_back'], textOf(out));
+    assert.equal(dav.writes().length, 1);
+    const left = eventsOf(await look(x, '2027-02-01', '2027-02-28')).map((e) =>
+      (e['when'] as string).slice(4, 14),
+    );
+    assert.deepEqual(left, ['2027-02-02', '2027-02-16']);
+    await w.end();
+  },
+);
+
 both(
   'calendar.made, an event that was moved before anybody looked is found all the same',
   async (x, _, p) => {

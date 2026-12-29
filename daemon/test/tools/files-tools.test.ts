@@ -12,8 +12,9 @@ import {
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
-import { textAt } from '../../src/tools/files/parts.ts';
+import { provably, textAt } from '../../src/tools/files/parts.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import type { Called, ToolContext } from '../../src/tools/types.ts';
@@ -74,6 +75,42 @@ test('files: a bot writes, reads, edits, finds, moves and puts away its own file
   assert.equal(readdirSync(x.trash).length, 1);
   assert.equal(x.p.cards('approval').length, 0);
   assert.deepEqual(labelsOf(x, w.run.threadId).untrusted, false, 'its own words taint nothing');
+});
+
+test('files.same_bytes: saving a whole file unchanged keeps its origin and labels', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  const content = 'Quarterly notes\n';
+  const path = await x.placed(w, 'notes.txt', content);
+  const expectedSha256 = sha256(Buffer.from(content));
+  const done = await x.call(w, 'files_write', { op: 'write', path, content, expectedSha256 });
+  assert.equal(done.isError, false, words(done));
+  const saved = x.p.port('workspace').labelsOf(w.run.id, 'files/notes.txt');
+  assert.deepEqual([saved.origin, saved.labels.untrusted], ['untrusted', true]);
+});
+
+test('files.approved_conflict: a changed file fails before any write even without an outside key', async () => {
+  const approved = { target: { path: 'a.txt' }, payload: new Uint8Array() };
+  await assert.doesNotReject(async () => {
+    const result = await provably({ approved }, () =>
+      Promise.reject(new XinuError('conflict', 'file changed')),
+    );
+    assert.deepEqual([result.isError, result.applied], [true, false]);
+  });
+});
+
+test('files: a change that the owner wanted to see and that no longer fits is refused, and the run goes on', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  x.p.item('thing_setting', '*/*/files_write.write', 'always_ask');
+  const write = (content: string): Promise<Called> =>
+    x.call(w, 'files_write', { op: 'write', path: 'a.txt', content });
+  const c = await write('one');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  await x.placed(w, 'a.txt', 'another', { origin: 'agent' });
+  refusedWith(await x.answer(w, c), 'conflict', /exists; read it first/);
+  assert.equal(x.actionOf(c).state, 'failed');
+  assert.equal((await x.call(w, 'files', { op: 'read', path: 'a.txt' })).isError, false);
 });
 
 test('zones: what each operation may do in each place, with real signatures', async (t) => {

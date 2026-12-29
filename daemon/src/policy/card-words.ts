@@ -1,4 +1,4 @@
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { JsonObject, Labels, VaultPlace } from '@xinu/proto';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { shownHandle } from '../connectors/shared/handles.ts';
 import { depthOf } from '../engine/links.ts';
@@ -10,11 +10,14 @@ import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { PROTECTION } from '../protection/open.ts';
+import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
 import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
+import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
@@ -29,9 +32,11 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
+  'send.replies_per_day': 'By your rules no more messages go out today without being shown to you.',
   'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  while_closed: 'This was asked while your app was closed.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
@@ -51,10 +56,21 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
   'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
-  'tight.untrusted': 'This run has read something from outside that you did not write.',
+  'tight.untrusted': 'This run has read something from outside, and it is not certain that you ordered this.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
   'tight.control': 'Code could not tell what this control does.',
+  'tight.place':
+    'This chat holds what lies around you, and the bot wrote this itself. You see all of it before it goes out.',
+  'look.not_asked': 'You have a second model look at this, and it thinks that you did not ask for this.',
+  'look.wrong_receiver':
+    'You have a second model look at this, and it thinks that this goes to somebody else than you meant.',
+  'look.private':
+    'You have a second model look at this, and it thinks that this tells more than the receiver needs.',
+  'look.harm':
+    'You have a second model look at this, and it thinks that this could cost you something that you did not say.',
+  'look.unsure': 'You have a second model look at this, and it was not sure.',
+  'look.nobody': 'You have a second model look at this, and none has answered.',
 };
 
 export type Rules = Action['decision']['rules'];
@@ -82,7 +98,7 @@ function serverIn(r: Reader, ref: string): string | null {
   return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
-function toolIn(r: Reader, tool: string): string {
+export function toolIn(r: Reader, tool: string): string {
   const server = mcpServer(tool) === null ? null : serverIn(r, tool);
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
@@ -153,6 +169,18 @@ function receiversOf(r: Reader, a: Action): Receiver[] {
 const shown = ({ handle, fields }: Receiver): string =>
   fields.length === 0 ? visible(handle) : `${visible(handle)} (${fields.join(', ')})`;
 
+/** A new address that looks like one the owner knows stands beside that one. */
+function takenFor(r: Reader, a: Action, strangers: readonly Receiver[]): string[] {
+  const space = findRun(r, a.runId)?.space;
+  if (space === undefined || !PROTECTION.open) return [];
+  return strangers.flatMap((x) => {
+    const like = likeKnown(r, space, x.handle);
+    return like === null
+      ? []
+      : [`${visible(x.handle)} looks like ${visible(like)}, whom you know, and it is another address.`];
+  });
+}
+
 /** Those to whom nothing was ever sent stand first and are never cut (SEC-036). */
 function peopleIn(receivers: readonly Receiver[]): string[] {
   const strangers = receivers.filter((x) => x.isNew);
@@ -176,7 +204,10 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */
@@ -230,19 +261,23 @@ export function wordsFor(
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
   const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
+  const kept = keptThing(r, a, nameOf(o.botName));
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
       isErrand
         ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
-        : a.operation === 'call' && mcpServer(a.tool) !== null
-          ? `${toolIn(r, a.tool)}.`
-          : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
+        : kept !== null
+          ? kept
+          : a.operation === 'call' && mcpServer(a.tool) !== null
+            ? `${toolIn(r, a.tool)}.`
+            : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
+      ...takenFor(r, a, strangers),
+      ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [
@@ -253,6 +288,29 @@ export function wordsFor(
     ...taintIn(r, a.labels, o.sources),
     ...disclosureOf(r, a),
   };
+}
+
+/** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
+function keptThing(r: Reader, { tool, target }: Action, bot: string): string | null {
+  const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
+  if ((tool !== 'sign_in' && tool !== 'vault') || typeof item !== 'string' || place === undefined)
+    return null;
+  const { origin, prefix } = place;
+  const more = keptFor(r, item, place as unknown as VaultPlace);
+  if (Array.isArray(prefix))
+    return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
+  if (typeof origin !== 'string') return null;
+  const at = nameOf(URL.parse(origin)?.host ?? origin);
+  return tool === 'sign_in'
+    ? `Let ${bot} sign in to ${at} with the login that you keep? The bot never sees it.${more}`
+    : `Let ${bot} send something out of your vault to ${at}? The bot never sees it.${more}`;
+}
+/** Two addresses can look the same in plain letters, so the one that the owner keeps it for stands beside this one. */
+function keptFor(r: Reader, item: string, place: VaultPlace): string {
+  const places = r.prepare('SELECT places FROM vault_items WHERE id = ?').get([item])?.['places'];
+  const others = elsewhere(JSON.parse(String(places ?? '[]')) as VaultPlace[], place);
+  if (others.length === 0) return '';
+  return ` You keep it for ${firstOf(others.map((p) => nameOf(placeWords(p))))}. This is another place.`;
 }
 
 /** What brought text from outside, before what was only read in the owner's own folders. */

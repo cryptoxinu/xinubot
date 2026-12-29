@@ -5,12 +5,13 @@ import { isOfFew } from './calendar-limits.ts';
 import { disclosureOf, takesPrivate } from './disclosure.ts';
 import { changesFiles, freeRule } from './free-list.ts';
 import type { AccessAnswer } from './kinds.ts';
-import { isFromOutside } from '../tools/labels.ts';
+import { OWNER_PLACE, isFromOutside } from '../tools/labels.ts';
 import { answerFor } from './named-sites.ts';
 import { neededFacts } from './registries.ts';
 
-/** `learned_source` and `learned_run`: which of the two limits of learned addresses is reached. */
-export type AddressAnswer = 'none' | 'logged' | 'use_search' | 'learned_source' | 'learned_run' | 'masked';
+/** `learned_source` and `learned_run`: which of the two limits of learned addresses is reached. `place`: one card. */
+export type AddressAnswer =
+  'none' | 'logged' | 'place' | 'use_search' | 'learned_source' | 'learned_run' | 'masked';
 export interface Tight {
   untrusted: boolean;
   address: AddressAnswer;
@@ -20,6 +21,8 @@ export interface Tight {
   /** More text for a page than an untrusted context may write there by itself, and whether the owner said no to it. */
   typed: 'none' | 'logged' | 'ask' | 'refused';
   control: boolean;
+  /** The bot wrote it in a talk that holds what lies around the owner, so they see it whole first (R-589, point 7). */
+  place: boolean;
   outward: Outward[];
 }
 
@@ -31,10 +34,11 @@ export function tightenersOf(
   c: Case,
   access: AccessAnswer | null = null,
   errand: Errand | null = null,
+  mayOpenMore = false,
 ): Tight {
   const { labels, risks, typed } = c.a;
   const marked = labels.untrusted || labels.private;
-  const address = addressOf(c);
+  const address = addressOf(c, mayOpenMore);
   const types = typed !== undefined || neededFacts(c.where)?.has('typed') === true;
   // What was planned is written down like the rest and counts against no limit.
   const planned = typed?.planned === true;
@@ -47,11 +51,12 @@ export function tightenersOf(
   const takes = takesPrivate(c);
   const found = disclosureOf(c);
   const disclosure = found === 'none' && takes ? 'logged' : found;
+  const place = address.answer === 'place' || searchesPlace(c);
   // Whether the owner's yes for this task is there is asked in one place, before any grant is looked for (R-540).
   if (errand !== null) {
     const outward = [address.outward, text === null ? null : { ...text, how: 'chosen' as const }];
     return {
-      ...{ untrusted: false, control: false, carries: false, address: address.answer },
+      ...{ untrusted: false, control: false, carries: false, address: address.answer, place },
       ...{
         typed: text === null ? 'none' : 'logged',
         disclosure: disclosure === 'ask' ? 'logged' : disclosure,
@@ -68,6 +73,7 @@ export function tightenersOf(
     typed:
       planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),
+    place,
     outward: [address.outward, text].filter(
       (o) => o !== null && (o.characters > 0 || o.how === 'learned'),
     ) as Outward[],
@@ -81,8 +87,16 @@ export function tightenersOf(
 const staysOwn = ({ a }: Case): boolean =>
   a.keepsEarlier === true && (!changesFiles(a) || a.starts === undefined || !isFromOutside(a.labels));
 
+const isAroundOwner = ({ a }: Case): boolean => a.labels.privateSources.includes(OWNER_PLACE);
+/** A search with a street from around the owner that they did not write. */
+const searchesPlace = (c: Case): boolean =>
+  isAroundOwner(c) && c.a.sink?.kind === 'listed_search' && c.a.tellsPlace !== false;
+/** What the owner named may be asked there, within its limits, while nothing else that is private is in the talk. */
+const mayTell = (c: Case, o: Outward): boolean =>
+  o.how === 'named' && c.a.labels.privateSources.every((s) => s === OWNER_PLACE) && isWithinLimits(c, o);
+
 /** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
-function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {
+function addressOf(c: Case, mayOpenMore: boolean): { answer: AddressAnswer; outward: Outward | null } {
   const { address, eachAddress, labels, sink } = c.a;
   // Several addresses in one call: the tool has each of them judged alone, and opens none without it (L16 rule 17).
   if (address === undefined && eachAddress === true && c.where.tool === EACH_ALONE && sink === undefined)
@@ -94,12 +108,14 @@ function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } 
 
   const composed = composedIn(c, address);
   const isTold = address?.unchanged === true || (composed.characters === 0 && composed.how !== 'made_up');
+  if (!isTold && isAroundOwner(c))
+    return { answer: mayTell(c, composed) ? 'logged' : 'place', outward: composed };
   if (!labels.untrusted) return { answer: isTold ? 'none' : 'logged', outward: isTold ? null : composed };
   if (labels.private) {
     if (!isTold) return { answer: 'use_search', outward: composed };
     if (composed.how === 'named') return { answer: 'none', outward: null };
     const learnedFrom = sourceOf(address);
-    const limit = learnedLimit(c, learnedFrom);
+    const limit = mayOpenMore ? null : learnedLimit(c, learnedFrom);
     const learned: Outward = { ...composed, how: 'learned', characters: 0, learnedFrom };
     return { answer: limit === null ? 'logged' : `learned_${limit}`, outward: learned };
   }

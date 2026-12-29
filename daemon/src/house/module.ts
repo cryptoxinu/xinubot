@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { registerSystemJob } from '../engine/registry.ts';
+import { onActionState, registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import { acknowledged } from '../gateway/ports.ts';
@@ -14,6 +14,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
+import { approvalsOf } from './approvals.ts';
 import { namedOfHouse } from './disowned.ts';
 import { HOUSE_STEP, Helped } from './helped.ts';
 import { CONNECTORS, connectorFile, filesKept } from './describe/own.ts';
@@ -22,8 +23,9 @@ import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide, NearSide } from './ports.ts';
 import { MediaTalk } from './media/talk.ts';
+import { LateReceipts } from './receipts.ts';
 import { mountHouse } from './routes.ts';
-import { readRooms } from './rows.ts';
+import { OWNER, readRoomRows, readRooms } from './rows.ts';
 import { simulatedHost, simulatedNear } from './simulated-host.ts';
 import { HouseTalk } from './talk.ts';
 import { houseTool } from './tool.ts';
@@ -94,7 +96,7 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry', 'labels'],
+    requires: ['toolRegistry', 'labels', 'actionStates'],
     wants: ['connections'],
     wire(h) {
       let host = given ?? xinuHost(h);
@@ -102,7 +104,10 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
       // Without one, whoever writes such a connector hears that it is not open yet.
       let near = givenNear ?? (PROVEN.near ? xinuNear(h) : undefined);
       SIMULATED: if (given === undefined) {
-        const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });
+        const made = simulatedHost({
+          ...{ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log },
+          approvals: () => h.store.readTx(approvalsOf),
+        });
         [host, close, isSimulated] = [made, made.close, true];
         near = givenNear ?? simulatedNear();
       }
@@ -149,7 +154,9 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     newId: idMaker(clock),
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
+    screen: (device) => h.optional('deltas')?.lookScreen(device),
     connections: () => h.port('connections'),
+    code: () => h.optional('systems')?.code ?? null,
     up: () => h.optional('upRecord'),
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
@@ -157,15 +164,20 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   });
   house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
-  const media = new MediaTalk({ house, talk, clock });
   const helped = new Helped({ house, clock, connections: () => h.port('connections') });
+  const media = new MediaTalk({ house, talk, clock, noSpotify: (t, at) => helped.refuses(t, at, 'Spotify') });
 
   const describing = new Describing({
     store,
     redactor: () => h.port('redactor'),
     copy: (t, slug, text) => copy(h, t, connectorFile(slug), text),
     thingAtHome: (thing) => house.thingAtHome(thing),
+    code: () => h.optional('systems')?.code ?? null,
   });
+
+  const late = new LateReceipts({ states: () => h.port('actionStates'), clock, log });
+  house.acts.onEnd((t, row) => late.ended(t, row));
+  for (const op of ['act', 'scene']) onActionState('house', op, (t, a) => late.noted(t, a));
 
   h.provide('house', house);
   h.provide('houseTalk', talk);
@@ -211,7 +223,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   );
   acknowledged.add(HOUSE_STEP, (t, card) => helped.next(t, card));
   onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
-  mountHouse({ house: () => house, store, clock, log });
+  mountHouse({ house: () => house, talk: () => talk, store, clock, log });
   registerSystemJob('house.upkeep', 'daily@04:40', () =>
     Promise.try(() =>
       store().tx((t) => {
@@ -241,9 +253,11 @@ function rooms(h: Host, t: Tx): void {
   const home = h.optional('homeRepo');
   if (home === null) return;
   if (home.view(t) === null) return void afterFirstFiles(h);
-  const all = readRooms(t).map(({ name, order }) => ({ name, order }));
+  const rows = readRoomRows(t);
+  const all = rows.map(({ name, order }) => ({ name, order }));
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
-  copy(h, t, ROOMS, text);
+  // A room that a device or a maker has named is a text from outside, also for whoever reads the file.
+  copy(h, t, ROOMS, text, rows.some((r) => r.by !== OWNER) ? 'untrusted' : 'system');
 }
 /**
  * A copy that could not be written or taken away at its time is made right here. A file that somebody else has put beside
@@ -262,13 +276,19 @@ function connectorFiles(h: Host, t: Tx): void {
   }
 }
 /** What counts is in the database, and `home/` has a copy to read. With a full disk, say, it waits for the next change. */
-function copy(h: Host, t: Tx, path: string, text: string | null): void {
+function copy(
+  h: Host,
+  t: Tx,
+  path: string,
+  text: string | null,
+  origin: 'system' | 'untrusted' = 'system',
+): void {
   const home = h.optional('homeRepo');
   if (home === null || home.view(t) === null) return;
   try {
     t.savepoint(() =>
       home.commitIn(t, {
-        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path, text }], origin: 'system' },
+        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path, text }], origin },
         actor: { kind: 'system', job: 'house' },
       }),
     );

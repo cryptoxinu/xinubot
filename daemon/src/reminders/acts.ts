@@ -4,7 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { putQuestion } from '../gateway/asked.ts';
-import type { NoticeAct, QuestionAct } from '../gateway/ports.ts';
+import type { NoticeAct, QuestionAct, QuestionKind } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import { type Automation, type AutomationId, isTimed } from '../scheduler/automation.ts';
 import { parseCron } from '../scheduler/cron.ts';
@@ -73,9 +73,18 @@ interface WhichKept {
   bot: string;
   /** What each button names. */
   slugs: Record<string, string>;
+  /** The firing that the words were about, where one had just come. */
+  firings?: Record<string, string>;
+  /** What was last done with each when it was asked. */
+  acts?: Record<string, string>;
+  /** When the owner said it: "in an hour" counts from then, however late the answer is. */
+  said?: number;
   threadId: string;
   runId: string;
 }
+const whichAsked = ({ bot, change, slugs }: WhichKept): string =>
+  JSON.stringify([bot, change, Object.values(slugs).sort()]);
+const TOO_LATE = 'That time is over by now, so nothing was changed. Say when it should come.';
 
 const conflict = (what: string, reason: string): XinuError => new XinuError('conflict', what, { reason });
 const notRead = (): XinuError =>
@@ -269,8 +278,14 @@ export class ReminderActs implements ReminderWords {
     const isRule = a.trigger.kind === 'cron';
     const rule = a.trigger.kind === 'cron' ? whenWords(a.trigger, ownerZone(r)) : '';
     switch (act.do) {
-      case 'remove':
-        return isRule ? `Ended ${name}, ${rule}.` : `${name} is cancelled and will not come again.`;
+      case 'remove': {
+        const phone = all.alarmMayStandOn(r, s);
+        const ended = isRule ? `Ended ${name}, ${rule}.` : `${name} is cancelled`;
+        // Only that phone can say that its alarm is gone.
+        if (phone !== null)
+          return `${ended}${isRule ? '' : '.'} Its alarm still has to go from ${phone}: until that phone has answered, it may ring there.`;
+        return isRule ? ended : `${ended} and will not come again.`;
+      }
       case 'pause':
         if (act.until === undefined) return `${name} is paused until you let it go on.`;
         break;
@@ -288,6 +303,8 @@ export class ReminderActs implements ReminderWords {
     }
     if (next === null) return `${name} is over.`;
     if (act.do === 'resume') return `${name} goes on. The next is on ${next}.`;
+    if (act.do === 'edit' && act.edit.alarm === true)
+      return `${name} gets a real alarm. The next is on ${next}.`;
     const isOther = act.do === 'edit' && act.edit.trigger?.kind === 'cron';
     const changed = isOther ? inForce(this.#p, r, now)?.trigger : undefined;
     if (changed !== undefined && isTimed(changed) && changed.kind === 'cron')
@@ -401,33 +418,74 @@ export class ReminderActs implements ReminderWords {
       .slice(0, MOST_BUTTONS);
     if (fits.length === 0) return null;
     const slugs: Record<string, string> = {};
-    for (const { s, reminder } of fits) {
+    const firings: Record<string, string> = {};
+    for (const { s, reminder, firing } of fits) {
+      if (firing !== undefined) firings[s.slug] = firing.id;
       const label = buttonOf(reminder, m.zone);
       slugs[Object.hasOwn(slugs, label) ? `${label} (${s.slug.slice(-4)})` : label] = s.slug;
     }
     const { bot, threadId, runId } = m;
     const kept: WhichKept = {
-      ...{ change, bot, slugs, threadId, runId },
+      ...{ change, bot, slugs, firings, said: m.now, threadId, runId },
+      acts: Object.fromEntries(fits.map(({ s }) => [s.slug, lastAct(r, s)])),
       ...(bare === undefined ? {} : { bare }),
     };
+    const asks = whichAsked(kept);
     return (t) =>
-      void putQuestion(
-        t,
-        {
-          ...{ kind: WHICH_ONE, threadId, runId, prompt: 'Which reminder do you mean?' },
-          ...{ options: [...Object.keys(slugs), NONE_OF_THESE], labels: NONE, kept: { ...kept } as never },
-        },
-        m.now,
-      );
+      void putQuestion(t, {
+        ...{ kind: WHICH_ONE, asks, threadId, runId, prompt: 'Which reminder do you mean?' },
+        legacyAsks: (k) => whichAsked(k as unknown as WhichKept),
+        ...{ options: [...Object.keys(slugs), NONE_OF_THESE], labels: NONE, kept: { ...kept } as never },
+      });
   }
-  onWhich: QuestionAct = (t, _, { answer, kept }, c) => {
-    const { slugs, bot, change, bare, threadId, runId } = kept as unknown as WhichKept;
+  readonly #chosen: QuestionAct = (t, _, { answer, kept }, c) => {
+    const { slugs, firings, said, bot, change, bare, threadId, runId } = kept as unknown as WhichKept;
     const slug = slugs[answer];
     if (slug === undefined) return;
     const s = readStored(t, { bot, slug });
-    const done = this.#carry(t, s, { change, bare }, { ...byOwner(bot, c.deviceId), threadId, runId });
+    const from = { ...byOwner(bot, c.deviceId), threadId, runId };
+    const done = this.#carry(t, s, { change, bare, firingId: firings?.[slug], said }, from);
     this.tell(t, s, done, { threadId, runId });
   };
+  /** Over when none of them can be changed so any more, or the owner has done something else with one of them since. */
+  readonly which: QuestionKind = {
+    act: this.#chosen,
+    inTalk: true,
+    over: (r, { kept, answer }) => {
+      const k = kept as unknown as WhichKept;
+      if (answer !== undefined) {
+        const slug = k.slugs[answer];
+        return slug === undefined ? null : this.#whyNot(r, k, slug);
+      }
+      const all = Object.values(k.slugs);
+      const isTouched = all.some((slug) => {
+        const now = lastAct(r, { bot: k.bot, slug });
+        // What it does by itself, as when it comes, is no word of the owner.
+        return k.acts !== undefined && now !== k.acts[slug] && !now.includes('"itself":true');
+      });
+      if (isTouched) return 'You have changed one of them since.';
+      const whys = all.map((slug) => this.#whyNot(r, k, slug));
+      return whys.includes(null) ? null : (whys[0] ?? null);
+    },
+  };
+  #whyNot(r: Reader, { bot, change, bare, firings, said }: WhichKept, slug: string): string | null {
+    const s = findAutomation(r, { bot, slug });
+    if (s === null) return 'That reminder is not there any more, so nothing was changed.';
+    let it: InForce;
+    try {
+      it = this.#one(r, s, firings?.[slug]);
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.retryable) throw e;
+      return 'That reminder is done already, so nothing was changed.';
+    }
+    const [zone, now] = [ownerZone(r), this.#p.clock.now()];
+    const act = actOf(change, bare, it, { now: said ?? now, zone });
+    if (act === null) return 'That cannot be done with this reminder any more, so nothing was changed.';
+    const at = act.do === 'snooze' ? act.until : act.do === 'edit' ? act.edit.at : undefined;
+    if (at === undefined) return null;
+    const due = Temporal.PlainDateTime.from(at).toZonedDateTime(zone).epochMilliseconds;
+    return due <= now ? TOO_LATE : null;
+  }
 
   // -- What three corrections alike teach (rule 64)
 
@@ -576,7 +634,7 @@ function typed(c: Typed): ReminderChange {
   const { except, ...one } = c;
   const [name, ...more] = Object.keys(one);
   const isWhen = c.when !== undefined && (c.when.at === undefined) === (c.when.every === undefined);
-  const isFalse = c.done === false || c.resume === false || c.anyway === false;
+  const isFalse = [c.done, c.resume, c.anyway, c.alarm].includes(false);
   if (name === undefined || more.length > 0 || isWhen || isFalse || (except !== undefined && name !== 'rule'))
     throw new XinuError('invalid_argument', 'say one change', { field: 'change' });
   return c as ReminderChange;
@@ -600,7 +658,7 @@ function onlyUndo(action: string): void {
   if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
 }
 /** What was last done with it, as the scheduler keeps it for its own way back. */
-const lastAct = (t: Tx, { bot, slug }: AutomationId): string =>
+const lastAct = (t: Reader, { bot, slug }: AutomationId): string =>
   String(
     t
       .prepare("SELECT position FROM cursors WHERE account_id = ? AND stream = 'undo'")

@@ -25,7 +25,8 @@ export const LIGHT: readonly Ability[] = ['power', 'level', 'colour', 'white'];
 /** What a thermostat may be put to without a signature, in tenths of a degree, until the owner says otherwise. */
 export const TARGET_LIMITS = { min: 160, max: 250 } as const;
 
-const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 const whole = (v: unknown, min: number, max: number): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
 const oneOf =
@@ -64,15 +65,45 @@ function isMediaAct(v: unknown, { plays = [] }: Limits): boolean {
   if (v === 'next' || v === 'radio') return can(v);
   if (v === 'alone') return can('together');
   if (!isObject(v) || Object.keys(v).length !== 1) return false;
+  if (v['favourite'] !== undefined) return can('favourite') && favouriteIn(v) !== undefined;
   if (v['with'] !== undefined) return can('together') && typeof v['with'] === 'string';
   if (v['step'] !== undefined)
     return can('step') && whole(v['step'], -MOST_STEP, MOST_STEP) && v['step'] !== 0;
   return whole(v['volume'], 0, 100);
 }
 
+/** The name by which something that the owner has saved is asked for. One line, as it stands on a card. */
+export function favouriteIn(v: unknown): string | undefined {
+  const name = isObject(v) ? v['favourite'] : undefined;
+  return typeof name === 'string' && name !== '' && shownText(name) === name ? name : undefined;
+}
+
 /** Whether an act may ask this of a part. */
 export const isAct = (ability: Ability, value: Value, limits: Limits): boolean =>
   ACTS[ability]?.(value, limits) ?? false;
+/**
+ * The next title, a step louder and what was saved by a name are done and over: nothing that is told ever says that it
+ * stands so, and nobody can wait for it.
+ */
+export const isPassing = (ability: Ability, value: Value): boolean =>
+  ability === 'media' &&
+  (value === 'next' ||
+    (isObject(value) && (value['step'] !== undefined || value['favourite'] !== undefined)));
+
+/**
+ * Whether the newer of two acts takes the place of the older one. Of a speaker only what undoes it does: a volume another
+ * volume, and "pause" what was to play. A volume and a title beside it are both done, and two steps are two.
+ */
+export function isUndoneBy(ability: Ability, older: Value, newer: Value): boolean {
+  const sort = mediaSort(older);
+  return ability !== 'media' || (sort !== undefined && sort === mediaSort(newer));
+}
+function mediaSort(v: Value): 'plays' | 'volume' | 'group' | undefined {
+  if (favouriteIn(v) !== undefined) return 'plays';
+  if (isPassing('media', v)) return undefined;
+  if (isObject(v)) return v['volume'] === undefined ? 'group' : 'volume';
+  return v === 'alone' ? 'group' : 'plays';
+}
 
 const READINGS: Readonly<Record<string, (v: unknown) => boolean>> = {
   ...Object.fromEntries(
@@ -103,11 +134,16 @@ const TOLD: Readonly<Record<Ability, (v: unknown) => boolean>> = {
 };
 /** What a speaker tells: a title and who it is by are text from outside, and `with` are the parts that play the same. */
 function isMedia(v: unknown): boolean {
-  if (!isObject(v) || !oneOf('playing', 'paused')(v['play'])) return false;
-  const { volume, title, by, radio, muted, with: others } = v;
+  if (!isObject(v)) return false;
+  const { play, volume, title, by, radio, muted, with: others } = v;
   const isText = (x: unknown): boolean => x === undefined || (typeof x === 'string' && x.length <= SHOWN);
   const isYes = (x: unknown): boolean => x === undefined || typeof x === 'boolean';
+  if (play === undefined) {
+    const soundOnly = Object.keys(v).every((k) => k === 'volume' || k === 'muted');
+    return soundOnly && whole(volume, 0, 100) && isYes(muted);
+  }
   return (
+    oneOf('playing', 'paused')(play) &&
     (volume === undefined || whole(volume, 0, 100)) &&
     isText(title) &&
     isText(by) &&
@@ -143,6 +179,8 @@ const near = (a: unknown, b: unknown, by: number): boolean =>
 export function isWhatWasAsked(ability: Ability, asked: Value, told: Value): boolean {
   if (ability === 'level') return near(asked, told, 1);
   if (ability === 'white') return near(asked, told, 60);
+  // One that counts in whole degrees Fahrenheit is up to 0.3 degrees off.
+  if (ability === 'target') return near(asked, told, 3);
   if (ability === 'colour' && isObject(asked) && isObject(told)) {
     const [a, b] = [Number(asked['hue']), Number(told['hue'])];
     return (
@@ -162,10 +200,12 @@ function isMediaAsAsked(asked: Value, told: JsonObject): boolean {
   const others = Array.isArray(told['with']) ? told['with'] : [];
   if (asked === 'next') return false;
   if (asked === 'radio') return told['play'] === 'playing' && told['radio'] === true;
-  if (asked === 'alone') return told['with'] !== undefined && others.length === 0;
+  if (asked === 'alone') return Array.isArray(told['with']) && others.length === 0;
   if (!isObject(asked)) return told['play'] === asked;
+  if (asked['favourite'] !== undefined) return false;
   if (asked['with'] !== undefined) return others.includes(asked['with']);
-  return asked['step'] === undefined && near(asked['volume'], told['volume'], 1);
+  if (asked['step'] !== undefined || (asked['volume'] !== 0 && told['muted'] === true)) return false;
+  return near(asked['volume'], told['volume'], 1);
 }
 
 /** Whether a device says that it tried and did not get there. Every other word may still be on the way to it. */
@@ -179,7 +219,7 @@ export function asTold(ability: Ability, asked: Value, before: Value | undefined
     return asked === 'stop'
       ? { position: Number(was['position'] ?? 0), moving: false }
       : { position: asked, moving: false };
-  if (ability === 'media') return mediaAsTold(asked, { play: 'paused', ...was });
+  if (ability === 'media') return mediaAsTold(asked, was);
   return asked;
 }
 function mediaAsTold(asked: Value, was: JsonObject): JsonObject {
@@ -187,6 +227,7 @@ function mediaAsTold(asked: Value, was: JsonObject): JsonObject {
   if (asked === 'next' || (asked === 'radio' && was['radio'] !== true))
     return { ...without(was, ['title', 'by']), play: 'playing' };
   if (asked === 'radio') return { ...was, play: 'playing' };
+  if (favouriteIn(asked) !== undefined) return { ...without(was, ['title', 'by', 'radio']), play: 'playing' };
   if (asked === 'alone') return { ...was, with: [] };
   if (!isObject(asked)) return { ...was, play: asked };
   if (typeof asked['with'] === 'string') return { ...was, with: [asked['with']] };
@@ -208,23 +249,28 @@ export function asActs(ability: Ability, told: Value): Value[] {
 function mediaActs(told: JsonObject): Value[] {
   // Of those that play together one is enough to be with all of them.
   const [first] = Array.isArray(told['with']) ? told['with'] : [];
+  const volume = told['volume'] === undefined ? [] : [{ volume: told['volume'] }];
   // A whole word of a speaker, as an older card keeps it, says who plays along only beside the rest.
   if (told['with'] !== undefined && told['play'] === undefined)
-    return first === undefined ? ['alone'] : [{ with: first }];
-  return [...(told['volume'] === undefined ? [] : [{ volume: told['volume'] }]), ...only(told['play'])];
+    return [first === undefined ? 'alone' : { with: first }, ...volume];
+  // It gets its old volume while it is still, and never sounds louder first.
+  const play = only(told['play']);
+  return told['play'] === 'paused' ? [...play, ...volume] : [...volume, ...play];
 }
-/** What of a speaker an act moves, as it is now. Null for what cannot be set back: the title before, or what was lined up. */
-export function mediaBefore(asked: Value, now: Value): JsonObject | null {
+/**
+ * What of a speaker an act moves, as it is now. Null for what cannot be set back: the title before, or what was lined up.
+ * `lowersTo`: an act that makes it sound brings it down to this first, so its volume is among it.
+ */
+export function mediaBefore(asked: Value, now: Value, lowersTo = 100): JsonObject | null {
   if (!isObject(now) || asked === 'next') return null;
-  const names =
-    asked === 'alone' || (isObject(asked) && asked['with'] !== undefined)
-      ? ['with']
-      : isObject(asked)
-        ? ['volume']
-        : ['play'];
-  if (asked === 'radio' && now['play'] === 'playing') return null;
+  const isNew = asked === 'radio' || favouriteIn(asked) !== undefined;
+  if (isNew && now['play'] === 'playing') return null;
+  const isJoining = isObject(asked) && asked['with'] !== undefined;
+  const isMoved = isJoining || asked === 'alone' ? 'with' : isObject(asked) && !isNew ? 'volume' : 'play';
+  const isLowered = (isJoining || asked === 'playing' || isNew) && Number(now['volume']) > lowersTo;
+  const names = [isMoved, ...(isLowered ? ['volume'] : [])];
   const was = Object.fromEntries(Object.entries(now).filter(([k]) => names.includes(k)));
-  return Object.keys(was).length === 0 ? null : was;
+  return was[isMoved] === undefined ? null : was;
 }
 const only = (v: Value | undefined): Value[] => (v === undefined || v === null ? [] : [v]);
 
@@ -234,6 +280,12 @@ export const stateOf = (states: readonly HouseState[], ability: Ability): HouseS
 /** What a thing says of itself, or said a moment ago: a sensor with a battery sleeps between two words. */
 export const isOfNow = (reach: HousePart['reach']): boolean => reach === 'ok' || reach === 'sleeping';
 
+/** What a sensor warns of that goes on until somebody ends it. */
+export const DANGERS = ['smoke', 'gas', 'leak'] as const;
+export type Danger = (typeof DANGERS)[number];
+/** What of it a sensor finds now. */
+export const dangersIn = (told: Value): Danger[] =>
+  isObject(told) ? DANGERS.filter((d) => told[d] === true) : [];
 /** What somebody goes to bed on: a way into the house, an alarm, and what warns of an open window, of smoke or of gas. */
 export const isWatched = ({ kind, state }: Pick<HousePart, 'kind' | 'state'>): boolean =>
   wayOf(kind) !== undefined || kind === 'alarm' || contactOf(state) !== undefined || isFireAlarm(state);

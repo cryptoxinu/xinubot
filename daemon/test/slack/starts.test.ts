@@ -63,6 +63,15 @@ const ready = async (t: TestContext, filter: JsonObject[] = ANY) => {
 const noticesOf = (x: SlackTest): string[] =>
   x.cards('notice').flatMap((c) => (c.body['code'] === 'slack_gap' ? [JSON.stringify(c.body['text'])] : []));
 
+test('slack.watch: a filter finds the words around a hidden code alone', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'text', op: 'contains', value: '482913' }]);
+  const plain = new SlackWatch(x, account, [{ field: 'text', op: 'contains', value: 'Bring the key' }]);
+  await plain.look();
+  const said = x.there.say('C0TEAM', DANA, 'Your login code is 482913. Bring the key.');
+  assert.deepEqual(await w.look(), []);
+  assert.deepEqual(await plain.look(), [`slack:${account}:C0TEAM:${said.ts}`]);
+});
+
 test('slack.trigger_table: a message starts the work once, and an edit, a reaction, a notice or a word of the owner nothing', async (t) => {
   const { x, account, w } = await ready(t);
   assert.equal(w.got.length, 0, 'what was there before is no news');
@@ -460,7 +469,7 @@ test('slack.defer: only the temporarily refused key waits for confirmation', asy
 
 for (const method of ['conversations.info', 'conversations.replies']) {
   for (const stop of ['cancel', 'pause', 'sign-in', 'switch off']) {
-    test(`slack.confirm_late: ${method} after ${stop} leaves room settings alone`, async (t) => {
+    test(`slack.confirm_late: an answer of ${method} after ${stop} counts for nothing`, async (t) => {
       const { x, w, account, settings } = await reopenedWatch(t);
       x.there.say('C0TEAM', DANA, 'Question');
       const keys = await w.look();
@@ -479,7 +488,8 @@ for (const method of ['conversations.info', 'conversations.replies']) {
       };
       const check = w.source.confirm?.(w.watch, keys, controller.signal) ?? assert.fail();
       await assert.rejects(x.soon(check));
-      assert.deepEqual(settings(), before);
+      // That the owner has left the room holds, whether or not anything waits for its messages now.
+      if (stop !== 'switch off') assert.deepEqual(settings(), before);
     });
   }
 }
@@ -552,6 +562,22 @@ test('slack.rejoin: a named watch forgets the old opening when membership ends',
   x.there.say('C0TEAM', DANA, 'While away');
   room.members.push(OWNER);
   assert.deepEqual(await w.look(), []);
+  const next = x.there.say('C0TEAM', DANA, 'Welcome back');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+});
+
+test('slack.rejoin: after a way back a channel starts from then on, and a direct message that was closed goes on where it was', async (t) => {
+  const { x, account, w } = await ready(t);
+  const read = x.there.say('D0DANA', DANA, 'Read before');
+  assert.deepEqual(await w.look(), [`slack:${account}:D0DANA:${read.ts}`]);
+  const rooms = ['C0TEAM', 'D0DANA'].map((id) => x.there.rooms.get(id) ?? assert.fail());
+  for (const room of rooms) room.members = [DANA];
+  assert.deepEqual(await w.look(), []);
+  x.there.say('C0TEAM', DANA, 'While away');
+  // What is written in a closed direct message opens it again.
+  const opens = x.there.say('D0DANA', DANA, 'Are you there?');
+  for (const room of rooms) room.members.push(OWNER);
+  assert.deepEqual(await w.look(), [`slack:${account}:D0DANA:${opens.ts}`]);
   const next = x.there.say('C0TEAM', DANA, 'Welcome back');
   assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
 });

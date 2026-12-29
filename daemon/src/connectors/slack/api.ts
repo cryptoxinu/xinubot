@@ -14,6 +14,7 @@ import {
   pageIn,
   textIn,
 } from '../shared/api-reader.ts';
+import { RecentLook } from '../shared/recent-look.ts';
 
 // Slack's Web API, by its own addresses and without a client library. It answers a refusal with 200 and `ok: false`, so
 // what an answer means is read here, and each method has a limit of its own in each workspace.
@@ -85,6 +86,8 @@ function wordsFor(error: string): ['provider_error' | 'too_large' | 'policy_bloc
   if (error === 'channel_is_limited_access' || error === 'access_denied')
     return ['policy_blocked', 'Slack limits access to this conversation'];
   if (error === 'is_archived') return ['policy_blocked', 'this conversation is archived in Slack'];
+  if (error === 'cant_delete_message' || error === 'compliance_exports_prevent_deletion')
+    return ['policy_blocked', 'Slack does not allow this message to be taken back any more'];
   if (error.startsWith('restricted_action'))
     return ['policy_blocked', 'this workspace does not let the owner post there'];
   if (error === 'msg_too_long' || error === 'text_too_long')
@@ -181,7 +184,7 @@ export class SlackApi extends ApiReader {
     const signal = c.signal ?? new AbortController().signal;
     for (let n = 0; ; n += 1) {
       await this.#turn(key, PER_MINUTE[method], most, signal);
-      const wait = AGAIN_MS[n];
+      const wait = c instanceof RecentLook ? undefined : AGAIN_MS[n];
       let got: Got;
       try {
         const url = this.address(`/api/${method}`, query);

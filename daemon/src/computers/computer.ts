@@ -9,11 +9,13 @@ import type {
 import { ACTIVE } from '../engine/rows.ts';
 import type { EngineSignals } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { ownerPressed } from '../gateway/owner-act.ts';
 import type { OwnerSignedCheck } from '../gateway/ports.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, EngineControl, Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { GIVEN_BACK } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { Gate, type Change } from './gate.ts';
 import { proves } from './proof.ts';
@@ -92,7 +94,12 @@ export class Computer {
       ...{ id, source, clock, log, from: row, recording: this.#recording },
       info: () => this.info(),
       signed: (v, s, then) =>
-        this.#keep((t) => this.#put(t, then(parts.signed().check(t, s, ['takeover'], v.deviceId)))),
+        this.#keep((t) => {
+          const change = then(parts.signed().check(t, s, ['takeover'], v.deviceId));
+          if (change.holds !== undefined)
+            ownerPressed(t, { kind: 'takeover', ref: change.holds, deviceId: v.deviceId });
+          return this.#put(t, change);
+        }),
       write: (c) => this.#keep((t) => this.#put(t, c)),
       proves: (p) => proves(id, p),
       changed: () => {
@@ -174,7 +181,7 @@ export class Computer {
       privateSources: [`computer:${this.id}`],
     };
     const step = t.prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1').get([runId]);
-    this.#p.labels().add(t, threadId, labels, String(step?.['id'] ?? ''));
+    this.#p.labels().add(t, threadId, labels, String(step?.['id'] ?? ''), GIVEN_BACK);
     const line = back.line?.trim().slice(0, LINE) ?? '';
     const said = line === '' ? '' : this.#p.redactor().redact(line, 'store', { thread: threadId }).text;
     this.#p.signals().handedBack(t, runId, {

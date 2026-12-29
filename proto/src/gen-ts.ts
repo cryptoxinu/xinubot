@@ -107,7 +107,7 @@ export function generateIndex(schema: Schema): string {
     `export type LiveEventType = keyof LiveEventPayloads;\n${map('LiveEventPayloads', payloads(live))}`,
     `export const EVENT_TYPES = ${literal(stored.map(([type]) => type))} as const satisfies EventType[];\n`,
     `export const ERROR_CODES = ${literal(schema.defs.get('ErrorCode')?.node.enum)} as const satisfies ErrorCode[];\n`,
-    "export type SignedBody = ApprovalBody | GrantBody | OwnerBody;\nexport type SignedKind = SignedBody['kind'];\n",
+    "export type SignedBody = ApprovalBody | SeriesApprovalBody | GrantBody | OwnerBody;\nexport type SignedKind = SignedBody['kind'];\n",
     'export type RouteId = keyof typeof ROUTES;\nexport interface RouteInfo {',
     "  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WS';\n  path: string;\n  auth: 'device' | 'none' | 'node';",
     '  /** The kinds of signed body the route takes; null when it needs no approval key. */',

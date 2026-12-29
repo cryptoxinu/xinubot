@@ -78,7 +78,8 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
     learnt.receipts.map((r) => [r.change, r.title]),
     [['learnt', 'Trip search']],
   );
-  assert.deepEqual([d.chats().length, d.writers().length, d.question(thread)], [0, 1, null]);
+  // The writer has left out "with the company code", and was asked for it once more.
+  assert.deepEqual([d.chats().length, d.writers().length, d.question(thread)], [0, 2, null]);
   assert.equal(d.task('trip-search')?.sources[0]?.origin, 'https://point.me');
   assert.match(
     d.file('bots/primary/skills/trip-search/SKILL.md') ?? '',
@@ -110,6 +111,11 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
 
   // Looked at.
   const list = (await d.phone.call('GET', '/tasks/primary')) as unknown as TaskList;
+  // The history tells of it too: what came, whose idea it was, and which of the tasks it is.
+  assert.deepEqual(
+    list.learnt?.slice(-1).map(({ title, what, way, task }) => [title, what, way, task]),
+    [['Trip search', 'new', 'told', list.tasks[0]?.name]],
+  );
   assert.deepEqual(
     list.tasks.map((x) => [x.title, x.madeBy, x.when, x.line, typeof x.lastUsedAt]),
     [
@@ -130,7 +136,7 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
   assert.deepEqual(labels(d), ['award fares', 'Google Flights']);
   // Three sentences were for the model: each took the turn that it runs anyway, and "Undo that." took none.
   assert.equal(d.chats().length - used, 3 * 2);
-  assert.equal(d.writers().length, 1);
+  assert.equal(d.writers().length, 2);
   noFault(d);
 });
 

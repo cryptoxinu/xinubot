@@ -375,10 +375,10 @@ test('said.owner: a sentence of the owner makes a row that is theirs, in the cha
   assert.equal(x.row(record.id).rev, 2);
   assert.equal(x.records('answers-of-mine').length, 0);
 
-  // The tool has no such word.
-  const [odd] = await x.does(x.chat(), words, ['tracker', { op: 'upsert', ...LEAD, said }]);
-  assert.match(odd?.text ?? '', /invalid_argument/);
-  assert.equal(x.row(record.id).rev, 2);
+  // The tool takes the words of the owner, and no message by its id: with one it writes as the bot, not as they do.
+  await x.does(x.chat(), words, ['tracker', { op: 'upsert', ...LEAD, said }]);
+  const last = x.revisions(record.id).at(-1);
+  assert.deepEqual([last?.origin, last?.deviceId, typeof last?.runId], ['agent', null, 'string']);
 });
 
 test('trigger.rows: whatever was missed, the next look at a tracker has the rows as they are then', async (t) => {
@@ -440,4 +440,21 @@ test('schema.file: an edit on the disk waits for the owner, and a broken file le
   const fresh = x.chat();
   const [list] = await x.does(fresh, 'Which trackers are there?', ['tracker', { op: 'list' }]);
   assert.equal(list?.labels?.untrusted, true);
+});
+
+test('rights.table: an aim gives no new writer to a template, private or shared', async (t) => {
+  const x = await trackerLab(t);
+  x.bot('ada');
+  const thread = x.chat({ bot: 'ada' });
+  await x.tell(thread, 'I want 4 trips and 4 accounts');
+  const args = { counts: 'entries', goal: 4, words: { number: '4' } };
+  assert.equal(await x.refused(thread, 'aim', { ...args, collection: 'money-accounts' }), 'not_found: ');
+  assert.equal(await x.refused(thread, 'aim', { ...args, collection: 'trips' }), 'was done');
+  const found = x.store.readTx((r) => r.prepare('SELECT slug, schema FROM collections').all());
+  assert.deepEqual(
+    found.map((row) => row['slug']),
+    ['trips'],
+  );
+  const schema = JSON.parse(String(found[0]?.['schema'])) as JsonObject;
+  assert.deepEqual(schema['writers'], ['primary', 'travel']);
 });

@@ -1,4 +1,5 @@
 import type { TripGap } from '@xinu/proto';
+import { sharesPlace } from './places.ts';
 import {
   type Segment,
   type When,
@@ -7,7 +8,7 @@ import {
   daysBetween,
   hourOfWhen,
   isMove,
-  sharesPlace,
+  maybeSameTrip,
 } from './segments.ts';
 import { momentOf } from './values.ts';
 
@@ -23,6 +24,8 @@ const MOST_NIGHTS = 370;
 export interface Gap extends TripGap {
   /** The desk of this car is closed, or waits in vain, when the owner lands: somebody has to write to them. */
   desk?: { car: string; flight: string; lands: string };
+  /** The parts of the other journey that this speaks of. */
+  beside?: string[];
 }
 
 const plus = (day: string, days: number): string => Temporal.PlainDate.from(day).add({ days }).toString();
@@ -42,8 +45,24 @@ const spansOf = (all: readonly Segment[]): Span[] =>
 const nameOf = (s: Segment): string =>
   [s.provider, isMove(s) ? s.service : ''].filter((x) => x !== '').join(' ');
 
-/** The nights from the arrival to the last day, by the date on which each begins. */
-function nights(all: readonly Segment[]): string[] {
+/** A night: the date on which it begins where the owner is, and the moment of the midnight in it. */
+interface Night {
+  day: string;
+  at: number;
+}
+/** Where a stay on the ground begins or ends. */
+interface End {
+  when: When;
+  s: Segment;
+}
+const inZone = (day: string, time: string, timeZone: string): number =>
+  momentOf({ local: `${day}T${time}`, timeZone });
+
+/**
+ * The nights from the arrival to the last day. Each stay on the ground, between two journeys, is counted on its own clock:
+ * whoever flies over the date line can have one date twice, and these are two nights.
+ */
+function nights(all: readonly Segment[]): Night[] {
   const ends = all.flatMap((s) => {
     const [arrives, leaves] = isMove(s) ? [s.end, s.start] : [s.start, s.end];
     return [
@@ -56,36 +75,51 @@ function nights(all: readonly Segment[]): string[] {
   const first = ends.filter((x) => x.isFirst).sort((a, b) => a.at - b.at)[0];
   const last = ends.filter((x) => !x.isFirst).sort((a, b) => b.at - a.at)[0];
   if (first === undefined || last === undefined || last.at <= first.at) return [];
-  const isEarly = (x: typeof first): boolean => isMove(x.s) && hourOfWhen(x.when) < MORNING;
-  const from = plus(dayOfWhen(first.when), isEarly(first) ? -1 : 0);
-  const to = plus(dayOfWhen(last.when), isEarly(last) ? -1 : 0);
-  return Array.from({ length: Math.min(Math.max(0, daysBetween(from, to)), MOST_NIGHTS) }, (_, i) =>
-    plus(from, i),
-  );
+  const isEarly = (x: End): boolean => isMove(x.s) && hourOfWhen(x.when) < MORNING;
+
+  const found: Night[] = [];
+  const stays = (from: End, to: When, isSpared: boolean): void => {
+    const { timeZone } = from.when;
+    const begin = plus(dayOfWhen(from.when), isEarly(from) ? -1 : 0);
+    const count = daysBetween(begin, dayOfLeaving(to, timeZone)) - (isSpared ? 1 : 0);
+    for (let i = 0; i < count && found.length < MOST_NIGHTS; i++) {
+      const day = plus(begin, i);
+      const at = inZone(plus(day, 1), '00:00', timeZone);
+      // A short flight around midnight stands between two places and in one night.
+      if (at - (found.at(-1)?.at ?? -Infinity) > 12 * HOUR_MS) found.push({ day, at });
+    }
+  };
+  let [here, since]: [End, number] = [first, first.at];
+  const moves = spansOf(all)
+    .filter(({ s, from, to }) => isMove(s) && to > first.at && from < last.at)
+    .sort((a, b) => a.from - b.from);
+  for (const { s, from, to } of moves) {
+    if (s.start === null || s.end === null || to <= since) continue;
+    if (from > since) stays(here, s.start, false);
+    [here, since] = [{ when: s.end, s }, to];
+  }
+  if (last.at > since) stays(here, last.when, isEarly(last));
+  return found;
 }
-/** Whether there is a bed, or a seat, for the night that begins on this day. */
-function hasPlace(night: string, all: readonly Segment[]): boolean {
-  const next = plus(night, 1);
-  return all.some((s) => {
-    if (s.start === null) return false;
-    const from = dayOfWhen(s.start);
+/** Whether there is a bed for this night. A seat needs none: the night is not one of those on the ground. */
+const hasBed = (night: Night, all: readonly Segment[]): boolean =>
+  all.some(({ kind, start, end }) => {
+    if (kind !== 'hotel' || start === null) return false;
+    const from = dayOfWhen(start);
     // A stay that does not say when it ends covers its first night alone.
-    if (s.kind === 'hotel')
-      return from <= night && (s.end === null ? from === night : dayOfWhen(s.end) > night);
-    if (!isMove(s) || s.end === null || from > night) return false;
-    return dayOfWhen(s.end) > next || (dayOfWhen(s.end) === next && hourOfWhen(s.end) >= MORNING);
+    const [out, zone] = end === null ? [plus(from, 1), start.timeZone] : [dayOfWhen(end), end.timeZone];
+    return inZone(from, '12:00', start.timeZone) <= night.at && night.at < inZone(out, '12:00', zone);
   });
-}
 function bedless(all: readonly Segment[]): Gap[] {
-  const free = nights(all).filter((n) => !hasPlace(n, all));
-  const runs: string[][] = [];
+  const free = nights(all).filter((n) => !hasBed(n, all));
+  const runs: Night[][] = [];
   for (const n of free) {
     const run = runs.at(-1);
-    if (run !== undefined && plus(run.at(-1) ?? '', 1) === n) run.push(n);
+    if (run !== undefined && n.at - (run.at(-1)?.at ?? 0) <= 36 * HOUR_MS) run.push(n);
     else runs.push([n]);
   }
   return runs.map((run) => {
-    const [from = '', to = from] = [run[0], run.at(-1)];
+    const [from = '', to = from] = [run[0]?.day, run.at(-1)?.day];
     return run.length === 1
       ? {
           date: dayWords(from),
@@ -218,4 +252,21 @@ const unsaid = (all: readonly Segment[]): Gap[] =>
 export function gapsOf(trip: readonly Segment[]): Gap[] {
   const all = trip.filter((s) => s.status !== 'cancelled');
   return [...bedless(all), ...closedDesks(all), ...overlaps(all), ...unsaid(all)];
+}
+
+/** The gaps of one journey as its card tells them, among all that there are. */
+export function gapsAmong(trip: readonly Segment[], all: readonly Segment[]): Gap[] {
+  const found = maybeSameTrip(trip, all);
+  if (found === null) return gapsOf(trip);
+  const known = found.s.start ?? found.s.end;
+  return [
+    ...gapsOf(trip),
+    {
+      date: known === null ? 'No day' : dayWords(dayOfWhen(known)),
+      // Without its name: that one can be deleted, and this card stays.
+      problem:
+        'There is another trip on these days with the same clock. The names of the towns do not tell whether it is this one.',
+      beside: found.other.map((s) => s.id),
+    },
+  ];
 }

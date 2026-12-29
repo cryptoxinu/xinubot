@@ -187,7 +187,7 @@ export function readCsv(file: PlainText, isTabs: boolean, today: string, stated?
   counts.forEach((n, i) => n !== 0 && n !== width && grid.uneven.add(i + 1));
   return {
     ...{ kind: isTabs ? 'tsv' : 'csv', dates: '1900', calc: 'auto', signed: false, today },
-    entries: [{ name: CSV_SHEET, hidden: false, part: null }],
+    entries: [{ name: CSV_SHEET, visibility: 'visible', part: null }],
     ...{ tables: [], keeps: new Set(), doubts, notes: file.notes },
     fields: { mark, skip: said?.[0].length ?? 0 },
     sheet: (name) =>

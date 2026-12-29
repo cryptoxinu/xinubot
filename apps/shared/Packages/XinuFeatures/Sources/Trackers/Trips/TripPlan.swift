@@ -81,6 +81,20 @@ struct Trip: Equatable, Sendable, Identifiable {
     return live.allSatisfy { part in part.end != nil && part.ends.map { $0 < now } == true }
   }
 
+  /// What happens next: a part that begins, or one under way that ends. Nil: nothing of it lies ahead, or nobody has said when.
+  func next(at now: Date) -> (part: TripPart, isEnd: Bool)? {
+    var first: (part: TripPart, isEnd: Bool, at: Date)?
+    for part in parts where !part.isCancelled {
+      let starts = part.start == nil ? nil : part.begins
+      let stops = part.end == nil ? nil : part.ends
+      for (time, isEnd) in [(starts, false), (stops, true)] {
+        guard let time, time >= now, time < first?.at ?? .distantFuture else { continue }
+        first = (part, isEnd, time)
+      }
+    }
+    return first.map { ($0.part, $0.isEnd) }
+  }
+
   /// "7 May to 11 May", by the first and the last day of its places.
   var days: String? {
     let live = parts.filter { !$0.isCancelled }

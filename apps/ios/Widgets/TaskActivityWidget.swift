@@ -4,34 +4,18 @@ import SwiftUI
 import WidgetKit
 import XinuShared
 
-/// A run that the owner follows. There is no button in it: a tap opens the talk, where a card is answered.
+/// Only the app knows which card still waits. Neither the lock screen nor the island gets its text or a button.
 struct TaskActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: TaskActivityAttributes.self) { context in
-      // Anybody can read the lock screen, so the title of the work is not there.
-      HStack(spacing: Space.m) {
-        Image(systemName: context.state.symbol).font(Letters.kindSymbol)
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 0) {
-          Text("Xinu Bot").font(Letters.row)
-          TaskWords(state: context.state, isStale: context.isStale)
-        }
-        Spacer(minLength: 0)
-      }
-      .foregroundStyle(Tint.ink).padding(Space.card)
-      .activityBackgroundTint(Tint.canvas)
-      .widgetURL(Self.link(context.attributes))
+      LockedTask(context.state, isStale: context.isStale)
+        .activityBackgroundTint(Tint.canvas)
+        .widgetURL(Self.link(context))
     } dynamicIsland: { context in
       DynamicIsland {
-        DynamicIslandExpandedRegion(.leading) {
-          Image(systemName: context.state.symbol).font(Letters.kindSymbol)
-            .accessibilityHidden(true)
-        }
+        DynamicIslandExpandedRegion(.leading) { TaskSign(context.state) }
         DynamicIslandExpandedRegion(.center) {
-          VStack(spacing: 0) {
-            Text(context.attributes.title).font(Letters.row).lineLimit(1).privacySensitive()
-            TaskWords(state: context.state, isStale: context.isStale)
-          }
+          IslandTask(context.state, isStale: context.isStale)
         }
       } compactLeading: {
         Image(systemName: context.state.symbol).accessibilityLabel(Text(context.state.words))
@@ -41,30 +25,15 @@ struct TaskActivityWidget: Widget {
       } minimal: {
         Image(systemName: context.state.symbol).accessibilityLabel(Text(context.state.words))
       }
-      .widgetURL(Self.link(context.attributes))
+      .widgetURL(Self.link(context))
     }
   }
 
-  private static func link(_ run: TaskActivityAttributes) -> URL? {
-    URL(string: "xinubot://thread/\(run.threadId)")
-  }
-}
-
-private struct TaskWords: View {
-  let state: TaskActivityAttributes.ContentState
-  let isStale: Bool
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(state.words)
-      if isStale {
-        Text("As of \(state.asOf, format: .dateTime.hour().minute())")
-      } else if let total = state.stepsTotal {
-        Text("Step \(state.stepsDone) of \(total)")
-      } else if state.stepsDone > 0 {
-        Text("^[\(state.stepsDone) step](inflect: true) done")
-      }
+  private static func link(_ context: ActivityViewContext<TaskActivityAttributes>) -> URL? {
+    let run = context.attributes
+    guard !context.isStale, context.state.state == "needs_owner" else {
+      return URL(string: "xinubot://activity/\(run.threadId)")
     }
-    .font(Letters.second).foregroundStyle(Tint.text2)
+    return URL(string: "xinubot://thread/\(run.threadId)/run/\(run.runId)")
   }
 }

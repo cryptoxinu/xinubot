@@ -19,6 +19,10 @@ public final class ThreadModel {
   let workspace: Workspace
   private(set) var content = ThreadContent()
   private(set) var items: [TimelineItem] = []
+  /// Grows each time the talk begins with something else: older messages came in, or what stood there is gone.
+  private(set) var page = 0
+  /// Hears of a page before the list has it.
+  @ObservationIgnored var pageComes: ((Int) -> Void)?
   /// What the store has of this talk, so that nothing has to look through all messages while a bot writes.
   private(set) var stored: Set<MessageId> = []
   /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
@@ -46,6 +50,8 @@ public final class ThreadModel {
 
   /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
   let composer: ComposerState
+  /// Each window presents and dismisses its own PIN, even when the draft is shared.
+  let pin = PinPresenter()
   /// Only the screen that asked presents the warning. The answer is shared across talks on this device.
   var photoWarning: PhotoWarning?
   @ObservationIgnored var photoDefaults = UserDefaults.standard
@@ -57,6 +63,8 @@ public final class ThreadModel {
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
+  /// Where the page begins. It outlives a page that lies over the talk for a while.
+  @ObservationIgnored private var start = PageStart()
   @ObservationIgnored private var limitChanged: AsyncStream<Void>.Continuation?
   @ObservationIgnored private var seen: Set<CardId> = []
 
@@ -111,7 +119,7 @@ public final class ThreadModel {
 
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
-      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache)
+      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache, from: start)
     for await content in contents {
       take(content)
       shownLimit = limit
@@ -119,7 +127,7 @@ public final class ThreadModel {
   }
 
   private func take(_ new: ThreadContent) {
-    let grewAbove = isLoaded && new.all.first?.id != content.all.first?.id
+    let isOtherMessage = new.all.first?.id != content.all.first?.id
     content = new
     stored = Set(new.all.map(\.id))
     let news = Self.modelNews(in: new.cards)
@@ -128,6 +136,14 @@ public final class ThreadModel {
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
+      // Cards alone can come in above the first message too.
+      let isOtherStart =
+        isLoaded && !self.items.isEmpty
+        && (isOtherMessage || Self.first(of: items) != Self.first(of: self.items))
+      if isOtherStart {
+        pageComes?(page + 1)
+        page += 1
+      }
       // The talk may have crossed the threshold since the picker was read.
       let offer = items.reversed().lazy.compactMap { item -> MessageId? in
         guard case .answered(let id, let by) = item.row, by.offer == .strongToday else {
@@ -137,7 +153,7 @@ public final class ThreadModel {
       }.first
       if latestOffer != offer { latestOffer = offer }
       // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
-      if isLoaded, !grewAbove {
+      if isLoaded, !isOtherStart {
         withAnimation(Motion.calm(Motion.move)) { self.items = items }
       } else {
         self.items = items
@@ -146,6 +162,11 @@ public final class ThreadModel {
     // There is nothing left beside which something could be asked.
     if new.isKnown, composer.isBeside, !canStop { composer.isBeside = false }
     isLoaded = true
+  }
+
+  /// The line of a day above it comes and goes.
+  private static func first(of items: [TimelineItem]) -> String? {
+    items.first { !$0.row.isMoment }?.id
   }
 
   static func modelNews(in cards: [CardRecord]) -> CardId? {
@@ -164,11 +185,14 @@ public final class ThreadModel {
       // A failed try says nothing about what there is. The next pull asks again.
       guard await fetchOlder() else { return }
     }
-    limit += Self.page
+    limit = reached + Self.page
   }
 
+  /// How many messages may be shown now: those that were asked for, and what was said since.
+  private var reached: Int { max(limit, content.all.count) }
+
   /// Shows at least so many of the last messages, all of which this device has.
-  func reach(back count: Int) { if count > limit { limit = count + Self.page } }
+  func reach(back count: Int) { if count > reached { limit = count + Self.page } }
 
   /// Goes to the message that ordered an act.
   func seek(_ order: OwnersOrder) {
@@ -373,11 +397,34 @@ public final class ThreadModel {
     return Date(timeIntervalSince1970: Double(run.startedAt) / 1000 + Self.longRun)
   }
 
+  func openWithPin() async -> Bool {
+    let before = composer.edits
+    let opened = await workspace.openWithPin(on: pin)
+    return opened && before == composer.edits && composer.wasNotOpened
+  }
+
+  /// For a message that waits in this talk already.
+  func openAgain() async {
+    await workspace.openAgain(pin: pin)
+  }
+
+  /// Both recovery buttons and Return follow the destination of the interrupted tap.
+  func submit(
+    newThread: Bool = false, confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false
+  ) async -> ThreadId? {
+    if newThread || composer.retriesInNewThread {
+      return await askInNewThread(confirming: warning, withoutOpening: withoutOpening)
+    }
+    return await sendMessage(confirming: warning, withoutOpening: withoutOpening) ? id : nil
+  }
+
   @ObservationIgnored private var isAsking = false
 
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
-  func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
+  func askInNewThread(confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false) async
+    -> ThreadId?
+  {
     guard !isAsking, !composer.isLocked, let thread = content.thread,
       maySendPhotos(newThread: true, confirming: warning)
     else { return nil }
@@ -385,13 +432,19 @@ public final class ThreadModel {
     defer { isAsking = false }
     let meant = composer.canSend ? composer.typed : nil
     let (task, beside) = (composer.about, composer.isBeside)
+    // Before there is a new talk, which would stay behind empty.
+    if !withoutOpening, meant != nil, let blocks = composer.blocks(),
+      await !composer.isOpen(for: blocks, pin: pin, newThread: true)
+    {
+      return nil
+    }
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
       if let meant, composer.canSend, composer.typed == meant, composer.about == task,
         composer.isBeside == beside
       {
         // Where it could not be sent it is in the field again, and so is the reason.
-        guard await composer.send(to: new.id) else { return nil }
+        guard await composer.send(to: new.id, checked: true) else { return nil }
       }
       return new.id
     } catch {
@@ -405,8 +458,11 @@ public final class ThreadModel {
   /// The end of the thread was in front of the owner for a second.
   func readToTheEnd() async {
     // Whoever is back at the end needs no longer all that was read further up.
-    if limit > Self.page * 4 {
+    if reached > Self.page * 4 {
+      start = PageStart()
       limit = Self.page
+      // What was said since the talk was opened can alone be so much. Then the limit is what it was.
+      limitChanged?.finish()
     }
     guard let seq = content.lastSeq else {
       // It came with a snapshot, which gives no numbers. When there is one, the screen asks this again.

@@ -19,6 +19,8 @@ public struct ApprovalGate: Sendable {
   private let epoch: Int
   private let now: @Sendable () -> Date
   private let rider: Rider?
+  /// The look with which the app was opened. Nil where the owner has to look anew.
+  private let look: (any KeptLook)?
 
   /// What the next signature takes along, so that the owner is asked once: the set-up of the vault (R-314). The prompt
   /// names it.
@@ -38,9 +40,11 @@ public struct ApprovalGate: Sendable {
 
   public init(
     signer: (any ApprovalSigner)?, deviceId: DeviceId, epoch: Int, rider: Rider? = nil,
-    now: @escaping @Sendable () -> Date = { Date() }
+    look: (any KeptLook)? = nil, now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.rider = rider
+    // What rides along is named in the prompt, so there has to be one.
+    self.look = rider == nil ? look : nil
     self.signer = signer
     self.deviceId = deviceId
     self.epoch = epoch
@@ -62,16 +66,18 @@ public struct ApprovalGate: Sendable {
     _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch>,
     despite: Bool, reason: String
   ) async throws -> Decided {
-    guard let kind = ApprovalBody.Decision(rawValue: decision.rawValue),
-      approval.choices.contains(decision), covering.isSubset(of: approval.switches(for: decision))
-    else { throw GateError.notOffered }
-    guard approval.epoch == epoch else { throw GateError.otherEpoch }
-    guard approval.expiresAt > now() else { throw GateError.expired }
-    let body = ApprovalBody(
-      actionId: approval.actionId, digest: approval.digest, decision: kind,
-      expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
-      deviceId: deviceId, nonce: Wire.nonce(),
-      despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
+    guard covering.isSubset(of: approval.switches(for: decision)) else {
+      throw GateError.notOffered
+    }
+    let body = try body(approval, decision, despite: despite)
+    if let series = approval.series {
+      guard decision == .once else { throw GateError.notOffered }
+      let whole = SeriesApprovalBody(
+        seriesId: series.id, members: series.parts.map(\.member),
+        expiresAt: body.expiresAt, epoch: body.epoch, policyVersion: body.policyVersion,
+        despite: body.despite, deviceId: body.deviceId, nonce: body.nonce)
+      return Decided(authority: try await sign([.series(whole)], reason: reason)[0])
+    }
     switch decision {
     case .task:
       guard let grant = approval.grant(for: .task, covering: covering) else {
@@ -91,6 +97,34 @@ public struct ApprovalGate: Sendable {
         authority: signed[0], selection: Self.selection(of: sheet, signed.dropFirst()))
     default: return Decided(authority: try await sign([.approval(body)], reason: reason)[0])
     }
+  }
+
+  /// One use of the vault, under the gesture that has opened the item for it.
+  public func allow(
+    _ approval: VerifiedApproval, despite: Bool, with gesture: any OwnerGesture
+  ) throws -> SignedAuthority {
+    guard approval.vault != nil else { throw GateError.notOffered }
+    let signed = SignedBody.approval(try body(approval, .once, despite: despite))
+    let signatures = try gesture.sign([signed])
+    guard signatures.count == 1 else { throw GateError.noApprovalKey }
+    return SignedAuthority(
+      kind: .approval, body: try signed.canonicalText(), keyId: gesture.keyId,
+      signature: signatures[0])
+  }
+
+  private func body(
+    _ approval: VerifiedApproval, _ decision: ApprovalDecision, despite: Bool
+  ) throws -> ApprovalBody {
+    guard let kind = ApprovalBody.Decision(rawValue: decision.rawValue),
+      approval.choices.contains(decision)
+    else { throw GateError.notOffered }
+    guard approval.epoch == epoch else { throw GateError.otherEpoch }
+    guard approval.expiresAt > now() else { throw GateError.expired }
+    return ApprovalBody(
+      actionId: approval.actionId, digest: approval.digest, decision: kind,
+      expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
+      deviceId: deviceId, nonce: Wire.nonce(),
+      despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
   }
 
   /// Signs every sheet of a card, each with its new terms, under one Face ID (L42c, rule 19).
@@ -160,6 +194,15 @@ public struct ApprovalGate: Sendable {
       body: try signed.canonicalText(), keyId: gesture.keyId, signature: signatures[0])
   }
 
+  /// The opening of the app, with the look that opens it (R-703).
+  public static func sign(_ body: OwnerUnlock, with look: any KeptLook) throws -> OwnerSigned {
+    let signed = SignedBody.owner(.unlock(body))
+    let signatures = try look.sign([signed])
+    guard signatures.count == 1 else { throw GateError.noApprovalKey }
+    return OwnerSigned(
+      body: try signed.canonicalText(), keyId: look.keyId, signature: signatures[0])
+  }
+
   /// One prompt for all of them.
   public func sign(_ bodies: [OwnerBody], reason: String) async throws -> [OwnerSigned] {
     try await sign(bodies.map(SignedBody.owner), reason: reason).map {
@@ -179,8 +222,8 @@ public struct ApprovalGate: Sendable {
   private func sign(_ bodies: [SignedBody], reason: String) async throws -> [SignedAuthority] {
     guard let signer else { throw GateError.noApprovalKey }
     let all = bodies + (rider.map { [.owner($0.body)] } ?? [])
-    let signatures = try await signer.sign(
-      all, reason: rider.map { "\(reason) \($0.words)" } ?? reason)
+    let signatures = try await signatures(
+      of: all, by: signer, reason: rider.map { "\(reason) \($0.words)" } ?? reason)
     guard signatures.count == all.count else { throw GateError.noApprovalKey }
     var signed = try zip(all, signatures).map { body, signature in
       let kind: SignedAuthority.Kind = if case .grant = body { .grant } else { .approval }
@@ -189,6 +232,14 @@ public struct ApprovalGate: Sendable {
     }
     if let rider { rider.taken(OwnerSigned(signed.removeLast())) }
     return signed
+  }
+
+  /// With the look that is kept, and where that no longer counts with a new one.
+  private func signatures(
+    of bodies: [SignedBody], by signer: any ApprovalSigner, reason: String
+  ) async throws -> [String] {
+    if let look, look.keyId == signer.keyId, let kept = try? look.sign(bodies) { return kept }
+    return try await signer.sign(bodies, reason: reason)
   }
 }
 

@@ -5,9 +5,10 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, QuestionCard } from '@xinu/proto';
 import { Citations } from '../../src/web/citations.ts';
 import { app } from '../support/connections-journey.ts';
+import { until } from '../support/engine-start.ts';
 import { turnOn } from '../support/choice.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
-import { FORECAST, PLACES, TOWNS, openServices, place } from '../support/lookup-answers.ts';
+import { FORECAST, PLACES, RATES, TOWNS, openServices, place } from '../support/lookup-answers.ts';
 import { textOf } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -122,6 +123,26 @@ test('lookups.off: a no and a pause ask nobody, and each says what the owner can
   assert.deepEqual([x.web.asked.length, x.questions().length], [before, 2]);
 });
 
+test('lookups.off: a no to one service is none to the other, and holds whatever is said to that one', async (t) => {
+  const x = await lab(t, [
+    ...[weather({ place: 'Lisbon' }), places({ kind: 'cafe', near: 'Lisbon' }), weather({ place: 'Lisbon' })],
+    says('As you like.'),
+  ]);
+  const { d } = x;
+  const { runId } = (await d.phone.send(await d.thread(), 'Rain, and a café?')) as { runId: string };
+  assert.equal(await d.settled(runId), 'needs_owner', d.lines.slice(-8).join(''));
+  const ids = (): string[] =>
+    d.rows("SELECT id FROM cards WHERE kind = 'question' ORDER BY id").map((c) => String(c['id']));
+  await d.phone.answer(ids()[0] ?? '', { option: 'Not now' });
+  await until('the other service is asked about', () => ids().length === 2);
+  assert.match(x.questions()[1]?.prompt ?? '', /May I ask OpenStreetMap/);
+  await d.phone.answer(ids()[1] ?? '', { option: 'Yes' });
+  assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual([ids().length, x.web.hits(FORECAST)], [2, 0], 'nobody is asked twice for the same');
+  const last = textOf(d.script.seen.at(-1) ?? assert.fail('the model was not asked'));
+  assert.equal(last.match(/You said not now to asking Open-Meteo/g)?.length, 2);
+});
+
 test('lookups.full_access: with the choice that the owner signed there is no question', async (t) => {
   const x = await lab(t, [weather({ place: 'Lisbon' }), says('It is dry [s1].')]);
   await turnOn(x.d);
@@ -220,4 +241,71 @@ test('lookups.command_line: what runs on this Mac cannot give the first yes for 
   assert.equal(await x.d.settled(String(card?.['run_id']), 'needs_owner'), 'succeeded');
   assert.match(x.read(), /a tap on your phone or your Mac/);
   assert.equal(x.web.asked.length, 0);
+});
+
+/** A log of the boat in two currencies, and then what else is said. */
+const boat = (...more: Turn[]): Turn[] => {
+  const row = (what: string, minor: number, currency: string): JsonObject => ({
+    ...{ what, paid: { minor, currency } },
+  });
+  const fields = [
+    { name: 'what', type: 'text' },
+    { name: 'paid', type: 'money' },
+  ];
+  return [
+    calls('tracker', 'define', { collection: 'boat-costs', fields, row: row('paint', 10_000, 'EUR') }),
+    calls('tracker', 'upsert', { collection: 'boat-costs', values: row('rope', 10_800, 'USD') }),
+    ...[says('Written down.'), ...more],
+  ];
+};
+const LOG = 'Start a log for the boat: paint 100 euros, rope 108 dollars';
+const boatIn = (oneSumIn?: string): Turn =>
+  calls('tracker', 'query', {
+    collection: 'boat-costs',
+    ...(oneSumIn === undefined ? {} : { oneSumIn }),
+  });
+
+test('lookups.rates: one sum over two currencies asks once for the list of the day, and tells the bank nothing', async (t) => {
+  const x = await lab(
+    t,
+    boat(
+      ...[boatIn(), says('100 euros and 108 dollars.')],
+      ...[boatIn('EUR'), says('200 euros.')],
+      ...[boatIn('EUR'), says('200 euros.')],
+    ),
+  );
+  assert.equal(await x.ask(LOG), 'succeeded');
+  assert.equal(await x.ask('What did the boat cost?'), 'succeeded');
+  assert.deepEqual([x.questions().length, x.web.asked.length], [0, 0], 'nobody has asked for one sum');
+
+  assert.equal(await x.ask('And in one sum, in euros?'), 'needs_owner', x.d.lines.slice(-8).join(''));
+  const [question] = x.questions();
+  assert.match(question?.prompt ?? '', /Europe’s central bank.*never hears your amounts.*Connections/);
+  assert.equal(x.web.asked.length, 0, 'nothing leaves before the yes');
+  assert.equal(await x.answer({ option: 'Yes' }), 'succeeded', x.d.lines.slice(-8).join(''));
+  assert.match(x.read(), /200\.00 EUR/);
+  assert.match(x.read(), /1 USD = 0\.925926 EUR/);
+  assert.match(x.read(), /the European Central Bank/);
+
+  assert.equal(await x.ask('Once more?'), 'succeeded');
+  assert.deepEqual([x.questions().length, x.web.hits(RATES), x.web.asked.length], [1, 1, 1]);
+  const [asked] = x.web.asked;
+  assert.equal(asked?.path, '/stats/eurofxref/eurofxref-daily.xml', 'neither an amount nor a currency');
+});
+
+test('lookups.rates: after a "Not now", and with a bank that is silent, the sums stay per currency', async (t) => {
+  for (const [option, why, asked] of [
+    ['Not now', /noOneSum/, 0],
+    ['Yes', /central bank does not answer at the moment/, 1],
+  ] as const) {
+    const x = await lab(t, boat(boatIn('EUR'), says('100 euros and 108 dollars.')));
+    x.web.set(RATES, { status: 503 });
+    assert.equal(await x.ask(LOG), 'succeeded');
+    assert.equal(await x.ask('In one sum?'), 'needs_owner');
+    assert.equal(await x.answer({ option }), 'succeeded', x.d.lines.slice(-8).join(''));
+    assert.match(x.read(), why);
+    assert.match(x.read(), /100\.00 EUR.*108\.00 USD/s);
+    assert.doesNotMatch(x.read(), /"oneSum\\?":/);
+    assert.equal(x.web.hits(RATES) > 0, asked === 1);
+  }
 });

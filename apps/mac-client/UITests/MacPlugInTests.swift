@@ -17,7 +17,7 @@ final class MacPlugInTests: MacCase {
     try see("signing.approve").click()
     isGone("signing.sheet")
     try wait("it is installed, and nothing is on") {
-      element("plug_in.state").exists && says("Nothing is on")
+      element("plug_in.state").exists && says("Off")
     }
     picture("mac-plug-in-installed")
     try see("header.back").click()

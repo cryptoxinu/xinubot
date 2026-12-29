@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { DigestCard, DigestItem, Json, JsonObject, Labels } from '@xinu/proto';
 import { signInOf } from '../../connections/rows.ts';
-import type { Account } from '../../connections/types.ts';
+import type { Account, Credentials } from '../../connections/types.ts';
 import { cancelledBy } from '../../engine/fence.ts';
 import { type Reader, isActive, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -11,14 +11,15 @@ import type { Clock } from '../../ports.ts';
 import { stateAccount } from '../../scheduler/occurrences.ts';
 import type { GateInput, GateOutput } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
-import { pendingOf } from '../../scheduler/runs.ts';
+import { dropForRun, forRunOf, pendingOf } from '../../scheduler/runs.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 import { sourceRef } from '../shared/handles.ts';
+import { type Limits, limitsNow } from '../shared/limits.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { accessOf, configOf } from './access.ts';
 import { SlackBusy } from './api.ts';
-import { FIRST_MS, type Outcome, after, timesOf, windowsOf } from './coverage.ts';
+import { FIRST_MS, type Outcome, after, timesOf, untold, windowsOf } from './coverage.ts';
 import { type Cut, type Ranked, capped, inOrder, itemsOf, placeOf, threadsOf } from './digest-parts.ts';
 import { LIST_LIMIT, MembershipUncertain, type SlackConnector, needsOwner, slackRow } from './index.ts';
 import { type News, newsOf } from './reading.ts';
@@ -35,7 +36,8 @@ import {
 } from './types.ts';
 
 // What happened in Slack since the last digest, found by code (rules 9 to 15). With nothing new no model is asked. Between
-// two digests only ids and times are kept, and no word that anybody has written.
+// two digests only ids and times are kept, and no word that anybody has written. Its run has the words for as long as it goes
+// on, so that they are not read again when the daemon was started anew meanwhile.
 
 export const UNREAD_GATE = 'slack.unread';
 /** Of one digest: direct messages first. The others are named as not looked at. */
@@ -46,6 +48,8 @@ const PAGES = 10;
 /** A digest may wait for its turn at Slack, as nobody sits in front of it. The gate as a whole has five minutes. */
 const MOST_WAIT_MS = 61_000;
 const MOST_TIME_MS = 4 * 60_000;
+/** So long all questions together may take for a card that is being made, which has a minute. */
+const MOST_CARD_MS = 40_000;
 const MOST_KEPT = 20;
 const MOST_NAMED = 12;
 
@@ -78,6 +82,8 @@ type State = {
   lookedAt?: Record<string, number>;
   /** By conversation: replies in threads that began before this were not looked at, and a card still has to say it. */
   olderThreads?: Record<string, { before: string }>;
+  /** What was not reached, as the owner was told of it. */
+  limits?: Limits;
   /** There was something to tell, so it is kept only once a card has told it. */
   isNews?: boolean;
 };
@@ -92,6 +98,8 @@ interface Made {
   input: DigestInput;
   names: Map<string, string>;
 }
+/** What the scheduler keeps of it for its run. All else is made of this and the state. */
+type ForRun = Pick<State, 'id' | 'account'> & { cut: Cut; names: [string, string][] };
 
 export class SlackUnread {
   readonly #p: DigestParts;
@@ -104,7 +112,8 @@ export class SlackUnread {
   forget = (t: Tx, account: string): void => {
     for (const [id, item] of this.#kept) if (item.account === account) this.#kept.delete(id);
     t.prepare(
-      `DELETE FROM cursors WHERE account_id GLOB 'aut:*' AND (stream = 'state' OR stream GLOB 'pending:*')
+      `DELETE FROM cursors WHERE account_id GLOB 'aut:*' AND (stream = 'state' OR stream GLOB 'pending:*'
+         OR stream GLOB 'for_run:*')
        AND CASE WHEN json_valid(position) THEN json_extract(position, '$.account') = ?
          AND json_extract(position, '$.id') GLOB 'dig_*' ELSE 0 END`,
     ).run([account]);
@@ -137,10 +146,6 @@ export class SlackUnread {
       for (const id of channels ?? []) kept[id] = first;
     }
     const departed = new Set<string>();
-    const beforeEnd = (r: Reader): void => {
-      if (!liveGate(r, i, membership))
-        throw new XinuError('superseded', 'The Slack check is no longer current');
-    };
     const onLeft = (left: readonly string[]): void => {
       for (const id of left) {
         departed.add(id);
@@ -160,7 +165,7 @@ export class SlackUnread {
       looked.length = 0;
       unreadable.length = 0;
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
-      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS, beforeEnd });
+      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
       incomplete = !isWhole && channels === null;
       const refused = new Set<string>();
       const joined = new Set(all.map((x) => x.id));
@@ -169,7 +174,11 @@ export class SlackUnread {
         if (left.length > 0) onLeft(left);
       } else if (channels !== null) {
         const missing = channels.filter((id) => !joined.has(id));
-        all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft, beforeEnd })));
+        for (const id of missing) {
+          const [found] = await this.#p.slack.byId(c, a, [id], refused);
+          if (found !== undefined) all.push(found);
+          else if (!refused.has(id)) onLeft([id]);
+        }
       }
       // A room can have a place in the rotation even without a recorded opening.
       const stays = ([id]: [string, unknown]): boolean => !departed.has(id) && (!isWhole || joined.has(id));
@@ -249,26 +258,31 @@ export class SlackUnread {
         if (news.some((n) => n.messages.length > 0)) looked.push({ of, news });
       }
     });
+    const withGaps = Object.keys(ranges).filter((id) => (ranges[id]?.gaps.length ?? 0) > 0);
+    const { limits, isNew } = limitsNow(
+      before,
+      [
+        ...(incomplete ? ['list'] : []),
+        ...(skipped === 0 ? [] : ['skipped']),
+        ...[...new Set([...unreadable, ...withGaps])].map((id) => `unread:${id}`),
+        ...Object.keys(olderThreads).map((id) => `older:${id}`),
+      ],
+      i.now,
+    );
     const state: State = {
       ...membership,
       ...{ starts, ranges, made, unreadable, skipped },
       ...(incomplete ? { incomplete } : {}),
       ...(skipped === 0 ? {} : { lookedAt }),
       ...(Object.keys(olderThreads).length === 0 ? {} : { olderThreads }),
+      ...(Object.keys(limits).length === 0 ? {} : { limits }),
     };
     const built = build(state, looked, names);
     const { given, written, omitted } = built.cut;
     if (given.length + written.length + omitted === 0) {
       const quiet = { wake: false, state: state as unknown as JsonObject };
+      if (!isNew) return quiet;
       const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
-      if (
-        !incomplete &&
-        skipped === 0 &&
-        unreadable.length === 0 &&
-        state.olderThreads === undefined &&
-        gaps.length === 0
-      )
-        return quiet;
       const items = restOf(state, built.digest, built.cut, limitsOf(state, built.digest, names));
       const body = {
         title: 'Slack could only be checked in part',
@@ -292,7 +306,11 @@ export class SlackUnread {
       ...{ spaces: [space], private: true, untrusted: true },
       privateSources: [...new Set(looked.map(({ of }) => sourceRef(a.id, of.id)))],
     };
-    return { wake: true, state: state as unknown as JsonObject, labels, context: contextOf(id, built) };
+    const forRun: ForRun = { id, account: a.id, cut: built.cut, names: [...built.names] };
+    return {
+      ...{ wake: true, state: state as unknown as JsonObject, forRun: forRun as unknown as JsonObject },
+      ...{ labels, context: contextOf(id, built) },
+    };
   };
   #saveGate(i: GateInput, state: Membership): void {
     const key = stateAccount({ bot: i.bot, slug: i.automation });
@@ -362,6 +380,14 @@ export class SlackUnread {
   #stateOf(runId: string): State | null {
     return this.#p.store().readTx((r) => stateIn(pendingOf(r, readRun(r, runId)), null));
   }
+  /** After a restart: what the check left for this run. */
+  #storedFor(runId: string, state: State): Made | undefined {
+    const left = this.#p.store().readTx((r) => forRunOf(r, readRun(r, runId))) as unknown as ForRun | null;
+    if (left?.id !== state.id || left.account !== state.account) return undefined;
+    const made = fromCut(state, left.cut, new Map(left.names));
+    this.#keep(state, made);
+    return made;
+  }
   async #madeOf(runId: string, state: State): Promise<Made> {
     const { slack, store } = this.#p;
     const check = (r: Reader, recheck = false) => {
@@ -383,8 +409,7 @@ export class SlackUnread {
     };
     const current = (recheck = false) => store().readTx((r) => check(r, recheck));
     const { a, closed } = current();
-    const there = this.#kept.get(state.id)?.made;
-    const beforeEnd = (r: Reader) => check(r, true);
+    const there = this.#kept.get(state.id)?.made ?? this.#storedFor(runId, state);
     const retire = (left: readonly string[]): void => {
       current(true);
       for (const id of left) if (state.made[id] !== undefined) closed.add(id);
@@ -392,25 +417,61 @@ export class SlackUnread {
       // A later error may prevent the filtered digest from replacing this copy.
       this.#kept.delete(state.id);
     };
+    // Slack answers so many questions in a minute. A room for which it had no time comes with the next digest.
+    const until = this.#p.clock.elapsed() + MOST_CARD_MS;
+    let busy: SlackBusy | null = null;
+    const late = new Set<string>();
+    const inTime = async <T>(id: string, ask: (mostWaitMs: number) => Promise<T>): Promise<T | null> => {
+      try {
+        if (busy === null) return await ask(Math.max(0, until - this.#p.clock.elapsed()));
+      } catch (e) {
+        if (!(e instanceof SlackBusy)) throw e;
+        busy = e;
+      }
+      late.add(id);
+      return null;
+    };
+    /** Null: the owner has left it, or Slack had no time for it. */
+    const roomOf = async (c: Credentials, id: string): Promise<Conversation | 'unsure' | null> => {
+      const refused = new Set<string>();
+      const found = await inTime(id, (mostWaitMs) => slack.byId(c, a, [id], refused, { mostWaitMs }));
+      if (refused.size > 0) return 'unsure';
+      if (found?.length === 0) retire([id]);
+      return found?.[0] ?? null;
+    };
+    const postpone = (rooms: readonly string[]): void => {
+      if (busy === null || late.size === 0) return;
+      if (rooms.every((id) => late.has(id) || closed.has(id))) throw busy;
+      current(true);
+      this.#postpone(runId, state, [...late]);
+      this.#kept.delete(state.id);
+      for (const id of late) closed.add(id);
+    };
+    const inDigest = there === undefined ? [] : roomsIn(there.cut);
     // A local read setting can outlive membership. A partial list alone proves no departure.
     const uncertain = await slack.at(a, async (c) => {
-      const { all, isWhole } = await slack.joined(c, a, {
-        mostWaitMs: MOST_WAIT_MS,
-        beforeEnd,
-      });
+      const { all, isWhole } = await slack
+        .joined(c, a, { mostWaitMs: MOST_CARD_MS / 2 })
+        .catch((e: unknown) => {
+          // Those of this digest can still be asked for one by one.
+          if (e instanceof SlackBusy) return { all: [], isWhole: false };
+          throw e;
+        });
       const ids = new Set(all.map((of) => of.id));
       if (isWhole) {
         const left = Object.keys(state.starts ?? state.made).filter((id) => !ids.has(id));
         if (left.length > 0) retire(left);
         return false;
       }
-      const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
-      const refused = new Set<string>();
-      await slack.byId(c, a, missing, refused, { onLeft: retire, beforeEnd });
-      return refused.size > 0;
+      // Those of a digest that has to be read again are asked for one by one below.
+      let isUnsure = false;
+      for (const id of inDigest)
+        if (!closed.has(id) && !ids.has(id) && (await roomOf(c, id)) === 'unsure') isUnsure = true;
+      return isUnsure;
     });
     for (const id of current(true).closed) closed.add(id);
     if (uncertain) throw new MembershipUncertain();
+    postpone(inDigest);
     if (there !== undefined) {
       if (closed.size === 0 && this.#kept.has(state.id)) return there;
       const visible = (thread: Ranked) => !closed.has(thread.channelId);
@@ -423,7 +484,7 @@ export class SlackUnread {
         omittedBy,
         omitted: Object.values(omittedBy).reduce((sum, n) => sum + n, 0),
       };
-      const names = new Map([...there.names].filter(([id]) => !closed.has(id)));
+      const names = new Map([...there.names].filter(([id]) => !closed.has(id) || late.has(id)));
       const made = fromCut(
         { ...state, unreadable: [...new Set([...there.digest.unreadable, ...closed])] },
         cut,
@@ -437,26 +498,24 @@ export class SlackUnread {
       for (const [id, ranges] of Object.entries(state.made)) {
         if (closed.has(id)) continue;
         slack.mustBeOn(a, id);
-        const [of] = await slack.byId(c, a, [id], undefined, {
-          mostWaitMs: MOST_WAIT_MS,
-          onLeft: retire,
-          beforeEnd,
+        const of = await roomOf(c, id);
+        if (of === 'unsure') throw new MembershipUncertain();
+        if (of === null) continue;
+        const news = await inTime(id, async (mostWaitMs) => {
+          const read: News[] = [];
+          for (const window of ranges)
+            read.push(
+              await newsOf(slack, c, a, of, {
+                ...{ window, now: state.at, pages: PAGES, back: PAGES, mostWaitMs },
+              }),
+            );
+          return read;
         });
-        if (of === undefined) {
-          if (!closed.has(id)) throw new MembershipUncertain();
-          continue;
-        }
-        const news: News[] = [];
-        for (const window of ranges)
-          news.push(
-            await newsOf(slack, c, a, of, {
-              ...{ window, now: state.at, pages: PAGES, back: PAGES, mostWaitMs: MOST_WAIT_MS },
-            }),
-          );
-        all.push({ of, news });
+        if (news !== null) all.push({ of, news });
       }
       return all;
     });
+    postpone(Object.keys(state.made));
     const blocked = current(true).closed;
     const visible = looked.filter(({ of }) => !blocked.has(of.id));
     const names = new Map(visible.map(({ of }) => [of.id, of.name]));
@@ -468,20 +527,36 @@ export class SlackUnread {
     this.#keep(state, made);
     return made;
   }
+  #retire(runId: string, state: State, left: readonly string[]): void {
+    this.#change(runId, state, () => {
+      const unreadable = new Set(state.unreadable);
+      for (const id of left) {
+        if (state.made[id] !== undefined) unreadable.add(id);
+        delete state.starts?.[id];
+        delete state.ranges[id];
+        delete state.made[id];
+        delete state.lookedAt?.[id];
+        delete state.olderThreads?.[id];
+      }
+      state.unreadable = [...unreadable];
+    });
+  }
+  /** The card names them, and what was found there is read anew by the next digest. */
+  #postpone(runId: string, state: State, rooms: readonly string[]): void {
+    this.#change(runId, state, () => {
+      state.unreadable = [...new Set([...state.unreadable, ...rooms])];
+      for (const id of rooms) {
+        const [known, read] = [state.ranges[id], state.made[id]];
+        if (known !== undefined && read !== undefined) state.ranges[id] = untold(known, read);
+        delete state.made[id];
+      }
+    });
+  }
   /** Settlement takes the pending cursor, even if the card no longer mentions a former room.
    * Match the exact digest we read so a concurrent check or cancellation cannot be overwritten. */
-  #retire(runId: string, state: State, left: readonly string[]): void {
+  #change(runId: string, state: State, change: () => void): void {
     const before = JSON.stringify(state);
-    const unreadable = new Set(state.unreadable);
-    for (const id of left) {
-      if (state.made[id] !== undefined) unreadable.add(id);
-      delete state.starts?.[id];
-      delete state.ranges[id];
-      delete state.made[id];
-      delete state.lookedAt?.[id];
-      delete state.olderThreads?.[id];
-    }
-    state.unreadable = [...unreadable];
+    change();
     this.#p.store().tx((t) => {
       const updated = t
         .prepare(
@@ -495,6 +570,8 @@ export class SlackUnread {
       if (updated === undefined)
         throw new XinuError('superseded', 'The Slack digest changed since the check');
       saveMembership(t, String(updated['account_id']), state);
+      // It still has the words of a room that is not in it any more.
+      dropForRun(t, { id: runId });
     });
   }
   #keep(state: State, made: Made): void {
@@ -667,6 +744,10 @@ function restOf(state: State, digest: SlackDigest, cut: Cut, limits: readonly st
     },
   ];
 }
+/** Every room that this digest gives or counts. */
+const roomsIn = ({ given, written, omittedBy }: Cut): string[] => [
+  ...new Set([...[...given, ...written].map((t) => t.channelId), ...Object.keys(omittedBy)]),
+];
 const refOf = (s: Pick<State, 'account' | 'id'>): string => `${s.account}/${s.id}`;
 const dayOf = (ts: string): string =>
   `${new Date(atOf(ts)).toISOString().slice(0, 16).replace('T', ' ')} UTC`;

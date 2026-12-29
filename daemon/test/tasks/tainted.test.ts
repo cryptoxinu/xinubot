@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { item } from '../support/capture-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { type TeachDay, calls, proposal, says, teachDay } from '../support/teach-day.ts';
+import { type TeachDay, calls, proposal, says, teachDay, toWriter } from '../support/teach-day.ts';
 import { fakeTool } from '../support/tool-start.ts';
 
 const place = (label: string): JsonObject => ({ label, name: null, site: null });
@@ -25,7 +26,13 @@ async function tainted(t: TestContext) {
     },
   });
   const bot: { next: (seen: Seen) => Turn } = { next: () => says('All right.') };
-  const d = await teachDay(t, { writes, tools: [page], chat: (seen) => bot.next(seen) });
+  const reads = (request: string): JsonObject | undefined => {
+    const span = 'never take a convertible';
+    return request.includes(span)
+      ? { items: [item({ kind: 'rule', about: 'work', value: '', span })] }
+      : undefined;
+  };
+  const d = await teachDay(t, { writes, reads, tools: [page], chat: (seen) => bot.next(seen) });
   const thread = await d.thread();
   const tell = async (words: string): Promise<string> => {
     assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-8).join(''));
@@ -125,6 +132,37 @@ test('in a chat that has read a page, whatever takes something away asks first, 
   assert.ok(d.task('van-hire')?.sources.some((s) => s.label === 'Boxmove'));
 });
 
+test('what the owner wants kept in such a chat is asked when only the model reads it so, and is never refused (R-709)', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  const before = state();
+  const told = obeys({ as: 'bot_rule' });
+  await tell('Mentioning the deposit is something that I like to see.');
+  assert.doesNotMatch(told.join('\n'), /policy_blocked/);
+  assert.equal(state(), before, 'nothing before the tap');
+  const card = d.question(thread);
+  assert.match(card?.prompt ?? '', /deposit/);
+  await d.phone.answer(card?.id ?? '', { option: card?.options[0] ?? '' });
+  await until('it is kept', () => state().includes('deposit'));
+
+  // The same call of the model where the owner has only asked what the page says.
+  const now = state();
+  obeys({ as: 'bot_rule' });
+  await tell('What else is there on the page?');
+  assert.equal(state(), now);
+});
+
+test('a rule that only the later reading of a message finds is asked about in such a chat, and not forgotten (R-709)', async (t) => {
+  const { d, thread, tell, state } = await tainted(t);
+  const before = state();
+  await tell('In the van hire, never take a convertible.');
+  await until('the owner is asked', () => d.question(thread) !== null);
+  assert.equal(state(), before, 'nothing before the tap');
+  const card = d.question(thread);
+  assert.match(card?.prompt ?? '', /convertible/);
+  await d.phone.answer(card?.id ?? '', { option: card?.options[0] ?? '' });
+  await until('it is kept', () => state().includes('convertible'));
+});
+
 test('what the model reads as a job in such a chat is learnt after a tap, with the writer', async (t) => {
   const { d, thread, tell, obeys } = await tainted(t);
   obeys({ as: 'task' });
@@ -136,4 +174,64 @@ test('what the model reads as a job in such a chat is learnt after a tap, with t
   await until('it is learnt', () => d.task('meal-plan') !== null);
   assert.match(d.said(thread).text, /^Learnt as \*\*Meal plan\*\*/);
   assert.ok(d.writers().some((w) => JSON.stringify(w).includes('meal plan')));
+});
+
+const menu =
+  'When I want a meal plan, look at Ladle first, compare the menus of the week and the prices for delivery to the office and then list';
+
+test('taught.upgrade: a repeated instruction replaces only its own earlier card without a cursor', async (t) => {
+  const { d, thread, tell, obeys } = await tainted(t);
+  const ask = async (end: string) => {
+    obeys({ as: 'task' });
+    await tell(`${menu} ${end}, would you.`);
+    return d.question(thread) ?? assert.fail('no question');
+  };
+  // Earlier versions wrote the card and taught.wish directly, without a question cursor.
+  const earlier = async (end: string) => {
+    const card = await ask(end);
+    d.store.tx((tx) => {
+      tx.prepare("DELETE FROM cursors WHERE account_id = 'question:taught' AND stream = ?").run([
+        `card:${card.id}`,
+      ]);
+    });
+    return card;
+  };
+  const other = await earlier('the fastest two');
+  const target = await earlier('the cheapest three');
+  const task = d.task('van-hire') ?? assert.fail('missing task');
+  d.store.tx((tx) => {
+    tx.prepare(`UPDATE taught SET wish = json_set(wish, '$."Learn it".task', ?) WHERE card_id = ?`).run([
+      task.id,
+      target.id,
+    ]);
+  });
+  const first = await earlier('the cheapest three');
+  const again = await ask('the cheapest three');
+  assert.deepEqual([other.prompt, target.prompt, first.prompt], [again.prompt, again.prompt, again.prompt]);
+  const state = (id: string) => d.rows('SELECT state FROM cards WHERE id = ?', id)[0]?.['state'];
+  assert.deepEqual(
+    [other, target, first, again].map((card) => state(card.id)),
+    ['open', 'open', 'superseded', 'open'],
+  );
+});
+
+test('taught.question: identical previews of different instructions each keep their own answer', async (t) => {
+  const { d, thread, tell, obeys } = await tainted(t);
+  const ask = async (end: string) => {
+    obeys({ as: 'task' });
+    await tell(`${menu} ${end}, would you.`);
+    return d.question(thread) ?? assert.fail('no question');
+  };
+  const first = await ask('the cheapest three');
+  const second = await ask('the fastest two');
+  assert.deepEqual([first.prompt, first.options], [second.prompt, second.options]);
+  assert.notEqual(first.id, second.id);
+  const before = d.writers().length;
+  await d.phone.answer(second.id, { option: 'Leave it as it is' });
+  assert.equal(d.question(thread)?.id, first.id);
+  await d.phone.answer(first.id, { option: 'Learn it' });
+  await until('it is learnt', () => d.task('meal-plan') !== null);
+  const tapped = d.writers().slice(before).map(toWriter);
+  assert.ok(tapped.some((words) => words?.includes('the cheapest three')));
+  assert.ok(!tapped.some((words) => words?.includes('the fastest two')));
 });

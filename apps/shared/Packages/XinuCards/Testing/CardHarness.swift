@@ -247,6 +247,8 @@
     public var refusal: (any Error)?
     /// What happens at the daemon in the moment in which something arrives there.
     public var whenAsked: (@MainActor () -> Void)?
+    /// What happens while the outbox is taking an answer.
+    public var whenQueuing: (@MainActor () async -> Void)?
     /// What happens while an answer is on its way, by the path that was read.
     public var whenRead: (@MainActor (String) -> Void)?
 
@@ -268,6 +270,7 @@
 
     public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
       guard let history = histories[record] else { throw TransportError.hostSilent }
+      whenRead?("/records/\(record)/history")
       return history
     }
     public var restored: RestoreView?
@@ -288,6 +291,7 @@
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
+      await whenQueuing?()
       queued.append(mutation)
     }
 
@@ -322,6 +326,12 @@
     public func atHome(_ mutation: Mutation) async throws {
       if let failure { throw failure }
       sentHome.append(mutation)
+    }
+
+    public private(set) var opened: [HouseOpening] = []
+    public func open(_ opening: HouseOpening, for card: CardId) async throws {
+      if let failure { throw failure }
+      opened.append(opening)
     }
 
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
@@ -404,7 +414,11 @@
     public let updates = 0
     public let isInSight = true
     public func features() async throws -> [FeatureState] { throw TransportError.hostSilent }
-    public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
+    /// The suggestions that wait here.
+    public var suggestions: [ProposalRecord] = []
+    public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? {
+      suggestions.first { $0.id == id }
+    }
 
     public func browse(_ url: URL) async -> Bool {
       browsed.append(url)

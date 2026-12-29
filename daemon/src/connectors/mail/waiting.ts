@@ -11,6 +11,7 @@ import { pendingOf } from '../../scheduler/runs.ts';
 import type { Store } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
+import { type Limits, limitsNow } from '../shared/limits.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { type MailConnector, configOf, ownOf } from './index.ts';
 import { cutText } from './message.ts';
@@ -36,6 +37,8 @@ export interface WaitingParts {
   store: () => Store;
   mail: MailConnector;
   log: () => Logger;
+  /** Whether the owner has blocked whoever has this address. */
+  isBlocked?: (r: Reader, who: string) => boolean;
 }
 /** One thread by the ids of its newest mail. `no`: how the model calls it, as an id can be longer than a line. */
 interface Listed extends MailRef {
@@ -56,6 +59,8 @@ type State = {
   unread?: Record<string, number>;
   /** In so many accounts there was more mail than is looked at. */
   cut?: number;
+  /** What was not reached, as the owner was told of it. */
+  limits?: Limits;
 };
 interface Found {
   a: Account;
@@ -88,7 +93,7 @@ export class WaitingMail {
   }
 
   #accountsFor(r: Reader, space: string, given: unknown): Account[] {
-    if (given === undefined) return this.#p.mail.accounts(space);
+    if (given === undefined) return this.#p.mail.ownersAccounts(space);
     const a = typeof given === 'string' ? mailBehind(r, given) : null;
     if (a === null || a.space !== space)
       throw new XinuError('invalid_argument', 'this space has no such mail account', {
@@ -122,7 +127,7 @@ export class WaitingMail {
     );
     const found: Found[] = [];
     const unread: Account[] = [];
-    let cut = 0;
+    const cut: Account[] = [];
     for (const a of accounts) {
       if (!isReadable(a)) {
         unread.push(a);
@@ -137,7 +142,7 @@ export class WaitingMail {
           const ref = sourceRef(a.id, h.id);
           if (told.delete(ref)) told.add(ref);
         }
-        if (isCut) cut += 1;
+        if (isCut) cut.push(a);
       } catch (e) {
         this.#p.log().error('mail.waiting', e, { account: a.id });
         unread.push(a);
@@ -152,6 +157,12 @@ export class WaitingMail {
     const some = found.slice(0, MOST_THREADS);
     for (const { a, h, isOld } of some) if (isOld) told.add(sourceRef(a.id, h.id));
     const remembered = [...told];
+    // The owner can sign in again to one that cannot be read, so that is not said just once.
+    const weekly = unread.map((a) => `unread:${a.id}`);
+    const { limits, isNew } = limitsNow(before, [...weekly, ...cut.map((a) => `cut:${a.id}`)], i.now, {
+      weekly,
+      isTold: some.length > 0,
+    });
     const state: State = {
       ...{ at: i.now, from: Math.min(i.now, ...accounts.map(sinceOf)) },
       scoped: true,
@@ -165,18 +176,18 @@ export class WaitingMail {
       })),
       omitted: found.length - some.length,
       ...(unread.length === 0 ? {} : { unread: Object.fromEntries(unread.map((a) => [a.id, sinceOf(a)])) }),
-      ...(cut === 0 ? {} : { cut }),
+      ...(cut.length === 0 ? {} : { cut: cut.length }),
+      ...(Object.keys(limits).length === 0 ? {} : { limits }),
     };
     if (some.length === 0) {
       const quiet = { wake: false, state: { ...state, listed: [] } };
-      const limits = limitsOf(state);
-      if (limits.length === 0) return quiet;
+      if (!isNew) return quiet;
       const gaps = unread.map((a) => ({ from: sinceOf(a), to: i.now }));
       const body = {
         title: 'Mail could only be checked in part',
         range: { from: state.from, to: state.at, gaps },
         leftOut: 0,
-        items: restOf(i.occurrenceId, limits),
+        items: restOf(i.occurrenceId, limitsOf(state)),
       };
       return {
         ...quiet,
@@ -209,7 +220,12 @@ export class WaitingMail {
     o: { since: number; told: ReadonlySet<string>; now: number; days: number },
   ): Found[] {
     const own = ownOf(a);
+    const isBlocked = this.#p.isBlocked ?? ((): boolean => false);
+    const blocked = this.#p
+      .store()
+      .readTx((r) => new Set([...threads.values()].filter((h) => isBlocked(r, h.from?.handle.value ?? ''))));
     return [...threads.values()].flatMap((h) => {
+      if (blocked.has(h)) return [];
       const isTheirs = !h.sent && h.from !== null && !own.includes(h.from.handle.value);
       if (!isTheirs || h.automatic || !h.to.some((p) => own.includes(p.handle.value))) return [];
       const isOld = h.date <= o.now - o.days * DAY;

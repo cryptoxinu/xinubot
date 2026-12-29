@@ -6,14 +6,22 @@ import { namesDay, namesTime } from '../../src/memory/days-said.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { mayChange, registrable } from '../../src/trackers/domains.ts';
 import { bookingExtractor } from '../../src/trackers/extractors/booking.ts';
-import { closingOf, gapsOf } from '../../src/trackers/gaps.ts';
+import { closingOf, gapsAmong, gapsOf } from '../../src/trackers/gaps.ts';
 import type { SourceItem } from '../../src/trackers/items.ts';
-import { type Segment, newTrip, sharesPlace, tripsFor } from '../../src/trackers/segments.ts';
+import { placeChange, sharesPlace } from '../../src/trackers/places.ts';
+import { type Segment, maybeSameTrip, newTrip, tripsFor } from '../../src/trackers/segments.ts';
 import { when } from './support/trips-lab.ts';
 
 let n = 0;
 const segment = (o: Partial<Segment> & Pick<Segment, 'kind'>): Segment => ({
-  ...{ id: `rec_${(n += 1)}`, rev: 1, trip: 'Lisbon', provider: o.kind, reference: '', service: '' },
+  ...{
+    id: `rec_${String((n += 1)).padStart(3, '0')}`,
+    rev: 1,
+    trip: 'Lisbon',
+    provider: o.kind,
+    reference: '',
+    service: '',
+  },
   ...{ start: null, end: null, startPlace: '', endPlace: '', hours: '', status: 'booked' },
   ...o,
 });
@@ -113,6 +121,38 @@ test('trips.zones: two stays over the date line are compared at one moment and n
   );
 });
 
+test('trips.zones: a night that the calendar shows twice is two nights, and each of them needs a bed', () => {
+  const [AKL, HNL] = ['Pacific/Auckland', 'Pacific/Honolulu'];
+  const fly = (start: [string, string], end: [string, string]): Segment =>
+    segment({ kind: 'flight', provider: 'Blue Air', start: when(...start), end: when(...end) });
+  const room = (from: string, to: string, zone: string): Segment =>
+    segment({ kind: 'hotel', start: when(`${from}T00:00`, zone), end: when(`${to}T00:00`, zone) });
+  const whole = (beds: Segment[]): string[] =>
+    problems([
+      fly(['2027-05-07T08:00', 'Australia/Sydney'], ['2027-05-07T13:00', AKL]),
+      // Out on the morning of the 11th, and in on the evening of the 10th.
+      fly(['2027-05-11T09:00', AKL], ['2027-05-10T18:00', HNL]),
+      fly(['2027-05-13T10:00', HNL], ['2027-05-13T18:00', 'America/Los_Angeles']),
+      ...beds,
+    ]);
+  const [kauri, palm] = [room('2027-05-07', '2027-05-11', AKL), room('2027-05-10', '2027-05-13', HNL)];
+  assert.deepEqual(whole([kauri, palm]), []);
+  const missing = ['No place to sleep in the night from 10 May to 11 May.'];
+  assert.deepEqual(whole([kauri, room('2027-05-11', '2027-05-13', HNL)]), missing);
+  assert.deepEqual(whole([room('2027-05-07', '2027-05-10', AKL), palm]), missing);
+  // The other way a date is left out, and no night of it is missing.
+  assert.deepEqual(
+    problems([
+      fly(['2027-05-07T08:00', 'America/Los_Angeles'], ['2027-05-07T11:00', HNL]),
+      room('2027-05-07', '2027-05-10', HNL),
+      fly(['2027-05-10T10:00', HNL], ['2027-05-11T17:00', AKL]),
+      room('2027-05-11', '2027-05-13', AKL),
+      fly(['2027-05-13T10:00', AKL], ['2027-05-13T13:00', 'Australia/Sydney']),
+    ]),
+    [],
+  );
+});
+
 test('trips.desk: closing follows the local clock through both clock changes and midnight', () => {
   const desk = (landing: string, pickup: string, hours = '08:00 - 20:00') => {
     const plane = { ...back, start: null, end: when(landing, NY) };
@@ -152,7 +192,31 @@ test('trips.places: a town is known in what stands around it, and two towns are 
     ['Singapore', 'Singapore', true],
   ] as const)
     assert.equal(sharesPlace(a, b), is, `${a} / ${b}`);
+  for (const [a, b, is] of [
+    ['Lissabon', 'Lisbon (LIS)', true],
+    ['LIS', 'Lisboa, Portugal', true],
+    ['Flughafen Köln/Bonn', 'Cologne', true],
+    ['Aeropuerto de Málaga', 'MALAGA', true],
+    ['München Hbf', 'Munich Airport, Terminal 2', true],
+    ['Roma Termini', 'Rome, Italy', true],
+    ['Cádiz', 'Cadiz', true],
+    ['San José, Costa Rica', 'San Jose, CA', false],
+    ['Santiago', 'Santiago de Compostela', false],
+  ] as const)
+    assert.equal(sharesPlace(a, b), is, `${a} / ${b}`);
+  for (const [now, next, is] of [
+    ['Lisbon Airport, Terminal 1', 'Flughafen Lissabon', 'keep'],
+    ['Lissabon', 'Lisbon Airport', 'fill'],
+    ['München Hbf', 'Munich Central Station', 'keep'],
+    ['Lisbon, Portugal', 'Lissabon, Portugal', 'keep'],
+    ['Lisbon', 'LIS', 'fill'],
+    ['London (LHR)', 'LGW', 'move'],
+    ['Lisbon Airport, Terminal 1', 'Flughafen Lissabon, Terminal 2', 'move'],
+    ['Lissabon', 'Porto', 'move'],
+  ] as const)
+    assert.equal(placeChange(now, next), is, `${now} / ${next}`);
   const bed = stay('2027-05-07', '2027-05-10');
+  assert.deepEqual(tripsFor({ ...bed, startPlace: 'Lissabon' }, [{ ...there, trip: 'One' }]), ['One']);
   assert.deepEqual(
     tripsFor(bed, [
       { ...there, trip: 'One' },
@@ -163,6 +227,37 @@ test('trips.places: a town is known in what stands around it, and two towns are 
   assert.deepEqual(tripsFor(stay('2027-08-07', '2027-08-10'), [there]), []);
   assert.equal(newTrip(there, []), 'Lisbon, May 2027');
   assert.equal(newTrip(there, [segment({ kind: 'car', trip: 'lisbon, may 2027' })]), 'Lisbon, May 2027 (2)');
+});
+
+test('trips.maybe: two towns that nobody here knows stay two trips, and the later one says it in one line', () => {
+  const room = (trip: string, startPlace: string, o: Partial<Segment> = {}): Segment => ({
+    ...stay('2027-05-07', '2027-05-10'),
+    ...{ trip, startPlace },
+    ...o,
+  });
+  const first = room('Ghent', 'Ghent, Belgium');
+  const second = room('Gand', 'Gand, Belgique');
+  const all = [first, second];
+  assert.equal(maybeSameTrip([first], all), null);
+  assert.deepEqual(maybeSameTrip([second], all)?.other, [first]);
+  const [line, ...more] = gapsAmong([second], all);
+  assert.deepEqual([more, line?.date, line?.beside], [[], '7 May', [first.id]]);
+  assert.match(line?.problem ?? '', /^There is another trip on these days/);
+  for (const other of [
+    // Towns that are known, another country, other days, another clock, and one that does not take place.
+    room('Porto', 'Porto, Portugal'),
+    room('Gand', 'Gand, France'),
+    { ...second, ...{ start: when('2027-08-07T00:00'), end: when('2027-08-10T00:00') } },
+    { ...second, ...{ start: when('2027-05-07T00:00', NY), end: when('2027-05-10T00:00', NY) } },
+    { ...second, status: 'cancelled' as const },
+  ]) {
+    const known = other.trip === 'Porto' ? room('Lisbon', 'Lisbon') : first;
+    const [older, later] = known.id < other.id ? [known, other] : [other, known];
+    assert.equal(maybeSameTrip([later], [older, later]), null, `${other.startPlace} ${other.status}`);
+  }
+  // Whoever has put the parts of one booking into two trips knows why.
+  const code = { reference: 'CV-1', provider: 'Casa Verde' };
+  assert.equal(maybeSameTrip([{ ...second, ...code }], [{ ...first, ...code }, second]), null);
 });
 
 test('trips.domains: a name belongs to who registered it, as the list of public suffixes says', () => {

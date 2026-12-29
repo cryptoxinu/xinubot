@@ -45,10 +45,9 @@ interface Received extends Answer {
 export const HERE = 'xinu';
 
 /** A development daemon has its data where it was told, and so is the command line that talks to it. */
-export function socketHere(): string {
-  const data = process.env['XINU_DATA'] ?? join(homedir(), 'Library', 'Application Support', 'XinuBot');
-  return join(data, 'run', 'gateway.sock');
-}
+export const dataHere = (): string =>
+  process.env['XINU_DATA'] ?? join(homedir(), 'Library', 'Application Support', 'XinuBot');
+export const socketHere = (): string => join(dataHere(), 'run', 'gateway.sock');
 
 /** Where the daemon is. In the clear only on this computer. */
 export function addressOf(host: string): URL {

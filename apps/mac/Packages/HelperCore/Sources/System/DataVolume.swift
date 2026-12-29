@@ -37,6 +37,9 @@ public struct DataVolume: Sendable {
     return made.map(Self.isOnThisMac) == true ? .locked : .missing
   }
 
+  /// Of the volume that is open there now.
+  public var identity: String? { Self.identity(place) }
+
   /// The identity of the volume that the setup made, from the list that it keeps.
   private func made() -> String? {
     let word = "volume-id\t"

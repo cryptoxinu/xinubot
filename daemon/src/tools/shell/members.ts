@@ -2,6 +2,8 @@
 export interface Proc {
   pid: number;
   ppid: number;
+  /** As the system shows it. The program chooses it. */
+  name: string;
   /** To the microsecond. With the id it names one process, also after the id was given again. */
   started: string;
   /** Resident memory, in bytes. */

@@ -22,6 +22,7 @@ public final class VaultSealer: NamespaceHandling {
   let undo: VaultUndo
   let guesses: VaultGuesses
   let paper: VaultPaper
+  let releases: VaultReleases
   /// Without one no device believes this Mac who else opens the vault, so each wraps for itself alone.
   let signer: (any HostSigning)?
   /// Two at once make one name. It is not remembered here, as a restore may bring another.
@@ -37,6 +38,7 @@ public final class VaultSealer: NamespaceHandling {
     self.clock = clock
     self.signer = signer
     paper = VaultPaper(clock: clock)
+    releases = VaultReleases(clock: clock)
     undo = VaultUndo(clock: clock)
     guesses = VaultGuesses(clock: clock, vault: vault)
   }
@@ -61,6 +63,7 @@ public final class VaultSealer: NamespaceHandling {
       return .object(["said": .array(try words.map { .string(try $0.text()) })])
     case .vaultForget:
       undo.forget(p["item"]?.text ?? "")
+      releases.forget(p["item"]?.text ?? "")
       try markGone(p["item"]?.text ?? "")
       return .object(["ok": .bool(true)])
     case .vaultSettle: return try jsonValue(try settle(fromJSON(VaultSettleParams.self, params)))
@@ -69,6 +72,15 @@ public final class VaultSealer: NamespaceHandling {
     case .vaultRekey: return try jsonValue(try rekey(fromJSON(VaultSetupParams.self, params)))
     case .vaultLetIn: return try jsonValue(try letIn(fromJSON(VaultLetInParams.self, params)))
     case .vaultChoose: return try jsonValue(try choose(fromJSON(VaultChooseParams.self, params)))
+    case .vaultOffer: return try jsonValue(try offer(fromJSON(VaultOfferParams.self, params)))
+    case .vaultRelease: return try jsonValue(try release(fromJSON(VaultReleaseParams.self, params)))
+    case .vaultCode:
+      let p = try fromJSON(VaultCodeParams.self, params)
+      return try jsonValue(VaultCodeResult(code: try releases.code(for: p.digest, run: p.run)))
+    case .vaultScrub: return try jsonValue(try scrub(fromJSON(VaultScrubParams.self, params)))
+    case .vaultRunEnd:
+      releases.end(try fromJSON(VaultRunEndParams.self, params).run)
+      return .object(["ok": .bool(true)])
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }

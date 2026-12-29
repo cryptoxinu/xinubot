@@ -32,7 +32,7 @@ export function attentionModule(): DaemonModule {
       h.provide('reminderWords', acts);
       // Nothing keeps one from coming here. One that comes as code had read its hour ends the row of corrections (rule 64).
       h.provide('reminderChecks', { before: acts.beforeOne });
-      onQuestion(WHICH_ONE, acts.onWhich);
+      onQuestion(WHICH_ONE, acts.which);
       // Behind the tasks that are taught (5) and the model of a talk (10), before capture (30) and the house (40).
       const attention = new AttentionTalk(h.clock);
       registerTurnHandler('reminders', 20, (m, ctx) => {

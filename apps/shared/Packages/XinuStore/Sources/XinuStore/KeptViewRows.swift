@@ -1,25 +1,37 @@
 import GRDB
 import XinuProtocol
 
+/// A trip, and the talk that has it now.
+public struct TripOfTalk: Sendable, Equatable {
+  public let trip: TripCard
+  public let thread: ThreadId
+  public let state: CardState
+
+  public init(trip: TripCard, thread: ThreadId, state: CardState) {
+    (self.trip, self.thread, self.state) = (trip, thread, state)
+  }
+}
+
 /// The views that the owner keeps, as the daemon listed them last, so that they stand on Home and under their bot
 /// before the first answer and without one. The list is small and always read whole, so it is one row.
 extension Store {
   /// The one that was changed last stands first. Nil: this device was never given the list.
   public func observeKeptViews() -> AsyncStream<[KeptView]?> { stream { try Self.keptViews($0) } }
 
-  /// Every trip as its newest card has it.
-  public func trips() async throws -> [TripCard] {
-    try await db.read { db in
-      var trips: [String: TripCard] = [:]
-      let rows = try String.fetchAll(
-        db, sql: "SELECT opened(json) FROM cards WHERE kind = 'trip' ORDER BY position")
-      for row in rows {
-        if let card = try? decoded(CardRecord.self, row), case .trip(let trip) = card.body {
-          trips[trip.trip] = trip
-        }
+  /// Every trip as its newest card has it, by the talk of that card.
+  public func observeTrips() -> AsyncStream<[TripOfTalk]> { stream { try Self.trips($0) } }
+  public func trips() async throws -> [TripOfTalk] { try await db.read { try Self.trips($0) } }
+
+  private static func trips(_ db: Database) throws -> [TripOfTalk] {
+    let rows = try String.fetchAll(
+      db, sql: "SELECT opened(json) FROM cards WHERE kind = 'trip' ORDER BY position, id")
+    var trips: [String: TripOfTalk] = [:]
+    for row in rows {
+      if let card = try? decoded(CardRecord.self, row), case .trip(let trip) = card.body {
+        trips[trip.trip] = TripOfTalk(trip: trip, thread: card.threadId, state: card.state)
       }
-      return Array(trips.values)
     }
+    return trips.values.sorted { $0.trip.trip < $1.trip.trip }
   }
 
   public func keptViews() async throws -> [KeptView]? {

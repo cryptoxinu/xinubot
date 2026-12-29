@@ -5,18 +5,20 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { TooMuch, newBudget, requireSameDays } from '../calendar/recurrence.ts';
 import { type TimeRange, isSameTime, zoneNamed } from '../calendar/time.ts';
-import type {
-  Answered,
-  At,
-  CalendarBackend,
-  CalendarInfo,
-  Calendars,
-  EventChanges,
-  EventDraft,
-  FoundEvent,
-  Listed,
-  Seen,
-  Wrote,
+import {
+  ACCEPTED,
+  type Answered,
+  type At,
+  type CalendarBackend,
+  type CalendarInfo,
+  type Calendars,
+  type EventChanges,
+  type EventDraft,
+  type FoundEvent,
+  type Listed,
+  type Removed,
+  type Seen,
+  type Wrote,
 } from '../calendar/types.ts';
 import { whoseIs } from '../calendar/whose.ts';
 import { CalledOff, Gone, KnownNumber, Unreadable } from '../calendar/became.ts';
@@ -364,7 +366,8 @@ export class DavCalendar implements CalendarBackend {
     const event = key === null ? wholeOf(got.entry, got.named) : await this.#one(c, cal, got, key);
     // The series is there and says itself that it does not come on that day.
     if (event === null) throw key === null ? notThere() : new Gone();
-    if (event.status === 'cancelled') throw new CalledOff(event);
+    // A cancelled exception removes this occurrence just as an EXDATE does. The series itself still exists.
+    if (event.status === 'cancelled') throw key === null ? new CalledOff(event) : new Gone();
     return { got, event };
   }
   async #one(c: Credentials, cal: CalendarInfo, got: Got, key: string): Promise<FoundEvent | null> {
@@ -444,11 +447,11 @@ export class DavCalendar implements CalendarBackend {
   }
   async create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
     this.check(d, null);
-    const name = nameFor(key);
+    const [name] = namesFor(key);
     const url = new URL(name, await this.#place(c, cal));
     const body = newFile(d, name.replace(/\.ics$/, ''), this.#clock.now());
     try {
-      const mark = await this.#client.change(c, 'PUT', url, { body, type: TYPE, none: true });
+      const { mark } = await this.#client.change(c, 'PUT', url, { body, type: TYPE, none: true });
       return await this.#wrote(c, cal, idOf(name), zone, { mark, body });
     } catch (e) {
       // It is there already, made by an earlier try with the same key.
@@ -463,13 +466,20 @@ export class DavCalendar implements CalendarBackend {
     });
   }
   async made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string) {
-    const name = nameFor(key);
+    const names = namesFor(key);
+    for (const name of names)
+      try {
+        return await this.get(c, cal, idOf(name), zone);
+      } catch (e) {
+        if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+      }
+    const [name, before] = names.map((n) => n.replace(/\.ics$/, '')) as [string, string];
     try {
-      return await this.get(c, cal, idOf(name), zone);
+      return await this.byRef(c, cal, name, zone);
     } catch (e) {
       if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+      return this.byRef(c, cal, before, zone);
     }
-    return this.byRef(c, cal, name.replace(/\.ics$/, ''), zone);
   }
   /** Another program gives an entry a name of its own when it puts it into another calendar. Its number stays. */
   async byRef(c: Credentials, cal: CalendarInfo, uid: string, zone: string): Promise<FoundEvent> {
@@ -514,21 +524,27 @@ export class DavCalendar implements CalendarBackend {
       if (one === null || one.status === 'cancelled') throw notThere();
       body = oneChanged(got.entry, key, one, d, now);
     }
-    const mark = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    const { mark } = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
     return this.#wrote(c, cal, at.id, zone, { mark, body });
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string | null> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<Removed> {
     const { got, key } = await this.#asLooked(c, cal, at, this.#zone(), 'deletes');
     const body = key === null ? null : oneTaken(got.entry, key, this.#clock.now());
-    if (body === null) {
-      await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
-      return '';
+    if (key === null || body === null) {
+      const { status } = await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
+      return status === ACCEPTED ? { left: null, isSeen: false } : { left: '', isSeen: true };
     }
-    const mark = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
-    if (mark !== null) return mark;
-    // The one is taken out whatever comes of this look.
-    const left = await this.#entry(c, cal, partsIn(at.id).name, this.#zone()).catch(() => null);
-    return left !== null && isLeftBy(left, { mark, body }) ? left.etag : null;
+    const { mark, status } = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    // A queued change can still name the old file. Let the next look verify this occurrence.
+    if (status === ACCEPTED || mark === got.etag) return { left: null, isSeen: false };
+    if (mark !== null) return { left: mark, isSeen: true };
+    // It has said nothing of what it keeps now, so this look is what shows it.
+    const left = await this.#entry(c, cal, partsIn(at.id).name, this.#zone(), key).catch(() => null);
+    if (left === null) return { left: null, isSeen: false };
+    if (isLeftBy(left, { mark, body })) return { left: left.etag, isSeen: true };
+    // Somebody has written over it, and the one may be out of it all the same.
+    const one = await this.#one(c, cal, left, key).catch(() => undefined);
+    return { left: null, isSeen: one === null || one?.status === 'cancelled' };
   }
   respond(): Promise<Answered> {
     return Promise.reject(
@@ -612,9 +628,14 @@ const ownOf = (one: FoundEvent, d: EventDraft): EventChanges => ({
   ...(isSameTime(one.start, d.start) && isSameTime(one.end, d.end) ? {} : { start: d.start, end: d.end }),
 });
 const nameIn = (url: URL): string => url.pathname.replace(/\/+$/, '').split('/').at(-1) ?? '';
-/** One name for one action, so that a second try finds what the first has made. */
-export const nameFor = (key: string): string =>
-  `xinu-${createHash('sha256').update(key).digest('hex').slice(0, 32)}.ics`;
+/**
+ * The names of what one action makes, so that a second try finds what the first has made: the one that it gets now, and the
+ * one that it got before. Guests see it as the number of the event, so it says nothing of a program (R-547).
+ */
+export function namesFor(key: string): [now: string, before: string] {
+  const name = `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.ics`;
+  return [name, `xinu-${name}`];
+}
 
 function takesEvents(x: Said): boolean {
   const all = childrenIn(x.props.get('supported-calendar-component-set'), 'comp');

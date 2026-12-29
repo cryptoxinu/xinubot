@@ -10,6 +10,8 @@ export interface Swap {
   words: string;
   standIn: string;
   item: string;
+  /** How the item is called, where its stand-in does not say it any more. */
+  named?: string;
   /** Only where this says so, as elsewhere the words can be ordinary ones. */
   where?: (text: string, at: Place) => boolean;
 }
@@ -136,7 +138,10 @@ function ranged(
     if (isAnswer) out[text] = said;
     if (changes.length === 0) continue;
     const done = put(said, changes, (there ?? []) as unknown as Range[]);
-    const own = done.places.map((p, i): Range => ({ ...p, kind: 'vault', item: changes[i]?.item ?? '' }));
+    const own = done.places.map((p, i): Range => {
+      const { item = '' } = changes[i] ?? {};
+      return { ...p, kind: 'vault', ...(item === '' ? {} : { item }) };
+    });
     const all = [...done.ranges, ...(o.chips && mayHave(before) ? own : [])];
     out[text] = done.text;
     if (all.length > 0) out[ranges] = all.sort((a, b) => a.start - b.start) as unknown as Json;
