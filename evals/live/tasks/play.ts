@@ -91,6 +91,12 @@ export async function playTasks(o: {
   for (const id of o.ids) {
     const make = TASKS[id];
     if (make === undefined) throw new Error(`no task ${id}`);
+    const waiting = make(drawFrom(o.seed), '/').waitingFor;
+    if (waiting !== undefined) {
+      console.log(id + ' waiting for ' + waiting);
+      over(broken(id, 'waiting for ' + waiting));
+      continue;
+    }
     if (ledger.full) {
       over(broken(id, 'cap'));
       continue;

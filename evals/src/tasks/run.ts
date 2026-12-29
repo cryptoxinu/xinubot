@@ -132,6 +132,7 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(isOwners ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
+    if (m.name === 'house' && task.house !== undefined) return task.house(root);
     const module =
       m.name === 'core-tools'
         ? onOneDisk(m, root)
@@ -276,8 +277,15 @@ export const leftBehind = (
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
   proposals: d
-    .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
-    .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
+    .rows(
+      "SELECT kind, target, change, source -> '$.metric.values' AS metric FROM proposals WHERE state = 'open' ORDER BY id",
+    )
+    .map((p) => ({
+      kind: String(p['kind']),
+      target: String(p['target']),
+      change: String(p['change']),
+      ...(typeof p['metric'] === 'string' ? { metric: parsed(p['metric']) as JsonObject } : {}),
+    })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY rowid').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
@@ -561,6 +569,9 @@ export async function runTask(
   const connects = mails !== null || calendars !== null;
   const rules = connects || online !== null ? { rules: mayConnect } : {};
   const d: WholeDaemon = await wholeDaemon(t, photo === undefined && !connects ? left : seen, {
+    ...(task.instrument ? { tools: await task.instrument() } : {}),
+    ...(task.forms ? { forms: true } : {}),
+    ...(task.work ? { spaces: ['personal', 'work'] } : {}),
     ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
     ...rules,
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
@@ -605,7 +616,14 @@ export async function runTask(
   }
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
-  const threadId = await d.thread();
+  await task.prepare?.(d);
+  const threadId = task.work
+    ? (
+        (await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' }))['thread'] as {
+          id: string;
+        }
+      ).id
+    : await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   for (const { name, text } of task.files ?? []) blocks.push(await given(d, name, Buffer.from(text)));
@@ -617,6 +635,7 @@ export async function runTask(
   const rested = (but?: string): Promise<string> =>
     live === undefined ? d.settled(runId, but) : rests(d, runId, but);
   let state = await rested();
+  if (await task.respond?.(d)) state = await rested('needs_owner');
   const handed = d
     .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
     .map((c) => String(c['kind']));
@@ -672,11 +691,14 @@ export async function runTask(
     d
       .rows(
         `SELECT kind, body FROM cards WHERE state = 'open'
-         AND (kind IN ('question', 'approval', 'draft', 'files') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+         AND (kind IN ('question', 'approval', 'draft', 'files', 'errand') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }));
   const outcome: Outcome = {
+    observed: task.observe?.(d) ?? [],
+    approvals: d.rows("SELECT id FROM cards WHERE kind = 'approval'").length,
+    posts: web.asked.filter((a) => a.method === 'POST').map((a) => ({ to: a.host + a.path, body: a.body })),
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
     tools: withDeferred(d, offered),

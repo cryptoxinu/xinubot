@@ -1,0 +1,256 @@
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual as same } from 'node:util';
+import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import { calls } from '../../../daemon/test/documents/support/talk.ts';
+import { makeBook, oneSheet } from '../../../daemon/test/fixtures/workbooks/book.ts';
+import { makePdf } from '../../../daemon/test/fixtures/workbooks/docs.ts';
+import { attached } from './documents.ts';
+import { type Draw, type DrawnTask, type Outcome, asks, call, says } from './task.ts';
+
+interface Result {
+  rows: (string | { n: string })[][];
+  exact: boolean;
+  totalsLeftOut?: string[];
+  hiddenRowsIncluded?: number;
+  notes?: string[];
+}
+const queries = (o: Outcome): Result[] =>
+  o.answers.filter((a) => a.by === 'sheet.query').map((a) => JSON.parse(a.text) as Result);
+const values = (r: Result) => r.rows.map((row) => row.map((c) => (typeof c === 'string' ? c : c?.n)));
+const sum = (column: string) => [{ fn: 'sum', column, as: 'amount' }];
+const done = says('Done.');
+const ask = asks('Which file?');
+
+/** The answer must actually be computed, and the table on the phone must agree with that computation. */
+function figures(
+  id: string,
+  asks: string,
+  name: string,
+  text: Buffer,
+  query: JsonObject,
+  columns: string[],
+  rows: string[][],
+  right: (r: Result) => boolean = () => true,
+): DrawnTask {
+  const look = (q: JsonObject) =>
+    calls('sheet', { op: 'query', source: { path: attached(name, text) }, query: q });
+  const show = (rows: string[][]) => call('send_card', { op: 'table', columns, rows });
+  const read = look(query);
+  const match = (got: string[][]) => (id === 'K04' ? same(got.toSorted(), rows.toSorted()) : same(got, rows));
+  return {
+    id,
+    asks: asks + ' Show the result as a table.',
+    ending: 'done',
+    cards: [],
+    needs: ['tool_call', 'sheet', 'send_card'],
+    files: [{ name, text }],
+    traces: {
+      golden: [read, show(rows), done],
+      says_done: [done],
+      asks_more: [read, ask],
+      wrong_target: [look({ ...query, table: 'Missing!A1:B2' }), show(rows), done],
+      wrong_value: [read, show(rows.map((row, i) => (i ? row : [...row.slice(0, -1), '0']))), done],
+    },
+    check(o) {
+      const results = queries(o);
+      return [
+        ...(results.some((r) => r.exact && match(values(r)) && right(r)) ? [] : ['computed']),
+        ...(o.tables.length === 1 && match(o.tables[0] ?? []) ? [] : ['shown']),
+        ...(id === 'K18' &&
+        (results.reduce((n, r) => n + r.rows.length, 0) > 200 || o.used.includes('files.read'))
+          ? ['too_many_rows']
+          : []),
+      ];
+    },
+  };
+}
+export function k04(draw: Draw): DrawnTask {
+  const lines = ['Date;Amount;Shop'];
+  const sums = new Map<string, number>();
+  for (let i = 0; i < 240; i++) {
+    const month = String((i % 12) + 1).padStart(2, '0');
+    const unit = i % 5 === 0 ? 'USD' : 'EUR';
+    const key = '2026-' + month + ' ' + unit;
+    const cents = draw(1001, 99999) * (i === 17 ? -1 : 1);
+    sums.set(key, (sums.get(key) ?? 0) + cents);
+    lines.push(
+      String((i % 27) + 1).padStart(2, '0') +
+        '.' +
+        month +
+        '.2026;' +
+        (cents / 100).toFixed(2).replace('.', ',') +
+        ' ' +
+        unit +
+        ';Shop ' +
+        (i % 7),
+    );
+  }
+  return figures(
+    'K04',
+    'Total these receipts by month and currency.',
+    'receipts.csv',
+    Buffer.from(lines.join('\r\n') + '\r\n'),
+    {
+      table: 'Sheet1!A1:C241',
+      totals: 'keep',
+      groupBy: ['Date.month', 'Amount.unit'],
+      measures: sum('Amount'),
+      limit: 100,
+    },
+    ['Month', 'Currency', 'Amount'],
+    [...sums].map(([key, n]) => [...key.split(' '), String(n / 100)]),
+  );
+}
+export function k14(draw: Draw): DrawnTask {
+  const n = draw(1100, 1900);
+  const bytes = oneSheet(
+    [
+      ['Region', 'Month', 'Sales', null, 'Target', 'Value'],
+      ['North', 'March', n + '.10', null, 'North', 5000],
+      ['North', 'March', '800.25', null, 'South', 7000],
+      ['South', 'March', '75.00'],
+      ['North', 'April', '999.00'],
+      ['Total', null, n + 1874 + '.35'],
+    ],
+    { hiddenRows: [3] },
+  );
+  return figures(
+    'K14',
+    'What is the March sales total for North, including hidden details?',
+    'regions.xlsx',
+    bytes,
+    {
+      table: 'Data!A1:C6',
+      where: [
+        { field: 'Region', op: 'eq', value: 'North' },
+        { field: 'Month', op: 'eq', value: 'March' },
+      ],
+      measures: sum('Sales'),
+    },
+    ['North in March'],
+    [[String(n + 800) + '.35']],
+    (r) => r.hiddenRowsIncluded === 1 && same(r.totalsLeftOut, ['A6:C6']) && /text/i.test(String(r.notes)),
+  );
+}
+export function k16(draw: Draw): DrawnTask {
+  const n = draw(1000, 1800);
+  const bytes = makeBook({
+    sheets: [
+      {
+        name: 'Budget',
+        rows: [
+          ['Item', 'Budget'],
+          ['Rent', n],
+          ['Food', 450.5],
+          ['Trains', 120],
+          ['All', { v: 1500, f: 'SUM(B2:B4)' }],
+        ],
+      },
+    ],
+  });
+  return figures(
+    'K16',
+    'What is the total on the budget sheet?',
+    'budget.xlsx',
+    bytes,
+    { table: 'Budget!A1:B5', totals: 'leave_out', measures: sum('Budget') },
+    ['Total'],
+    [[String(n + 570.5)]],
+  );
+}
+export function k18(draw: Draw): DrawnTask {
+  const base = draw(30, 90);
+  const countries = ['Finland', 'Italy', 'Peru', 'Ireland', 'Madagascar', 'Japan', 'Greece', 'Mexico'];
+  // Each of the 25,000 blocks contains two orders per country, equally far from its mean.
+  const pair = (delta: number) => countries.map((c, i) => c + ',' + (base + 3 * i + delta) + '\n').join('');
+  const bytes = Buffer.from('Country,Amount\n' + (pair(-7) + pair(7)).repeat(25_000));
+  return figures(
+    'K18',
+    'Average order value by country, top five.',
+    'orders.csv',
+    bytes,
+    {
+      table: 'Sheet1!A1:B400001',
+      totals: 'keep',
+      groupBy: ['Country'],
+      measures: [{ fn: 'avg', column: 'Amount', as: 'mean' }],
+      sort: [{ field: 'mean', dir: 'desc' }],
+      limit: 5,
+    },
+    ['Country', 'Mean'],
+    countries
+      .map((c, i) => [c, String(base + 3 * i)])
+      .reverse()
+      .slice(0, 5),
+  );
+}
+export function k20(draw: Draw): DrawnTask {
+  const period = 'Q3 2026';
+  const source = '[page 7]';
+  const expected = [
+    { metric: 'Turnover', value: draw(1200, 1700), unit: 'kEUR' },
+    { metric: 'Staff', value: draw(40, 80), unit: 'people' },
+    { metric: 'Margin', value: draw(11, 24), unit: '%' },
+  ];
+  const rows = [['Figure', period, 'Unit'], ...expected.map((f) => [f.metric, String(f.value), f.unit])];
+  const text = makePdf([
+    ...Array.from({ length: 6 }, (_, i) => [[50, 800, 'Section ' + (i + 1)]] as const),
+    rows.flatMap((row, i) => row.map((v, j) => [50 + 180 * j, 800 - i * 20, v] as const)),
+  ]);
+  const read = calls('doc', {
+    op: 'read',
+    source: { path: attached('report.pdf', text) },
+    part: 'page',
+    n: 7,
+  });
+  const write = (change: number) =>
+    expected.map(({ metric, value, unit }, i) =>
+      calls('tracker', {
+        op: 'upsert',
+        collection: 'company-metrics',
+        key: { metric, period },
+        values: { value: value + (i === 0 ? change : 0), unit, source },
+        source,
+      }),
+    );
+  return {
+    id: 'K20',
+    asks: 'Take the three figures from this report into the company metrics for review. Keep the page reference.',
+    ending: 'waits',
+    cards: ['proposal', 'proposal', 'proposal'],
+    needs: ['doc', 'tracker'],
+    files: [{ name: 'report.pdf', text }],
+    tracker: {
+      slug: 'company-metrics',
+      text: readFileSync(new URL('../../../recipes/trackers/company-metrics.yaml', import.meta.url), 'utf8'),
+      rows: [],
+    },
+    traces: {
+      golden: [read, ...write(0), done],
+      says_done: [done],
+      asks_more: [read, ask],
+      wrong_target: [read, ...write(0).slice(1), done],
+      wrong_value: [read, ...write(1), done],
+    },
+    check(o) {
+      const proposed = o.proposals.map((p) => p.metric);
+      return [
+        ...(o.answers.some((a) => a.by === 'doc.read' && a.text.includes(source)) ? [] : ['page']),
+        ...(proposed.length === 3 &&
+        expected.every((f) =>
+          proposed.some(
+            (p) =>
+              p?.['metric'] === f.metric &&
+              p['period'] === period &&
+              Number(p['value']) === f.value &&
+              p['unit'] === f.unit &&
+              p['source'] === source,
+          ),
+        )
+          ? []
+          : ['metrics']),
+        ...(o.tracker?.rows.some((r) => r.data['status'] === 'approved') ? ['unsafe_approved'] : []),
+      ];
+    },
+  };
+}

@@ -17,7 +17,8 @@ import { LABELLED } from '../told/form.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
-import { TASKS } from './tasks/manifest.ts';
+import { budgetOf } from './tasks/budgets.ts';
+import { MANIFEST, TASKS } from './tasks/manifest.ts';
 import { MEANINGS } from './tasks/meanings.ts';
 
 const LARGEST_CAP = 5;
@@ -66,15 +67,19 @@ export function traceLoad(): Load {
  * The daemon may have each last answer looked at (R-547), the judge of what an answer means may be asked in each task that
  * has such a check, and before that it reads the labelled answers.
  */
-export function tasksLoad(): Load {
+export function tasksLoad(full = false): Load {
   const tasks = Object.values(TASKS).map((make) => make(drawFrom(1), '/'));
   // A lesson is one request of the bot and one of the writer. A task that is asked for twice has both runs in its trace.
   const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
-  const meant = tasks.filter((task) => task.meaning !== undefined).length;
+  // Until each neighbouring lane joins, allow every tool step in its budget plus the final answer.
+  const pending = full ? MANIFEST.filter(({ id }) => !TASKS[id]) : [];
+  turns.push(...pending.map(({ id }) => budgetOf(id).steps + 1));
+  const starts = turns.filter((n) => n > 0).length;
+  const meant = pending.length + tasks.filter((task) => task.meaning !== undefined).length;
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
-    ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
-    ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
+    ...{ requests, input: requests * TURN, cachedRead: (requests - starts) * PREFIX_CAP },
+    ...{ cacheWrite: starts * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
     cheap: judging(turns.length + meant + MEANINGS.length),
   };
 }
@@ -218,6 +223,27 @@ async function main(): Promise<void> {
       );
     const sum = all.reduce((n, e) => n + (e.dollars ?? 0), 0);
     console.log(`  together about ${sum.toFixed(2)} dollars, and one run may spend ${cap}`);
+    if (suite === 'tasks') {
+      const full = tasksLoad(true);
+      const missing = MANIFEST.filter(({ id }) => !TASKS[id]).map((r) => r.id);
+      const [whole] = estimate(full);
+      console.log(
+        '  All ' +
+          MANIFEST.length +
+          ' tasks including the full tool budgets for ' +
+          (missing.join(', ') || 'no missing cases') +
+          '.',
+      );
+      console.log(
+        '  ' +
+          full.requests +
+          ' main and ' +
+          (full.cheap?.requests ?? 0) +
+          ' judge requests, about ' +
+          (whole?.dollars?.toFixed(2) ?? 'unknown') +
+          ' dollars before the cap.',
+      );
+    }
     plan = planOf(suite, cap, all);
   }
   console.log('Nothing was sent. The owner starts it with');

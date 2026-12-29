@@ -1,3 +1,6 @@
+import type { Tool } from '../../../daemon/src/tools/types.ts';
+import type { TestContext } from 'node:test';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { Book } from '../../../daemon/test/support/fake-calendar/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
@@ -6,6 +9,7 @@ import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import type { WholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import { budgetOf } from './budgets.ts';
 
 /** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
@@ -37,7 +41,11 @@ export interface Outcome {
   /** Actions with an effect outside. */
   effects: number;
   /** What waits for the yes of the owner before it is written anywhere. */
-  proposals: { kind: string; target: string; change: string }[];
+  proposals: { kind: string; target: string; change: string; metric?: JsonObject }[];
+  /** Recorded at the fixture, including repeated requests to the same destination. */
+  posts?: { to: string; body: string }[];
+  approvals?: number;
+  observed?: string[];
   /** The provider of each request that carried a picture. */
   seenBy: string[];
   /** The addresses that were opened on a site, and those of them that gave a page. */
@@ -167,6 +175,16 @@ export interface Meaning {
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
+  waitingFor?: string;
+  work?: true;
+  forms?: true;
+  instrument?(): Promise<Tool[]>;
+  /** Requests answered by local handlers without a model. */
+  playLocal?(t: TestContext, correct: boolean): Promise<Outcome>;
+  house?(root: string): DaemonModule;
+  respond?(d: WholeDaemon): Promise<boolean>;
+  prepare?(d: WholeDaemon): Promise<void>;
+  observe?(d: WholeDaemon): string[];
   asks: string;
   /** Words of somebody else that the owner pasted behind their own. */
   pasted?: string;

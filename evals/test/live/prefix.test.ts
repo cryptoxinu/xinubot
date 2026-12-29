@@ -81,6 +81,13 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
   const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
   assert.equal(tasksLoad().cheap?.requests, looks);
+  const complete = tasksLoad(true);
+  assert.ok(complete.requests >= tasksLoad().requests);
+  const [whole] = estimate(complete);
+  assert.ok(
+    whole?.dollars != null && whole.dollars > 0 && whole.dollars <= 25 * 0.8,
+    'whole manifest plus reserve',
+  );
   assert.deepEqual(Object.keys(LIVE).sort(), [
     'cache-share',
     'lookups',

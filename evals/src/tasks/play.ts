@@ -142,6 +142,7 @@ export const playTask = (
   trace: Trace | Nearly,
   live?: Live,
 ): Promise<Outcome> => {
+  if (task.playLocal !== undefined) return task.playLocal(t, trace === 'golden');
   if (isTaught(task)) return runTaught(t, task, trace, live);
   if (arrivesOf(task)) return runArrives(t, task, trace, live);
   return againOf(task) ? runAgain(t, task, trace, live) : runTask(t, task, trace, live);
