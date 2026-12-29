@@ -74,7 +74,8 @@ final class DeviceRemoval: Identifiable {
     defer { isBusy = false }
     problem = nil
     do {
-      try await workspace.remove(device: device.id, stopping: stopsWork)
+      try await workspace.remove(
+        device: device.id, stopping: stopsWork, lost: why == .lost)
       isOver = true
     } catch { problem = Words.problem(error) }
   }

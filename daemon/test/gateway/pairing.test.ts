@@ -590,6 +590,15 @@ test('revoke.open_socket: closed at once, the next request refused with a signed
   );
 });
 
+test('revoke.lost: a device that was removed as lost is marked so, and an old one that was put away is not', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const [old, lost] = [await add('cli'), await add('cli')];
+  await phone.change('POST', `/devices/${old.id}/revoke`);
+  await phone.change('POST', `/devices/${lost.id}/revoke`, { lost: true });
+  const marked = g.rows('SELECT id FROM devices WHERE lost = 1').map((d) => d['id']);
+  assert.deepEqual(marked, [lost.id]);
+});
+
 test('revoke.repeat: the host sends it again after a restart, and the list says since when', async (t) => {
   const { g, phone, add } = await paired(t);
   const cli = await add('cli');

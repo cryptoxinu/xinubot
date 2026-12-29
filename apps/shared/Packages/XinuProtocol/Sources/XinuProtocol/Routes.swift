@@ -8406,6 +8406,258 @@ public struct AttentionLessRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// What the owner decides about, as the page "How I do things" shows it (R-695).
+public enum WayArea: OpenEnum {
+  case scheduling
+  case spending
+  case priorities
+  case tone
+  case asking
+  case unknown(String)
+
+  public static let known: [Self] = [.scheduling, .spending, .priorities, .tone, .asking]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "scheduling": self = .scheduling
+    case "spending": self = .spending
+    case "priorities": self = .priorities
+    case "tone": self = .tone
+    case "asking": self = .asking
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .scheduling: "scheduling"
+    case .spending: "spending"
+    case .priorities: "priorities"
+    case .tone: "tone"
+    case .asking: "asking"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One way in which the owner decides. sure: they said it themselves, or how much stands behind it.
+public struct WayRow: Codable, Sendable, Equatable {
+  public var key: String
+  public var area: WayArea
+  public var text: String
+  public var evidence: String
+  public var sure: Sure
+  public var lastAt: Millis
+  public var removed: Bool
+  public var hint: String?
+
+  public init(key: String, area: WayArea, text: String, evidence: String, sure: Sure, lastAt: Millis, removed: Bool, hint: String? = nil) {
+    self.key = key
+    self.area = area
+    self.text = text
+    self.evidence = evidence
+    self.sure = sure
+    self.lastAt = lastAt
+    self.removed = removed
+    self.hint = hint
+  }
+
+  public enum Sure: OpenEnum {
+    case said
+    case sure
+    case likely
+    case unknown(String)
+
+    public static let known: [Self] = [.said, .sure, .likely]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "said": self = .said
+      case "sure": self = .sure
+      case "likely": self = .likely
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .said: "said"
+      case .sure: "sure"
+      case .likely: "likely"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The week that begins at from, counted by code.
+public struct WayWeek: Codable, Sendable, Equatable {
+  public var from: Millis
+  public var sent: Int
+  public var unchanged: Int
+  public var suggested: Int
+  public var accepted: Int
+  public var asked: Int
+  public var askedTwice: Int
+
+  public init(from: Millis, sent: Int, unchanged: Int, suggested: Int, accepted: Int, asked: Int, askedTwice: Int) {
+    self.from = from
+    self.sent = sent
+    self.unchanged = unchanged
+    self.suggested = suggested
+    self.accepted = accepted
+    self.asked = asked
+    self.askedTwice = askedTwice
+  }
+}
+
+public struct WaysAnswer: Codable, Sendable, Equatable {
+  public var space: String
+  public var off: [WayArea]
+  public var ways: [WayRow]
+  public var weeks: [WayWeek]
+  public var talk: Talk
+  public var past: Past
+  public var threadId: ThreadId?
+
+  public init(space: String, off: [WayArea], ways: [WayRow], weeks: [WayWeek], talk: Talk, past: Past, threadId: ThreadId? = nil) {
+    self.space = space
+    self.off = off
+    self.ways = ways
+    self.weeks = weeks
+    self.talk = talk
+    self.past = past
+    self.threadId = threadId
+  }
+
+  public enum Talk: OpenEnum {
+    case new
+    case open
+    case done
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .open, .done]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "open": self = .open
+      case "done": self = .done
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .open: "open"
+      case .done: "done"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Past: OpenEnum {
+    case none
+    case new
+    case running
+    case done
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .new, .running, .done]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "new": self = .new
+      case "running": self = .running
+      case "done": self = .done
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .new: "new"
+      case .running: "running"
+      case .done: "done"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct WaysQuery: Codable, Sendable, Equatable {
+  public var space: String
+
+  public init(space: String) {
+    self.space = space
+  }
+}
+
+/// key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches.
+public struct WaysRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var space: String
+  public var act: Act
+  public var key: String?
+  public var text: String?
+  public var area: WayArea?
+  public var on: Bool?
+  public var threadId: ThreadId?
+
+  public init(clientOpId: ClientOpId, space: String, act: Act, key: String? = nil, text: String? = nil, area: WayArea? = nil, on: Bool? = nil, threadId: ThreadId? = nil) {
+    self.clientOpId = clientOpId
+    self.space = space
+    self.act = act
+    self.key = key
+    self.text = text
+    self.area = area
+    self.on = on
+    self.threadId = threadId
+  }
+
+  public enum Act: OpenEnum {
+    case correct
+    case remove
+    case restore
+    case clear
+    case area
+    case talk
+    case past
+    case unknown(String)
+
+    public static let known: [Self] = [.correct, .remove, .restore, .clear, .area, .talk, .past]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "correct": self = .correct
+      case "remove": self = .remove
+      case "restore": self = .restore
+      case "clear": self = .clear
+      case "area": self = .area
+      case "talk": self = .talk
+      case "past": self = .past
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .correct: "correct"
+      case .remove: "remove"
+      case .restore: "restore"
+      case .clear: "clear"
+      case .area: "area"
+      case .talk: "talk"
+      case .past: "past"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct AttentionLessAnswer: Codable, Sendable, Equatable {
   public var word: AttentionWord
 
@@ -11954,16 +12206,18 @@ public struct UsageQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.
+/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. `lost`: the owner has lost it, or somebody has it. What was done on it teaches nothing any more.
 public struct RevokeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var about: [WhoseDevice]?
   public var stop: Bool?
+  public var lost: Bool?
 
-  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil, stop: Bool? = nil) {
+  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil, stop: Bool? = nil, lost: Bool? = nil) {
     self.clientOpId = clientOpId
     self.about = about
     self.stop = stop
+    self.lost = lost
   }
 }
 
@@ -12709,6 +12963,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/today", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/attention/less", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/ways", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/ways", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/accounts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/accounts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/accounts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
