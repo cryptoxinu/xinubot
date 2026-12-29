@@ -15,7 +15,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { askedCallback, forgetAsked, provedCallback } from './callback.ts';
 import { choose, chosenOf } from './choice.ts';
 import { connected, serviceOf } from './look.ts';
-import { goOn, whyOf } from './make.ts';
+import { whyOf } from './make.ts';
 import { spentInMonth } from './month.ts';
 import { forbidden, plainNumber } from './numbers.ts';
 import { type CallParts, NotCallable } from './parts.ts';
@@ -42,15 +42,17 @@ export class CallsPage {
   readonly #p: CallParts;
   readonly #calendars: Calendars;
   readonly #lineChanged: () => void;
+  readonly #goOn: () => Promise<void>;
   /** What went wrong with the last code, until the next one is asked for. */
   #problem: string | null = null;
   readonly #begun = new Set<Promise<void>>();
 
-  /** `lineChanged`: a phone service was signed for, or is not any more. */
-  constructor(p: CallParts, calendars: Calendars, lineChanged: () => void = () => undefined) {
+  /** `lineChanged`: a phone service was signed for, or is not any more. `goOn`: what a call waits for is there. */
+  constructor(p: CallParts, o: { calendars: Calendars; lineChanged: () => void; goOn: () => Promise<void> }) {
     this.#p = p;
-    this.#calendars = calendars;
-    this.#lineChanged = lineChanged;
+    this.#calendars = o.calendars;
+    this.#lineChanged = o.lineChanged;
+    this.#goOn = o.goOn;
   }
 
   view(r: Reader): CallsView {
@@ -105,7 +107,7 @@ export class CallsPage {
     this.#problem = null;
     if (a.code !== undefined) {
       this.#problem = endReach(t, a.code, now);
-      if (this.#problem === null) this.#later(t, () => goOn(this.#p));
+      if (this.#problem === null) this.#later(t, this.#goOn);
       return this.view(t);
     }
     if (a.name === undefined || a.number === undefined)
@@ -176,7 +178,7 @@ export class CallsPage {
     // What was signed for the service before was signed for its number and its prices.
     endSheet(t, 'answering', 'off');
     openOf(t).afterCommit.push(this.#lineChanged);
-    this.#later(t, () => goOn(this.#p));
+    this.#later(t, this.#goOn);
     return this.view(t);
   }
   lineOff(t: Tx): CallsView {

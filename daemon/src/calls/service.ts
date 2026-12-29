@@ -156,6 +156,11 @@ export class Calls {
     }
   }
 
+  /** What a call had waited for is there. Whatever the owner had ordered whole goes on by itself. */
+  goOn(): Promise<void> {
+    return goOn(this.#p, (id) => this.goByOrder(id, `call_order:${id}`));
+  }
+
   #requireSigned(t: Reader, id: string, c: CallContext): Offered {
     if (!new Visibility(t, c.deviceId).thread(readCall(t, id).threadId))
       throw new XinuError('not_found', 'no such call');
@@ -251,7 +256,7 @@ export class Calls {
     if (c.state !== 'preparing') return late('this call does not ask for a code now');
     const problem = endReach(t, code, this.#p.clock.now());
     this.#redraw(t, c, problem);
-    if (problem === null) this.#later(t, () => goOn(this.#p));
+    if (problem === null) this.#later(t, () => this.goOn());
   }
   /** What was offered with the number of before is no longer there to be signed. */
   #otherNumber(t: Tx, c: Call): void {

@@ -1,4 +1,4 @@
-import type { BotRecord, CardRecord, MessageBlock } from '@xinu/proto';
+import type { BotRecord, CallCard, CardRecord, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { ownerStopped } from '../../engine/links.ts';
 import { isGuest } from '../../store/guests.ts';
@@ -7,6 +7,7 @@ import { readRow } from '../../computers/rows.ts';
 import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 import { WHILE_CLOSED } from '../../policy/closed-app.ts';
+import { CALL_WAITS } from './gate.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -70,6 +71,13 @@ function ofCard(
       return named(`${name} asks for your OK`, card.body.summary);
     case 'question':
       return named(`${name} has a question`, card.body.prompt);
+    case 'call':
+      return card.body.step === 'number'
+        ? named(`${name} needs your number`, `Then it can call ${card.body.business} for you.`)
+        : named(
+            `${name} wants to call ${card.body.business}`,
+            'Read what it says and may agree to, and sign it.',
+          );
     case 'secret_form':
       return named(`${name} asks for something for your vault`, card.body.why);
     case 'draft':
@@ -109,6 +117,8 @@ export function messageOf(
     if (row === undefined || row['state'] !== 'open') return null;
     const card = cardRecord(row);
     if (!visible.card(card)) return null;
+    // A call that the owner has ordered whole goes by itself in this moment.
+    if (card.kind === 'call' && card.body.step !== how) return null;
     const { title, body, ...face } = ofCard(card, botOf(r, card, find));
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
@@ -195,6 +205,13 @@ const asksWhileClosed = (r: Reader, actionId: string): boolean =>
     `"${WHILE_CLOSED}"`,
   );
 
+/** At which of its steps the card of a call waits for the owner. Who has asked for a code is there already. */
+const callWaits = ({ way, step }: CallCard): 'number' | 'sheet' | null =>
+  way !== 'in' && (step === 'number' || step === 'sheet') ? step : null;
+/** All that was ever told of these cards. Of a call each step that waits is told by itself. */
+export const subjectsOf = (cardIds: readonly string[]): string[] =>
+  cardIds.flatMap((id) => [`card:${id}`, `card:${id}:number`, `card:${id}:sheet`]);
+
 /** The facts of a card on which it is decided whether it speaks: ids and kinds, and no word of it. */
 export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const row = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([card.threadId]);
@@ -210,17 +227,20 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
   // Found files are a question only when the run waits for one of them. Else they are there to look at, like a file.
   const kind = card.kind === 'files' && card.body.waits !== true ? 'file' : card.kind;
+  const waits = card.kind === 'call' ? callWaits(card.body) : null;
   const isStopped =
     card.kind === 'notice' &&
     run !== undefined &&
     ownerStopped({ state: run['state'], reason: run['reason'] });
   return {
-    ...{ id: card.id, kind: isResult ? 'result' : kind, subject: `card:${card.id}` },
+    ...{ id: card.id, kind: isResult ? 'result' : kind },
+    subject: waits === null ? `card:${card.id}` : `card:${card.id}:${waits}`,
     ...{
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : {}),
+    ...(waits === null ? {} : { class: CALL_WAITS }),
     ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.

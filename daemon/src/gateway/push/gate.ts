@@ -30,6 +30,8 @@ const SAFETY = new Set([
   // Somebody waits on the line for the owner, for some twenty seconds (R-697).
   'call_wants_you',
 ]);
+/** Of the card of a call: nothing is dialled before the owner has done their part. */
+export const CALL_WAITS = 'waits';
 /** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
 const WORTH_KNOWING = new Set([
   // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it. Whoever has
@@ -57,6 +59,8 @@ export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>):
   if (i.kind === 'approval' && i.class === 'while_closed') return null;
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
+  // A call goes on only once the owner has said where they are reached, or has signed. One that runs is followed elsewhere.
+  if (i.kind === 'call') return i.class === CALL_WAITS ? 'time_sensitive' : null;
   if (i.kind !== 'notice') return null;
   if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
   if (i.class === 'outcome_not_done' && i.isStopped === true) return null;

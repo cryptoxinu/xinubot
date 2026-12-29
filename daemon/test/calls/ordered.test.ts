@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { says } from '../kept/talk.ts';
+import { until } from '../support/model-lab.ts';
 import { OpenApp } from '../support/open-app.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { ASKS_TWICE, type Office, ORDER, dialled, office } from './support/office.ts';
+import { ASKS_TWICE, type Office, ORDER, OWNER, dialled, office } from './support/office.ts';
 
 // R-697, R-703, R-708: a call that the owner orders whole in their open app is dialled without a sheet. A model reads their
 // words, and here it is a script that says yes to whatever it is asked, or no: what is proven is what the code holds.
@@ -16,7 +17,7 @@ interface Lab extends Office {
   /** What the reader was shown of each call. */
   read: string[];
 }
-async function lab(t: TestContext, ordered = true): Promise<Lab> {
+async function lab(t: TestContext, ordered = true, isReached = true): Promise<Lab> {
   const read: string[] = [];
   const reads = (seen: Seen): Turn => {
     const text = textOf(seen);
@@ -35,8 +36,7 @@ async function lab(t: TestContext, ordered = true): Promise<Lab> {
   };
   const x = await office(t, { reads });
   // Where they are reached is asked once, and no order says it.
-  const first = await x.sheet();
-  await x.answer(first, { kind: 'close' });
+  if (isReached) await x.answer(await x.sheet(), { kind: 'close' });
   const app = new OpenApp(x.d.phone, () => x.d.host.clock.now());
   await app.open();
   return { ...x, app, read };
@@ -94,4 +94,33 @@ test('call.not_ordered: more than the owner said, an app that proves nothing, an
   await yes.shows('sheet');
   assert.equal(yes.read.length, 0);
   dialled(yes, 0);
+});
+
+test('call.ordered_then_reached: the owner orders a call whole and says only then where they are reached, and it goes by itself', async (t) => {
+  const x = await lab(t, true, false);
+  await x.orders({ by: said(x.app) });
+  const card = await x.shows('number');
+  dialled(x, 0);
+  assert.equal(x.read.length, 0, 'without their number there is no sheet to read');
+  await x.answer(card, { kind: 'number', ...OWNER });
+  await until('the code', () => x.line.codes.length === 1);
+  await x.answer(card, { kind: 'code', code: x.line.codes[0]?.code ?? '' });
+  const { body } = await x.shows('over', card.id);
+  assert.equal(body.outcome, 'done');
+  dialled(x, 1);
+  assert.match(String(x.row(body.callId)['authority']), /"order":"msg_/);
+});
+
+test('call.ordered_then_spoken: whoever has said something since signs, as nobody else knows whether they still want it', async (t) => {
+  const x = await lab(t, true, false);
+  const thread = await x.d.thread();
+  await x.orders({ thread, by: said(x.app) });
+  const card = await x.shows('number');
+  await x.hears(thread);
+  await x.answer(card, { kind: 'number', ...OWNER });
+  await until('the code', () => x.line.codes.length === 1);
+  await x.answer(card, { kind: 'code', code: x.line.codes[0]?.code ?? '' });
+  await x.shows('sheet', card.id);
+  assert.equal(x.read.length, 0);
+  dialled(x, 0);
 });

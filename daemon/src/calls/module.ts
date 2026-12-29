@@ -88,7 +88,9 @@ export function callsModule({
         answered: answers,
         order: () => h.optional('ownerOrder'),
       });
-      const page = new CallsPage(p, calendarsOf, () => void real?.look());
+      const page = new CallsPage(p, {
+        ...{ calendars: calendarsOf, lineChanged: () => void real?.look(), goOn: () => calls.goOn() },
+      });
       if (phone !== undefined)
         h.extend('toolRegistry', (r) =>
           r.register(

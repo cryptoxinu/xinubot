@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApprovalCard } from '@xinu/proto';
+import type { ApprovalCard, CallCard } from '@xinu/proto';
 import type { CardContent } from '../../src/store/index.ts';
 import { verify } from 'node:crypto';
 import { putCard, question } from '../support/cards.ts';
@@ -65,6 +65,43 @@ test('push: a question is told once, and in the clear only that something is the
   await x.calm();
   assert.equal(x.apple.alerts.length, 1);
   assert.doesNotMatch(x.g.f.lines.join('\n'), /Porto|token-of/);
+});
+
+const call = (step: CallCard['step'], more: Partial<CallCard> = {}): CardContent => ({
+  kind: 'call',
+  body: { ...sample<CallCard>('CallCard'), business: 'Fennel Kitchen', step, ...more },
+});
+
+test('push: a call that waits for the owner is told at each step where it does, and a call that goes on tells nothing', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const card = putCard(x.g, thread, call('number'));
+  const shows = (c: CardContent): void => x.g.host.store.tx((tx) => tx.updateCard(card, { body: c.body }));
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 0, 'the words of the owner may order it whole in this moment');
+  await x.g.clock.advance(6000);
+  const [first] = await x.told(1);
+  assert.deepEqual([first?.kind, first?.cardId], ['call', card]);
+  assert.match(first?.body ?? '', /Fennel Kitchen/);
+
+  shows(call('code'));
+  shows(call('sheet'));
+  await x.g.clock.advance(6000);
+  const said = await x.told(2);
+  assert.match(said[1]?.title ?? '', /wants to call Fennel Kitchen/);
+  shows(call('sheet', { problem: 'Something else.' }));
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 2, 'the same step is told once');
+
+  // The owner has ordered this one whole, so it went before anybody had to be told.
+  const own = putCard(x.g, thread, call('sheet'));
+  x.g.host.store.tx((tx) => tx.updateCard(own, { body: call('checking').body }));
+  for (const step of ['calling', 'over'] as const) putCard(x.g, thread, call(step));
+  putCard(x.g, thread, call('calling', { way: 'in' }));
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 2);
 });
 
 test('push: it ends at the end of the card, and one whose end has passed is not sent', async (t) => {

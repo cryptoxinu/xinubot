@@ -106,7 +106,7 @@ export function callTool({
         ? 'The owner ordered all of it themselves, so it is dialled now without a sheet. The card follows the call and says what came of it. Do not say that anything is agreed. End your turn.'
         : c.state === 'offered'
           ? 'The sheet is on a card. Nothing is dialled before the owner signs it, and the card says what came of the call. End your turn.'
-          : 'The card asks the owner first where they can be called back. Then it shows the sheet. End your turn.',
+          : 'The card asks the owner first where they can be called back. After that it is dialled where their own words order all of it, and else the card shows the sheet. End your turn.',
     });
   const refused = (ctx: ToolContext, w: Wish, e: NotCallable): ToolResult => ({
     ...result(labels(ctx.space), {

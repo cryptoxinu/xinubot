@@ -124,8 +124,19 @@ export const openFor = (r: Reader, runId: string, w: Wish): Call | undefined =>
     return c.runId === runId && c.request !== null && sameJson(wishOf(c.request), w);
   });
 
-/** Goes on with every call that waited for the number at which the owner is reached. */
-export async function goOn(p: CallParts): Promise<void> {
+/** So long after the owner's words a call still goes by them, once what it waited for is there. */
+const ORDER_HOLDS_MS = 60 * 60_000;
+/** The owner has said something in this chat since the call was put up. Whether they still mean it, only they know. */
+const hasSpokenSince = (r: Reader, c: Call): boolean =>
+  r
+    .prepare("SELECT 1 FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at > ? LIMIT 1")
+    .get([c.threadId, c.createdAt]) !== undefined;
+
+/**
+ * Goes on with every call that waited for the number at which the owner is reached. `goes` dials what they had ordered whole
+ * before that; anything else has its sheet now.
+ */
+export async function goOn(p: CallParts, goes: (id: string) => Promise<boolean>): Promise<void> {
   const store = p.store();
   const waiting = store.readTx((r) => callsIn(r, ['preparing']));
   if (waiting.length === 0) return;
@@ -133,10 +144,14 @@ export async function goOn(p: CallParts): Promise<void> {
   for (const c of waiting) {
     try {
       if (conn instanceof Error) throw conn;
-      store.tx((t) => {
-        if (c.request !== null) requireAllowed(t, c.request, { space: c.space, now: p.clock.now() });
-        putUp(p, t, c, conn);
+      const isFresh = store.tx((t) => {
+        const now = p.clock.now();
+        if (c.request !== null) requireAllowed(t, c.request, { space: c.space, now });
+        const { state } = putUp(p, t, c, conn);
+        return state === 'offered' && now - c.createdAt < ORDER_HOLDS_MS && !hasSpokenSince(t, c);
       });
+      // Without it the sheet stands there, and they sign it.
+      if (isFresh) await goes(c.id).catch((e: unknown) => p.log().error('calls.go_on', e));
     } catch (e) {
       store.tx((t) => closeOpen(p, t, c, whyOf(e)));
     }
