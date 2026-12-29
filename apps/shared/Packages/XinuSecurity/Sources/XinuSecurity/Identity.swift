@@ -37,6 +37,9 @@ public struct Identity: Codable, Sendable, Equatable {
   public var link: LinkView?
   /// The Mac that this one came back from, for as long as it may wake up and work beside it.
   public var earlier: EarlierPairing?
+  /// What the daemon said last of the lock of its apps, so that this one opens the same way without a connection. Nil:
+  /// there is none, or no word of one yet.
+  public var lock: KnownLock?
   /// The bots are on the computer of another person, and the owner has not signed yet that they know what that means.
   public var awaitsNotice: Bool?
   /// How the one who runs that computer calls themselves. Nil: it is the owner's own.
@@ -57,7 +60,7 @@ public struct Identity: Codable, Sendable, Equatable {
   /// A name that is missing here is never written, and nothing else says so.
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
-    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, nearMe
+    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, nearMe, lock
     case awaitsNotice, hostedBy
   }
   private enum OldKeys: String, CodingKey { case host }
@@ -87,6 +90,8 @@ public struct Identity: Codable, Sendable, Equatable {
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
     link = try values.decodeIfPresent(LinkView.self, forKey: .link)
     earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
+    // A record of the lock that cannot be read must never keep the owner out: then there is none until it is heard anew.
+    lock = try? values.decodeIfPresent(KnownLock.self, forKey: .lock)
     awaitsNotice = try values.decodeIfPresent(Bool.self, forKey: .awaitsNotice)
     hostedBy = try values.decodeIfPresent(String.self, forKey: .hostedBy)
   }
@@ -112,6 +117,23 @@ public struct Identity: Codable, Sendable, Equatable {
 
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
+}
+
+/// What an app has to know of the lock before it can ask (R-703).
+public struct KnownLock: Codable, Sendable, Equatable {
+  public var isOn: Bool
+  /// So long without use, and the app closes by itself.
+  public var idleMinutes: Int
+  public var hasPin: Bool
+  /// Too many wrong PINs were typed on this device. The face still opens it.
+  public var pinRests: Bool
+
+  public init(isOn: Bool, idleMinutes: Int, hasPin: Bool, pinRests: Bool) {
+    self.isOn = isOn
+    self.idleMinutes = idleMinutes
+    self.hasPin = hasPin
+    self.pinRests = pinRests
+  }
 }
 
 /// What is left of a pairing that a restored Mac took over: enough to ask the earlier Mac whether it still works, and

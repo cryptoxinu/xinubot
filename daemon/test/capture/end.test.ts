@@ -5,6 +5,7 @@ import { TrackerEnds } from '../../src/capture/end.ts';
 import { dayFrom, dayNumber } from '../../src/capture/series.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
+import { addAim } from '../../src/trackers/aims/rows.ts';
 import { textOf } from '../../src/trackers/types.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { type CaptureLab, RUNS, captureLab, today } from './support/lab.ts';
@@ -156,6 +157,40 @@ writers: [primary]
   await x.away(14 * DAY);
   assert.equal(x.count(RESTING), 1);
   assert.deepEqual(asked(x), []);
+});
+
+test('capture.end: at retirement a timed aim supersedes only the question about silence', async (t) => {
+  const x = await captureLab(t);
+  x.tracker('runs', RUNS);
+  const thread = x.chat();
+  await x.hears(thread, 'ran 5k');
+  await x.away(14 * DAY);
+  assert.deepEqual(asked(x), ['Still tracking Runs?']);
+  const on = today(x);
+  x.tracker('swims', `${RUNS.replace('ran|run|jogged', 'swam')}ends: { on: '${on}' }\n`);
+  await x.hears(thread, 'swam 1k');
+  await x.away(DAY);
+  assert.equal(asked(x).length, 2);
+  // Both questions were already open when the daemon found these aims on disk.
+  const until = dayFrom(dayNumber(on) + 30).toString();
+  const [entry] = x.records('runs');
+  assert.ok(entry);
+  x.tx((tx) => {
+    // The earlier daemon did not yet mark the reason on the question.
+    tx.prepare(
+      "UPDATE cursors SET position = json_remove(position, '$.silence') WHERE account_id = 'question:tracker_end'",
+    ).run([]);
+    for (const collection of ['runs', 'swims'])
+      addAim(tx, {
+        ...{ collection, space: entry.space, bot: 'primary', said: 'msg_1', createdAt: x.clock.now() },
+        what: { counts: 'entries', goal: { n: 5 }, where: [], since: on, from: on, start: 0, until },
+      });
+  });
+  await x.away(14 * DAY);
+  assert.deepEqual(asked(x), []);
+  assert.equal(x.count(RESTING), 1);
+  const kept = "SELECT count(*) AS n FROM collections WHERE slug = 'runs' AND asked_card IS NULL";
+  assert.equal(x.count(`${kept} AND put_away_at IS NULL`), 1);
 });
 
 test('capture.end: a "Close" that nobody has carried out yet is not undone by the look of the day', async (t) => {

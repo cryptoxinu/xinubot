@@ -283,6 +283,7 @@ import XinuVerify
     }
     #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
     #expect(said("floor.invitation", reaches: true).contains("invites nobody"))
+    #expect(said("floor.invitation", reaches: true).contains("your own message told the bot"))
     #expect(said("full_access.asks.new", isFull: true).contains("more than you signed for"))
     for id in ["ask_first", "unattended_cap"] {
       #expect(said(id).contains("mode") && said(id).contains("With full access most work"))
@@ -426,7 +427,8 @@ import XinuVerify
         roster: roster, stage: open.stage, go: { _ in })
       let words = Heard(page).words.joined(separator: "\n")
       #expect(words.contains("Full access sends no messages in this version."))
-      #expect(words.contains("Such a message waits for your Send."))
+      let waits = "Such a message waits for your OK, unless a permission that you signed covers it."
+      #expect(words.contains(waits))
       #expect(!words.contains("Without it you see each message first"))
     }
   #endif

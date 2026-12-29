@@ -1,6 +1,6 @@
 import type { CanSend, JsonObject, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { findRow, rootOf, signInOf, stateOf } from '../connections/rows.ts';
+import { findRow, mustBeSignIn, rootOf, rowOf, signInOf, stateOf } from '../connections/rows.ts';
 import { type Account, mayPass } from '../connections/types.ts';
 import { type Reader, readAction } from '../engine/rows.ts';
 import { type Action, EffectNotApplied, type EffectSpec, NotNow } from '../engine/types.ts';
@@ -164,6 +164,13 @@ export async function sendGiven(
   return handOver(kind, a, { key: act.id, payload, files, authority: null, signal });
 }
 
+// A binding survives signing in again. A send prepared before the revision was kept needs a new approval too.
+function preparedUnder(r: Reader, a: Action): Account {
+  const row = rowOf(r, a.account ?? '');
+  mustBeSignIn(r, row, a.facts.sendSignIn ?? '');
+  return row;
+}
+
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */
 export function sendEffect(o: {
   store: () => Store;
@@ -186,7 +193,8 @@ export function sendEffect(o: {
     async precheck(a) {
       const { kind, why } = o.store().readTx((r) => {
         mustBeAsShown(r, o.drafts(), draftOfAction(r, o.drafts(), a.id), a);
-        return accountRow(r, a.account ?? '');
+        const row = preparedUnder(r, a);
+        return { kind: row.kind, why: whyNotReady(r, row) };
       });
       if (why !== null) throw why;
       const ways = waysOf(kind);
@@ -204,7 +212,7 @@ export function sendEffect(o: {
       throw new NotNow(waits, 'this goes once the Mac can send it');
     },
     still(r, a) {
-      const sender = senderOf(accountRow(r, a.account ?? '').kind);
+      const sender = senderOf(preparedUnder(r, a).kind);
       sender?.mayLeave?.(r, a);
       sender?.mayGo?.(r, {
         ...{ account: a.account ?? '', target: a.target as unknown as SendTarget, actionId: a.id },
@@ -212,7 +220,14 @@ export function sendEffect(o: {
       });
     },
     async run(a, key, signal, payload) {
-      return handOver(kindOf(a), a, { key, payload, authority: o.policy().authority(a.id), signal });
+      // A change after the dispatch transaction is still a known non-send until the connector takes over.
+      let kind: AccountKind;
+      try {
+        kind = o.store().readTx((r) => preparedUnder(r, a).kind);
+      } catch (e) {
+        throw Object.assign(new EffectNotApplied('the sign-in could not be confirmed'), { cause: e });
+      }
+      return handOver(kind, a, { key, payload, authority: o.policy().authority(a.id), signal });
     },
     async lookup(a) {
       const sender = senderOf(kindOf(a));

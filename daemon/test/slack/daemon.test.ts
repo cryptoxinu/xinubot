@@ -27,7 +27,7 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   // A mention starts the work once, and its draft is an answer in that very thread.
   await x.sign('starts_work', true);
   const app = automationApp(d.phone);
-  const made = await app.put(
+  await app.on(
     automation({
       ...{
         slug: 'named',
@@ -41,7 +41,6 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
       },
     }),
   );
-  if (!made.free) await app.enable(made.ref);
   const looks = (): number => there.asked.filter((a) => a.method === 'users.conversations').length;
   const looked = async (): Promise<void> => {
     const before = looks();

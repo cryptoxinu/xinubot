@@ -33,7 +33,7 @@ interface OrderArgs {
   pages?: string[];
 }
 const write: Omit<Operation, 'schema'> = {
-  ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: TIMEOUT_MS },
+  ...{ effect: 'internal_write', deletes: false, labels: 'per_result', timeoutMs: TIMEOUT_MS },
 };
 const NAME = { type: 'string', minLength: 1, maxLength: 120 };
 const PAGE = { ...NAME, description: 'Its id or its name' };

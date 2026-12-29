@@ -327,6 +327,8 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
       run: {
         effect,
         reach: 'own',
+        // It can write only the workspace of its run, where nothing is the owner's.
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: MAX_SECONDS * 1000 + AROUND_MS,
         schema: {

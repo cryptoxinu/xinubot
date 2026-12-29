@@ -72,6 +72,7 @@ const GOES: Record<string, Record<string, string>> = {
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
     ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was sent marks' },
   },
+  'the aims of the owner (R-653, their own row in the list of L12)': { aims: 'what before' },
   'the forms on the web (L46a, their own rows in the list of L12)': {
     errands: 'address purpose for_id origin proposed_by plan record outcome reference proof',
     errand_lines: 'label value source',

@@ -172,6 +172,8 @@ struct WaitingMessage: View {
   var waitsForRestart = false
   /// How far its files are, by digest.
   let shares: UploadShares
+  /// The app is closed, and the owner opens it for this message.
+  var open: () -> Void = {}
   let takeBack: () -> Void
 
   var body: some View {
@@ -186,10 +188,21 @@ struct WaitingMessage: View {
         }
         if item.state == .queued {
           Button("Take back", systemImage: "arrow.uturn.backward", action: takeBack)
+          if item.waitsForOwner {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+              act { try await outbox.discard(item.id) }
+            }
+          }
         }
       }
       if let words {
         FootLine(Text(verbatim: words), isDanger: isStuck, id: "message.state") {
+          if item.state == .queued, item.waitsForOwner {
+            FootButton("Open", id: "message.open", action: open)
+            FootButton("Send without it", id: "message.unproved") {
+              act { try await (stage.host as? Workspace)?.sendUnproved(item.id) }
+            }
+          }
           if isStuck {
             // The same words would be refused again. A long press on the message copies them.
             if item.maxBytes == nil {
@@ -219,7 +232,7 @@ struct WaitingMessage: View {
   /// Nothing while it is on its way: the pale bubble says that.
   private var words: String? {
     switch item.state {
-    case .queued where item.waitsForOwner: "Goes out when you open the app with your face or finger"
+    case .queued where item.waitsForOwner: "Waits until you show that it is you"
     case .queued where waitsForRestart: "Goes out after the restart of your Mac"
     case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil

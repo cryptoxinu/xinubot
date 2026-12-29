@@ -29,9 +29,12 @@ public struct QuickAskView: View {
       aim
       if let choosing = quick.choosing { choices(choosing) }
       if let draft = quick.draft {
-        QuickField(quick: quick, draft: draft, isUnderDrop: isUnderDrop, send: { send() })
-          .modifier(PhotoWarningLayer(model: draft) { send($0) })
-          .id(draft.id)
+        QuickField(
+          quick: quick, draft: draft, isUnderDrop: isUnderDrop, retry: { send(withoutOpening: $0) }
+        )
+        .modifier(PhotoWarningLayer(model: draft) { send($0) })
+        .modifier(PinLayer(draft.pin))
+        .id(draft.id)
       }
       if let answer = quick.answer {
         Hairline()
@@ -39,6 +42,7 @@ public struct QuickAskView: View {
           model: answer, roster: quick.roster, stage: quick.stage, showMain: showMain,
           openTalk: open
         )
+        .modifier(PinLayer(answer.pin))
         .id(answer.id)
       }
     }
@@ -162,8 +166,12 @@ public struct QuickAskView: View {
 
   // MARK: Acting
 
-  private func send(_ warning: PhotoWarning? = nil) {
-    Task { if let words = await quick.send(confirming: warning) { saidHere?(words) } }
+  private func send(_ warning: PhotoWarning? = nil, withoutOpening: Bool = false) {
+    Task {
+      if let words = await quick.send(confirming: warning, withoutOpening: withoutOpening) {
+        saidHere?(words)
+      }
+    }
   }
 
   private func open(_ talk: ThreadId) {
@@ -178,7 +186,8 @@ private struct QuickField: View {
   let quick: QuickAsk
   let draft: ThreadModel
   let isUnderDrop: Bool
-  let send: () -> Void
+  let retry: (Bool) -> Void
+  private func send() { retry(false) }
 
   var body: some View {
     @Bindable var composer = draft.composer
@@ -187,6 +196,7 @@ private struct QuickField: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("quick.problem")
       }
+      if composer.wasNotOpened { NotOpenedLine(model: draft, send: retry) }
       if composer.lost > 0 {
         Composer.lost(composer.lost).font(Letters.small).foregroundStyle(Tint.text2)
       }
@@ -291,13 +301,14 @@ private struct QuickAnswer: View {
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
-        isLive: model.workspace.link.isLive, shares: model.workspace.shares
-      ) {
-        Task {
-          await model.composer.takeBack(item)
-          openTalk(model.id)
-        }
-      }
+        isLive: model.workspace.link.isLive, shares: model.workspace.shares,
+        open: { Task { await model.openAgain() } },
+        takeBack: {
+          Task {
+            await model.composer.takeBack(item)
+            openTalk(model.id)
+          }
+        })
     case .card(let card): self.card(card, bot)
     case .pictures(let cards):
       TalkSide(isOwner: false) {

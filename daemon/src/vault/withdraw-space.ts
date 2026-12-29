@@ -248,6 +248,10 @@ export const OF_SPACE = {
            LEFT JOIN threads th ON th.id = r.thread_id`,
     ...{ space: 'k.space', at: 'x.at', change: changeRevision },
   },
+  aims: {
+    ...{ columns: ['what', 'before'], from: `aims x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t }, x, swaps) => void rewrite(t, 'aims', x, ['what', 'before'], swaps),
+  },
   // It is read out of a mail, which still has it, and is not made once more.
   finds: {
     columns: ['title', 'why', 'quote', 'fields', 'evidence', 'prepared'],

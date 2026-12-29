@@ -1,5 +1,6 @@
 import type { ActionContent, JsonObject, Receipt } from '@xinu/proto';
 import { actionDigest, sha256Hex } from '@xinu/proto/signing';
+import { mustBeSignIn, rowOf } from '../../connections/rows.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
 import { type Reader, isPaused, readAction, readRun } from '../../engine/rows.ts';
@@ -248,11 +249,16 @@ export class Giver {
   #mustGo(
     { use, now: nowOf }: Pick<Lending, 'use' | 'now'>,
     needsAlways: boolean,
-    { signal, stopping, runId }: ToolContext,
+    { signal, stopping, runId, key }: ToolContext,
   ): void {
     if (signal.aborted || stopping.aborted) throw new EffectNotApplied();
     this.#p.store().readTx((r) => {
       if (isPaused(r)) throw new EffectNotApplied();
+      // A message keeps the sign-in of its card, both before release and at handoff.
+      if (use.place.kind === 'person') {
+        if (key === undefined) throw new EffectNotApplied();
+        mustBeSignIn(r, rowOf(r, use.place.account), readAction(r, key).facts.sendSignIn ?? '');
+      }
       const run = readRun(r, runId);
       const now = nowOf(r, run);
       if (now === null || !stillMay(r, use, run, needsAlways) || (needsAlways && !now.isAlways))

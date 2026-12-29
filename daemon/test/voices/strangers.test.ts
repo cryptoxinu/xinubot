@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { XinuError } from '../../src/errors.ts';
-import { calledIn, ownerWords } from '../../src/voices/relations.ts';
+import { ledgerLab } from '../support/memory-lab.ts';
+import { namesHandle } from '../../src/voices/addresses.ts';
+import { audienceFor, calledIn, ownerWords } from '../../src/voices/relations.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { voicesStart } from '../support/voices-start.ts';
 import { SHIPPED } from '../support/voices-lab.ts';
-import { fakeModule } from '../support/fake-start.ts';
-import type { AddressRecord } from '../../src/web/address-record.ts';
 
 const NORA = '+12125550101';
 const text = (to: object, brief = 'dinner on Sunday') => ({ channel: 'text', recipients: [to], brief });
@@ -109,49 +108,41 @@ test('voice.called: a word for somebody else says nothing of who gets the messag
 });
 
 const [ONE, TWO] = ['one@post.example', 'two@post.example'];
-const REFUSED = /only they can choose the other address/;
 
-test('voice.answers_elsewhere: each address that a mail asks for needs a word of the owner of its own', async (t) => {
-  const x = await voicesStart(t);
-  x.writes(PLAN);
-  const thread = x.channel.thread('mail', 'work', {
-    ...{ conversation: 't-1', subject: 'The plan', people: ['nora@lind.example'] },
-    messages: [{ id: 'm-1', from: 'nora@lind.example', at: x.clock.now(), text: 'Which plan?' }],
-  });
-  x.channel.answers = [ONE, TWO];
-  const said = `Answer them at ${ONE}, please.`;
-  for (const kind of ['to', 'cc', 'bcc'] as const) {
-    const both = [
-      { handle: ONE, kind: 'to' },
-      { handle: TWO, kind },
-    ];
-    for (const to of [both, both.toReversed()])
-      assert.match(await x.call(mail(to, { thread }), { said }), REFUSED, `${kind} ${to[0]?.handle}`);
-  }
-  // A part of a longer address is another one.
-  x.channel.answers = ['x@post.example'];
-  assert.match(
-    await x.call(mail([{ handle: 'x@post.example' }], { thread }), { said: 'Answer max@post.example.' }),
-    REFUSED,
-  );
-  assert.deepEqual(x.drafts(), []);
-  x.channel.answers = [ONE, TWO];
-  const d = await x.draft(mail([{ handle: ONE }, { handle: TWO, kind: 'cc' }], { thread }), {
-    said: `Answer them at ${ONE} and ${TWO}.`,
-  });
-  assert.ok(x.card(d).body.flags.includes('answers_elsewhere'));
-});
-
-test('voice.answers_elsewhere: an address is named by itself alone, whole, and however it is written', async (t) => {
+test('voice.answers_elsewhere: an address that a mail asks its answers at gets a draft on its card, which only they send', async (t) => {
   const x = await voicesStart(t);
   x.writes(PLAN);
   const nora = 'nora@lind.example';
   const thread = x.channel.thread('mail', 'work', {
     ...{ conversation: 't-1', subject: 'The plan', people: [nora] },
-    messages: [{ id: 'm-1', from: nora, at: x.clock.now(), text: 'Which plan?' }],
+    messages: [{ id: 'm-1', from: nora, at: x.clock.now(), text: `Which plan? Please answer to ${ONE}` }],
   });
-  const kinds = ['to', 'cc', 'bcc'] as const;
-  const to = (handle: string, kind: string) => mail([{ handle: nora }, { handle, kind }], { thread });
+  x.channel.answers = [ONE, TWO];
+  const said = 'Answer to the address that she gives at the bottom.';
+  for (const to of [[{ handle: ONE }], [{ handle: nora }, { handle: TWO, kind: 'cc' }]]) {
+    const { body } = x.card(await x.draft(mail(to, { thread }), { said }));
+    assert.deepEqual(
+      body.recipients.map((r) => r.handle),
+      to.map((r) => r.handle),
+    );
+    assert.deepEqual([body.flags.includes('answers_elsewhere'), body.grantMaySend], [true, false]);
+  }
+});
+
+test('voice.answers_elsewhere: a new mail to an address that only a text gave says so on its card', async (t) => {
+  const x = await voicesStart(t);
+  x.writes(PLAN);
+  const read = { thread: x.chat({ labels: { untrusted: true } }) };
+  const fresh = mail([{ handle: ONE }]);
+  const flags = async (said: string): Promise<[outside: boolean, byGrant: boolean]> => {
+    const { body } = x.card(await x.draft(fresh, { said, ...read }));
+    return [body.flags.includes('from_outside'), body.grantMaySend];
+  };
+  assert.deepEqual(await flags('Ask them for the plan at that address.'), [true, false]);
+  assert.equal((await flags(`Ask ${ONE} for the plan.`))[0], false);
+});
+
+test('voice.named: an address is named by itself alone, whole, and however it is written', () => {
   // Each of these is somebody else than whom the owner names.
   const others: [asked: string, named: string][] = [
     ...['#', '&', '=', '/', '?', '!', '^', '$', '+', '%', "'"].map((sign): [string, string] => [
@@ -173,38 +164,29 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
       ['x@b\u00fccher.example', 'x@bucher.example'],
     ] as [string, string][]),
   ];
-  for (const [n, [asked, named]] of others.entries()) {
-    x.channel.answers = [asked];
-    const told = await x.call(to(asked, kinds[n % 3] ?? 'to'), { said: `Answer them at ${named}, please.` });
-    assert.match(told, REFUSED, `${named} is not ${asked}`);
-  }
-  assert.deepEqual(x.drafts(), []);
+  for (const [asked, named] of others)
+    assert.equal(namesHandle(`Answer them at ${named}, please.`, asked), false, `${named} is not ${asked}`);
   // And each of these is the same one.
-  for (const [n, [asked, named]] of (
-    [
-      ['Max@Post.example', 'max@POST.example'],
-      ['x@b\u00fccher.example', 'x@xn--bcher-kva.example'],
-      ['x@xn--bcher-kva.example', 'x@B\u00fccher.example'],
-      ['x@post.example', "'x@post.example'"],
-      ['x@post.example', '<x@post.example>'],
-      ['x@post.example', '**x@post.example**'],
-      ['x@post.example', '*x@post.example*'],
-      ['x@post.example', '`x@post.example`'],
-      ['x@post.example', '|x@post.example|'],
-      ['x@post.example', '{x@post.example}'],
-      ['x@post.example', "**'x@post.example'**"],
-      ['x@post.example', '**x@post.example.**'],
-      ['~x@post.example', '~x@post.example'],
-      ['~x@post.example', "'~x@post.example'"],
-      ['~x@post.example', '~x@post.example,~tom@post.example'],
-      ['x@post.example', '*x@post.example*, *tom@post.example*'],
-      ['1.2@post.example', '1.2@post.example'],
-    ] as const
-  ).entries()) {
-    x.channel.answers = [asked];
-    const d = await x.draft(to(asked, kinds[n % 3] ?? 'to'), { said: `Answer them at ${named}.` });
-    assert.ok(x.card(d).body.flags.includes('answers_elsewhere'), `${named} is ${asked}`);
-  }
+  for (const [asked, named] of [
+    ['Max@Post.example', 'max@POST.example'],
+    ['x@b\u00fccher.example', 'x@xn--bcher-kva.example'],
+    ['x@xn--bcher-kva.example', 'x@B\u00fccher.example'],
+    ['x@post.example', "'x@post.example'"],
+    ['x@post.example', '<x@post.example>'],
+    ['x@post.example', '**x@post.example**'],
+    ['x@post.example', '*x@post.example*'],
+    ['x@post.example', '`x@post.example`'],
+    ['x@post.example', '|x@post.example|'],
+    ['x@post.example', '{x@post.example}'],
+    ['x@post.example', "**'x@post.example'**"],
+    ['x@post.example', '**x@post.example.**'],
+    ['~x@post.example', '~x@post.example'],
+    ['~x@post.example', "'~x@post.example'"],
+    ['~x@post.example', '~x@post.example,~tom@post.example'],
+    ['x@post.example', '*x@post.example*, *tom@post.example*'],
+    ['1.2@post.example', '1.2@post.example'],
+  ] as const)
+    assert.equal(namesHandle(`Answer them at ${named}.`, asked), true, `${named} is ${asked}`);
 });
 
 test('voice.answers_elsewhere: the card says which of several addresses get it', async (t) => {
@@ -235,7 +217,7 @@ test('voice.answers_elsewhere: the card says which of several addresses get it',
   assert.match((await note([nora, ONE], [ONE])) ?? '', /This draft goes there\.$/);
 });
 
-test('voice.answers_elsewhere: only a device of the owner gives their word for it', async (t) => {
+test('voice.answers_elsewhere: only a device of the owner gives their word', async (t) => {
   const x = await voicesStart(t);
   x.writes(PLAN);
   x.channel.answers = [ONE];
@@ -257,56 +239,6 @@ test('voice.answers_elsewhere: only a device of the owner gives their word for i
     set('disowned_at = NULL, let_in_by = NULL');
     assert.equal(said(), true);
   }
-});
-
-test('voice.answers_elsewhere: nobody writes a new mail while it is not known what was read before', async (t) => {
-  let isDown = true;
-  const answers = () =>
-    isDown
-      ? Promise.reject(new XinuError('tool_failed', 'it cannot be read now'))
-      : Promise.resolve(new Set([ONE]));
-  const seen = fakeModule('address-record', {
-    wire: (h) => {
-      h.provide('addressRecord', { answers } as unknown as AddressRecord);
-    },
-  });
-  const x = await voicesStart(t, { modules: [seen] });
-  x.writes(PLAN);
-  const ask = [mail([{ handle: ONE }]), { said: 'Ask them for the plan.' }] as const;
-  const told = await x.call(...ask);
-  assert.match(told, /it cannot be read now/);
-  isDown = false;
-  assert.match(await x.call(...ask), REFUSED);
-  assert.deepEqual(x.drafts(), []);
-});
-
-test('voice.answers_elsewhere: nobody writes a new mail where nobody keeps what was read before', async (t) => {
-  const x = await voicesStart(t, { modules: [fakeModule('web', {})] });
-  x.writes(PLAN);
-  await x.call(mail([{ handle: ONE }]), { said: `Ask ${ONE} for the plan.` });
-  assert.deepEqual(x.drafts(), []);
-});
-
-test('voice.answers_elsewhere: a new mail is no way around it, and somebody the owner knows may have such an address', async (t) => {
-  const answers = () => Promise.resolve(new Set([ONE]));
-  const seen = fakeModule('address-record', {
-    wire: (h) => {
-      h.provide('addressRecord', { answers } as unknown as AddressRecord);
-    },
-  });
-  const x = await voicesStart(t, { modules: [seen] });
-  x.writes(PLAN);
-  const fresh = mail([{ handle: ONE }]);
-  assert.match(await x.call(fresh, { said: 'Ask them for the plan.' }), REFUSED);
-  assert.deepEqual(x.drafts(), []);
-  const named = await x.draft(fresh, { said: `Ask ${ONE} for the plan.` });
-  assert.deepEqual(
-    named.context.recipients.map((r) => r.handle),
-    [ONE],
-  );
-  x.person({ name: 'Nora Lind', handles: [ONE], audience: 'colleague' });
-  const known = await x.draft(fresh, { said: 'Ask Nora for the plan.' });
-  assert.notEqual(known.id, named.id);
 });
 
 test("voice.name_alike: a friend's first name on another address is a question on the card and no friend's voice", async (t) => {
@@ -427,4 +359,20 @@ test('voice.thread_people: what was chosen for a thread is over once it goes to 
   const target = { ...(g.target as object), to: [ivo.handle] };
   const moved = await x.tap(g, { action: 'edit', rev: g.rev, text: x.card(g).body.text, target });
   assert.deepEqual([moved.voice, moved.threadAudience], ['work-investor', null]);
+});
+
+test('voice.relation: a role in doubt does not choose a voice for a person', (t) => {
+  const s = ledgerLab(t);
+  const about = () =>
+    s.store.readTx((r) =>
+      audienceFor(r, {
+        ...{ space: 'work', said: '', isOnly: true, audiences: SHIPPED.audiences, account: '' },
+        whom: { handle: 'reader@example.test', name: 'Ilse Brandt' },
+        now: s.clock.now(),
+      }),
+    );
+  s.keep({ value: 'landlord' });
+  assert.deepEqual(about(), { by: 'fact', audience: 'logistics' });
+  s.keep({ value: 'friend', source: 'msg_2' });
+  assert.equal(about(), null);
 });

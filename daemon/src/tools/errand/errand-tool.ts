@@ -51,7 +51,12 @@ const AGAIN = 'the site did not take it: change the plan and `ask` the owner to 
 const NEEDS_KEY: ReadonlySet<string> = new Set([
   ...['open', 'plan', 'ask', 'fill', 'operate', 'step', 'submit'],
 ]);
-const OUTSIDE = { effect: 'external_effect', reach: 'others', labels: 'per_result' } as const;
+const OUTSIDE = {
+  effect: 'external_effect',
+  reach: 'others',
+  deletes: false,
+  labels: 'per_result',
+} as const;
 
 /** Web forms for the owner: the bot plans, the owner signs one sheet, and code types and sends what stands on it (L46a). */
 export function errandTool(o: ErrandToolParts): Tool {
@@ -220,11 +225,17 @@ export function errandTool(o: ErrandToolParts): Tool {
           },
           ['errandId'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', maxChars: MOST_CHARS },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', maxChars: MOST_CHARS },
       },
       ask: {
         schema: object({ errandId: id, control: text(20) }, ['errandId']),
-        ...{ effect: 'internal_write', labels: 'per_result', waits: true, maxChars: MOST_CHARS },
+        ...{
+          effect: 'internal_write',
+          deletes: false,
+          labels: 'per_result',
+          waits: true,
+          maxChars: MOST_CHARS,
+        },
       },
       fill: { schema: ONE, ...OUTSIDE, timeoutMs: FILL_MS, maxChars: MOST_CHARS },
       operate: {
@@ -245,7 +256,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       step: { schema: PRESS, ...OUTSIDE, timeoutMs: PRESS_MS, maxChars: MOST_CHARS },
       submit: { schema: PRESS, ...OUTSIDE, timeoutMs: PRESS_MS, maxChars: MOST_CHARS },
       status: { schema: ONE, effect: 'read', labels: 'per_result' },
-      close: { schema: ONE, effect: 'internal_write', labels: 'per_result' },
+      close: { schema: ONE, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     summary: (op) =>
       ({

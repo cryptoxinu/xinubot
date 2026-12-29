@@ -185,6 +185,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'file:': ({ file }, _, ref) => file(ref),
     'home:': ({ home }, _, ref) => home(ref),
     'path:': ({ home }, _, ref) => home(ref),
+    'aim:': belongs('SELECT said FROM aims WHERE n = CAST(? AS INTEGER)', { said: 'messageId' }, 'key'),
     'kpt:': ofRun('SELECT run_id FROM kept_files WHERE id = ?', 'key'),
     dfl_: ofThread('SELECT thread_id FROM doc_files WHERE id = ?'),
     dce_: ofThread('SELECT thread_id FROM doc_edits WHERE id = ?'),

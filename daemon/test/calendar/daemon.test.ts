@@ -180,6 +180,142 @@ test('daemon.calendar_lost: the answer of the service is lost, and the event is 
   );
 });
 
+for (const p of ['google', 'microsoft'] as const)
+  test(`daemon.calendar_taken: a deletion that the service has only taken is looked for before it is called done: ${p}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar(p, sam);
+    const event = calendars.book(sam).put({ title: 'Dentist', start: at('15:00'), end: at('16:00') });
+    const looksAfter = (): number => {
+      const all = calendars.asked;
+      return all.slice(all.findLastIndex((a) => a.method !== 'GET') + 1).length;
+    };
+    calendars.acceptsNext = 'done';
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => use('calendar', 'delete', x.read()),
+      () => {
+        assert.ok(looksAfter() > 0, 'the bot goes on before anybody has looked');
+        return says('The dentist is out.');
+      },
+    );
+    assert.equal(
+      await d.ask(await d.thread(), 'Take the dentist out.'),
+      'succeeded',
+      d.lines.slice(-8).join(''),
+    );
+    assert.deepEqual([event.gone, calendars.writes().length], [true, 1], x.heard());
+    assert.deepEqual(
+      d.rows('SELECT state, receipt_level, state_reason FROM actions').map((a) => Object.values(a)),
+      [['confirmed', 'read_back', 'lookup']],
+    );
+    assert.match(x.heard(), /it was looked up since: it was done/);
+    assert.deepEqual(waiting(x), []);
+  });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`daemon.calendar_answer: an answer to an invitation is done once the calendar shows it: ${p}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar(p, sam);
+    const guests = [{ address: sam.email, answer: 'none' as const }];
+    const event = calendars
+      .book(sam)
+      .put({ title: 'Lunch', start: at('12:00'), end: at('13:00'), by: DANA.address, guests });
+    const invitation = (): JsonObject => {
+      const { account = '', eventId = '' } = x.read();
+      return { account, eventId, response: 'accepted' };
+    };
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => use('calendar', 'respond', invitation()),
+    );
+    assert.equal(await d.ask(await d.thread(), 'I am coming to lunch.'), 'needs_owner', x.heard());
+    // Google says something that nobody can read. Microsoft never says more than that it has it, and then cannot be read.
+    if (p === 'google') calendars.garblesNext = true;
+    let isTaken = false;
+    calendars.after = (one) => {
+      if (p === 'microsoft' && one.method === 'POST' && !isTaken) {
+        isTaken = true;
+        calendars.refuse({ status: 404, body: '{}' });
+      }
+      return Promise.resolve();
+    };
+    next.push(() => says('They know that you are coming.'));
+    assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual([event.guests[0]?.answer, calendars.writes().length], ['accepted', 1], x.heard());
+    assert.deepEqual(
+      d.rows('SELECT state, receipt_level, state_reason FROM actions').map((a) => Object.values(a)),
+      [['confirmed', 'read_back', 'lookup']],
+    );
+  });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`daemon.calendar_taken: a later update is read past the old appointment: ${p}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar(p, sam);
+    const event = calendars.book(sam).put({ title: 'Dentist', start: at('15:00'), end: at('16:00') });
+    calendars.acceptsNext = 'later';
+    let pending = false;
+    calendars.after = (one) => {
+      if (one.method === 'PATCH') pending = true;
+      else if (pending && one.method === 'GET') {
+        pending = false;
+        calendars.release();
+      }
+      return Promise.resolve();
+    };
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => use('calendar', 'update', { ...x.read(), changes: { title: 'Doctor' } }),
+      () => says('The appointment says Doctor now.'),
+    );
+    assert.equal(await d.ask(await d.thread(), 'Rename Dentist to Doctor.'), 'succeeded', x.heard());
+    assert.deepEqual([event.title, calendars.writes().length], ['Doctor', 1]);
+    assert.deepEqual(
+      d.rows('SELECT state, receipt_level, state_reason FROM actions').map((a) => Object.values(a)),
+      [['confirmed', 'read_back', 'lookup']],
+    );
+  });
+
+for (const after of ['cancelled', 'missing'])
+  test(`daemon.calendar_answer: a decline stays open when the invitation is ${after}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar('microsoft', sam);
+    const guests = [{ address: sam.email, answer: 'none' as const }];
+    const event = calendars
+      .book(sam)
+      .put({ title: 'Lunch', start: at('12:00'), end: at('13:00'), by: DANA.address, guests });
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => {
+        const { account = '', eventId = '' } = x.read();
+        return use('calendar', 'respond', { account, eventId, response: 'declined' });
+      },
+    );
+    assert.equal(await d.ask(await d.thread(), 'Decline lunch.'), 'needs_owner', x.heard());
+    calendars.acceptsNext = 'later';
+    calendars.after = (one) => {
+      if (one.method === 'POST') {
+        if (after === 'missing') calendars.refuse({ status: 404, body: '{}' });
+        else calendars.spoils = (_, body) => ({ ...body, isCancelled: true });
+      }
+      return Promise.resolve();
+    };
+    next.push(() => says('I cannot confirm the answer.'));
+    assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'outcome_unknown', x.heard());
+    const [row] = d.rows('SELECT id, state FROM actions');
+    assert.deepEqual([row?.['state'], event.guests[0]?.answer], ['unconfirmed', 'none']);
+    if (after === 'missing') {
+      calendars.release();
+      assert.equal((await d.host.port('effects').reconcile(String(row?.['id']))).state, 'confirmed');
+      assert.equal(event.guests[0]?.answer, 'declined');
+    }
+    assert.equal(calendars.writes().length, 1);
+  });
+
 test('daemon.calendar_late_secret: a password that stood in an event goes out of what Undo had kept, and Undo says so', async (t) => {
   const VALUE = 'Heron#Lamp';
   const x = await played(t);
@@ -692,3 +828,85 @@ test('daemon.calendar_suite: beside a mail that works a calendar is added, and a
   const all = d.script.seen.map(textOf).join('\n');
   assert.ok(all.includes('Theatre') && all.includes('drawer'), x.heard());
 });
+
+// The first read after the write takes the whole retry window on the daemon's clock.
+function delayFirstLook({ calendars, d }: CalendarDaemon): void {
+  calendars.before = () => {
+    if (calendars.asked.at(-2)?.method === 'PATCH') d.later(31_000);
+    return Promise.resolve();
+  };
+}
+
+for (const reply of ['cancelled', 'unchanged'])
+  test(`daemon.calendar_proof: Google echoes a decline but the invitation is ${reply}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar('google', sam);
+    const guests = [{ address: sam.email, answer: 'none' as const }];
+    calendars.book(sam).put({ title: 'Lunch', start: at('12:00'), by: DANA.address, guests });
+    delayFirstLook(x);
+    let old = '';
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => {
+        const { account = '', eventId = '', version } = x.read();
+        assert.ok(typeof version === 'string' && version.length > 0);
+        old = version;
+        return use('calendar', 'respond', { account, eventId, response: 'declined' });
+      },
+    );
+    assert.equal(await d.ask(await d.thread(), 'Decline lunch.'), 'needs_owner', x.heard());
+    let sent = false;
+    calendars.spoils = (one, body) => {
+      if (one.method === 'PATCH') sent = true;
+      if (!sent || body['summary'] !== 'Lunch') return body;
+      return reply === 'cancelled' ? { ...body, status: 'cancelled' } : { ...body, etag: old };
+    };
+    next.push(() => says('I cannot confirm the answer.'));
+    assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'outcome_unknown', x.heard());
+    const [row] = d.rows('SELECT id, state FROM actions');
+    assert.equal(row?.['state'], 'unconfirmed');
+    calendars.spoils = null;
+    assert.equal((await d.host.port('effects').reconcile(String(row?.['id']))).state, 'confirmed');
+    assert.equal(calendars.writes().length, 1);
+  });
+
+for (const p of ['google', 'microsoft'] as const)
+  for (const reply of ['partial', 'absent', 'partial on lookup'])
+    test(`daemon.calendar_proof: removing all guests needs a complete list, even on lookup: ${p} ${reply}`, async (t) => {
+      const x = await played(t);
+      const { d, calendars, next } = x;
+      await x.calendar(p, sam);
+      calendars.book(sam).put({ title: 'Lunch', start: at('12:00'), guests: [DANA] });
+      next.push(
+        () => use('calendar', 'list', { from: DAY, to: DAY }),
+        () => use('calendar', 'update', { ...x.read(), changes: { attendees: [] } }),
+      );
+      assert.equal(await d.ask(await d.thread(), 'Remove all guests from lunch.'), 'needs_owner', x.heard());
+      let sent = false;
+      delayFirstLook(x);
+      calendars.losesNext = reply === 'partial on lookup';
+      let complete = false;
+      calendars.spoils = (one, body) => {
+        if (one.method === 'PATCH') sent = true;
+        if (!sent || (body['summary'] ?? body['subject']) !== 'Lunch') return body;
+        if (complete) return { ...body, attendees: [] };
+        if (reply === 'absent') {
+          const copy = { ...body };
+          delete copy['attendees'];
+          return copy;
+        }
+        return p === 'google'
+          ? { ...body, attendees: [], attendeesOmitted: true }
+          : { ...body, attendees: [{}] };
+      };
+      next.push(() => says('The guest list is not clear yet.'));
+      assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'outcome_unknown', x.heard());
+      const [row] = d.rows('SELECT id, state FROM actions');
+      assert.equal(row?.['state'], 'unconfirmed');
+      const look = () => d.host.port('effects').reconcile(String(row?.['id']));
+      assert.equal((await look()).state, 'unconfirmed');
+      complete = true;
+      assert.equal((await look()).state, 'confirmed');
+      assert.equal(calendars.writes().length, 1);
+    });

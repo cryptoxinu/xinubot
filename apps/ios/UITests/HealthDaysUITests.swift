@@ -8,7 +8,7 @@ final class HealthDaysUITests: DemoCase {
   private func shot(_ name: String) { picture("\(look)-from-phone-\(name)") }
 
   /// With the largest letters a page is longer than the screen.
-  private func reach(_ id: String, _ line: UInt = #line) {
+  private func bringUp(_ id: String, _ line: UInt = #line) {
     see("health_days", line)
     for _ in 0..<12 where !(element(id).exists && element(id).isHittable) { app.swipeUp() }
     see(id, line)
@@ -21,7 +21,7 @@ final class HealthDaysUITests: DemoCase {
       ["XINU_FACTS": "0", "XINU_OPEN": "from_phone", "XINU_DARK": look == "dark" ? "1" : "0"])
     comesToRest("health_days.steps")
     shot("off")
-    reach("health_days.on")
+    bringUp("health_days.on")
     shot("off-end")
     tap("health_days.on")
     see("signing.sheet")
@@ -31,13 +31,13 @@ final class HealthDaysUITests: DemoCase {
     seeText("Steps: ")
     comesToRest("health_days.numbers")
     shot("on")
-    reach("health_days.delete")
+    bringUp("health_days.delete")
     shot("on-end")
-    reach("health_days.off")
+    bringUp("health_days.off")
     tap("health_days.off")
     isGone("health_days.off")
     // The numbers are still there, and nothing was deleted by that.
-    reach("health_days.delete")
+    bringUp("health_days.delete")
     comesToRest("health_days.delete")
     shot("off-again")
   }

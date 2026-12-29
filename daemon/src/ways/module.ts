@@ -25,6 +25,8 @@ import {
   onTalk,
   say,
   sourceOf,
+  splitOver,
+  talkOver,
 } from './asking.ts';
 import { forgetOld, forgetUsed, keepUsed } from './block.ts';
 import { answeredIn, correctedIn, isEarlier } from './earlier.ts';
@@ -93,18 +95,24 @@ export function waysModule(): DaemonModule {
            ON CONFLICT (ref, kind) DO NOTHING`,
         ).run([p.ref, p.kind, p.deviceId, h.clock.now()]);
       });
-      onQuestion(SPLIT, (t, card, a, c) => {
-        onSplit(t, keeps, said, { ...a, cardId: card.id }, c, h.clock.now());
+      onQuestion(SPLIT, {
+        over: (r, q) => splitOver(r, q, said),
+        act(t, card, a, c) {
+          onSplit(t, keeps, said, { ...a, cardId: card.id }, c, h.clock.now());
+        },
       });
-      onQuestion(TALK, (t, card, a, c) => {
-        onTalk(
-          t,
-          keeps,
-          (x, s) => ({ said: said(x, s), off: rulesOf(x, s).off }),
-          { ...a, cardId: card.id, threadId: card.threadId },
-          c,
-          h.clock.now(),
-        );
+      onQuestion(TALK, {
+        over: talkOver,
+        act(t, card, a, c) {
+          onTalk(
+            t,
+            keeps,
+            (x, s) => ({ said: said(x, s), off: rulesOf(x, s).off }),
+            { ...a, cardId: card.id, threadId: card.threadId },
+            c,
+            h.clock.now(),
+          );
+        },
       });
       promptPart('volatile', ({ runId, input }) => Promise.try(() => given(h, runId, ownWords(input))), [
         'ways',

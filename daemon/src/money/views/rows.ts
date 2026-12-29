@@ -121,6 +121,9 @@ export class MoneyRows implements Keeper {
   names(slug: string): string[] {
     return columnNames(slug);
   }
+  replaces(slug: string): string | null {
+    return slug === HOLDINGS ? LOTS : null;
+  }
   list(r: Reader, l: KeptList): ReadList {
     const { space, slug } = l.collection;
     if (slug === LOTS) refuse('collection', `is filled with ${HOLDINGS}: give the file to that one`);
