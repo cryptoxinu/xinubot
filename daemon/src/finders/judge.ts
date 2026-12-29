@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { writeOrigin } from '../engine/origin.ts';
 import { QUIET } from '../engine/usage.ts';
 import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -170,6 +171,8 @@ export function judgeBy(h: Host, call: WriterParts, finds: Finds): Judge {
            spent_micro, generation, created_at, ended_at)
          VALUES (?1, ?1, ?2, ?3, ?4, 'automation', 'ask', 0, 'succeeded', '', 'native', 0, 0, 0, ?5, ?5)`,
       ).run([runId, threadId, bot, space, h.clock.now()]);
+      // Nobody ordered it, and it reads the mail of strangers.
+      writeOrigin(t, runId);
       const made = { runId, bot, space, threadId };
       runOf.set(space, made);
       return made;
