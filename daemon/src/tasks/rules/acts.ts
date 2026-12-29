@@ -37,7 +37,7 @@ const doing = (is: readonly Act[], maybe: readonly Act[] = []): Doing => ({
  */
 const OURS: ReadonlySet<string> = new Set([
   ...['files_write', 'sheet', 'doc', 'file_job', 'shell', 'house', 'bot_admin', 'schedule', 'skill'],
-  ...['skill_admin', 'sign_in'],
+  ...['skill_admin', 'sign_in', 'plug_in'],
 ]);
 
 const set = (words: string): ReadonlySet<string> => new Set(words.trim().split(/\s+/));

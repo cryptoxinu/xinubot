@@ -38,6 +38,7 @@ import { moreConnections } from './connectors/more/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
+import { healthDaysModule } from './health-days/module.ts';
 import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
@@ -309,6 +310,8 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // The owner's own four numbers a day (L25e). Off and the days themselves need no run, so they count while paused too.
+    ...(o.waits === undefined ? [{ module: healthDaysModule(), whenPaused: true as const }] : []),
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },

@@ -98,6 +98,7 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
   },
+  'the numbers of Apple Health (L25e, their own row in the list of L12)': { health_days: 'value' },
   // The digest goes from the counts of the day too, which stay.
   'the pictures that were read (L48b, its own rows in the list of L12)': {
     ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },

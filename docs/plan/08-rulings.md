@@ -10321,9 +10321,13 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
-   suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
-   move or stop one.
+2. **In work that the owner ordered:** their own message began it, or it is a routine whose version in force they
+   signed. There, for a reminder or for a kind ("flights always with an alarm"), the bot sets an alarm, moves it or takes
+   it away, whatever was read on the way, says so in one line and offers Undo: an alarm harms nobody and can be taken
+   back, so no list of words decides what the owner meant. "Yes please" to an offer of the bot is enough. The first alarm
+   of a routine goes to the phone that signed it. In work that nobody ordered, such as a routine that runs without their
+   signature, a usual reminder is set, with the button "Make it an alarm"; once something from outside was read there, an
+   alarm that stands is not taken away either (CHANGES 1772, 1773).
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
    stands on every device that holds it until that phone has reported "set". The phone sets the alarm first, then takes
    its own notice away, then reports; only on that report are the other devices told to give up theirs, and each says
@@ -10349,8 +10353,8 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
    had begun is checked against the system's list. Where that part of the app can read the list and the alarm stands
    there, there is no second sound; where it cannot read the list, the push rings with the usual sound, as a second
    sound does less harm than a reminder that nobody hears.
-7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). The bot says so and offers a reminder of ours in
-   its place.
+7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). When an alarm is wanted, the reminder is kept here
+   in its place, and the bot says so.
 
 | State of the row | Who rings at the time |
 |---|---|
@@ -10361,7 +10365,7 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
 | `unknown` | The usual reminder, and perhaps the alarm |
 | `gone`: the alarm was given up or lost while the reminder stands | The usual reminder. The phone puts its own notice back before it takes the alarm away, and on its report the other devices hold theirs again |
 
-*Tests:* `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
+*Tests:* `alarm.ordered`, `alarm.signed`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
 Apple's list), `alarm.never_silent` (every state of the table, with a kill between any two steps and the phone offline
 before, during and after: something rings each time), `alarm.command_number` (a reminder is changed from A to B and back
 to A, and the first A's confirmation, its "notice gone" and its order to take away come late: none counts; the same
@@ -10391,9 +10395,11 @@ with a third party only "if they also provide a health or fitness service to the
    of a tool to a session that runs. **When a run comes to hold health data half-way,** the result does not go back to
    the cloud session. The run goes on with the installation's own model, or ends with the plain answer of code: the
    numbers, their trend, and that no model of the owner's own is there.
-5. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run,
-   a file of a session. It stays with that part and does not close the talk: for the owner's next message a cloud model
-   finds one line in its place, "a health answer stood here". No fact is learned from it. Personal space alone. What a run
+5. **The label `health_days`** in `Labels.privateSources` goes with every value and with anything made from it, including
+   an answer, a digest, a view, a child run or a session file. The label stays with that part. The conversation can continue.
+   On the owner's next message, a cloud model sees only this line in its place.
+   "(A health answer stood here. Only a model on the host of the owner may read it.)"
+   No fact is learned from it. Personal space alone. What a run
    with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
    of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
 6. **In no backup and no copy,** neither of the host nor of the phone: not the days, and not the messages, digests,
@@ -10609,7 +10615,8 @@ on or signs.
    purpose, `weather` or `places`.
 3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A
    child, a hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so
-   the bot asks for the place in words. For this the app asks the system for "while using the app" and nothing more.
+   the bot asks for the place in words. The message decides, and not what the talk has read before it, such as a map; one
+   that holds only pasted text is no message of the owner's own. For this the app asks the system for "while using the app" and nothing more.
 4. **Each question is good for one answer, and is asked last.** The phone is asked only when the service is connected,
    the permission is signed and nothing else has to be asked first, right before the request to the service; so never
    for a card that asks for the connection, and once in a run of the tool, also when it goes on after a yes. The

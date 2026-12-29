@@ -81,16 +81,18 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
 });
 
 test('unsettled.repeated: forgetting an old dose also hides a sentence that repeats it', async (t) => {
-  const s = captureLab(t);
-  s.writer = () => [dose('5 mg Quokkaril')];
-  await s.say(s.chat(), 'I take 5 mg Quokkaril');
-  s.judge = () => null;
-  s.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg') })];
-  await s.say(s.chat(), 'My dose went from 5 mg to 10 mg Quokkaril');
-  assert.match(await given(s, ASKS), MARK);
-  s.writer = () => [forget('5 mg Quokkaril', row('5 mg'))];
-  await s.say(s.chat(), 'Forget that I take 5 mg Quokkaril');
-  assert.doesNotMatch(await given(s, ASKS), /5 mg|10 mg|not settled/);
+  for (const previous of ['5 mg', '5mg']) {
+    const s = captureLab(t);
+    s.writer = () => [dose('5 mg Quokkaril')];
+    await s.say(s.chat(), 'I take 5 mg Quokkaril');
+    s.judge = () => null;
+    s.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg') })];
+    await s.say(s.chat(), `My dose went from ${previous} to 10 mg Quokkaril`);
+    assert.match(await given(s, ASKS), MARK);
+    s.writer = () => [forget('5 mg Quokkaril', row('5 mg'))];
+    await s.say(s.chat(), 'Forget that I take 5 mg Quokkaril');
+    assert.doesNotMatch(await given(s, ASKS), /5 ?mg|10 mg|not settled/);
+  }
 });
 
 test('unsettled.cost: the mark costs few tokens, a tool gives it too, and only a talk with the owner may ask again', async (t) => {

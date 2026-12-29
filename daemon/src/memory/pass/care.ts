@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf } from '../predicates.ts';
-import { holds, plain } from '../tombstones.ts';
+import { holds, plain, sameAmount } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { bears, placeIn } from './evidence.ts';
 
@@ -69,16 +69,13 @@ const wordsOf = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+(?:[
 const isAlike = (a: string, b: string): boolean => plain(a) === plain(b);
 /** The whole name counts: milk is not almond milk, and vitamin C not vitamin D. */
 export const isOneName = (a: string, b: string): boolean => wordsOf(a).length > 0 && isAlike(a, b);
-const isOneAmount = (a: string, b: string): boolean =>
-  plain(a).replace(/\s/g, '') === plain(b).replace(/\s/g, '');
-
 /** Whether both readings say the same of the same thing of the same person. */
 export const isSameCare = (a: Care, b: Care): boolean =>
   a.kind === b.kind &&
   a.is === b.is &&
   plain(a.whose) === plain(b.whose) &&
   isAlike(a.name, b.name) &&
-  isOneAmount(a.amount, b.amount) &&
+  sameAmount(a.amount, b.amount) &&
   isAlike(a.schedule, b.schedule);
 
 /** Whether the owner's words name the thing themselves. */
@@ -128,7 +125,7 @@ export function saysDose(f: Fact, c: Dose): boolean {
   const isAll = isAlike(inWords(dose), inWords(c));
   return (
     isAll ||
-    ((c.amount === '' || isOneAmount(c.amount, dose.amount)) &&
+    ((c.amount === '' || sameAmount(c.amount, dose.amount)) &&
       (c.schedule === '' || isAlike(c.schedule, dose.schedule)))
   );
 }

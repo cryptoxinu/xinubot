@@ -1,6 +1,6 @@
 import type { Tx } from '../../store/index.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF, isTheirWord } from '../ledger.ts';
-import { amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
+import { SAID_DOSE, amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
 import { careAsked, standing } from '../retrieve/unsettled.ts';
 import { tiesOf } from '../rivals.ts';
 import type { Fact, NewFact } from '../types.ts';
@@ -32,7 +32,7 @@ import {
   saysDose,
 } from './care.ts';
 import type { Decision } from './decide.ts';
-import { bears, isBorneOut } from './evidence.ts';
+import { isBorneOut } from './evidence.ts';
 import { isOneSubject } from './matter.ts';
 import { thingsOf } from './pointed.ts';
 
@@ -163,20 +163,17 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const single = said.every(
     ({ d }) => d.base.predicate.split('/')[0] === kind && d.base.subject === first.base.subject,
   );
-  const predicate = `${SAID_OF}_${valueKey(words)}${single && kind ? '/' + kind : ''}`;
-  const sentence = {
-    ...{ ...first.words, value: words, predicate },
-    // The open card joins the two sides for recall. Tie a sentence to an old dose for
-    // forgetting only if it ends that dose or actually repeats it.
-    of: standing(t, over).filter((row) => {
-      const doses = amountsIn(row.value);
-      return (
-        doses.length === 0 ||
-        shown.some((a) => a.fact === null && a.over.includes(row.id)) ||
-        doses.some((dose) => bears(words, dose))
-      );
-    }),
-  };
+  // Recall needs the link even if the other bot cannot see the new amount. Forgetting
+  // the old dose needs to distinguish an independent dose from the end of that medicine.
+  const isDose =
+    single &&
+    kind === 'medication' &&
+    amountsIn(words).length > 0 &&
+    shown.length > 0 &&
+    shown.every((a) => a.fact !== null);
+  const about = isDose ? SAID_DOSE : single && kind ? '/' + kind : '';
+  const predicate = `${SAID_OF}_${valueKey(words)}${about}`;
+  const sentence = { ...first.words, value: words, predicate, of: standing(t, over) };
   const kept = keep(t, ledger, g, sentence, m);
   if (kept === null || g.threadId === '') return kept;
   if (shown.length === 0) {

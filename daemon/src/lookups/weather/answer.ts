@@ -97,6 +97,11 @@ const stat = (id: string, label: string, value: string, note: string | null): Js
   ...(note === null ? {} : { note }),
 });
 
+/** What stands for the place of the owner's phone, which nobody names. */
+export const HERE = 'where you are';
+const titleOf = (place: string): string =>
+  (place === HERE ? `Weather ${HERE}` : `Weather in ${place}`).slice(0, 80);
+
 /** The card: one day as its two numbers that matter, several days as rows. */
 export function weatherView(o: {
   place: string;
@@ -110,7 +115,7 @@ export function weatherView(o: {
   const foot = { type: 'text', id: 'source', text: `${credit}. Temperatures in ${degreeSign(u)}.` };
   if (first === undefined || days.length > 1)
     return {
-      ...{ title: `Weather in ${place}`.slice(0, 80), lead: 'days' },
+      ...{ title: titleOf(place), lead: 'days' },
       blocks: [{ type: 'list', id: 'days', lead: 'emoji', rows: days.map((a) => rowOf(a, u)) }, foot],
     };
   const { day, isToday } = first;
@@ -131,13 +136,13 @@ export function weatherView(o: {
     stat('temperature', 'Temperature', range(day, u) ?? 'Not known', nowText ?? windy),
   ];
   return {
-    ...{ title: `Weather in ${place}`.slice(0, 80), aside: dayName(day.date), lead: 'sky' },
+    ...{ title: titleOf(place), aside: dayName(day.date), lead: 'sky' },
     blocks: [
       {
         type: 'text',
         id: 'sky',
         strong: `${sky.emoji} ${sky.words}`,
-        text: windy === null ? place : `${windy}.`,
+        text: windy === null ? (place === HERE ? 'Where you are' : place) : `${windy}.`,
       },
       { type: 'columns', id: 'numbers', blocks: ['rain', 'temperature'] },
       ...numbers,

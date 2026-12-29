@@ -10,6 +10,7 @@ import { tempStore } from '../support/temp-store.ts';
  */
 const OURS = '0111_x.sql';
 const ANEW = ['drafts', 'style_events'];
+const INDEXES = /INDEX \w+ ON (drafts|style_events)\b/;
 const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
 type Row = Record<string, unknown>;
 const all = (db: DatabaseSync, sql: string, ...values: string[]): Row[] =>
@@ -84,7 +85,8 @@ const rowsOf = (db: DatabaseSync): Row[][] => ANEW.map((x) => all(db, `SELECT * 
 test('x.either_order: 0111 by its number and 0111 after all later ones make the same database, and lose no part and no row', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name === OURS);
-  const others = shipped.filter((m) => m.name !== OURS);
+  // An index that came after 0111 is one that no installation has had without it, and 0111 cannot make it again.
+  const others = shipped.filter((m, i) => i < at || (i > at && !INDEXES.test(m.sql)));
   assert.ok(at > 0 && at < shipped.length - 1, 'later ones are here already');
 
   const filled = (migrations: typeof shipped): { before: Row[][]; made: Row; after: Row[][]; now: Row } => {

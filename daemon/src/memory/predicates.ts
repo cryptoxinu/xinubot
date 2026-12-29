@@ -81,6 +81,8 @@ export const besideKey = (key: string, value: string): string =>
   `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;
 /** The words of a predicate as people write them. */
 export const spoken = (key: string): string => shownKey(key).replaceAll('_', ' ').replaceAll('/', ' ');
+/** A pending statement of a dose, distinct from a statement that the medicine is over. */
+export const SAID_DOSE = '/medication/dose';
 /** The key of a risk that the owner knows begins so (`risks.ts`). */
 export const RISK_KEY = 'way/risk:';
 /** The same where the owner reads it. What such a key says besides stands in the value, in whole words. */
