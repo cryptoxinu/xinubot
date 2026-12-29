@@ -5,6 +5,7 @@ import { unattendedGate } from '../../src/policy/registries.ts';
 import { readRun } from '../../src/engine/rows.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
+import { putBot } from '../support/put-bot.ts';
 import { DAY, HOUR, MINUTE, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
 
 // A routine that the owner has set up goes on until they say otherwise (R-707).
@@ -86,6 +87,30 @@ test('goes_on.budget: its own limit ends that run and not the routine, and is to
   assert.equal(lab.stored().budgetHits, 0);
 });
 
+test('goes_on.repair: a second failed check tells once and the next checks go on without an answer', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = () => Promise.reject(new Error('no'));
+  const budget = { perRunMicro: 50_000, perDayMicro: 250_000 };
+  await lab.make(automation({ trigger: every('0 * * * *'), budget }));
+  lab.b.worker.next.push(tells('The check failed. Three are left.'));
+  await lab.pass(2 * HOUR, HOUR);
+  assert.deepEqual(lab.states(), ['done', 'failed']);
+  assert.deepEqual(lab.stored().holds, []);
+  const notice = lab.b.cards('notice').filter((c) => c.body['code'] === 'automation_failed');
+  assert.deepEqual(
+    notice.map((c) => c.body['actions']),
+    [['open', 'ack']],
+  );
+  await lab.pass(2 * HOUR, HOUR);
+  assert.equal(lab.notices('automation_failed').length, 1);
+  lab.scripts.answer = () => report('Two are left.');
+  await lab.pass(HOUR);
+  assert.deepEqual(lab.states(), ['done', 'failed', 'failed', 'failed', 'done']);
+  assert.equal(lab.runs().length, 1, 'only one paid repair in a day');
+  assert.equal(lab.stored().failures, 0);
+  assert.ok(lab.told('text').includes('Two are left.'));
+});
+
 test('goes_on.failures: after ten it is tried less and less often, up to once a day, until it works', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => Promise.reject(new Error('no'));
@@ -165,11 +190,34 @@ test('goes_on.silence: what the owner put in force acts however long they are aw
   assert.ok(seen.length > 5 && seen.every(Boolean), JSON.stringify(seen));
   await rest();
   assert.deepEqual(lab.notices('silence_limit'), []);
+  lab.b.tx((tx) =>
+    putBot(lab.b, tx, {
+      slug: 'ada',
+      spaces: ['work'],
+      soul: 'Ada compares offers.\n',
+      at: lab.b.clock.now(),
+    }),
+  );
+  const threadId = lab.b.thread('work', 'ada');
+  const helper = lab.b.tx((tx) => {
+    const linkedId = lab.b.port('linkedRuns').begin(tx, {
+      ...{ link: 'handoff', from: last, stepId: 'stp_other', threadId, bot: 'ada' },
+      ...{ space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
+    });
+    const run = readRun(tx, linkedId);
+    assert.equal(run.rootId, linkedId);
+    assert.equal(unattendedGate()?.(run, tx, 'handed'), true);
+    return linkedId;
+  });
   lab.b.tx((x) =>
     x.prepare(`UPDATE automations SET authority = '{"by":"free"}' WHERE slug = 'shop'`).run([]),
   );
   assert.equal(
     lab.b.read((r) => unattendedGate()?.(readRun(r, last), r, 'act')),
+    false,
+  );
+  assert.equal(
+    lab.b.read((r) => unattendedGate()?.(readRun(r, helper), r, 'handed')),
     false,
   );
 });

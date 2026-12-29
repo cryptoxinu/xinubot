@@ -1,4 +1,4 @@
-import type { DraftCard, FilesCard, QuestionCard, ScreenHelpCard, SecretFormCard } from '@xinu/proto';
+import type { DraftCard, Json, JsonObject, ScreenHelpCard } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Automation, AutomationId } from './automation.ts';
@@ -55,7 +55,7 @@ export const isOvertaken = (r: Reader, { id }: Pick<Occurrence, 'id'>): boolean 
  * nothing. A message is the same question when it goes to the same people, whatever it says today; any other act only when
  * all of it is the same.
  */
-function askOf(kind: string, body: string, act: string | null): string | null {
+function askOf(kind: string, body: string, act: string | null, pick: string | null): string | null {
   const b: unknown = JSON.parse(body);
   switch (kind) {
     case 'approval':
@@ -65,14 +65,13 @@ function askOf(kind: string, body: string, act: string | null): string | null {
       return canonicalJson([kind, target as never, recipients.map((x) => x.handle)]);
     }
     case 'question':
-      return canonicalJson([kind, (b as QuestionCard).prompt]);
+    case 'secret_form':
+      return canonicalJson([kind, b as Json]);
     case 'files': {
-      const { request, for: goal, waits } = b as FilesCard;
-      return waits === true ? canonicalJson([kind, request, goal]) : null;
-    }
-    case 'secret_form': {
-      const { itemKind, fields, why } = b as SecretFormCard;
-      return canonicalJson([kind, itemKind, fields.map((x) => x.name), why]);
+      const { findId, ...choice } = b as JsonObject;
+      if (choice['waits'] !== true) return null;
+      // Only the daemon knows the draft, its revision and the underlying file keys.
+      return canonicalJson([kind, choice, pick ?? findId ?? null]);
     }
     case 'screen_help': {
       const { computer, question } = b as ScreenHelpCard;
@@ -86,13 +85,22 @@ function askOf(kind: string, body: string, act: string | null): string | null {
 function asksOf(r: Reader, runId: string): string | null {
   const asks = r
     .prepare(
-      `SELECT c.kind, c.body, iif(a.id IS NULL, NULL,
+      `SELECT c.kind, c.body, iif(f.id IS NULL, NULL, json_array(f.goal, f.candidates)) AS pick,
+         iif(a.id IS NULL, NULL,
          json_array(a.tool, a.operation, a.target, iif(a.text_digest IS NULL, a.digest, ''))) AS act
-       FROM cards c LEFT JOIN actions a ON a.id = c.action_id WHERE c.run_id = ? AND c.state = 'open'`,
+       FROM cards c LEFT JOIN actions a ON a.id = c.action_id
+       LEFT JOIN find_picks f ON c.kind = 'files' AND f.run_id = c.run_id AND f.id = (c.body ->> '$.findId')
+       WHERE c.run_id = ? AND c.state = 'open'`,
     )
     .all([runId])
-    .flatMap((c) => askOf(String(c['kind']), String(c['body']), c['act'] as string | null) ?? []);
-  const signIn = r.prepare("SELECT wait_ref AS account FROM runs WHERE id = ? AND needs = 'sign_in'").all([runId]);
+    .flatMap(
+      (c) =>
+        askOf(String(c['kind']), String(c['body']), c['act'] as string | null, c['pick'] as string | null) ??
+        [],
+    );
+  const signIn = r
+    .prepare("SELECT wait_ref AS account FROM runs WHERE id = ? AND needs = 'sign_in'")
+    .all([runId]);
   const all = [...asks, ...signIn.map((x) => canonicalJson(['sign_in', String(x['account'])]))];
   return all.length === 0 ? null : all.sort().join('\n');
 }

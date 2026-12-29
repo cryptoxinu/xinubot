@@ -34,8 +34,7 @@ export function askOwnerTool(o: {
 }): Tool {
   return {
     name: 'ask_owner',
-    description:
-      'Ask once and wait. Answers grant no approval. List needs in missing. Use screen_help for help on your computer.',
+    description: 'Ask once. Answers never approve. List needs in missing. Use screen_help for computer help.',
     load: 'always',
     operations: {
       ask: {
@@ -145,14 +144,15 @@ export function questionEnded(
  * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code asks beside a
  * run is not among them: code acts on the answer itself, and the run is mostly over before the owner has read the question.
  */
-export function closeQuestions(t: Tx): void {
+export function closeQuestions(t: Tx, stopping?: string): void {
+  const which = stopping === undefined ? 'r.ended_at IS NOT NULL' : 'c.run_id = ?';
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
            OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
-         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+         AND c.state = 'open' AND ${which}`,
     )
-    .all();
+    .all(stopping === undefined ? [] : [stopping]);
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
 }

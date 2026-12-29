@@ -79,6 +79,8 @@ export interface Run {
 
 /** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
 export interface AutomationWork {
+  /** Separate events can ask the same question about different things. */
+  isEvent?: true;
   /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
   tools: string[];
   perRunMicro: number;

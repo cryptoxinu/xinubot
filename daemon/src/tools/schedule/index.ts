@@ -329,7 +329,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       ...(isAlarm ? { alarmAsked: true } : {}),
     };
     return {
-      ...{ a: isAlarm || alarm === false ? withAlarm(planned.a, isAlarm) : planned.a, asked },
+      ...{ a: alarm === undefined ? planned.a : withAlarm(planned.a, isAlarm), asked },
       ...(when.from === undefined ? {} : { from: when.from }),
       ...(alarm === true && !isAlarm ? { isPlain: true } : {}),
       ...(read?.isUnsure === true ? { isUnsure: true } : {}),
