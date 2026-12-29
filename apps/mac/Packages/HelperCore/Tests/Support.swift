@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import HelperTestSupport
+import Installations
 import Synchronization
 import Testing
 import XinuProtocol
@@ -184,7 +185,7 @@ struct TestHost {
     search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) }),
     network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() },
     readiness: @escaping @Sendable () async -> ReadinessResult = { .unread },
-    power: any PowerReading = UnreadPower()
+    power: any PowerReading = UnreadPower(), installation: ThisInstallation = ThisInstallation()
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
@@ -193,7 +194,8 @@ struct TestHost {
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
         posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
         files: OwnerFiles(accounts: { [] }), search: search, admit: admit, place: place,
-        dial: dial, signer: signer, network: network, readiness: readiness, power: power))
+        dial: dial, signer: signer, network: network, readiness: readiness, power: power,
+        installation: installation))
   }
 
   var secrets: Secrets { service.parts.secrets }

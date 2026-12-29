@@ -2,12 +2,15 @@ import type { HouseView } from '@xinu/proto';
 import en from '../../../../shared/grammar/media.en.json' with { type: 'json' };
 import { languageOf } from '../commands.ts';
 import { type Language, type Words, wordsOf } from '../grammar.ts';
+import { shownText } from '../model.ts';
 import { Names } from '../names.ts';
 
 /** What a sentence about music asks for. `same`: as was just asked for, or what plays now, somewhere else as well. */
 export type MediaWish =
   | { do: 'play' | 'pause' | 'radio' | 'next' | 'same' | 'alone' }
   | { do: 'step'; by: number }
+  /** Something that they have saved in the app of the maker, by the name that they said. */
+  | { do: 'favourite'; name: string }
   | { do: 'volume'; to: number };
 export interface MediaSaid {
   wish: MediaWish;
@@ -16,6 +19,8 @@ export interface MediaSaid {
   isEverywhere: boolean;
   /** "Next" by itself can mean anything. It is about music where music was just spoken of. */
   isLoose: boolean;
+  /** "Turn it up" has no word for sound: it can be the heating or a lamp just as well. */
+  isVague?: true;
 }
 
 /** A sentence of these is short. */
@@ -32,8 +37,11 @@ export function mediaSaid(text: string, view: HouseView, speakers: ReadonlySet<s
   const { words, isAlso } = plain;
   const names = new Names(view, l);
   const whole = wishOf(words, l);
-  if (whole !== null)
-    return { wish: whole, place: null, isEverywhere: false, isLoose: l.of(en.loose).has(joined(words)) };
+  if (whole !== null) {
+    const isVague = whole.do === 'step' && l.of(en.vague).has(joined(sized(words, l).rest));
+    const isLoose = isVague || l.of(en.loose).has(joined(words));
+    return { ...{ wish: whole, place: null, isEverywhere: false, isLoose }, ...(isVague ? { isVague } : {}) };
+  }
   const found: MediaSaid[] = [];
   for (let at = 0; at < words.length; at++) {
     const [front, back] = [words.slice(0, at), words.slice(at)];
@@ -61,6 +69,51 @@ export function mediaSaid(text: string, view: HouseView, speakers: ReadonlySet<s
   // Of two readings the one that takes the longer name for a place comes first, and they mostly mean the same.
   const ways = new Set(found.map((f) => JSON.stringify(f)));
   return ways.size === 1 ? (found[0] ?? null) : null;
+}
+
+/** A name that they may have saved, and where it is to play. */
+export interface NameSaid extends Pick<MediaSaid, 'place' | 'isEverywhere'> {
+  name: string;
+}
+/**
+ * "Play Dinner Jazz in the kitchen": each way to read a name in it, the whole of it first, as a name can have a place in
+ * it too. Whether anything is called so only the speakers can say.
+ */
+export function namesSaid(text: string, view: HouseView, speakers: ReadonlySet<string>): NameSaid[] {
+  const l = languageOf('en');
+  const plain = withoutManners(l.tidy(wordsOf(text)), l);
+  if (plain === null || plain.words.length > MAX_WORDS) return [];
+  const begins = l.of(en.start).at(plain.words, 0);
+  if (begins === 0) return [];
+  const names = new Names(view, l);
+  const from = l.of(en.from);
+  const bare = (words: Words): Words => words.slice(0, words.length - from.atEnd(words));
+  const all = bare(plain.words.slice(begins));
+  const said = (words: Words, at: Pick<NameSaid, 'place' | 'isEverywhere'>): NameSaid[] => {
+    const name = shownText(joined(bare(words)));
+    return name === '' ? [] : [{ name, ...at }];
+  };
+  const cuts = all.map((_, i) => i).slice(1);
+  return [
+    ...said(all, { place: null, isEverywhere: false }),
+    ...cuts.flatMap((at) => {
+      const place = placeOf(all.slice(at), names, l, speakers);
+      if (place === null || place.isBare) return [];
+      return said(all.slice(0, at), { place: place.parts, isEverywhere: place.isEverywhere });
+    }),
+  ];
+}
+
+const SPOTIFY = 'spotify';
+/** "Pause Spotify", "play jazz on Spotify": the same without its name. Null where it is not named. */
+export function withoutSpotify(text: string): string | null {
+  const words = wordsOf(text);
+  const at = words.indexOf(SPOTIFY);
+  if (at < 0) return null;
+  const isBefore = (w: string | undefined): boolean => w !== undefined && en.by.includes(w);
+  let from = at;
+  while (isBefore(words[from - 1])) from -= 1;
+  return [...words.slice(0, from), ...words.slice(at + (words[at + 1] === 'app' ? 2 : 1))].join(' ');
 }
 
 /** Without what only makes it polite. Null for a question that asks for nothing. `isAlso`: "... too", "also ...". */
@@ -127,6 +180,13 @@ function wishOf(words: Words, l: Language): MediaWish | null {
 }
 /** "Quieter", "a bit louder", "turn it down a lot". */
 function stepOf(words: Words, l: Language): MediaWish | null {
+  const { rest, size } = sized(words, l);
+  const said = joined(rest);
+  if (l.of(en.quieter).has(said)) return { do: 'step', by: -size };
+  return l.of(en.louder).has(said) ? { do: 'step', by: size } : null;
+}
+/** By how much, and the words without that. */
+function sized(words: Words, l: Language): { rest: Words; size: number } {
   let [rest, size] = [words, 2];
   for (const [list, n] of [
     [en.a_bit, 1],
@@ -135,9 +195,7 @@ function stepOf(words: Words, l: Language): MediaWish | null {
     const [front, back] = [l.of(list).at(rest, 0), l.of(list).atEnd(rest)];
     if (front > 0 || back > 0) [rest, size] = [front > 0 ? rest.slice(front) : rest.slice(0, -back), n];
   }
-  const said = joined(rest);
-  if (l.of(en.quieter).has(said)) return { do: 'step', by: -size };
-  return l.of(en.louder).has(said) ? { do: 'step', by: size } : null;
+  return { rest, size };
 }
 function volumeOf(words: Words, l: Language): MediaWish | null {
   const rest = words.slice(0, -l.of(en.percent).atEnd(words) || undefined);

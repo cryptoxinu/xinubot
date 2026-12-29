@@ -5,17 +5,20 @@ import type {
   HouseKind,
   HouseLimits,
   HouseLink,
+  HouseLookable,
   HouseName,
   HousePart,
   HouseReach,
   HouseRoom,
   HouseState,
   Json,
+  OwnerHouseChoice,
+  OwnerSigned,
 } from '@xinu/proto';
 import { type ConnectionReason, mayPass } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { classOfPart } from './classes.ts';
-import { iconOf, isOfNow, isWordless, leadOf } from './model.ts';
+import { TARGET_LIMITS, iconOf, isOfNow, isWordless, leadOf } from './model.ts';
 
 type Row = Record<string, unknown>;
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
@@ -31,6 +34,8 @@ export interface PartRow extends HousePart {
   via?: Via;
   /** Of these its last word is that it does not know them. */
   unknown: readonly HouseAbility[];
+  /** What the owner has signed for it until they take it back (R-478), as long as the key and the data are those of then. */
+  standing?: OwnerSigned;
 }
 
 export interface Via {
@@ -44,13 +49,17 @@ export interface Via {
   isNear?: true;
 }
 
-/** The connector of a bot stands behind `described.` in the driver, and what it is for in its `origin`. Sonos is ours. */
-const IS_NEAR = `(d.driver = 'described.sonos' OR EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, 11)
+/** The connector of a bot stands behind `described.` or `built.` in the driver, and what it is for in its `origin`. The others are ours. */
+const IS_NEAR = `(d.driver IN ('described.sonos', 'described.hue', 'described.shelly', 'described.hass') OR EXISTS (SELECT 1 FROM meta m WHERE m.key = 'house_connector:' || substr(d.driver, instr(d.driver, '.') + 1)
     AND m.value ->> '$.origin' GLOB 'near:*'))`;
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since, d.account_id, d.ref, d.maker,
-    a.state AS account_state, a.paused AS account_paused,
-    a.config ->> '$.connection.reason' AS account_reason, ${IS_NEAR} AS is_near
-  FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id`;
+    c.rev AS look_rev, c.picture, c.sound, a.state AS account_state, a.paused AS account_paused,
+    a.config ->> '$.connection.reason' AS account_reason, ${IS_NEAR} AS is_near,
+    EXISTS (SELECT 1 FROM approval_keys k JOIN devices o ON o.id = k.device_id
+      WHERE k.key_id = p.choice_body ->> '$.keyId' AND k.state = 'active' AND o.state = 'enrolled' AND o.is_owners = 1
+    ) AS choice_holds, (SELECT m.value FROM meta m WHERE m.key = 'epoch') AS epoch
+  FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id
+    LEFT JOIN house_cameras c ON c.part_id = p.id`;
 function viaOf(row: Row): Via | undefined {
   if (row['account_id'] === null) return undefined;
   const [account, ref] = [text(row['account_id']), text(row['ref'] ?? '')];
@@ -68,7 +77,7 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
   const abilities = parsed<HouseAbility[]>(row['abilities']);
   const state = states.filter((s) => s.value !== null);
   const unknown = states.filter((s) => s.value === null);
-  const limits = parsed<HouseLimits>(row['limits']);
+  const { standing, choice, limits } = allowedOf(row);
   const runs = row['runs'] === null ? undefined : text(row['runs']);
   const via = viaOf(row);
   return {
@@ -77,17 +86,47 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...{ icon: iconOf(kind, runs), abilities, state, unknown: unknown.map((s) => s.ability) },
     ...certaintyOf(row, { kind, abilities, state }, unknown),
     ...{ class: row['class_floor'] === 'guarded' ? 'guarded' : classOfPart(kind, limits) },
-    ...{ choice: row['choice'] as HousePart['choice'], limits, leaveAlone: row['leave_alone'] === 1 },
+    ...{ choice, limits, leaveAlone: row['leave_alone'] === 1 },
     ...{ order: Number(row['ord']), driver: text(row['driver']), tells: row['tells'] === 1 },
     ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
     ...(runs === undefined ? {} : { runs }),
+    ...(standing === undefined ? {} : { standing }),
     ...(via === undefined ? {} : { via, ofAccount: true }),
+    ...(text(row['driver']).startsWith('built.') ? { built: true } : {}),
+    ...(via === undefined && abilities.includes('camera') ? { look: lookOf(row) } : {}),
     ...(via !== undefined && row['tried_at'] === null && canBeMoved(abilities, limits)
       ? { untried: true }
       : {}),
   };
 }
+/**
+ * What bots and rules may do with it. What was signed with a key that is no longer in force, or before a restore, lets
+ * nobody do anything: then it is "Ask me", and a heating has the limits that everybody has.
+ */
+function allowedOf(row: Row): { standing?: OwnerSigned; choice: HousePart['choice']; limits: HouseLimits } {
+  const limits = parsed<HouseLimits>(row['limits']);
+  const choice = row['choice'] as HousePart['choice'];
+  const kept = row['choice_body'] === null ? undefined : parsed<OwnerSigned>(row['choice_body']);
+  const isInForce =
+    kept !== undefined &&
+    row['choice_holds'] === 1 &&
+    parsed<OwnerHouseChoice>(kept.body).epoch === Number(row['epoch']);
+  if (isInForce) return { standing: kept, choice, limits };
+  const { min, max } = limits;
+  return {
+    choice: choice === 'always' ? 'ask' : choice,
+    limits: {
+      ...limits,
+      ...(min === undefined ? {} : { min: Math.max(min, TARGET_LIMITS.min) }),
+      ...(max === undefined ? {} : { max: Math.min(max, TARGET_LIMITS.max) }),
+    },
+  };
+}
+/** A camera that the owner has never switched on has no row. */
+const lookOf = (row: Row): HouseLookable => ({
+  ...{ rev: Number(row['look_rev'] ?? 0), picture: row['picture'] === 1, sound: row['sound'] === 1 },
+});
 const canBeMoved = (abilities: readonly HouseAbility[], { tellsOnly = [] }: HouseLimits): boolean =>
   abilities.some((a) => a !== 'sensor' && a !== 'energy' && !tellsOnly.includes(a));
 /**
@@ -131,6 +170,7 @@ export function shownPart(row: PartRow): HousePart {
   delete part.driver;
   delete part.tells;
   delete part.unknown;
+  delete part.standing;
   delete part.via;
   return part;
 }

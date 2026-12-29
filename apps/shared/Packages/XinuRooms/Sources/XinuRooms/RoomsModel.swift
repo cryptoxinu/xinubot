@@ -55,6 +55,8 @@ public final class RoomsModel {
   /// The house as it may be shown: each part with its last word, and in its reach how sure that is.
   private(set) var view: HouseView?
   private(set) var asked: [PartId: Asked] = [:]
+  /// The face is asked for this one.
+  private(set) var signing: PartId?
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
   /// A refused assumption can outlive the note, until the house takes it back or replaces it.
@@ -79,8 +81,15 @@ public final class RoomsModel {
   private(set) var openedOn: String?
   public var isAdding = false
   public var showsConnected = false
+  /// Whether this phone says when its owner is home.
+  public var showsHome = false
+  /// The rooms, groups and scenes, and what is changed in them.
+  @ObservationIgnored public private(set) lazy var arranging = Arranging(self)
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
   var left: AddingModel?
+
+  /// Opens the sheet on which the owner signs. The app has it, not this page.
+  @ObservationIgnored public var signs: ((OwnerBody) -> Void)?
 
   @ObservationIgnored private var isFollowed = false
   @ObservationIgnored private var isLinked = false
@@ -441,28 +450,108 @@ public final class RoomsModel {
   /// Asks for one value. The tile shows at once that it is on its way.
   public func act(_ id: PartId, _ setting: HouseSetting) {
     guard canAct else { return say(.notSent, of: id) }
+    let ask = begin(id, setting)
+    Task {
+      do {
+        let answer = try await host.act(id, setting)
+        finish(id, ask, answer.outcomes.first { $0.part == id }, words: answer.words)
+      } catch {
+        stop(id, ask, Self.note(on: error))
+      }
+    }
+  }
+
+  /// From now on it is on its way.
+  private func begin(_ id: PartId, _ setting: HouseSetting) -> Asked {
     count += 1
     let volumeBefore = setting.ability == .media ? told.part(id)?.volume : nil
     let ask = Asked(id: count, setting: setting, volumeBefore: volumeBefore)
     say(nil, of: id)
     asked[id] = ask
     end(id, ask, after: Self.answerEnd, note: .noWord)
+    return ask
+  }
+
+  private static func note(on error: any Error) -> Note? {
+    switch error {
+    case HouseError.notSent: .notSent
+    case HouseError.refused(.houseNoAnswer): .didNotAnswer(nil)
+    case HouseError.refused(.houseTooLate), HouseError.refused(.approvalExpired):
+      .refused(HouseWords.tooLate)
+    case HouseError.refused: .refused(nil)
+    // The owner has thought better of it.
+    case WorkspaceError.notSigned: nil
+    case is WorkspaceError: .refused(HouseWords.cannotSign)
+    default: .noWord
+    }
+  }
+
+  /// "Unlock": the face is asked at once, and nothing leaves this device before it was there. The tile says that it unlocks
+  /// from then on, and that it is unlocked when the lock says so.
+  func open(_ part: HousePart, _ opener: HousePart.Act) {
+    let id = part.id
+    guard signing == nil else { return }
+    guard canAct else { return say(.notSent, of: id) }
+    guard host.canApprove else { return say(.refused(HouseWords.cannotSign), of: id) }
+    say(nil, of: id)
+    signing = id
     Task {
       do {
-        let answer = try await host.act(id, setting)
-        finish(id, ask, answer.outcomes.first { $0.part == id }, words: answer.words)
-      } catch HouseError.notSent {
-        stop(id, ask, .notSent)
-      } catch HouseError.refused(let code) {
-        switch code {
-        case .houseNoAnswer: stop(id, ask, .didNotAnswer(nil))
-        case .houseTooLate: stop(id, ask, .refused(HouseWords.tooLate))
-        default: stop(id, ask, .refused(nil))
+        let answer = try await host.open(
+          id, named: part.name, opener.setting, reason: "\(opener.words) \(part.name)", card: nil
+        ) { [self] in
+          signing = nil
+          _ = begin(id, opener.setting)
         }
+        guard let ask = asked[id], ask.setting == opener.setting else { return }
+        finish(id, ask, answer.outcomes.first { $0.part == id }, words: answer.words)
       } catch {
-        stop(id, ask, .noWord)
+        signing = nil
+        let note = Self.note(on: error)
+        guard let ask = asked[id], ask.setting == opener.setting else { return say(note, of: id) }
+        stop(id, ask, note)
       }
     }
+  }
+
+  /// What bots and routines may do with a thing that only the owner opens. Less than before is a tap, and more is signed.
+  func choose(_ part: HousePart, _ choice: HousePart.Choice) {
+    guard choice != part.choice else { return }
+    switch choice {
+    case .never: change(part.id, ["choice": .string("never")])
+    case .ask where part.choice == .always: change(part.id, ["choice": .string("ask")])
+    case .always, .ask:
+      sign(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: part.id, name: part.name,
+          choice: choice == .always ? .always : .ask))
+    case .unknown: return
+    }
+  }
+
+  /// Between which targets anybody sets a heating. Narrower is a tap, and wider is signed.
+  func keep(_ part: HousePart, between limits: ClosedRange<Int>) {
+    let now = part.targets
+    guard limits != now else { return }
+    if limits.lowerBound >= now.lowerBound, limits.upperBound <= now.upperBound {
+      change(
+        part.id,
+        [
+          "limits": .object([
+            "min": .integer(Int64(limits.lowerBound)), "max": .integer(Int64(limits.upperBound)),
+          ])
+        ])
+    } else {
+      sign(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: part.id, name: part.name,
+          min: limits.lowerBound, max: limits.upperBound))
+    }
+  }
+
+  private func sign(_ choice: OwnerHouseChoice) {
+    guard canAct else { return say(.notSent, of: choice.part) }
+    signs?(.houseChoice(choice))
   }
 
   private func finish(
@@ -547,10 +636,14 @@ public final class RoomsModel {
 
   /// The volume above which nothing sets a speaker.
   func setLoudest(_ id: PartId, _ volume: Int) {
+    change(id, ["loudest": .integer(Int64(volume))])
+  }
+
+  private func change(_ id: PartId, _ change: JSONObject) {
     guard canAct else { return say(.notSent, of: id) }
     Task {
       do {
-        _ = try await host.change(id, ["loudest": .integer(Int64(volume))])
+        _ = try await host.change(id, change)
         await readAgain()
       } catch HouseError.notSent {
         say(.notSent, of: id)

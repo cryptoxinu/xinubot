@@ -6,10 +6,11 @@ import type { Clock } from '../../../ports.ts';
 import type { NearCheck } from '../../accounts.ts';
 import type { Description, Said } from '../../describe/check.ts';
 import type { Done, Thing } from '../../describe/run.ts';
-import { type Value, shownText } from '../../model.ts';
+import { savedAs } from '../../media/saved.ts';
+import { type Value, favouriteIn, shownText } from '../../model.ts';
 import { PLACES } from '../../nears.ts';
 import { stepped } from '../../volume.ts';
-import { NOTHING_LINED_UP, NO_STATION, listed, notTurnedDown } from '../../words.ts';
+import { NOTHING_LINED_UP, NO_STATION, listed, noneSaved, notTurnedDown, severalSaved } from '../../words.ts';
 import {
   type AskPlayer,
   type Group,
@@ -17,10 +18,12 @@ import {
   type Membership,
   Player,
   PlayerSaidNo,
+  type Saved,
   type Source,
   groupCheck,
   isRadio,
   isRef,
+  queueOf,
   sourceCheck,
   volumeCheck,
 } from './player.ts';
@@ -33,13 +36,13 @@ export const SONOS: Description = {
   ...{ v: 1, slug: 'sonos', name: 'Sonos', origin: 'near:sonos' },
   can: {
     reads: ['Your speakers, what plays on them, how loud they are, and which of them play together'],
-    asks: ['Play, pause, skip, set the volume, start a station that you saved, and join or part rooms'],
+    asks: ['Play, pause, skip, set the volume, start a favourite that you saved, and join or part rooms'],
   },
   things: { request: { method: 'POST', path: '/' }, each: '', id: '', name: '', kind: 'speaker' },
   abilities: { media: { set: { method: 'POST', path: '/' }, read: {} } },
 };
 /** What its speakers can do beside play, pause and volume. */
-export const SONOS_PLAYS = ['next', 'radio', 'together', 'step'] as const;
+export const SONOS_PLAYS = ['next', 'radio', 'together', 'step', 'favourite'] as const;
 
 /** So many are asked at once, as there are places for the programs that speak with them. */
 const ASK_AT_ONCE = PLACES.length;
@@ -117,6 +120,8 @@ interface Changes {
   station?: 'selected' | 'uncertain';
   /** The next title was asked for, whatever came of it. */
   isSkipping?: true;
+  /** The same of what went into the queue. */
+  queue?: 'selected' | 'uncertain';
 }
 type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number>; left: Left };
 /** Of an order or a rule of the owner: those that play all the same, too loud or without a word on how loud they are. */
@@ -130,7 +135,7 @@ type CheckedGroup = { refs: string[]; affected: readonly Membership[] };
 const involved = (groups: readonly Membership[]): string[] => groups.flatMap((g) => [g.lead, ...g.refs]);
 
 function changed(c: Changes): boolean {
-  return c.lower.size + c.unsure.size > 0 || c.station !== undefined;
+  return c.lower.size + c.unsure.size > 0 || c.station !== undefined || c.queue !== undefined;
 }
 
 /** Leave room in the 300 characters of an outcome for each of its reasons: names give way to their number. */
@@ -148,7 +153,7 @@ function fitted(lists: readonly string[][], message: (rooms: (names: string[]) =
 function partialStart({ value, changes }: Attempt, why?: string, { loud, silent }: Left = NONE_LEFT): string {
   const lower = [...changes.lower.values()].map((l) => l.name);
   const unsure = [...changes.unsure.values()];
-  const what = isObject(value)
+  const what = isJoin(value)
     ? 'the join'
     : value === 'next'
       ? 'the skip'
@@ -160,6 +165,8 @@ function partialStart({ value, changes }: Attempt, why?: string, { loud, silent 
     if (why !== undefined) lines.push(why);
     if (changes.station === 'selected') lines.push('I selected the station.');
     if (changes.station === 'uncertain') lines.push('I may have selected the station.');
+    if (changes.queue === 'selected') lines.push('I put it in the queue.');
+    if (changes.queue === 'uncertain') lines.push('I may have put it in the queue.');
     if (lower.length > 0) lines.push(`I turned down ${rooms(lower)}.`);
     if (unsure.length > 0) lines.push(`I may have turned down ${rooms(unsure)} but couldn't check.`);
     if (loud.length > 0) lines.push(`${rooms(loud)} stayed too loud.`);
@@ -195,6 +202,9 @@ const isSilent = (e: unknown): boolean =>
 const isItsOwn = (e: unknown): boolean =>
   isSilent(e) || e instanceof PlayerSaidNo || (e instanceof XinuError && e.code === 'house_refused');
 const isObject = (v: Value): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isJoin = (v: Value): boolean => isObject(v) && 'with' in v;
+/** A volume and a step are of one speaker alone. */
+const isSound = (v: Value): v is JsonObject => isObject(v) && ('volume' in v || 'step' in v);
 
 /** The speakers of one household or several, each asked by itself. */
 export class Sonos {
@@ -207,6 +217,8 @@ export class Sonos {
   #wishes = 0;
   /** Each request advances each group once, however long the second room takes. */
   readonly #skips = new WeakMap<object, Map<string, Skip>>();
+  /** The volume that was asked for last, by its speaker, and whether that act has ended. */
+  readonly #wished = new Map<string, Wished>();
 
   constructor(clock: Clock, notMine: () => readonly string[] = () => []) {
     this.#clock = clock;
@@ -309,10 +321,27 @@ export class Sonos {
     const sort = `${w.ref} ${sortOf(w.value) ?? n}`;
     if (sortOf(w.value) !== undefined) this.#newest.set(sort, n);
     const isNewest = (): boolean => (this.#newest.get(sort) ?? n) === n;
+    const volume = isObject(w.value) ? w.value['volume'] : undefined;
+    const wished: Wished | null = typeof volume === 'number' ? { volume, isOver: false } : null;
+    if (wished !== null) this.#wished.set(w.ref, wished);
     // Of two volumes, and of play and pause, the later one counts: the older one that still waits is not even begun.
     return this.#inTurn(w.ref, () =>
-      isNewest() ? this.#act(ask, w) : Promise.resolve({ result: 'no_answer', also: [] }),
-    );
+      isNewest() ? this.#act(ask, w) : Promise.resolve<SonosDone>({ result: 'no_answer', also: [] }),
+    ).finally(() => {
+      if (wished !== null) wished.isOver = true;
+    });
+  }
+  /**
+   * What turns a room down for the sake of another does not wait its turn there. So a volume that was asked for that room
+   * in the meantime counts, and is never gone over. Ask before the room is read, and call the answer right before the write.
+   */
+  #notOver(ref: string, most: number): () => number {
+    const was = this.#wished.get(ref);
+    const wasOver = was?.isOver ?? true;
+    return () => {
+      const now = this.#wished.get(ref);
+      return now === undefined || (now === was && wasOver) ? most : Math.min(most, now.volume);
+    };
   }
   #inTurn<T>(of: string, fn: () => Promise<T>): Promise<T> {
     const mine = (this.#last.get(of) ?? Promise.resolve()).then(fn);
@@ -397,7 +426,8 @@ export class Sonos {
     try {
       const result = await this.#do(p, ask, w).catch((e: unknown) => {
         // Only an explicit 800 from the write itself permits another attempt. A readback can fail too.
-        if (e instanceof WriteRefused && e.code === 800 && w.changes.station === undefined)
+        const { station, queue } = w.changes;
+        if (e instanceof WriteRefused && e.code === 800 && station === undefined && queue === undefined)
           return this.#do(p, ask, w);
         throw e;
       });
@@ -412,7 +442,7 @@ export class Sonos {
       };
     } catch (e) {
       if (e instanceof PartialStart) {
-        if (isObject(w.value) && !('with' in w.value)) {
+        if (isSound(w.value)) {
           const { also } = await this.#after(p, ask, w, 'sent');
           if (also.length > 0) return { result: 'failed', also, words: e.message };
         }
@@ -445,7 +475,7 @@ export class Sonos {
     const other = isObject(value) ? value['with'] : undefined;
     const isMoved = typeof other === 'string';
     try {
-      const isOwn = isObject(value) && !('with' in value);
+      const isOwn = isSound(value);
       const sound = await soundOf(p);
       if (isOwn || value === 'alone') heard.push({ ability: 'media', value: sound });
       const volume = isOwn ? value['volume'] : undefined;
@@ -492,7 +522,7 @@ export class Sonos {
 
   async #do(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { value } = w;
-    if (isObject(value)) {
+    if (isObject(value) && favouriteIn(value) === undefined) {
       const { most, onMute = most } = w.allowed(p.ref);
       if (typeof value['volume'] === 'number') return this.#loud(p, Math.min(value['volume'], most));
       if (typeof value['step'] === 'number') return this.#step(p, value['step'], most, onMute);
@@ -522,7 +552,9 @@ export class Sonos {
    */
   async #plays(p: Player, lead: Player, source: Source, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { value } = w;
-    if (value !== 'paused' && value !== 'playing' && value !== 'radio') return 'refused';
+    const name = favouriteIn(value);
+    if (name === undefined && value !== 'paused' && value !== 'playing' && value !== 'radio')
+      return 'refused';
     const group = await this.#group(p, lead);
     const now = await lead.transport();
     if (value === 'paused') {
@@ -532,11 +564,11 @@ export class Sonos {
         async () => (await lead.transport()) === 'paused',
       );
     }
-    const choose = value === 'radio' && !isRadio(source.uri);
+    const choose = name !== undefined || (value === 'radio' && !isRadio(source.uri));
     if (!choose && now === 'playing') return 'confirmed';
     if (!choose && source.uri === '') throw new CannotDo(NOTHING_LINED_UP);
-    const station = choose ? (await p.stations())[0] : undefined;
-    if (choose && station === undefined) throw new CannotDo(NO_STATION);
+    const chosen = choose ? await chosenOf(p, name) : undefined;
+    const station = chosen !== undefined && isRadio(chosen.uri) ? chosen : undefined;
 
     await this.#allWithin(group.refs, group, ask, w);
     let { affected } = group;
@@ -550,19 +582,57 @@ export class Sonos {
           throw e;
         }
       };
-      const taken = await this.#sure(take, async () => isRadio((await lead.source()).uri));
+      const isTaken = (uri: string): boolean => (name === undefined ? isRadio(uri) : uri === station.uri);
+      const taken = await this.#sure(take, async () => isTaken((await lead.source()).uri));
       if (taken !== 'confirmed') return taken;
       w.changes.station = 'selected';
-      // Some speakers release their followers on taking a station. No new room may start unchecked.
-      const left = await this.#group(lead, lead);
-      if (left.refs.some((ref) => !group.refs.includes(ref)))
-        throw new CannotDo('The speaker group changed.');
-      ({ affected } = left);
+      affected = await this.#leftOf(lead, group);
+    } else if (chosen !== undefined) {
+      const ready = await this.#lineUp(lead, chosen, group, w);
+      if (ready !== 'confirmed') return ready;
+      affected = await this.#leftOf(lead, group);
     }
     return this.#sure(
       () => lead.play(affected),
       () => this.#soon(async () => (await lead.transport()) === 'playing'),
     );
+  }
+
+  /** Some speakers release their followers on taking something else to play. No new room may start unchecked. */
+  async #leftOf(lead: Player, before: CheckedGroup): Promise<Membership[]> {
+    const { refs, affected } = await this.#group(lead, lead);
+    if (refs.some((ref) => !before.refs.includes(ref))) throw new CannotDo('The speaker group changed.');
+    return affected;
+  }
+  /** Puts it behind what plays now, and goes there. Whatever else is in the queue stays in it. */
+  async #lineUp(lead: Player, saved: Saved, group: CheckedGroup, w: Attempt): Promise<Said> {
+    const { affected } = group;
+    let first: number;
+    try {
+      first = await lead.add(affected, saved);
+    } catch (e) {
+      if (isSilent(e)) w.changes.queue = 'uncertain';
+      throw e;
+    }
+    w.changes.queue = 'uncertain';
+    const queue = queueOf(lead.ref);
+    const isThere = async (): Promise<boolean> => (await lead.source()).uri === queue;
+    let now = affected;
+    if (!(await isThere())) {
+      const taken = await this.#sure(() => lead.take(affected, queue), isThere);
+      if (taken !== 'confirmed') return taken;
+      now = await this.#leftOf(lead, group);
+    }
+    const gone = await this.#sure(
+      () => lead.goTo(now, first),
+      async () => (await lead.track()).position === first,
+    );
+    if (gone === 'confirmed') w.changes.queue = 'selected';
+    return gone;
+  }
+  /** What the owner has saved, by its name there. */
+  async favourites(ask: AskPlayer, ref: string): Promise<string[]> {
+    return (await new Player(ref, ask).saved()).map((x) => x.title);
   }
 
   async #nextFor(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
@@ -718,6 +788,7 @@ export class Sonos {
       let sent = false;
       let checked = false;
       const lowerIfNeeded = async (): Promise<boolean> => {
+        const goal = this.#notOver(ref, most);
         const before = await p.volume();
         // A read can come back after the deadline. It must not start a write then.
         if (expired) return true;
@@ -728,7 +799,7 @@ export class Sonos {
         const set = async (): Promise<void> => {
           sent = true;
           try {
-            await p.setVolume(most, affected);
+            await p.setVolume(goal(), affected);
           } catch (e) {
             if (!isSilent(e)) sent = false;
             throw e;
@@ -813,6 +884,11 @@ export class Sonos {
   }
 }
 
+interface Wished {
+  readonly volume: number;
+  isOver: boolean;
+}
+
 /** Wishes of one sort undo each other. A step, a title and a group are each their own, and none of them is left out. */
 const sortOf = (value: Value): 'plays' | 'volume' | undefined =>
   value === 'playing' || value === 'paused'
@@ -821,6 +897,22 @@ const sortOf = (value: Value): 'plays' | 'volume' | undefined =>
       ? 'volume'
       : undefined;
 
+/** The favourite with this name, or without one the first station. */
+async function chosenOf(p: Player, name: string | undefined): Promise<Saved> {
+  const all = await p.saved();
+  if (name === undefined) {
+    const station = all.find((x) => isRadio(x.uri));
+    if (station === undefined) throw new CannotDo(NO_STATION);
+    return station;
+  }
+  const at = savedAs(
+    name,
+    all.map((x) => x.title),
+  );
+  const found = typeof at === 'number' ? all[at] : undefined;
+  if (found === undefined) throw new CannotDo(at === 'several' ? severalSaved(name) : noneSaved(name));
+  return found;
+}
 /** Null: silent, or it has said no. */
 function silently(e: unknown): null {
   if (isItsOwn(e)) return null;

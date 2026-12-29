@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
-import { NO_PLACE, ONLY_ON_ARRIVAL, checkRule, plainRule } from '../../../src/house/rules/check.ts';
+import {
+  NO_PLACE,
+  ONLY_ON_ARRIVAL,
+  OPENS_ON_ARRIVAL,
+  checkRule,
+  plainRule,
+} from '../../../src/house/rules/check.ts';
 import { overlaps, touchWords } from '../../../src/house/rules/overlap.ts';
 import { allTargets } from '../../../src/house/rules/reach.ts';
 import { sunOn, isSunUp, nextSun } from '../../../src/house/rules/sun.ts';
-import type { HouseRule } from '../../../src/house/rules/types.ts';
+import type { HouseRule, RuleHouse } from '../../../src/house/rules/types.ts';
 import { ID, PLACE, smallHouse } from './support.ts';
 
 const h = smallHouse();
@@ -60,10 +66,19 @@ test('house.rules.check: nobody waits for what a speaker never stands at, and it
   };
   const faultOf = (is: Json): string | undefined =>
     checkRule({ when: { state: ID.RADIO, ability: 'media', is }, do: [ON] }, house)[0]?.field;
-  for (const is of ['next', { step: 1 }]) {
-    assert.equal(faultOf(is), 'when.is', JSON.stringify(is));
-    const asks = { when: SET, do: [{ part: ID.RADIO, ability: 'media', value: is }] };
-    assert.deepEqual(checkRule(asks, house), [], JSON.stringify(is));
+  const asks = (value: Json, then?: object): unknown => {
+    const act = { part: ID.RADIO, ability: 'media', value };
+    return then === undefined
+      ? { when: SET, do: [act] }
+      : { when: SET, do: [ON], then: { ...then, do: [act] } };
+  };
+  for (const is of ['next', { step: 1 }]) assert.equal(faultOf(is), 'when.is', JSON.stringify(is));
+  assert.deepEqual(checkRule(asks('next'), house), []);
+  // It asks again when an answer got lost, and a step louder would then be two.
+  assert.deepEqual(checkRule(asks({ volume: 20 }), house), []);
+  for (const rule of [asks({ step: 1 }), asks({ step: -2 }), asks({ step: 1 }, { after: 60 })]) {
+    const [fault] = checkRule(rule, house);
+    assert.match(fault?.what ?? '', /\{volume: 0 to 100\}/, JSON.stringify(rule));
   }
   for (const is of ['playing', 'paused', 'radio', 'alone', { volume: 20 }])
     assert.equal(faultOf(is), undefined, JSON.stringify(is));
@@ -72,7 +87,7 @@ test('house.rules.check: nobody waits for what a speaker never stands at, and it
 test('house.rules.check: nothing that needs a signature is taken, whatever holds it', () => {
   const guarded: [HouseRule['do'][number], RegExp][] = [
     [{ part: ID.DOOR, ability: 'lock', value: 'unlocked' }, new RegExp(ONLY_ON_ARRIVAL)],
-    [{ part: ID.OVEN, ability: 'power', value: 'on' }, /needs your signature/],
+    [{ part: ID.OVEN, ability: 'power', value: 'on' }, new RegExp(OPENS_ON_ARRIVAL)],
     [{ part: ID.HEATING, ability: 'target', value: 300 }, /needs your signature/],
   ];
   for (const [act, words] of guarded)
@@ -84,11 +99,24 @@ test('house.rules.check: nothing that needs a signature is taken, whatever holds
       assert.equal(fault?.refused, true);
       assert.match(fault.what, words);
     }
-  const [arrival] = checkRule(
-    { when: { presence: 'i_arrive' }, do: [{ part: ID.DOOR, ability: 'lock', value: 'unlocked' }] },
-    h,
-  );
-  assert.match(arrival?.what ?? '', /not unlock it/);
+  // Only as the owner arrives: not later, not as one of many, and not by anything else that happens. "Always" is not needed.
+  const unlock = { part: ID.DOOR, ability: 'lock', value: 'unlocked' };
+  const set = (choice: 'ask' | 'always' | 'never'): RuleHouse => ({
+    ...h,
+    parts: h.parts.map((p) => (p.id === ID.DOOR ? { ...p, choice } : p)),
+  });
+  const what = (rule: unknown, choice: 'ask' | 'always' | 'never' = 'ask'): string | undefined =>
+    checkRule(rule, set(choice))[0]?.what;
+  const arrives = { when: { presence: 'i_arrive' }, do: [unlock] };
+  assert.deepEqual([what(arrives), what(arrives, 'always')], [undefined, undefined]);
+  assert.match(what(arrives, 'never') ?? '', /to Never/);
+  for (const rule of [
+    { when: { presence: 'first_arrives' }, do: [unlock] },
+    { when: SET, do: [unlock] },
+    { when: null, do: [unlock] },
+    { when: { presence: 'i_arrive' }, do: [ON], then: { after: 60, do: [unlock] } },
+  ])
+    assert.equal(what(rule), ONLY_ON_ARRIVAL, JSON.stringify(rule));
 });
 
 test('house.rules.check: the sun asks for a place, and what was left out is said', () => {

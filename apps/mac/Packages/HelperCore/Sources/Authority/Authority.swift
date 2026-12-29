@@ -167,7 +167,8 @@ public final class AuthorityVerifier: AuthorityVerifying {
   private func mismatch(_ why: String) -> HelperFailure { HelperFailure(.approvalMismatch, why) }
 
   private func switchedOn(_ op: ExpectedOperation, _ state: HelperState) throws {
-    guard op.namespace == "cred" || state.switches.contains(op.namespace) else {
+    // What the owner keeps here is let out by their own signature on that very act, and by no switch of the Mac.
+    guard ["cred", "vault"].contains(op.namespace) || state.switches.contains(op.namespace) else {
       throw switchedOff(op.namespace)
     }
   }

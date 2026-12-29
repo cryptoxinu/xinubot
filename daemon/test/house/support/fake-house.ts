@@ -4,6 +4,7 @@ import type { DeviceId, HouseKind, HouseLinkId, HouseNow, HouseState, PartId } f
 import type { Candidate, Described, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
 import type { Cause } from '../../../src/house/acts.ts';
 import { House, type HouseOptions } from '../../../src/house/house.ts';
+import { Authorities } from '../../../src/house/local/authority.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { ABILITIES, type Ability, type Value, asTold } from '../../../src/house/model.ts';
@@ -13,6 +14,7 @@ import type {
   HostSide,
   HouseDriver,
   NearSide,
+  Piece,
   Seen,
   Sign,
 } from '../../../src/house/ports.ts';
@@ -37,11 +39,21 @@ export interface FakePart {
   limits?: PairedPart['limits'];
 }
 
+/** A look at one of its cameras. */
+export interface FakeLook {
+  part: string;
+  sound: boolean;
+  tell: (p: Piece) => void;
+  signal: AbortSignal;
+  /** The camera stops by itself, or fails. */
+  ends: (e?: Error) => void;
+}
+
 /** A driver whose devices are numbers in a table. A test says what each of them answers, and what it tells by itself. */
 export class FakeDriver implements HouseDriver {
   readonly name = 'matter';
   readonly abilities = ABILITIES;
-  readonly #clock: FakeClock;
+  readonly #clock: Pick<FakeClock, 'now'>;
   readonly parts = new Map<string, FakePart & { device: DeviceId }>();
   readonly links = new Map<string, { link: Paired['link']; devices: Set<DeviceId> }>();
   /** Every request that got here, by its name. */
@@ -68,7 +80,7 @@ export class FakeDriver implements HouseDriver {
   #paired: ((p: Paired) => void) | null = null;
   #anew: (() => void) | null = null;
 
-  constructor(clock: FakeClock) {
+  constructor(clock: Pick<FakeClock, 'now'>) {
     this.#clock = clock;
   }
 
@@ -94,9 +106,8 @@ export class FakeDriver implements HouseDriver {
     if (part !== undefined) part.told[ability] = value;
     this.#tell?.(this.#state(prt(n), ability, value, 'told'), by);
   }
-  isNow(n: number, state: Reach['state'], isAwaited?: true): void {
-    const since = this.#clock.now();
-    this.#reach?.({ device: dev(n), state, since, ...(isAwaited === undefined ? {} : { isAwaited }) });
+  isNow(n: number, state: Reach['state'], more: Pick<Reach, 'isAwaited' | 'heardAt'> = {}): void {
+    this.#reach?.({ device: dev(n), state, since: this.#clock.now(), ...more });
   }
   isAnew = (): void => this.#anew?.();
   says(link: string): void {
@@ -188,8 +199,14 @@ export class FakeDriver implements HouseDriver {
     }
     return this.leaves;
   }
-  async act(part: string, ability: Ability, value: Value, o?: { quiet?: boolean }): Promise<ActResult> {
-    this.asked.push(`act ${ability} ${JSON.stringify(value)}${o?.quiet === true ? ' quiet' : ''}`);
+  async act(
+    part: string,
+    ability: Ability,
+    value: Value,
+    o?: { quiet?: boolean; isSigned?: boolean },
+  ): Promise<ActResult> {
+    const how = `${o?.quiet === true ? ' quiet' : ''}${o?.isSigned === true ? ' signed' : ''}`;
+    this.asked.push(`act ${ability} ${JSON.stringify(value)}${how}`);
     const result = (await this.answers.get(part)?.()) ?? 'confirmed';
     const p = this.parts.get(part);
     if (result === 'confirmed' && p !== undefined) p.told[ability] = asTold(ability, value, p.told[ability]);
@@ -213,6 +230,14 @@ export class FakeDriver implements HouseDriver {
       this.#paired = null;
       this.#anew = null;
     };
+  }
+  /** Every look that was asked of a camera, in their order. */
+  readonly looks: FakeLook[] = [];
+  look(part: string, o: Pick<FakeLook, 'sound' | 'tell' | 'signal'>): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    this.looks.push({ part, ...o, ends: (e) => (e === undefined ? resolve() : reject(e)) });
+    o.signal.addEventListener('abort', () => resolve());
+    return promise;
   }
   start = (): Promise<void> => Promise.resolve();
   stop = (): Promise<void> => Promise.resolve();
@@ -285,6 +310,8 @@ export async function fakeHouse(
     /** With it a connector for one thing at home can be signed here. */
     near?: NearSide;
     connections?: HouseOptions['connections'];
+    /** The devices of the owner that look at a camera. */
+    screen?: HouseOptions['screen'];
   } = {},
 ) {
   let end = (): Promise<void> => Promise.resolve();
@@ -310,9 +337,11 @@ export async function fakeHouse(
       return () => undefined;
     },
   };
+  /** What the program knows of the owner's keys. `support/owner.ts` says them to it, as Xinu Host does. */
+  const authorities = new Authorities(clock);
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,
-    ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log }),
+    ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log, authorities }),
   );
   const newId = idMaker(clock);
   /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */
@@ -331,6 +360,7 @@ export async function fakeHouse(
       ...{ host, clock, log: () => log, store: () => store, newId, live: look },
       ...(o.near === undefined ? {} : { near: o.near }),
       ...(o.connections === undefined ? {} : { connections: o.connections }),
+      ...(o.screen === undefined ? {} : { screen: o.screen }),
     });
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));
@@ -345,7 +375,7 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, clock, store, log, make, live, isThere, asks },
+    ...{ house, host, driver, authorities, clock, store, log, make, live, isThere, asks },
     hears: (s: Partial<Sign> & { host: string }) =>
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),

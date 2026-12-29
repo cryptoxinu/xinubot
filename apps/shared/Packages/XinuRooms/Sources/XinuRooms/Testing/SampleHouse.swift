@@ -69,6 +69,19 @@
       return house
     }
 
+    /// The same house with two scenes and a group.
+    public static func arranged(now: Millis = evening) -> SampleHouse {
+      var house = design(now: now)
+      let low = HouseSetting(ability: .level, value: .integer(20))
+      let off = HouseSetting(ability: .power, value: .string("off"))
+      house.group("Evening", .scene, ["Big lamp", "Shelf strip"], set: [low])
+      house.group(
+        "Good night", .scene, ["Hall light", "Big lamp", "Shelf strip", "Counter lights"],
+        set: [off])
+      house.group("Downstairs", .group, ["Hall light", "Big lamp", "Counter lights"])
+      return house
+    }
+
     /// Three speakers: two play the same, and the third is still.
     public static func speakers(now: Millis = evening) -> SampleHouse {
       var house = SampleHouse(now: now)
@@ -234,6 +247,15 @@
           }, reach: .ok, since: now - 86_400_000, class: isGuarded ? .guarded : .open, choice: .ask,
           limits: kind == .thermostat ? HouseLimits(min: 160, max: 250) : HouseLimits(),
           leaveAlone: false, order: number))
+    }
+
+    public mutating func group(
+      _ name: String, _ kind: HouseGroup.Kind, _ things: [String], set: [HouseSetting]? = nil
+    ) {
+      view.groups.append(
+        HouseGroup(
+          id: "grp_\(Self.ulid(view.groups.count + 1))", name: name, kind: kind,
+          members: things.map { HouseMember(part: id($0), set: set) }))
     }
 
     public mutating func change(_ name: String, _ change: (inout HousePart) -> Void) {

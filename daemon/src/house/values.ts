@@ -114,6 +114,7 @@ export interface LogRow {
   tTap?: number;
   tIn?: number;
   leftOut?: number;
+  afterSilence?: boolean;
 }
 /**
  * The highest number that this process has given to a row. A late answer, an end that is kept and a card know their row by
@@ -124,13 +125,14 @@ export function writeLog(t: Tx, l: LogRow): number {
   const row = t
     .prepare(
       `INSERT INTO house_log
-         (id, at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at)
-       VALUES (max(?11, (SELECT COALESCE(max(id), 0) FROM house_log)) + 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1)
+         (id, at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at, after_silence)
+       VALUES (max(?11, (SELECT COALESCE(max(id), 0) FROM house_log)) + 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1, ?12)
        RETURNING id`,
     )
     .get([
       ...[l.at, l.part, l.ability, l.from === null ? null : JSON.stringify(l.from), JSON.stringify(l.to)],
       ...[l.cause, l.tTap ?? null, l.tIn ?? null, l.result, l.leftOut ?? null, highest],
+      l.afterSilence === true ? 1 : 0,
     ]);
   highest = Number(row?.['id']);
   return highest;

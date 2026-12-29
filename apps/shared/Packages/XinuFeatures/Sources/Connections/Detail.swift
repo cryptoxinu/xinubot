@@ -21,6 +21,7 @@ struct DetailPage: View {
         }
         if let note = row.note { NoteLines(note: note, place: row.noteWhere) }
         if row.words != .removing { facts(row) }
+        if let codes = row.codesFor, row.words != .removing { CodeRows(flow: flow, codes: codes) }
         if flow.showsChats { ChatRows(flow: flow) }
       } else {
         ComingRows("Loading this connection")

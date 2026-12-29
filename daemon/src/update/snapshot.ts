@@ -66,6 +66,13 @@ export function dropSnapshot(root: string): void {
   drop(root);
   dropEarlier(root);
 }
+/** Each copy that is older than this. */
+export function dropOlder(root: string, than: number): void {
+  for (const name of [undefined, EARLIER]) {
+    const note = snapshotNote(root, name);
+    if (note !== null && note.at < than) drop(root, name);
+  }
+}
 export const dropEarlier = (root: string): void => drop(root, EARLIER);
 /** The note goes first, so that a kill in the middle leaves nothing that looks whole. */
 function drop(root: string, name?: string): void {

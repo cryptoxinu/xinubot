@@ -8,7 +8,8 @@ import type {
   Labels,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { isSafer } from './classes.ts';
+import { outsideName } from '../policy/outside-name.ts';
+import { needsItsWord } from './classes.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { OWNER, type PartRow, type RoomRow, readParts, readRoomRows } from './rows.ts';
@@ -48,10 +49,10 @@ const namesTitle = ({ state = [] }: Partial<Pick<PartRow, 'state'>>): boolean =>
 /** The same of one value, as the log and a card keep it from before. */
 export const hasTitle = (told: Value | undefined): boolean =>
   typeof told === 'object' && told !== null && ('title' in told || 'by' in told);
-/** Those that a sentence of ours calls by name. What they are does not stand in it, so of that nothing counts here. */
+/** Those that a sentence of ours calls by name, in the form that such a sentence gives it too. What they are does not stand in it, so of that nothing counts here. */
 export const calledIn = (text: string, parts: readonly PartRow[]): Pick<PartRow, 'nameBy' | 'via'>[] =>
   parts
-    .filter((p) => p.name !== '' && text.includes(p.name))
+    .filter((p) => [p.name, outsideName(p.name)].some((name) => name !== '' && text.includes(name)))
     .map(({ nameBy, via }) => ({ nameBy, ...(via === undefined ? {} : { via }) }));
 
 /** What a part is, in one word or two. */
@@ -143,7 +144,7 @@ export function outcomeLine(all: readonly Happened[], says?: Says): string {
           const [good, open] = [same.filter(isDone), same.filter(isOpen)];
           const [watched, others] = [true, false].map((yes) =>
             open
-              .filter((h) => isSafer(h.part.kind, h.ability, h.value, h.part.limits) === yes)
+              .filter((h) => needsItsWord(h.part.kind, h.ability, h.value, h.part.limits) === yes)
               .map((h) => h.part),
           ) as [Happened['part'][], Happened['part'][]];
           const [{ ability, value } = { ability: 'power' as const, value: null }] = same;

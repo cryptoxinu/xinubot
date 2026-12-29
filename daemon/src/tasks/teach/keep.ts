@@ -61,6 +61,7 @@ import {
 } from './keepers.ts';
 import {
   type Found,
+  isAskedFirst,
   isLineId,
   isTainted,
   namesIt,
@@ -254,8 +255,8 @@ export class Keep {
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
-    const asks = doing.asks === true || s.asks === true || (!s.sure && isTainted(t, w.threadId));
-    if (w.tapped !== true && asks) return this.#confirm(t, w, said, wish);
+    if ((w.tapped !== true && doing.asks === true) || isAskedFirst(t, w, s))
+      return this.#confirm(t, w, said, wish);
     try {
       return t.savepoint(() => this.#do(t, w, said, wish, proposal));
     } catch (e) {

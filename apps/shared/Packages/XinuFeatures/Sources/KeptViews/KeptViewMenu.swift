@@ -4,6 +4,11 @@ import XinuCards
 import XinuCompat
 import XinuProtocol
 
+extension EnvironmentValues {
+  /// Whether this app has widgets, in which a kept view can stand.
+  @Entry public var hasWidgets = false
+}
+
 /// Everything that the owner can do with a view: behind the button of its page and its card, and where a finger rests on
 /// its tile or its row.
 struct KeptViewItems: View {
@@ -14,6 +19,7 @@ struct KeptViewItems: View {
   /// The page of the view closes when the view goes.
   var close: () -> Void = {}
   @Environment(\.openKeptWindow) private var openWindow
+  @Environment(\.hasWidgets) private var hasWidgets
 
   var body: some View {
     Group {
@@ -32,6 +38,12 @@ struct KeptViewItems: View {
         ) { place(view, .pin, !pin) }
         Button(home ? "Take off Home" : "Put on Home", systemImage: "square.grid.2x2") {
           place(view, .home, !home)
+        }
+        if hasWidgets {
+          let isOutside = view.places.widget
+          Button(
+            isOutside ? "Take out of Widgets" : "Show in Widgets", systemImage: "widget.small"
+          ) { place(view, .widget, !isOutside) }
         }
         Divider()
         Button("Simpler", systemImage: "rectangle.compress.vertical") {
