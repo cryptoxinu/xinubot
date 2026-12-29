@@ -49,6 +49,7 @@ struct LockPage: View {
         if let lock {
           if lock.isOn { settings(lock) }
           pages(lock)
+          if workspace.textOrders != nil { TextOrdersList(workspace: workspace, stage: stage) }
           if lock.isOn { closed(lock) }
         }
       }

@@ -244,6 +244,47 @@ private func card(
   let vault = SoftwareVault()
   let keys = KeyRef(for: "one")
 
+  @Test func aTextOrderSignsOnlyTheNamedWork() async throws {
+    let gate = try gate()
+    let order = TextWorkOrder(
+      orderId: "one", workId: "run_1", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("Send the time"), scope: .once, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", exactSha256: sha256Hex("Ten"),
+      perRun: 1, perDay: 1, issuedAt: start.millis, expiresAt: start.millis + 60_000,
+      epoch: 4, deviceId: "dev_1")
+    let signed = try await gate.signText(order)
+    let key = try #require(try vault.signers(keys).approval).publicKey
+    let canonical = try canonicalJson(order)
+    #expect(signed.body == canonical)
+    #expect(verifySignature(signed.body, signed.signature, key))
+    var changed = order
+    changed.participants = ["two@example.org"]
+    let other = try canonicalJson(changed)
+    #expect(!verifySignature(other, signed.signature, key))
+    changed = order
+    changed.deviceId = "dev_2"
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
+    changed.epoch += 1
+    await #expect(throws: GateError.otherEpoch) { try await gate.signText(changed) }
+    changed = order
+    changed.perDay = 2
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = order
+    changed.expiresAt = start.millis
+    await #expect(throws: GateError.expired) { try await gate.signText(changed) }
+    changed = order
+    changed.scope = .routine
+    changed.perDay = 5
+    changed.expiresAt = start.millis + 180 * 86_400_000
+    let routine = try await gate.signText(changed)
+    #expect(verifySignature(routine.body, routine.signature, key))
+    changed.expiresAt += 1
+    await #expect(throws: GateError.expired) { try await gate.signText(changed) }
+    #expect(vault.state.withLock { $0.prompts.count } == 2)
+  }
+
   private func gate(at date: Date = start, epoch: Int = 4) throws -> ApprovalGate {
     ApprovalGate(
       signer: try vault.makeApprovalKey(keys), deviceId: "dev_1", epoch: epoch, now: { date })

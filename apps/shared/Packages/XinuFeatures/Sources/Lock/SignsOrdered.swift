@@ -33,6 +33,22 @@ final class OrderedSigner {
 
   func settled() async { await work?.value }
 
+  /// Share the signing queue with ordinary cards. A missed answer or a cancelled look leaves
+  /// the normal draft for the owner. Neither a timer nor a background task tries again.
+  func takeTexts() {
+    guard workspace.textOrders != nil, isOpen() else { return }
+    let before = work
+    work = Task { [weak self] in
+      await before?.value
+      guard let self, self.isOpen(), let cards = try? await self.workspace.readTextOrders()
+      else { return }
+      for card in cards where card.ordered && card.state == .pending {
+        guard self.isOpen() else { return }
+        try? await self.workspace.signTextOrder(card) { self.isOpen() }
+      }
+    }
+  }
+
   private func sign(_ card: CardRecord) async {
     guard isOpen(), let request = request(card),
       (try? await workspace.store.beginSigning(ordered: card.id)) == true
@@ -81,7 +97,12 @@ struct SignsOrdered: ViewModifier {
         let isReady = isReady
         signer.isOpen = { [workspace] in isReady && workspace.signsOrdered }
         guard isReady else { return }
+        signer.takeTexts()
         for await cards in workspace.store.observeOrdered() { signer.take(cards) }
+      }
+      .onChange(of: workspace.textOrders?.changes) { signer.takeTexts() }
+      .onChange(of: workspace.textOrders == nil ? 0 : workspace.news.textOrders) {
+        signer.takeTexts()
       }
   }
 

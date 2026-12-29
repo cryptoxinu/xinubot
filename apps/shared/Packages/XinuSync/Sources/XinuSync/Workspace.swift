@@ -91,6 +91,8 @@ public final class Workspace {
   @ObservationIgnored var isAskingOwner = false
   /// Nil in a try-out, where nobody signs and nothing is done.
   public let lock: AppLock?
+  /// R-734 stays off until the app, daemon and Host have been reviewed together.
+  public internal(set) var textOrders: TextOrders? = TextOrders.enabled ? TextOrders() : nil
 
   /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
   @ObservationIgnored var openSignIn: String?
@@ -1149,6 +1151,12 @@ public final class Workspace {
     }
   }
 
+  func signText(_ order: TextWorkOrder, keepsLook: Bool, ifStill asked: StillAsked) async throws
+    -> SignedTextWork
+  {
+    try await signing(ifStill: asked, keepsLook: keepsLook) { try await $0.signText(order) }
+  }
+
   private func asking<T>(_ work: () async throws -> T) async throws -> T {
     isAskingOwner = true
     defer { isAskingOwner = false }
@@ -1386,6 +1394,9 @@ public final class Workspace {
           } else {
             stillHeld = nil
           }
+        }
+        if case .automation(let routine) = asked, allCount {
+          textOrders?.approved(routine.items)
         }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }

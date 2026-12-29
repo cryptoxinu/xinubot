@@ -12,6 +12,7 @@ public struct NoWord: Error, Equatable {
 
 /// What the daemon says of the lock while the outbox is sent.
 enum LockWord: Sendable, Equatable {
+  case proved(OutboxItem, MessageAccepted)
   /// A message waits for the owner's face. `session`: the one that does not count for it.
   case wantsTheOwner(session: String?)
   /// It does not take this opening. The orders that were given in it go without a proof.
@@ -929,6 +930,7 @@ public actor SyncEngine {
             let taken = try? JSONDecoder().decode(MessageAccepted.self, from: answer)
           {
             await live.began(taken.runId, by: item.id)
+            if body["session"] != nil { await onLock(.proved(item, taken)) }
           }
           if item.mutation.kind == .opening, await wasNotOpened(item, answer) { continue }
           if let reason = Self.undone(item.mutation, answer) {

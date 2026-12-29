@@ -3,11 +3,12 @@ import SwiftUI
 import Testing
 import XinuDemo
 import XinuProtocol
-import XinuSync
+import XinuVerify
 
 @testable import Look
 @testable import XinuCards
 @testable import XinuFeatures
+@testable import XinuSync
 
 /// The pages of the lock beside their pictures. How to take them anew stands at `LookPicture`.
 @MainActor @Suite(.serialized) struct AppLockPictures {
@@ -62,6 +63,38 @@ import XinuSync
         "settings", size, height: 1500, LockPage(workspace: on.workspace, stage: on.stage))
       let off = try await opened { $0.isOn = false }
       await expectAlike("off", size, LockPage(workspace: off.workspace, stage: off.stage))
+    }
+  }
+
+  @Test(arguments: LookSizes.all) func textsWhileClosed(size: DynamicTypeSize) async throws {
+    try await at {
+      let it = try await opened()
+      it.workspace.textOrders = TextOrders()
+      let time = it.workspace.now().millis
+      let old = TextWorkOrder(
+        orderId: "first", workId: "weekly", revision: 1, messageId: "msg_1",
+        workDigest: String(repeating: "a", count: 64), scope: .routine,
+        bot: "poppy", space: "home", account: "Messages", binding: 1, chat: "studio",
+        participants: ["studio@example.org"], group: false,
+        purpose: "Send the timetable every Friday.",
+        perRun: 1, perDay: 1, issuedAt: time - 60_000, expiresAt: time + 3_600_000,
+        epoch: 1, deviceId: it.workspace.deviceId)
+      var next = old
+      next.orderId = "second"
+      next.issuedAt = time
+      next.expiresAt = time + 180 * 86_400_000
+      let list = TextWorkList(orders: [
+        TextWorkCard(ordered: true, order: old, state: .active),
+        TextWorkCard(ordered: false, order: next, state: .pending),
+      ])
+      await it.demo.daemon.turn {
+        $0.beside = { _, path, _ in
+          guard path == "/text-orders" else { return nil }
+          return try JSONEncoder().encode(list)
+        }
+      }
+      await expectAlike(
+        "texts", size, height: 1800, LockPage(workspace: it.workspace, stage: it.stage))
     }
   }
 

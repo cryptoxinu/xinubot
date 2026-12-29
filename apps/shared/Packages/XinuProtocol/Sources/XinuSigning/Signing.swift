@@ -172,6 +172,7 @@ private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
 }
 
 public enum SignedBody: Sendable, Equatable {
+  case textWork(TextWorkOrder)
   case approval(ApprovalBody)
   case series(SeriesApprovalBody)
   case grant(GrantBody)
