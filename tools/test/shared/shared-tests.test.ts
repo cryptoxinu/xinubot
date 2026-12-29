@@ -92,6 +92,7 @@ test(
       if (file === 'mac.yml') {
         assert.match(steps[all]?.run ?? '', /export SHARED_PART="\$PLACE"/);
         assert.match(steps[all]?.run ?? '', /\[\[ \$PLACE == mac\* \]\]/);
+        assert.match(steps[all]?.run ?? '', /\*_views \]\] \|\| turns=\(-parallel-testing-enabled NO\)/);
       }
       const server = steps[all + 1];
       assert.match(
