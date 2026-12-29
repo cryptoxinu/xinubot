@@ -115,6 +115,8 @@ test('scan.sealed_file: a scan is kept with what stood on it, and a later value 
   const opened = await owner.open(item);
   assert.deepEqual(openFile(fileKeyOf(opened['file'] ?? '') ?? its, await sealedBytes(d, its.blob)), picture);
 
+  // With "Always" Xinu Host can open it, so it builds the next version on this one.
+  await owner.choose(item, 'always');
   const later = await scan({ text: CARD.replace('12/31', '11/35'), space: 'work' });
   assert.equal((later['chip'] as { item: string }).item, item);
   const now = await owner.open(item);
