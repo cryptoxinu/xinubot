@@ -155,22 +155,33 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
-  /// After a day a proof does not count. The app asks and sends the same message again by itself.
-  @Test func afterADayTheFaceIsAskedAndTheMessageGoes() async throws {
+  /// After a day the next opening renews the proof even before the connection comes back.
+  @Test(arguments: [25, 72]) func afterADayTheFaceIsAskedAndTheMessageGoes(hours: Int) async throws
+  {
     let device = try await phone()
     let workspace = try await device.open()
     try await cutOff(workspace)
     try await order("late", workspace)
+    let before = try #require(
+      try await workspace.store.outbox().first { $0.mutation.kind == .message })
+    #expect(before.session != nil)
     device.session.send(.sleep)
     try await eventually("closed") { !device.client.lock.isOpen }
     await device.client.quit()
-    slept.set(25 * 3600)
-    await daemon.turn { $0.unreachable = nil }
+    slept.set(Double(hours * 3600))
     let again = device.relaunched()
-    let later = try await again.open()
-    try await eventually("it arrives") { try await later.texts() == ["late"] }
+    await again.client.start()
+    let later = try opened(again.client)
+    let renewed = try #require(try await later.store.outbox().first { $0.id == before.id })
+    let session = try #require(renewed.session)
+    #expect(session != before.session && session == again.client.lock.session)
+    #expect(renewed.blocks == before.blocks)
+    await daemon.turn { $0.unreachable = nil }
+    await later.retry()
+    try await arrives(["late"], later)
     #expect(await daemon.messages.count == 1)
-    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    #expect(await proofs == ["session:\(session)"])
+    #expect(faces(again).count == 2)
     await later.close()
   }
 

@@ -80,6 +80,47 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.nextToSend(at: 5)?.id == later)
   }
 
+  @Test(arguments: [true, false])
+  func anOrderOutlastsItsProofAndUpload(withFile: Bool) async throws {
+    let sha = String(repeating: "a", count: 64)
+    var words = [MessageBlock.text(TextBlock(text: "keep this", inputKind: .typed))]
+    if withFile {
+      try store.keepOwnFile(Data("plan".utf8), as: sha)
+      words.append(
+        .attachment(
+          AttachmentBlock(
+            blob: sha, name: "plan.txt", mediaType: "text/plain", size: 4, inputKind: "attached")))
+      try await store.uploaded(sha, at: 0)
+    }
+    let blocks = try decoded(JSONValue.self, encoded(words))
+    let id = UUID()
+    let body: JSONObject = [
+      "blocks": blocks, "session": .object(["id": .string("first"), "at": .integer(0)]),
+    ]
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, body: body, threadId: thread), id: id, at: 0)
+    let later = (withFile ? 24 : 49) * hour
+    let files = try await store.waitingFiles(at: later)
+    #expect(files.needed == (withFile ? [sha] : []))
+    #expect(try await store.outbox().first?.state == .queued)
+    if withFile { try await store.uploaded(sha, at: later) }
+    let first = try #require(try await store.nextToSend(at: later))
+    try await store.waitForOwner(first.id)
+    let back = 120 * hour
+    #expect(try await store.nextToSend(at: back) == nil)
+    #expect(try await store.outbox().first?.waitsForOwner == true)
+    try await store.ownerIsHere { _ in .object(["id": .string("second")]) }
+    if withFile { try await store.uploaded(sha, at: back) }
+    let again = try #require(try await store.nextToSend(at: back))
+    #expect(again.id == id.uuidString.lowercased() && again.session == "second")
+    #expect(again.blocks == words)
+    // Even the fallback to the ordinary sheet must still leave the phone.
+    try await store.waitForOwner(again.id)
+    try await store.ownerIsHere(only: again.id)
+    let last = try #require(try await store.nextToSend(at: back))
+    #expect(last.id == first.id && last.session == nil)
+  }
+
   @Test func whatIsTooOldExpires() async throws {
     let id = try await add()
     let decision = try await add(.decision, at: 48 * hour, expiresAt: 49 * hour)
