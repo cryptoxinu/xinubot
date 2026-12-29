@@ -10425,7 +10425,7 @@ on or signs.
 | W42, a real alarm | R-459, "Open to his word" | R-641 |
 | W46, health numbers | R-459, "later, on his word" | R-642 |
 | W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it |
-| W51, Apple Watch | L91, "not built" | **Waits.** No ruling yet: it lacks what the watch can do, how it is paired and with which key, what it may show on a wrist, and what it may approve. Until those four are written nothing is built |
+| W51, Apple Watch | L91, "not built" | R-715 |
 | W53, calls to businesses | R-159, "Out" | R-643 |
 | A bank sign-in in an unattended run | R-159, last row, "Out" | R-316: the owner's signed choice for that one item, which starts at "Ask me" |
 
@@ -10538,3 +10538,30 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
    by the devices that see the talk, and a value of the vault that is noticed later is taken out of it.
 
 *Tests:* `daemon/test/meetings/meetings.test.ts`, the part `meetings` of `kept`, `content.every_table`.
+
+**R-715. A Watch is a second pair of ears for the iPhone, and nothing more (W51).**
+
+1. **What it can do.** Notices of the iPhone arrive on it with their buttons, such as Done and Snooze, and with "Answer",
+   which takes spoken or typed words. An app of its own lists the bots, shows the last lines of each one's newest talk and
+   takes words for it.
+2. **It is not paired with the Mac and has no key.** It speaks to the iPhone alone, over the link of the system. The iPhone
+   sends the words as a message under the id that the Watch gave them, so the same words twice are one message.
+3. **Nothing is lost.** Words are on the Watch's disk before they are sent. Without the iPhone the system hands them over
+   later. An iPhone that is locked cannot open its store, but it can sign as this device, so it sends them to the Mac
+   directly; what the Mac does not take now waits in a folder that can be written while it is locked. What could not be
+   sent or kept is said on the wrist, and the words come back.
+4. **What it shows.** Names and lines only while it is worn and was unlocked since it was put on. Without a passcode or
+   without Wrist Detection it shows nothing. A notice says no more there than on the locked iPhone. When the iPhone is
+   removed at the Mac, the Watch forgets all of it.
+5. **It approves nothing.** A notice of an approval says "Answer this on your iPhone", and the talk says "Waiting for you
+   on your iPhone".
+6. **How it fits the lock of the app.** What the owner says on the wrist are their own words, and nothing is refused or
+   lost for coming from there. The message says by which way it came: `watch`, or `notice` for words put into a notice. It
+   leaves that out only when the app of the iPhone is open in front at the moment it is sent, not when the wrist spoke.
+   With the mark it never counts as said in the open app: what has weight then waits as one notice on the iPhone and goes
+   on by itself after Face ID.
+7. **Nobody needs one.** The app for the Watch is in a build only when XINU_WATCH says YES, as it needs an identifier and a
+   profile of its own. Without it the iPhone's app asks the system nothing about a Watch.
+
+*Tests:* `WristTests`, `PassingTests`, `WatchTests`, `watch.way`, `watch.no_key`, and the build with and without its profile
+in `testflight.workflow.test.ts`.

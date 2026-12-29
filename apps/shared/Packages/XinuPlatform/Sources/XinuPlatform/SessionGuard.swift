@@ -41,12 +41,15 @@ public struct Platform: Sendable {
   public let meetings: (any OwnerMeetings)?
   /// Nil on a device that has no alarms of its own.
   public let alarms: (any AlarmSetter)?
+  /// Nil where the store can always be opened, as on a Mac.
+  public let shelf: (any AnswerShelf)?
 
   public init(
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
     session: any SessionGuard, buildEnds: Date? = nil,
     whereabouts: (any Whereabouts)? = nil, notes: (any OwnerNotes)? = nil,
-    meetings: (any OwnerMeetings)? = nil, alarms: (any AlarmSetter)? = nil
+    meetings: (any OwnerMeetings)? = nil, alarms: (any AlarmSetter)? = nil,
+    shelf: (any AnswerShelf)? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
@@ -58,5 +61,6 @@ public struct Platform: Sendable {
     self.notes = notes
     self.meetings = meetings
     self.alarms = alarms
+    self.shelf = shelf
   }
 }

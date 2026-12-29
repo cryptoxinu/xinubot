@@ -21,7 +21,9 @@ surfaces=YES
 for profile in XINU_SHARE_PROFILE XINU_WIDGETS_PROFILE; do
   grep -qE "^$profile[[:space:]]*=[[:space:]]*[^[:space:]]" "$names" || surfaces=NO
 done
-XINU_SURFACES="$surfaces" node tools/src/xcode-generate.ts
+watch=NO
+if grep -qE '^XINU_WATCH_PROFILE[[:space:]]*=[[:space:]]*[^[:space:]]' "$names"; then watch=YES; fi
+XINU_SURFACES="$surfaces" XINU_WATCH="$watch" node tools/src/xcode-generate.ts
 apps/ios/Tools/archive.sh release-testing "$out"
 echo "The app is in $out."
 

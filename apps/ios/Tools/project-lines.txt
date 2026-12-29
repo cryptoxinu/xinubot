@@ -24,6 +24,7 @@ remoteInfo = XinuPhone;
 remoteInfo = XinuNotices;
 remoteInfo = XinuShare;
 remoteInfo = XinuWidgets;
+remoteInfo = XinuWatch;
 /* End PBXContainerItemProxy section */
 /* Begin PBXCopyFilesBuildPhase section */
 isa = PBXCopyFilesBuildPhase;
@@ -34,6 +35,9 @@ files = (
 ID,
 );
 name = "Embed Foundation Extensions";
+dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+dstSubfolderSpec = 16;
+name = "Embed Watch Content";
 runOnlyForDeploymentPostprocessing = 0;
 /* End PBXCopyFilesBuildPhase section */
 /* Begin PBXFileReference section */
@@ -54,6 +58,8 @@ ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuLink; path 
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path = ../shared/Packages/XinuSync; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path = ../shared/Packages/XinuCards; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSpeech; path = ../shared/Packages/XinuSpeech; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuWrist; path = ../shared/Packages/XinuWrist; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
@@ -87,6 +93,8 @@ name = XinuShare;
 productName = XinuShare;
 name = XinuWidgets;
 productName = XinuWidgets;
+name = XinuWatch;
+productName = XinuWatch;
 productType = "com.apple.product-type.app-extension";
 name = XinuPhoneTests;
 productName = XinuPhoneTests;
@@ -153,6 +161,13 @@ CODE_SIGN_ENTITLEMENTS = Config/XinuWidgets.entitlements;
 INFOPLIST_FILE = "Config/XinuWidgets-Info.plist";
 PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WIDGETS_ID)";
 PRODUCT_NAME = XinuWidgets;
+INFOPLIST_FILE = "Config/XinuWatch-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WATCH_ID)";
+PRODUCT_NAME = XinuWatch;
+"PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*]" = "$(XINU_WATCH_PROFILE)";
+SDKROOT = watchos;
+TARGETED_DEVICE_FAMILY = 4;
+WATCHOS_DEPLOYMENT_TARGET = 27.0;
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_WIDGETS_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_SHARE_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_NOTICES_PROFILE)";
@@ -259,6 +274,7 @@ relativePath = ../shared/Packages/Look;
 relativePath = ../shared/Packages/XinuCards;
 relativePath = ../shared/Packages/XinuLink;
 relativePath = ../shared/Packages/XinuSpeech;
+relativePath = ../shared/Packages/XinuWrist;
 relativePath = Packages/XinuShared;
 /* End XCLocalSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
@@ -274,6 +290,7 @@ productName = XinuShared;
 productName = XinuFeatures;
 productName = XinuSpeech;
 productName = XinuSpeechSystem;
+productName = XinuWrist;
 /* End XCSwiftPackageProductDependency section */
 rootObject = ID;
 }
@@ -436,6 +453,12 @@ revealArchiveInOrganizer = "YES">
 # Config/XinuWidgets-Info.plist
 <string>com.apple.widgetkit-extension</string>
 <key>NSSupportsLiveActivities</key>
+
+# Config/XinuWatch-Info.plist, and that the phone has it
+<key>WKApplication</key>
+<key>WKCompanionAppBundleIdentifier</key>
+<string>$(XINU_PHONE_ID)</string>
+<key>XinuHasWatch</key>
 
 # Config/*.entitlements
 <key>aps-environment</key>

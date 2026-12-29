@@ -65,7 +65,7 @@ public final class Client {
   public private(set) var tryOutStatus: TryStatus?
 
   @ObservationIgnored public let platform: Platform
-  @ObservationIgnored private let identities: any IdentityStore
+  @ObservationIgnored let identities: any IdentityStore
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let offers: OfferWays
   @ObservationIgnored private let locks: LockRules
@@ -75,8 +75,10 @@ public final class Client {
   @ObservationIgnored private var silencing: Task<Void, Never>?
   /// The device is awake and the app does not end, so there is somebody to tell.
   @ObservationIgnored private var mayListen = true
-  @ObservationIgnored private let clock: any Clock<Duration>
-  @ObservationIgnored private let now: @Sendable () -> Date
+  @ObservationIgnored let clock: any Clock<Duration>
+  /// See `marked(_:by:)`.
+  @ObservationIgnored var marksWays = false
+  @ObservationIgnored let now: @Sendable () -> Date
   @ObservationIgnored private let setsUpVault: Bool
   @ObservationIgnored private var leftAt: Date?
   /// Ends when nobody touched the app for the time in `locks`.
@@ -189,6 +191,7 @@ public final class Client {
     let transport = way(of: identity)
     let store = try store(of: identity, record)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
+    await takeFromShelf(into: store, of: identity)
     try await store.dropOldMirror(at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
@@ -301,7 +304,7 @@ public final class Client {
   }
 
   /// Without a way what is here can still be read, and the owner is asked to pair again.
-  private func way(of identity: Identity) -> any Transport {
+  func way(of identity: Identity) -> any Transport {
     transport(identity.place, try? platform.keys.linkSecret(identity.keys)) ?? NoWay()
   }
 
@@ -320,7 +323,7 @@ public final class Client {
   }
 
   /// One after the other: two that open the store at the same moment would each see half of what the other does.
-  private func alone(_ work: @escaping @MainActor () async throws -> Void) async throws {
+  func alone(_ work: @escaping @MainActor () async throws -> Void) async throws {
     let before = storeTurn
     let mine = Task {
       await before?.value
@@ -336,33 +339,49 @@ public final class Client {
   public static let answerLimit: Duration = .seconds(25)
   private static let sendLimit: Duration = .seconds(18)
 
-  /// Puts into the outbox what the owner answered on a notice. A locked or closed app does it too: it opens the store
-  /// for a moment, sends what is there and closes it again. It shows nothing and asks for no face, so nothing that has
-  /// to be signed can go this way.
+  /// Puts into the outbox what the owner answered on a notice, or said on the Watch. A locked or closed app does it too:
+  /// it opens the store for a moment, sends what is there and closes it again. Where the store cannot be opened, as on a
+  /// phone that is locked, it goes past it (`Passing.swift`). It shows nothing and asks for no face, so nothing that has to
+  /// be signed can go this way.
   ///
   /// `isKept` is called once it stands in the outbox, long before it is sent. Returns false when it could not reach the
   /// Mac in this time. Then it waits here and goes when the app is opened.
   public func carry(
-    _ mutation: Mutation, isKept: @escaping @MainActor () -> Void = {}
+    _ mutation: Mutation, id: UUID = UUID(), by way: OutsideWay = .notice,
+    isKept: @escaping @MainActor () -> Void = {}
   ) async throws -> Bool {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    if let workspace = present { return try await carry(mutation, over: workspace, isKept) }
-    var (wasRevoked, isSent) = (false, false)
-    try await alone {
-      if let workspace = self.present {
-        isSent = try await self.carry(mutation, over: workspace, isKept)
-      } else {
-        (wasRevoked, isSent) = try await self.carryQuietly(mutation, isKept)
+    let mutation = mutation.said(at: now())
+    if let workspace = present {
+      return try await carry(mutation, id, way, over: workspace, isKept)
+    }
+    var (wasRevoked, isSent, isInOutbox) = (false, false, false)
+    let isKept = {
+      isInOutbox = true
+      isKept()
+    }
+    do {
+      try await alone {
+        if let workspace = self.present {
+          isSent = try await self.carry(mutation, id, way, over: workspace, isKept)
+        } else {
+          (wasRevoked, isSent) = try await self.carryQuietly(
+            self.marked(mutation, by: way), id, isKept)
+        }
       }
+    } catch  where platform.shelf != nil && !isInOutbox {
+      return try await pass(marked(mutation, by: way), id, isKept)
     }
     if wasRevoked { await wipe(revoked: true) }
     return isSent
   }
 
   private func carry(
-    _ mutation: Mutation, over workspace: Workspace, _ isKept: @MainActor () -> Void
+    _ mutation: Mutation, _ id: UUID, _ way: OutsideWay, over workspace: Workspace,
+    _ isKept: @MainActor () -> Void
   ) async throws -> Bool {
-    let id = try await workspace.outbox.enqueue(mutation)
+    try await workspace.keep(
+      marked(mutation, by: isBeforeOwner(workspace) ? nil : way), as: id)
     isKept()
     // In front of the owner the app itself shows what waits.
     guard isAway || resting === workspace else { return true }
@@ -387,11 +406,11 @@ public final class Client {
 
   /// Also returns whether the daemon ended this pairing meanwhile.
   private func carryQuietly(
-    _ mutation: Mutation, _ isKept: @escaping @MainActor () -> Void
+    _ mutation: Mutation, _ id: UUID, _ isKept: @escaping @MainActor () -> Void
   ) async throws -> (wasRevoked: Bool, isSent: Bool) {
     var isSent = false
     let wasRevoked = try await quietly { workspace in
-      let id = try await workspace.outbox.enqueue(mutation)
+      try await workspace.keep(mutation, as: id)
       isKept()
       await workspace.open(isInFront: false)
       isSent = await workspace.sent(id, within: Self.sendLimit)
@@ -422,6 +441,13 @@ public final class Client {
     }
     if wasRevoked { await wipe(revoked: true) }
     return isDone
+  }
+
+  /// The app is open and in front at this moment, and what is put into the outbox now leaves at once. Only then do words
+  /// from outside it count as said in it. It is asked when they are sent, and not when they were spoken.
+  private func isBeforeOwner(_ workspace: Workspace) -> Bool {
+    guard case .open(let open) = phase, open === workspace else { return false }
+    return isInFront && !isAway && !isCovered && workspace.link.isLive
   }
 
   private func wake(
@@ -490,6 +516,7 @@ public final class Client {
     let transport = way(of: identity)
     let store = try store(of: identity, record)
     try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
+    await takeFromShelf(into: store, of: identity)
     let revoked = Mutex(false)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
@@ -516,7 +543,7 @@ public final class Client {
   }
 
   /// The one that is open, or that goes on behind the lock.
-  private var present: Workspace? {
+  var present: Workspace? {
     if case .open(let workspace) = phase { workspace } else { resting }
   }
 
@@ -553,7 +580,7 @@ public final class Client {
 
   /// On a Mac, open or closed, for as long as it is paired. An app that is open has a way to the host already, and the
   /// host knows this device by one key, so the line takes that one.
-  private func listen() {
+  func listen() {
     stopListening()
     let workspace = present
     guard noticeWay == .line, mayListen, let identity = try? identities.identity(),
@@ -574,7 +601,7 @@ public final class Client {
     Task { await line.start() }
   }
 
-  private func stopListening() {
+  func stopListening() {
     guard let line = listening else { return }
     listening = nil
     silencing = Task { [silencing] in
@@ -1011,7 +1038,7 @@ public final class Client {
     phase = .removing
     let steps: [() throws -> Void] = [
       { try self.platform.keys.destroy(allBut: []) }, { try self.platform.mirror.destroy() },
-      { try self.identities.noticePictures?.clear() },
+      { try self.identities.noticePictures?.clear() }, { try self.platform.shelf?.clear() },
     ]
     let failed = steps.count { (try? $0()) == nil }
     await carrier.drop()

@@ -49,9 +49,19 @@ extension BotRecord {
   public var usualSpace: Slug? { spaces.first { $0 == "personal" } ?? spaces.first }
 }
 
+extension RosterContent {
+  /// The talk that a tap on a bot opens.
+  func newest(with bot: Slug, in space: Slug? = nil) -> ThreadSummary? {
+    threads.first {
+      $0.thread.bot == bot && (space == nil || $0.thread.space == space) && !$0.isAside
+        && $0.thread.asleepUntil == nil
+    }
+  }
+}
+
 extension Needs {
   /// The owner has to come for it. The others end by themselves, or a helper ends them.
-  fileprivate var isForApp: Bool {
+  var isForApp: Bool {
     switch self {
     case .approval, .question, .challenge, .unlock, .signIn, .ownerTakeover, .draftReview: true
     case .child, .limit, .unknown: false
@@ -97,7 +107,7 @@ extension Workspace {
     try await roster().bots.filter { $0.state == .active }
   }
 
-  private func roster() async throws -> RosterContent {
+  func roster() async throws -> RosterContent {
     for await content in store.observeRoster() { return content }
     throw CancellationError()
   }
@@ -114,11 +124,7 @@ extension Workspace {
     with bot: BotRecord, in space: Slug? = nil, within limit: Duration,
     while isWanted: @MainActor () -> Bool
   ) async throws -> ThreadId? {
-    let newest = try await roster().threads.first {
-      $0.thread.bot == bot.slug && (space == nil || $0.thread.space == space) && !$0.isAside
-        && $0.thread.asleepUntil == nil
-    }
-    if let newest { return newest.id }
+    if let newest = try await roster().newest(with: bot.slug, in: space) { return newest.id }
     guard let space = space ?? bot.usualSpace,
       await isLive(within: limit, while: { isWanted() })
     else { return nil }

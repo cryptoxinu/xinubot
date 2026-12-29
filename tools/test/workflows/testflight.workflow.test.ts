@@ -132,7 +132,7 @@ test('what the job before made comes in as the project and nothing else', (t) =>
     );
   const well = takes((_, put) => {
     put(project, `${FIRST}\n${known.join('\n')}\n`);
-    for (const name of ['XinuPhone', 'XinuNotices', 'XinuShare', 'XinuWidgets']) {
+    for (const name of ['XinuPhone', 'XinuNotices', 'XinuShare', 'XinuWidgets', 'XinuWatch']) {
       put(`apps/ios/Config/${name}-Info.plist`, `${XML}<dict>\n</dict>\n`);
       put(`apps/ios/Config/${name}.entitlements`, `${XML}<dict>\n</dict>\n`);
     }
@@ -284,7 +284,7 @@ test('what the job before made comes in as the project and nothing else', (t) =>
   }
 });
 
-test('each setting of `project.yml` and `surfaces.yml` stands among the known lines, so that a new one is said on the day it comes', () => {
+test('each setting of `project.yml`, `surfaces.yml` and `watch.yml` stands among the known lines, so that a new one is said on the day it comes', () => {
   interface Target {
     settings?: { base?: Record<string, unknown> };
     info?: { properties?: object };
@@ -295,9 +295,9 @@ test('each setting of `project.yml` and `surfaces.yml` stands among the known li
       targets: Record<string, Target>;
       packages: Record<string, { path: string }>;
     };
-  const [spec, surfaces] = [read('project.yml'), read('surfaces.yml')];
+  const [spec, surfaces, watch] = [read('project.yml'), read('surfaces.yml'), read('watch.yml')];
   const known = new Set(readFileSync(join(ROOT, 'apps/ios/Tools/project-lines.txt'), 'utf8').split('\n'));
-  const parts: Target[] = [spec, ...Object.values(spec.targets), ...Object.values(surfaces.targets)];
+  const parts: Target[] = [spec, ...[spec, surfaces, watch].flatMap((s) => Object.values(s.targets))];
   const missing: string[] = [];
   for (const [name, value] of parts.flatMap((p) => Object.entries(p.settings?.base ?? {}))) {
     const said = [name, `"${name}"`].flatMap((n) => [
@@ -309,6 +309,7 @@ test('each setting of `project.yml` and `surfaces.yml` stands among the known li
   const words = (v: unknown): string[] => {
     if (Array.isArray(v)) return v.flatMap(words);
     if (typeof v === 'number') return [`<integer>${v}</integer>`];
+    if (typeof v === 'boolean') return [`<${v}/>`];
     if (typeof v !== 'object' || v === null) return typeof v === 'string' ? [`<string>${v}</string>`] : [];
     return Object.entries(v).flatMap(([k, inner]) => [`<key>${k}</key>`, ...words(inner)]);
   };
@@ -438,6 +439,33 @@ test('the parts outside the app are built only where their profile is, and then 
   // The workflow for TestFlight leaves them out until the owner says so.
   const step = flow.jobs['project']?.steps.find((s) => /xcode-generate/.test(s.run ?? ''));
   assert.equal(step?.env?.['XINU_SURFACES'], "${{ vars.XINU_SURFACES || 'NO' }}");
+});
+
+test('the app for the Watch is built only where its profile is, so nobody needs a Watch', (t) => {
+  const generated = `process.stdout.write('watch ' + process.env.XINU_WATCH + '\\n');`;
+  const build = (names: string, has: boolean) => {
+    const there = place(t, { names });
+    writeFileSync(join(there.dir, 'tools/src/xcode-generate.ts'), generated);
+    mkdirSync(join(there.dir, 'apps/ios/XinuPhone.xcodeproj'));
+    const project = join(there.dir, 'apps/ios/XinuPhone.xcodeproj/project.pbxproj');
+    writeFileSync(project, has ? 'path = XinuWatch.app;' : 'path = XinuPhone.app;');
+    return { ...there, done: there.run([]) };
+  };
+  const without = build(LOCAL, false);
+  assert.equal(without.done.status, 0, without.done.stderr);
+  assert.match(without.done.stdout, /^watch NO$/m);
+  assert.doesNotMatch(without.read('export.plist'), /watchkitapp/);
+
+  const withIt = build(`${LOCAL}XINU_WATCH_PROFILE = Watch paper\n`, true);
+  assert.equal(withIt.done.status, 0, withIt.done.stderr);
+  assert.match(withIt.done.stdout, /^watch YES$/m);
+  assert.match(withIt.read('export.plist'), /phone\.watchkitapp<\/key><string>Watch paper</);
+  assert.match(build(LOCAL, true).done.stderr, /XINU_WATCH_PROFILE is missing/);
+
+  const step = flow.jobs['project']?.steps.find((s) => /xcode-generate/.test(s.run ?? ''));
+  assert.equal(step?.env?.['XINU_WATCH'], "${{ vars.XINU_WATCH || 'NO' }}");
+  const plain = readFileSync(join(ROOT, 'tools/src/xcode-generate.ts'), 'utf8');
+  assert.match(plain, /XINU_WATCH: process\.env\['XINU_WATCH'\] \?\? 'NO'/);
 });
 
 test('what it prints holds no team, no prefix and no phone, also when Xcode fails', (t) => {

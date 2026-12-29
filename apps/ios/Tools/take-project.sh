@@ -12,7 +12,7 @@ refuse() {
 }
 
 # What `project.yml` makes, by its exact name. A file with another one, as of Swift, could be built into the app.
-known='^apps/ios/(Config|Config/(Identity\.xcconfig|Xinu(Phone|Notices|Share|Widgets)(-Info\.plist|\.entitlements))'
+known='^apps/ios/(Config|Config/(Identity\.xcconfig|Xinu(Phone|Notices|Share|Widgets|Watch)(-Info\.plist|\.entitlements))'
 known+='|XinuPhone\.xcodeproj(/(project\.pbxproj|project\.xcworkspace(/contents\.xcworkspacedata)?'
 known+='|xcshareddata(/xcschemes(/XinuPhone\.xcscheme)?)?))?)/?$'
 names=$(tar -tf "$1")
