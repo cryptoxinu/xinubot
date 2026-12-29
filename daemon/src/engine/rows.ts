@@ -29,7 +29,7 @@ export function runOf(r: Row): Run {
       ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
       ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
       ...{ deadlineAt: 'deadline_at', untilAt: 'until_at', leg: 'leg', mandate: 'mandate' },
-      limitSeq: 'limit_seq',
+      ...{ limitSeq: 'limit_seq', aboveReadTo: 'above_read_to' },
       ...{ link: 'link', linkStep: 'link_step', tier: 'tier', strength: 'strength' },
       ...{ requestRef: 'request_ref', answers: 'answers' },
     }) as Partial<Run>),

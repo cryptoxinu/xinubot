@@ -50,6 +50,37 @@ test('policy.owners_run: what is passed on rests on what the owner had said by t
   assert.ok(newest > 0 && newest < then, 'the newest is the one that came last');
 });
 
+test('policy.owners_run: a message that waits when work is passed on is no part of that work, also once it is read', async (t) => {
+  const { p } = await start(t);
+  const w = await p.atWork();
+  const takeInputs = () => w.ctx.commit((x) => void w.ctx.takeInputs(x));
+  takeInputs();
+  const read = whose(p, w.run.id)?.at;
+  /** As a bot passes work on: by the engine, that keeps how far the one above had read. */
+  const begins = (): string => {
+    const stepId = w.ctx.beginStep({ kind: 'tool', tool: 'x', operation: 'y', argsDigest: 'd' }).id;
+    const threadId = p.thread();
+    return p.tx((x) =>
+      p.port('linkedRuns').begin(x, {
+        ...{ from: w.run.id, threadId, bot: 'ada', space: 'work', stepId, link: 'spawn' },
+        ...{ mode: 'ask', attended: false, budgetMicro: 1 },
+      }),
+    );
+  };
+  p.clock.set(1000);
+  p.say(w.run.threadId, 'She is an investor');
+  const before = begins();
+  takeInputs();
+  const after = begins();
+  const newest = whose(p, w.run.id)?.at;
+  assert.ok(read !== undefined && newest !== undefined && newest > read);
+  assert.equal(whose(p, before)?.at, read, 'it waited, and the one that was begun knows nothing of it');
+  assert.equal(whose(p, after)?.at, newest);
+  // One from before that was kept: what had been said by the time it began.
+  p.tx((x) => x.prepare('UPDATE runs SET above_read_to = NULL WHERE id = ?').run([before]));
+  assert.equal(whose(p, before)?.at, newest);
+});
+
 test('policy.owners_run: only a device in the hand of the owner speaks for them', async (t) => {
   const { p, w } = await start(t);
   const cli = p.device('a command line', { kind: 'cli' });
@@ -74,16 +105,20 @@ test('policy.owners_run: only a device in the hand of the owner speaks for them'
   }
 });
 
-test('policy.owners_run: beside its own tools an automation does of the bots only the few things that ask or have Undo', async (t) => {
+test('policy.owners_run: beside its own tools an automation does only the few things that read, ask or have Undo', async (t) => {
   const { p, w } = await start(t);
   const may = (operation: string, tool = 'bot_admin'): boolean =>
     p.read((r) => isAlsoAsked(r, w.id, tool, operation));
+  const people = ['search', 'get', 'set_audience_proposal', 'same_person'];
+  const known = (): boolean[] => people.map((x) => may(x, 'contacts'));
   assert.equal(may('set_picture'), false);
+  assert.deepEqual(known(), [false, false, false, false]);
   p.say(w.thread, 'Use this as your picture');
   w.reads();
   assert.deepEqual(
     ['read', 'propose_edit', 'set_picture'].map((x) => may(x)),
     [true, true, true],
   );
+  assert.deepEqual(known(), [true, true, true, true], 'who somebody is can be said there too');
   assert.deepEqual([may('create'), may('export'), may('send', 'mail')], [false, false, false]);
 });
