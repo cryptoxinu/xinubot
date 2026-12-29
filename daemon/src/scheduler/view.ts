@@ -7,7 +7,6 @@ import { XinuError } from '../errors.ts';
 import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
 import { type Automation, isTimed } from './automation.ts';
-import { type CostLine, costLine } from './cost-line.ts';
 import { dayWords, hadItsDay } from './daily-cap.ts';
 import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
 import { mindsOf } from './minds.ts';
@@ -29,10 +28,6 @@ export const LIMITS: Readonly<Record<LimitName | 'clock', string>> = {
   unattended_day: 'the share of a day for work that begins by itself',
   unattended_month: 'the share of a month for work that begins by itself',
 };
-const NOTHING: CostLine = {
-  ...{ form: 'code', runsPerMonth: 0, modelRunsPerMonthMax: 0, monthMicroMax: 0 },
-  words: 'It cannot be read, so it does not run.',
-};
 
 /** One automation as a screen and a bot read it. `null`: there is nothing in force, and nothing waits. */
 export function viewOf(
@@ -48,7 +43,7 @@ export function viewOf(
   const shown = a ?? (waiting?.sheet.automation as Automation | undefined);
   if (shown === undefined) return null;
   const owner = ownerZone(r);
-  const cost = costOf(versions, shown, s.bot);
+  const cost = versions.costLine(shown, s.bot);
   const isOn = a !== null && s.enabled && s.holds.length === 0;
   const waits = isOn ? waitsIn(r, s, a) : null;
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
@@ -75,15 +70,6 @@ export function viewOf(
     ...(hooks.length === 0 ? {} : { hooks }),
   };
 }
-const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {
-  try {
-    return versions.costLine(a, bot);
-  } catch (e) {
-    // What it is made of has gone since: a task, or a job of another version.
-    if (e instanceof XinuError) return a.budget.perRunMicro > 0 ? costLine(a, 'model') : NOTHING;
-    throw e;
-  }
-};
 const whenOf = (r: Reader, a: Automation, owner: string): string => {
   try {
     return whenWords(a.trigger, owner, r);

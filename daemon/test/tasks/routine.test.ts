@@ -321,7 +321,11 @@ test('a task that does not fit its routine any more: the last version goes on, a
   await y.d.phone.answer(questions()[1]?.id ?? '', { action: 'stop_here' });
   assert.match(await holds(y, 'watch'), /owner/);
   y.teach(null);
-  assert.match(await holds(y, 'watch'), /task/, 'the owner has removed what it does');
+  assert.match(
+    await holds(y, 'watch'),
+    /task/,
+    'the owner has removed what it does, and still sees the list',
+  );
 });
 
 test('a run of a model goes by the task as it was when its routine does', async (t) => {
@@ -344,7 +348,7 @@ test('a run of a model goes by the task as it was when its routine does', async 
 test('a call for a routine whose day is over ends that routine, and the daemon goes on', async (t) => {
   const y = await day(t);
   const { d } = y;
-  y.teach(task({ inputs: [{ name: 'day', type: 'date', required: true }], result: { form: 'text' } }));
+  y.teach(task({ inputs: [{ name: 'day', type: 'date', required: false }] }));
   const DAY = 86_400_000;
   const day2 = new Date(d.host.clock.now() + 2 * DAY).toISOString().slice(0, 10);
   await y.app.on(

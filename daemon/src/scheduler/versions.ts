@@ -32,7 +32,7 @@ import {
   readAutomation,
 } from './automation.ts';
 import { lapseOffers } from './convert-offer.ts';
-import { type CostLine, costLine } from './cost-line.ts';
+import { type CostLine, NO_COST, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
 import { formOf, requireForm } from './forms.ts';
 import { FREE_A_DAY, countFree, freeMade } from './free-count.ts';
@@ -199,8 +199,15 @@ export class Versions implements Automations, AutomationDigests {
     for (const fn of this.#onEnded) fn(t, id, reason);
   }
 
+  /** For whoever reads it, so it always has an answer: one row that throws would close the whole list to the owner. */
   costLine(a: Automation, bot: string): CostLine {
-    return costLine(a, formOf(a, bot, this.#p.taskForm()));
+    try {
+      return costLine(a, formOf(a, bot, this.#p.taskForm()));
+    } catch (e) {
+      // What it is made of has gone since: a task or its day, or a job of another version.
+      if (e instanceof XinuError) return a.budget.perRunMicro > 0 ? costLine(a, 'model') : NO_COST;
+      throw e;
+    }
   }
 
   /** Of a job of ours code alone makes one, and nobody puts another in its place. */

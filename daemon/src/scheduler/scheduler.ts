@@ -96,11 +96,12 @@ interface Unknown {
   /** Retiring a firing can leave the same head row, even with a different key. */
   keys: readonly string[];
 }
-/** `why`: a whole sentence, for an owner who has just started it by hand. */
-type Verdict =
-  | { go: true; f: Fired }
-  /** `isAway`: its source is not here. That keeps no other firing of the same automation waiting. */
-  | { go: false; again?: number; why?: string; isAway?: true };
+/**
+ * `why`: a whole sentence, for an owner who has just started it by hand. `isAway`: its source is not here. That keeps no
+ * other firing of the same automation waiting.
+ */
+type Stays = { go: false; again?: number; why?: string; isAway?: true };
+type Verdict = { go: true; f: Fired } | Stays;
 
 /**
  * Starts work by itself. One pass reads the rows and does whatever is due; nothing is remembered between two, so a lost
@@ -565,7 +566,7 @@ export class Scheduler {
     return at(last.dueAt).add({ days: 1 }).epochMilliseconds > dueAt;
   }
 
-  #mayNot(t: Tx, s: Stored, o: Occurrence, why: Refusal, digest?: string): Verdict {
+  #mayNot(t: Tx, s: Stored, o: Occurrence, why: Refusal, digest?: string): Stays {
     // What fired it is kept until the hold ends, or its bot is back (rule 14).
     if (why === 'held' || why === 'archived') return { go: false };
     move(this.#p, t, o.id, 'skipped', { reason: why });
