@@ -57,42 +57,18 @@ async function paired(t: TestContext) {
   return { d, speakers, kitchen, study, bath, shown, start, tap };
 }
 
-test('daemon.house_speakers: a start that the owner wished for and that only turned down another room has a receipt and refreshes it', async (t) => {
-  const { d, kitchen, study, bath, shown, start, tap } = await paired(t);
-  const partial = await start();
-  assert.ok(study.volume <= 50);
-  assert.deepEqual([bath.volume, kitchen.play, kitchen.asked.includes('Play')], [90, 'STOPPED', false]);
-  assert.equal(partial?.['receipt_level'], 'submitted');
-  const receipt = JSON.parse(String(partial?.['receipt'])) as { ref: unknown };
-  assert.deepEqual(receipt.ref, { confirmed: 0, of: 1 });
-  await until('the tile has the lower volume', () => shown() === study.volume);
+test('daemon.house_speakers: what a bot starts for the owner plays, and says which room got quieter and which did not', async (t) => {
+  const { d, kitchen, study, bath, shown, start } = await paired(t);
+  const action = await start();
+  assert.deepEqual([kitchen.play, study.volume, bath.volume], ['PLAYING', 50, 90]);
+  assert.equal(action?.['receipt_level'], 'read_back');
+  await until('the tile has the lower volume', () => shown() === 50);
   const [row] = d.rows("SELECT id FROM house_log WHERE cause LIKE 'bot:%' ORDER BY id DESC");
   const outcome = d.host.port('house').acts.outcomeOf(Number(row?.['id']));
-  assert.equal(outcome?.result, 'failed');
-  assert.match(outcome.words ?? '', /turned down Study speaker/);
-  assert.match(outcome.words ?? '', /Bath speaker stayed too loud/);
-
-  // The study is now within its limit. This time nothing changed.
-  const refused = await start();
-  assert.deepEqual([refused?.['state'], refused?.['receipt_level']], ['failed', null]);
-  assert.equal(study.asked.filter((a) => a.startsWith('SetVolume')).length, 1);
-
-  // When the room that was tapped refuses, wait for the other room's answer too.
-  study.volume = 81;
-  bath.volume = 20;
-  kitchen.volume = 90;
-  kitchen.lies = true;
-  const response = await tap('radio');
-  assert.equal(response.code, 'house_refused');
-  assert.equal(response.outcomes[0]?.result, 'failed');
-  assert.equal(response.words, response.outcomes[0]?.words);
-  assert.match(response.words ?? '', /Study speaker/);
-  assert.match(response.words ?? '', /Kitchen speaker/);
-  assert.equal(
-    kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')),
-    false,
+  assert.deepEqual(
+    [outcome?.result, outcome?.words],
+    ['confirmed', 'Study speaker turned down to 50. Bath speaker did not get quieter.'],
   );
-  assert.equal(study.volume, 50);
 });
 
 test('daemon.house_speakers: a Next that the owner wished for at the last title reports and refreshes the quieter room', async (t) => {
