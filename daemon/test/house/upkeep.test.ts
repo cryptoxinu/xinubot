@@ -45,7 +45,7 @@ test('house.upkeep: what still ends when the data folder is taken away does not 
   const { clock, log } = tempStore(t);
   const data = tempRoot(t);
   const dir = join(data, 'house');
-  const host = simulatedHost({ dir, clock, log: () => log });
+  const host = simulatedHost({ dir, clock, log: () => log, approvals: () => ({ epoch: 1, keys: [] }) });
   t.after(host.close);
   assert.equal(await host.mark(), null);
   new Things({ dir, clock }).link('fabric');

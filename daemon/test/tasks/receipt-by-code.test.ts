@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HomeView } from '../../src/bots/home-repo.ts';
 import { changeOf } from '../../src/tasks/teach/change.ts';
+import { type Codes, NO_CODES } from '../../src/tasks/teach/codes.ts';
 import { learntLine } from '../../src/tasks/teach/receipt.ts';
 import { confirmed, ownRule, voiced } from '../../src/tasks/teach/voice.ts';
 import type { TaskJson } from '../../src/tasks/schema/types.ts';
@@ -9,35 +10,41 @@ import { filesOf } from '../../src/tasks/teach/files.ts';
 import { lossOf } from '../../src/tasks/teach/loss.ts';
 import { NO_PLACES, TRAVEL, TRAVEL_WRITTEN, made, typed } from './words.ts';
 
+const codesAt = (...has: string[]): Codes => ({ has: new Set(has), wanted: [] });
+
 test('receipt-by-code: the receipt of the drawn example is made from the task', () => {
   const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
-  const coded = { ...task, sources: task.sources.map((s, i) => (i < 2 ? s : { ...s, items: ['vlt_1'] })) };
   assert.equal(
-    learntLine(coded),
+    learntLine(task, codesAt(...task.sources.slice(2).map((s) => s.id))),
     'Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates.',
   );
 });
 
-test('the receipt keeps the capitals of names, the codes that were only spoken of, and an order of the owner', () => {
+test('the receipt keeps the capitals of names, the places that have a code, and an order of the owner', () => {
   const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
   const [first] = task.sources;
   assert.ok(first);
-  const at = (labels: readonly string[], more: Partial<TaskJson> = {}): string =>
-    learntLine({
-      ...{ ...task, inputs: [], steps: [], rules: [], ...more },
-      sources: labels.map((label, n) => ({ ...first, id: `s${n}`, label })),
-    }).replace(/^Learnt as \*\*Trip search\*\*: |, then one pick\.$/gu, '');
-  const step = (text: string): Pick<TaskJson, 'steps'> => ({ steps: [{ n: 1, text, from: [] }] });
+  const at = (labels: readonly string[], more: Partial<TaskJson> = {}, codes = NO_CODES): string =>
+    learntLine(
+      {
+        ...{ ...task, inputs: [], steps: [], rules: [], ...more },
+        sources: labels.map((label, n) => ({ ...first, id: `s${n}`, label })),
+      },
+      codes,
+    ).replace(/^Learnt as \*\*Trip search\*\*: |, then one pick\.$/gu, '');
   const cars = ['Cars at Rondo', 'Kestrel'];
   assert.equal(
     at(['Award seats at Larkwing', ...cars]),
     'award seats at Larkwing and cars at Rondo and Kestrel',
   );
   assert.equal(at(['Google Flights', 'Seat Guru on Farefinch']), 'Google Flights and Seat Guru on Farefinch');
-  assert.equal(at(cars, step('Kestrel with my company codes')), 'cars at Rondo and Kestrel with your codes');
-  // These are of another place, or of nobody.
-  assert.equal(at(cars, step('Wayline with my company codes')), 'cars at Rondo and Kestrel');
-  assert.equal(at(cars, step('at Kestrel use the company code')), 'cars at Rondo and Kestrel');
+  // Place by place: one that has none is never said to have one.
+  assert.equal(at(cars, {}, codesAt('s0', 's1')), 'cars at Rondo and Kestrel with your codes');
+  assert.equal(at(cars, {}, codesAt('s1')), 'cars at Rondo and Kestrel (with your code at Kestrel)');
+  assert.equal(
+    at([...cars, 'Wayline'], {}, codesAt('s0', 's2')),
+    'cars at Rondo, Kestrel and Wayline (with your codes at Rondo and Wayline)',
+  );
   const fares = [...cars, 'Fares on Farefinch'];
   assert.equal(at(fares), 'fares on Farefinch and cars at Rondo and Kestrel');
   assert.equal(at(fares, { exact: true }), 'cars at Rondo and Kestrel and fares on Farefinch');
@@ -64,7 +71,7 @@ test('a task that looks nowhere says its first step', () => {
     typed('When I say "morning round", open my calendar, read the unread mails and tell me what matters.'),
   ];
   assert.equal(
-    learntLine(made(said).task),
+    learntLine(made(said).task, NO_CODES),
     'Learnt as **Morning round**: open your calendar and 2 more steps.',
   );
 });

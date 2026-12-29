@@ -291,7 +291,7 @@ export function requireZone(tz: string): void {
 const WORK = ['prompt', 'script', 'job', 'task'] as const;
 
 /** Registered sources that bring what strangers write. It stands here, as a signed file is judged where none is registered. */
-const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github']);
+const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github', 'linear', 'sentry']);
 /** Its runs have no tools. A group can fold several firings into one run, so one member is enough. */
 export const runsWithoutTools = (t: Trigger): boolean =>
   t.kind === 'group'
@@ -322,9 +322,9 @@ export function readAutomation(v: unknown): Automation {
   checkTrigger(a.trigger, 'trigger');
   if (runsWithoutTools(a.trigger)) {
     // Until a dedicated reader can prove which firing it serves, even a tool named github is outside.
-    if (a.tools.length > 0) refuse('GitHub notices cannot use tools', 'tools');
+    if (a.tools.length > 0) refuse('Issue and check notices cannot use tools', 'tools');
     if (a.prompt === undefined || a.gate !== undefined || a.brief === true)
-      refuse('GitHub notices need a prompt alone, without another check or task', 'automation');
+      refuse('Issue and check notices need a prompt alone, without another check or task', 'automation');
   }
   if (a.gate !== undefined) {
     if (a.prompt === undefined) refuse('only a prompt has a check before it', 'gate');
@@ -366,7 +366,7 @@ export const folderOf = ({ bot, slug: name }: AutomationId): string => `bots/${b
 export const fileOf = (id: AutomationId): string => `${folderOf(id)}/automation.json`;
 export const nameOf = ({ bot, slug: name }: AutomationId): string => `${bot}/${name}`;
 
-/** Every address that it reads, in the check, the script and the trigger. */
+/** Every address that it reads, in the check, the script, the job and the trigger. */
 export function addressesOf(a: Automation): string[] {
   const inTrigger = (t: Trigger): string[] =>
     t.kind === 'group'
@@ -375,7 +375,9 @@ export function addressesOf(a: Automation): string[] {
         ? [t.source.url]
         : [];
   const reads = [a.script, isScript(a.gate) ? a.gate : undefined].flatMap((s) => s?.reads ?? []);
-  return [...new Set([...reads, ...inTrigger(a.trigger)])];
+  const ofJob = a.job?.params['reads'];
+  const named = (Array.isArray(ofJob) ? ofJob : []).filter((x) => typeof x === 'string');
+  return [...new Set([...reads, ...named, ...inTrigger(a.trigger)])];
 }
 /** The connection behind a trigger. A registered source is given it in its parameters, always as `account`. */
 export function accountOf(t: Trigger): string | null {

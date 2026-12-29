@@ -1,6 +1,6 @@
 ---
 name: writing-for-the-owner
-description: Writing in the owner's own way for one reader.
+description: Writing as the owner writes.
 metadata:
   xinu-when: 'write this so that it sounds like me; this sounds like a robot wrote it; put it in my own words for my landlord; draft a speech in my style; make it less stiff'
   xinu-not-for: 'make that shorter; translate this; write a poem or a story; reply with yes; send it; what a word means'
@@ -43,7 +43,7 @@ Then read it aloud in your mind. Where the owner would never say it that way, sa
 
 ## 4. Hand it over
 
-Give the text and nothing around it. Below it at most two lines: what you were not sure of, and what is still missing. One
+Give the text and nothing around it. Unless told otherwise, below it at most two lines: what you were not sure of, and what is still missing. One
 version, not three. If they change something, use it for the rest of the text as well, and do not defend yours.
 
-A text that says something about others, or promises something, goes out only by the owner.
+A text that says something about others, or promises something, waits for the owner unless they told you to send it.

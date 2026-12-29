@@ -60,6 +60,18 @@ import XinuVerify
     #expect(RuleWords.subject(mara.model.denials[1]) == "exactly what you refused")
   }
 
+  /// What is signed for a mailbox of a bot, as the Mac takes it: whose it is, and from where only the owner writes.
+  @Test func aMailboxOfABotNamesFromWhereOnlyTheOwnerWrites() {
+    let none = RulesModel.Owner(bot: "mara", from: [])
+    #expect(none.value == .object(["bot": .string("mara"), "from": .array([])]))
+    let one = none.turning("me@example.com")
+    #expect(RulesModel.Owner(one.value) == one)
+    #expect(one.from == ["me@example.com"])
+    #expect(one.turning("me@example.com") == none)
+    #expect(RulesModel.Owner(.string("mara")) == nil, "it does not say from where")
+    #expect(RulesModel.Owner(.null) == nil)
+  }
+
   // MARK: Changing one
 
   /// The text on the sheet is the one that the Mac wrote down, and it says that the change loosens.
@@ -99,6 +111,18 @@ import XinuVerify
     #expect(open.model.staysHere("work") && open.stage.signing == nil, "it only takes away")
     await open.model.change("thing_setting", "local_only.work", .bool(false))
     #expect(open.model.staysHere("work") && open.stage.signing != nil)
+  }
+
+  @Test func theNumberOfMessagesADayIsAsked() async throws {
+    let open = try await opened(nil)
+    #expect(open.model.repliesPerDay == RulesModel.usualReplies)
+    await open.model.change("thing_setting", RulesModel.replies, .integer(50))
+    let sheet = try await signing(in: open)
+    await sheet.sign()
+    await open.model.read()
+    #expect(open.model.repliesPerDay == 50)
+    #expect(
+      [0, 1, 5].map(RuleWords.messages) == ["no message", "one message", "up to 5 messages"])
   }
 
   @Test func aNeverIsTakenBackWithASignature() async throws {
@@ -207,9 +231,12 @@ import XinuVerify
     #expect(RuleKind("full_access.show.kind.new") == .access)
     #expect(RuleKind("tight.untrusted") == .shares && RuleKind("grant.limit") == .shares)
     #expect(RuleKind("denial.den_1") == .refusal)
+    #expect(RuleKind("send.replies_per_day") == .count, "the page has the number to choose")
     #expect(
       RuleKind("floor.money")
         == .fixed("No bot can spend real money, with or without your OK."))
+    #expect(RuleWords.why("health.stays").contains("Apple Health"))
+    #expect(RuleWords.title("health.stays", bot: "Poppy") == "This stays off")
     #expect(
       RuleKind("floor.something_new") == .fixed("This kind of thing always needs your signature."))
   }
@@ -256,6 +283,7 @@ import XinuVerify
     }
     #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
     #expect(said("floor.invitation", reaches: true).contains("invites nobody"))
+    #expect(said("floor.invitation", reaches: true).contains("your own message told the bot"))
     #expect(said("full_access.asks.new", isFull: true).contains("more than you signed for"))
     for id in ["ask_first", "unattended_cap"] {
       #expect(said(id).contains("mode") && said(id).contains("With full access most work"))
@@ -399,7 +427,8 @@ import XinuVerify
         roster: roster, stage: open.stage, go: { _ in })
       let words = Heard(page).words.joined(separator: "\n")
       #expect(words.contains("Full access sends no messages in this version."))
-      #expect(words.contains("Such a message waits for your Send."))
+      let waits = "Such a message waits for your OK, unless a permission that you signed covers it."
+      #expect(words.contains(waits))
       #expect(!words.contains("Without it you see each message first"))
     }
   #endif

@@ -27,7 +27,7 @@ export interface AttentionItem {
   space: string | null;
   /** The kind of the card, `answer`, `result` of work that nobody asked for just now, `hand_back` or `device`. */
   kind: string;
-  /** Of a notice: its code. */
+  /** Of a notice: its code. Of a question of code whose notice can be answered: its kind. */
   class?: string;
   /** `card:<id>`, `run:<id>`, `computer:<id>:<gen>` or `device:<id>:<what>`. */
   subject: string;
@@ -35,6 +35,8 @@ export interface AttentionItem {
   asked: boolean;
   /** Of a notice: the owner has stopped the work that it tells of. */
   isStopped?: true;
+  /** Of something that was noticed: it is worth a notification by its kind and its day (R-438). */
+  isWorthIt?: true;
 }
 export type AttentionChannel = 'row' | 'card' | 'notify' | 'urgent';
 export interface AttentionDecision {

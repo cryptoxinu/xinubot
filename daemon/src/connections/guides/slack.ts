@@ -18,12 +18,17 @@ export const slackRequest = (scopes: string[]): OAuthRequest => ({
   ...{ scopes, scopeParam: 'user_scope', tokensIn: 'authed_user', client: { kind: 'own_app' } },
 });
 
+/** Where Slack leads back to. Of the addresses of a computer itself its documentation takes `localhost` alone. */
+const WAYS_BACK = LOOPBACK_PORTS.map((port) => `http://localhost:${port}`);
+/** An app of the first versions has others, and Slack turns its sign-in away until these stand there too. */
+const OLDER_APP = `under “OAuth & Permissions” its “Redirect URLs” must have ${WAYS_BACK.slice(0, -1).join(', ')} and ${WAYS_BACK.at(-1) ?? ''}`;
+
 /** What the owner's workspace is asked to make: an app that acts as the owner, reads what `scopes` say, and has no bot. */
 export const slackManifest = (scopes: readonly string[]): string =>
   JSON.stringify({
     display_information: { name: 'Xinu Bot' },
     oauth_config: {
-      redirect_urls: LOOPBACK_PORTS.map((port) => `http://localhost:${port}`),
+      redirect_urls: WAYS_BACK,
       scopes: { user: scopes },
       pkce_enabled: true,
     },
@@ -33,7 +38,7 @@ export const slackManifest = (scopes: readonly string[]): string =>
 /** An app of one workspace: another workspace makes its own. */
 export const slackGuide = (scopes: readonly string[]): SetupGuide => ({
   ...{ id: 'slack', name: 'Slack', ownedBy: 'organisation', serves: 'one_account' },
-  ...{ minutes: 5, place: 'Slack’s page for your own apps' },
+  ...{ minutes: 5, place: 'Slack’s page for your own apps', triesFirst: true },
   steps: [
     {
       kind: 'open',
@@ -43,7 +48,7 @@ export const slackGuide = (scopes: readonly string[]): SetupGuide => ({
     { kind: 'open', say: 'You see what the app may do, all filled in already. Press “Create”.' },
     {
       ...{ kind: 'enter', entry: 'client_id', secret: false },
-      say: 'You see the page of your new app. Copy what stands beside “Client ID” and paste it here.',
+      say: `You see the page of your new app. Copy what stands beside “Client ID” and paste it here. If you use an app that you made before, ${OLDER_APP}.`,
     },
     {
       ...{ kind: 'check', run: 'registration' },
@@ -60,6 +65,7 @@ export const slackGuide = (scopes: readonly string[]): SetupGuide => ({
         /invalid_client_id|bad_client_secret|invalid_client/,
         'Slack does not know this ID. Copy the “Client ID” again.',
       ],
+      [/redirect_uri/, `This app does not lead back to Xinu Bot yet: ${OLDER_APP}.`],
     ]);
   },
 });

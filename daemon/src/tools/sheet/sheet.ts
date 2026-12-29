@@ -10,7 +10,7 @@ import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { type Given, sourceOf } from '../../documents/source-of.ts';
 import type { OnlineEditor } from '../../documents/online/editor.ts';
-import { SIGNED, SOURCE, documentTool } from '../files/document-tool.ts';
+import { AGAIN, SIGNED, SOURCE, documentTool } from '../files/document-tool.ts';
 import type { WriteOperation } from '../files/document-writes.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
@@ -194,6 +194,7 @@ const WRITES: Record<string, WriteOperation> = {
         changes,
         to: { type: 'string', enum: ['in_place', 'copy'] },
         signed: SIGNED,
+        again: AGAIN,
       },
       ['source', 'baseTag', 'changes'],
     ),
@@ -205,6 +206,7 @@ const WRITES: Record<string, WriteOperation> = {
         separator?: Separator;
         to?: string;
         signed?: OwnersWord;
+        again?: string;
       };
       const [from, changes, { baseTag }] = [sourceOf(a.source), changesOf(a.changes), a];
       const how = {
@@ -212,7 +214,10 @@ const WRITES: Record<string, WriteOperation> = {
         ...(a.signed === undefined ? {} : { onSigned: a.signed }),
       };
       const isCopy = a.to === 'copy';
-      if (typeof from !== 'string') return { op: 'online', given: from, baseTag, changes, isCopy, ...how };
+      if (typeof from !== 'string') {
+        const again = a.again === undefined ? {} : { again: a.again };
+        return { op: 'online', given: from, baseTag, changes, isCopy, ...how, ...again };
+      }
       const local = localIn(changes);
       if (local.length < changes.length)
         throw new XinuError(

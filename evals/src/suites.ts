@@ -24,6 +24,7 @@ export const JOURNEYS: readonly Journey[] = [
   {
     ...{ id: 'S2', title: 'Text to a friend in the personal voice', owner: 'L23', phase: 3 },
     needsTools: ['draft_message', 'messages'],
+    whole: true,
   },
   // Seeded mail and calendar give the rows that were expected.
   {
@@ -79,6 +80,11 @@ export const JOURNEYS: readonly Journey[] = [
     ...{ id: 'S13', title: 'A figure from a workbook, and two cells changed', owner: 'L45b', phase: 3 },
     ...{ needsTools: ['sheet.edit'], whole: true },
   },
+  // One sheet for the address that the bot found, then thirty reports with no question and no request to a model.
+  {
+    ...{ id: 'S14', title: 'A system built on request', owner: 'L41a', phase: 3 },
+    ...{ needsTools: ['system.try', 'system.propose'], whole: true },
+  },
 ];
 
 /** A suite and the files that hold its tests, from the root. Lanes that built one keep it where it is. */
@@ -93,7 +99,7 @@ export const SUITES: Readonly<Record<string, readonly string[]>> = {
   idle: ['evals/test/idle/*.test.ts'],
   baseline: ['evals/test/baseline/*.test.ts'],
   morning: ['daemon/test/policy/disclosure.test.ts'],
-  cost: ['daemon/test/runtime/cost.test.ts'],
+  cost: ['daemon/test/runtime/cost.test.ts', 'evals/test/cost/*.test.ts'],
   recovery: ['daemon/test/engine/recovery.test.ts'],
   protocol: ['daemon/test/gateway/reconnect.test.ts', 'daemon/test/gateway/stream.test.ts'],
   sync: ['evals/test/sync/*.test.ts'],

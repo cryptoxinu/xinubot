@@ -1,12 +1,14 @@
 import type { Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import { putNotice } from '../../engine/health.ts';
+import { putQuestion } from '../../gateway/asked.ts';
 import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
-import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
+import { amountsIn, secondOf, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
@@ -242,41 +244,31 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   const of = (s.unsure ? [] : s.of)
     .flatMap((f) => ledger.current(t, f.id) ?? [])
     .filter((f) => !ledger.isHidden(t, f.id));
-  const there = of[0] ?? (s.isEnd === true ? null : ledger.inForce(t, s));
-  const other =
-    there !== null &&
-    !ledger.isHidden(t, there.id) &&
-    !ledger.same(t, there.value, s.value) &&
-    ledger.saidAt(t, there) <= m.at;
-  if (s.unsure && other && !s.past) return null;
+  const next = factOf(t, ledger, g, s, m);
+  const there = of[0] ?? (s.isEnd === true ? null : ledger.matching(t, next));
+  const same = there !== null && ledger.same(t, there.value, s.value);
+  const other = there !== null && !same && !ledger.isHidden(t, there.id) && ledger.saidAt(t, there) <= m.at;
+  // A guess neither changes a value nor confirms one that a forget brought back.
+  if (s.unsure && !s.past && (other || same)) return null;
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   const starts = s.starts === undefined ? {} : { from: s.starts };
   // "It is over" is history itself once the owner has said the thing anew.
   const isStale = s.isEnd === true && of.length > 0 && of.every((f) => ledger.saidAt(t, f) > m.at);
   const fact = {
-    ...{ ...factOf(t, ledger, g, s, m), beside: of.map((f) => f.id), ...starts },
+    ...{ ...next, beside: of.map((f) => f.id), ...starts },
     ...(isStale ? { validTo: m.at } : {}),
   };
-  if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)
-    return doubted(
-      t,
-      ledger,
-      g,
-      there,
-      s.isEnd === true
-        ? isOver(there, m)
-        : { ...fact, beside: [...new Set([there.id, ...fact.beside])], instead: there.id },
-      m,
-    );
   // What was said after these words stands.
   const over = of.filter((f) => s.settled?.includes(f.id) === true && ledger.saidAt(t, f) <= m.at);
   const instead = s.isEnd === true ? undefined : over[0];
   const kept = ledger.write(t, instead === undefined ? fact : { ...fact, instead: instead.id });
   for (const f of over) if (ledger.read(t, f.id)?.validTo === null) finish(t, ledger, f, m);
   // For when the owner has what they said here forgotten: then it was no end of these.
-  for (const { id } of over)
-    if (id !== kept.id)
-      ledger.audit(t, { op: ENDED_BY_ANSWER, target: id, after: kept.id, origin: 'system' });
+  for (const f of over)
+    if (f.id !== kept.id) {
+      ledger.audit(t, { op: ENDED_BY_ANSWER, target: f.id, after: kept.id, origin: 'system' });
+      settled(t, ledger, g, f, kept.id, fact);
+    }
   const isClosed = s.isEnd === true && over.length > 0;
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };
@@ -409,17 +401,17 @@ const KEEP_BOTH = 'Keep both';
 const KEEP_ALL = 'Keep all of them';
 export const NONE_OF_THEM = 'None of them';
 
+/** The yes on a card of an earlier version, which asked before a new value took the place of an old one. */
 export const REPLACE = 'Replace';
-const LEAVE = 'Leave it';
-/** The one question that a statement of the owner can bring (R-305): outside text was read before they said it. */
-function doubted(t: Tx, ledger: Ledger, g: Group, there: Fact, fact: NewFact, m: Said): Result {
-  const what = `${there.subject === 'owner' ? 'your' : `${there.subject},`} ${spoken(there.predicate)}`;
-  const prompt =
-    fact.value === NONE_VALUE
-      ? `I know of ${what}: "${there.value}". Is that no longer so?`
-      : `I know of ${what}: "${there.value}". Replace it with "${fact.value}"?`;
-  const id = question(t, ledger, g, prompt, [REPLACE, LEAVE], { do: 'replace', fact, messageId: m.id });
-  return { messageId: m.id, id, status: 'asked' };
+/** The kind of all questions of this part. */
+export const MEMORY = 'memory';
+/** What a question is about: the rows that it may change, and to what. */
+function about(p: Pending): unknown[] {
+  if (p.do === 'replace') return [p.do, p.fact.instead ?? '', p.fact.value];
+  if (p.do === 'sheet') return [p.do, p.ref];
+  const ids = [...new Set(Object.values(p.options).flat())].sort();
+  if (p.do === 'amend') return [p.do, ids, p.fact.value];
+  return [p.do, ids, ...(p.do === 'audience' ? [p.to] : [])];
 }
 /** A card whose answer goes on with what waits. */
 export function question(
@@ -430,10 +422,16 @@ export function question(
   options: string[],
   pending: Pending,
 ): string {
-  const id = t.putCard({
-    ...{ kind: 'question', threadId: g.threadId, createdBy: 'engine', labels: g.labels },
-    body: { prompt, options, allowFreeText: false },
-  });
+  const asks = JSON.stringify([g.threadId, about(pending)]);
+  const older = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN cursors x ON x.stream = 'card:' || c.id AND x.account_id = 'question:${MEMORY}'
+       WHERE c.state = 'open' AND x.position ->> '$.asks' = ?`,
+    )
+    .all([sha256Hex(asks)]);
+  const id = putQuestion(t, { kind: MEMORY, asks, threadId: g.threadId, labels: g.labels, prompt, options });
+  // The new card asks it now, so nobody waits for a word on the older one.
+  for (const c of older) ledger.audit(t, { op: 'answered', target: String(c['id']), origin: 'system' });
   ledger.audit(t, { op: 'asked', target: id, after: JSON.stringify(pending), origin: 'owner' });
   return id;
 }

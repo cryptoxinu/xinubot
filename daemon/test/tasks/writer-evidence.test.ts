@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readTask } from '../../src/tasks/schema/check.ts';
-import { madeOf, titleFrom } from '../../src/tasks/teach/proposal.ts';
-import { learntLine } from '../../src/tasks/teach/receipt.ts';
+import { madeOf, missedBy, titleFrom } from '../../src/tasks/teach/proposal.ts';
 import { saidIn } from '../../src/tasks/teach/said.ts';
 import { proposalIn } from '../../src/tasks/teach/writer.ts';
 import { NO_PLACES, TASK_ID, TRAVEL, TRAVEL_WRITTEN, blocks, made, typed } from './words.ts';
@@ -94,7 +93,6 @@ test('a secret in a teaching sentence is a reference with the vault, and nothing
   const kept = made([said]);
   assert.deepEqual(kept.task.sources[0]?.items, ['vlt_rondo']);
   assert.deepEqual(kept.notSure, []);
-  assert.match(learntLine(kept.task), /with your codes/);
 
   const bare = typed('Whenever I ask for cars, look at Rondo and use the company code RX-88213-K there.');
   assert.ok(!bare.words.includes('88213'));
@@ -147,6 +145,48 @@ test('writer-evidence: what the owner has refused is a rule, also when the write
     const look = { sources: [], rules: [], steps: [{ words: 'compare them' }, { words: 'look at Kestrel' }] };
     assert.ok(ban(look, words)[1]?.includes('look at Kestrel'), last);
   }
+});
+
+test('writer-evidence: one word that the writer has left out is enough to be asked for, and kept when it stays out', () => {
+  const words = 'Whenever I ask for a car, look for cars at Rondo with my codes. Compare. Never book.';
+  const said = [typed(words)];
+  const whole = [{ messageId: 'msg_1', start: 0, end: words.length }];
+  const o = { id: TASK_ID, places: NO_PLACES, at: 0, taken: new Set<string>(), madeBy: 'owner' as const };
+  const p = {
+    ...{ ...TRAVEL_WRITTEN, title: 'Car', when: 'Whenever I ask for a car', inputs: [] },
+    ...{ sources: [{ label: 'cars at Rondo', name: 'Rondo' }], steps: [], rules: [] },
+  };
+  const left = madeOf(p, said, { ...o, whole });
+  assert.deepEqual(left.missed, ['look for cars at Rondo with my codes', 'Compare', 'Never book']);
+  assert.deepEqual(left.missed, missedBy(p, said));
+  assert.deepEqual(
+    [left.task.steps.map((s) => s.text), left.task.rules.map((r) => r.words)],
+    [['look for cars at Rondo with my codes', 'Compare'], ['Never book']],
+  );
+  // That one looks there is said with the place, so nothing of this is left out.
+  const steps = [{ words: 'cars at Rondo with my codes', source: 'cars at Rondo' }, { words: 'Compare' }];
+  assert.deepEqual(missedBy({ ...p, steps, rules: [{ words: 'Never book' }] }, said), []);
+});
+
+test('writer-evidence: a moment that the writer tells in its own words is kept in those of the owner, and is no step', () => {
+  const read = (words: string) => {
+    const said = [typed(words)];
+    const whole = [{ messageId: 'msg_1', start: 0, end: words.length }];
+    const o = { id: TASK_ID, places: NO_PLACES, at: 0, taken: new Set<string>(), madeBy: 'owner' as const };
+    const p = {
+      ...{ ...TRAVEL_WRITTEN, title: 'Meal plan', when: 'Whenever I ask for a meal plan', inputs: [] },
+      ...{ sources: [{ label: 'Ladle' }], steps: [], rules: [] },
+    };
+    const { task, missed } = madeOf(p, said, { ...o, whole });
+    return [task.when, task.steps.map((s) => s.text), task.rules.map((r) => r.words), missed];
+  };
+  assert.deepEqual(read('I would like it if you kept to this: for a meal plan, check Ladle.'), [
+    'I would like it if you kept to this: for a meal plan',
+    ...[[], [], []],
+  ]);
+  // What is a rule stays one, and what the writer said nothing of is handed back.
+  assert.deepEqual(read('Never order anything: for a meal plan, check Ladle.')[2], ['Never order anything']);
+  assert.deepEqual(read('Keep to this: with my codes, check Ladle.')[3], ['with my codes']);
 });
 
 test('writer-evidence: a number with a comma is kept whole, whether the writer leaves it out or is away', () => {

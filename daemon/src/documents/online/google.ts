@@ -218,7 +218,8 @@ export function openGoogleSheet(bytes: Buffer, today: string): Book {
     const whole = { rows: count(size['rowCount']), columns: count(size['columnCount']) };
     // One that holds a single chart, or a table of a data warehouse, has no cells.
     const isGrid = (text(about['sheetType']) || 'GRID') === 'GRID';
-    entries.push({ name, hidden: about['hidden'] === true, part: isGrid ? name : null });
+    const visibility = about['hidden'] === true ? 'hidden' : 'visible';
+    entries.push({ name, visibility, part: isGrid ? name : null });
     const grid = new Grid(name, shared, room);
     const data = list(sheet['data']);
     const seen: Seen = { filled: new Set(), olds: new Map(), marks: new Map() };

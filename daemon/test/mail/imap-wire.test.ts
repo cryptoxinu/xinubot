@@ -91,11 +91,16 @@ test('imap.wire: no text of a stranger is a command', () => {
 test('imap.parts: what a mail is made of, whose name may be written in each of three ways', async () => {
   assert.equal(nameOfBox('Entw&APw-rfe &- mehr'), 'Entwürfe & mehr');
   const of = async (s: string) => partsOf((await values(s))[0]);
+  assert.deepEqual(await of('("TEXT" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL NIL)'), [
+    {
+      ...{ section: '1', type: 'text/plain', name: '', charset: 'utf-8', encoding: '7bit', octets: 12 },
+      ...{ isAttached: false, disposition: '', contentId: '' },
+    },
+  ]);
+  const [picture] = await of('("IMAGE" "png" NIL "<logo>" NIL "base64" 78 NIL ("INLINE" NIL) NIL NIL)');
   assert.deepEqual(
-    await of('("TEXT" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL NIL)'),
-    [...[{ section: '1', type: 'text/plain', name: '', charset: 'utf-8', encoding: '7bit', octets: 12 }]].map(
-      (p) => ({ ...p, isAttached: false }),
-    ),
+    [picture?.disposition, picture?.contentId, picture?.isAttached],
+    ['inline', '<logo>', false],
   );
   const text = (type: string): string =>
     `("text" "${type}" NIL NIL NIL "quoted-printable" 9 1 NIL NIL NIL NIL)`;

@@ -6,9 +6,10 @@ import { type Ability, type Kind, type Value, isTold } from './model.ts';
 /**
  * What a change of a value is. `turn`: on or off, open or closed, locked, somebody there, an alarm; it is an event.
  * `word`: another word of a thing, for the log. `number`: a reading or a position, which moves all the time: only the
- * present one is kept, and the log takes one now and then.
+ * present one is kept, and the log takes one now and then. `reading`: we only know more or less of it than before, so
+ * the present one is kept, but nobody did anything.
  */
-export type News = 'turn' | 'word' | 'number';
+export type News = 'turn' | 'word' | 'number' | 'reading';
 
 /** What is less than this is noise and is kept back for a while (R-471, point 6). */
 const WATTS = { least: 2, most: 10, share: 0.05 } as const;
@@ -25,7 +26,7 @@ const WATCHED: ReadonlySet<Kind> = new Set<Kind>(['lock', 'garage', 'gate', 'ala
 
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const equal = (a: Json, b: Json): boolean => canonical(a) === canonical(b);
+export const isSameValue = (a: Json, b: Json): boolean => canonical(a) === canonical(b);
 const canonical = (v: Json): string =>
   isObject(v) ? JSON.stringify(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : JSON.stringify(v);
 
@@ -38,13 +39,17 @@ export function newsOf(
   at: number,
 ): News | null {
   const was = before?.value;
-  if (was !== undefined && equal(was, next)) return null;
+  if (ability === 'media') {
+    const [then, now] = [was === undefined ? undefined : filledIn(next, was), filledIn(was, next)];
+    if (then !== undefined && isSameValue(then, now)) return 'reading';
+    return playIn(then) === playIn(now) ? 'number' : 'word';
+  }
+  if (was !== undefined && isSameValue(was, next)) return null;
   if (ability === 'power' || ability === 'lock') return 'turn';
   if (ability === 'mode') return kind === 'alarm' ? 'turn' : 'word';
   if (ability === 'vacuum' || ability === 'camera') return 'word';
   const [a, b] = [isObject(was) ? was : {}, isObject(next) ? next : {}];
   if (ability === 'cover') return isShut(a) === isShut(b) ? 'number' : 'turn';
-  if (ability === 'media') return a['play'] === b['play'] ? 'number' : 'word';
   if (ability === 'sensor' && TURNS.some((n) => a[n] !== b[n])) return 'turn';
   // That it is not known any more is no noise.
   if (next === null || was === undefined || before === undefined || at - before.at >= QUIET_MS)
@@ -62,6 +67,18 @@ export function newsOf(
     return step(x, Math.abs(y - x));
   });
   return isMoved ? 'number' : null;
+}
+const playIn = (v: Value | undefined): Json | undefined => (isObject(v) ? v['play'] : undefined);
+/** What a speaker plays or who plays along it cannot always say. Nobody has turned it then, so what it said last fills it. */
+export function filledIn(was: Value | undefined, next: Value): Value {
+  if (!isObject(next)) return next;
+  const { muted, ...said } = next;
+  const left = [
+    ...(next['play'] === undefined ? ['play', 'title', 'by', 'radio'] : []),
+    ...(next['with'] === undefined ? ['with'] : []),
+  ];
+  const kept = Object.entries(isObject(was) ? was : {}).filter(([k]) => left.includes(k));
+  return { ...Object.fromEntries(kept), ...said, ...(muted === true ? { muted } : {}) };
 }
 /** What nobody may miss one change of, however often it comes: a way in, an alarm, and what warns of fire, gas or water. */
 export function isNeverLeftOut(kind: Kind, ability: Ability, was: Value | undefined, next: Value): boolean {
@@ -96,6 +113,7 @@ export interface LogRow {
   tTap?: number;
   tIn?: number;
   leftOut?: number;
+  afterSilence?: boolean;
 }
 /**
  * The highest number that this process has given to a row. A late answer, an end that is kept and a card know their row by
@@ -106,13 +124,14 @@ export function writeLog(t: Tx, l: LogRow): number {
   const row = t
     .prepare(
       `INSERT INTO house_log
-         (id, at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at)
-       VALUES (max(?11, (SELECT COALESCE(max(id), 0) FROM house_log)) + 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1)
+         (id, at, part_id, ability, value_from, value_to, cause, t_tap, t_in, result, left_out, created_at, after_silence)
+       VALUES (max(?11, (SELECT COALESCE(max(id), 0) FROM house_log)) + 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?1, ?12)
        RETURNING id`,
     )
     .get([
       ...[l.at, l.part, l.ability, l.from === null ? null : JSON.stringify(l.from), JSON.stringify(l.to)],
       ...[l.cause, l.tTap ?? null, l.tIn ?? null, l.result, l.leftOut ?? null, highest],
+      l.afterSilence === true ? 1 : 0,
     ]);
   highest = Number(row?.['id']);
   return highest;

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { expire } from '../../src/connectors/telegram/bot/age.ts';
 import type { BotMessage } from '../../src/connectors/telegram/bot/methods.ts';
 import { telegramPlace } from '../../src/connectors/telegram/bot/purge.ts';
 import {
@@ -9,6 +8,7 @@ import {
   digestsOf,
   dropDeleted,
   dropMessages,
+  dropOlder,
   editMessage,
   hasWithheld,
   keepMessage,
@@ -22,10 +22,10 @@ import {
 import { masker } from '../../src/connectors/shared/mask.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { Tx } from '../../src/store/index.ts';
+import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
+const DAY = 24 * 60 * 60_000;
 const A = { id: 'acc_01JZ0000000000000000000000', space: 'personal' };
 const mask = masker(new PatternRedactor());
 
@@ -105,75 +105,15 @@ test('tg.store_withheld: what was set aside answers nothing until its own chat w
   );
 });
 
-test('tg.retention: day 91 is gone; with no days the words go within the hour and the row within the day', async (t) => {
+test('tg.retention: what is older than the days that are kept is gone, with the search for it', (t) => {
   const x = lab(t);
   const now = x.s.clock.now();
   x.keep(x.message('1', 'Of old.', { at: now - 91 * DAY }));
   x.keep(x.message('1', 'Of late.', { at: now - 89 * DAY }));
   x.tx((r) => {
-    expire(r, { id: A.id, keepDays: 90 }, now);
+    dropOlder(r, A.id, now - 90 * DAY);
   });
   assert.deepEqual([x.texts(), x.found('old')], [['Of late.'], []]);
-
-  const y = lab(t);
-  const m = y.message('1', 'Canary.');
-  y.keep(m);
-  await y.s.clock.advance(HOUR + 1);
-  const expired = (): void =>
-    y.tx((r) => {
-      expire(r, { id: A.id, keepDays: 0 }, y.s.clock.now());
-    });
-  expired();
-  assert.deepEqual([y.texts(), y.found('canary')], [[''], []]);
-  // An edit that comes later brings no word back, and the message is no new one.
-  y.tx((r) => {
-    editMessage(r, A.id, { ...m, text: 'Canary again.' }, { mask, now: y.s.clock.now() });
-  });
-  assert.deepEqual([y.texts(), y.keep(m)], [[''], false]);
-  await y.s.clock.advance(DAY);
-  expired();
-  assert.deepEqual(y.texts(), []);
-});
-
-test('tg.zero_days_firing: with no days the words go once all that they started is over, and not before', async (t) => {
-  const x = lab(t);
-  const [asked, both, nobodys] = ['Asked.', 'Asked twice.', 'Of nobody.'].map((s) => x.message('1', s));
-  for (const m of [asked, both, nobodys]) if (m !== undefined) x.keep(m);
-  const occ = (n: number): string => `occ_${String(n).padStart(26, '0')}`;
-  const put = (
-    id: number,
-    m: BotMessage | undefined,
-    state: string,
-    more: { by?: string; into?: number } = {},
-  ) =>
-    x.tx((r) =>
-      r
-        .prepare(
-          `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, folded_into, created_at)
-           VALUES (?, 'primary', ?, ?, 1, ?, ?, ?)`,
-        )
-        .run([
-          ...[occ(id), more.by ?? 'one', `m1:telegram:${A.id}:1:${m?.id ?? ''}`, state],
-          ...[more.into === undefined ? null : occ(more.into), x.s.clock.now()],
-        ]),
-    );
-  const state = (id: number, to: string): void =>
-    x.tx((r) => void r.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([to, occ(id)]));
-  put(1, asked, 'running');
-  put(2, both, 'coalesced', { into: 1 });
-  put(3, both, 'done', { by: 'two' });
-  const after = async (ms: number): Promise<unknown[]> => {
-    await x.s.clock.advance(ms);
-    x.tx((r) => {
-      expire(r, { id: A.id, keepDays: 0 }, x.s.clock.now());
-    });
-    return x.texts();
-  };
-  assert.deepEqual(await after(2 * 60_000), ['Asked.', 'Asked twice.', 'Of nobody.']);
-  state(1, 'done');
-  assert.deepEqual(await after(0), ['', '', 'Of nobody.']);
-  // Whatever still runs, and without any firing: an hour at the latest, looked at each minute.
-  assert.deepEqual(await after(56 * 60_000 + 1), ['', '', '']);
 });
 
 test('tg.store_size: never more than the limit is kept, not even until the night, and the oldest go first', (t) => {
@@ -243,13 +183,41 @@ test('tg.forget_chat_rows: a chat is forgotten with its rows and its name, by a 
   );
 });
 
+test('tg.purged_before: what was purged before it had a mark of its own is marked by the update', (t) => {
+  const shipped = shippedMigrations();
+  const mine = shipped.findIndex((m) => m.name.includes('_a_purged_telegram_message'));
+  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  old.raw((db) => {
+    const put = db.prepare(
+      `INSERT INTO telegram_messages (seq, account_id, chat_id, message_id, at, sender, chat_title, text, labels,
+         withheld, created_at) VALUES (?, ?, '1', ?, 1, '', ?, '', '{}', 0, 1)`,
+    );
+    put.run(1, A.id, '101', '');
+    put.run(2, A.id, '102', 'Friend 1');
+  });
+  const now = tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) });
+  const seen = now.store.tx((r) => messagesSince(r, A.id, 0, 9).map((m) => m.id));
+  assert.deepEqual(seen, ['102']);
+});
+
 test('tg.service_delete_restore: a set from before a deletion holds the message, and the line of the ledger takes it out again', (t) => {
   const x = lab(t);
   const [gone, stays] = [x.message('1', 'Canary.'), x.message('1', 'Stays.')];
   x.keep(gone);
   x.keep(stays);
   const digests = x.tx((r) => digestsOf(r, A.id, '1', [gone.id]));
-  assert.ok(!digests.join().includes(gone.id));
+  // Digests and nothing else. Three figures of an id can stand in one by chance, so their absence would say nothing.
+  assert.equal(digests.length, 1);
+  assert.match(digests.join(), /^[0-9a-f]{64}$/);
+  assert.deepEqual(
+    digests,
+    x.tx((r) => digestsOf(r, A.id, '1', [gone.id])),
+    'the same id is known again',
+  );
+  assert.notDeepEqual(
+    digests,
+    x.tx((r) => digestsOf(r, A.id, '1', [stays.id])),
+  );
   x.tx((r) => {
     dropDeleted(r, { account: 'acc_01JZ0000000000000000000009', digests });
   });

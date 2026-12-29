@@ -5,19 +5,23 @@ import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { AUTOMATION_CHANGED_SINCE, AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
+import type { Tool } from '../tools/types.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
+import { hasActed } from './acts.ts';
+import { keepsPending } from './triggers/kinds.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
-import { count, deliver, deliveredBy, openResults } from './delivery.ts';
+import { count, deliver, deliveredBy, leftWaiting, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
   type Tried,
   foldedIn,
   isUnknownTooLong,
+  giveBack,
   labelsOfAll,
   markKnown,
   markUnknown,
@@ -25,14 +29,25 @@ import {
   putOff,
   retryBooking,
   retryOf,
+  runAgain,
   saveState,
   splitOff,
   stateAccount,
   triggerKeys,
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { awayOf, findJob, isOfBot, isOnTime, isTold, namesOf, recheck } from './registries.ts';
-import { REFUSED, type Refusal, isOurs } from './right.ts';
+import {
+  type Over,
+  type StillTrue,
+  awayOf,
+  findJob,
+  isOfBot,
+  isOnTime,
+  isTold,
+  namesOf,
+  recheck,
+} from './registries.ts';
+import { REFUSED, type Refusal, isOurs, mayRepeat } from './right.ts';
 import {
   type Occurrence,
   type OccurrenceState,
@@ -42,14 +57,25 @@ import {
   patchStored,
   readOccurrence,
 } from './rows.ts';
-import { type Ended, type Wanted, isWithoutTools, queueRun, takePending } from './runs.ts';
+import {
+  type Ended,
+  type Wanted,
+  hasOnlyLooked,
+  isWithoutTools,
+  queueRun,
+  takeBefore,
+  takePending,
+} from './runs.ts';
 import { tappedOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
-import type { Found } from './works.ts';
+import type { Found, WorkKeys } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
+/** So long code waits for its sandbox when a model has the money to do its work in its place. */
+const HANDED_AFTER_MS = 60 * 60_000;
+const NO_SANDBOX = 'sandbox_unavailable';
 const MOST_NAMES = 3;
 const LONGEST_ANSWER = 20_000;
 const BUDGET_HITS = 2;
@@ -84,11 +110,13 @@ export class Outcomes {
   readonly #p: Parts;
   readonly #holds: StoredHolds;
   readonly #versions: Versions;
+  readonly #tools: () => readonly Tool[];
 
-  constructor(p: Parts, o: { holds: StoredHolds; versions: Versions }) {
+  constructor(p: Parts, o: { holds: StoredHolds; versions: Versions; tools: () => readonly Tool[] }) {
     this.#p = p;
     this.#holds = o.holds;
     this.#versions = o.versions;
+    this.#tools = o.tools;
   }
 
   /** The deferred keys wait by themselves even when the work on the others failed. */
@@ -103,6 +131,7 @@ export class Outcomes {
   /** The code of a firing has answered. A run that is wanted is given by its id. */
   found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>, tried: Tried): string | null {
     const given = this.#split(t, asked, tried, found.later);
+    const before = goneBefore(given.all, found.worked);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
@@ -115,7 +144,7 @@ export class Outcomes {
     t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(labels), first.id]);
     const o = { ...first, labels };
     const f = { ...given, all: [o, ...others] };
-    const state = found.state === undefined ? {} : { state: found.state };
+    const kept = { ...(found.state === undefined ? {} : { state: found.state }), before };
     if (found.is === 'gate') {
       if (f.a.brief === true && (!found.wake || !this.#mayAskNow(t, f))) {
         this.#morning(t, f, [], found.sections ?? NO_SECTIONS);
@@ -127,29 +156,50 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...state });
+      const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
     if (found.wake !== undefined)
-      return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...state });
+      return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
     const job = findJob(f.a.job?.runner ?? '');
-    const may = job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire';
+    const isUnsafe = found.toldIfStopped === true;
+    const may = isUnsafe ? 'fire' : (job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire');
     if (may !== 'fire') {
       if (may === 'skip') move(this.#p, t, o.id, 'skipped', { reason: 'not_now' });
       else putOff(t, o.id, may.moveTo);
       return null;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
-    if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      // A static report cannot drop just the part about a lost input. A rebuilt card can.
-      // Booking retries have their own key, separate from the firings checked at delivery.
-      const inputs = cards.length > 0 && retryOf(o) === undefined ? found.worked : undefined;
-      const still = atDelivery(t, f, inputs);
-      if (still.unknown === true) {
+    // What is not safe now is so whether or not what started it still holds.
+    const isChecked = !isUnsafe && (cards.length > 0 || found.cardAtDelivery !== undefined);
+    if (found.result === 'report' && isChecked) {
+      const hasRun = found.over === undefined;
+      // What the work was not given cannot stand in its words. A rebuilt card is asked for with all of them.
+      const notGiven = cards.length > 0 ? before : [];
+      const still = atDelivery(t, f, notGiven);
+      if (still.unknown === true && hasRun) {
+        // What is free finds the same again. Any other would do twice what it has done.
+        if (found.state !== undefined && !mayRepeat(f.a)) saveState(this.#p, t, f.s, found.state);
         this.#keptBack(t, f);
         return null;
       }
-      const lost = inputs?.some((key) => !still.keys.includes(key) && !still.eventKeys?.includes(key));
-      const made = still.isGone || lost ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      // A static report cannot drop just the part about a lost input. A rebuilt card can.
+      const lost = cards.length > 0 ? lostIn(still, f.all, notGiven) : [];
+      if (lost.length > 0) {
+        // The others are told of all the same, by a new look that knows nothing of the one that has gone.
+        f.all = this.#without(t, f.all, lost);
+        // One that did nothing says only that, and it is true of the others.
+        if (hasRun) {
+          if (mayRepeat(f.a)) giveBack(t, f.all[0]?.id ?? o.id);
+          else this.#doneUntold(t, f, found.state);
+          return null;
+        }
+      }
+      if (still.isGone && cards.length > 0 && hasRun && !mayRepeat(f.a)) {
+        this.#doneUntold(t, f, found.state, 'all');
+        return null;
+      }
+      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
         return null;
@@ -157,12 +207,7 @@ export class Outcomes {
       if (made !== undefined) {
         // A folded card can omit even the first booking. Keep its delivery on a key it actually showed.
         const missing = f.all.filter((x) => !made.keys.includes(x.key)).map((x) => x.key);
-        if (missing.length > 0) {
-          const shown = splitOff(t, f.all, missing);
-          const omitted = f.all.find((x) => !shown.some((y) => y.id === x.id));
-          if (omitted !== undefined) move(this.#p, t, omitted.id, 'gated_out', { reason: CHANGED });
-          f.all = shown;
-        }
+        if (missing.length > 0) f.all = this.#without(t, f.all, missing);
         cards.push(made.card);
         const head = f.all[0] ?? o;
         head.labels = unionLabels(unionLabels(head.labels ?? NONE, found.labels ?? NONE), made.labels);
@@ -174,13 +219,61 @@ export class Outcomes {
     }
     const ids = deliver(this.#p, t, f, cards);
     if (found.over !== undefined) {
-      move(this.#p, t, o.id, 'skipped', { reason: found.over });
-      if (found.over === 'missed') this.#endOnce(t, f);
+      this.#over(t, f, found.over);
       return null;
     }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
+  }
+
+  /** It ends here, and its cards have said what there is to say. */
+  #over(t: Tx, f: Fired, why: Over): void {
+    if (why === 'failed' || why === 'not_known')
+      return this.#badly(t, f, why, { mayAgain: false, isTold: true });
+    const [o] = f.all;
+    if (o !== undefined) move(this.#p, t, o.id, why === 'changed' ? 'gated_out' : 'skipped', { reason: why });
+    if (why === 'missed') this.#endOnce(t, f);
+  }
+
+  /**
+   * One of its connections stopped while it was at work, and it has found something. Work that is free looks again once the
+   * connection is back. Any other does not run twice: its report goes out, or the owner hears that there was something.
+   */
+  heldMeanwhile(
+    t: Tx,
+    asked: Fired,
+    found: Extract<Found, { is: 'gate' | 'job' }>,
+    tried: Tried,
+  ): string | null {
+    const [o] = asked.all;
+    if (mayRepeat(asked.a)) {
+      if (o !== undefined) giveBack(t, o.id);
+      return null;
+    }
+    if (found.is === 'job' && found.wake === undefined) return this.found(t, asked, found, tried);
+    this.#doneUntold(t, this.#split(t, asked, tried, found.later), found.state, 'held');
+    return null;
+  }
+
+  /** These have gone and are over. The others stay one firing, in the row that is at work. */
+  #without(t: Tx, all: readonly Occurrence[], gone: readonly string[]): Occurrence[] {
+    const stay = splitOff(t, all, gone);
+    const head = all.find((x) => !stay.some((y) => y.id === x.id));
+    if (head !== undefined) move(this.#p, t, head.id, 'gated_out', { reason: CHANGED });
+    return stay;
+  }
+  /** Its code has run and does not run twice, and its words may speak of something that has gone since. */
+  #doneUntold(t: Tx, f: Fired, state: Json | undefined, why: keyof typeof UNTOLD = 'part'): void {
+    const names = why === 'all' ? '' : namesIn(t, f, ' Look for yourself: ');
+    this.tell(
+      t,
+      f.s,
+      'automation_failed',
+      `“${f.a.name}” has run, but ${UNTOLD[why]}. So its result was not sent.${names}`,
+      labelsOfAll(f.all, NONE),
+    );
+    this.#well(t, f, 'done', 0, state);
   }
 
   /**
@@ -190,9 +283,11 @@ export class Outcomes {
    */
   notKnown(t: Tx, f: Fired, tried: Tried): boolean {
     const { all } = f;
-    const away = all.filter((o) => awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all');
-    markKnown(t, away);
-    const asked = all.filter((o) => !away.includes(o));
+    const kept = all.filter(
+      (o) => keepsPending(t, f.s, f.a, o.key) || awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all',
+    );
+    markKnown(t, kept);
+    const asked = all.filter((o) => !kept.includes(o));
     const over = markUnknown(t, asked, tried).filter((o) => isUnknownTooLong(o, tried.now));
     if (over.length < all.length) {
       if (over.length === 0) return true;
@@ -204,10 +299,37 @@ export class Outcomes {
     this.#unconfirmed(t, { ...f, all: over });
     return false;
   }
-  #unconfirmed(t: Tx, f: Fired): void {
+  /**
+   * There is no sandbox for its code. That is tried again and again, so this waits for it, and what fires meanwhile is
+   * one with it. False: that is over, and the owner has been told or a model does the work this once.
+   */
+  noSandbox(t: Tx, f: Fired, tried: Tried): boolean {
+    const { now } = tried;
+    // It has nothing to do with the network.
+    const all = markUnknown(t, f.all, { ...tried, isOffline: false });
+    if (hasModel(f.a) && !wasHanded(t, f.s, now)) {
+      if (all.every((o) => now - (o.unknownSince ?? now) < HANDED_AFTER_MS)) return true;
+      this.failed(t, f, NO_SANDBOX, tried);
+      return false;
+    }
+    if (!all.some((o) => isUnknownTooLong(o, now))) return true;
+    this.withoutSandbox(t, f);
+    return false;
+  }
+  /** It waited for its sandbox until it was too late. Nobody would miss a report that they do not know of. */
+  withoutSandbox(t: Tx, f: Fired): void {
     this.tell(
       ...([t, f.s, 'automation_failed'] as const),
-      `“${f.a.name}” did not start: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” did not run: the sandbox of this Mac, in which its code runs, was off for too long. It is tried again at its next time.`,
+    );
+    this.#badly(t, f, NO_SANDBOX, { isTold: true });
+  }
+  #unconfirmed(t: Tx, f: Fired): void {
+    const [o] = f.all;
+    const hasBegun = o !== undefined && findJob(f.a.job?.runner ?? '')?.hasBegun?.(t, o) === true;
+    this.tell(
+      ...([t, f.s, 'automation_failed'] as const),
+      `“${f.a.name}” did not ${hasBegun ? 'go on' : 'start'}: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#badly(t, f, 'not_known', { isTold: true });
@@ -253,7 +375,7 @@ export class Outcomes {
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, asked: Fired, reason: string, tried: Tried, later?: readonly string[]): string | null {
+  failed(t: Tx, asked: Fired, reason: string, tried: Tried, { later, worked }: WorkKeys = {}): string | null {
     const f = this.#split(t, asked, tried, later);
     const [o] = f.all;
     if (o === undefined) return null;
@@ -272,16 +394,12 @@ export class Outcomes {
         'automation_failed',
         `To let ${s.bot} update the pipeline, add it to writers in spaces/${s.space}/trackers/pipeline.yaml and confirm the edit.`,
       );
-    if ((a.script === undefined && a.task === undefined) || a.budget.perRunMicro === 0) {
+    if (!hasModel(a)) {
       this.#badly(t, f, reason);
       return null;
     }
-    const at = [stateAccount(s), REPAIR];
-    const last = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at)?.[
-      'position'
-    ];
     const now = this.#p.clock.now();
-    if (last !== undefined && now - Number(last) < REPAIR_EVERY_MS) {
+    if (wasHanded(t, s, now)) {
       move(this.#p, t, o.id, 'failed', { reason });
       patchStored(t, s, { failures: s.failures + 1 });
       this.#holds.add(t, s, 'check_failed');
@@ -289,11 +407,12 @@ export class Outcomes {
     }
     t.prepare(
       'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-    ).run([...[...at, String(now), now]]);
+    ).run([stateAccount(s), REPAIR, String(now), now]);
     const code =
       a.script === undefined ? `The task “${a.task?.name ?? ''}”` : `This script:\n${a.script.source}\n\n`;
     return queueRun(this.#p, t, f, {
       task: `${code} failed (${reason}). Do its work this once, with the tools you have. Then say on the card what failed.`,
+      before: goneBefore(f.all, worked),
     });
   }
 
@@ -322,9 +441,10 @@ export class Outcomes {
       );
     }
     this.#countFailure(t, s, a.name, isTold);
+    findJob(a.job?.runner ?? '')?.failed?.(t, a.job?.params ?? {});
   }
   /**
-   * The work is done, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
+   * The code has run, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
    * done again, for that costs again; and the owner hears that there was something.
    */
   #keptBack(t: Tx, f: Fired): void {
@@ -332,7 +452,7 @@ export class Outcomes {
       t,
       f.s,
       'automation_failed',
-      `“${f.a.name}” is done, but nobody could check whether what started it still holds. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” has run, but nobody could check whether what started it still holds. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#badly(t, f, 'not_known', { mayAgain: false, isTold: true });
@@ -402,6 +522,7 @@ export class Outcomes {
     // Without its source nobody can say whether it still holds, so what came of it waits for that.
     if (isOver && s !== null && a !== null && isAwayNow(t, { s, a, all: foldedIn(t, o) })) return;
     const pending = takePending(t, o, o.id);
+    const before = takeBefore(t, o, o.id);
     if (e.state === null || s === null || a === null) {
       if (e.state !== null) deliveredBy(this.#p, t, o, e.runId);
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
@@ -409,14 +530,29 @@ export class Outcomes {
     const f = { s, a, all: foldedIn(t, o) };
     const isPlain = isOver && a.brief !== true && isWithoutTools(t, e.runId);
     const isAnswered = e.state === 'succeeded' || (e.state === 'nothing_to_do' && said !== '');
-    const still = isAnswered || isPlain ? atDelivery(t, f) : null;
+    const still = isAnswered || isPlain ? atDelivery(t, f, before) : null;
     if (still !== null && (still.isGone || (isAnswered && still.unknown === true))) {
       // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
-      if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      // What it did outside stays done, whatever has changed since.
+      if (still.isGone)
+        return move(this.#p, t, o.id, hasActed(t, e.runId) ? 'done' : 'gated_out', { reason: CHANGED });
       // The run is paid for. Without this the check before it would ask for the same one again.
       if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
+    }
+    const lost = still === null ? [] : lostIn(still, f.all, before);
+    if (lost.length > 0) {
+      f.all = this.#without(t, f.all, lost);
+      const shown = openResults(t, e.runId);
+      if (isAnswered && (said !== '' || shown.length > 0)) {
+        // Its words may speak of the one that has gone. One that has only looked looks again without it.
+        const mayAgain = isPlain || hasOnlyLooked(t, this.#tools(), e.runId);
+        for (const id of shown) t.updateCard(id, { state: 'superseded' });
+        if (mayAgain) return runAgain(t, o.id);
+        const state = pending !== undefined && isTold(t, a, e.runId, pending) ? pending : undefined;
+        return this.#doneUntold(t, f, state);
+      }
     }
     const cards = isPlain
       ? deliver(this.#p, t, f, [isAnswered && said !== '' ? asText(said) : unansweredCard(t, f, e.state)])
@@ -430,14 +566,14 @@ export class Outcomes {
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
-        return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
+        // An act outside is nothing that the owner could open, so it counts for the state and not as a result unread.
+        if (results > 0 || hasActed(t, e.runId) || leftWaiting(t, e.runId))
+          return this.#well(t, f, 'done', results, pending);
+        return this.#well(t, f, 'nothing_to_do', 0, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.
-        t.prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?").run([
-          o.id,
-        ]);
-        return;
+        return runAgain(t, o.id);
       case 'out_of_budget':
         return this.#outOfBudget(t, f, e.reason, offered);
       case 'failed':
@@ -505,6 +641,22 @@ export class Outcomes {
   }
 }
 
+/** When its code cannot do the work, a model may do it in its place. */
+const hasModel = (a: Automation): boolean =>
+  (a.script !== undefined || a.task !== undefined) && a.budget.perRunMicro > 0;
+/** That happens once a day. */
+function wasHanded(t: Tx, s: Stored, now: number): boolean {
+  const last = t
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(s), REPAIR])?.['position'];
+  return last !== undefined && now - Number(last) < REPAIR_EVERY_MS;
+}
+/** Why the owner does not get what some work has found. */
+const UNTOLD = {
+  part: 'part of what started it is gone since',
+  all: 'what started it is gone since',
+  held: 'one of its connections was stopped meanwhile',
+} as const;
 /** What fired it does not hold any more. */
 const CHANGED = 'changed';
 /** A run has worked with all of them, so one without its source is enough. */
@@ -538,8 +690,26 @@ const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent 
   asText(
     `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
   );
-const atDelivery = (t: Tx, { s, a, all }: Fired, inputs?: readonly string[]) =>
-  recheck(t, s, a, inputs ?? triggerKeys(t, a, all), 'delivery');
+/** Those that had gone before the work began, so that it knows nothing of them. */
+const goneBefore = (all: readonly Occurrence[], worked: readonly string[] | undefined): string[] =>
+  worked === undefined ? [] : all.map((x) => x.key).filter((k) => !worked.includes(k));
+const atDelivery = (t: Tx, { s, a, all }: Fired, before: readonly string[]) => {
+  const keys = triggerKeys(t, a, all).filter((k) => !before.includes(k));
+  return recheck(t, s, a, keys, 'delivery');
+};
+/**
+ * All that have gone, once one of those that the work was given has, and others hold. A retry of a booking has its own key,
+ * apart from the firings that are checked.
+ */
+function lostIn(
+  still: StillTrue & { isGone: boolean },
+  all: readonly Occurrence[],
+  before: readonly string[],
+): string[] {
+  if (still.isGone || still.unknown === true || retryOf(all[0]) !== undefined) return [];
+  const gone = all.map((x) => x.key).filter((k) => !still.keys.includes(k) && !still.eventKeys?.includes(k));
+  return gone.every((k) => before.includes(k)) ? [] : gone;
+}
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

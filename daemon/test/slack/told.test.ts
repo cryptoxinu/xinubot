@@ -264,13 +264,20 @@ async function reopenTeam(x: SlackDaemon) {
   assert.match(String(before.config[0]?.['rooms']), /write/);
   assert.equal(typeof before.config[0]?.['opened'], 'number');
   assert.equal(before.signed.length, 1);
-  return () => assert.deepEqual(rights(), before);
+  return {
+    stillOpen: () => assert.deepEqual(rights(), before),
+    ended: () => {
+      const { config, signed } = rights();
+      assert.deepEqual({ ...config[0] }, { rooms: '[]', opened: null });
+      assert.deepEqual(signed, []);
+    },
+  };
 }
 
-test('digest.cancel_lookup: a cancelled run cannot retire a room from a late answer', async (t) => {
+test('digest.cancel_lookup: a late departure in a cancelled run ends the signed right, and the digest keeps its place', async (t) => {
   const x = await digestRun(t);
   const { d, there, next, reads, gathers } = x;
-  const stillOpen = await reopenTeam(x);
+  const { ended } = await reopenTeam(x);
   assert.equal(await gathers(), 'gated_out');
   const saved = () => d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/slack'");
   const before = saved();
@@ -292,12 +299,12 @@ test('digest.cancel_lookup: a cancelled run cannot retire a room from a late ans
   const result = gathers();
   try {
     await until('membership lookup in the run', () => waiting);
-    assert.equal(saved().length, 2);
+    assert.equal(saved().length, 3, 'with what the check has found, and what its run alone reads of it');
     room.members = [DANA];
     await cancelDuringLookup(d, release.resolve);
     assert.equal(await result, 'skipped');
     assert.deepEqual(saved(), before);
-    stillOpen();
+    ended();
     assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
   } finally {
     release.resolve();
@@ -306,11 +313,11 @@ test('digest.cancel_lookup: a cancelled run cannot retire a room from a late ans
 });
 
 for (const action of ['pause', 'disable'] as const) {
-  test(`digest.stop_gate: a late departure after ${action} cannot change the signed room`, async (t) => {
+  test(`digest.stop_gate: a late departure after ${action} ends the signed right, and the digest keeps its place`, async (t) => {
     const byId = action === 'disable';
     const x = await digestRun(t, byId ? ['C0TEAM'] : undefined);
     const { d, there, web, gathers } = x;
-    const stillOpen = await reopenTeam(x);
+    const { ended } = await reopenTeam(x);
     assert.equal(await gathers(), 'gated_out');
     const saved = () => d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/slack'");
     const before = saved();
@@ -338,7 +345,7 @@ for (const action of ['pause', 'disable'] as const) {
       room.members = [DANA];
       release.resolve();
       assert.equal(await result, 'skipped');
-      stillOpen();
+      ended();
       assert.deepEqual(saved(), before);
       assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
     } finally {
@@ -352,7 +359,7 @@ for (const part of ['list', 'lookup', 'cursor']) {
   test(`digest.incomplete: an incomplete ${part} preserves the opening and the next run reads the message`, async (t) => {
     const x = await digestRun(t, part === 'lookup' ? ['C0TEAM'] : undefined);
     const { d, there, web, gathers, reads, next, account } = x;
-    const stillOpen = await reopenTeam(x);
+    const { stillOpen } = await reopenTeam(x);
     assert.equal(await gathers(), 'gated_out');
     const saved = () =>
       d.rows(
@@ -412,11 +419,14 @@ test('digest.cancel_partial: cancellation keeps both confirmed departures but ig
   for (const id of channels) there.say(id, DANA, '<@U0SAM> Still unread');
   const release = Promise.withResolvers<void>();
   let waiting = false;
+  const asked: string[] = [];
   next.push({
     get events() {
       for (const id of channels) (there.rooms.get(id) ?? assert.fail()).members = [DANA];
       there.before = async (method) => {
-        if (method !== 'conversations.info' || there.asked.at(-1)?.args['channel'] !== 'C82002') return;
+        if (method !== 'conversations.info') return;
+        asked.push(String(there.asked.at(-1)?.args['channel']));
+        if (asked.length < channels.length) return;
         waiting = true;
         await release.promise;
       };
@@ -433,8 +443,10 @@ test('digest.cancel_partial: cancellation keeps both confirmed departures but ig
     const during = positions();
     await cancelDuringLookup(d, release.resolve);
     assert.equal(await result, 'skipped');
-    assert.deepEqual(positions(), [['C82002']]);
-    assert.deepEqual(during, [['C82002'], ['C82002']]);
+    const last = asked.slice(-1);
+    assert.deepEqual([...asked].sort(), channels);
+    assert.deepEqual(positions(), [last]);
+    assert.deepEqual(during, [last, last]);
     assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'digest'"), []);
   } finally {
     release.resolve();

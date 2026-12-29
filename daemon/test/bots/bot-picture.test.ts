@@ -7,7 +7,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../src/errors.ts';
 import { Files, forgetUploadsOf, noteUpload } from '../../src/gateway/files.ts';
 import { SWEEP_AGE_MS } from '../../src/store/blobs.ts';
-import { Eyes, copyOf, type Shown } from '../pictures/support/eyes.ts';
+import { Eyes, copyOf, smallCopyOf, type Shown } from '../pictures/support/eyes.ts';
 import { botsStart } from '../support/bots-start.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 
@@ -81,8 +81,12 @@ test('bot.picture: the signed folder and another device keep only the helper cop
   const picture = sha256Hex(bytes);
   assert.deepEqual(await draw(blob), { sha256: picture, size: bytes.length });
   assert.deepEqual(eyes.calls, [`convert ${blob.slice(0, 6)} 0`]);
-  assert.deepEqual(files(phone).held(picture), { mediaType: 'image/jpeg' });
-  assert.equal(files().held(picture), null);
+  const small = sha256Hex(smallCopyOf(blob));
+  for (const copy of [picture, small]) {
+    assert.deepEqual(files(phone).held(copy), { mediaType: 'image/jpeg' });
+    assert.equal(files().held(copy), null);
+    assert.equal(refs(copy), 0);
+  }
   const { proposal } = await ask(picture);
   const disk = join(b.root, 'bots/pantry/.xinu-picture.jpg');
   assert.ok(proposal.diff.includes(picture));
@@ -92,8 +96,8 @@ test('bot.picture: the signed folder and another device keep only the helper cop
   await assert.rejects(b.accept(proposal.id, { plain: true }), codeIs('needs_approval'));
   await expire();
   assert.equal(refs(blob), undefined);
-  assert.equal(refs(picture), 1);
-  assert.deepEqual(files().held(picture), { mediaType: 'image/jpeg' });
+  assert.deepEqual([refs(picture), refs(small)], [1, 1]);
+  for (const copy of [picture, small]) assert.deepEqual(files().held(copy), { mediaType: 'image/jpeg' });
   const sign = (diff: string) =>
     b.signedRoute(
       'POST /proposals/{id}/resolve',
@@ -108,14 +112,14 @@ test('bot.picture: the signed folder and another device keep only the helper cop
   await assert.rejects(sign(proposal.diff.replace(picture, blob)), codeIs('approval_mismatch'));
   assert.equal(b.text(path), null);
   await sign(proposal.diff);
-  assert.equal(refs(picture), 1);
+  assert.deepEqual([refs(picture), refs(small)], [1, 1]);
   assert.deepEqual(readFileSync(disk), bytes);
   unlinkSync(disk);
   await b.crash();
   await expire();
   assert.deepEqual(
     b.read((r) => b.port('roster').look(r, 'pantry')),
-    { ...look, picture },
+    { ...look, picture, small },
   );
   assert.deepEqual(files().held(picture), { mediaType: 'image/jpeg' });
   assert.equal(files().mayName(picture, b.thread()), false);
@@ -185,8 +189,12 @@ test('bot.picture: MIME cannot turn a PDF into a picture, and the device must st
 
 test('bot.picture: lapse, rejection, replacement, clearing and bot removal release the right references', async (t) => {
   const { b, phone, upload, draw, ask, files, refs, expire } = await lab(t);
-  const first = (await draw(upload())).sha256;
-  const second = (await draw(upload())).sha256;
+  const [one, two] = [upload(), upload()];
+  const [first, second] = [(await draw(one)).sha256, (await draw(two)).sha256];
+  const [firstSmall, secondSmall] = [one, two].map((blob) => sha256Hex(smallCopyOf(blob))) as [
+    string,
+    string,
+  ];
   await ask(first);
   const { proposal } = await ask(second);
   assert.equal(refs(first), 0);
@@ -204,6 +212,7 @@ test('bot.picture: lapse, rejection, replacement, clearing and bot removal relea
   await b.route('POST /bots/{slug}/archive', { params: { slug: 'pantry' }, body: { archived: false } });
   await b.edit(path, text.replace(first, second));
   assert.deepEqual([refs(first), refs(second)], [0, 1]);
+  assert.deepEqual([refs(firstSmall), refs(secondSmall)], [0, 1], 'the small copy goes with its picture');
   assert.equal(files(phone).held(first), null);
   assert.equal(sha256Hex(readFileSync(disk)), second);
   await expire();
@@ -222,7 +231,12 @@ test('bot.picture: lapse, rejection, replacement, clearing and bot removal relea
   );
   assert.equal(existsSync(disk), false);
   assert.equal(files().held(second), null);
-  assert.equal(refs(second), 0);
+  assert.deepEqual([refs(second), refs(secondSmall)], [0, 0]);
   await expire();
-  assert.equal(refs(second), undefined);
+  assert.deepEqual([refs(second), refs(secondSmall)], [undefined, undefined]);
+  await b.crash();
+  assert.deepEqual(
+    b.read((r) => r.prepare("SELECT key FROM meta WHERE key GLOB 'bot_small*'").all([])),
+    [],
+  );
 });

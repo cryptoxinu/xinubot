@@ -6,6 +6,7 @@ import {
   type Outcome,
   after,
   isIn,
+  untold,
   windowsOf,
 } from '../../src/connectors/slack/coverage.ts';
 import { type Ranked, capped, inOrder, itemsOf } from '../../src/connectors/slack/digest-parts.ts';
@@ -177,4 +178,15 @@ test('digest.rank_and_cap: of 300 mentions none is lost without a word, and the 
     inOrder(capped(few).given).map((t) => t.newest.text),
     ['d', 'b', 'c', 'a'],
   );
+});
+
+test('coverage.untold: what was read and not told is a hole again, and nothing beside it', () => {
+  const range = (from: number, to: number) => ({ afterTs: `${from}.000000`, untilTs: `${to}.000000` });
+  const known = { covered: [range(10, 50), range(60, 70)], gaps: [] };
+  const hole = { ...range(20, 30), why: 'limit' };
+  assert.deepEqual(untold(known, [range(20, 30)]), {
+    covered: [range(10, 20), range(30, 50), range(60, 70)],
+    gaps: [hole],
+  });
+  assert.deepEqual(untold(known, [range(10, 50), range(55, 80)]).covered, []);
 });

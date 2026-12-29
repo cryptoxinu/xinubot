@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { readRun } from '../../../src/engine/rows.ts';
+import { NOT_HERE } from '../../../src/installation/payer.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
 import { antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
@@ -113,9 +114,10 @@ test('antigravity.whole: while the switch is off there is no such door, and noth
   assert.equal(fetched, 0);
 });
 
-test('antigravity.whole: nothing is fetched before the owner signs in, and other bytes than the pinned never start', async (t) => {
+async function beforeInstall(t: TestContext, hosted: boolean) {
   let fetched = 0;
   const d = await wholeDaemon(t, [NEXT], {
+    ...(hosted ? { hosted: { operatorName: 'Operator' } } : {}),
     signIns: [SECOND],
     swap: (m, root) =>
       m.name !== 'antigravity-plan'
@@ -129,17 +131,31 @@ test('antigravity.whole: nothing is fetched before the owner signs in, and other
           }),
   });
   const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'");
-  const account = String(row?.['id']);
+  assert.ok(row);
+  const account = String(row['id']);
   const provider = { slug: 'fake', kind: 'plan_login', runtime: 'antigravity' };
   d.store.tx((tx) =>
     tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), account]),
   );
+  return { d, account, fetched: () => fetched };
+}
+
+test('antigravity.whole: a Google plan brought to a hosted installation stays unavailable', async (t) => {
+  const { d, account, fetched } = await beforeInstall(t, true);
+  assert.ok(planDoors.get('antigravity'));
+  assert.ok(!(await doors(d)).doors.some((door) => door.id === 'antigravity-plan'));
+  await assert.rejects(act(d, account, 'start'), { code: 'unsupported', message: new RegExp(NOT_HERE) });
+  assert.equal(fetched(), 0);
+});
+
+test('antigravity.whole: nothing is fetched before the owner signs in, and other bytes than the pinned never start', async (t) => {
+  const { d, account, fetched } = await beforeInstall(t, false);
   const door = planDoors.get('antigravity');
   assert.equal(door?.program().step, 'not_installed');
-  assert.equal(fetched, 0);
+  assert.equal(fetched(), 0);
   await act(d, account, 'start');
   await until('it is known how it went', () => door.signIn(account).step === 'failed');
-  assert.ok(fetched > 0);
+  assert.ok(fetched() > 0);
   assert.equal(door.program().step, 'failed');
 });
 

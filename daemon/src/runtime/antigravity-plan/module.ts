@@ -10,6 +10,7 @@
 import { join } from 'node:path';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -78,6 +79,7 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
       // a sign-in of the same company, by the very check with which the engine ends that wait.
       const planLeaves = new PlanLeaves({
         ...{ store, clock },
+        isHosted: () => isHosted(h),
         queuedBusy: (account, exceptRunId) =>
           h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId)),
       });

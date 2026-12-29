@@ -28,6 +28,12 @@ const ELSEWHERE = [
   'before_export_made',
   'after_export_made',
   'after_export_ready',
+  // vault.slices.kill finishes cleaning earlier messages after a restart.
+  'withdrawal.slice',
+  'withdrawal.last_slice',
+  // daemon.both_ways_killed_edits and daemon.both_ways_killed_online follow the write in both directions.
+  'sheet_noted',
+  'sheet_written',
 ];
 /**
  * Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, moves, backups, updates,
@@ -52,6 +58,11 @@ const OF_CONNECTIONS = [
  * goes on with the import, and ends with one import, one copy and one question: `import.crash` of L28b kills there.
  */
 const OF_PLUG_INS = ['plug_in_unpacked', 'plug_in_copied', 'plug_in_told'];
+/** Of a call to a business. `call.once` in `daemon/test/calls/kills` kills at each of them, and no number is dialled twice. */
+const OF_CALLS = [
+  ...['call_signed', 'call_looked', 'before_call_mark', 'after_call_mark'],
+  ...['after_call_dial', 'after_call_id', 'call_connected', 'before_call_end', 'after_call_end'],
+];
 const TICK_MS = 5000;
 const TICKS = 60;
 
@@ -200,7 +211,7 @@ async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
 
 test('composition.fault_each_step: every point of the daemon is one of these', () => {
   const its = faultPoints().filter((p) => !OTHER_PARTS.test(p));
-  assert.deepEqual([...POINTS, ...ELSEWHERE, ...OF_CONNECTIONS, ...OF_PLUG_INS].sort(), its);
+  assert.deepEqual([...POINTS, ...ELSEWHERE, ...OF_CONNECTIONS, ...OF_PLUG_INS, ...OF_CALLS].sort(), its);
   const named = Object.keys(ENDS).map((k) => k.split(':')[0] ?? '');
   assert.ok(named.every((p) => POINTS.includes(p)));
 });

@@ -11,6 +11,7 @@ import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { sha256 } from '../../src/tools/files/hash.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import { freePort, program } from '../support/program.ts';
@@ -27,6 +28,7 @@ import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { PlainRunner } from './support/runner.ts';
 import { calls, pathIn, seen, sends, then, uses, watch } from './support/talk.ts';
+import { onPlain } from '../support/plain-runner.ts';
 
 /** The March orders with a subtotal in the middle of what a careless reader adds up. */
 const ORDERS = oneSheet([
@@ -55,7 +57,9 @@ async function started(
     // The real sandbox where there is one.
     swap: (m, folder) =>
       m.name === 'documents'
-        ? documentsModule({ folder, ...(runner === undefined ? ON_ANY : { sandbox: runner }) })
+        ? runner === undefined
+          ? documentsModule({ folder, ...ON_ANY })
+          : onPlain((sandbox) => documentsModule({ folder, sandbox }), runner)
         : onOneDisk(m, folder),
   });
   watch(d.script);
@@ -270,6 +274,41 @@ test('daemon.addresses: an address read in a PDF or a sheet goes into a document
   assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
   assert.ok(seen().includes(`"columns":["${made}"]`));
   assert.deepEqual([existsSync(good), existsSync(bad)], [true, false]);
+});
+
+test('daemon.edit_unseen: an edit that nobody could read again is looked for before the bot hears that it is done', async (t) => {
+  const folder = ownerRoot(t);
+  const path = join(folder, 'prices.csv');
+  const old = 'Item,Price\nTea,4\n';
+  writeFileSync(path, old);
+  const changes: JsonObject[] = [{ op: 'set', sheet: 'Sheet1', cells: [{ ref: 'B2', value: { n: '5' } }] }];
+  const d = await started(t, [
+    calls('sheet', { op: 'describe', source: { path } }),
+    calls('sheet', { op: 'edit', source: { path }, baseTag: sha256(Buffer.from(old)), changes }),
+    { events: [{ text: 'Tea costs 5 now.' }, { stop: 'end' }] },
+  ]);
+  await openFolder(d, folder);
+  const { kept } = d.host.port('fileParts');
+  const replace = kept.replace.bind(kept);
+  t.mock.method(kept, 'replace', async (c: Parameters<typeof replace>[0]) => {
+    await replace(c);
+    return 'unseen';
+  });
+  const state = await d.ask(await d.thread(), 'Tea costs 5 from today.');
+  assert.equal(state, 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(seen(), /could not be read again/);
+  assert.match(seen(), /it was looked up since: it was done/);
+  assert.deepEqual(
+    d
+      .rows("SELECT state, state_reason, receipt_level FROM actions WHERE tool = 'sheet'")
+      .map((a) => Object.values(a)),
+    [['confirmed', 'lookup', 'read_back']],
+  );
+  assert.deepEqual(
+    d.rows('SELECT state FROM doc_edits').map((r) => r['state']),
+    ['settled'],
+  );
+  d.script.check();
 });
 
 test('the daemon answers while a file is read, and a run that is stopped takes its parser along', async (t) => {

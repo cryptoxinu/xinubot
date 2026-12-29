@@ -29,8 +29,9 @@ struct Sidebar: View {
                 model: kept, views: foundKept, roster: model, stage: stage, desk: desk)
             }
             FoundSideTrackers(found: foundTrackers, roster: model, desk: desk)
+            FoundSideSystems(found: foundSystems, roster: model, desk: desk)
             if found.isEmpty, foundPlaces.isEmpty, foundKept.isEmpty, foundTrackers.isEmpty,
-              archived.isEmpty
+              foundSystems.isEmpty, archived.isEmpty
             {
               Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
                 .padding(.top, Space.xl)
@@ -42,6 +43,11 @@ struct Sidebar: View {
             rows(unread)
           } else {
             if !model.pinned.isEmpty || desk.dragged != nil { pins }
+            if !model.entries.isEmpty, model.today.today != nil {
+              TodaySideRow(roster: model, isOpen: desk.spot == .page(.today)) {
+                desk.go(to: .today)
+              }
+            }
             if let kept {
               KeptSideRows(
                 model: kept, views: kept.onHome, roster: model, stage: stage, desk: desk)
@@ -61,6 +67,9 @@ struct Sidebar: View {
       }
       .task(id: desk.isSearching) {
         if desk.isSearching { await TrackersModel.on(stage)?.load() }
+      }
+      .task(id: desk.isSearching) {
+        if desk.isSearching { await SystemsModel(bot: nil, stage: stage).load() }
       }
       .accessibilityIdentifier("roster")
       // While something is dragged no pointer is told of, so then that is over.
@@ -145,10 +154,21 @@ struct Sidebar: View {
     GoPlace.found(search, in: model, hasRooms: desk.hasRooms, hasScreen: desk.hasScreen)
   }
 
+  /// Return opens the row that stands first, whatever it is.
   private func goToFirst() {
     if let bot = found.first { return open(bot) }
-    guard let place = foundPlaces.first else { return }
-    desk.go(place.spot)
+    let trackers = foundTrackers
+    if let place = foundPlaces.first {
+      desk.go(place.spot)
+    } else if let view = foundKept.first {
+      desk.go(to: .view(view.id))
+    } else if trackers.hasList {
+      desk.go(to: .surface(TrackersSurface.route()))
+    } else if let tracker = trackers.trackers.first {
+      desk.go(to: .surface(TrackerPlaces.route(tracker)))
+    } else {
+      return
+    }
     desk.isSearching = false
   }
 
@@ -157,6 +177,8 @@ struct Sidebar: View {
   private var foundTrackers: TrackersFound {
     TrackersModel.on(stage)?.found(search) ?? TrackersFound()
   }
+
+  private var foundSystems: SystemsFound { SystemsModel.found(search, on: stage) }
 
   // MARK: The bots
 

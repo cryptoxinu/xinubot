@@ -550,8 +550,8 @@ This is the feature the owner cares about most, so it is a system and not a prom
   background model reads the owner's own words and returns what will matter after today: facts, people, plans,
   decisions, promises, tastes and corrections. Code keeps each one whose value stands word for word in what the owner
   typed or spoke: a row at once, with no card and no question, shown as a small "Noted" that one tap undoes. A known
-  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. The owner is asked
-  in one case: a conversation that has read outside text, and a statement that would replace what they said before.
+  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. What the
+  owner says counts at once, whatever else was read in the conversation, and the old value stays in the history.
 - **Who knows it** (R-291 to R-293). A thing is placed by what it is: about the person, in the space, for every bot of
   it; about one bot's own job, with that bot; about one piece of work, with its thread. A sensitive thing starts with
   the bot that was told and reaches another only by the owner's act, or when the owner asks that bot for exactly it in
@@ -1317,9 +1317,9 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
   model and no new process on the way (R-472, R-473).
 - **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
-  signature to the last hop, and the process checks it again. A run that holds text from outside can neither
-  move a lock nor ask to: the operation refuses by the labels the daemon recorded, before the policy asks, with
-  no card and no notice. A proposal exists only for the owner's own words (R-476 to R-478).
+  signature to the last hop, and the process checks it again. Where only a text from outside asks for it, the
+  operation refuses by the labels the daemon recorded, before the policy asks, with no card and no notice. The
+  owner's own order counts whatever was read beside it (R-476 to R-478, R-709).
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).

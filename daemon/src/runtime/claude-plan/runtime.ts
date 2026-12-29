@@ -181,7 +181,8 @@ export interface RuntimeDeps {
    * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
    * next model instead (LN-4). Default: the time of the lapse is recorded.
    */
-  reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
+  reportBillingLapsed?:
+    ((p: { provider: string; profile: string }, why: string, by: 'vendor' | 'sign_in') => void) | undefined;
   /** Reports that the vendor has no such model for this plan, so that the next message goes to another one. */
   reportModelRefused?: ((profile: string, model: string) => void) | undefined;
   /**
@@ -397,8 +398,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       reportSignInLost: (p, why) => {
         if (!signal.aborted) deps.reportSignInLost(p, why);
       },
-      reportBillingLapsed: (p, why) => {
-        if (!signal.aborted) reportBillingLapsed?.(p, why);
+      reportBillingLapsed: (p, why, by) => {
+        if (!signal.aborted) reportBillingLapsed?.(p, why, by);
       },
       reportModelRefused: (profile, model) => {
         if (!signal.aborted) reportModelRefused?.(profile, model);
@@ -1263,7 +1264,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
    */
   #lapseBilling(profile: string, why: string, by: 'vendor' | 'sign_in' = 'vendor'): void {
     const lapse = this.#deps.reportBillingLapsed;
-    if (lapse !== undefined) lapse({ provider: this.#deps.admit.subscriptionProvider, profile }, why);
+    if (lapse !== undefined) lapse({ provider: this.#deps.admit.subscriptionProvider, profile }, why, by);
     // The vendor refusing the plan is a stop the owner is not present for, so `end` tells him once; a swap (by 'sign_in')
     // is the owner's own act in the app, which the thrown answer already reports, so `end` leaves it silent.
     this.#deps.planLeaves?.end(profile, by);

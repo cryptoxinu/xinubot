@@ -25,6 +25,7 @@ export function noHost(o: { version: string; now: number }): HelperLink {
     handle: () => undefined,
     serve: () => undefined,
     close: () => undefined,
+    withhold: () => undefined,
   };
   return { client, health, identity: identityFrom(newKey().privateText()) };
 }

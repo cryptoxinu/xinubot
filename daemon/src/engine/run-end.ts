@@ -8,8 +8,17 @@ import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
 import { dropPlanWait } from './plan-busy.ts';
 import { writeOrigin } from './origin.ts';
-import { byOwner, endHooks, linkHooks, overHooks, sentByEngine } from './registry.ts';
-import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
+import {
+  byOwner,
+  endHooks,
+  goesByItself,
+  isOrdered,
+  linkHooks,
+  overHooks,
+  sentByEngine,
+  workHooks,
+} from './registry.ts';
+import { OF_ACTIVE, actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
 import { dropWordWaits } from './word-waits.ts';
 import { type Action, LeaseLost, type Run } from './types.ts';
@@ -25,22 +34,30 @@ export interface End {
 /** For `readTo`: whatever there is. */
 export const ALL_READ = Number.MAX_SAFE_INTEGER;
 
-/** Allowed without the owner, so only the run that asked may send it. */
-const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a);
+/** Allowed without the owner, so only the run that asked may send it. What they ordered waits for its undo time. */
+const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a) && !goesByItself(a);
 
 /**
  * Ends the live actions of a run and the steps it was in the middle of; the only place that does. What waits for the owner
- * on a card stays. `ends`: the run is over. `winds_down`: it was cancelled and its worker still ends its step. `goes_on`:
- * another worker takes it over, and only what the last one was allowed to send is void.
+ * on a card stays. `ends`: the run is over. `stopped`: it was cancelled, and that takes back what they ordered in it and has
+ * not left yet. `winds_down`: the same while its worker still ends its step. `goes_on`: another worker takes it over, and only
+ * what the last one was allowed to send is void.
  */
-export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' | 'goes_on'): void {
+export function endWork(
+  e: Engine,
+  t: Tx,
+  run: Run,
+  how: 'ends' | 'stopped' | 'winds_down' | 'goes_on',
+): void {
+  const isStopped = how === 'stopped' || how === 'winds_down';
   for (const a of actionsWhere(t, "run_id = ? AND state IN ('proposed', 'approved')", [run.id]))
-    if (byPolicy(a) || (how !== 'goes_on' && !sentByEngine(a))) e.states.supersede(t, a.id, 'run_ended');
+    if (byPolicy(a) || (isStopped && isOrdered(a)) || (how !== 'goes_on' && !sentByEngine(a)))
+      e.states.supersede(t, a.id, 'run_ended');
   if (how !== 'winds_down')
     t.prepare(
       "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
     ).run([...[e.clock.now(), run.id]]);
-  if (how !== 'ends') return;
+  if (how !== 'ends' && how !== 'stopped') return;
   for (const hook of endHooks())
     try {
       hook(t, run.id);
@@ -138,7 +155,21 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     tried(() => {
       putNotice(t, { code: 'run_broken', text: SET_ASIDE, threadId: run.threadId, runId: run.id });
     });
+  closeWork(e, t, ended);
   return ended;
+}
+/** Last of all, when the run that tells of this one is there: whether anything of the whole work goes on. */
+function closeWork(e: Engine, t: Tx, { id, rootId }: Run): void {
+  if (runsWhere(t, `${OF_ACTIVE} root_id = ?`, [rootId]).length > 0) return;
+  for (const hook of workHooks())
+    try {
+      t.savepoint(() => {
+        hook(t, rootId);
+      });
+    } catch (error) {
+      if (isElsewhere(error)) throw error;
+      e.log.error('engine.work_over', error, { run: id });
+    }
 }
 /** What is said at the end of a run, whatever ended it. No fault in it keeps the run from ending. */
 function lastWords(
@@ -178,7 +209,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   const now = e.clock.now();
   const inDoubt = isInDoubt(t, run);
   // First, so that no hook and no parent sees an ended run with a live action.
-  endWork(e, t, run, 'ends');
+  endWork(e, t, run, end.state === 'cancelled' ? 'stopped' : 'ends');
   e.budget.settleLeft(t, run.id);
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
@@ -200,6 +231,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   linkHooks()?.ended(t, ended);
   for (const i of leftOver(ended, news)) tellThread(e, t, ended, i);
   if (ended.stateReason !== RESTORE) tellUnheard(t, ended, inputs);
+  closeWork(e, t, ended);
   return ended;
 }
 

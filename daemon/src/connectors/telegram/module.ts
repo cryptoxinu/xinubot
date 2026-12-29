@@ -7,6 +7,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import { registerFacts, registerFloor, registerSubjectRule, signature } from '../../policy/index.ts';
 import { itemsInForce } from '../../policy/signed-items.ts';
 import { TELEGRAM_KEYS, setupIn } from '../../policy/telegram-items.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { registerDigestGaps } from '../../tools/cards/digest.ts';
@@ -18,7 +19,6 @@ import { changeRow, findRow } from '../../connections/rows.ts';
 import { AccountWork } from '../shared/account-work.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TELEGRAM, botOf } from './account.ts';
-import { expire } from './bot/age.ts';
 import { BotBackend } from './bot/backend.ts';
 import { BotClient } from './bot/client.ts';
 import { telegramGaps } from './bot/gaps.ts';
@@ -26,7 +26,7 @@ import { leaving } from './bot/leave.ts';
 import { Linker } from './bot/link.ts';
 import { Poller } from './bot/poller.ts';
 import { telegramPlace } from './bot/purge.ts';
-import { shrink } from './bot/store.ts';
+import { dropOlder, shrink } from './bot/store.ts';
 import { TelegramConnector } from './connector.ts';
 import { forgetAccount, telegramDescriptor } from './descriptor.ts';
 import { telegramGuide } from './guide.ts';
@@ -36,6 +36,13 @@ import { registerTelegramSigning } from './signing.ts';
 import { TelegramSource } from './source.ts';
 import { TELEGRAM_TOOL, linksIn, telegramTool } from './tool.ts';
 import { telegramTargets, telegramThreads } from './voices.ts';
+
+const DAY = 24 * 60 * 60_000;
+declare module '../../host.ts' {
+  interface PortMap {
+    telegram: { connector: TelegramConnector };
+  }
+}
 
 /**
  * The owner's private Telegram chats, through a bot of their own that they connect to their account. Without a connected
@@ -63,7 +70,7 @@ export function telegramModule(o: {
       'revocationLedger',
       'signals',
     ],
-    wants: ['connections', 'guardedDialer'],
+    wants: ['connections', 'guardedDialer', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -109,15 +116,23 @@ export function telegramModule(o: {
         store,
         backends: { bot: new BotBackend({ clock, store, client, work, log }) },
       });
+      h.provide('telegram', { connector: telegram });
       const tool = telegramTool({
         ...{ store, telegram, mask },
         room: () => h.port('quotas').assertRoom('files'),
+        protection: () => h.optional('protection'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(TELEGRAM_TOOL, '*', []);
       registerLinks(TELEGRAM_TOOL, linksIn, { opens: false });
       registerAccountTool(TELEGRAM, TELEGRAM_TOOL);
-      registerTriggerSource('message:telegram', new TelegramSource({ store, telegram }));
+      registerTriggerSource(
+        'message:telegram',
+        new TelegramSource({
+          ...{ store, telegram, mask },
+          protection: () => h.optional('protection'),
+        }),
+      );
       registerDigestGaps(telegramGaps(store));
 
       const out = new TelegramSender({ clock, store, telegram, mask });
@@ -138,7 +153,7 @@ export function telegramModule(o: {
             for (const { id } of ids) {
               const a = findRow(t, String(id));
               const bot = a === null ? null : botOf(a);
-              if (a !== null && bot !== null) expire(t, { id: a.id, keepDays: bot.keepDays }, clock.now());
+              if (a !== null && bot !== null) dropOlder(t, a.id, clock.now() - bot.keepDays * DAY);
             }
           }),
         ),

@@ -46,7 +46,7 @@ export function taskTool(o: TaskToolParts): Tool {
       },
       create: {
         schema: object({ title: TITLE, body: BODY }, ['title', 'body']),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
       update: {
         schema: object(
@@ -57,7 +57,7 @@ export function taskTool(o: TaskToolParts): Tool {
           },
           ['taskId'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
       handoff: {
         schema: object(
@@ -66,7 +66,7 @@ export function taskTool(o: TaskToolParts): Tool {
           },
           ['bot'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
     },
     facts: (op, args, ctx) =>

@@ -22,25 +22,26 @@ struct Phone {
   let session = TestSession()
   /// How far the time has gone on by itself.
   let slept: Slept
+  let home: HomeWatch?
   let client: Client
 
-  init(_ macs: [FakeDaemon], folder: URL) {
+  init(_ macs: [FakeDaemon], folder: URL, home: HomeWatch? = nil) {
     self.init(
       SoftwareVault(), MemoryIdentityStore(), BreakingVault(folder: folder),
-      .init(Dictionary(uniqueKeysWithValues: macs.map { ($0.host, $0) })), Slept())
+      .init(Dictionary(uniqueKeysWithValues: macs.map { ($0.host, $0) })), Slept(), home)
   }
 
   private init(
     _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ mirror: BreakingVault,
-    _ hosts: Hosts, _ slept: Slept
+    _ hosts: Hosts, _ slept: Slept, _ home: HomeWatch?
   ) {
     (self.vault, self.identities, self.mirror, self.hosts) = (vault, identities, mirror, hosts)
-    self.slept = slept
+    (self.slept, self.home) = (slept, home)
     client = Opened.note(
       Client(
         platform: Platform(
           keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
-          notifier: notifier, links: TestLinks(), session: session),
+          notifier: notifier, links: TestLinks(), session: session, home: home),
         identities: EndingIdentities(inner: identities, end: end),
         transport: { place, _ in
           guard case .name(let host) = place else { return nil }
@@ -50,7 +51,7 @@ struct Phone {
   }
 
   /// The app was ended and starts again.
-  func relaunched() -> Phone { Phone(vault, identities, mirror, hosts, slept) }
+  func relaunched() -> Phone { Phone(vault, identities, mirror, hosts, slept, home) }
 
   var identity: Identity? { try? identities.identity() }
 
@@ -154,6 +155,9 @@ struct EndingKeys: KeyVault {
   func vaultKey(_ ref: KeyRef) throws -> String { try inner.vaultKey(ref) }
   func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture {
     try await inner.ask(ref, for: use, reason: reason)
+  }
+  func look(_ ref: KeyRef, reason: String) async throws -> any KeptLook {
+    try await inner.look(ref, reason: reason)
   }
   func approvalState(_ ref: KeyRef) -> ApprovalKeyState { inner.approvalState(ref) }
   func approvalKeyId(_ ref: KeyRef) -> String? { inner.approvalKeyId(ref) }

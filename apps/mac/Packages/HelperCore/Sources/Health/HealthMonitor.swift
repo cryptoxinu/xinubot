@@ -16,6 +16,7 @@ public final class HealthMonitor: Sendable {
   private let port: Int
   private let enteredName: @Sendable () -> String?
   private let profile: @Sendable () -> Data?
+  private let installation: ThisInstallation
   private let last = Mutex(HealthInputs())
   private let checks = OneAtATime()
 
@@ -23,7 +24,7 @@ public final class HealthMonitor: Sendable {
     state: StateBox, posture: Posture, commands: any CommandRunner, permissions: any Permissions,
     mac: any MacFacts, clock: any HostClock, version: String,
     port: Int = HostAddress.usualPort, enteredName: @escaping @Sendable () -> String? = { nil },
-    profile: @escaping @Sendable () -> Data?
+    profile: @escaping @Sendable () -> Data?, installation: ThisInstallation = ThisInstallation()
   ) {
     self.state = state
     self.posture = posture
@@ -35,6 +36,7 @@ public final class HealthMonitor: Sendable {
     self.port = port
     self.enteredName = enteredName
     self.profile = profile
+    self.installation = installation
     // The start of the Mac is compared once, for as long as the app runs.
     let boot = mac.bootTime()
     let before = state.now.bootTime
@@ -101,6 +103,9 @@ public final class HealthMonitor: Sendable {
     inputs.now = clock.now()
     inputs.memory = mac.memory()
     inputs.volume = mac.volume()
+    inputs.textsLeave = now.textsLeave(on: mac.macosBuild())
+    inputs.operatorName = installation.record?.operatorName
+    inputs.host = installation.host(now: clock.millis())
     inputs.permissions = Switches.namespaces.map { name in
       HelperNamespace(
         name: name, switchOn: now.switches.contains(name),

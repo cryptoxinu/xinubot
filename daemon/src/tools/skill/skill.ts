@@ -1,13 +1,9 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
-import { loopRunOf } from '../../skills/learn/limits.ts';
-import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
+import { type Library, SkillChanged } from '../../skills/library.ts';
 import type { Lacking } from '../../skills/tools-here.ts';
-import { type ListedSkill, NONE } from '../../skills/types.ts';
-import type { Reader } from '../../engine/rows.ts';
-import type { Store } from '../../store/index.ts';
+import { NONE } from '../../skills/types.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../files/parts.ts';
 import { SAID_WHY } from '../../tasks/plan-types.ts';
@@ -17,7 +13,6 @@ import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
 export interface SkillToolParts {
   library: Library;
-  store: () => Store;
   /** Which of these tools the run lacks. */
   lacking: (names: readonly string[], ctx: ToolContext) => Promise<Lacking>;
   /** The lane of what the owner teaches (L89a). Null while it is switched off: then a task is an ordinary skill. */
@@ -52,7 +47,6 @@ export function skillTool(o: SkillToolParts): Tool {
   async function load(name: string, ctx: ToolContext): Promise<ToolResult> {
     try {
       const ref = await o.library.resolve(ctx.bot, ctx.space, name);
-      requireCalled(ref, ctx);
       // Without the part that binds them the work would go on without the rules, so the task is not begun.
       if (ref.origin === 'bot' && o.tasks() === null && o.isTask(ctx.bot, ref.name))
         throw new XinuError('unsupported', 'Not available now: this skill is a task, and tasks are off');
@@ -109,20 +103,6 @@ export function skillTool(o: SkillToolParts): Tool {
     return { origin: 'system', labels: NONE, content: facts({ step: a.step, closed: true, note }) };
   }
 
-  /** A skill that only the owner calls is loaded when their last message says so, and ours by the work it is made for. */
-  function requireCalled(ref: ListedSkill, ctx: ToolContext): void {
-    if (ref.onlyByName !== true) return;
-    const isOurs = ref.origin === 'builtin' && ref.name === LEARN_LOOP;
-    if (isOurs && o.store().readTx((r) => loopRunOf(r, ctx.runId)) !== null) return;
-    if (
-      !isCalled(
-        o.store().readTx((r) => lastWords(r, ctx.threadId)),
-        ref.name,
-      )
-    )
-      throw new XinuError('policy_blocked', `only the owner starts this skill, by writing /${ref.name}`);
-  }
-
   return {
     name: 'skill',
     description: 'Load a skill: a written way to do a task, by its name. Then follow it.',
@@ -147,6 +127,7 @@ export function skillTool(o: SkillToolParts): Tool {
       },
       teach: {
         effect: 'internal_write',
+        deletes: false,
         labels: 'per_result',
         schema: {
           type: 'object',
@@ -177,6 +158,7 @@ export function skillTool(o: SkillToolParts): Tool {
       },
       close: {
         effect: 'internal_write',
+        deletes: false,
         labels: 'per_result',
         schema: {
           type: 'object',
@@ -201,29 +183,4 @@ export function skillTool(o: SkillToolParts): Tool {
     summary: (op) =>
       op === 'load' ? 'Reading how this is done' : op === 'close' ? 'Leaving out a step' : 'Learning a task',
   };
-}
-
-/**
- * What the owner typed or spoke in their last message, without what they pasted. A program can write as a `cli` device,
- * so its words are not theirs.
- */
-function lastWords(r: Reader, threadId: string): string {
-  const row = r
-    .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1
-       ORDER BY m.rowid DESC LIMIT 1`,
-    )
-    .get([threadId]);
-  const blocks = JSON.parse(String(row?.['blocks'] ?? '[]')) as {
-    type: string;
-    text?: string;
-    inputKind?: string;
-  }[];
-  return blocks
-    .flatMap((b) =>
-      b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
-    )
-    .join('\n');
 }

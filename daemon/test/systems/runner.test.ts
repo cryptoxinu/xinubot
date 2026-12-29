@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -13,9 +22,14 @@ import { plainRunner } from '../support/plain-runner.ts';
 import { byHand } from './samples.ts';
 
 const NOW = Date.UTC(2026, 6, 14, 5, 6, 7, 89);
-function lab(t: TestContext, sandbox: SandboxRunner | null = plainRunner) {
-  const folder = mkdtempSync(join(tmpdir(), 'systems-'));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
+function lab(t: TestContext, sandbox: SandboxRunner | null = plainRunner, isLinked = false) {
+  const made = mkdtempSync(join(tmpdir(), 'systems-'));
+  t.after(() => rmSync(made, { recursive: true, force: true }));
+  const folder = isLinked ? join(made, 'link') : made;
+  if (isLinked) {
+    mkdirSync(join(made, 'data'));
+    symlinkSync(join(made, 'data'), folder);
+  }
   const runner = new StepRunner({ sandbox: () => Promise.resolve(sandbox), folder, developer: null });
   let n = 0;
   const run = async (body: string, more: Partial<StepInput> = {}, step: JsonObject = {}) => {
@@ -144,6 +158,24 @@ test('step.limits: whatever the sandbox ended names its limit, and without a san
   assert.match(await reasonOf(lab(t, null).run(body)), /the sandbox does not hold here/);
   const shut = { ...plainRunner, available: () => Promise.resolve(false) };
   assert.match(await reasonOf(lab(t, shut).run(body)), /the sandbox does not hold here/);
+});
+
+test('step.real_path: behind a link the sandbox still gets the real path, the only one that it knows', async (t) => {
+  const folders: string[] = [];
+  const sandbox: SandboxRunner = {
+    ...plainRunner,
+    run(job, signal) {
+      for (const path of [job.folder, job.cwd, ...job.reach.writeRoots])
+        assert.equal(realpathSync.native(path), path);
+      assert.equal(realpathSync.native(job.commandFile), job.commandFile);
+      folders.push(job.folder);
+      return plainRunner.run(job, signal);
+    },
+  };
+  const { run, left } = lab(t, sandbox, true);
+  await run("gives({ result: 'nothing' });");
+  assert.equal(folders.length, 2);
+  assert.deepEqual(left(), []);
 });
 
 test('system.tests: a test that falls says so, and a file without a test counts for nothing', async (t) => {

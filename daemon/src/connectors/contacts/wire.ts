@@ -1,12 +1,17 @@
 import { registerConnection } from '../../connections/registry.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
 import { mountEntities } from '../../gateway/routes/entities.ts';
 import type { Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { type People, StoredPeople } from '../../memory/people.ts';
 import { registerContactGroups, registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
+import { callParts } from '../../tasks/teach/call-parts.ts';
+import { type ReadAudience, audienceReader } from '../../tools/contacts/audience-reader.ts';
 import { CONTACTS_TOOL, contactsTool } from '../../tools/contacts/index.ts';
+import { PERSON_AUDIENCE, takeBackAudience } from '../../tools/contacts/said-audience.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import type { Http } from '../../web/http.ts';
 import { ApiReader } from '../shared/api-reader.ts';
@@ -25,7 +30,7 @@ const HOLDS = { service: 'the address book', thing: 'person', asker: 'contacts' 
 /** The owner's address books, and the people of whom they and the mails tell. */
 export function wireContacts(
   h: Host,
-  o: { http: Http; mask: MaskSecrets },
+  o: { http: Http; mask: MaskSecrets; readAudience?: ReadAudience },
 ): { contacts: ContactsConnector; people: People } {
   const { clock } = h;
   const { http, mask } = o;
@@ -45,6 +50,17 @@ export function wireContacts(
     ...{ clock, newId: idMaker(clock), own: ownAddresses },
     divided: whoIsIt({ proposals: () => h.optional('proposals'), choices: audiences }),
   });
+  const reader = o.readAudience ?? audienceReader(callParts(h, 'background'));
+  /** Where nobody can tell, it is what a bot suggests, and the owner is asked. */
+  const readAudience: ReadAudience = async (q) => {
+    if (o.readAudience === undefined && h.optional('modelClient') === null) return null;
+    try {
+      return await reader(q);
+    } catch (e) {
+      h.log.error('contacts.read_audience', e, { run: q.of.runId });
+      return null;
+    }
+  };
   const parts = { clock, store, contacts };
   for (const d of [...contactsDescriptors({ ...parts, backends }), davContacts(parts, dav)])
     registerConnection(d);
@@ -52,11 +68,18 @@ export function wireContacts(
     r.register(
       contactsTool({
         ...{ store, people, contacts, mask, audiences, proposals: () => h.port('proposals') },
+        now: () => clock.now(),
         labels: (threadId) => h.port('labels').read(threadId).labels,
+        readAudience,
       }),
     ),
   );
   registerFacts(CONTACTS_TOOL, '*', []);
+  onNoticeAction(PERSON_AUDIENCE, (t, card, action) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+    takeBackAudience(t, { people, proposals: () => h.port('proposals') }, card);
+    return 'final';
+  });
   registerAccountTool('contacts', CONTACTS_TOOL);
   h.provide('people', people);
   mountEntities({

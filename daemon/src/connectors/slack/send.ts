@@ -9,7 +9,7 @@ import { XinuError } from '../../errors.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import { isStillSo } from '../../voices/stated.ts';
 import { objectIn, textIn } from '../shared/api-reader.ts';
-import { accessOf } from './access.ts';
+import { CLOCKS_MS, accessOf } from './access.ts';
 import { SlackRefused, isRefusal } from './api.ts';
 import { type RecordParts, noteAudience } from './audience-record.ts';
 import { type SlackConnector, configOf, reasonIn, slackRow } from './index.ts';
@@ -25,12 +25,13 @@ export interface SendParts extends RecordParts {
   slack: SlackConnector;
   connections: () => Pick<Connections, 'use' | 'reportFailure'>;
 }
-/** The clocks of Slack and of this Mac differ by less. */
-const CLOCKS_MS = 5 * 60_000;
 /** Slack cuts off what is longer. */
 const MOST_CHARS = 4000;
 const MOST_LOOKED = 1000;
-const EVENT = 'xinu_post';
+/** An app in the workspace can read it beside the post, so it names nobody and no program (R-547). */
+const EVENT = 'message_ref';
+/** What it was called before. A post of then may still be looked for. */
+const EVENTS: ReadonlySet<string | undefined> = new Set([EVENT, 'xinu_post']);
 /** Slack may take a mark from the token of a program and not from that of a person. */
 const NO_MARK: ReadonlySet<string> = new Set([
   ...['metadata_must_be_sent_from_app', 'invalid_metadata_format', 'invalid_metadata_schema'],
@@ -187,7 +188,7 @@ export class SlackSender implements Sender {
         return items.find((m) => {
           const metadata = objectIn(m, 'metadata');
           const key = textIn(objectIn(metadata, 'event_payload'), 'key');
-          const isOurs = textIn(metadata, 'event_type') === EVENT && key === mark;
+          const isOurs = EVENTS.has(textIn(metadata, 'event_type')) && key === mark;
           return isOurs && owner !== '' && textIn(m, 'user') === owner && isTs(textIn(m, 'ts'));
         });
       },

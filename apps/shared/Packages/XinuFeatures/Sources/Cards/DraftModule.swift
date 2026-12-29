@@ -26,7 +26,7 @@ public enum DraftModule: CardModule {
         return [from.name, from.address].compactMap(\.self).filter { !$0.isEmpty }
           .joined(separator: "\n")
       }
-      return draft.accountName.flatMap { $0.isEmpty ? nil : $0 }
+      return draft.x?.handle ?? draft.accountName.flatMap { $0.isEmpty ? nil : $0 }
     }
   }
 
@@ -39,7 +39,9 @@ public enum DraftModule: CardModule {
     let reopen = CardAction(
       id: "reopen", title: "Reopen", style: .main,
       effect: .answer(CardAnswerBody(action: "reopen")), afterExpiry: true)
-    if let after = AfterSend(model.draft, status) { return after.actions }
+    if let after = AfterSend(model.draft, status) {
+      return after.actions(by: .init(model.draft))
+    }
     let state = status.draft ?? model.draft.state
     guard state == .open || state == .prepared else {
       return state == .expired ? [reopen] : []
@@ -67,7 +69,7 @@ public enum DraftModule: CardModule {
   }
 }
 
-/// The people and the subject of a message, the same for mail, Slack and texts.
+/// The people and the subject of a message, the same for mail, Slack, texts and posts.
 struct Addressed {
   var to: [String]
   var copies: [String] = []
@@ -97,6 +99,12 @@ struct Addressed {
       symbol = "message"
       to = text.participants
       attachments = text.attachments
+    case .x(let post):
+      kind = "X"
+      symbol = "quote.bubble"
+      // Everybody reads a post. Whom it answers stands above it with what they wrote.
+      to = []
+      attachments = post.attachments
     }
   }
 }
@@ -117,7 +125,7 @@ private struct DraftView: View {
       .accessibilityElement(children: .combine)
       if let after = AfterSend(model.draft, context.status) {
         AfterSendLine(
-          state: after, stage: context.stage, now: context.status.now,
+          state: after, by: .init(model.draft), stage: context.stage, now: context.status.now,
           uncertain: model.draft.mayHaveGone != nil || !model.draft.earlier.isEmpty)
       }
       VStack(alignment: .leading, spacing: 0) {
@@ -126,18 +134,30 @@ private struct DraftView: View {
         }
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
         if !target.to.allSatisfy(\.isEmpty) {
-          AddressRow("To", MarkedText.attributed(model.draft.named(target.to)))
+          people("To", target.to, id: "to")
         }
         if !target.copies.isEmpty {
-          AddressRow("Copy", MarkedText.attributed(model.draft.named(target.copies)))
+          people("Copy", target.copies, id: "copy")
         }
         if !target.hidden.isEmpty {
-          AddressRow("Hidden copy", MarkedText.attributed(model.draft.named(target.hidden)))
+          people("Hidden copy", target.hidden, id: "hidden")
+        }
+        let count = target.to.count + target.copies.count + target.hidden.count
+        if count > 1, !target.to.contains(where: \.isEmpty) {
+          Text(verbatim: ActionWords.oneYes(count)).font(Letters.second)
+            .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Space.s)
         }
       }
       if let facts = model.draft.facts, !facts.isEmpty { DraftFacts(facts: facts) }
-      Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
-        isCut = $0
+      if let x = model.draft.x {
+        DraftOnXView(draft: model.draft, x: x, limit: context.isInTalk ? Self.inTalk : nil) {
+          isCut = $0
+        }
+      } else {
+        Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
+          isCut = $0
+        }
       }
       if model.draft.withSignature, let block = DraftSend.signature(model.draft.lint) {
         Text(MarkedText.attributed(block)).exactly().font(Letters.message)
@@ -157,16 +177,26 @@ private struct DraftView: View {
       DraftWay(model: model, context: context)
     }
   }
+
+  @ViewBuilder
+  private func people(_ label: LocalizedStringKey, _ handles: [String], id: String) -> some View {
+    let people = model.draft.names(handles)
+    if FirstOfMany.isLong(people) {
+      FactRow(Text(label)) { FirstOfMany(people, id: "draft.people.\(id)") }
+        .accessibilityElement(children: .contain)
+    } else {
+      AddressRow(label, MarkedText.attributed(people.joined(separator: "\n")))
+    }
+  }
 }
 
 extension DraftCard {
   /// The whole address, always, with the name beside it.
-  fileprivate func named(_ handles: [String]) -> String {
+  fileprivate func names(_ handles: [String]) -> [String] {
     handles.map { handle in
       let name = recipients.first { $0.handle == handle }?.name
       return name.map { "\($0)\n\(handle)" } ?? handle
     }
-    .joined(separator: "\n")
   }
 }
 
@@ -190,8 +220,8 @@ struct DraftNotes: View {
           symbol: "exclamationmark.triangle.fill", text: Text("An earlier copy may have gone"),
           tint: Tint.danger)
       }
-      if let canSend = draft.canSend, canSend != .ok {
-        NoteLine(symbol: "paperplane", text: Text(Self.words(canSend)))
+      if let canSend = Self.hindrance(draft) {
+        NoteLine(symbol: "paperplane", text: Text(Self.words(canSend, on: draft.byHand)))
       }
       ForEach(Array(DraftJSON.lint(draft.lint).enumerated()), id: \.offset) { _, line in
         NoteLine(symbol: "textformat.abc.dottedunderline", text: Text(line))
@@ -225,11 +255,16 @@ struct DraftNotes: View {
       + DraftFacts.others(draft.warnings, beside: draft.facts)
   }
 
+  /// What stands in its way before the owner sends it. After that the card says above what it waits for.
+  static func hindrance(_ draft: DraftCard) -> CanSend? {
+    draft.canSend == .ok || draft.undoUntil != nil ? nil : draft.canSend
+  }
+
   /// Whether there is anything to say, so that nothing leaves an empty space.
   static func has(_ draft: DraftCard) -> Bool {
     !saidByMac(draft).isEmpty || !flags(draft).isEmpty || !draft.earlier.isEmpty
       || draft.noGrant != nil || !draft.voiceReason.isEmpty
-      || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
+      || draft.grantMaySend || hindrance(draft) != nil
       || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
   }
 
@@ -273,13 +308,16 @@ struct DraftNotes: View {
     case .fromOutside:
       "Only a text from outside named somebody who gets this, so only you can let it go"
     case .mayHaveGone: "It may have gone before, so only you can let it go"
+    case .public: "Everybody can read a post on X, so you see each one before it goes"
     case .unknown: "Only you can let this one go"
     }
   }
 
-  static func words(_ state: CanSend) -> LocalizedStringKey {
+  static func words(_ state: CanSend, on way: ByHand? = nil) -> LocalizedStringKey {
     switch state {
-    case .hostLocked: "Your Mac has to be unlocked to send this"
+    case .copyOnly where way == .x:
+      "Only you can do this on X. The button opens its page, filled in"
+    case .hostLocked: "Your Mac is locked. Once you send this, it waits until you unlock it"
     case .permissionMissing: "Your Mac needs a permission to send this"
     case .replyWindow: "The time for an answer here has passed"
     case .outOfScope, .noRight: "This account may not write here"
@@ -337,7 +375,27 @@ private struct DraftEditor: View {
 
   private var canEdit: Bool { model.isEditable && context.isOpen }
 
+  // JSONObject compares strings by canonical equivalence. A change of X bytes alone also needs a write.
+  private struct Edits: Equatable {
+    let words: JSONObject?
+    let post: Data?
+  }
+
+  private var edits: Edits {
+    Edits(words: typing.kept, post: model.draft.x == nil ? nil : Data(typing.now.text.utf8))
+  }
+
   var body: some View {
+    // A queued answer switches the editor to the card and back. Observe both together.
+    content
+      .onChange(of: model.draft) { _, draft in typing.meet(draft) }
+      .onChange(of: hasRead ? context.status.refusedEdit : nil, initial: true) { _, _ in
+        typing = typing.afterRefusal(context.status)
+      }
+      .onChange(of: edits) { _, edits in half.keep(edits.words) }
+  }
+
+  @ViewBuilder private var content: some View {
     if canEdit {
       VStack(alignment: .leading, spacing: Space.l) {
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
@@ -350,6 +408,8 @@ private struct DraftEditor: View {
           } else {
             AddressRow("Subject", MarkedText.attributed(mail.subject))
           }
+        } else if let x = model.draft.x {
+          XHead(x: x)
         } else {
           DraftHead(draft: model.draft)
         }
@@ -370,6 +430,11 @@ private struct DraftEditor: View {
           }
         }
         files
+        if typing.afterRefusal(context.status).needsXReview(model.draft) {
+          NoteLine(symbol: "arrow.clockwise", text: Text("Save changes to review this post again."))
+        } else if hasRead, let x = model.draft.x {
+          XSays(x: x)
+        }
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)
         DraftWay(model: model, context: context)
@@ -379,16 +444,22 @@ private struct DraftEditor: View {
           )
           .accessibilityIdentifier("draft.behind")
         }
-        let actions = editorActions
+        let actions = hasRead ? editorActions : []
         Pill(
           "Save changes", actions.contains { $0.style == .main } ? .pale : .main,
           size: .large, id: "draft.save"
-        ) { save() }
-        .disabled(!isChanged)
-        context.draftActions(actions).disabled(!hasRead)
+        ) {
+          if typing.isX {
+            typing.saveOnX(model, context.status, on: context.stage)
+          } else if let edit = typing.edit(model, context.status) {
+            context.perform(edit)
+          }
+        }
+        .disabled(
+          !hasRead || !typing.isChanged(model.draft)
+            || (typing.isX && context.stage.busy.contains(model.card.id)))
+        context.draftActions(actions)
       }
-      .onChange(of: model.draft) { _, draft in typing.meet(draft) }
-      .onChange(of: typing.kept) { _, words in half.keep(words) }
       .task {
         if let before = await half.read() { typing.goOn(from: before) }
         half.keep(typing.kept)
@@ -396,7 +467,6 @@ private struct DraftEditor: View {
       }
     } else {
       DraftView(model: model, context: context)
-        .onChange(of: model.draft) { _, draft in typing.meet(draft) }
     }
   }
 
@@ -434,26 +504,37 @@ private struct DraftEditor: View {
     status.fillsInMessages = context.stage.host.fillsInMessages
     return typing.actions(model.card, status, catalog: context.stage.catalog)
   }
+}
 
-  private var newTarget: SendTarget { typing.target(of: model.draft) }
-
-  private var isChanged: Bool {
-    typing.now.text != model.draft.text || newTarget != model.draft.target
+extension DraftTyping {
+  /// A tap that Stage would drop cannot count as a retry. Start perform on this same main-actor
+  /// turn so the card is busy before another tap can change the submission.
+  @MainActor @discardableResult
+  mutating func saveOnX(
+    _ model: DraftModule.Model, _ status: CardStatus, on stage: Stage
+  ) -> Task<Void, Never>? {
+    guard !stage.busy.contains(model.card.id), let effect = edit(model, status) else { return nil }
+    return Task.immediate { await stage.perform(effect, card: model.card) }
   }
 
-  private func save() {
+  mutating func edit(_ model: DraftModule.Model, _ status: CardStatus) -> ActionEffect? {
+    // A tap can see the refusal before the editor's onChange has reconciled it.
+    self = afterRefusal(status)
+    submitting(rev: model.draft.rev, after: status.refusedEdit?.id)
+    if case .x = model.draft.target, !isChanged(model.draft) || now.text.isEmpty { return nil }
     var fields: JSONObject = [
-      "rev": .integer(Int64(model.draft.rev)), "text": .string(typing.now.text),
+      "rev": .integer(Int64(model.draft.rev)), "text": .string(now.text),
     ]
-    let target = newTarget
-    if target != model.draft.target, let data = try? JSONEncoder().encode(target),
+    let changed = target(of: model.draft)
+    if changed != model.draft.target, let data = try? JSONEncoder().encode(changed),
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     {
       fields["target"] = value
-      if let mail, mail.replyTo == nil { fields["subject"] = .string(typing.now.subject) }
+      if case .mail(let mail) = changed, mail.replyTo == nil {
+        fields["subject"] = .string(now.subject)
+      }
     }
-    typing.submitting(rev: model.draft.rev)
-    context.perform(model.card.answer("edit", fields))
+    return model.card.answer("edit", fields)
   }
 }
 
@@ -461,7 +542,8 @@ private struct DraftHead: View {
   let draft: DraftCard
 
   var body: some View {
-    FieldLine("To", draft.named(Addressed(draft.target).to))
+    let people = draft.names(Addressed(draft.target).to)
+    FieldLine("To", people.joined(separator: "\n"))
   }
 }
 

@@ -19,6 +19,9 @@ export interface Parts {
   tombstone: string;
   /** The conversations in which the words stood. */
   threads: readonly string[];
+  /** Changes that devices must pick up even outside these conversations. */
+  seqs: number[];
+  reworded: string[];
 }
 /** `stays`: what has the words and keeps them, of which the owner is told. `least`: what goes whenever a thing was written. */
 export type Changing = Parts & { stays: StaysKind[]; least: readonly Swap[]; chats: Set<string> };
@@ -60,7 +63,7 @@ const JSONS: ReadonlySet<string> = new Set([
   ...['wiki_pages.aliases', 'wiki_sources.ref', 'telegram_messages.attachment', 'house_groups.members'],
   ...['imports.report', 'entities.card_names', 'errands.outcome', 'errand_lines.source'],
   ...['calls.request', 'calls.sheet', 'calls.looked'],
-  'import_parts.report',
+  ...['import_parts.report', 'aims.what', 'aims.before'],
 ]);
 
 export const KIND: RedactKind = 'password';

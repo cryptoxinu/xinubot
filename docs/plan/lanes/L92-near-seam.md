@@ -37,19 +37,15 @@ Another device, or the same one at another port, is another process. At most fou
 
 ## The profile
 
-**The limit to one port holds** (GitHub's Mac, macOS 27.0.1): that port connects, and another port, a
-datagram, a name, listening, a socket of a file, other files, writing and a child are all refused. The program can list the
-addresses of this Mac in it. A rule can name no address: "host must be * or localhost". Not tried there: a second device in a
-home, and the question "Local Network".
+**One port over IPv4.** On GitHub's Mac, `onePortIsOpenAndNoOther` used this Mac in place of the device and left out
+the `localhost` exclusion. The selected port answered and a second port did not. The test also confirmed that the
+profile refused a Unix socket. A device with only an IPv6 address is out of reach, and `xinud` tells the owner so.
 
-**IPv4 alone, and this Mac is refused by the profile too.** With the two network rules below, that same port on this Mac is
-refused at each address tried: its own in the network, 127.0.0.1, 0.0.0.0, ::1, :: and the mapped ones. As soon as IPv6 is
-allowed beside it, `::ffff:0.0.0.0` and the mapped form of this Mac's own address get through in spite of the refusals. A rule
-with `(local tcp "localhost:*")` refuses every connection, the device too, and must not stand here. So a thing that has only an
-IPv6 address is not reached, and `xinud` tells the owner so. The program itself refuses this Mac as well, before the dial and on
-the open connection.
+**Excluding this Mac is a separate release check.** The exclusion for `localhost` names the same port as the
+permission. The earlier profile failed the hosted check. The program checks the address before connecting and checks
+the peer again before sending anything. The three release checks below still apply.
 
-Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
+Text for `/usr/bin/sandbox-exec -p`. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
 
 ```
 (version 1)
@@ -70,8 +66,8 @@ Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `P
   (literal "/etc") (literal "/var") (literal "/tmp"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow system-socket)
-(allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:PORT")))
-(deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
+(allow network-outbound (remote tcp4 "*:PORT"))
+(deny network-outbound (remote tcp4 "localhost:PORT") (remote tcp6 "localhost:PORT"))
 ```
 
 No service of the system, so no name is looked up and no key of the Keychain is asked for; no datagram, no listening, no file but
@@ -91,8 +87,12 @@ One JSON object a line, one request at a time.
   nothing from then on, also when the Mac has slept and no timer has run (CHANGES 1238). The address is the one that `xinu-house` hears the device announce now (its new question `where`,
   which L92d adds). `interface` is the one on which it was heard.
 - `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
-  `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
+  `this_mac`, `not_home`, `stranger`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
   characters at most. `xinud` ends a program that says anything else, or a line of more than 512 KB.
+- `"cert":{"name":"…","pin":null}` may stand in a request (R-674): then the same connection speaks TLS, and nothing of the request
+  goes out before the device has shown a certificate that calls itself `name`. `pin` is the SHA-256 of the certificate of the first
+  time, in small hex letters; with it only that one counts. Whatever does not fit is `{"failed":"stranger"}`. The answer has the
+  print of the certificate beside it, as `"seal"`. No authority is asked: a bridge signs for itself.
 
 `--simulated` is for the simulated house of a development build. A release is built without what it does.
 
@@ -122,7 +122,7 @@ has said yes three times (`spikes/E25/near-sitting.sh`):
 
 ## What remains
 
-- The key and the answer go over the home network unprotected, and another program there can pose as the device. The sheet
-  says so before the owner signs.
+- Without TLS the key and the answer go over the home network unprotected, and another program there can pose as the device. The
+  sheet says so before the owner signs. With TLS that is so only in the half minute in which the button is pressed.
 - What a program writes about itself goes to the log of the daemon, 256 KB of each at most, and one line says that there was more.
 - A router can have an address that is no way out, such as one for guests. Such a one is not in `waysOut`.

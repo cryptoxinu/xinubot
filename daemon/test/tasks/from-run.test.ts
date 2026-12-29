@@ -9,6 +9,7 @@ import { until } from '../support/model-lab.ts';
 import { LONG } from '../support/pages.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { upkept } from '../support/upkeep.ts';
 import { isSameTask } from '../../src/tasks/teach/words.ts';
 import { TASK_ID } from './words.ts';
 
@@ -136,6 +137,16 @@ test('save-from-run: "save what you just did" makes a task of the words that ask
   assert.deepEqual(tasksIn(d), [name]);
 });
 
+test('save-from-run: a limit still held for reading cannot be dropped from a saved task', async (t) => {
+  const { d, work } = await day(t);
+  const list = 'amber birch coral delta elm forest gold hazel ivory jade maple oak';
+  const thread = await work(`${FINDS}. Leave out these hotels: ${list}.`, HOTELS);
+  assert.match(JSON.stringify(d.chats()), /\[vault: Held back/);
+  await d.ask(thread, 'Save what you just did as a task.');
+  assert.deepEqual(tasksIn(d), []);
+  assert.match(d.said(thread).text, /could not read all/i);
+});
+
 test('save-from-run: work that went well is picked up once a day, and never again after the owner took it back', async (t) => {
   const { d, work } = await day(t);
   const LEFT = `SELECT 1 FROM taught WHERE state = 'left' AND card_id IS NULL AND wish IS NOT NULL`;
@@ -170,8 +181,11 @@ test('save-from-run: work that went well is picked up once a day, and never agai
   assert.deepEqual(tasksIn(d), [name]);
 
   await d.ask(first, 'Undo that.');
-  const card = d.question(first);
-  if (card !== null) await d.phone.answer(card.id, { option: card.options[0] ?? '' });
+  // The owner is not at the phone at once, and meanwhile the questions of ended runs are put away.
+  await upkept(d, 11 * 60_000);
+  const card = d.question(first) ?? assert.fail('the question about taking the task back is open');
+  assert.ok(card.options.includes('Take it back'));
+  await d.phone.answer(card.id, { option: 'Take it back' });
   await until('it is taken back', () => tasksIn(d).length === 0);
   d.later(25 * 60 * 60_000);
   await ends(await work(FINDS, HOTELS));

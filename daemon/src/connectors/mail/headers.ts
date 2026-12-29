@@ -100,6 +100,18 @@ export const givenName = (text: string): string | null => {
   return name === '' ? null : name;
 };
 
+/**
+ * Whether a part is a picture that stands in the text: it says so, or the page of the mail shows it. Programs that write
+ * mails mark the picture of a signature in either way.
+ */
+export function isInlinePicture(
+  p: { type: string; disposition: string; contentId: string },
+  html: string | null,
+): boolean {
+  if (!p.type.startsWith('image/')) return false;
+  const id = p.contentId.trim().replace(/^<|>$/g, '').toLowerCase();
+  return p.disposition === 'inline' || (id !== '' && html?.toLowerCase().includes(`cid:${id}`) === true);
+}
 /** The name that a stranger has given to a file, by the rule for those that go out. */
 export const fileNameOf = (name: string): string => fileName(unfolded(name));
 
@@ -239,6 +251,21 @@ export function provedBy(
     return by !== undefined && signsFor(by, domain);
   });
   return isSigned ? 'pass' : 'none';
+}
+
+/**
+ * The same where nobody knows which line its own server writes. A sender can write one that says "pass", so nobody is
+ * proved by it. That the check failed is said by the uppermost one or by nobody, and without one nothing is known.
+ */
+export function disprovedIn(lines: readonly HeaderLine[], from: Named | null): Exclude<Proof, 'pass'> {
+  if (valuesOf(lines, 'from').length > 1) return 'fail';
+  if (from === null) return 'none';
+  const [line = ''] = valuesOf(lines, 'authentication-results');
+  const isFailed = findingsIn(line.slice(0, MOST_LINE)).some((p) => {
+    const of = foundIn(p, 'header\\.from');
+    return /^dmarc=fail\b/.test(p) && (of === undefined || of === domainOf(from.handle.value));
+  });
+  return isFailed ? 'fail' : 'none';
 }
 
 const NOBODY =
