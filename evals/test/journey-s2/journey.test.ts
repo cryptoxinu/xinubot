@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { ApprovalCard, JsonObject } from '../../../proto/gen/ts/index.ts';
 import { FixtureChannel, accountId } from '../../../daemon/test/fakes/fixture-channel.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import {
@@ -104,7 +104,9 @@ for (const device of ['phone', 'mac'] as const)
     const sam = texts.chat([SAM]);
     texts.says(sam, 'Where are you?');
     const account = await connectTexts(x);
+    friend(d, 'Sam Acorn', SAM);
     const card = await drafts(x, account, [SAM], TEXT);
+    personal(card, sam.chat);
     texts.state = { reading: 'ok', sending: 'not_proven' };
     await assert.rejects(tapSend(d, card), /permission_missing/);
     const now = (host: WholeDaemon) => cardOf(host, 'id = ?', card.cardId);
@@ -162,16 +164,17 @@ test('S2.spaces: only the text asks when Work hands the owner’s words to Perso
   const account = await connectTexts(x);
   friend(d, 'Sam Acorn', SAM);
   const investor = 'dana@fund.example';
-  const entries = d.rows("SELECT key, value FROM policy_items WHERE kind = 'provider_entry'");
+  const entries = d
+    .rows("SELECT key, value FROM policy_items WHERE kind = 'provider_entry'")
+    .map((e) => ({ key: String(e['key']), value: JSON.parse(String(e['value'])) as JsonObject }));
+  // Both spaces must allow the receiving model's sign-in before a crossing can be offered for approval.
+  const profiles = Object.assign({}, ...entries.map(({ value }) => value['profiles'])) as JsonObject;
   d.store.tx((tx) => {
-    // Either space can use this model, even for a crossing the owner has signed.
-    for (const e of entries) {
-      const value = JSON.parse(String(e['value'])) as JsonObject;
-      value['dataClasses'] = ['public', 'personal', 'work'];
+    for (const { key, value } of entries) {
       signed(tx, {
         kind: 'provider_entry',
-        key: String(e['key']),
-        value,
+        key,
+        value: { ...value, profiles, dataClasses: ['public', 'personal', 'work'] },
         at: d.host.clock.now(),
         version: 1,
       });
@@ -253,6 +256,11 @@ test('S2.spaces: only the text asks when Work hands the owner’s words to Perso
   x.next.push(call('task', { ...forward, body: WORK }));
   assert.equal(await d.ask(work, ORDER), 'needs_owner');
   const [ask] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
-  assert.ok(String(ask?.['body']).includes(WORK));
+  const { floor, target, payload } = JSON.parse(String(ask?.['body'])) as ApprovalCard;
+  assert.deepEqual(
+    [floor, target['fromSpace'], target['space'], target['crosses']],
+    [true, 'work', 'personal', true],
+  );
+  assert.ok(payload.includes(WORK) && payload.includes(ORDER), payload);
   assert.equal(d.rows('SELECT id FROM tasks').length, 1);
 });
