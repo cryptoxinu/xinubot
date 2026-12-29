@@ -313,14 +313,17 @@ export function offeredOf(
     const change = queue.find(t, id)?.change;
     return isObject(change) && Array.isArray(change['asks']) ? (change['asks'] as unknown as Ask[]) : [];
   });
+  // Words of the owner can be read in a talk that has seen a mail. What stands in them is theirs all the same.
+  const isOwners = ({ evidence }: { evidence: readonly Evidence[] }): boolean =>
+    evidence.some((e) => e.kind === 'owner' && e.field === 'value');
   const ask = asks.find((a) => a.field === 'value');
   if (ask !== undefined)
-    return { cards, value: ask.after, isFromOutside: ask.origin === 'untrusted' || ask.labels.untrusted };
+    return {
+      ...{ cards, value: ask.after },
+      isFromOutside: !isOwners(ask) && (ask.origin === 'untrusted' || ask.labels.untrusted),
+    };
   const by = deciders(revisionsOf(t, row.id)).get('value');
-  const isTheirs =
-    by === undefined ||
-    by.origin === 'owner' ||
-    by.evidence.some((e) => e.kind === 'owner' && e.field === 'value');
+  const isTheirs = by === undefined || by.origin === 'owner' || isOwners(by);
   return {
     ...{ cards, value: row.data['value'] },
     isFromOutside:
