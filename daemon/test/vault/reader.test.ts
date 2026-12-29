@@ -207,6 +207,9 @@ test('hold: ordinary words around an address are never taken for a secret', () =
     'Sign in to https://shop.example.com, water the plants and have a nice day.',
     'Sign in to https://shop.example.com today and have everything ready by Friday.',
     'Sign in to https://shop.example.com with the password in my vault and mow the lawn.',
+    'Sign in to https://shop.example.com so that I know what is the status of my parcel.',
+    'Sign in to https://shop.example.com\nDownload the last invoice\nMow the lawn',
+    'Sign in to https://shop.example.com.\nHas the parcel left?\nThanks!',
   ].flatMap((text) =>
     (['late', 'unread'] as const).flatMap((how) => {
       const { all } = outOf(text, how);
@@ -233,6 +236,9 @@ test('hold: a name and a password that stand beside an address are still caught'
     [`${site} robin\npw: marigold`, 'marigold'],
     [`${site}\nrobin / Kelpie77`, 'Kelpie77'],
     [`${site}\nrobin@example.com\nKelpie77`, 'Kelpie77'],
+    [`${site}\nrobin\nmarigold`, 'marigold'],
+    [`${site}:\nrobin marigold\nand check my orders`, 'marigold'],
+    [`${site} because it is the status of my order, pw marigold`, 'marigold'],
     [`${site} please and have the list read, pw: marigold`, 'marigold'],
     [`${site} please and have the list read, it is marigold`, 'marigold'],
     [`${site} before noon with robin marigold`, 'marigold'],
