@@ -20,7 +20,8 @@ function checked(text: string): Refusal | undefined {
   let fault: Refusal | undefined;
   function words(value: string, line: number, literal: boolean): void {
     if (fault) return;
-    if (denied.test(value)) fault = no('This name is unavailable inside a free page.', line);
+    if (value !== 'function' && denied.test(value))
+      fault = no('This name is unavailable inside a free page.', line);
     else if (literal && outside.test(value))
       fault = no('Declare an address as a link outside the script.', line);
     else if (literal && /<\s*\/?[a-z]/i.test(value)) fault = no('Draw on the canvas without markup.', line);
@@ -31,7 +32,10 @@ function checked(text: string): Refusal | undefined {
     parse(text, {
       ecmaVersion: 'latest',
       locations: true,
-      onComment: (_block, value, _start, _end, at) => words(value, at?.line ?? 1, true),
+      onComment: (_block, value, _start, _end, at) => {
+        for (const [index, line] of value.split(/\r\n?|\n/).entries())
+          words(line, (at?.line ?? 1) + index, true);
+      },
       onToken: (token) => {
         const line = token.loc?.start.line ?? 1;
         const kind = token.type.label;

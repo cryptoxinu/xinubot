@@ -43,6 +43,10 @@ for (const [rule, text] of bad)
     assert.ok(result.says.length > 8);
   });
 test('free.check.size and declarations, the digest covers links and fields', () => {
+  assert.ok('digest' in bundle(script("function draw(){return 3} page.on('start',draw)")));
+  const comment = bundle(script('/* No calls here\nhttps://example.org\n*/'));
+  assert.ok('says' in comment);
+  assert.equal(comment.line, 2);
   const accepted = bundle(wheel);
   assert.ok('digest' in accepted);
   assert.ok('says' in bundle(script(' '.repeat(524289))));
