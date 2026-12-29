@@ -36,17 +36,6 @@ const FROM_PYPI: ReadonlyMap<string, string> = new Map([
   ].map((name) => [name, name] as const),
   ['sphinx-build', 'sphinx'] as const,
 ]);
-/** Programs that no package brings. A job starts none of them, also when the owner has installed it. */
-const NOT_FOR_JOBS: ReadonlySet<string> = new Set(
-  [
-    'apk apt apt-get brew dnf pacman port snap yum',
-    'docker docker-compose helm kubectl podman terraform',
-    'cargo dotnet elixir gfortran go julia kotlin lua php R Rscript rustc scala',
-    'convert ffmpeg ffprobe gs identify inkscape libreoffice magick pandoc pdflatex pdftotext soffice tesseract xelatex',
-    'mongosh mysql pg_dump psql redis-cli redis-server',
-    'aws az gcloud gh htop tmux wget',
-  ].flatMap((line) => line.split(' ')),
-);
 
 /** The exit code of bash for a program that it did not find. A script can end with it too, so bash must have said it. */
 const NOT_FOUND = 127;
@@ -67,11 +56,13 @@ export function missingProgram(
   if (brings !== undefined) {
     const source = python === undefined ? 'npm' : 'PyPI';
     const install = python === undefined ? 'npm install' : 'pip3 install';
-    return `${missing} The package for it is \`${brings}\` of ${source}. For an owner request that needs it, the job can use \`${install} ${brings}\`.`;
+    const call =
+      python === undefined
+        ? ` Then run \`node_modules/.bin/${name}\` or add \`$PWD/node_modules/.bin\` to the job's PATH.`
+        : '';
+    return `${missing} The package for it is \`${brings}\` of ${source}. For an owner request that needs it, the job can use \`${install} ${brings}\`.${call}`;
   }
-  if (NOT_FOR_JOBS.has(name))
-    return `${missing} Try another way with the programs in the workspace or those that come with macOS.`;
-  return `${missing} Check the name, or do it with what is there: ${interpreters(developer)} and the programs of macOS.`;
+  return `${missing} Check the name or try another way with ${interpreters(developer)} and the programs of macOS.`;
 }
 
 const MOST_NAMED = 5;

@@ -4,6 +4,12 @@ import { leftRunning, missingProgram } from '../../src/tools/shell/missing.ts';
 
 const said = (name: string): string => `one\n/data/jobs/stp_1/command: line 3: ${name}: command not found\n`;
 
+test('shell.local_program: use the installed binary in the job and one fallback for unknown names', () => {
+  assert.match(missingProgram(127, said('tsc'), null) ?? '', /node_modules\/.bin\/tsc/);
+  const fallback = (name: string) => missingProgram(127, said(name), null)?.replace(name, 'tool');
+  assert.equal(fallback('ffmpeg'), fallback('other-tool'));
+});
+
 test('shell.missing_program: the bot hears how it goes on without a program', () => {
   assert.match(missingProgram(127, said('tsc'), null) ?? '', /`tsc` .*`typescript` of npm.*npm install/);
   assert.match(missingProgram(127, said('ruff'), '/tools') ?? '', /`ruff` of PyPI.*pip3 install/);
