@@ -71,20 +71,39 @@ export function repeatedSince(
   return Math.min(at, ...[row?.['told'], row?.['worked']].flatMap((x) => (typeof x === 'number' ? [x] : [])));
 }
 
-/** Everything that the owner said in a space in their own words, a thread of it first, and the newest first. */
-export function saidIn(r: Reader, space: string, threadId: string): Source[] {
+/** The number of the newest message. What comes later has a higher one, whatever its time is. */
+export const newest = (r: Reader): number =>
+  Number(r.prepare('SELECT max(rowid) AS n FROM messages').get()?.['n'] ?? 0);
+/**
+ * Everything that the owner said in a space in their own words, a thread of it first, and the newest first. `after`: only
+ * the messages behind this one. An answer comes onto a card that is there already, so all of those are looked at.
+ */
+export function saidIn(r: Reader, space: string, threadId: string, after = 0): Source[] {
   return r
     .prepare(
       `SELECT x.id, x.card FROM (
-         SELECT id, 0 AS card, thread_id, created_at FROM messages WHERE role = 'owner' AND source = 'owner'
+         SELECT id, 0 AS card, thread_id, created_at FROM messages
+           WHERE role = 'owner' AND source = 'owner' AND rowid > ?3
          UNION ALL SELECT id, 1, thread_id, created_at FROM cards
            WHERE kind = 'question' AND json_extract(body, '$.answer') IS NOT NULL) x
        JOIN threads th ON th.id = x.thread_id WHERE th.space = ?1
        ORDER BY x.thread_id = ?2 DESC, x.created_at DESC, x.id DESC`,
     )
-    .all([space, threadId])
+    .all([space, threadId, after])
     .map((x) => (x['card'] === 1 ? { cardId: String(x['id']) } : { messageId: String(x['id']) }));
 }
+
+/** What is stored of these messages and cards, by their ids: enough to tell whether one of them has changed. */
+export const storedOf = (r: Reader, ids: readonly string[]): Map<string, string> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT id, blocks AS said FROM messages WHERE id IN (SELECT value FROM json_each(?1))
+         UNION ALL SELECT id, body FROM cards WHERE id IN (SELECT value FROM json_each(?1))`,
+      )
+      .all([JSON.stringify(ids)])
+      .map((x) => [String(x['id']), String(x['said'])]),
+  );
 
 export function writeSaid(t: Tx, source: Source, blocks: readonly MessageBlock[]): void {
   if ('messageId' in source) return t.rewriteMessage(source.messageId, blocks);

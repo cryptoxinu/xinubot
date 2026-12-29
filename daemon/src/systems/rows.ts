@@ -2,8 +2,8 @@ import type { Json, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Given } from '../scheduler/rows.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
-import type { Entry, Ledger, Order } from './book.ts';
-import type { Draft, System } from './manifest.ts';
+import { type Entry, type Ledger, ONE, type Order, bookOf } from './book.ts';
+import type { BookPlan, Draft, System } from './manifest.ts';
 import type { KeptRow, Reason } from './result.ts';
 
 export interface SystemId {
@@ -38,6 +38,8 @@ export interface Version extends SystemId {
   labels: Labels;
   threadId: string;
   runId: string;
+  /** A device that was never the owner's had a part in it. Only the hand of the owner puts it in force. */
+  disowned?: true;
   createdAt: number;
 }
 /** A row of `system_runs`. */
@@ -89,6 +91,7 @@ const versionOf = (x: Row): Version => ({
   given: parsed(x['given']) as unknown as Given[],
   labels: parsed(x['labels']) as unknown as Labels,
   ...{ threadId: String(x['thread_id']), runId: String(x['run_id']), createdAt: Number(x['created_at']) },
+  ...(x['disowned'] === 1 ? { disowned: true } : {}),
 });
 const maybe = <K extends string, V>(k: K, v: V | null): Partial<Record<K, V>> =>
   v === null ? {} : ({ [k]: v } as Partial<Record<K, V>>);
@@ -141,13 +144,15 @@ export function newestVersion(r: Reader, { bot, slug }: SystemId): Version | nul
 }
 export const versionsOf = (r: Reader, { bot, slug }: SystemId): Version[] =>
   r.prepare('SELECT * FROM system_versions WHERE bot = ? AND slug = ?').all([bot, slug]).map(versionOf);
-/** A draft that is tried again is the same version, with what its newest chat was given. */
+/**
+ * A draft that is tried again is the same version, and stays that of the talk that made it: with that talk it goes, and
+ * another one gives it nothing.
+ */
 export function putVersion(t: Tx, v: Version): void {
   t.prepare(
     `INSERT INTO system_versions (bot, slug, space, digest, version, manifest, files, given, labels, thread_id, run_id,
        created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (bot, slug, digest) DO UPDATE SET given = excluded.given, labels = excluded.labels,
-       thread_id = excluded.thread_id, run_id = excluded.run_id, created_at = excluded.created_at`,
+     ON CONFLICT (bot, slug, digest) DO NOTHING`,
   ).run([
     ...[
       v.bot,
@@ -181,10 +186,43 @@ export const runsWhere = (r: Reader, where: string, p: readonly SqlValue[], most
     .map(runOf);
 
 const big = (v: SqlValue | undefined): bigint => BigInt(Number(v));
-export function ledgerOf(r: Reader, { bot, slug }: SystemId): Ledger {
+/** The plans of the versions of a system, by their digests. */
+const plansOf = (r: Reader, { bot, slug }: SystemId): Map<string, BookPlan> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT digest, json_extract(manifest, '$.book') AS plan FROM system_versions
+         WHERE bot = ? AND slug = ? AND json_extract(manifest, '$.book') IS NOT NULL`,
+      )
+      .all([bot, slug])
+      .map((x) => [String(x['digest']), parsed(x['plan']) as unknown as BookPlan]),
+  );
+/** The books of a system that there are rows of, the newest first, each with the plan and the version that wrote last. */
+export function booksOf(r: Reader, id: SystemId): { plan: BookPlan; digest: string }[] {
+  const plans = plansOf(r, id);
+  const rows = r
+    .prepare(
+      `SELECT digest FROM (
+         SELECT digest, created_at FROM system_orders WHERE bot = ?1 AND slug = ?2
+         UNION ALL SELECT digest, created_at FROM system_marks WHERE bot = ?1 AND slug = ?2)
+       GROUP BY digest ORDER BY max(created_at) DESC, digest`,
+    )
+    .all([id.bot, id.slug]);
+  const books = new Map<string, { plan: BookPlan; digest: string }>();
+  for (const x of rows) {
+    const digest = String(x['digest']);
+    const plan = plans.get(digest);
+    if (plan !== undefined && !books.has(bookOf(plan))) books.set(bookOf(plan), { plan, digest });
+  }
+  return [...books.values()];
+}
+/** What was kept in the book that this plan goes on with. */
+export function ledgerOf(r: Reader, id: SystemId, plan: Pick<BookPlan, 'currency' | 'startCash'>): Ledger {
+  const { bot, slug } = id;
+  const at = [bot, slug, bookOf(plan)];
   const orders = r
-    .prepare('SELECT * FROM system_orders WHERE bot = ? AND slug = ? ORDER BY rowid')
-    .all([bot, slug])
+    .prepare('SELECT * FROM system_orders WHERE bot = ? AND slug = ? AND book = ? ORDER BY rowid')
+    .all(at)
     .map((x): Order => ({
       ...{ id: String(x['intent']), digest: String(x['digest']), occurrenceId: String(x['occurrence_id']) },
       ...{ instrument: String(x['instrument']), side: x['side'] as Order['side'] },
@@ -195,14 +233,19 @@ export function ledgerOf(r: Reader, { bot, slug }: SystemId): Ledger {
       createdAt: Number(x['created_at']),
     }));
   const entries = r
-    .prepare('SELECT * FROM system_marks WHERE bot = ? AND slug = ? ORDER BY rowid')
-    .all([bot, slug])
+    .prepare('SELECT * FROM system_marks WHERE bot = ? AND slug = ? AND book = ? ORDER BY rowid')
+    .all(at)
     .map((x): Entry => ({
       ...{ instrument: String(x['instrument']), kind: x['kind'] as Entry['kind'], at: Number(x['at']) },
-      ...{ micro: big(x['micro']), digest: String(x['digest']), occurrenceId: String(x['occurrence_id']) },
+      ...{
+        micro: big(x['micro']),
+        per: big(x['per']),
+        digest: String(x['digest']),
+        occurrenceId: String(x['occurrence_id']),
+      },
       day: String(x['day']),
     }));
-  return { orders, entries };
+  return { orders, entries, plans: plansOf(r, id) };
 }
 /** Says whether something was posted since. */
 export const markOf = ({ orders, entries }: Ledger): string =>
@@ -210,19 +253,25 @@ export const markOf = ({ orders, entries }: Ledger): string =>
 export function putPosted(
   t: Tx,
   { bot, slug }: SystemId,
+  plan: BookPlan,
   { orders, entries }: { orders: readonly Order[]; entries: readonly Entry[] },
   now: number,
 ): void {
+  const book = bookOf(plan);
   const mark = t.prepare(
-    `INSERT OR IGNORE INTO system_marks (bot, slug, instrument, kind, at, micro, digest, occurrence_id, day, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO system_marks (bot, slug, book, instrument, kind, at, micro, per, digest, occurrence_id, day,
+       created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const e of entries)
-    mark.run([bot, slug, e.instrument, e.kind, e.at, Number(e.micro), e.digest, e.occurrenceId, e.day, now]);
+    mark.run([
+      ...[bot, slug, book, e.instrument, e.kind, e.at, Number(e.micro), Number(e.per ?? ONE)],
+      ...[e.digest, e.occurrenceId, e.day, now],
+    ]);
   const order = t.prepare(
-    `INSERT INTO system_orders (bot, slug, intent, digest, occurrence_id, instrument, side, quantity, limit_micro, state,
-       refusal, fill_micro, cost_micro, filled_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (bot, slug, intent) DO UPDATE SET quantity = excluded.quantity, limit_micro = excluded.limit_micro,
+    `INSERT INTO system_orders (bot, slug, book, intent, digest, occurrence_id, instrument, side, quantity, limit_micro, state,
+       refusal, fill_micro, cost_micro, filled_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (bot, slug, book, intent) DO UPDATE SET quantity = excluded.quantity, limit_micro = excluded.limit_micro,
        state = excluded.state, fill_micro = excluded.fill_micro, cost_micro = excluded.cost_micro,
        filled_at = excluded.filled_at`,
   );
@@ -232,6 +281,7 @@ export function putPosted(
       ...[
         bot,
         slug,
+        book,
         o.id,
         o.digest,
         o.occurrenceId,

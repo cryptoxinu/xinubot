@@ -29,6 +29,7 @@ import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { ReadOrder } from '../../src/policy/order-reader.ts';
+import type { SecondLook } from '../../src/policy/second-look.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -219,6 +220,8 @@ export async function policyStart(
     dir?: DataDir;
     /** Plays the model that reads an order of the owner. */
     readOrder?: ReadOrder;
+    /** Plays the second model that looks at an act before it goes. */
+    secondLook?: SecondLook;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -291,6 +294,7 @@ export async function policyStart(
         module: policyModule({
           dir: f.dir,
           ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+          ...(o.secondLook === undefined ? {} : { secondLook: o.secondLook }),
         }),
         whenPaused: true,
       },

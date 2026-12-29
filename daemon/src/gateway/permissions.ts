@@ -68,6 +68,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // A deny needs no key; any other decision does, and the gateway looks for it in the body.
   'POST /actions/{id}/decision': 'less',
   'POST /actions/{id}/resolve': 'key',
+  // It lets posts go out on X again after a restore, so a command line does not say it.
+  'POST /accounts/{id}/x-looked': 'write',
   'POST /grants/{id}/revoke': 'less',
   'POST /limits/raise': 'key',
   'GET /mandates': 'read',
@@ -138,6 +140,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /wiki/{space}/pages/{id}': 'read',
   'GET /wiki/{space}/sources/{id}': 'read',
   'POST /wiki/{space}/pages': 'write',
+  'POST /wiki/{space}/offer': 'write',
   'POST /wiki/{space}/sources': 'write',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'write',
   'POST /records/{id}/undo': 'write',
@@ -146,6 +149,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /systems/{bot}/{slug}': 'read',
   'POST /systems/{bot}/{slug}/state': 'write',
   'POST /systems/{bot}/{slug}/steps/{step}/run': 'write',
+  'GET /systems/{bot}/{slug}/pages/{page}': 'read',
   'GET /automations': 'read',
   'GET /automations/ready': 'read',
   'POST /automations/ready/{id}': 'write',
@@ -165,6 +169,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /today': 'read',
   'GET /attention/held': 'read',
   'POST /attention/less': 'write',
+  'GET /ways': 'read',
+  'POST /ways': 'write',
   'GET /accounts': 'read',
   'POST /accounts': 'write',
   'DELETE /accounts/{id}': 'write',
@@ -250,6 +256,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // Each rewrites or removes what the owner said, so it is a tap in an app.
   'POST /vault/items/{id}/put-back': 'write',
   'POST /vault/items/{id}/use': 'write',
+  'POST /vault/items/{id}/edge': 'write',
   'POST /vault/items/{id}/forget': 'write',
   'POST /vault/throw-away': 'write',
   'POST /vault/save': 'write',

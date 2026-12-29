@@ -34,7 +34,7 @@ test('reader.kill: the daemon is killed while the reader reads, and the next one
     const [b] = messages.find((m) => m.role === 'owner')?.blocks ?? [];
     return b?.type === 'text' ? b.text : '';
   };
-  assert.equal(await said(), 'my hulu one is [vault: Held back]');
+  assert.equal(await said(), 'my hulu one is [vault: Held back] and lunch was great');
   first.child.kill('SIGKILL');
   assert.equal((await first.ended).signal, 'SIGKILL');
 

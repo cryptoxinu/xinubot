@@ -57,6 +57,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
+  'POST /accounts/{id}/x-looked': 'refused',
   'POST /grants/{id}/revoke': 'named',
   // Nothing of it could be put back: to open a folder again takes the owner's signature.
   'POST /folders/{id}/close': 'refused',
@@ -121,6 +122,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/edge': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
@@ -236,6 +238,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
   'POST /attention/less': 'refused',
+  // What the owner says of how they decide holds for every bot.
+  'POST /ways': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.
   'POST /update/start': 'refused',
   'POST /update/back': 'refused',
@@ -250,6 +254,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
   'POST /wiki/{space}/pages': 'refused',
+  'POST /wiki/{space}/offer': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
 };

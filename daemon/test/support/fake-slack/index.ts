@@ -334,15 +334,20 @@ export class FakeSlack {
   /** Words, and `from:<@id>`. It finds in every conversation that this person can open, joined or not. */
   #search({ query = '', count = '20', page = '1' }: Record<string, string>, me: string): JsonObject {
     const from = /from:<@([A-Z0-9]+)>/.exec(query)?.[1];
+    // Of both days Slack gives nothing. Its day is that of the workspace, and here that of London.
+    const date = (name: string): string | undefined =>
+      new RegExp(`${name}:(\\d{4}-\\d{2}-\\d{2})`).exec(query)?.[1];
+    const [after = '', before = '9999'] = [date('after'), date('before')];
+    const dayOf = (p: Post): string => new Date(Number(p.ts) * 1000).toISOString().slice(0, 10);
     const words = query
-      .replace(/from:\S+/g, '')
+      .replace(/(?:from|after|before):\S+/g, '')
       .trim()
       .toLowerCase();
     const hits = [...this.rooms.values()]
       .filter((x) => x.kind === 'public' || x.members.includes(me))
       .flatMap((x) => x.posts.map((p) => ({ x, p })))
       .filter(({ p }) => p.subtype === undefined && (from === undefined || p.user === from))
-      .filter(({ p }) => p.text.toLowerCase().includes(words))
+      .filter(({ p }) => p.text.toLowerCase().includes(words) && dayOf(p) > after && dayOf(p) < before)
       .sort((l, r) => compareTs(r.p.ts, l.p.ts));
     const [size, at] = [Number(count), Number(page)];
     const matches = hits.slice((at - 1) * size, at * size).map(({ x, p }) => ({

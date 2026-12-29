@@ -93,6 +93,7 @@ extension TileLook {
     case .didNotConfirm: "Did not confirm"
     case .isSilent: "\(part.name) did not answer."
     case .refused(let words): words ?? "Not done"
+    case .done(let words): words
     }
   }
 

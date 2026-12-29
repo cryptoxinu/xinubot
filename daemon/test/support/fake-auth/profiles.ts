@@ -3,6 +3,7 @@ import { SLACK } from '../../../src/connections/guides/slack.ts';
 import { LOOPBACK_PORTS } from '../../../src/connections/oauth.ts';
 import { GOOGLE } from '../../../src/connections/suites/google.ts';
 import { MICROSOFT, PERSONAL_TENANT } from '../../../src/connections/suites/microsoft.ts';
+import { X_SIGN_IN } from '../../../src/connectors/x/descriptor.ts';
 import type { Clock } from '../../../src/ports.ts';
 import type { FixtureWeb } from '../fixture-web.ts';
 import { FakeAuth, type Person, type Profile } from './server.ts';
@@ -47,6 +48,12 @@ export const slack: Profile = {
   ...{ lasts: 12 * HOUR, refresh: 'rotates', refreshEnds: 30 * DAY, needsSecret: false, tellsScopes: true },
   ...{ endsAll: true, scopeParam: 'user_scope', tokensIn: 'authed_user' },
 };
+/** No secret, the exact addresses of the app, access for two hours, and a refresh token that is used once. */
+export const x: Profile = {
+  ...{ id: 'x', authorize: X_SIGN_IN.authorize, token: X_SIGN_IN.token, revoke: X_SIGN_IN.revoke },
+  ...{ sendsIss: false, redirect: { hosts: ['127.0.0.1'], ports: LOOPBACK_PORTS } },
+  ...{ lasts: 2 * HOUR, refresh: 'rotates', needsSecret: false, tellsScopes: true, endsAll: false },
+};
 /** The callback of the app, as a service of the directory has it. */
 export const APP_CALLBACK = 'xinubot://signed-in';
 /** Where the two servers of the directory sign people in. */
@@ -62,7 +69,7 @@ export const mcpOpen: Profile = {
 /** The same, for a program that the owner enters there by hand. */
 export const mcpOwnApp: Profile = { ...mcpOpen, ...atIssuer(MCP.own), id: 'mcp-own-app' };
 
-export const PROFILES = { google, microsoft, slack, mcpOpen, mcpOwnApp };
+export const PROFILES = { google, microsoft, slack, x, mcpOpen, mcpOwnApp };
 
 export function startAuth(web: FixtureWeb, clock: Clock, profile: Profile): FakeAuth {
   const auth = new FakeAuth(web, clock, profile);
