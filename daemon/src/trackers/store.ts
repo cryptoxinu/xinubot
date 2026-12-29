@@ -32,6 +32,7 @@ import {
   isReceipts,
   keyFieldsOf,
   mailOf,
+  noteSent,
   receiptSource,
   receiptSources,
 } from './receipts.ts';
@@ -137,18 +138,37 @@ export class Keys {
     const own = this.#by.get(this.of(all, source));
     if (own !== undefined || isList) return own ?? null;
     const later = source === undefined ? undefined : this.#sources.later.get(source);
-    return later ?? this.#sameNumber(all);
+    return later ?? this.#sameNumber(all, evidence);
   }
-  /** The row of the purchase to which the shop gave this number, whatever its mail or its day is. */
-  #sameNumber(all: Values): string | null {
+  /**
+   * The row of the purchase to which the shop gave this number, whatever its mail or its day is. With another total it is
+   * that one only where the later of the two says that it corrects the earlier, or the owner says it themselves.
+   */
+  #sameNumber(all: Values, evidence: readonly Evidence[]): string | null {
     const ids = this.#numbers.get(numberKey(all) ?? '') ?? [];
-    return ids.find((id) => likenessOf(this.#held.get(id) ?? {}, all) === 'same') ?? null;
+    const like = Map.groupBy(ids, (id) => likenessOf(this.#held.get(id) ?? {}, all));
+    const [same] = like.get('same') ?? [];
+    if (same !== undefined) return same;
+    const isTheirWord = receiptSource(evidence) === undefined && evidence.some((e) => e.kind === 'owner');
+    const now = evidence.find((e) => e.field === undefined);
+    const [one, ...more] = (like.get('perhaps') ?? []).filter((id) => {
+      const { last, corrected } = this.#sources?.sent.get(id) ?? {};
+      const at = now?.sentAt;
+      return (
+        isTheirWord ||
+        (now?.corrects === true && (at === undefined || last === undefined || last <= at)) ||
+        (at !== undefined && corrected !== undefined && at < corrected)
+      );
+    });
+    // Of several nobody says which one.
+    return one === undefined || more.length > 0 ? null : one;
   }
   /** The first keeps the key: two rows of one key come from a tracker whose key was changed. */
   add(id: string, data: Values, evidence?: readonly Evidence[]): void {
     if (this.#sources !== null) {
       const source = evidence === undefined ? undefined : receiptSource(evidence);
       if (source !== undefined) this.#sources.own.set(id, source);
+      for (const e of evidence ?? []) if (e.field === undefined) noteSent(this.#sources.sent, id, e);
       this.#held.set(id, data);
       const number = numberKey(data);
       const same = number === null ? undefined : (this.#numbers.get(number) ?? []);

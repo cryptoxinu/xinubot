@@ -111,6 +111,8 @@ export interface Evidence {
   senderDomain?: string;
   /** Of a mail with a receipt: when it was sent. */
   sentAt?: number;
+  /** Of a receipt: it says itself that it takes the place of an earlier one. */
+  corrects?: true;
   /** Of what stood there. */
   digest: string;
   observedAt: number;

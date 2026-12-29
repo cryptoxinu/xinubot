@@ -9,6 +9,7 @@ import { FIGURES } from '../voices/claims.ts';
 import { apart, readingsOf, whyNotSaid } from './amounts.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
 import { isReceipts, receiptAccount, receiptSentAt } from './receipts.ts';
+import { correctsEarlier } from './same-purchase.ts';
 import { type Order, askedBy } from './said.ts';
 import { refuse } from './schema.ts';
 import { givesDay } from './source-days.ts';
@@ -310,6 +311,7 @@ export function evidenceFor(
       ...{ kind: found.kind, ref: source, digest: sha256Hex(found.text) },
       ...(found.account === undefined ? {} : { account: found.account }),
       ...(found.sentAt === undefined ? {} : { sentAt: found.sentAt }),
+      ...(isReceipts(collection) && correctsEarlier(found.part) ? { corrects: true as const } : {}),
       observedAt: found.at === 0 ? now : found.at,
     };
     const why = Object.fromEntries(

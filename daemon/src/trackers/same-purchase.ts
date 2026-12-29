@@ -18,10 +18,19 @@ const FORMS = new Set(
 );
 /** What stands before a number to say that it is one. */
 const NUMBER_WORDS = /(?<!\p{L})(?:no|nr|number|invoice|order|receipt|reference|ref)(?!\p{L})/gu;
-/** A till counts its receipts from one again each morning. */
-const OF_A_TILL = /^\d{1,4}$/;
+const PAPER = '(?:invoice|receipt|bill|confirmation|statement|total|amount)';
+/** What a shop writes of an invoice that takes the place of an earlier one. */
+const CORRECTS = [
+  `\\b(?:corrected|revised|amended|replacement) (?:order )?${PAPER}\\b`,
+  `\\b(?:replaces|supersedes|corrects)\\b[^.!?\\n]{0,60}\\b(?:${PAPER}|earlier|previous)\\b`,
+  `\\b${PAPER}\\b[^.!?\\n]{0,40}\\b(?:was|is|has been) (?:corrected|revised|amended|replaced|superseded)\\b`,
+]
+  // `If an invoice was replaced` says nothing of this one.
+  .map((form) => new RegExp(`(?<!\\bif\\b[^.!?\\n]{0,60})${form}`, 'i'));
+/** Whether a mail or a page says that it corrects or replaces what the shop sent before. */
+export const correctsEarlier = (text: string): boolean => CORRECTS.some((form) => form.test(text));
 
-/** `same`: the shop itself says so by its number. `perhaps`: all that can be seen of the two is alike. */
+/** `same`: the shop itself says so by its number and its total. `perhaps`: only one of the two is alike. */
 export type Likeness = 'same' | 'perhaps' | null;
 
 interface Purchase {
@@ -71,10 +80,9 @@ function compared(a: Purchase, b: Purchase, near: number): Likeness {
   if (a.total !== null && b.total !== null && a.total.minor < 0 !== b.total.minor < 0) return null;
   const apart = a.day === null || b.day === null ? 0 : Math.abs(a.day - b.day);
   const isSame = isSameTotal(a, b);
-  if (a.shop === b.shop && a.number !== '' && a.number === b.number && apart <= NUMBER_DAYS) {
-    const isTill = OF_A_TILL.test(a.number) && apart > 0 && !isSame && a.total !== null && b.total !== null;
-    return isTill ? 'perhaps' : 'same';
-  }
+  // Parts of one order are charged one by one, a deposit comes before its balance, and a till counts anew each morning.
+  if (a.shop === b.shop && a.number !== '' && a.number === b.number && apart <= NUMBER_DAYS)
+    return isSame || a.total === null || b.total === null ? 'same' : 'perhaps';
   const isAkin = a.shop === b.shop || a.shop.startsWith(`${b.shop} `) || b.shop.startsWith(`${a.shop} `);
   return isAkin && isSame && a.total?.minor !== 0 && apart <= near ? 'perhaps' : null;
 }
