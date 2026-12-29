@@ -34,7 +34,7 @@ test('ways.choose: only what the task is about, and a person only when they are 
   early(s, ['ilse@example.com']);
   const meeting = block(s, 'Set up a meeting with Omar next week').text;
   assert.match(meeting, /They take no meetings before 10:00\. \(all 6 times, last on /);
-  assert.match(meeting, /gives no right: every card, rule and limit stays/);
+  assert.match(meeting, /give no right: every card, rule and limit stays/);
   assert.doesNotMatch(meeting, /Ilse/, 'nothing about one person in a task for another');
   assert.match(
     block(s, 'Ilse sent an invitation for a meeting, what do I say?').text,

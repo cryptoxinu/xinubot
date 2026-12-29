@@ -1,5 +1,5 @@
 import type { QuestionCard } from '@xinu/proto';
-import type { Key, Sign } from './types.ts';
+import type { Sign } from './types.ts';
 
 /** An option that they passed over is no refusal, and still says something. */
 const PASSED = 0.5;

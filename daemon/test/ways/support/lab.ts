@@ -215,7 +215,7 @@ export function waysLab(t: TestContext): WaysLab {
       written += 1;
       return tx.acceptOwnerMessage({
         ...{ deviceId: PHONE, threadId, clientOpId: `written-${String(written)}`, blocks: [block] },
-      }).id;
+      }).messageId;
     });
   const stems = new Stems();
   t.after(() => {
