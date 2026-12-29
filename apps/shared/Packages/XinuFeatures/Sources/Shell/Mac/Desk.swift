@@ -36,6 +36,8 @@ public final class Desk {
   public internal(set) var wantsSidebar = true
   public internal(set) var sidebarFloats = false
   public internal(set) var isSearching = false
+  /// Each step asks the search field for the keyboard.
+  private(set) var searches = 0
   /// A decision to sign is open. Until it is answered nothing else in the window or the menus acts.
   public internal(set) var isSigning = false
   /// What is looked for in the open talk.
@@ -324,6 +326,7 @@ public final class Desk {
     guard !isSigning else { return }
     if !sidebarFloats && !plan(for: smallestMain).isDocked { toggleSidebar() }
     isSearching = true
+    searches += 1
   }
 
   public func toggleUnread() { if !isSigning { unreadOnly.toggle() } }
