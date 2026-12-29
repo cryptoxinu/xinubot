@@ -10909,3 +10909,16 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
+card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
+Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
+The badge stops it. A new document needs another click. Browser sign-ins stay in Chrome.
+
+**R-722. Separate connections for cards, to-dos, notes and issue notices.** Trello uses its cards API. Things
+offers AppleScript reads and URL changes. Bear answers by callback. Each needs the owner's connecting tap.
+Linear and Sentry notices get separate read credentials and use R-663's signed routine, daily limit and first quiet
+look. Issue titles are outside data. No tools go into those runs. Each route has its own switch, off until proof.
+
+*Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
+[connecting one Mac](../../apps/connect/README.md).
