@@ -5,7 +5,8 @@ import XinuProtocol
 /// comes in meanwhile must not slip under their answer.
 struct TrackerAsked: Equatable {
   let field: TrackerField
-  let row: TrackerRow
+  /// It goes on only with what the owner changed themselves meanwhile, in another field.
+  var row: TrackerRow
   /// The removals that this device knew of when the row was shown. After the next one all of this is dropped.
   let purges: Int
   /// What stands in the entry, or the option or the person that is picked.

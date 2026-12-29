@@ -69,11 +69,19 @@ struct SetUpWords {
   let title: String
   let symbol: String
 
-  init(_ row: SetupRow) {
+  /// `host`: who runs the computer, when it is not the owner.
+  init(_ row: SetupRow, host: String? = nil) {
     let isDone = row.state == .done
+    let isOwn = host == nil
     (title, symbol) =
       switch row.name {
-      case .host: (isDone ? "Your Mac is ready" : "Get your Mac ready", "display")
+      case .host:
+        (
+          isOwn
+            ? (isDone ? "Your Mac is ready" : "Get your Mac ready")
+            : (isDone ? "Its computer is ready" : "\(host ?? "") gets its computer ready"),
+          "display"
+        )
       case .pair: (isDone ? "This device is paired" : "Pair this device", "iphone")
       case .limits: ("What it may cost", "dollarsign.circle")
       case .modelKey: ("Who thinks for your bots", "brain")
@@ -84,10 +92,18 @@ struct SetUpWords {
           "laptopcomputer.and.iphone"
         )
       case .access: ("What bots may do", "hand.raised")
-      case .permissions: ("Permissions on your Mac", "lock.shield")
+      case .permissions:
+        (isOwn ? "Permissions on your Mac" : "Permissions on its computer", "lock.shield")
       case .hostReady:
-        (isDone ? "Your Mac can be left alone" : "Leave your Mac alone", "powerplug")
+        (
+          isOwn
+            ? (isDone ? "Your Mac can be left alone" : "Leave your Mac alone")
+            : (isDone ? "Its computer can be left alone" : "Its computer is looked after"),
+          "powerplug"
+        )
       case .backup: ("A backup", "externaldrive")
+      case .recovery:
+        (isDone ? "You have your recovery key" : "Make your recovery key", "key")
       case .accounts: ("Your accounts", "person.crop.circle")
       case .voices: ("How you write", "text.quote")
       case .unknown(let name): (name.replacing("_", with: " ").firstUpper, "circle")

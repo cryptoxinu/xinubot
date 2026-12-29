@@ -5,7 +5,6 @@ import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { made, registerCardKind } from '../tools/cards/kinds.ts';
 import type { ToolContext, ToolResult } from '../tools/types.ts';
-import { labelsOf } from './check.ts';
 import type { ModelTalk } from './talk.ts';
 
 /**
@@ -52,14 +51,12 @@ export function registerModelCard(o: { store: () => Store; talk: ModelTalk }): v
   });
 }
 
-/** Only for an owner who is there and has asked for it, and never when somebody else could have put the wish in. */
-function mayShow(r: Reader, { runId, threadId }: ToolContext): void {
+/**
+ * Only for an owner who is there and has asked for it. What was read before keeps no card from them: it changes nothing by
+ * itself, and they choose on it (R-709).
+ */
+function mayShow(r: Reader, { runId }: ToolContext): void {
   const { source, attended, parentId } = readRun(r, runId);
   if (source !== 'owner' || !attended || parentId !== undefined)
     throw new XinuError('policy_blocked', 'only in a talk that the owner has begun and watches');
-  if (labelsOf(r, threadId).untrusted)
-    throw new XinuError(
-      'policy_blocked',
-      'this talk holds input from outside. The owner can choose the model by writing /model',
-    );
 }

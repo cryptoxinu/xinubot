@@ -367,6 +367,8 @@ struct ModelAllow {
   /// The same where it is so for some of the spaces only.
   var trainsNotIn: [Slug]?
   var noExtraUse = false
+  /// Who pays for it, where the bots are on the computer of another person (R-248).
+  var payer: SignInPayer?
 
   private var body: JSONObject {
     var body: JSONObject = [
@@ -379,6 +381,7 @@ struct ModelAllow {
     if let trainsNot { body["trainsNot"] = .bool(trainsNot) }
     if let trainsNotIn { body["trainsNotIn"] = .array(trainsNotIn.map(JSONValue.string)) }
     if noExtraUse { body["noExtraUse"] = .bool(true) }
+    if let payer { body["payer"] = .string(payer.rawValue) }
     return body
   }
 

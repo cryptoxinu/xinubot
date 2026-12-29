@@ -30,9 +30,9 @@ import {
   ownerBusyOn,
 } from '../engine/plan-busy.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { XinuError } from '../errors.ts';
 
 /**
  * Why a leave does not cover a turn now. `waits`: the owner is being answered (it retries, it is not given back).
@@ -82,6 +82,7 @@ interface Leave {
   turnsADay: number;
 }
 
+const NO_LEAVE_HERE = 'on the computer of another person a plan answers its owner and does no work by itself';
 const HELD_OR_USED = "('held', 'used')";
 
 /** The stable code of the one card that tells the owner work-without-them on a plan sign-in has stopped. */
@@ -245,6 +246,7 @@ export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: numbe
 export class PlanLeaves {
   readonly #store: () => Store;
   readonly #clock: Clock;
+  readonly #isHosted: () => boolean;
   readonly #queuedBusy: ((account: string, exceptRunId: string) => boolean) | undefined;
 
   constructor(deps: {
@@ -258,10 +260,13 @@ export class PlanLeaves {
      * counted. Unsure which account of the company → counted (the error is a short wait the deadline still ends).
      */
     queuedBusy?: (account: string, exceptRunId: string) => boolean;
+    /** On the computer of another person no leave counts (R-248), also one that came along with a copy. */
+    isHosted?: () => boolean;
   }) {
     this.#store = deps.store;
     this.#clock = deps.clock;
     this.#queuedBusy = deps.queuedBusy;
+    this.#isHosted = deps.isHosted ?? (() => false);
   }
 
   /**
@@ -534,6 +539,7 @@ export class PlanLeaves {
       by?: string;
     },
   ): string {
+    if (this.#isHosted()) throw new XinuError('unsupported', NO_LEAVE_HERE);
     const id = `pll_${randomUUID()}`;
     const now = this.#clock.now();
     const mandate = o.mandateId ?? null;
@@ -700,6 +706,7 @@ export class PlanLeaves {
 
   /** Every live leave of a scope (any sign-in, or one), for the account-less gate. */
   #leavesFor(r: Reader, cand: Candidate, account?: string): (Leave & { accountId: string })[] {
+    if (this.#isHosted()) return [];
     const where = account === undefined ? cand.where : `account_id = ? AND ${cand.where}`;
     const params = account === undefined ? cand.params : [account, ...cand.params];
     return r

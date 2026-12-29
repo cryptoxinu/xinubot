@@ -1,32 +1,44 @@
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { CardRecord, JsonObject, Labels } from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import { type Reader, isPaused } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { UpRecord } from '../../host/up.ts';
-import type { Clock } from '../../ports.ts';
+import type { CallContext, Clock } from '../../ports.ts';
 import { type Automation, type AutomationId, isTimed } from '../../scheduler/automation.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import type { FireLater, TriggerHost } from '../../scheduler/module.ts';
 import { firstOf } from '../../scheduler/occurrences.ts';
-import { type JobInput, type JobOutput, type JobParts, isByHand } from '../../scheduler/registries.ts';
+import {
+  type JobInput,
+  type JobOutput,
+  type JobParts,
+  type Lack,
+  isByHand,
+} from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { EngineContent, Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Cause, Target } from '../acts.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
-import { isSafer } from '../classes.ts';
+import { classOf, hasChoice, needsItsWord } from '../classes.ts';
 import type { House } from '../house.ts';
-import { LIGHT } from '../model.ts';
+import { RuleSkips } from '../makers/sonos/index.ts';
+import { type Ability, LIGHT, type Value } from '../model.ts';
+import { orderOf } from '../orders.ts';
 import { askedIn } from '../results.ts';
 import { readPart } from '../rows.ts';
-import { didNot } from '../words.ts';
+import type { HouseTalk } from '../talk.ts';
+import { opensOnArrival } from '../local/rule-sheet.ts';
+import { didNot, isNeverOpened, isOpenedBy, notAsked, notSure, waitsForSignature } from '../words.ts';
 import { checkRule } from './check.ts';
 import { textOf } from './pills.ts';
 import { houseOf, momentOf, zoneOfHouse } from './place.ts';
 import { proposedOf } from './proposed.ts';
-import { allTargets } from './reach.ts';
+import { isArrival } from './presence.ts';
+import { allTargets, openedBy, openings } from './reach.ts';
 import { sentence } from './sentence.ts';
+import { keepSigned, signedFor } from './signed.ts';
 import { nextSun } from './sun.ts';
 import { NO_ANSWER } from './still.ts';
 import { ruleIn } from './triggers.ts';
@@ -39,6 +51,8 @@ const TRIES = 3;
 const TRY_MS = 10_000;
 /** Of what tells the owner that a way into the house may be open. */
 export const NOT_SAFE = 'house_not_safe';
+/** Of what tells the owner that a rule of theirs has opened something, with the button that closes it again. */
+export const OPENED = 'house_opened';
 /** What L19 knows and that R-480 names as a start of a rule. Nothing that a stranger can send is among it. */
 const STARTS = ['calendar', 'tracker', 'bot'];
 
@@ -70,7 +84,42 @@ export class Runs {
   readonly parts: JobParts = {
     // The owner chose its moment, so nothing else makes it wait.
     onTime: true,
-    effectOf: () => 'tap',
+    // What a rule opens is signed with it (R-478, point 4). All else that it does takes a tap.
+    effectOf: (params) =>
+      this.#p.store().readTx((r) => openedBy(params as unknown as HouseRule, houseOf(this.#p.house, r)))
+        .length > 0
+        ? 'asks'
+        : 'tap',
+    signed: (t, id, params, by) => {
+      const isOpening = openings(params as unknown as HouseRule, houseOf(this.#p.house, t)).length > 0;
+      if (isOpening) keepSigned(t, id, by, this.#p.clock.now());
+    },
+    lacks: (r, id, params) => {
+      const kept = signedFor(r, id);
+      const found = openings(params as unknown as HouseRule, houseOf(this.#p.house, r)).flatMap(
+        (x): Lack[] => {
+          const part = readPart(r, x.part);
+          if (part === null || !hasChoice(part) || part.choice === 'always') return [];
+          if (part.choice === 'never') return [{ line: isNeverOpened(part.name), signs: false }];
+          if (kept !== null && opensOnArrival(kept.sheet, x)) return [];
+          return [{ line: waitsForSignature(part, x), signs: true }];
+        },
+      );
+      if (found.length === 0) return null;
+      return {
+        line: [...new Set(found.map((f) => f.line))].join(' '),
+        signs: found.some((f) => f.signs),
+      };
+    },
+    // The owner takes and changes what lies before them. A bot puts a rule there that opens something only on their order.
+    mayPropose: (params, { by, labels, runId }, r) => {
+      if (by === 'owner' || !labels.untrusted) return;
+      const { house } = this.#p;
+      const isOrdered = openings(params as unknown as HouseRule, houseOf(house, r)).every(
+        (target) => runId !== undefined && orderOf(r, { house, runId, isMarked: true }, target) !== 'not',
+      );
+      if (!isOrdered) throw new XinuError('house_refused', notAsked());
+    },
     check: (params, at) => {
       // Whether a rule fits is a question of what starts it, too, so there is no answer without its automation.
       if (at?.a === undefined) throw new Error('a rule for the home is checked with its automation');
@@ -84,8 +133,11 @@ export class Runs {
             { name: textOf(sentence(params as unknown as HouseRule, houseOf(this.#p.house, r))) },
           ],
     cutOff: (r, o) => {
+      const its = { bot: o.bot, automation: o.slug };
+      const opened = this.#opened(r, o.id).flatMap((x) => this.#openedNotice(r, its, x));
       const left = this.#unsaid(r, o.id).filter(isWatched);
-      return left.length === 0 ? null : report(this.#toldOf(r, { bot: o.bot, automation: o.slug }, left));
+      const told = [...opened, ...(left.length === 0 ? [] : this.#toldOf(r, its, left))];
+      return told.length === 0 ? null : report(told);
     },
     ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
@@ -123,6 +175,8 @@ export class Runs {
     }
 
     const start = clock.now();
+    // A room that finds its leader on a later try still belongs to this occurrence's Next.
+    const request = skipsOf(store, clock, i.occurrenceId);
     const failed: Happened[] = [];
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
@@ -133,8 +187,18 @@ export class Runs {
         if (!this.#stands(t, i, params)) return null;
         const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
-        const targets = this.#open(t, mine, cause, first);
-        const s = house.start(t, targets, cause);
+        const open = this.#open(t, mine, cause, first);
+        const unsure = open.filter(
+          (x) => isOpening(t, x) && !isArrival(t, { ...x, key: i.key, cause, now: clock.now() }),
+        );
+        failed.push(...unsure.flatMap((x) => this.#unsure(t, i, x)));
+        const s = house.start(
+          t,
+          open.filter((x) => !unsure.includes(x)).map((x) => this.#carried(t, i, x)),
+          cause,
+          undefined,
+          request,
+        );
         if (n === 1 && !hasBegun) this.#beside(t, i, rule, { cause, isFirst: first === null });
         return s;
       });
@@ -166,10 +230,17 @@ export class Runs {
       again = new Set(silent.map((h) => keyOf({ part: h.part.id, ability: h.ability })));
       if (left > 0) await pause(clock, left, signal);
     }
-    if (failed.length === 0) return { result: 'nothing' };
+    // Read from the log, as it can have been opened before a restart that nobody was told of yet.
+    const opened = store().readTx((r) => this.#opened(r, i.occurrenceId));
+    if (failed.length === 0 && opened.length === 0) return { result: 'nothing' };
     return {
-      ...report(store().readTx((r) => this.#toldOf(r, i, failed))),
-      ...(failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
+      ...report(
+        store().readTx((r) => [
+          ...opened.flatMap((h) => this.#openedNotice(r, i, h)),
+          ...(failed.length === 0 ? [] : this.#toldOf(r, i, failed)),
+        ]),
+      ),
+      ...(opened.length > 0 || failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
     };
   };
 
@@ -187,13 +258,31 @@ export class Runs {
         if (part === null) return [];
         const { ability, asked: value } = askedIn(row);
         const { name, kind, limits } = part;
-        const words = didNot({ name, kind, ability, value, isSafer: isSafer(kind, ability, value, limits) });
+        const words = didNot({
+          ...{ name, kind, ability, value },
+          isWatched: needsItsWord(kind, ability, value, limits),
+        });
         const outcome = acts.outcomeOf(Number(row['id']), r) ?? {
           ...{ part: part.id, result: 'no_answer' as const, at: Number(row['at']) },
           ...(words === null ? {} : { words }),
         };
         return [{ part, ability, value, outcome }];
       });
+  }
+
+  /** What this start has opened, by the word of the thing itself. */
+  #opened(r: Reader, occurrence: string): Target[] {
+    return r
+      .prepare(
+        `SELECT * FROM house_log WHERE id IN (SELECT max(id) FROM house_log WHERE cause = ? GROUP BY part_id, ability)
+           AND result = 'confirmed' ORDER BY id`,
+      )
+      .all([`rule:${occurrence}`])
+      .map((row) => {
+        const { ability, asked: value } = askedIn(row);
+        return { part: String(row['part_id']), ability, value };
+      })
+      .filter((x) => isOpening(r, x));
   }
 
   /** Whether this rule may still do something: it is on, nobody holds it, and it says what it said when this began. */
@@ -232,6 +321,33 @@ export class Runs {
     });
   }
 
+  /** What a rule opens goes with the signature on that rule, unless the thing stands on "Never" or on "Always" itself. */
+  #carried(r: Reader, i: JobInput, x: Target): Target {
+    const signed = isOpening(r, x) && readPart(r, x.part)?.choice === 'ask' ? signedFor(r, idIn(i)) : null;
+    return signed === null ? x : { ...x, ...signed };
+  }
+  /** It was to open something, and nobody can say that the owner is there. */
+  #unsure(r: Reader, i: JobInput, { part: id, ability, value }: Target): Happened[] {
+    const part = readPart(r, id);
+    const words = notSure(this.#nameIn(r, i));
+    const at = this.#p.clock.now();
+    return part === null
+      ? []
+      : [{ part, ability, value, outcome: { part: id, result: 'refused', at, words } }];
+  }
+  /** The owner hears at once that their rule has opened something, and one tap closes it again (rule 60). */
+  #openedNotice(r: Reader, i: Named, { part: id, ability, value }: Target): Told[] {
+    const part = readPart(r, id);
+    if (part === null) return [];
+    const back = closing(ability);
+    const body = {
+      ...{ code: OPENED, text: isOpenedBy(part, { ability, value }, this.#nameIn(r, i)) },
+      actions: [...(back === null ? [] : ['other' as const]), 'ack' as const],
+      ...(back === null ? {} : { other: { label: back.label, about: id } }),
+    };
+    return [{ content: { kind: 'notice', body }, labels: labelsOf([part]) }];
+  }
+
   /** With the first of its acts, in one transaction: the scenes that it sets, and its later step. */
   #beside(t: Tx, i: JobInput, rule: HouseRule, { cause, isFirst }: { cause: Cause; isFirst: boolean }): void {
     const { then } = rule;
@@ -265,9 +381,22 @@ export class Runs {
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
   #toldOf(r: Reader, i: Named, failed: readonly Happened[]): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
-    const [watched, others] = [failed.filter(isWatched), failed.filter((h) => !isWatched(h))];
     const name = this.#nameIn(r, i);
+    const isUnsure = (h: Happened): boolean => h.outcome?.words === notSure(name);
+    const watched = failed.filter(isWatched);
+    const others = failed.filter((h) => !isWatched(h) && !isUnsure(h));
+    const unsure = failed.filter(isUnsure);
     return [
+      ...(unsure.length === 0
+        ? []
+        : [
+            this.#card(
+              r,
+              i,
+              notSure(name),
+              unsure.map((h) => h.part.id),
+            ),
+          ]),
       ...(watched.length === 0
         ? []
         : [
@@ -306,9 +435,82 @@ export class Runs {
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
-/** What closes a way into the house or shuts a thing off. */
-const isWatched = ({ part, ability, value }: Happened): boolean =>
-  isSafer(part.kind, ability, value, part.limits);
+/** Any member can inherit the playing queue. Remember the whole checked group together before a write. */
+function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkips {
+  const key = `house_next:${occurrence}`;
+  const record = (t: Tx, refs: readonly string[], result: 'confirmed' | 'no_answer'): void => {
+    t.prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
+    ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
+  };
+  // An overlap can pass the queue on again. It carries the reservation, but proves nothing about
+  // a new room's own skip. Preserve each original answer, including one still awaiting readback.
+  const previous = (t: Tx, target: string, refs: readonly string[]) => {
+    const rows = t
+      .prepare(
+        `SELECT room.key AS ref, room.value AS result FROM meta, json_each(meta.value) AS room
+         WHERE meta.key = ? AND room.key IN (SELECT value FROM json_each(?))`,
+      )
+      .all([key, JSON.stringify(refs)]);
+    if (rows.length === 0) return undefined;
+    const known = new Map(rows.map((row) => [row['ref'], row['result']]));
+    const missing = refs.filter((ref) => !known.has(ref));
+    if (missing.length > 0) record(t, missing, 'no_answer');
+    return known.get(target) === 'confirmed' ? 'confirmed' : 'no_answer';
+  };
+  return new RuleSkips(
+    (target, refs) => store().tx((t) => previous(t, target, refs)),
+    (target, refs) =>
+      store().tx((t) => {
+        // Leaders have separate queues of commands. Check and reserve the whole group in one transaction.
+        const found = previous(t, target, refs);
+        if (found !== undefined) return found;
+        t.prepare(
+          `DELETE FROM meta WHERE key GLOB 'house_next:*' AND NOT EXISTS (
+             SELECT 1 FROM occurrences WHERE id = substr(meta.key, length('house_next:') + 1) AND state = 'due'
+           )`,
+        ).run();
+        record(t, refs, 'no_answer');
+        return undefined;
+      }),
+    (refs) => store().tx((t) => record(t, refs, 'confirmed')),
+  );
+}
+
+/** What closes a way into the house or shuts a thing off, and what opens one: nobody may take it for done. */
+const isWatched = ({ part, ability, value, outcome }: Happened): boolean =>
+  needsItsWord(part.kind, ability, value, part.limits) &&
+  !(outcome?.result === 'refused' && isOpened({ part, ability, value }));
+const isOpened = ({ part, ability, value }: Omit<Happened, 'outcome'>): boolean =>
+  classOf(part.kind, ability, value, part.limits) === 'guarded';
+const isOpening = (r: Reader, { part: id, ability, value }: Target): boolean => {
+  const part = readPart(r, id);
+  return part !== null && isOpened({ part, ability, value });
+};
+/** What takes an opening back, in the word of its button. Of an alarm nobody can say how it was armed. */
+function closing(ability: Ability): { label: string; set: { ability: Ability; value: Value } } | null {
+  if (ability === 'lock') return { label: 'Lock', set: { ability, value: 'locked' } };
+  if (ability === 'cover') return { label: 'Close', set: { ability, value: 0 } };
+  return ability === 'power' ? { label: 'Turn off', set: { ability, value: 'off' } } : null;
+}
+/** "Lock", under the notice that a rule has unlocked. It takes no signature, and its card says what came of it. */
+export function closeAgain(
+  talk: HouseTalk,
+  t: Tx,
+  card: CardRecord,
+  action: string,
+  { deviceId }: Pick<CallContext, 'deviceId'>,
+): 'final' {
+  const about = card.kind === 'notice' && action === 'other' ? card.body.other?.about : undefined;
+  const part = about === undefined ? null : readPart(t, about);
+  if (part === null) throw new XinuError('not_found', 'no such part in the house');
+  const ability = (['lock', 'cover', 'power'] as const).find((a) => part.abilities.includes(a));
+  const back = ability === undefined ? null : closing(ability);
+  if (back === null) throw new XinuError('unsupported', 'nothing here can take this back');
+  talk.do(t, { threadId: card.threadId }, [{ part: part.id, ...back.set }], `you:${deviceId}`);
+  return 'final';
+}
 /** A card, and of what it tells. */
 interface Told {
   content: EngineContent;

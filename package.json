@@ -21,6 +21,7 @@
     "check:licences": "node tools/src/licences.ts",
     "check:secrets": "node tools/src/secrets.ts",
     "check:leaks": "node tools/src/leaks.ts",
+    "check:clean": "node tools/src/clean-check.ts",
     "check:workflows": "node tools/src/workflows.ts",
     "check:seams": "node tools/check-seams.ts",
     "check:parity": "node tools/check-parity.ts",

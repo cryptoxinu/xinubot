@@ -11,7 +11,8 @@ struct HealthLine: Identifiable, Equatable {
   /// Only somebody at the Mac can help.
   let needsMac: Bool
 
-  init(_ part: HealthComponent) {
+  /// `host`: who runs the computer, when it is not the owner. Only they can help there.
+  init(_ part: HealthComponent, host: String? = nil) {
     let (group, name) = Self.split(part.component)
     id = part.component
     // A new version that is still being watched works.
@@ -21,9 +22,11 @@ struct HealthLine: Identifiable, Equatable {
     isOpen = group == "host" && !name.isEmpty && part.state == "unknown"
     needsMac =
       !isFine && ["disk", "host", "helper", "permission", "posture", "volume"].contains(group)
-    title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
+    title =
+      part.title ?? (host == nil ? nil : Self.namesThere[part.component])
+      ?? Self.names[part.component] ?? Self.title(group, name, isFine)
     // How far the reading of new messages is behind is worth knowing also when nothing is wrong.
-    line = isFine ? (group == "reading" ? part.detail : nil) : Self.sentence(part, group)
+    line = isFine ? (group == "reading" ? part.detail : nil) : Self.sentence(part, group, host)
   }
 
   /// `permission.mail` names a permission; `models/anthropic` a part of a part.
@@ -59,6 +62,11 @@ struct HealthLine: Identifiable, Equatable {
     "quota.logs": "Room for its logs",
   ]
 
+  private static let namesThere = [
+    "core-shell": "Commands on its computer", "disk": "Room for your bot",
+    "host_memory": "Memory of its computer",
+  ]
+
   private static func title(_ group: String, _ name: String, _ isFine: Bool) -> String {
     let words = name.replacing("_", with: " ").replacing("-", with: " ").firstUpper
     switch group {
@@ -75,8 +83,15 @@ struct HealthLine: Identifiable, Equatable {
     }
   }
 
-  private static func sentence(_ part: HealthComponent, _ group: String) -> String {
+  private static func sentence(_ part: HealthComponent, _ group: String, _ host: String?)
+    -> String
+  {
     if let detail = part.detail, !detail.isEmpty { return detail }
+    if let host, ["permission", "host", "posture", "volume"].contains(group),
+      !(group == "posture" && part.state == "unknown")
+    {
+      return "Something is to be done at the computer. \(host) can do it."
+    }
     switch (group, part.state) {
     case ("permission", "missing"):
       return "macOS does not allow it. Switch it on in the settings of your Mac."

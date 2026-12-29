@@ -11,7 +11,7 @@ import { LIGHT, asActs, isWhatWasAsked, stateOf } from './model.ts';
 import { type CutOff, askedIn } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
 import { volumeIn } from './volume.ts';
-import { asLoudAs, cutOff, isOffNow, together } from './words.ts';
+import { asLoudAs, cutOff, isOffNow, replaced, together } from './words.ts';
 
 /** Things that are done by one wish. `says`: of a scene, or of what is set back, which is no one value for all. */
 export interface Group {
@@ -27,8 +27,8 @@ export interface Doing {
   groups: readonly Group[];
   cause: Cause;
   also?: string;
-  /** Undo sets back and is not itself undone. */
-  isUndo?: true;
+  /** Undo is not itself undone. A speaker may still have to get its volume back. */
+  undo?: { volumes: ReadonlyMap<string, Target> };
   taintSource?: string;
 }
 interface Followed extends Doing {
@@ -59,8 +59,7 @@ export class Doings {
     for (const { scene } of d.groups) if (scene !== undefined) this.#p.house.sceneRan(t, scene, d.cause);
     const f = { ...d, started, until: this.#p.clock.now() + UNDO_MS };
     const cardId = put(this.#bodyOf(t, f));
-    const of = t.prepare('UPDATE house_log SET card_id = ? WHERE id = ? AND card_id IS NULL');
-    for (const { id } of started.rows) of.run([cardId, id]);
+    noteCard(t, cardId, started);
     this.#follow(cardId, f);
     return { started, cardId };
   }
@@ -99,10 +98,10 @@ export class Doings {
     }
     const parts = [...new Set(shown.map((s) => s.target.part))];
     return {
-      line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.isUndo === true)}${loudOf(all)}${also}`,
+      line: `${[...new Set(lines)].filter((l) => l !== '').join(' ')}${darkOf(all, f.undo !== undefined)}${loudOf(all)}${also}`,
       parts,
       ...(groups.filter((g) => g.mine.length > 0).length > 1 ? {} : { ability: first.target.ability }),
-      ...(f.isUndo === true || f.until <= this.#p.clock.now()
+      ...(f.undo !== undefined || f.until <= this.#p.clock.now()
         ? {}
         : { undo: { until: f.until, before: before.filter((b) => moved.has(b.part)) } }),
       ...(f.taintSource === undefined ? {} : { taintSource: f.taintSource }),
@@ -114,10 +113,67 @@ export class Doings {
     if (f.started.rows.length === 0) return;
     this.#last.set(cardId, f);
     if (this.#last.size > MOST) this.#last.delete(this.#last.keys().next().value as string);
-    void this.#p.house
-      .ended(f.started)
+    void Promise.all(f.started.steps.map((step, index) => this.#finish(cardId, f, step, index)))
       .then(() => this.#p.store().tx((t) => this.#write(t, cardId, f)))
       .catch((e: unknown) => this.#p.log().error('house.card', e));
+  }
+  /** No request for the old volume exists until this speaker has confirmed the first part of Undo. */
+  async #finish(cardId: string, f: Followed, step: Step, index: number): Promise<void> {
+    const { row, target } = step;
+    if (row === null) return;
+    const end = await this.#p.house.acts.ended(row);
+    const volume = target.ability === 'media' ? f.undo?.volumes.get(target.part) : undefined;
+    if (volume === undefined) return;
+    if (end?.result !== 'confirmed') {
+      // A late word may correct the log, but cannot complete an Undo whose volume was never sent.
+      step.outcome = end;
+      return;
+    }
+    const next = this.#p.store().tx((t) => {
+      if (this.#last.get(cardId) !== f || spaceOf(t, cardId) === null) return;
+      const part = readPart(t, target.part);
+      if (part === null) return;
+      // A newer command for this speaker wins, including a volume set while the first answer was on its way.
+      const latest = t
+        .prepare(
+          `SELECT id FROM house_log WHERE part_id = ? AND ability = 'media' AND t_in IS NOT NULL
+           ORDER BY id DESC LIMIT 1`,
+        )
+        .get([target.part]);
+      if (latest?.['id'] !== row) {
+        step.outcome = { ...end, result: 'replaced', words: replaced(part.name) };
+        return;
+      }
+      // A room can move between the first answer and this transaction, or while the volume waits.
+      const { value } = target;
+      const other =
+        typeof value === 'object' && value !== null && !Array.isArray(value) ? value['with'] : undefined;
+      let restore = volume;
+      if (value === 'alone' || typeof other === 'string') {
+        const via = typeof other === 'string' ? readPart(t, other)?.via : undefined;
+        const media = stateOf(part.state, 'media')?.value;
+        if (
+          !isWhatWasAsked('media', value, media ?? null) ||
+          (value !== 'alone' && (via === undefined || via.account !== part.via?.account))
+        ) {
+          const words =
+            value === 'alone'
+              ? 'I could not confirm the room was still separate.'
+              : 'I could not confirm the rooms were still together.';
+          step.outcome = { ...end, result: 'no_answer', words };
+          return;
+        }
+        restore = { ...volume, requireGroup: via?.ref ?? null };
+      }
+      const started = this.#p.house.start(t, [restore], f.cause);
+      noteCard(t, cardId, started);
+      return started;
+    });
+    if (next === undefined) return;
+    // One place on the card for the two acts. It is the second one's answer that now settles it.
+    const [last] = next.steps;
+    if (last !== undefined) f.started.steps[index] = last;
+    await this.#p.house.ended(next);
   }
   #write(t: Tx, cardId: string, f: Followed): void {
     // Another act of this card has begun meanwhile, or the change that put it there was taken back.
@@ -126,6 +182,11 @@ export class Doings {
     if (space === null) return void this.#last.delete(cardId);
     t.updateCard(cardId, houseCard(t, { ...this.#bodyOf(t, f), space }));
   }
+}
+
+function noteCard(t: Tx, cardId: string, started: Started): void {
+  const of = t.prepare('UPDATE house_log SET card_id = ? WHERE id = ? AND card_id IS NULL');
+  for (const { id } of started.rows) of.run([cardId, id]);
 }
 
 const wasSo = (before: readonly HouseBefore[], { part, ability, value }: Target): boolean =>
@@ -179,15 +240,21 @@ function darkOf(
  * way: what was off is switched off first and takes the rest in the dark, and what was on gets its light last. Nothing
  * that needs a signature is among it (rule 28).
  */
-export function setBack(r: Reader, before: readonly HouseBefore[]): Target[] {
-  return [...new Set(before.map((b) => String(b.part)))].flatMap((id): Target[] => {
+export function setBack(r: Reader, before: readonly HouseBefore[]) {
+  const volumes = new Map<string, Target>();
+  const targets = [...new Set(before.map((b) => String(b.part)))].flatMap((id): Target[] => {
     const part = readPart(r, id);
     if (part === null) return [];
     const mine = before.filter((b) => b.part === id);
     const wanted = mine.flatMap(({ ability, value }) =>
-      asActs(ability, value).flatMap((v): Target[] =>
-        classOf(part.kind, ability, v, part.limits) === 'guarded' ? [] : [{ part: id, ability, value: v }],
-      ),
+      asActs(ability, value).flatMap((v, index): Target[] => {
+        if (classOf(part.kind, ability, v, part.limits) === 'guarded') return [];
+        const target = { part: id, ability, value: v };
+        // When a pause or a change of group comes first, the volume waits for its answer.
+        if (ability !== 'media' || index === 0 || volumeIn(v) === undefined) return [target];
+        volumes.set(id, target);
+        return [];
+      }),
     );
     const power = wanted.filter((w) => w.ability === 'power');
     const rest = wanted.filter((w) => w.ability !== 'power');
@@ -199,6 +266,7 @@ export function setBack(r: Reader, before: readonly HouseBefore[]): Target[] {
     );
     return wasOff ? [...power, ...quietly] : [...quietly, ...power];
   });
+  return { targets, volumes };
 }
 
 /** The cards of acts that a restart cut off: what is known, and that the rest is not. Nothing unknown is taken back. */

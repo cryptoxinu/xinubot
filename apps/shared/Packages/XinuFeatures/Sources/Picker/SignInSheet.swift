@@ -237,8 +237,26 @@ struct SignInParts {
     }
   }
 
+  /// A sign-in that is somebody else's never goes in, so there is no answer for it here (R-248).
+  @ViewBuilder private var payers: some View {
+    if flow.asksPayer {
+      let host = flow.hostName ?? "The one who runs the computer"
+      AnswerRow(
+        Text("This is my own account, and I pay for it").exactly(), isPicked: flow.payer == .`self`,
+        prominentCheck: true, id: "sign_in.payer.self"
+      ) { flow.payer = .`self` }
+      AnswerRow(
+        Text(verbatim: "This is my own account, and \(host) pays for it").exactly(),
+        line: Text(verbatim: "\(host) may then see what it costs, at the company itself.")
+          .exactly(),
+        isPicked: flow.payer == .`operator`, prominentCheck: true, id: "sign_in.payer.operator"
+      ) { flow.payer = .`operator` }
+    }
+  }
+
   @ViewBuilder private func questions(_ signIn: ModelSignIn) -> some View {
     VStack(alignment: .leading, spacing: 0) {
+      payers
       if signIn.paid == .plan || flow.picked.count < 2 {
         AnswerRow(
           Text(address: Self.trainingAsk(signIn)),

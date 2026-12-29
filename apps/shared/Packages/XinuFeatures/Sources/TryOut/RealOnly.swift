@@ -24,6 +24,7 @@ extension SurfaceRoute {
     UpdateSurface.id, OfferSurface.id, ConnectionsSurface.id, SignInsSurface.id, PutBackSurface.id,
     PlanLeaveSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
+    HostedSurface.id, RecoverySurface.id,
   ]
   var isRealOnly: Bool { Self.realOnly.contains(surface) }
 }

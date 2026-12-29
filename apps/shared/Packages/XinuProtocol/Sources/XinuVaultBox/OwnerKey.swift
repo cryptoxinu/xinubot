@@ -75,6 +75,17 @@ public struct OwnerKey: VaultKeyHolder, Sendable {
     return "\(wrap.encapsulated).\(wrap.sealed)"
   }
 
+  /// The key of this version for one act, wrapped for the key that Xinu Host made for it (R-327). `offer` is checked by
+  /// whoever calls this: its signature, its item and its act.
+  public func release(_ e: VaultEnvelope, for offer: VaultOffer) throws -> VaultWrap {
+    guard e.item == offer.item, e.version == offer.version,
+      let point = bytes(ofBase64url: offer.pub),
+      let host = try? P256.KeyAgreement.PublicKey(x963Representation: point)
+    else { throw VaultBroken() }
+    return try VaultBox.wrap(
+      try itemKey(e), to: host, VaultBox.releaseHeader(e, digest: offer.digest))
+  }
+
   private func itemKey(_ e: VaultEnvelope) throws -> SymmetricKey {
     guard let wrap = e.owner else { throw VaultBroken() }
     return try VaultBox.unwrap(wrap, with: self, VaultBox.header(e))
