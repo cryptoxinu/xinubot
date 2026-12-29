@@ -4,6 +4,7 @@ import type { AccountsAnswer, JsonObject } from '@xinu/proto';
 import { KEEPS_FOR, type StoredDrafts } from '../../src/voices/drafts.ts';
 import { NOT_CALLED, NO_CREDIT, problem } from '../support/fake-x/index.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { putFact } from '../support/put-bot.ts';
 import { type Shown, isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
 
 test('x.post_once: one tap and it stands on X once, word for word, for its price; the same text again asks by its date', async (t) => {
@@ -243,6 +244,46 @@ test('x.private: the card names a private source where something of it stands in
   const said = await x.draft('The side gate opens at ten.', {}, words);
   assert.deepEqual(read(said, 'The side gate opens at ten.'), []);
   assert.equal(postings(x.x), 0);
+});
+
+test('x.private: what memory gave to the chat by itself is named too where it stands in the text', async (t) => {
+  const x = await xDesk(t);
+  const drafts = x.d.host.port('drafts');
+  const line = 'This draws on what is private: what Xinu Bot remembers. Everybody can read a post.';
+  const fact = {
+    ...{
+      id: `fct_${'k'.repeat(26)}`,
+      scope: 'space:personal',
+      space: 'personal',
+      subject: 'owner',
+      since: 0,
+    },
+    value: 'The spare key is under the blue pot.',
+  };
+  x.d.store.tx((tx) => {
+    putFact(tx, fact);
+  });
+  /** The run of this draft began with this fact beside the question. */
+  const recalled = (s: Shown): string[] => {
+    x.d.store.tx((tx) => {
+      const d = drafts.read(tx, s.draftId);
+      const sources = ['memory:personal'];
+      const labels = { ...drafts.labelsOf(tx, d), private: true, privateSources: sources };
+      tx.prepare(
+        `INSERT INTO recall_log (id, run_id, query, gated, items, tokens, origin, labels, created_at)
+         VALUES (?, ?, '', 0, ?, 1, 'system', ?, 0)`,
+      ).run([
+        ...[`rcl_${s.draftId}`, d.runId, JSON.stringify([{ ref: fact.id, kind: 'fact', score: 1 }])],
+        JSON.stringify(labels),
+      ]);
+      drafts.save(tx, d, { labels });
+    });
+    return x.card(s).x?.says ?? [];
+  };
+  assert.deepEqual(recalled(await x.draft('Come by, the spare key is under the blue pot.')), [line]);
+  assert.deepEqual(recalled(await x.draft('Roses like the sun.')), []);
+  const words = 'Post that the spare key is under the blue pot.';
+  assert.deepEqual(recalled(await x.draft('The spare key is under the blue pot.', {}, words)), []);
 });
 
 for (const reason of ['copy_only', 'not_called'] as const)

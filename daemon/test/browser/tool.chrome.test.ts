@@ -3,8 +3,12 @@ import { Readable } from 'node:stream';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { type WatchedPress, registerPressGate } from '../../src/browser/press-gate.ts';
+import { systemClock } from '../../src/clock.ts';
+import { xPressGate } from '../../src/connectors/x/browser.ts';
+import { Claims } from '../../src/connectors/x/claims.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
+import type { Store } from '../../src/store/index.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import {
@@ -127,6 +131,58 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.deepEqual(asked, [], 'nothing is looked up before they allow it');
     refusedWith(await x.answer(w, c), 'duplicate_unresolved', /is there already/);
     assert.deepEqual([asked, x.web.hits('/posted')], [['Send: Post text = Open on Sunday'], 0]);
+    await w.end();
+  });
+
+  test('act.picture_first: on the website of X a picture that is added is not the post, and "Post" is', async (t) => {
+    let isWatched = true;
+    t.after(() => (isWatched = false));
+    const store = (): Store => x.p.f.store ?? assert.fail('the store is closed');
+    const gate = xPressGate({
+      ...{ store, clock: systemClock, claims: new Claims(systemClock), accounts: () => [] },
+      lost: { look: () => Promise.resolve() },
+      mustLook: () => assert.fail('no restore'),
+    });
+    registerPressGate('x_in_chrome', { ...gate, watches: (host) => isWatched && host === HOST });
+    // As X does it: the picture goes up at once and is shown, and nothing is before anybody until "Post" is pressed.
+    x.web.set('/compose/post', {
+      body: `<title>Compose</title><form method=post action="/posted-there">
+        <label>Post text <textarea name=text></textarea></label>
+        <label>Add photos or video <input type=file accept="image/png" onchange="fetch('/upload.json',{method:'POST',body:'x'}).then(() => { document.querySelector('output').textContent = 'Picture added' })"></label>
+        <output></output><button>Post</button></form>`,
+    });
+    x.web.set('/upload.json', { body: 'ok' });
+    x.web.set('/posted-there', { body: page('Home', 'Your posts') });
+    const about = { mediaType: 'image/png', origin: 'owner' as const, maxBytes: 100 };
+    const labels = { ...NONE, spaces: [SPACE] };
+    const { sha256 } = await x.p
+      .port('blobs')
+      .put(Readable.from([Buffer.from('a picture')]), { ...about, labels });
+    const claims = (): unknown[] => x.p.read((r) => r.prepare('SELECT state FROM x_holds').all([]));
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at('/compose/post'));
+    const file = refIn(outline, 'button', 'Add photos or video');
+    const added = await x.act(w, facts, { kind: 'upload', ref: file, files: [sha256] });
+    assert.equal(added.wait?.needs, 'approval', words(added));
+    await x.answer(w, added);
+    assert.deepEqual([x.web.hits('/upload.json'), x.web.hits('/posted-there'), claims()], [1, 0, []]);
+
+    const next = await x.b(w, 'snapshot', { tab: facts.tab });
+    const now = factsOf(next);
+    assert.match(outlineOf(next), /Picture added/);
+    const typed = {
+      kind: 'type',
+      ref: refIn(outlineOf(next), 'textbox', 'Post text'),
+      text: 'Open on Sunday.',
+    };
+    const wrote = await x.act(w, now, typed);
+    assert.notEqual(wrote.isError, true, words(wrote));
+    assert.deepEqual(claims(), []);
+    const post = await x.act(w, now, { kind: 'click', ref: refIn(outlineOf(next), 'button', 'Post') });
+    assert.equal(post.wait?.needs, 'approval', words(post));
+    // The page does not name the new post, so nobody says that it stands, and the engine ends the run.
+    await assert.rejects(x.answer(w, post), LeaseLost);
+    assert.deepEqual([x.web.hits('/posted-there'), claims()], [1, [{ state: 'unresolved' }]]);
     await w.end();
   });
 
