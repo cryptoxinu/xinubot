@@ -43,7 +43,8 @@ export function macSources(h: Host, a: Asker): FileSource[] {
         };
         async function ask(q: Pick<MacFileRequest, 'what' | 'words' | 'ref'>, signal: AbortSignal) {
           check();
-          if (!h.port('presence').connected(id)) throw new XinuError('timeout', 'The Mac is offline.');
+          if (!h.port('presence').connected(id) && !h.port('macFileLine').listening(id))
+            throw new XinuError('timeout', 'The Mac is offline.');
           const got = await h
             .port('macFileLine')
             .ask(id, { ...q, space: a.space, selection: mac.selection }, signal, check);
@@ -61,7 +62,7 @@ export function macSources(h: Host, a: Asker): FileSource[] {
           mac,
           labels,
           async search(q, { signal }) {
-            if (!h.port('presence').connected(id))
+            if (!h.port('presence').connected(id) && !line.listening(id))
               return { hits: [], coverage: 'none', truncated: false, error: 'offline' };
             const got = await ask({ what: 'find', words: q.said.length ? q.said : [q.who ?? ''] }, signal);
             return {

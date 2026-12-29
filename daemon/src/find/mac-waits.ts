@@ -169,7 +169,11 @@ export class MacWaits {
 
   back(id: string): void {
     const h = this.#h;
-    if (this.#stop.signal.aborted || !h.optional('presence')?.connected(id)) return;
+    if (
+      this.#stop.signal.aborted ||
+      (!h.optional('presence')?.connected(id) && !h.optional('macFileLine')?.listening(id))
+    )
+      return;
     for (const key of h.store.readTx((r) => pending(r, id))) {
       const tag = key + id;
       if (this.#asking.has(tag)) continue;
