@@ -487,9 +487,10 @@ test('talk.stream: whoever looks on has each line as it is said, and the whole t
   x.line.they('And at', { whole: false, key: 'three' });
   await soon('it comes', () => Promise.resolve(plain(app.lines()).includes('them hearing: And at')));
   assert.ok(app.gaps > 0, 'the app is told that it has missed something');
+  // A hangup sends no voicemail tone. The next status read ends the call.
   x.line.now().isOver = true;
-  x.line.tells({ is: 'tone' });
-  await x.over();
+  const { body } = await x.over();
+  assert.notEqual(body.outcome, 'voicemail');
   await soon('the last text', () => Promise.resolve(app.lines().length > 0 && app.isOver));
   const last = plain(app.lines());
   assert.deepEqual(last.slice(-3), ['them said: We have a table.', 'them said: Or two.', 'them cut: And at']);
@@ -521,7 +522,6 @@ test('talk.long: of a very long call no line is left out, live, read and at the 
   assert.equal(think.mock.callCount(), 1, 'one answer to the batch, not one per line');
   assert.equal(theirs((await reads()).values()), many, 'the live text spans more than one page');
   x.line.now().isOver = true;
-  x.line.tells({ is: 'tone' });
   await x.over();
   await soon('the last text', () => Promise.resolve(theirs(app.lines()) === many && app.isOver));
   assert.equal(theirs((await reads()).values()), many, 'and as many are kept');

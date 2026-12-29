@@ -142,6 +142,26 @@ struct SigningTests {
     }
   }
 
+  @Test("SignedKind has exactly the kinds of the signed bodies in the contract")
+  func contractKinds() throws {
+    let schema = try protoFile("schema/signing.json", as: JSONObject.self)
+    let definitions = try decode([String: JSONObject].self, #require(schema["$defs"]))
+    let owners = try decode([[String: String]].self, #require(definitions["OwnerBody"]?["oneOf"]))
+    var bodies = ["ApprovalBody", "SeriesApprovalBody", "GrantBody"]
+    let prefix = "#/$defs/"
+    for owner in owners {
+      let reference = try #require(owner["$ref"])
+      try #require(reference.hasPrefix(prefix))
+      bodies.append(String(reference.dropFirst(prefix.count)))
+    }
+    let kinds = try bodies.map { body in
+      let properties = try decode(JSONObject.self, #require(definitions[body]?["properties"]))
+      let kind = try decode([String: String].self, #require(properties["kind"]))
+      return try #require(kind["const"])
+    }
+    #expect(kinds.sorted() == SignedKind.allCases.map(\.rawValue).sorted())
+  }
+
   @Test("every case gives the listed text, digest and verdict")
   func cases() throws {
     #expect(vectors.count > 50)

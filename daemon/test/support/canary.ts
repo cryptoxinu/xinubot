@@ -250,6 +250,10 @@ function plantRows(x: MemoryTest, t: Tx, from?: string): void {
       .prepare(`PRAGMA table_xinfo (${table})`)
       .all()
       .filter((c) => Number(c['hidden']) < 2);
+    // SQLite assigns n only when it is the whole INTEGER PRIMARY KEY. A line numbered within a call needs both keys.
+    const primary = columns.filter((c) => c['pk'] !== 0);
+    const autoNumber =
+      primary.length === 1 && primary[0]?.['name'] === 'n' && primary[0]['type'] === 'INTEGER';
     const row: Record<string, SqlValue> = {};
     for (const c of columns) {
       const name = String(c['name']);
@@ -273,7 +277,7 @@ function plantRows(x: MemoryTest, t: Tx, from?: string): void {
       else if (name === 'origin') row[name] = 'agent';
       else if (name === 'sensitivity') row[name] = 'normal';
       else if (name === 'device_id' && needed) row[name] = DEVICE;
-      else if (needed && !(name === 'n' && c['pk'] !== 0))
+      else if (needed && !(name === 'n' && autoNumber))
         row[name] =
           c['type'] === 'TEXT'
             ? isJson
