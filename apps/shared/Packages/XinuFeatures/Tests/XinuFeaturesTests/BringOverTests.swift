@@ -2,10 +2,10 @@ import Foundation
 import Look
 import SwiftUI
 import Testing
-import XinuCompat
 import XinuProtocol
 import XinuSync
 
+@testable import XinuCompat
 @testable import XinuFeatures
 
 /// L52: a login comes from the app Passwords into the vault, one at a time by the system's picker or several at once.
