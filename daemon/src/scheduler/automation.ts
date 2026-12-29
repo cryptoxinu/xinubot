@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
+import type { StandingOnly } from '../policy/types.ts';
 import type { JSONSchema, ModelRef } from '../models/types.ts';
 import { argsFault } from '../tools/schema.ts';
 import { type CronMore, STEPS, parseCron } from './cron.ts';
@@ -50,6 +51,7 @@ export interface Act {
   account?: string;
   /** Whole addresses, or the id of a conversation. */
   to?: string[];
+  only?: StandingOnly;
 }
 /** Code shipped in xinud. */
 export interface Job {
@@ -201,6 +203,22 @@ const EXTRACTS: Readonly<Record<Extract['type'], JSONSchema>> = {
 
 const MICRO_MAX = 1_000_000_000;
 /** What the tool, the route and the file have in common. */
+const terms = {
+  startsFile: text(2048),
+  site: text(253),
+  tells: only({ bot: text(128), what: text(1000) }, 'bot'),
+  pays: only({
+    names: { type: 'array', items: text(320), minItems: 1, maxItems: 20, uniqueItems: true },
+    minor: int(1),
+    currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+  }),
+  installs: {
+    type: 'array',
+    items: only({ manager: text(64), name: text(320), version: text(200, 0) }),
+    minItems: 1,
+    maxItems: 20,
+  },
+};
 export const AUTOMATION: JSONSchema = only(
   {
     ...{ name: text(80), slug, prompt: text(8000), script },
@@ -240,10 +258,12 @@ export const AUTOMATION: JSONSchema = only(
       items: only(
         {
           ...{ tool: text(128), operation: text(64), account: text(200) },
+          only: only(terms, ...Object.keys(terms)),
           to: { type: 'array', items: text(320), minItems: 1, maxItems: 20, uniqueItems: true },
         },
         'account',
         'to',
+        'only',
       ),
     },
   },

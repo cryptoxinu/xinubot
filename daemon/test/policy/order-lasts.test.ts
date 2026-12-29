@@ -7,7 +7,13 @@ import type { AutomationWork } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
 import { hideInOrder } from '../../src/policy/standing-marks.ts';
-import { endStanding, giveStanding, isStanding, standingOf } from '../../src/policy/standing-order.ts';
+import {
+  endStanding,
+  giveStanding,
+  hasStanding,
+  isStanding,
+  standingOf,
+} from '../../src/policy/standing-order.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
@@ -547,6 +553,13 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
     true,
   );
   await made.end();
+  const pay = acts[0] ?? assert.fail();
+  assert.ok(p.read((r) => hasStanding(r, routine, pay)));
+  const more = { ...pay, only: { pays: { ...pays, minor: pays.minor + 1 } } };
+  assert.equal(
+    p.read((r) => hasStanding(r, routine, more)),
+    false,
+  );
   const kept = p.read((r) => standingOf(r, routine));
   assert.deepEqual(
     kept.map((a) => a.tool.split(':')[2]),

@@ -9,12 +9,18 @@ import {
   mayHear,
   markPriorRuns,
 } from '../engine/automation-visibility.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { type Reader, findRun, readAction } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
-import { endStanding, giveSignedStanding, moveStanding } from '../policy/standing-order.ts';
+import {
+  endStanding,
+  giveSignedStanding,
+  giveStanding,
+  hasStanding,
+  moveStanding,
+} from '../policy/standing-order.ts';
 import type { AutomationDigests } from '../policy/types.ts';
 import { THREAD_OF_PROPOSAL, type Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -78,8 +84,8 @@ export interface Asked {
   runId?: string;
   threadId?: string;
   deviceId?: string;
-  /** The message in the open app by which the owner ordered it. */
-  message?: string;
+  /** The action allowed by the order in the open app. */
+  orderedBy?: string;
   provenance?: Provenance;
   /** Of a reminder: the owner is there and asked for it, so what the bot says of nagging is their wish (R-447). */
   nagAsked?: true;
@@ -550,6 +556,12 @@ export class Versions implements Automations, AutomationDigests {
     const ref = this.#ref(t, id, version, a, why.by);
     const isNew = s.approvedVersion === null;
     const isSwitch = o.staysAsItIs !== true;
+    // Only unchanged rights already in force need no new decision. The reader sees every disclosure.
+    const routine = { bot: id.bot, automation: id.slug };
+    const kept =
+      from.orderedBy === undefined
+        ? []
+        : standingIn(a).filter((act) => act.only?.tells === undefined && hasStanding(t, routine, act));
     const starts = isSwitch && (why.by !== 'free' || o.turnsOn === true || (isNew && from.isSave !== true));
     patchStored(t, id, {
       ...{ fileSha: info.commit, version: Math.max(version, s.version), approvedVersion: version },
@@ -560,7 +572,9 @@ export class Versions implements Automations, AutomationDigests {
       ...(why.by === 'signed' ? { mandateId: null } : {}),
       ...(starts ? { enabled: true, offByBot: false } : {}),
     });
-    this.#giveRights(t, id, a, why, from.message);
+    if (from.orderedBy !== undefined && why.by === 'signed')
+      giveStanding(t, routine, readAction(t, from.orderedBy), this.#p.clock.now(), kept);
+    else this.#giveRights(t, id, a, why);
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
     if (isSwitch && (why.by === 'signed' || o.turnsOn === true)) this.#endHolds(t, id);
@@ -573,9 +587,9 @@ export class Versions implements Automations, AutomationDigests {
     return { version, free: why.by === 'free', ref };
   }
   /** What it does to others hangs on the owner's key, whether they ordered it in the open app or signed its sheet (R-707). */
-  #giveRights(t: Tx, { bot, slug }: AutomationId, a: Automation, why: Authority, message?: string): void {
+  #giveRights(t: Tx, { bot, slug }: AutomationId, a: Automation, why: Authority): void {
     const key = why.by === 'signed' ? why.keyId : undefined;
-    const by = { acts: standingIn(a), key, ...(message === undefined ? {} : { message }) };
+    const by = { acts: standingIn(a), key };
     giveSignedStanding(t, { bot, automation: slug }, by, this.#p.clock.now());
   }
   /**

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { setAutomationGate } from '../../src/engine/registry.ts';
 import type { AutomationWork } from '../../src/engine/types.ts';
-import { INVITED, endStanding, giveStanding } from '../../src/policy/standing-order.ts';
+import { INVITED, endStanding, giveSignedStanding } from '../../src/policy/standing-order.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -45,7 +45,7 @@ test('calendar.ordered_answers: a routine that was ordered to answer invitations
          created_at)
        VALUES ('primary', 'gym', 'own-1', 'x', 1, 1, 'plan-1', 1, 'normal', 'user', 0, 0, 0, '[]', 'work', 0, 0, 0)`,
     ).run();
-    giveStanding(tx, GYM, { acts: [{ ...INVITED, account, people: [] }], key: keyId }, x.clock.now());
+    giveSignedStanding(tx, GYM, { acts: [{ ...INVITED, account, people: [] }], key: keyId }, x.clock.now());
   });
 
   const morning = async (): Promise<AtWork> => {

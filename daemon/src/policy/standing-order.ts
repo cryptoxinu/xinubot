@@ -4,7 +4,7 @@ import type { Action } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { IN_FORCE } from '../unlock/ordered-work.ts';
 import { LOCK } from '../unlock/open.ts';
-import { type Case, handleOf } from './case.ts';
+import { type Case, handleOf, sameJson } from './case.ts';
 import { sessionKeyOf } from './session-key.ts';
 import { type Asking, deletes, goesOut, peopleOf, siteOf } from './owner-order.ts';
 import { isWithin } from './ordered-sum.ts';
@@ -69,15 +69,21 @@ const isAll = (r: Reader, stored: readonly string[], now: readonly string[]): bo
  * the owner had the routine made or changed; its facts named these acts, so their people stood in the owner's words. The
  * rights of an earlier version end. False: no order in an open app made it, so its acts ask as before.
  */
-export function giveStanding(t: Tx, routine: Routine, made: Action, now: number): boolean {
+export function giveStanding(
+  t: Tx,
+  routine: Routine,
+  made: Action,
+  now: number,
+  kept: readonly StandingAct[] = [],
+): boolean {
   endStanding(t, routine, now);
   const key = sessionKeyOf(t, made);
   const acts = made.facts.standing ?? [];
-  if (key === null || acts.length === 0) return false;
+  if (key === null) return false;
   const { message = '', places = [] } = made.facts.own ?? {};
   const words = wordsOf(t, message);
   const named = acts.filter(({ only = {} }) => isInWords(only, words, places));
-  return writeOrders(t, routine, named, key, message, now);
+  return writeOrders(t, routine, [...kept, ...named], key, message, now);
 }
 
 /** The sheet the owner signed lists the acts of the whole version, including any kept from the earlier version. */
@@ -91,6 +97,11 @@ export function giveSignedStanding(
   if (key !== undefined) writeOrders(t, routine, acts, key, message, now);
 }
 
+// The subject was for the reader. The words about it are different each time.
+const limits = (only: StandingOnly = {}): StandingOnly => ({
+  ...only,
+  ...(only.tells === undefined ? {} : { tells: { ...only.tells, what: '' } }),
+});
 function writeOrders(
   t: Tx,
   routine: Routine,
@@ -107,13 +118,7 @@ function writeOrders(
        WHERE bot = ?1 AND slug = ?2 AND approved_digest IS NOT NULL`,
     ).run([
       ...[routine.bot, routine.automation, tool, operation, account, JSON.stringify(peopleIn(people))],
-      // What is told is private and other each time: the bot alone stands here.
-      ...[
-        JSON.stringify({
-          ...only,
-          ...(only.tells === undefined ? {} : { tells: { ...only.tells, what: '' } }),
-        }),
-      ],
+      JSON.stringify(limits(only)),
       ...[key, message, now],
     ]);
   return named.length > 0;
@@ -187,20 +192,25 @@ export const standingOf = (r: Reader, { bot, automation }: Routine): StandingAct
       ...(row['only_this'] === '{}' ? {} : { only: readable(onlyIn(row['only_this'])) }),
     }));
 
-// The plain acts named on a schedule have no extra terms. A narrower right does not grant a wider one.
+/** A narrower right does not grant a wider one. */
 export function hasStanding(r: Reader, routine: Routine, act: StandingAct): boolean {
-  if (!LOCK.open || act.only !== undefined) return false;
+  if (!LOCK.open) return false;
   const people = peopleIn(act.people);
   return r
     .prepare(
-      `SELECT s.people FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ?
- AND s.operation = ? AND s.account IS ? AND s.only_this = '{}'`,
+      `SELECT s.people, s.only_this FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ?
+ AND s.operation = ? AND s.account IS ?`,
     )
     .all([routine.bot, routine.automation, act.tool, act.operation, act.account])
-    .some((row) => isAll(r, JSON.parse(String(row['people'])) as string[], people));
+    .some(
+      (row) =>
+        isAll(r, JSON.parse(String(row['people'])) as string[], people) &&
+        sameJson(onlyIn(row['only_this']), limits(act.only)),
+    );
 }
 
 export function isStanding(r: Reader, runId: string, act: StandingAct): boolean {
+  if (!LOCK.open) return false;
   const { bot, automation } = readRun(r, readRun(r, runId).rootId);
   return automation !== undefined && hasStanding(r, { bot, automation }, act);
 }

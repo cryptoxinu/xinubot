@@ -684,10 +684,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
         if (digest(t, ctx.bot, a) !== target['digest'])
           throw new EffectNotApplied('the bot or a connection has changed since it was shown');
         requirePlace(t, op, a, ctx);
-        const message = readAction(t, key).facts.own?.message;
+        const ordered = sessionKeyOf(t, readAction(t, key)) !== null;
         const asked: Asked = {
           ...askedBy(ctx, target['given'] as unknown as Given[]),
-          ...(message === undefined ? {} : { message }),
+          ...(ordered ? { orderedBy: key } : {}),
           provenance: target['provenance'] === 'user' ? 'user' : 'bot',
         };
         if (op === 'remind') {

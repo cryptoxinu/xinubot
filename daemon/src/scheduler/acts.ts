@@ -5,6 +5,7 @@ import { serverToolsRule } from '../policy/registries.ts';
 import { mcpServer, names } from '../policy/settings.ts';
 import { INVITED, hasStanding } from '../policy/standing-order.ts';
 import type { StandingAct } from '../policy/types.ts';
+import { amountText } from '../trackers/values.ts';
 import type { Act, Automation, AutomationId } from './automation.ts';
 
 // R-707: "Every Friday mail Mira the report" is one order. The routine names what it does to others each time, so that the
@@ -16,7 +17,13 @@ const refuse = (what: string, field: string): never => {
 
 /** As the policy keeps and compares it. */
 export const standingIn = ({ acts = [] }: Pick<Automation, 'acts'>): StandingAct[] =>
-  acts.map(({ tool, operation, account = null, to = [] }) => ({ tool, operation, account, people: to }));
+  acts.map(({ tool, operation, account = null, to = [], only }) => ({
+    tool,
+    operation,
+    account,
+    people: to,
+    ...(only === undefined ? {} : { only }),
+  }));
 
 /** The one act whose people nobody knows when it is ordered: they are whoever invites the owner. */
 const answers = ({ tool, operation }: Act): boolean =>
@@ -33,6 +40,14 @@ const kindOf = (act: Act): string =>
 export function withAccounts(r: Reader, acts: readonly Act[], space: string): Act[] {
   return acts.map((act) => {
     const server = mcpServer(act.tool);
+    if (
+      act.only !== undefined &&
+      server === null &&
+      !sends(act) &&
+      !answers(act) &&
+      act.account === undefined
+    )
+      return act;
     const all = r
       .prepare(
         `SELECT id, label, kind, json_extract(config, '$.server') AS server FROM accounts
@@ -64,12 +79,17 @@ export function checkActs({ acts = [], tools }: Pick<Automation, 'acts' | 'tools
       refuse(`${tool} is not among its tools`, 'acts.tool');
     if (tool === SEND.tool && !sends(act)) refuse('a message has the operation send', 'acts.operation');
     if (answers(act) && to !== undefined) refuse('it answers whoever invites, so leave `to` out', 'acts.to');
-    if (to === undefined && mcpServer(tool) === null && !answers(act))
+    if (act.only !== undefined && Object.keys(act.only).length === 0)
+      refuse('name at least one limit', 'acts.only');
+    if (act.only !== undefined && (sends(act) || answers(act)))
+      refuse('name only its people and account', 'acts.only');
+    if (act.only === undefined && to === undefined && mcpServer(tool) === null && !answers(act))
       refuse(
         'name whom it reaches in `to`, or leave it out: what reaches nobody else needs no right',
         'acts.to',
       );
-    if (account === undefined) refuse('name the account', 'acts.account');
+    if (account === undefined && (act.only === undefined || mcpServer(tool) !== null))
+      refuse('name the account', 'acts.account');
     if (
       sends(act) &&
       kindOf(act) === 'mail' &&
@@ -92,7 +112,17 @@ export function actWords(r: Reader | undefined, act: Act): string {
     mcpServer(tool) === null
       ? `Use ${tool} (${operation})${from === undefined ? '' : ` in ${from}`}`
       : `Use “${tool.split(':').slice(2).join(':')}” of ${server ?? from ?? tool}`;
-  return people === '' ? what : `${what} with ${people}`;
+  const { site, pays, installs = [], tells, startsFile } = act.only ?? {};
+  return [
+    people === '' ? what : `${what} with ${people}`,
+    ...(site === undefined ? [] : [`at ${site}`]),
+    ...(pays === undefined
+      ? []
+      : [`pay ${pays.names.join(', ')} up to ${amountText(BigInt(pays.minor), pays.currency)}`]),
+    ...installs.map((x) => `install ${x.manager} ${x.name} (${x.version || 'any version'})`),
+    ...(startsFile === undefined ? [] : [`start ${startsFile}`]),
+    ...(tells === undefined ? [] : [`tell ${tells.bot ?? 'the bot'} about ${tells.what}`]),
+  ].join(', ');
 }
 
 export interface ActView {
@@ -102,8 +132,13 @@ export interface ActView {
 }
 /** The acts of this version to which its routine has no right yet. */
 export function newActs(r: Reader, { bot, slug }: AutomationId, a: Pick<Automation, 'acts'>): StandingAct[] {
-  return standingIn(a).filter((x) => !hasStanding(r, { bot, automation: slug }, x));
+  return standingIn(a).filter(
+    (x) => x.only?.tells !== undefined || !hasStanding(r, { bot, automation: slug }, x),
+  );
 }
 /** Each act of the version in force, and whether the right to it stands. */
 export const actsView = (r: Reader, id: AutomationId, { acts = [] }: Pick<Automation, 'acts'>): ActView[] =>
-  acts.map((act) => ({ words: actWords(r, act), asks: newActs(r, id, { acts: [act] }).length > 0 }));
+  acts.map((act) => ({
+    words: actWords(r, act),
+    asks: standingIn({ acts: [act] }).some((x) => !hasStanding(r, { bot: id.bot, automation: id.slug }, x)),
+  }));

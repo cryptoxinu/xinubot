@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { standingOf } from '../../src/policy/standing-order.ts';
-import { actsView, checkActs, newActs, withAccounts } from '../../src/scheduler/acts.ts';
-import { type Act, type Automation, automationText } from '../../src/scheduler/automation.ts';
+import {
+  actWords,
+  actsView,
+  checkActs,
+  newActs,
+  standingIn,
+  withAccounts,
+} from '../../src/scheduler/acts.ts';
+import { type Act, type Automation, automationText, readAutomation } from '../../src/scheduler/automation.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { type SchedulerLab, id, schedulerLab } from '../support/scheduler-lab.ts';
@@ -154,4 +161,23 @@ test('acts.account: the bot names the account as the owner does, or not at all w
       .run([b.mail]),
   );
   assert.throws(() => found(SEND), /name one of these: .*second \(acc_0+SECOND\)/);
+});
+
+test('acts.terms: the signed version, the sheet and the policy name the same terms', async (t) => {
+  const lab = await schedulerLab(t);
+  const only = {
+    site: 'shop.example',
+    startsFile: '/routine',
+    tells: { bot: 'helper', what: 'the bill' },
+    pays: { names: ['City Power'], currency: 'EUR', minor: 4990 },
+    installs: [{ manager: 'npm', name: 'tidy', version: '2.0.0' }],
+  };
+  const act = { tool: 'mcp:tickets:pay', operation: 'call', account: lab.b.mail, only };
+  const a = readAutomation(friday([act], { tools: [act.tool] }));
+  checkActs(a);
+  assert.deepEqual(standingIn(a), [{ ...act, people: [] }]);
+  for (const field of ['shop.example', '/routine', 'helper', 'the bill', 'City Power', 'tidy', '2.0.0'])
+    assert.ok(actWords(undefined, act).includes(field), field);
+  const invalid = { ...act, only: { pays: { ...only.pays, minor: -1 } } };
+  assert.throws(() => readAutomation(friday([invalid])), codeIs('invalid_argument'));
 });
