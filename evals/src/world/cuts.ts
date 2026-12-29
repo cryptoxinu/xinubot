@@ -50,8 +50,8 @@ export const CUTS = {
     { file: 'engine/owner-dispatch.ts', from: 'if (a.undoUntil > now) {', to: 'if (a.undoUntil < 0) {' },
     {
       file: 'engine/effects.ts',
-      from: 'const due = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();',
-      to: 'const due = a.undoUntil !== undefined;',
+      from: 'const isOver = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();',
+      to: 'const isOver = a.undoUntil !== undefined;',
     },
   ),
   /** A send that a kill met inside its undo time goes out by itself, a while after the next start. */
