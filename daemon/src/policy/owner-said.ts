@@ -30,7 +30,7 @@ const plainOf = (m: Row): string =>
     .flatMap((b) => (b.type === 'text' ? [b.text] : []))
     .join('\n')
     .trim();
-const isClosed = (m: Row): boolean => /^(?:closed|denied):/.test(String(m['proof']));
+const isClosed = (m: Row): boolean => /^(?:closed|denied|over):/.test(String(m['proof']));
 
 /** The messages of this work, and of a day before it in its talk, oldest first. */
 const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
@@ -82,13 +82,20 @@ export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
   });
 }
 
-/** What came there while the app was closed, or was not the owner. */
+/** What came there while the app was closed, or was not the owner, and in the talk that this one goes on from. */
 export const saidWhileClosed = (r: Reader, run: Run, now: number): string[] =>
-  rowsOf(r, run, now)
-    .filter(isClosed)
+  [...closedBefore(r, run, now), ...rowsOf(r, run, now).filter(isClosed)]
     .map(textOf)
     .filter((text) => text !== '')
     .slice(-MOST_SAID);
+
+const closedBefore = (r: Reader, { threadId }: Run, now: number): Row[] =>
+  r
+    .prepare(
+      `SELECT m.blocks FROM threads h JOIN messages m ON m.thread_id = h.forked_from
+       WHERE h.id = ? AND m.role = 'owner' AND m.proof GLOB 'closed:*' AND m.created_at >= ? ORDER BY m.n`,
+    )
+    .all([threadId, now - BACK_MS]);
 
 /** What a bot said last in the talk before this message of the owner: "yes, do that" agrees to it. It is no word of theirs. */
 export function botSaidBefore(r: Reader, message: string): { id: string; text: string } | null {

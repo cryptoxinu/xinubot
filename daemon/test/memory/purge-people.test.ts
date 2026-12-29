@@ -176,6 +176,30 @@ const orders = (x: MemoryTest): string[] =>
 const told = (x: MemoryTest): number =>
   x.count("SELECT count(*) FROM cards WHERE json_extract(body, '$.code') = 'order_ended'");
 
+test('purge.people: an order that pays a forgotten person ends, and one that pays somebody else stays', async (t) => {
+  const { x, knows } = await begun(t);
+  const dana = knows('Dana Quokkatown', 'Quokkatown');
+  x.chat();
+  for (const [slug, name] of [
+    ['hers', 'Dana Quokkatown'],
+    ['other', 'City Power'],
+  ] as const) {
+    ordered(x, slug, null);
+    x.store.tx((tx) =>
+      tx
+        .prepare('UPDATE standing_orders SET only_this = ? WHERE automation = ?')
+        .run([JSON.stringify({ pays: { names: [name], minor: 100, currency: 'EUR' } }), slug]),
+    );
+  }
+  await forget(x, dana);
+  assert.deepEqual(orders(x), ['other []']);
+  assert.ok(
+    !JSON.stringify(x.store.readTx((r) => r.prepare('SELECT * FROM standing_orders').all())).includes(
+      'Quokka',
+    ),
+  );
+});
+
 test('purge.people: a forgotten person goes out of what the routines may do, and an order for nobody else ends', async (t) => {
   const { x, knows } = await begun(t);
   const dana = knows('Dana Quokkatown', 'Quokkatown');

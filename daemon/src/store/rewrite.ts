@@ -28,12 +28,21 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
   }
 }
 
+/** `held:<session>:<way>`, `denied:<way>` or `over:<way>`. */
+export type ClosedAnswer = `held:${string}:${string}` | `denied:${string}` | `over:${string}`;
+
 /**
- * What the owner says of words that came while their app was closed (R-704): they were theirs, or they were not. A message
- * with any other mark keeps it, so nothing becomes the owner's word by this that was not asked about.
+ * What the owner says of words that came while their app was closed (R-704): they were theirs, or they were not, or their
+ * talk was put away. A message with any other mark keeps it, so nothing becomes the owner's word by this that was not asked
+ * about. What they have called theirs they can still take back, and nothing else.
  */
-export function answerClosed(o: Open, id: string, proof: `held:${string}` | `denied:${string}`): void {
-  const row = o.db.prepare("SELECT 1 AS n FROM messages WHERE id = ? AND proof GLOB 'closed:*'").get([id]);
+export function answerClosed(o: Open, id: string, proof: ClosedAnswer): void {
+  const row = o.db
+    .prepare(
+      `SELECT 1 AS n FROM messages WHERE id = ?1
+         AND (proof GLOB 'closed:*' OR (proof GLOB 'held:*:*' AND ?2 NOT GLOB 'held:*'))`,
+    )
+    .get([id, proof]);
   if (row === undefined) return fail('conflict', 'this message waits for no answer');
   o.db.prepare('UPDATE messages SET proof = ? WHERE id = ?').run([proof, id]);
 }

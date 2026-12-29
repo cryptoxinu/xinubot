@@ -12,7 +12,11 @@ const DAY_MS = 24 * 60 * 60_000;
 /** Of each device: a late order names the session in which it was signed. */
 const MOST_KEPT = 20;
 
-type SessionRow = Record<'id' | 'pub', string>;
+interface SessionRow {
+  id: string;
+  pub: string;
+  openedAt: number;
+}
 
 /** The app has the owner in front of it and asks for their face, or keeps the order until they open it. */
 const appClosed = (): XinuError =>
@@ -95,7 +99,9 @@ export class Sessions {
     if (s === null) throw appClosed();
     if (!this.#holds(s, o, o.session))
       throw new XinuError('bad_signature', 'this order was not proved with the key of its session');
-    if (this.#clock.now() - o.session.at > DAY_MS) throw appClosed();
+    // A phone whose clock is days off signs a wrong time. When its session was opened the daemon knows by its own.
+    const isLate = [o.session.at, s.openedAt].every((at) => Math.abs(this.#clock.now() - at) > DAY_MS);
+    if (isLate) throw appClosed();
     return `session:${s.id}`;
   }
 
@@ -113,8 +119,10 @@ export class Sessions {
   /** Of an earlier epoch, or of another device, there is none. */
   #find(r: Reader, deviceId: string, id: string): SessionRow | null {
     const row = r
-      .prepare('SELECT id, pub FROM unlock_sessions WHERE id = ? AND device_id = ? AND epoch = ?')
+      .prepare('SELECT id, pub, created_at FROM unlock_sessions WHERE id = ? AND device_id = ? AND epoch = ?')
       .get([id, deviceId, epochOf(r)]);
-    return row === undefined ? null : { id: String(row['id']), pub: String(row['pub']) };
+    return row === undefined
+      ? null
+      : { id: String(row['id']), pub: String(row['pub']), openedAt: Number(row['created_at']) };
   }
 }

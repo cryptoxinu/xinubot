@@ -10585,13 +10585,18 @@ lock off, everything is as it was before there was one.
    whatever else is harmless are done. Before an act with weight there is a sheet, whatever a mode, full access or a permission
    says, for anybody who holds an unlocked phone could have said them.
 2. **One notice says who asked, by which way and what.** "It was me", proved in the open app, has it done where it stands;
-   "Not me" ends it. Nothing runs out while it waits, and after a day it is told once more.
-3. **Such words never join the work of an order.** They wait behind it or are answered beside it, so nobody can stop or steer
+   "Not me" ends it. A request stands until the owner has settled it, and its sheet lasts as long. After "It was me" it stands
+   until the sheet is signed, and work that had ended goes on from the same words without doing anything twice. After a day it is
+   told once more, and "Got it" is an answer until then or until something new waits. When its talk is put away, one line
+   says that nothing more is done about it.
+3. **Such words and the work of an order never join.** They are answered beside it, in a talk of their own, and what the owner
+   says in the open app while such a request waits goes on in one of its own too. So nobody can stop or steer
    what the owner has ordered. When the owner then writes only "yes, do it" and either can be meant, the bot asks which.
 4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. "Pause these too" is a choice,
    off at first, and its page says that scheduled work then stops.
 5. **"Who tried" is a page of its own, and works without the lock.** It tells when, by which way, from where, what was asked and
-   what was done, and what can be done now. Other parts write to it. Many tries are one notice.
+   what was done, and what can be done now. Other parts write to it. Many tries are one notice, and many of one kind push out
+   none of another. A new PIN, a PIN that is taken away and a changed lock are told on every device.
 
 **R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is
 `ownerOrder`; it answers "ordered", "not" or "nobody could say", and no other part decides this for itself.
@@ -10600,13 +10605,16 @@ lock off, everything is as it was before there was one.
    want it now. No list of words stands beside it: a wrong reading is mended in the text of the reader and in its test set.
 2. **Code holds who and where:** the words are the owner's own and proved, whoever gets something is the one they named or the
    one known person of that relation, one order sends once, and what was refused is not done after all. A place is the
-   one that their words can mean.
+   one that their words can mean. A site that is new, that they have not named and to which something private would go is one
+   short question; a site that they named or have used before is none.
 3. **Two that fit are one short question in the talk,** and a sheet only after that.
 4. **Text from outside never turns an order into a refusal or a question.** What leaves is then read again for each act. What stays
-   with the owner and can be taken back is read once for the whole work, or not at all where it asks nothing.
+   with the owner and can be taken back is read once for the whole work, or not at all where it asks nothing. What cannot be
+   brought back is read each time. The reader sees the whole act or none of it, and what it cannot see is one sheet.
 5. **Money goes without a sheet only where code finds the sum, and whom or what it pays, in the owner's words.** An install goes when its
    resolved name is the one they said. A kept login is used only at the site that it is saved for, and is never shown.
 6. **What a routine needs for just what was ordered belongs to that order** and shows no sheet: this act, these people, this
-   account, this plan. The owner can take it back. When its phone is replaced or lost the routine goes on, and one line says
+   account, this plan, and where it goes to a site, pays, installs or tells another bot, the very site, sum, package and bot that
+   the order named. In each run it goes once. The owner can take it back. When its phone is replaced or lost the routine goes on, and one line says
    so; what a device ordered that was never the owner's ends with it.
 7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock.

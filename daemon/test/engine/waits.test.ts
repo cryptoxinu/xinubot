@@ -7,6 +7,7 @@ import {
   type RunPlan,
   setAutomationGate,
 } from '../../src/engine/module.ts';
+import { onSheetDue } from '../../src/engine/registry.ts';
 import {
   type EngineTest,
   allRuns,
@@ -200,6 +201,34 @@ test('wait.paths', async (t) => {
     assert.deepEqual(resumedBy(x), [null, 'expired']);
     assert.deepEqual(read, [{ kind: 'decision', actionId: a.id, result: 'expired' }]);
     assert.equal(x.service.done.length, 0);
+  });
+  await t.test('a sheet that has a later end, and the run behind it', async (t) => {
+    const until = { at: 0 };
+    const x = await engineStart(t, {
+      wire: () => {
+        onSheetDue('test', (_, a) => (a.state === 'proposed' ? until.at : null));
+      },
+    });
+    const w = await atWork(x);
+    const a = await w.ctx.effects.propose(
+      x.draft(w.ctx, { decision: decision('ask'), expiresAt: x.clock.now() + HOUR }),
+    );
+    await w.end(waitFor(x, 'approval', a.stepId));
+    const { digest } = a;
+    until.at = x.clock.now() + 3 * HOUR;
+    await x.clock.advance(HOUR);
+    await rest();
+    assert.deepEqual([x.run(w.run.id).state, x.state(a.id)], ['needs_owner', 'proposed']);
+    x.worker.next.push(async (ctx) => {
+      ctx.commit((tx) => void ctx.takeInputs(tx));
+      await x.send(ctx, a.id);
+      return { state: 'succeeded' };
+    });
+    // The same act, long after its first end.
+    assert.equal(x.action(a.id).digest, digest);
+    x.approve(a.id);
+    await rest();
+    assert.deepEqual([x.run(w.run.id).state, x.state(a.id)], ['succeeded', 'confirmed']);
   });
   await t.test('approved: its run sends it under its new generation', async (t) => {
     const x = await engineStart(t);

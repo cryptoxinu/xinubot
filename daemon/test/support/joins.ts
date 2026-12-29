@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { MessageBlock } from '@xinu/proto';
 import type { Run } from '../../src/engine/types.ts';
 import type { PolicyTest } from './policy-start.ts';
 
@@ -22,9 +23,12 @@ export function joins(p: PolicyTest, run: Run, words: string, proof: string | nu
 /** What began this run was no word of the owner but a routine. */
 export const isRoutine = (p: PolicyTest, run: Run): void =>
   p.tx((x) => {
-    x.prepare(
-      "UPDATE messages SET role = 'system', source = 'automation', origin = 'system' WHERE run_id = ?",
-    ).run([run.id]);
+    const began = x.prepare('SELECT blocks FROM messages WHERE run_id = ?').get([run.id]);
+    x.prepare('UPDATE messages SET run_id = NULL WHERE run_id = ?').run([run.id]);
+    x.putMessage({
+      ...{ threadId: run.threadId, runId: run.id, role: 'system', source: 'automation', origin: 'system' },
+      blocks: JSON.parse(String(began?.['blocks'])) as MessageBlock[],
+    });
     x.prepare("UPDATE runs SET source = 'automation', attended = 0, automation = 'daily' WHERE id = ?").run([
       run.id,
     ]);

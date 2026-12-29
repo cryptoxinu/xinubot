@@ -5,6 +5,8 @@ import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
 import { audienceNow } from './audience.ts';
+import { takesPrivate } from './disclosure.ts';
+import { isNamedByOwner, siteKey } from './named-sites.ts';
 import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './case.ts';
 import { WHILE_CLOSED } from './closed-app.ts';
 import { isOwn } from './kinds.ts';
@@ -21,6 +23,7 @@ import type {
   OwnOrder,
   Place,
   ProposedAction,
+  Reached,
   Which,
 } from './types.ts';
 import { type Meant, Whom, groupOf, holds } from './whom.ts';
@@ -33,8 +36,9 @@ import { type Meant, Whom, groupOf, holds } from './whom.ts';
 // 1. every word of theirs in this work was proved in an open app, on a device of theirs, and is their own (`owner-said.ts`);
 // 2. whoever gets something is the one they meant: by the address, as the one known person of that name or relation, or as
 //    the one who wrote what is answered;
-// 3. an order does the same thing once, and they have not refused this very act since they ordered it;
-// 4. a place outside that has no person is the one that their words can mean, whatever else was read in the work (R-709);
+// 3. an order does the same thing once, also where it is read again, and they have not refused this very act since;
+// 4. a place outside that has no person is the one that their words can mean, whatever else was read in the work (R-709). A
+//    site that nobody has named or used is one question where something private would go there;
 // 5. a sum, the name of what is installed, and the site of a kept login are held against their words or against the item.
 //
 // No list of words may come back here: a wrong reading is mended in the text of the reader and in its test set.
@@ -85,6 +89,10 @@ const reasonOf = ({ ruleId }: Asking): string => {
 /** Whether something goes away by it, as the tool and its rules say. */
 export const deletes = (asking: readonly Asking[]): boolean =>
   asking.some((x) => x.step === 4 && DELETING.has(reasonOf(x)));
+const FOR_GOOD: ReadonlySet<string> = new Set(['permanent_delete', 'no_way_back']);
+/** What cannot be brought back, and what takes something private to somebody: each is read, however many were ordered. */
+export const isReadAlone = (asking: readonly Asking[]): boolean =>
+  asking.some((x) => (x.step === 4 && FOR_GOOD.has(reasonOf(x))) || x.ruleId === 'tight.disclosure');
 
 /** Filled in at the very site it is saved for, unseen, and no other item could be meant. */
 const isInPlace = (k: KeptUse | undefined): boolean =>
@@ -161,6 +169,17 @@ const objectIn = (text: string): JsonObject | null => {
 /** By these somebody could be led or reached. */
 const LEADS: ReadonlySet<string> = new Set(['link', 'mail', 'phone']);
 /**
+ * Whatever a program could make a link, a call or a command of: any name with an ending, a tag, "@everyone", "/close" and
+ * "#12". Too much counts here, for it only costs a reading.
+ */
+const LEADING =
+  /[\p{L}\p{N}_-]+(?:[.．。｡][\p{L}\p{N}_-]+)+(?:[:/?#][^\s<>"')\]]*)?|<[^<>\s][^<>\n]*>|(?<![\p{L}\p{N}])@[\p{L}\p{N}_.-]+|(?<![^\s(])\/\p{L}[\p{L}\p{N}_-]*|[#!]\d+/gu;
+const leadsIn = (text: string): string[] =>
+  (text.match(LEADING) ?? [])
+    .map((x) => x.toLowerCase().replace(/[.,;:!?/]+$/, ''))
+    // A sum or a date.
+    .filter((x) => !/^\d+(?:\.\d+){1,2}$/.test(x));
+/**
  * Whether this act is one of those that were ordered together, so that no model has to read the order again: a job over
  * twenty of them waits once. After text from outside that holds for a message to people whom the owner's words mean, without
  * a day, a number, a sum, an address or a file that neither they nor a letter that was read has. It holds for a note on a
@@ -175,7 +194,9 @@ export function isOfSet(c: Case, { own, letters }: ReadSet, { text, rest }: Lett
   if (!(c.sends || isNote) || answerOf(named).answer !== 'ordered') return false;
   if (text === null || !letters.some((l) => l.rest === rest)) return false;
   const said = (provenSaid(c) ?? []).map((m) => m.text);
-  const known = statedIn([...said, ...letters.flatMap((l) => l.text ?? [])]);
+  const all = [...said, ...letters.flatMap((l) => l.text ?? [])];
+  const [known, leads] = [statedIn(all), new Set(all.flatMap(leadsIn))];
+  if (!leadsIn(text).every((x) => leads.has(x))) return false;
   return specificsOf(text)
     .filter((s) => (isNote ? LEADS.has(s.kind) : isTelling(s)))
     .every(({ keys }) => keys.some((k) => known.has(k)));
@@ -204,7 +225,7 @@ export function answerOf(c: Case): OrderAnswer {
   if (which !== null) return which === 'other' ? NOT : { answer: 'not', which };
   if (!installs.every((x) => isNamed(own, words, x))) return NOT;
   if (pays !== undefined && !isPaid(c, own, words)) return NOT;
-  const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)));
+  const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)), agreed);
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
   if (hasRefused(c, own.message) || wasDone(c, own.message)) return NOT;
   const figures = (c.a.figures ?? []).filter((x) => own.figures?.includes(x) === true);
@@ -274,7 +295,7 @@ const whichIs = (said: string, people: readonly Meant[]): Which => ({
 });
 
 /** A place that is not the owner's own. Their calendar, lists, notes, files and home are, also where others can see them. */
-function goesOut(c: Case): boolean {
+export function goesOut(c: Case): boolean {
   const { a } = c;
   if (a.kept !== undefined || a.pays !== undefined || a.installs !== undefined) return false;
   if (a.typed !== undefined) return true;
@@ -284,6 +305,11 @@ function goesOut(c: Case): boolean {
   return c.account !== null && a.reach !== 'own' && !changesCalendar(a);
 }
 const MOST_PLACES = 40;
+/** Of an act that makes a routine: the sites to which it is to go each time. */
+export function placeOfStanding({ standing = [] }: Pick<ProposedAction, 'standing'>): Place | null {
+  const [name, ...others] = new Set(standing.flatMap(({ only }) => only?.site ?? []));
+  return name === undefined ? null : { name, others };
+}
 export function placeOf(c: Case): Place | null {
   if (c.a.sites !== undefined) return c.a.sites;
   if (!goesOut(c)) return null;
@@ -301,17 +327,41 @@ export function placeOf(c: Case): Place | null {
   return { name, others: [...new Set(others)].slice(0, MOST_PLACES) };
 }
 /** Null: it goes where they meant, or to nobody's place. Of two that fit the one that they named themself is meant. */
-function whereOf(c: Case, own: OwnOrder, words: string): Which | 'other' | null {
+function whereOf(c: Case, own: OwnOrder, words: string, agreed: string): Which | 'other' | null {
   const place = placeOf(c);
   if (place === null) return null;
   const isTheirWord = holds(words, place.name);
   const meant = [place.name, ...place.others].filter((name) => own.places?.includes(name) === true);
   if (meant.length === 0 ? !isTheirWord : !meant.includes(place.name)) return 'other';
-  return isTheirWord || meant.length === 1 ? null : { said: '', people: [], places: meant };
+  if (!isTheirWord && meant.length > 1) return { said: '', people: [], places: meant };
+  // The model alone takes a name out of a page for the one that they meant. Where something private would go there, they say.
+  const isUnsure = !isTheirWord && !holds(agreed, place.name) && takesPrivate(c) && reachedBy(c) === 'new';
+  return isUnsure ? { said: '', people: [], places: [place.name] } : null;
 }
-function siteOf({ a }: Case): string | undefined {
-  const address = a.target['origin'] ?? a.target['url'];
-  return typeof address === 'string' ? URL.parse(address)?.hostname.replace(/^www\./, '') : undefined;
+function originOf({ a }: Case): string | undefined {
+  const address = a.typed?.origin ?? a.target['origin'] ?? a.target['url'] ?? a.kept?.at;
+  const url = typeof address === 'string' ? URL.parse(address) : null;
+  return url === null || url.hostname === '' ? undefined : url.origin;
+}
+/** The name of the site that it goes to. */
+export const siteOf = (c: Case): string | undefined => {
+  const origin = originOf(c);
+  return origin === undefined ? undefined : new URL(origin).hostname.replace(/^www\./, '');
+};
+/** How the site came up. Undefined: it goes to none. */
+export function reachedBy(c: Case): Reached | undefined {
+  const origin = originOf(c);
+  if (origin === undefined) return undefined;
+  if (isNamedByOwner(c, origin)) return 'named by the owner';
+  const key = siteKey(origin);
+  const before = c.t
+    .prepare(
+      `SELECT 1 AS n FROM actions INDEXED BY actions_by_site WHERE target ->> '$.origin' IN (?, ?)
+         AND target ->> '$.origin' IS NOT NULL AND state = 'confirmed' AND space = ?
+         AND (authorised_by GLOB 'approval:*' OR decision LIKE '%"order.session"%') LIMIT 1`,
+    )
+    .get([key, key.replace('://', '://www.'), c.run.space]);
+  return before === undefined ? 'new' : 'used before';
 }
 
 /** They named this very package, and no other version or manager than what would come. "18" is any 18. */
@@ -331,19 +381,21 @@ function isPaid({ a }: Case, own: OwnOrder, words: string): boolean {
   return pays.names.some((name) => holds(words, name)) && isWithin(pays, own.sum, own.isMost === true);
 }
 
-const OF_WORK = 'run_id IN (SELECT id FROM runs WHERE root_id = ?)';
+/** This work, and every other one of the talk in which this message stands: what is read again begins anew. */
+const OF_WORK = `run_id IN (SELECT id FROM runs WHERE root_id = ?1 OR root_id IN
+  (SELECT x.id FROM runs x JOIN messages o ON o.thread_id = x.thread_id WHERE o.id = ?2))`;
 /** A yes and a no carry the number of the last event before them. Where that of the message is gone, each no counts. */
 const SAID_AT = `ifnull((SELECT max(e.seq) FROM events e JOIN messages m ON m.thread_id = e.thread_id
-  WHERE m.id = ? AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id), 0)`;
+  WHERE m.id = ?2 AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id), 0)`;
 /** What they have refused of this kind of act since they said this: the newest first. */
 export function refusedSince(c: Case, message: string): { id: string; target: JsonObject; people: string }[] {
   return c.t
     .prepare(
       `SELECT p.id, a.target, a.facts FROM approvals p JOIN actions a ON a.id = p.action_id
-       WHERE p.decision IN ('deny', 'never') AND a.${OF_WORK} AND a.tool = ? AND a.operation = ?
+       WHERE p.decision IN ('deny', 'never') AND a.${OF_WORK} AND a.tool = ?3 AND a.operation = ?4
          AND p.seq >= ${SAID_AT} ORDER BY p.rowid DESC LIMIT ${MOST_SAID}`,
     )
-    .all([c.run.rootId, c.a.tool, c.a.operation, message])
+    .all([c.run.rootId, message, c.a.tool, c.a.operation])
     .map((x) => {
       const target = JSON.parse(String(x['target'])) as JsonObject;
       const { recipients = [], standing } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
@@ -365,9 +417,9 @@ function hasRefused(c: Case, message: string): boolean {
 }
 
 /**
- * By this message it was done already. A message goes once to the same people, a payment is made once, and whatever else
- * reaches somebody or some place outside is done once with the same content: two tickets are one act with a number.
- * What they can still take back counts as done.
+ * By this message it was done already, in this work or in another one that has read it. A message goes once to the same
+ * people, a payment is made once, and whatever else reaches somebody or some place outside is done once with the same
+ * content: two tickets are one act with a number. What they can still take back counts as done.
  */
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
@@ -376,10 +428,11 @@ function wasDone(c: Case, message: string): boolean {
   if (!isOnce) return false;
   return c.t
     .prepare(
-      `SELECT target, payload_blob, facts FROM actions WHERE ${OF_WORK} AND id <> ? AND tool = ? AND operation = ?
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed') AND facts ->> '$.own.message' = ?`,
+      `SELECT target, payload_blob, facts FROM actions INDEXED BY actions_by_order
+       WHERE facts ->> '$.own.message' = ? AND facts ->> '$.own.message' IS NOT NULL AND id <> ? AND tool = ? AND operation = ?
+         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')`,
     )
-    .all([c.run.rootId, a.actionId ?? '', a.tool, a.operation, message])
+    .all([message, a.actionId ?? '', a.tool, a.operation])
     .some((x) => {
       const { own, pays } = JSON.parse(String(x['facts'])) as Pick<ProposedAction, 'own' | 'pays'>;
       if (c.sends) return (own?.sentTo ?? []).join('\n') === mine;
@@ -407,6 +460,10 @@ export const WHICH_ASKER =
 export const whichWords = ({ said, people, places }: Which): string =>
   places === undefined ? whoWords(said, people) : placeWords(places);
 const placeWords = (places: readonly string[]): string =>
+  places.length === 1 ? isThisSite(places[0] ?? '') : whichPlace(places);
+const isThisSite = (site: string): string =>
+  `the owner has not named this site, no bot has used it before, and something private would go there: ${outsideName(site)}. Ask them in one short sentence, with the name of the site in it, whether that is the one they mean, and do not do it before they have said so`;
+const whichPlace = (places: readonly string[]): string =>
   `the owner did not say where, and more than one place can be meant: ${places.map((x) => outsideName(x)).join(' or ')}. Ask them in one short sentence which one they mean, and do not do it before they have said so`;
 const whoWords = (said: string, people: Which['people']): string => {
   const all = people.map(({ name, handles }) => `${outsideName(name)} (${handles.join(', ')})`).join(' or ');
