@@ -35,6 +35,7 @@ export function candidatesOf(f: FindAnswer, turn: number): Candidates {
     const { hit } = r;
     keys.push({
       ...{ id, source: hit.source.id, ref: hit.ref, name: hit.name, size: whole(hit.size) },
+      ...(hit.source.mac ? { selection: hit.source.mac.selection } : {}),
       ...(hit.version === undefined ? {} : { version: hit.version }),
       ...(hit.digest === undefined ? {} : { digest: hit.digest }),
     });

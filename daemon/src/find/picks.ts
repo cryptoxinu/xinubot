@@ -22,6 +22,7 @@ export type Goal =
 export interface FileKey {
   id: string;
   source: string;
+  selection?: string;
   ref: string;
   name: string;
   size: number;

@@ -27,7 +27,14 @@ public enum FilesModule: CardModule {
       extra.append(
         CardAction(id: "no_mac", title: "No", effect: .answer(CardAnswerBody(action: "no_mac"))))
     }
-    guard !model.candidates.isEmpty else { return extra }
+    guard !model.candidates.isEmpty else {
+      if model.looked.contains(where: { $0.waiting == true }) {
+        extra.append(
+          CardAction(
+            id: "none", title: "Stop waiting", effect: .answer(CardAnswerBody(action: "none"))))
+      }
+      return extra
+    }
     func pick(_ id: String, _ name: String, _ facts: String) -> CardAction {
       CardAction(
         id: "pick.\(id)", title: "\(shown(name))\n\(facts)", style: .choice,

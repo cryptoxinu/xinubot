@@ -8,6 +8,7 @@ import { registerLinks } from '../web/address-record.ts';
 import { validateFilesCard } from '@xinu/proto/validators';
 import { cloudSources } from './cloud-source.ts';
 import { Finder } from './finder.ts';
+import { furtherSources } from './further.ts';
 import { Hands } from './hand.ts';
 import { folderSources } from './folder-source.ts';
 import { documentsSaying, indexSource } from './index-source.ts';
@@ -49,7 +50,7 @@ export function findModule(): DaemonModule {
       const cloud = { cloud: () => h.port('cloudFiles'), isOn: isOn('cloudFiles', 'cloud-files') };
       registerFileSource('mail', (a) => mailSources({ store, blobs, room, ...mail }, a));
       registerFileSource('cloud', (a) => cloudSources({ store, room, ...cloud }, a));
-      registerFileSource('mac', (a) => macSources(h, a));
+      registerFileSource('mac', (a) => [...macSources(h, a), ...furtherSources(h, a)]);
       const picks = new Picks({ clock, newId: idMaker(clock) });
       const finder = new Finder({
         ...{ clock, store },

@@ -332,9 +332,11 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
   if (f.groups.length === 0)
     return {
       ...{ found: false, ...wheres },
-      next: places.some((p) => p.mac && p.state === 'offline')
+      next: places.some((p) => p.waiting)
         ? 'Say where you looked and that the search will continue when the Mac is online.'
-        : 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
+        : places.some((p) => p.mac && p.state === 'offline')
+          ? 'Say where you looked and which Mac is offline. Five searches are already waiting here.'
+          : 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
     };
   const factsOf = (r: Ranked): JsonObject => ({
     ...{ name: plain(r.hit.name, NAME_TOLD), date: dayIn(changedAt(r.hit), zone), size: r.hit.size },

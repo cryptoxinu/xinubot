@@ -8,12 +8,14 @@ import { choice, eligibleMac, macKey } from '../policy/mac-folders.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { NONE } from '../tools/labels.ts';
 import { kindOf } from './kinds.ts';
+import { furtherGrant } from './further.ts';
 import type { Asker, FileSource } from './types.ts';
 
 /** A query must be visible to the Mac that will hear it, even when it is the owner's. */
-export function selectionIn(r: Reader, id: string, a: Asker): string | null {
+export function selectionIn(r: Reader, id: string, a: Pick<Asker, 'space' | 'threadId'>): string | null {
   const row = r.prepare(`SELECT 1 FROM devices WHERE id = ? AND ${eligibleMac}`).get([id]);
-  if (!row || !new Visibility(r, id).thread(a.threadId)) return null;
+  if (!row) return furtherGrant(r, id, a)?.selection ?? null;
+  if (!new Visibility(r, id).thread(a.threadId)) return null;
   const signed = choice(signedItem(r, 'thing_setting', macKey(id)));
   return signed?.folders.some((f) => f.space === a.space) === true ? signed.selection : null;
 }

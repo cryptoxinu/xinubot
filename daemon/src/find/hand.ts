@@ -110,7 +110,7 @@ export class Hands {
     mustBeMeant();
     const source = (this.#p.sources ?? sourcesFor)(this.#p.askerOf(s.runId)).find((x) => x.id === key.source);
     // Its folder, its account or its space is no longer one of this run.
-    if (source === undefined) throw new NotHad('not_allowed');
+    if (source === undefined || source.mac?.selection !== key.selection) throw new NotHad('not_allowed');
     const now = await reached(signal, () => source.check(key.ref, signal));
     if (typeof now === 'string') throw new NotHad(now);
     const isOther =
@@ -341,6 +341,7 @@ function withNews(s: Search, { why, now }: NotHad): Candidates {
   const name = now.name === undefined ? picked.name : shownName(now.name);
   const known: FileKey = {
     ...{ id, source, ref, name, size },
+    ...(picked.selection === undefined ? {} : { selection: picked.selection }),
     ...(version === undefined ? {} : { version }),
     ...(digest === undefined ? {} : { digest }),
   };

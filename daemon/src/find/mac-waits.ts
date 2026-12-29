@@ -1,5 +1,6 @@
 import type { FilesCard, LookedPlace } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { registerSystemJob } from '../engine/module.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
@@ -12,6 +13,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { candidatesOf, cardOf, inWords, lookedOf } from './card.ts';
 import type { Finder } from './finder.ts';
+import { furtherOnline, onFurtherChange } from './further.ts';
 import { selectionIn } from './mac.ts';
 import type { Candidates, Picks, Search } from './picks.ts';
 import type { Asker, FindQuery, Looked } from './types.ts';
@@ -48,6 +50,12 @@ function available(t: Tx, space: string, now: number): boolean {
   return Number(row?.['n']) < MAX_WAITING;
 }
 
+function expire(t: Tx, now: number): void {
+  t.prepare(
+    "UPDATE find_picks SET candidates=json_remove(candidates,'$.later') WHERE candidates ->> '$.later.until' <= ?",
+  ).run([now]);
+}
+
 export class MacWaits {
   readonly #h: Host;
   readonly #picks: Picks;
@@ -62,6 +70,10 @@ export class MacWaits {
   }
 
   wire(): void {
+    registerSystemJob('find.expire', 'daily@04:37', () =>
+      Promise.try(() => this.#h.store.tx((t) => expire(t, this.#h.clock.now()))),
+    );
+    onFurtherChange(this.#h, (id) => this.back(id));
     this.#h.extend('macFileLine', (line) => line.onBack((id) => this.back(id)));
     this.#h.extend('devices', (d) =>
       d.onRevoked((t, id, { approvalOnly }) => {
@@ -132,9 +144,7 @@ export class MacWaits {
         t.prepare('UPDATE devices SET file_offer_at=? WHERE id=?').run([now, id]);
       }
     }
-    t.prepare(
-      "UPDATE find_picks SET candidates=json_remove(candidates,'$.later') WHERE candidates ->> '$.later.until' <= ?",
-    ).run([now]);
+    expire(t, now);
     const mayWait = empty && available(t, a.space, now);
     const devices = places.flatMap(({ mac, state }) => {
       if (
@@ -187,7 +197,7 @@ export class MacWaits {
       !later ||
       later.until <= this.#h.clock.now() ||
       !['changed', 'gone', 'unreachable'].includes(why) ||
-      selectionIn(t, device.id, { ...s, bot: '', askedBy: null }) !== device.selection
+      selectionIn(t, device.id, s) !== device.selection
     )
       return next;
     if (why === 'unreachable' && !available(t, s.space, this.#h.clock.now())) return next;
@@ -200,7 +210,9 @@ export class MacWaits {
     const h = this.#h;
     if (
       this.#stop.signal.aborted ||
-      (!h.optional('presence')?.connected(id) && !h.optional('macFileLine')?.listening(id))
+      (!h.optional('presence')?.connected(id) &&
+        !h.optional('macFileLine')?.listening(id) &&
+        !furtherOnline(h, id))
     )
       return;
     for (const key of h.store.readTx((r) => pending(r, id))) {
@@ -220,11 +232,13 @@ export class MacWaits {
     const s = h.store.readTx((r) => this.#picks.byId(r, key));
     const later = s?.candidates.later;
     const d = later?.devices.find((x) => x.id === id);
-    if (!s || !d?.waiting || !later || s.picked || s.isNo) return;
+    if (!s || !d?.waiting || !later || s.picked || s.isNo || !s.cardId) return;
     if (later.until <= h.clock.now()) {
       h.store.tx((t) => keep(t, s, []));
       return;
     }
+    if (!h.store.readTx((r) => r.prepare("SELECT 1 FROM cards WHERE id=? AND state='open'").get([s.cardId])))
+      return;
     const { bot, askedBy } = h.port('spaceContext').of(s.runId);
     const a: Asker = { ...s, bot, askedBy };
     if (h.store.readTx((r) => selectionIn(r, id, a)) !== d.selection) return;
@@ -274,7 +288,7 @@ export class MacWaits {
             : { problem: before.problem }
           : { problem: 'I looked again on your Mac and found no match there.' }),
       });
-      t.updateCard(row.cardId, { body, fallback: inWords(body, ownerZone(t)) });
+      t.updateCard(row.cardId, { body, labels, fallback: inWords(body, ownerZone(t)) });
     });
   }
 

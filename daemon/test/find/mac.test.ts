@@ -86,6 +86,10 @@ test('find.mac.offline and pending: a signed Mac comes back, only the pick gets 
   await m.call('POST', '/files/answers', { askId, matches: [hit] });
   await assert.rejects(m.call('POST', '/files/answers', { askId }), { code: 'not_found' });
   await until(() => card().body.candidates.length === 1, 'a result in the same conversation');
+  assert.equal(
+    d.rows("SELECT labels ->> 'untrusted' AS marked FROM cards WHERE id=?", card().id)[0]?.['marked'],
+    1,
+  );
   assert.equal(d.script.seen.length, seen);
   assert.equal(frames().length, 1);
   const old = card().body.candidates[0]?.id ?? '';
@@ -147,4 +151,58 @@ test('find.mac.expired: after a week the stored search is dropped before asking 
     0,
   );
   assert.equal(x.mac.device.frames('files.request').length, 0);
+});
+
+test('find.mac.limit: only five searches in a space wait at once and the owner can stop one', async (t) => {
+  const x = await notesDesk(t);
+  await setting(x);
+  await offline(x);
+  const first = await find(x);
+  for (let i = 1; i < 5; i++) assert.ok((await find(x))().body.looked.some((p) => p.waiting));
+  const sixth = await find(x);
+  assert.equal(sixth().body.looked.find((p) => p.mac === x.mac.device.id)?.waiting, false);
+  await x.d.phone.answer(sixth().id, { action: 'look_when_on' });
+  assert.match(sixth().body.problem ?? '', /Five searches/);
+  await x.d.phone.answer(first().id, { action: 'none' });
+  await x.d.phone.answer(sixth().id, { action: 'look_when_on' });
+  assert.ok(sixth().body.looked.some((p) => p.waiting));
+});
+
+test('find.mac.late: only the signed Mac is asked and a late match cannot restore a cancelled search', async (t) => {
+  const x = await notesDesk(t);
+  const other = await x.another(false);
+  const m = x.mac.device;
+  await setting(x);
+  await offline(x);
+  const card = await find(x);
+  assert.equal(
+    card().body.looked.some((p) => p.mac === other.device.id),
+    false,
+  );
+  await opened(x.d, m);
+  await until(() => m.frames('files.request').length === 1, 'reconnected Mac asked');
+  const request = m.frames('files.request')[0]?.frame['payload'] as unknown as MacFileRequest;
+  await setting(x, false);
+  const before = card();
+  await m.call('POST', '/files/answers', {
+    askId: request.askId,
+    matches: [
+      {
+        ref: 'one',
+        name: 'Dahlia.txt',
+        size: 3,
+        modified: 1,
+        version: 'one',
+        mediaType: 'text/plain',
+        inText: false,
+      },
+    ],
+  });
+  await m.sync();
+  assert.deepEqual(card(), before);
+  assert.equal(other.device.frames('files.request').length, 0);
+  assert.equal(
+    x.d.rows("SELECT id FROM find_picks WHERE json_extract(candidates,'$.later') IS NOT NULL").length,
+    0,
+  );
 });
