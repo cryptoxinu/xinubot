@@ -101,15 +101,29 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
   const app = automationApp(x.phone);
   await app.on(automation({ prompt: 'Look after the house.', why: WHY, tools: ['schedule', 'page'] }));
   const set = () => x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length;
-  const works = async (text: string): Promise<string> => {
+  const allowedBy = (why: string): void =>
+    void x.store.tx((tx) =>
+      tx.prepare("UPDATE automations SET authority = ? WHERE slug = 'shop'").run([why]),
+    );
+  const signed = String(x.rows("SELECT authority FROM automations WHERE slug = 'shop'")[0]?.['authority']);
+  /** While it sets the reminder, this is why it may work. */
+  const works = async (text: string, why = signed): Promise<string> => {
     const before = set();
     turns.push(
       readsPage,
-      () => remind(text),
-      () => says('Done.'),
+      () => {
+        allowedBy(why);
+        return remind(text);
+      },
+      () => {
+        allowedBy(signed);
+        return says('Done.');
+      },
     );
     await app.run('shop');
-    await until('it is over', () => turns.length === 0 && set() === before + 1, 60_000).catch(() =>
+    const isWorking = (): boolean =>
+      x.rows("SELECT 1 FROM runs WHERE state IN ('queued', 'running')").length > 0;
+    await until('it is over', () => !isWorking() && turns.length === 0 && set() > before, 60_000).catch(() =>
       assert.fail(x.lines.slice(-8).join('')),
     );
     return x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
@@ -117,10 +131,8 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
   // It is their first one, and switches them on.
   assert.match(await works('Leave for the train'), /The alarm is not yet on/);
   for (const why of [{ by: 'free' }, { by: 'mandate', mandateId: 'mnd_1', grantId: 'grn_1' }]) {
-    x.store.tx((tx) =>
-      tx.prepare("UPDATE automations SET authority = ? WHERE slug = 'shop'").run([JSON.stringify(why)]),
-    );
-    assert.match(await works(`Renew your pass, ${why.by}`), /usual reminder, as this work was not ordered/);
+    const said = await works(`Renew your pass, ${why.by}`, JSON.stringify(why));
+    assert.match(said, /usual reminder, as this work was not ordered/);
   }
 });
 
