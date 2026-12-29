@@ -21,6 +21,9 @@ const BY_CODE: Record<string, [module: string, file: string]> = {
   taught: ['tasks', 'tasks/teach/teacher.ts'],
   tracker_end: ['capture', 'capture/end.ts'],
   'trips.which': ['trackers', 'trackers/trip-rows.ts'],
+  way_split: ['ways', 'ways/asking.ts'],
+  way_talk: ['ways', 'ways/asking.ts'],
+  who_writes: ['voices', 'voices/who-asks.ts'],
 };
 /** Where a run asks and waits: `forAnswer` says how long, and the run ends with its question. */
 const BY_RUNS = [
