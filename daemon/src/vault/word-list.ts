@@ -65,7 +65,17 @@ function runs(text: string, from: number): (Place & { count: number })[] {
     number = /^\d{1,2}$/.test(said) ? { start, end: start + said.length } : undefined;
     last = { word, end: start + said.length };
   }
-  return out;
+  return out.map((r) => behindDash(text, r));
+}
+/** "Wallet - harvest pencil …": what stands before the dash is its name when a whole list stands behind it. */
+function behindDash(text: string, r: Place & { count: number }): Place & { count: number } {
+  const dash = /\s[-–—]\s+(?=\p{L})/u.exec(text.slice(r.start, r.end));
+  if (dash === null) return r;
+  const start = r.start + dash.index + dash[0].length;
+  // "Wallet recovery phrase - …": three words and twelve are fifteen, and that is a whole list as well.
+  if (WHOLE.has(r.count) && text.slice(r.start, start).search(NAMES_ONE) < 0) return r;
+  const count = text.slice(start, r.end).match(/[\p{L}'’]+/gu)?.length ?? 0;
+  return WHOLE.has(count) ? { ...r, start, count } : r;
 }
 
 /** So far behind its name a list begins. */

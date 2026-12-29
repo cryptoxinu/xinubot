@@ -215,7 +215,7 @@ export async function jobMandate(lab: SchedulerLab, name: string, days: number):
   const { b } = lab;
   const offer = await b.route<MandateOffer>('POST /mandates/pending', {
     body: {
-      clientOpId: 'op-0001',
+      clientOpId: `op-${name}-0001`,
       draft: {
         ...{ bot: 'primary', space: 'personal', purpose: 'Looks after the shop.' },
         balance: { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 },
@@ -230,7 +230,7 @@ export async function jobMandate(lab: SchedulerLab, name: string, days: number):
     },
   });
   const { mandates } = await b.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
-    body: { clientOpId: 'op-0002', selections: [signSheet(b.phone, offer, { now: b.clock.now() })] },
+    body: { clientOpId: `op-${name}-0002`, selections: [signSheet(b.phone, offer, { now: b.clock.now() })] },
   });
   const [made] = mandates;
   if (made === undefined) throw new Error('nothing was signed');

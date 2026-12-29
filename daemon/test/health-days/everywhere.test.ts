@@ -30,6 +30,7 @@ const sources = (): [string, string][] =>
 /** Each part that asks a model, by the file that does. All go through the one client, which asks the one filter. */
 const ASKERS = [
   'memory/pass/ask.ts',
+  'pictures/make/maker.ts',
   'pictures/reader.ts',
   'runtime/answer.ts',
   'runtime/declined.ts',
@@ -37,6 +38,7 @@ const ASKERS = [
   'tasks/teach/one-call.ts',
   'try/door.ts',
   'voices/writer.ts',
+  'wiki/night.ts',
 ];
 test('health.every_asker: whoever asks a model is in this list and says its policy, and only one function makes a policy', () => {
   const all = sources();

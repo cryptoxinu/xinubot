@@ -6,7 +6,7 @@ import { settleCards } from './cards.ts';
 import { plain } from './identity.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { beginning, descriptorNow, descriptorOf, suiteOf } from './registry.ts';
+import { beginning, descriptorNamed, descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import {
   allRows,
@@ -347,6 +347,7 @@ export class Health {
       if (c === null || a.state !== 'ok' || a.paused || suiteOf(c.service) !== undefined) continue;
       if (now - Math.max(c.lastSync ?? 0, c.lastCheck ?? 0) < QUIET_MS || this.#tries.has(a.id)) continue;
       if (this.#stopped) return;
+      if (descriptorNamed(c.service)?.deferQuiet?.(a.id)) continue;
       await this.look(a.id);
     }
   }

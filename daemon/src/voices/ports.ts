@@ -1,4 +1,4 @@
-import type { ErrorCode, JsonObject, Labels, SendTarget } from '@xinu/proto';
+import type { DraftCard, ErrorCode, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
@@ -20,7 +20,8 @@ export interface Waiting {
 }
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
-  excerpt(ref: ThreadRef, maxTokens: number): Promise<Excerpt>;
+  /** `by`: for which step it is read, where a service takes money for that. */
+  excerpt(ref: ThreadRef, maxTokens: number, by?: { runId: string; stepId: string }): Promise<Excerpt>;
   /**
    * At most two of the owner's own newest messages to exactly these people there, from this thread first: without quoted
    * text and signature block, masked.
@@ -60,6 +61,8 @@ export interface TargetBuilder {
 export type SampleSource = (account: Account, o: { since: number; limit: number }) => Promise<SampleBatch[]>;
 /** Whom the owner has written to, counted. No message is read. */
 export interface PeopleSource {
+  /** Whether what was sent there is of the owner at all. Without it, it is. */
+  isOwners?(r: Reader, account: Account): boolean;
   top(
     account: Account,
     since: number,
@@ -85,6 +88,15 @@ export const hasChannel = (): boolean => targets.keys().length > 0;
 export const peopleSource = (kind: string): PeopleSource | null => people.get(kind) ?? null;
 export const sampleSource = (kind: string): SampleSource | null => samples.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
+
+/**
+ * What a card shows of a draft for one channel beside what it shows of every draft. It only reads. The card may not be
+ * there yet, so the labels that it has or gets come along.
+ */
+export type CardPart = (r: Reader, d: Draft, text: string, labels: Labels) => Partial<DraftCard>;
+const parts = new Registry<Channel, CardPart>('part of the card of a draft');
+export const registerCardPart = (channel: Channel, fn: CardPart): void => parts.add(channel, fn);
+export const cardPart = (channel: Channel): CardPart | null => parts.get(channel) ?? null;
 
 /** What a tap on a draft does that another part of the daemon knows (L13b): send now, undo, hand off. */
 export type DraftAnswer = (t: Tx, d: Draft, answer: JsonObject, c: CallContext) => ReturnType<CardAnswer>;
@@ -124,6 +136,8 @@ export interface VoicesPort {
   /** Who the owner may take somebody for in a space. */
   audiences(r: Reader, space: string): string[];
   has(r: Reader, space: string, voice: string): boolean;
+  /** The voice of a space for whoever has none of their own. */
+  neutral(r: Reader, space: string): string;
   edit: Editor;
   /** Reads the thread and the target of a draft again, and puts on its card what has changed. */
   look(draftId: string): Promise<void>;
