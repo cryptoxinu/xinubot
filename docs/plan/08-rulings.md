@@ -10577,17 +10577,20 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 (`protection/open.ts`) until the desk has seen its false alarms. While it is off everything is as before.
 
 1. **What is marked.** Code holds the sender against the address book and the owner's own addresses. Odd by itself is an
-   address that the service disproves, and one that is drawn like a known one. The name of the owner or of somebody known
-   under another address, and a firm with the same word in its name, are odd only when the message also wants a code, money
-   in a hurry, a new account or a sign-in: two people can have one name, and one person two addresses. The bot is told in
-   one sentence, with the known address beside the new one.
+   address that is drawn like a known one. The rest is odd only when the message also wants a code, money in a hurry, a new
+   account or a sign-in: the name of the owner or of somebody known under another address, "Mom" from an address that nobody
+   knows, a known address written where a name belongs, a firm with the same word in its name, and a known address whose
+   check failed. Two people can have one name, one person two addresses, and lists and old mailboxes change honest mails on
+   their way. The bot is told in one sentence what is different, with both addresses. Where a mailbox says nothing of a
+   check, nothing is said of one.
 2. **Whom it stops, and whom it does not.** It takes no order away. The marks are facts for the bot and lines for the owner;
    no sheet and no question comes from them. New bank details of somebody known are said once, beside the work.
-3. **A file is what its bytes say.** It is saved at the owner's first word, with one sentence of what it is. A program, a
-   script, an installer, a disk image or a document with macros under the name of something else is told to the owner, and so
-   is what scanners take for a virus. Nothing is opened or started by itself. A file for a folder of the owner bears the
-   mark of macOS for files from outside, so that the system looks at a program before it is opened. A disk that takes no
-   mark gets the file without it.
+3. **A file is what its bytes say.** It is saved at the owner's first word, with one sentence of what it is. A program,
+   a script, an installer, a disk image or a document with macros under the name of something else is told to the owner,
+   and so is what scanners take for a virus. A ZIP archive with something in it that starts says so. Nothing is opened
+   or started by itself. A file for a folder of the owner bears the mark of macOS for files from outside, so that the
+   system looks at a program before it is opened. A disk that takes no mark gets the file without it. What the bot
+   writes for the owner bears none, whatever it has read before (R-709).
 4. **The looks of macOS stay on** without a rule of ours: the sandbox of a job writes in no folder of the owner and reaches
    no service that could switch them off. What the owner does at their Mac is theirs.
 5. **What it does not find.** It knows what kind of thing a file is, and not whether a program is good. It says nothing of a
@@ -10597,11 +10600,17 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
    Tries share one open notice. Its button blocks the sender, whose messages then start nothing and are told no more; the
    same button lets them in again. Where nothing but a name speaks against an account, "I know them" stands beside it. The
    account then counts as one the owner has written to, and is marked no more for its name. A changed address or a mail that
-   its service disproves has no such button.
+   its service disproves has no such button. A button is about one try, whose address or number the notice names. When
+   another one comes the notice loses its buttons and the page has a row for each, and a tap on what the owner had read
+   before counts for nobody. Where an address was forged, the notice says so, and nobody can be blocked by it: the one who
+   really has it goes on as always. What was noted of an account goes with it when the owner purges it.
 7. **A fault in it** leaves the mail read, the chat read and the file saved, as without it.
 
 *Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.started`, `tries.checks`, `tries.reach`,
-`tries.block`, `tries.fooled`, `protection.known`, `protection.fault`, `protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`, `ordinary.day`.
+`tries.block`, `tries.blocked_telegram`, `tries.blocked_slack`, `tries.blocked_waiting`, `tries.fooled`, `protection.known`,
+`protection.shown`, `protection.forged`, `protection.links`, `protection.group`, `protection.own_script`, `protection.fault`,
+`protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`,
+`purge.account`, `ordinary.day`.
 
 **R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
 switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the
