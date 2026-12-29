@@ -281,9 +281,9 @@ export interface ProposedAction extends StoredFacts {
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }
 
-/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+/** A package as its registry calls it, or the full HTTPS address of a git repository. */
 export interface Installed {
-  /** `npm`, `pip`. */
+  /** `npm`, `pip`, `git`. */
   manager: string;
   name: string;
   /** The one that would come. */

@@ -203,7 +203,8 @@ export function tasksModule(): DaemonModule {
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
             // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
             // the owner has called into a talk does nothing of its work.
-            const above = isGuest(run) ? [] : h.port('taskRules').above(r, runId, clock.now());
+            // Policy still applies UNREAD_RULES to this work if the optional reader is away.
+            const above = isGuest(run) ? [] : (h.optional('taskRules')?.above(r, runId, clock.now()) ?? []);
             return {
               task: noteOfPart(rulesForPart(above), note),
               labels: labelsOfInputs(inputs, run.space),

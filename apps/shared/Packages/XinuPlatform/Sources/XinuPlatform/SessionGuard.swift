@@ -39,6 +39,7 @@ public struct Platform: Sendable {
   public let notes: (any OwnerNotes)?
   /// Nil where the app takes no notes of a meeting, as on a phone.
   public let meetings: (any OwnerMeetings)?
+  public let files: (any OwnerFiles)?
   /// Nil on a device that has no alarms of its own.
   public let alarms: (any AlarmSetter)?
   /// Nil where the store can always be opened, as on a Mac.
@@ -52,7 +53,8 @@ public struct Platform: Sendable {
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
     session: any SessionGuard, buildEnds: Date? = nil,
     whereabouts: (any Whereabouts)? = nil, notes: (any OwnerNotes)? = nil,
-    meetings: (any OwnerMeetings)? = nil, alarms: (any AlarmSetter)? = nil,
+    meetings: (any OwnerMeetings)? = nil, files: (any OwnerFiles)? = nil,
+    alarms: (any AlarmSetter)? = nil,
     shelf: (any AnswerShelf)? = nil, health: (any DayNumbers)? = nil, home: HomeWatch? = nil
   ) {
     self.keys = keys
@@ -64,6 +66,7 @@ public struct Platform: Sendable {
     self.whereabouts = whereabouts
     self.notes = notes
     self.meetings = meetings
+    self.files = files
     self.alarms = alarms
     self.shelf = shelf
     self.health = health

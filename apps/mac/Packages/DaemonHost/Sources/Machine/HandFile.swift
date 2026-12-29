@@ -7,6 +7,8 @@ import HelperCore
 /// the daemon has made up, so no message names a place.
 final class HandFile {
   static let folder = "run/mac-files"
+  /// The same for the work of bots there (L60c).
+  static let workFolder = "run/mac-work"
   private let path: String
   private let end: Int32
   private var hash = SHA256()
@@ -14,24 +16,24 @@ final class HandFile {
   private(set) var bytes = 0
 
   /// An empty one. A name that is taken is refused, whatever stands under it.
-  convenience init(new hand: String, in data: URL) throws {
-    try self.init(hand, data, O_WRONLY | O_CREAT | O_EXCL)
+  convenience init(new hand: String, in data: URL, folder: String = folder) throws {
+    try self.init(hand, data, folder, O_WRONLY | O_CREAT | O_EXCL)
   }
 
   /// One that the daemon has laid down. Only a plain file, and never through a link.
-  convenience init(of hand: String, in data: URL) throws {
-    try self.init(hand, data, O_RDONLY | O_NONBLOCK)
+  convenience init(of hand: String, in data: URL, folder: String = folder) throws {
+    try self.init(hand, data, folder, O_RDONLY | O_NONBLOCK)
     var about = stat()
     guard fstat(end, &about) == 0, about.st_mode & S_IFMT == S_IFREG, about.st_nlink == 1 else {
       throw Self.failed
     }
   }
 
-  private init(_ hand: String, _ data: URL, _ how: Int32) throws {
+  private init(_ hand: String, _ data: URL, _ folder: String, _ how: Int32) throws {
     guard UUID(uuidString: hand)?.uuidString.lowercased() == hand else {
       throw HelperFailure(.invalidArgument, "this is no name of a file on its way")
     }
-    path = Disk.path(data.appending(path: "\(Self.folder)/\(hand)"))
+    path = Disk.path(data.appending(path: "\(folder)/\(hand)"))
     end = open(path, how | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard end >= 0 else { throw Self.failed }
   }

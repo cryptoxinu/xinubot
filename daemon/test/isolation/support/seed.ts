@@ -49,6 +49,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   file_jobs: { state: 'done', ended_at: 8e15 },
   // One that is still open would be taken for a Mac that listens now.
   meetings: { state: 'written', told: 0 },
+  desk_jobs: { state: 'over', ended_at: 8e15 },
   // The confirmed template that it was made of goes with its name and its digest, and a file of the owner with its own.
   documents: { template: 'lease', template_digest: 'as-it-was', form_sha: 'f'.repeat(64) },
   doc_versions: { n: 1, finished: 0 },

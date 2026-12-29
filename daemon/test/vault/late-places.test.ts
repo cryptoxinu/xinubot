@@ -50,6 +50,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
+  desk_projects: ['name', 'repository', 'hosts'],
+  desk_jobs: ['command', 'left_over'],
   documents: ['title'],
   doc_versions: ['tree', 'fields', 'findings'],
   apple_lists: ['snapshot', 'pending'],

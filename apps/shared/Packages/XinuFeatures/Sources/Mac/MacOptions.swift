@@ -185,3 +185,7 @@ extension EnvironmentValues {
   /// What the owner sent from this device, right after they did.
   @Entry public var saidHere: (@MainActor (String) -> Void)?
 }
+
+extension EnvironmentValues {
+  @Entry public var workJournal: (@MainActor @Sendable () -> AnyView)?
+}

@@ -61,7 +61,8 @@ import XinuProtocol
           return end
         },
         making: { [self] in progress }, stopMaking: { [self] in done.append("stop") },
-        reset: { [self] in done.append("reset") }, delete: { [self] in space = nil }))
+        reset: { [self] copy in done.append("reset \(copy.rawValue)") },
+        delete: { [self] in space = nil }))
   }
   /// What was done but looked at.
   var acts: [String] { done.filter { !$0.hasPrefix("look") } }
@@ -165,9 +166,13 @@ import XinuProtocol
     around.done = []
     around.isConfirmed = true
     await model.reset()
+    await model.reset(to: .beforeRun)
     await model.delete()
     #expect(
-      around.acts == ["confirm resetMac", "reset", "changed", "confirm deleteMac", "changed"])
+      around.acts == [
+        "confirm resetMac", "reset setup", "changed", "confirm rewindMac", "reset before_run",
+        "changed", "confirm deleteMac", "changed",
+      ])
     #expect(model.there == nil)
   }
 

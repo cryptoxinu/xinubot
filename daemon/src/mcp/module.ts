@@ -58,7 +58,10 @@ export function mcpModule(o: McpOptions): DaemonModule {
       'botList',
       'redactor',
     ],
-    wants: ['connections', 'workspace', 'guardedDialer', 'egressProxy', 'folders'],
+    wants: [
+      ...(['connections', 'workspace', 'guardedDialer', 'egressProxy', 'folders'] as const),
+      ...(['plugInServers', 'macServers'] as const),
+    ],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -75,11 +78,14 @@ export function mcpModule(o: McpOptions): DaemonModule {
         folder: join(o.folder, 'extensions'),
         room: () => h.port('quotas').assertRoom('files'),
       });
+      const there = () => h.optional('macServers');
       const locals = new LocalServers({
         ...{ clock, log: h.log, node: process.execPath, developer: developerTools() },
         sandbox: () => h.optional('sandbox'),
         ready: () => h.need('core-shell'),
         proxy: () => h.port('egressProxy'),
+        there,
+        onRefused: (server, host) => made.refused(server, host),
         jobs: join(o.folder, 'workspaces', '.connectors', 'jobs'),
         onChanged: (server) => made.changed(server),
         onStopped: (server, why) => made.stoppedByItself(server, why),
@@ -106,6 +112,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         ...{ clock, store, audit, connections, http, copies, locals, reach, lists, sheets, calls, changes },
         ...{ log: () => h.log, grants: () => h.optional('grants'), folders: () => h.port('folders') },
         states: () => h.port('actionStates'),
+        ...{ plugIns: () => h.optional('plugInServers'), isThere: () => there() !== null },
         ids: new ServerIds(store, (id) => copies.isOfOther(id, 'server')),
         isSecret: (value) => cleanOfNone(value) !== value,
       });

@@ -14,6 +14,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   /// Nil in a test and in a demo, which hear nothing of this Mac.
   let meetings: MacMeetings?
   let wake: MacWake?
+  let files: MacFiles
+  let journal: WorkJournal
   /// What the window shows. It is here because the menu bar and the quick question lead there without a window too.
   let window = Desk()
   /// Of the demo, which has a client of its own.
@@ -34,8 +36,10 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     let keys = MacKeys.standard
     meetings = Self.isOnlyShown ? nil : MacMeetings(spool: keys.meetings)
     wake = Self.isOnlyShown ? nil : MacWake()
+    files = MacFiles(vault: keys.mirror)
+    journal = WorkJournal(vault: keys.mirror)
     client = Client(
-      platform: .mac(keys: keys.vault, mirror: keys.mirror, meetings: meetings?.desk),
+      platform: .mac(keys: keys.vault, mirror: keys.mirror, meetings: meetings?.desk, files: files),
       identities: keys.identities,
       transport: AppWays.standard,
       offers: OfferWays(
@@ -74,6 +78,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     meetings?.start()
     wake?.start()
     Task { [meetings, client] in await meetings?.desk.start(with: client) }
+    journal.start(client)
     // Opened by the login, it waits in the menu bar.
     if Self.isOpenedByLogin, presence.around.options.showsItem { NSApp.hide(nil) }
   }
@@ -107,9 +112,11 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !Self.isOnlyShown else { return .terminateNow }
     presence.stop()
+    journal.close()
     Task {
       await wake?.stop()
       await meetings?.stop()
+      await journal.flush()
       await client.quit()
       sender.reply(toApplicationShouldTerminate: true)
     }

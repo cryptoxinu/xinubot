@@ -51,6 +51,8 @@ import Testing
   var shows: String? = FakeMachine.value
   /// What the host wrote there, whether it was understood or not.
   private(set) var written: [String] = []
+  /// The end of a connection to the helper of the account for work. Nil: nobody listens there.
+  var work: (@MainActor () -> Int32?)?
   /// Before a connection there stands.
   var whileCalling: (@MainActor () async -> Void)?
   var hasScreen = true
@@ -85,6 +87,7 @@ import Testing
       await whileCalling?()
       return desk()
     }
+    if port == LinkPort.work { return work?() }
     var byte: UInt8 = 0
     // The host has ended the last one.
     _ = heard
@@ -345,6 +348,67 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     #expect(Set([first, second, third]).count == 3)
     try await serves(third)
     #expect(await ask() == .says(left))
+  }
+
+  /// The helper of the other account shows another value, which the helper of root says of it. The owner's hands stop it.
+  @Test func theWorkCountsOnlyWithItsOwnValueAndStandsStillWhileTheOwnerHasControl() async throws {
+    let work = PlayedWork()
+    let look = WorkAsk.look(job: jobId(1), from: 0, most: 0)
+    let begin = WorkAsk.begin(jobs: [], projects: [])
+    let seen = InsideSays.work(.seen(WorkSeen(state: .running)))
+    let ready = InsideSays.work(.ready(isClosed: true, jobs: []))
+    work.says = { $0 == .work(look) ? seen : $0 == .work(begin) ? ready : .done }
+    lab.machine.work = { work.end() }
+    var number = 0
+    func ask(_ ask: DeskAsk) async -> DeskAnswer? {
+      number += 1
+      let mine = number
+      lab.run.take(.desk(attempt: 5, number: mine, ask: ask))
+      func answer() -> DeskAnswer? {
+        lab.reports.lazy.compactMap {
+          if case .answered(5, mine, let answer) = $0 { answer } else { nil }
+        }.first
+      }
+      await lab.inTime { answer() != nil }
+      return answer()
+    }
+    func says(_ value: String?) async throws {
+      var word = lab.word()
+      word.work = value
+      word.inside = Inside(level: .normal, swap: number + 1, diskFree: 1)
+      try lab.machine.says(word)
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    try await lab.ready()
+    let desk = try #require(lab.machine.heard.compactMap(\.desk).last)
+    work.shows = WorkValue.of(desk)
+    #expect(await ask(.work(look)) == .refused(.unsupported), "nobody has said that it is there")
+    try await says(desk)
+    #expect(await ask(.work(look)) == .refused(.unsupported), "that is the value of the desktop")
+    #expect(work.asked.isEmpty)
+    try await says(work.shows)
+    #expect(await ask(.work(look)) == .says(seen))
+    #expect(work.asked.first == .work(.freeze(false)))
+
+    #expect(await ask(.freeze(gen: 1, isFrozen: true)) == .done)
+    await lab.eventually { work.asked.contains(.work(.freeze(true))) }
+    #expect(await ask(.work(begin)) == .refused(.owner))
+    #expect(
+      await ask(.workFile(number: 1, ask: .work(.open(project: project, name: "a"))))
+        == .refused(.owner))
+    #expect(await ask(.work(look)) == .says(seen), "to look goes at any time")
+    #expect(await ask(.freeze(gen: 2, isFrozen: false)) == .done)
+    await lab.eventually { work.asked.last == .work(.freeze(false)) }
+    #expect(await ask(.work(begin)) == .says(ready))
+    work.says = { $0 == .work(.freeze(true)) ? .refused(.failed) : .done }
+    #expect(await ask(.freeze(gen: 3, isFrozen: true)) == .refused(.failed))
+    work.says = { _ in .done }
+    #expect(await ask(.freeze(gen: 4, isFrozen: true)) == .done)
+    work.says = { $0 == .work(.freeze(false)) ? .refused(.failed) : .done }
+    #expect(await ask(.freeze(gen: 5, isFrozen: false)) == .refused(.failed))
+    #expect(await ask(.work(begin)) == .refused(.owner))
+    work.says = { _ in .done }
+    #expect(await ask(.freeze(gen: 6, isFrozen: false)) == .done)
   }
 
   @Test func inTheQuietHourItIsAwakeWithoutAWayOut() async throws {

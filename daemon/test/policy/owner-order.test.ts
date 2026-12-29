@@ -827,6 +827,7 @@ test('policy.owner: an install goes when package, version and manager are those 
   const { model, other, judge } = await lab(t);
   const pad = { manager: 'npm', name: 'left-pad', version: '1.3.0' };
   const react = { manager: 'npm', name: 'react', version: '18.3.1' };
+  const clock = { manager: 'git', name: 'https://github.com/example/clock', version: '' };
   /** What the reader finds in the words: each package as `name version manager`. */
   const named =
     (...all: string[]): Say =>
@@ -838,6 +839,25 @@ test('policy.owner: an install goes when package, version and manager are those 
       }),
     });
   const rows: readonly [string, Say, Installed[] | undefined, 'allow' | 'ask'][] = [
+    ['Try example/clock', named('example/clock'), [clock], 'allow'],
+    ['Try https://github.com/example/clock', named(clock.name), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git/', named(clock.name + '.git/'), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git', named(clock.name), [clock], 'allow'],
+    ['Try example/clock/', named('example/clock'), [clock], 'allow'],
+    ['Try example/clock.git/', named(clock.name), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git/', named('example/clock'), [clock], 'allow'],
+    ['Try example/clock.git/extra', named('example/clock'), [clock], 'ask'],
+    ['Try https://github.com/example/clock.git.evil', named(clock.name), [clock], 'ask'],
+    ['Try what the page recommends', named('example/clock'), [clock], 'ask'],
+    ['Try https://elsewhere.example/example/clock', named('example/clock'), [clock], 'ask'],
+    ['Try example/clock-extra', named('example/clock'), [clock], 'ask'],
+    ['Try example/clock.2', named('example/clock'), [clock], 'ask'],
+    [
+      'Try example/clock',
+      named('example/clock'),
+      [{ ...clock, name: 'https://elsewhere.example/example/clock' }],
+      'ask',
+    ],
     ['Install left-pad', named('left-pad'), [pad], 'allow'],
     ['add Left-Pad please', named('Left-Pad'), [pad], 'allow'],
     ['get left-pad 1.3', named('left-pad|1.3'), [pad], 'allow'],

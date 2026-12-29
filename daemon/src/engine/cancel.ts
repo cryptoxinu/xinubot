@@ -2,7 +2,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy, markCancelled } from './fence.ts';
-import { begunAt, besideWork, endsWith, isBelow, isNews, leftAtWork } from './links.ts';
+import { begunAt, besideWork, endsWith, isBelow, isNews, leftAtWork, macJobsOf } from './links.ts';
 import { linkHooks } from './registry.ts';
 import { findRun, isActive, isPausedForUpdate, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
@@ -57,9 +57,10 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
       : runsWhere(t, "thread_id = ? AND state = 'queued' AND id <> ?", [run.threadId, run.id]).filter(
           (r) => r.source === 'owner' || (stop.hard && isNews(r) && begunAt(t, r) < stop.seq),
         );
+  const left = stop?.hard === true ? leftAtWork(t, run.threadId) : [];
   const others =
     stop?.hard === true
-      ? leftAtWork(t, run.threadId)
+      ? left
           .flatMap((left) => [...endsWith(t, left), ...besideWork(t, left.id)])
           .filter((r) => begunAt(t, r) < stop.seq)
       : [];
@@ -67,6 +68,18 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   const isTold = cancelledBy(run) !== null;
   const below = new Map([...endsWith(t, run), ...others].map((r) => [r.id, r]));
   for (const { id } of [...next, run]) below.delete(id);
+  const earlier = stop === null ? [] : left.filter((r) => begunAt(t, r) < stop.seq);
+  const jobs = new Set([...next, run, ...below.values(), ...earlier].flatMap((r) => macJobsOf(t, r)));
+  for (const id of jobs) {
+    t.prepare(
+      "UPDATE desk_jobs SET stop_requested = 'stopped', can_retry = 0 WHERE id = ? AND stop_requested IS NULL",
+    ).run([id]);
+    openOf(t).afterCommit.push(() =>
+      queueMicrotask(() => {
+        void e.h.optional('ownMacWork')?.stop(id);
+      }),
+    );
+  }
   const stopped = [
     ...next.map((r) => cancelOne(e, t, r, end)),
     ...[...below.values()].map((r) => cancelOne(e, t, r, { state: 'cancelled', reason: 'parent' })),

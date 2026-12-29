@@ -2,6 +2,7 @@ import AppIntents
 import BackgroundTasks
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuFeatures
 import XinuLink
 import XinuPlatform

@@ -1,4 +1,5 @@
 import Foundation
+import XinuCompat
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
@@ -56,6 +57,7 @@ public actor SyncEngine {
   private let house: HouseFeed
   private let notes: (any OwnerNotes)?
   private let meetings: (any OwnerMeetings)?
+  private let files: (any OwnerFiles)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -109,6 +111,7 @@ public actor SyncEngine {
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
     meetings: (any OwnerMeetings)? = nil,
+    files: (any OwnerFiles)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
@@ -122,6 +125,7 @@ public actor SyncEngine {
     self.house = house
     self.meetings = meetings
     self.notes = notes
+    self.files = files
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -688,7 +692,7 @@ public actor SyncEngine {
         }
       }
     case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked",
-      "meeting.asked":
+      "meeting.asked", "files.request":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -715,6 +719,7 @@ public actor SyncEngine {
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .notesAsked(let ask): Task { await answer(ask) }
     case .meetingAsked(let ask): Task { await answer(ask) }
+    case .filesRequest(let ask): Task { await daemon.answerFiles(ask, using: files) }
     case .unknown: break
     }
   }

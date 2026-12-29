@@ -127,11 +127,11 @@
       let minutes = Int(ceil(eta.expectedTravelTime / 60))
       return (1...1440).contains(minutes) ? DayTime(key: drive.key, minutes: minutes) : nil
     }
-    func exchange(with daemon: Daemon) async throws {
+    func exchange(with daemon: any DayReporting) async throws {
       await DayRound.exchange(
         lists: { try await self.sendLists(daemon) }, routes: { try await self.sendRoutes(daemon) })
     }
-    private func sendLists(_ daemon: Daemon) async throws {
+    private func sendLists(_ daemon: any DayReporting) async throws {
       guard defaults.object(forKey: key + ".lists") != nil else { return }
       let report = try await snapshot()
       let orders: DayOrders = try await daemon.reportDay(report)
@@ -148,7 +148,7 @@
         let _: DayOrders = try await daemon.reportDay(updated)
       }
     }
-    private func sendRoutes(_ daemon: Daemon) async throws {
+    private func sendRoutes(_ daemon: any DayReporting) async throws {
       guard maps else { return }
       let origin = defaults.string(forKey: key + ".origin") ?? "initial"
       let orders = try await daemon.reportDay(DayReport(maps: true, origin: origin))

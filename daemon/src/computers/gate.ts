@@ -32,7 +32,8 @@ export interface GateParts {
   clock: Clock;
   log: () => Logger;
   /** What was true when the daemon stopped. */
-  from: { gen: number; since: number; barred: boolean };
+  from: { gen: number; since: number; barred: boolean; thawPending?: true };
+  thawed(gen: number): void;
   /** Checks what the owner signed and spends its number, then runs `then` in the same transaction. */
   signed(v: Viewer, s: OwnerSigned, then: (b: Parameters<Control['take']>[1]) => Change): void;
   write(c: Change): void;
@@ -103,7 +104,10 @@ export class Gate {
 
   /** After a start of the daemon, when the owner had the computer: the source is told, and they are asked in time. */
   begin(): void {
-    if (!this.#control.barred) return;
+    if (!this.#control.barred) {
+      if (this.#p.from.thawPending) this.#thaw();
+      return;
+    }
     this.#freeze(null);
     this.#askLater(this.#p.clock.now());
   }
@@ -295,7 +299,9 @@ export class Gate {
     this.#line = this.#line
       .then(async () => {
         await this.#frozen.catch(() => undefined);
-        if (!this.#control.isClosed) await source.thaw(id, gen);
+        if (this.#control.isClosed) return;
+        if (source.source !== 'mac') await source.thaw(id, gen);
+        else if (this.state().gen === gen) await source.thaw(id, gen, () => this.#p.thawed(gen));
       })
       .catch((e: unknown) => log().error('computers.thaw', e));
   }

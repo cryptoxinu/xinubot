@@ -103,6 +103,9 @@ importers:
       '@xinu/proto':
         specifier: workspace:*
         version: link:../proto
+      acorn:
+        specifier: 8.19.2
+        version: 8.19.2
       age-encryption:
         specifier: 0.3.1
         version: 0.3.1

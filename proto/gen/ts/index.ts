@@ -117,6 +117,10 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DeskProjectId = string;
+
+export type DeskJobId = string;
+
 export type DocId = string;
 
 /** A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left. */
@@ -2019,6 +2023,49 @@ export interface FixedNote {
   text?: string;
 }
 
+export interface PageScript {
+  name: string;
+  text: string;
+}
+
+export interface PageField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "date";
+  max?: number;
+}
+
+export interface PageLink {
+  name: string;
+  label: string;
+  url: string;
+}
+
+export interface FreeBundle {
+  files: PageScript[];
+  fields?: PageField[];
+  links?: PageLink[];
+  digest: Sha256;
+}
+
+export interface FreeCall {
+  op: "get" | "set" | "act" | "size" | "field" | "link";
+  name?: string;
+  values?: JsonObject;
+  height?: number;
+}
+
+export interface SketchItem {
+  id: BlockId;
+  kind: "box" | "circle" | "formula" | "picture" | "bar";
+  label: string;
+  x: number;
+  y: number;
+  size?: number;
+  picture?: Sha256;
+  to?: BlockId;
+}
+
 /** What a bot shows: typed data that the apps draw (R-401). */
 export interface View {
   v: 1;
@@ -2034,6 +2081,8 @@ export interface View {
   ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
+  free?: FreeBundle;
+  sketch?: SketchItem[];
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
@@ -3221,6 +3270,16 @@ export interface PlaceAsked {
   until: Millis;
 }
 
+/** A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent. */
+export interface MacFileRequest {
+  askId: string;
+  selection: string;
+  space: string;
+  what: "find" | "check" | "send";
+  words?: string[];
+  ref?: string;
+}
+
 /** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
 export interface NotesAsked {
   askId: string;
@@ -3724,7 +3783,7 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
-/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. */
 export interface SecretFormCard {
   itemKind: VaultKind;
   fields: VaultFieldShown[];
@@ -3732,6 +3791,8 @@ export interface SecretFormCard {
   bot?: string;
   outside?: boolean;
   saved?: VaultChip;
+  once?: string;
+  given?: boolean;
 }
 
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
@@ -4433,7 +4494,10 @@ export interface FileCandidate {
 
 export interface LookedPlace {
   label: string;
-  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
+  mac?: DeviceId;
+  seenAt?: Millis;
+  waiting?: boolean;
+  state: "searched" | "offline" | "not_allowed_yet" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
@@ -4962,6 +5026,26 @@ export interface FoundNote {
   locked?: boolean;
   shared?: boolean;
   excerpt?: string;
+}
+
+export interface MacFileMatch {
+  ref: string;
+  name: string;
+  size: number;
+  modified: Millis;
+  version: string;
+  mediaType: string;
+  inText: boolean;
+  notDownloaded?: boolean;
+}
+
+export interface MacFileAnswer {
+  askId: string;
+  matches?: MacFileMatch[];
+  namesOnly?: boolean;
+  cut?: boolean;
+  blob?: Sha256;
+  reason?: "off" | "changed" | "failed";
 }
 
 /** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
@@ -6230,6 +6314,7 @@ export interface ExtensionNotBuilt {
   lane: string;
 }
 
+/** A program of a skill. Without `unsupported` it runs in the bot's own Mac once its skill is on, and nowhere else (L28b). */
 export interface ExtensionScript {
   kind: "script";
   id: string;
@@ -6237,10 +6322,10 @@ export interface ExtensionScript {
   state: "needs_container";
   path: string;
   sha256: Sha256;
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
 }
 
-/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
+/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has. */
 export interface ExtensionLocalServer {
   kind: "local_server";
   id: string;
@@ -6253,7 +6338,18 @@ export interface ExtensionLocalServer {
   writePaths: string[];
   secrets: string[];
   more: string[];
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
+  cannot?: string;
+  added?: ExtensionServerAdded;
+}
+
+/** `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not. */
+export interface ExtensionServerAdded {
+  accountId: AccountId;
+  space: Slug;
+  older: boolean;
+  hosts: string[];
+  refused: string[];
 }
 
 /** A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value. */
@@ -8670,6 +8766,17 @@ export interface SecretRequest {
   value: string;
 }
 
+/** What the page of a `secret_form` with `once` showed. It goes to the one program that waits for it. No row, log or model ever has it. */
+export interface SecretOnceRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** Where the owner signs in, as the program that waits names it now. Always a page of the company that the card names. */
+export interface SecretOnceAnswer {
+  page: string;
+}
+
 export interface DevicesAnswer {
   devices: DeviceRecord[];
   sayFirst?: string;
@@ -10509,6 +10616,7 @@ export interface VmStartParams {
   attempt: number;
   size: VmSize;
   proxy: VmProxy;
+  copyFirst?: boolean;
 }
 
 export interface VmStopParams {
@@ -10612,6 +10720,97 @@ export interface VmFileWhole {
 export interface VmFilePutParams {
   attempt: number;
   name: string;
+  hand: string;
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** Work goes on in the guest. When the channel of the daemon ends, the guest stays for so long, without a way out, and is shut down after that. 0: it ends with the channel, as before. A Stop and the end of Xinu Host wait for nothing. */
+export interface VmHoldParams {
+  attempt: number;
+  seconds: number;
+}
+
+/** Before each job. jobs: those that may still run; every other one is ended. projects: those that are still known; the folder of every other one is removed. */
+export interface VmWorkBeginParams {
+  attempt: number;
+  jobs: DeskJobId[];
+  projects: VmWorkFolder[];
+}
+
+/** What the helper of the account for work has tried out before it lets anything run. closed: neither the account of the desktop nor the way out of the guest can be reached from a job. Without it nothing is started. jobs: those of the named ones that it knows. */
+export interface VmWorkReady {
+  closed: boolean;
+  jobs: DeskJobId[];
+}
+
+/** The name of the folder of one project below ~/projects of the account for work. Our own id, so no word of a bot names a place. */
+export type VmWorkFolder = string;
+
+/** Starts a program in the account for work, inside the sandbox of that project. argv: the program and its arguments, as they are. way: the credential with which it reaches the hosts that the owner's word was for; absent, it has no network. talks: it reads what vm.job_say brings; else its input is empty. seconds, diskBytes: what it may take. The same job once more starts nothing. */
+export interface VmJobStartParams {
+  attempt: number;
+  job: DeskJobId;
+  project: VmWorkFolder;
+  argv: string[];
+  way?: VmProxy;
+  talks?: boolean;
+  agent?: "codex" | "claude";
+  seconds: number;
+  diskBytes: number;
+}
+
+export interface VmJobParams {
+  attempt: number;
+  job: DeskJobId;
+}
+
+/** from: the first byte of its output that is asked for. most: 0 asks only how it stands. */
+export interface VmJobLookParams {
+  attempt: number;
+  job: DeskJobId;
+  from: number;
+  most: number;
+}
+
+/** How a job stands, as the guest says it. gone: nobody there knows it. endedBy: exit, it ended by itself; the others name the limit, or who ended it. left: names of programs that it had left running and that were ended with it. bytes: all that it has written so far. data: a piece of that in base64. */
+export interface VmJobSeen {
+  state: "running" | "over" | "gone";
+  endedBy?: "exit" | "signal" | "time" | "memory" | "processes" | "disk" | "output" | "stopped";
+  exitCode?: number;
+  left?: string[];
+  bytes: number;
+  data?: string;
+}
+
+/** data: bytes for its input, in base64. last: nothing comes after them. */
+export interface VmJobSayParams {
+  attempt: number;
+  job: DeskJobId;
+  data: string;
+  last?: boolean;
+}
+
+export interface VmWorkListParams {
+  attempt: number;
+  project: VmWorkFolder;
+}
+
+/** One plain file out of the folder out of a project. hand and most: as for vm.file_get. */
+export interface VmWorkGetParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  hand: string;
+  most: number;
+}
+
+/** One file into the folder in of a project, in the place of what had that name. program: it is the program of a vendor instead, which goes where every project may start it and none may change it. hand, bytes and sha256: as for vm.file_put. */
+export interface VmWorkPutParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  program?: boolean;
   hand: string;
   bytes: number;
   sha256: Sha256;
@@ -10813,7 +11012,8 @@ export type LiveFrame =
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
-  | (LiveFields & { type: "meeting.asked"; payload: MeetingAsked });
+  | (LiveFields & { type: "meeting.asked"; payload: MeetingAsked })
+  | (LiveFields & { type: "files.request"; payload: MacFileRequest });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -10920,6 +11120,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
   "meeting.asked": MeetingAsked;
+  "files.request": MacFileRequest;
 }
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","document.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","meeting.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
@@ -11185,6 +11386,7 @@ export const ROUTES = {
   "POST /today/device": {"method":"POST","path":"/today/device","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/unfollow": {"method":"POST","path":"/push/unfollow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /files/answers": {"method":"POST","path":"/files/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /meetings": {"method":"GET","path":"/meetings","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /meetings/{id}": {"method":"GET","path":"/meetings/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -11216,6 +11418,8 @@ export const ROUTES = {
   "POST /vault/show": {"method":"POST","path":"/vault/show","auth":"device","approvalKey":["vault_show"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /secrets/once/{id}": {"method":"GET","path":"/secrets/once/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /secrets/once/{id}": {"method":"POST","path":"/secrets/once/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
@@ -11372,6 +11576,15 @@ export interface HelperParams {
   "vm.file_list": VmAttempt;
   "vm.file_get": VmFileGetParams;
   "vm.file_put": VmFilePutParams;
+  "vm.hold": VmHoldParams;
+  "vm.work_begin": VmWorkBeginParams;
+  "vm.job_start": VmJobStartParams;
+  "vm.job_look": VmJobLookParams;
+  "vm.job_say": VmJobSayParams;
+  "vm.job_end": VmJobParams;
+  "vm.work_list": VmWorkListParams;
+  "vm.work_get": VmWorkGetParams;
+  "vm.work_put": VmWorkPutParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -11536,6 +11749,15 @@ export interface HelperResults {
   "vm.file_list": VmFiles;
   "vm.file_get": VmFileWhole;
   "vm.file_put": Done;
+  "vm.hold": Done;
+  "vm.work_begin": VmWorkReady;
+  "vm.job_start": Done;
+  "vm.job_look": VmJobSeen;
+  "vm.job_say": Done;
+  "vm.job_end": Done;
+  "vm.work_list": VmFiles;
+  "vm.work_get": VmFileWhole;
+  "vm.work_put": Done;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;

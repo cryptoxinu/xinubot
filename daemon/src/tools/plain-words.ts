@@ -37,6 +37,8 @@ const WORDS = {
   meeting: 'meeting minutes notes transcript summary recap decisions action items',
   messages: 'apple messages imessage sms text chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',
+  own_mac:
+    'github repository clone install build compile run program app package npm homebrew python code project try out test codex claude coding agent own mac computer',
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
     'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',

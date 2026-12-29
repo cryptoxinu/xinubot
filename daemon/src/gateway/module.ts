@@ -24,6 +24,7 @@ import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { LiveMeetings } from './meetings.ts';
 import { MacNotes } from './notes.ts';
+import { MacFileLine } from './mac-files.ts';
 import { PlacePermission } from './place-permission.ts';
 import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
@@ -72,6 +73,7 @@ export function gatewayModule(o: {
   let place: PhonePlace;
   let notes: MacNotes;
   let meetings: LiveMeetings;
+  let macFiles: MacFileLine;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -102,6 +104,7 @@ export function gatewayModule(o: {
       left: (deviceId) => {
         notes.left(deviceId);
         meetings.left(deviceId);
+        macFiles.left(deviceId, () => parts.presence.connected(deviceId));
       },
     });
     serving = { ...parts, mutations, streams };
@@ -119,6 +122,7 @@ export function gatewayModule(o: {
           place.close();
           notes.close();
           meetings.close();
+          macFiles.close();
           closeSync();
           closeLate();
           parts.intake.holding.stop();
@@ -174,6 +178,10 @@ export function gatewayModule(o: {
         ...{ host: h, permission: placePermission, presence },
         tell: (deviceId, asked) => serving?.streams.ask(deviceId, { type: 'place.asked', payload: asked }),
       });
+      macFiles = new MacFileLine(host.clock, (id, payload, canSend) =>
+        serving?.streams.ask(id, { type: 'files.request', payload, canSend }),
+      );
+      host.provide('macFileLine', macFiles);
       notes = new MacNotes({
         ...{ host: h, devices: () => devices, presence },
         tell: (deviceId, payload, canSend) =>
@@ -307,6 +315,7 @@ export function gatewayModule(o: {
       mountPlace(place, placePermission);
       mountNotes(notes);
       mountMeetingAnswers(meetings);
+      macFiles.mount();
     },
     /**
      * What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). What a part has

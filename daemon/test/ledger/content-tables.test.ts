@@ -99,6 +99,9 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ meetings: 'title notes', meeting_lines: 'text' },
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
+  "work in the bot's own Mac (L60c, its own rows in the list of L12)": {
+    ...{ desk_projects: 'name repository hosts', desk_jobs: 'command left_over' },
+  },
   'the documents that a bot composes (L51a, their own rows in the list of L12)': {
     documents: 'title template_body form_body',
     doc_versions: 'tree fields findings',
