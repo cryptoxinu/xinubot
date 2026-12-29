@@ -12,8 +12,10 @@ import type { Row, Store, Tx } from '../../store/index.ts';
 export type From = 'action' | 'handoff' | 'browser';
 // The editor could not be read, or a picture stands alone in it. That may be any post of its own order, and no other one.
 export const UNKNOWN_TEXT = 'unknown';
+export type BrowserContent = 'text' | 'link' | 'media' | 'media_link';
 /** What makes two posts the same one: what they say, or what they answer or correct. One order can be for several. */
 export interface Like {
+  browserContent?: BrowserContent;
   intentId: string;
   textDigest: string;
   answers?: string | undefined;
@@ -32,6 +34,7 @@ export interface Hold extends Ref {
   ended?: 'posted' | 'refused' | 'there' | 'not_there';
   at: number;
   textDigest: string;
+  textOnly: boolean;
   answers?: string;
   postId?: string;
 }
@@ -41,6 +44,7 @@ function holdOf(r: Row): Hold {
   return {
     ...{ id: String(r['id']), from: String(r['from']) as From, ref: String(r['ref']) },
     ...{ account: maybe(r['account_id']) ?? null, state: String(r['state']) as Hold['state'] },
+    textOnly: r['browser_content'] === 'text',
     ...{ at: Number(r['opened_at']), textDigest: String(r['text_digest']) },
     ...(ended === undefined ? {} : { ended: ended as NonNullable<Hold['ended']> }),
     ...(answers === undefined ? {} : { answers }),
@@ -96,7 +100,7 @@ export function lostBefore(r: Reader, q: OtherWords): Hold[] {
       `SELECT * FROM x_holds WHERE state = 'unresolved' AND "from" <> 'handoff' AND answers IS NULL AND edits IS NULL
          AND (intent_id = :intent OR substr(intent_id, 1, length(:series)) = :series) AND opened_at <= :written
          AND (:account IS NULL OR account_id IS NULL OR account_id = :account)
-         AND text_digest NOT IN (SELECT value FROM json_each(:texts)) ORDER BY opened_at, id`,
+         AND text_digest NOT IN (SELECT value FROM json_each(:texts)) ORDER BY opened_at, rowid`,
     )
     .all({
       ...{ intent: q.intentId, series: `${q.intentId}:post:`, written: q.writtenAt, account: q.account },
@@ -413,17 +417,24 @@ export class Claims {
   claim(t: Tx, self: Ref, account: string | null, like: Like): void {
     this.mustBeFree(t, like, self);
     const own = this.of(t, self);
-    if (own?.state === 'claimed') return;
+    if (own?.state === 'claimed') {
+      if (
+        self.from === 'browser' &&
+        (own.textDigest !== like.textDigest || own.textOnly !== (like.browserContent === 'text'))
+      )
+        throw new XinuError('conflict', 'the post changed before it was sent');
+      return;
+    }
     if (own !== null)
       throw new XinuError('conflict', 'this one has been tried already', { state: own.state });
     const [id, now] = [randomUUID(), this.#clock.now()];
     this.#own.add(id);
     t.prepare(
-      `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?)`,
+      `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, created_at, browser_content)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?, ?)`,
     ).run([
       ...[id, account, self.from, self.ref, like.intentId, like.textDigest],
-      ...[like.answers ?? null, like.edits ?? null, now, now],
+      ...[like.answers ?? null, like.edits ?? null, now, now, like.browserContent ?? null],
     ]);
   }
   /** The owner has said of something that nobody here has sent that it stands there. */

@@ -1,5 +1,6 @@
 import { withDeadline } from '../../clock.ts';
-import { type Reader, isBlanked, readAction } from '../../engine/rows.ts';
+import { putNotice } from '../../engine/health.ts';
+import { type Reader, isBlanked, readAction, readRun } from '../../engine/rows.ts';
 import type { ActionStates } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -65,6 +66,7 @@ export class LostPosts {
     const { clock, store, log, meter, x } = this.#p;
     const found: string[] = [];
     let total = 0;
+    let checked = 0;
     for (const account of new Set(lost.flatMap((h) => (h.account === null ? accounts : [h.account])))) {
       const here = lost.filter((h) => (h.account ?? account) === account);
       try {
@@ -76,6 +78,7 @@ export class LostPosts {
         let recent = this.#recent.get(key);
         if (recent === undefined || now - recent.at >= AGAIN_MS) {
           total += meter.most({ op: 'mine', limit: NEWEST, ownApp: me.ownApp });
+          checked += 1;
           const posts = withDeadline(
             ...([clock, LOOK_MS, x.mine(row, NEWEST, { by, beside: true })] as const),
             () => new XinuError('timeout', 'X did not answer in time'),
@@ -93,7 +96,7 @@ export class LostPosts {
         for (const hold of here) {
           if (hold.at > at) continue;
           const matches = store().readTx((r) =>
-            all.filter((p) => p.authorId === me.id && this.#isIt(r, hold, p)),
+            all.filter((p) => p.authorId === me.id && this.#isIt(r, hold, p, all)),
           );
           const [post] = matches;
           if (matches.length !== 1 || post === undefined) continue;
@@ -105,18 +108,51 @@ export class LostPosts {
       }
     }
     const [url] = found;
+    const cost =
+      checked === 0
+        ? ''
+        : ` Checking ${checked} ${checked === 1 ? 'account' : 'accounts'} may cost up to ${dollars(total)} in total.`;
     if (url !== undefined)
       throw new XinuError(
         'duplicate_unresolved',
-        `The first post of this order is on X already: ${url}. If this one is to be there as well, send it again. X may charge up to ${dollars(total)} in total.`,
+        `The first post of this order is on X already: ${url}. If this one is to be there as well, send it again.${cost}`,
         { stands: url },
       );
+    if (checked > 0)
+      store().tx((t) => {
+        putNotice(t, {
+          code: 'x_lookup',
+          threadId: readRun(t, by.runId).threadId,
+          text: `Xinu Bot could not confirm the earlier post on X. Check it before sending again.${cost}`,
+        });
+      });
+  }
+  /** A thread continues only under the preceding post on this very account. Feed order proves nothing. */
+  #inThread(r: Reader, hold: Hold, post: XPost, all: readonly XPost[]): boolean {
+    if (hold.from !== 'browser') return post.answers === undefined;
+    const parts = this.#p.claims.ofPress(r, pressOf(hold.ref));
+    const n = parts.findIndex((h) => h.id === hold.id);
+    if (n === 0) {
+      if (post.answers !== undefined) return false;
+      const second = parts[1];
+      return (
+        second === undefined ||
+        all.some((p) => p.authorId === post.authorId && p.answers === post.id && this.#matches(r, second, p))
+      );
+    }
+    const previous = parts[n - 1]?.postId;
+    return (
+      previous !== undefined &&
+      post.answers === previous &&
+      all.some((p) => p.id === previous && p.authorId === post.authorId)
+    );
+  }
+  #isIt(r: Reader, hold: Hold, post: XPost, all: readonly XPost[]): boolean {
+    return this.#matches(r, hold, post) && this.#inThread(r, hold, post, all);
   }
   /** It says the same, it came there since, and no other post from here is known to be that one. */
-  #isIt(r: Reader, hold: Hold, post: XPost): boolean {
-    // A later position must answer its predecessor. A standalone post cannot prove it.
-    if (hold.from === 'browser' && pressOf(hold.ref) !== hold.ref) return false;
-    if (post.repost === true || post.answers !== undefined) return false;
+  #matches(r: Reader, hold: Hold, post: XPost): boolean {
+    if (post.repost === true) return false;
     if ((post.at ?? bornAt(post.id)) < hold.at - APART_MS) return false;
     if (r.prepare('SELECT 1 FROM x_holds WHERE post_id = ? LIMIT 1').get([post.id]) !== undefined)
       return false;
@@ -124,7 +160,8 @@ export class LostPosts {
     if (post.attached === true || post.quotes !== undefined) return false;
     const said = expanded(post);
     // A browser digest folds case, but a URL path can be case sensitive.
-    if (hold.from === 'browser') return !hasLink(said) && digestOfPost(r, said) === hold.textDigest;
+    if (hold.from === 'browser')
+      return hold.textOnly && !hasLink(said) && digestOfPost(r, said) === hold.textDigest;
     const action = readAction(r, hold.ref);
     if (isBlanked(action)) return false;
     const { attachments } = action.target as { attachments?: unknown };

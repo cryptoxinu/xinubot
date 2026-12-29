@@ -158,7 +158,8 @@ describe('the tool browser', { skip: noChrome }, () => {
     const { sha256 } = await x.p
       .port('blobs')
       .put(Readable.from([Buffer.from('a picture')]), { ...about, labels });
-    const claims = (): unknown[] => x.p.read((r) => r.prepare('SELECT state FROM x_holds').all([]));
+    const claims = (): unknown[] =>
+      x.p.read((r) => r.prepare('SELECT state, browser_content FROM x_holds').all([]));
     const w = await x.p.atWork();
     const { facts, outline } = await x.open(w, at('/compose/post'));
     const file = refIn(outline, 'button', 'Add photos or video');
@@ -182,7 +183,10 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.equal(post.wait?.needs, 'approval', words(post));
     // The page does not name the new post, so nobody says that it stands, and the engine ends the run.
     await assert.rejects(x.answer(w, post), LeaseLost);
-    assert.deepEqual([x.web.hits('/posted-there'), claims()], [1, [{ state: 'unresolved' }]]);
+    assert.deepEqual(
+      [x.web.hits('/posted-there'), claims()],
+      [1, [{ state: 'unresolved', browser_content: 'media' }]],
+    );
     await w.end();
   });
 

@@ -58,9 +58,8 @@ export function newOwnPost(q: {
   /** When it was pressed. */
   since: number;
   text: string;
-  /** Only the first post can be named by the redirect or the alert. */
-  first?: boolean;
-  named?: ReadonlySet<string>;
+  /** A feed article alone cannot prove a reply chain or an attachment. */
+  allowArticle?: boolean;
 }): string | null {
   const lines = linesOf(q.outline);
   // The menu of the site names who is signed in there.
@@ -71,16 +70,12 @@ export function newOwnPost(q: {
   const before = statusIn(q.was)?.id;
   const newIn = (url: string): string | null => {
     const at = statusIn(url);
-    return at !== null &&
-      at.id !== before &&
-      !q.named?.has(at.id) &&
-      mine.has(at.handle) &&
-      bornAt(at.id) >= q.since - APART_MS
+    return at !== null && at.id !== before && mine.has(at.handle) && bornAt(at.id) >= q.since - APART_MS
       ? at.id
       : null;
   };
   const there = newIn(q.url);
-  if (q.first !== false && there !== null) return there;
+  if (there !== null) return there;
   const text = beginning(q.text);
   for (const [i, l] of lines.entries()) {
     const id = newIn(/<(https:[^>]+)>/.exec(l.says)?.[1] ?? '');
@@ -92,10 +87,8 @@ export function newOwnPost(q: {
     const next = lines.findIndex((x, n) => n > from && x.depth <= box.depth);
     // That one has ended before this link.
     if (next !== -1 && next <= i) continue;
-    if (!box.says.startsWith('article')) {
-      if (q.first !== false) return id;
-      continue;
-    }
+    if (!box.says.startsWith('article')) return id;
+    if (q.allowArticle === false) continue;
     const all = lines.slice(from, next === -1 ? undefined : next).map((x) => x.says);
     if (text !== '' && all.join(' ').includes(text)) return id;
   }

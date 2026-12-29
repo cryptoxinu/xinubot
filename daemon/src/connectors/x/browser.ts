@@ -4,10 +4,23 @@ import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { type Claims, type OtherWords, UNKNOWN_TEXT, digestOfPost, partOf } from './claims.ts';
+import {
+  type BrowserContent,
+  type Claims,
+  type OtherWords,
+  UNKNOWN_TEXT,
+  digestOfPost,
+  partOf,
+} from './claims.ts';
 import { mustBeLookedEverywhere } from './looked.ts';
 import type { LostPosts } from './lost.ts';
+import { hasLink } from './text.ts';
 import { isOnX, isScheduled, newOwnPost, statusIn } from './own-post.ts';
+
+const contentOf = (text: string, media: boolean): BrowserContent => {
+  if (hasLink(text)) return media ? 'media_link' : 'link';
+  return media ? 'media' : 'text';
+};
 
 /** Pages that are nothing but the editor of a post. */
 const COMPOSE = /^\/(?:compose|(?:compose\/(?:post|tweet)|intent\/(?:tweet|post|reply))(?:\/.*)?)\/?$/i;
@@ -58,6 +71,8 @@ export function xPressGate(p: {
   // Keep just the last editor of each tab. The browser checks a step twice, even when typing appends.
   type Editor = { url: string; field: string; stepId: string; text: string };
   const written = new Map<string, Editor>();
+  // Uploads can precede typing. The website need not leave the file name in a field.
+  const uploads = new Set<string>();
   const note = (tab: string, editor: Editor): void => {
     written.delete(tab);
     written.set(tab, editor);
@@ -120,6 +135,7 @@ export function xPressGate(p: {
     },
     before(press) {
       const { runId, tab, actionId, url, typed } = press;
+      if (press.kind === 'upload' || press.opensFileChooser === true) uploads.add(tab);
       if (written.get(tab)?.url !== url) written.delete(tab);
       if (typed !== undefined) {
         const previous = written.get(tab);
@@ -145,6 +161,7 @@ export function xPressGate(p: {
         for (const [n, textDigest] of asked.texts.entries())
           p.claims.claim(t, { from: 'browser', ref: partOf(actionId, n) }, null, {
             ...{ intentId: asked.intentId, textDigest },
+            browserContent: contentOf(texts[n] ?? '', uploads.has(tab)),
             ...(n === 0 ? { answers } : {}),
           });
       });
@@ -167,16 +184,20 @@ export function xPressGate(p: {
         }
         const at = { url: done.url, was, outline, handles: handlesIn(t), since: first.at };
         const isDue = isLater && isScheduled(outline);
-        const named = new Set<string>();
+        // An article in a feed gives no proof of a reply to its predecessor. Only X's reply ids can join the rest.
+        const thread = holds.length > 1;
         for (const [n, hold] of holds.entries()) {
           const text = texts[n] ?? '';
-          const id = isNo ? null : newOwnPost({ ...at, text, named, first: n === 0 });
+          const id =
+            isNo || n !== 0 ? null : newOwnPost({ ...at, text, allowArticle: !thread && hold.textOnly });
           if (id === null && !isDue) p.claims.doubt(t, hold);
           else p.claims.end(t, hold, 'posted', id ?? undefined);
-          if (id !== null) named.add(id);
         }
         if (p.claims.ofPress(t, actionId).some((h) => h.state !== 'ended')) return 'unknown';
-        if (tab !== undefined) written.delete(tab);
+        if (tab !== undefined) {
+          written.delete(tab);
+          uploads.delete(tab);
+        }
         return 'done';
       });
     },

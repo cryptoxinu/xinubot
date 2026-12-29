@@ -13,6 +13,7 @@ import {
   standing,
   xDesk,
 } from '../support/x-desk.ts';
+import { alex } from '../support/fake-auth/profiles.ts';
 import type { Trouble } from '../support/fake-x/index.ts';
 import { until } from '../support/model-lab.ts';
 import { COMPOSE, Website, idFrom } from '../support/x-website.ts';
@@ -242,6 +243,56 @@ test('x.lost: one that was pressed on the website is found on the account too', 
   assert.deepEqual(holds(x), [['browser', 'ended', 'posted']]);
 });
 
+test('x.lost: a plain caption cannot confirm a browser upload', async (t) => {
+  const x = await xDesk(t);
+  await x.talk([], ORDER);
+  const site = new Website(x);
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  site.gate().before({
+    runId,
+    tab: 'photo',
+    actionId: 'file',
+    url: COMPOSE,
+    fields: [],
+    isHarmless: false,
+    kind: 'upload',
+  });
+  assert.equal(site.after(site.press(FIRST, { tab: 'photo' }), {}, article(x, FIRST)), 'unknown');
+  x.x.add({ by: x.me, text: FIRST });
+  await assert.doesNotReject(site.look(SECOND));
+  assert.deepEqual(holds(x), [['browser', 'unresolved', null]]);
+  assert.equal(x.d.rows('SELECT browser_content FROM x_holds')[0]?.['browser_content'], 'media');
+});
+
+test('x.lost: the hold remembers a link even when only a caption is returned', async (t) => {
+  const x = await xDesk(t);
+  await x.talk([], ORDER);
+  const site = new Website(x);
+  assert.equal(site.after(site.press(`${FIRST} https://garden.example.com/Tea`)), 'unknown');
+  x.x.add({ by: x.me, text: FIRST });
+  await site.look(SECOND);
+  assert.equal(x.d.rows('SELECT browser_content FROM x_holds')[0]?.['browser_content'], 'link');
+  assert.deepEqual(holds(x), [['browser', 'unresolved', null]]);
+});
+
+test('x.lost: a search without a match tells the total for both accounts once', async (t) => {
+  const x = await xDesk(t);
+  await x.connect(alex);
+  const { thread } = await x.talk([], ORDER);
+  const site = new Website(x);
+  assert.equal(site.after(site.press(FIRST)), 'unknown');
+  await site.look(SECOND);
+  await site.look(SECOND);
+  assert.equal(looks(x), 2);
+  const notices = x.d.rows(
+    "SELECT body ->> 'text' AS said FROM cards WHERE kind = 'notice' AND thread_id = ? AND body ->> 'code' = 'x_lookup'",
+    thread,
+  );
+  assert.equal(notices.length, 1);
+  assert.match(String(notices[0]?.['said']), /could not confirm.*2 accounts.*up to \$0\.10 in total/);
+  assert.deepEqual(holds(x), [['browser', 'unresolved', null]]);
+});
+
 /** A press on the page where a post is written, with what stands in the fields around it. */
 async function pressing(
   x: XDesk,
@@ -275,8 +326,15 @@ test('x.thread: a thread written on the website goes with one press, and each of
     ['browser', 'claimed', null],
     ['browser', 'claimed', null],
   ]);
-  // The page shows the first one alone, so nobody knows of the other.
-  assert.equal(site.after('thread', { url: 'https://x.com/home' }, article(x, FIRST)), 'unknown');
+  // The page goes to the first one alone, so nobody knows of the other.
+  assert.equal(
+    site.after(
+      'thread',
+      { url: `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}` },
+      article(x, FIRST),
+    ),
+    'unknown',
+  );
   assert.deepEqual(holds(x), [
     ['browser', 'ended', 'posted'],
     ['browser', 'unresolved', null],
@@ -333,14 +391,35 @@ test('x.thread: repeated words keep both positions and need two addresses', asyn
   assert.throws(() => site.press(FIRST), isDoubt);
   site.settle('two', 'failed');
   press('again', 'Post all', twice);
-  assert.equal(site.after('again', {}, [article(x, FIRST, 1), article(x, FIRST, 2)].join('\n')), 'done');
-  assert.deepEqual(
-    x.d
-      .rows('SELECT post_id FROM x_holds ORDER BY rowid')
-      .slice(2)
-      .map((r) => r['post_id']),
-    [1, 2].map((n) => idFrom(x.d.host.clock.now() + n)),
-  );
+  assert.equal(site.after('again', {}, [article(x, FIRST, 1), article(x, FIRST, 2)].join('\n')), 'unknown');
+  assert.deepEqual(holds(x).slice(2), [
+    ['browser', 'unresolved', null],
+    ['browser', 'unresolved', null],
+  ]);
+});
+
+test('x.thread: only a reply by the same author to the preceding post completes a thread', async (t) => {
+  const x = await xDesk(t);
+  await x.connect(alex);
+  const press = await pressing(x);
+  const site = new Website(x);
+  press('chain', 'Post all', [
+    ['Post text', FIRST],
+    ['Post text', SECOND],
+  ]);
+  const id = idFrom(x.d.host.clock.now());
+  const url = `https://x.com/${x.me.handle}/status/${id}`;
+  assert.equal(site.after('chain', { url }), 'unknown');
+  x.x.add({ by: x.me, text: FIRST }, id);
+  x.x.add({ by: x.other, text: SECOND, answers: id });
+  x.x.add({ by: x.me, text: SECOND, answers: '1234' });
+  await assert.doesNotReject(site.look('One more.'));
+  assert.deepEqual(holds(x)[1], ['browser', 'unresolved', null]);
+  x.d.later(61_000);
+  const last = x.x.add({ by: x.me, text: SECOND, answers: id });
+  await assert.rejects(site.look('One more.'), /up to \$0\.10 in total/);
+  assert.equal(x.d.rows("SELECT post_id FROM x_holds WHERE ref = 'chain:post:1'")[0]?.['post_id'], last.id);
+  assert.deepEqual(holds(x)[1], ['browser', 'ended', 'posted']);
 });
 
 test('x.thread: "Post" beside two editors is no thread, and the choices of a poll are no post', async (t) => {

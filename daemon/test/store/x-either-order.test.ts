@@ -84,7 +84,8 @@ const rowsOf = (db: DatabaseSync): Row[][] => ANEW.map((x) => all(db, `SELECT * 
 test('x.either_order: 0111 by its number and 0111 after all later ones make the same database, and lose no part and no row', (t) => {
   const shipped = shippedMigrations();
   const at = shipped.findIndex((m) => m.name === OURS);
-  const others = shipped.filter((m) => m.name !== OURS);
+  // The browser evidence column depends on the holds table created by 0111.
+  const others = shipped.filter((m) => m.name !== OURS && m.version !== 216);
   assert.ok(at > 0 && at < shipped.length - 1, 'later ones are here already');
 
   const filled = (migrations: typeof shipped): { before: Row[][]; made: Row; after: Row[][]; now: Row } => {
@@ -176,5 +177,19 @@ test('x.versions: existing drafts supply the ids of an edited question across a 
       ['222', '111', 1],
       ['333', '111', 2],
     ],
+  );
+});
+
+test('x.holds: an older browser claim has no evidence that it was text alone', (t) => {
+  const shipped = shippedMigrations();
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.version !== 216) });
+  old.raw((db) =>
+    db.exec(`INSERT INTO x_holds (id, "from", ref, intent_id, text_digest, state, opened_at, created_at)
+    VALUES ('old', 'browser', 'press', 'order', 'caption', 'unresolved', 1, 1)`),
+  );
+  const next = tempStore(t, { dir: old.dir, migrations: shipped });
+  assert.deepEqual(
+    next.raw((db) => all(db, 'SELECT browser_content, state FROM x_holds')),
+    [{ browser_content: null, state: 'unresolved' }],
   );
 });
