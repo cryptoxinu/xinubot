@@ -119,7 +119,8 @@ export async function updating(
     await d.stop();
     runs = await wholeDaemon(t, turns, {
       ...{ ...o, ...more, web, update: { ...update, version } },
-      again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+      // The same Mac, with the test provider now listening at the restarted fixture's port.
+      again: { root: d.root, mac: d.mac, secrets: Object.fromEntries(d.mac.secrets) },
     });
     return runs;
   };
@@ -180,7 +181,7 @@ export async function hostedOffer(t: TestContext) {
     shelf,
     restoreProof: () => shelf.lay(entry, image),
     release: { kind: 'release' as const, version, commit, digest },
-    async offer(d: WholeDaemon) {
+    offer: async (d: WholeDaemon) => {
       shelf.enable(d.root);
       await d.host.port('updates').look(true);
     },

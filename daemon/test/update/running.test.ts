@@ -84,8 +84,10 @@ test('a long run parks across installation and the same run finishes once', asyn
   const n = await u.asNew();
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '0');
-  assert.equal(await n.settled(runId as string), 'succeeded');
-  assert.equal(n.script.seen.length, 1);
+  const state = await n.settled(runId as string);
+  assert.deepEqual([state, d.script.seen.length, n.script.seen.length], ['succeeded', 1, 1]);
+  const replies = n.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId as string);
+  assert.equal(replies.filter((r) => String(r['blocks']).includes('I finished the job.')).length, 1);
   assert.match(String(n.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']), /Say it\./);
 });
 
