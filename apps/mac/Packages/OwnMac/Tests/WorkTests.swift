@@ -301,7 +301,8 @@ private final class JobsLab: Sendable {
     try await lab.start("cat; echo end", talks: true)
     try await lab.jobs.say(jobId(1), Data("one ".utf8), isLast: false)
     try await lab.jobs.say(jobId(1), Data("two".utf8), isLast: true)
-    #expect(await lab.over().text == "one twoend\n")
+    let (seen, text) = await lab.over()
+    #expect(text == "one twoend\n", "\(seen)")
     await #expect(throws: DeskFault.notFound) {
       try await lab.jobs.say(jobId(7), Data(), isLast: true)
     }

@@ -189,7 +189,8 @@ actor WorkJobs {
   func end(_ id: String, _ why: WorkEnd) async {
     guard let job = jobs[id], job.seen.state == .running, !job.isEnding else { return }
     jobs[id]?.isEnding = true
-    jobs[id]?.cause = jobs[id]?.cause ?? why
+    // Read from the copy: while a place in `jobs` is written, `jobs` may not be read.
+    jobs[id]?.cause = job.cause ?? why
     var status: Int32 = 0
     var isOver = false
     for look in 0... {
