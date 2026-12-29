@@ -12,7 +12,7 @@ import { amountsIn, secondOf, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
-import { isCared, isKnownDose, isKnownOf, isNameIn, isOtherThing } from './matter.ts';
+import { isCared, isKnownOf, isNameIn, isOtherThing } from './matter.ts';
 import type { Place } from './phrases.ts';
 import { unanswered } from '../retrieve/unsettled.ts';
 
@@ -279,10 +279,8 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };
 }
 
-const isAsKnown = ({ subject, predicate, quote }: Statement, rows: readonly Fact[]): boolean => {
-  const said = { subject, predicate, value: quote };
-  return isKnownOf(said, rows) || isKnownDose(said, rows);
-};
+const isAsKnown = ({ subject, predicate, quote }: Statement, rows: readonly Fact[]): boolean =>
+  isKnownOf({ subject, predicate, value: quote }, rows);
 /** "I take ramipril", where an import had its dose: that is not their word, and must not be lost by it either. */
 const saysLess = (s: Statement, there: Fact): boolean =>
   !(s.byBot || s.unsure || s.past || s.isEnd === true || (s.settled ?? []).length > 0) &&

@@ -14,7 +14,7 @@ import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
 import { forAnswer } from '../cards/ask-owner.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
-import { sayAudience } from './said-audience.ts';
+import { sayAgain, sayAudience } from './said-audience.ts';
 
 export const CONTACTS_TOOL = 'contacts';
 const TIMEOUT_MS = 120_000;
@@ -155,8 +155,10 @@ export function contactsTool(p: ContactsParts): Tool {
       const choices = p.audiences(t, ctx.space);
       if (!choices.includes(a.audience))
         throw new XinuError('invalid_argument', `say one of: ${choices.join(', ')}`, { field: 'audience' });
-      if (person.audienceConfirmed && person.audience === a.audience)
+      if (person.audienceConfirmed && person.audience === a.audience) {
+        if (a.ownerWords !== undefined) sayAgain(t, { ...{ runId: ctx.runId, person }, ownerWords: a.ownerWords });
         return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
+      }
       if (
         a.ownerWords !== undefined &&
         sayAudience(t, p, {

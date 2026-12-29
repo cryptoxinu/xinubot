@@ -228,6 +228,7 @@ export class Ledger {
     }
     if (owner) {
       if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
+        if (there !== null && !rivals.some((x) => x.id === there?.id)) rivals.push(there);
         there = this.#ending(t, clean);
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
@@ -367,11 +368,14 @@ export class Ledger {
     const row = f.instead === undefined ? null : this.read(r, f.instead);
     return row !== null && row.validTo === null && isOneMatter(row, f) ? row : null;
   }
-  /** Whether what stands under the key of a new fact says something else and was not named by it. */
+  /**
+   * Whether what stands under the key of a new fact says something else and was not named by it. What is not the owner's own
+   * gives way to their word, but not a dose: there only their tap changes a row.
+   */
   #isKept(r: Reader, there: Fact | null, f: NewFact): boolean {
     return (
       there !== null &&
-      there.origin === 'owner' &&
+      (there.origin === 'owner' || isHealthOfMany(f.predicate)) &&
       there.id !== f.instead &&
       there.value !== NONE_VALUE &&
       !this.isHidden(r, there.id)
@@ -844,6 +848,10 @@ const hasNews = (there: Fact, f: NewFact): boolean =>
   (f.reason !== undefined && plain(f.reason) !== plain(there.reason ?? '')) ||
   (f.kind === 'promise' && there.open === false) ||
   (there.unsure && !f.unsure);
+const isHealthOfMany = (key: string): boolean => {
+  const kind = predicateOf(key);
+  return kind?.sensitive === 'health' && kind.many === true;
+};
 /**
  * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
  * from. Once they say it, it is a row of their own.

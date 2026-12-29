@@ -1,5 +1,5 @@
 import { type Day, absolute, firstDay, saysOnlyWhen, statedTimes, withIsoDays } from '../dates.ts';
-import { SAID_OF } from '../ledger.ts';
+import { SAID_OF, isTheirWord } from '../ledger.ts';
 import { type Place, type Word, placeOf } from '../place.ts';
 import {
   isOneKey,
@@ -210,7 +210,8 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   );
   const isNews = i.stance === 'affirmed' && !byBot;
   const isHealth = isNews && (isCared(key) || (row !== undefined && isCared(row.predicate)));
-  if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known)) return [];
+  // Only their own word makes it needless to keep: what an import or a bot had can go with where it came from.
+  if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known.filter(isTheirWord))) return [];
   const ask = isHealth ? changedBy(now, row, known, t.words) : [];
   const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;
   const predicate = again?.predicate ?? key;

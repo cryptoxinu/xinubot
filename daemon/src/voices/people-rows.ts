@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { sayAudience } from '../bots/import/brought.ts';
+import { keepAudience } from '../bots/import/brought.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import { type People, handleFrom } from '../memory/people.ts';
@@ -28,7 +28,7 @@ export function confirm(
   t.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1 WHERE id = ? AND space = ?').run([
     ...[p.audience, entity, p.space],
   ]);
-  sayAudience(t, entity, p.audience, p.proposalId);
+  keepAudience(t, entity, p.audience, p.proposalId);
   return entity;
 }
 

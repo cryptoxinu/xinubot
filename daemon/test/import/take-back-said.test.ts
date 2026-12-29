@@ -103,18 +103,57 @@ test('take_back.health: the dose of an import stays the one that holds, once, ho
   );
 });
 
-test('take_back.health: the dose that the owner has said themselves is theirs, without how often the import had it', async (t) => {
-  const { x, say, bring } = await talking(t);
-  const id = await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
-  await say('I take 5 mg of ramipril.', { ...RAMIPRIL, value: '5 mg of ramipril', span: '5 mg of ramipril' });
-  // Fewer words after it take nothing of that away.
-  await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
-  assert.match(holding(x, 'ramipril')[0]?.[0] ?? '', /every morning/);
-  await purge(x, id);
-  const [left, ...more] = holding(x, 'ramipril');
-  assert.deepEqual([left?.[1], more], [true, []]);
-  assert.match(left?.[0] ?? '', /^5 mg/);
-  assert.doesNotMatch(left?.[0] ?? '', /morning/);
+for (const dose of ['5 mg', '10 mg'])
+  test(`take_back.health: ${dose} beside the dose of an import is asked on one card, changes nothing by itself, and is theirs`, async (t) => {
+    const { x, say, bring } = await talking(t);
+    const id = await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
+    const [brought] = holding(x, 'ramipril');
+    const value = `${dose} of ramipril`;
+    await say(`I take ${value}.`, { ...RAMIPRIL, value, span: value });
+    const now = holding(x, 'ramipril');
+    assert.equal(now.length, 2, JSON.stringify(now));
+    assert.ok(now.some(([v]) => v === brought?.[0]) && now.some(([v, own]) => own && v.startsWith(dose)));
+    assert.equal(x.count("SELECT count(*) FROM cards WHERE kind = 'question' AND state = 'open'"), 1);
+    // Fewer words after it take nothing of that away.
+    await say('I take ramipril.', { ...RAMIPRIL, value: 'ramipril' });
+    assert.deepEqual(holding(x, 'ramipril'), now);
+
+    await purge(x, id);
+    const [left, ...more] = holding(x, 'ramipril');
+    assert.deepEqual([left?.[1], more], [true, []]);
+    assert.ok(left?.[0].startsWith(dose));
+    assert.doesNotMatch(left?.[0] ?? '', /morning/);
+  });
+
+test('take_back.health: an import with many medicines, allergies and illnesses is one list, and what is not tapped waits in it', async (t) => {
+  const x = await importStart(t);
+  const names = Array.from({ length: 10 }, (_, n) => `quokka${String.fromCodePoint(97 + n)}`);
+  const lines = names.flatMap((n) => [
+    `- The user takes 5 mg of ${n}ril.`,
+    `- Allergic to: ${n}nuts`,
+    `- Diagnosed with: ${n}itis`,
+  ]);
+  const { id } = await x.bring({ root: oldFolder(t, { 'MEMORY.md': `${lines.join('\n')}\n` }) });
+  const cards = (): unknown[] =>
+    x.d
+      .rows("SELECT kind FROM cards WHERE kind NOT IN ('file') AND state = 'open' ORDER BY kind")
+      .map((c) => c['kind']);
+  const shown = cards();
+  assert.equal(shown.filter((k) => k === 'proposal' || k === 'question').length, 0);
+  assert.equal(x.count("SELECT count(*) FROM cards WHERE body ->> '$.opens.values.import' = ?", id), 1);
+  const { known } = await x.list(id);
+  assert.equal(known.length, lines.length);
+  assert.ok(known.every((k) => k.sensitive === true && !k.ticked));
+  assert.deepEqual(values(x), []);
+
+  await x.accept(lineOf(known, 'quokkaanuts').proposalId);
+  assert.deepEqual(values(x), ['quokkaanuts']);
+  const left = (await x.list(id)).known;
+  assert.deepEqual(
+    left.map((k) => k.text),
+    known.filter((k) => !k.text.includes('quokkaanuts')).map((k) => k.text),
+  );
+  assert.deepEqual(cards(), shown);
 });
 
 test('take_back.health: two imports had other doses, and once both are taken back the owner’s word is left', async (t) => {

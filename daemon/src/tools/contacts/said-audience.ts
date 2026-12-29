@@ -1,5 +1,6 @@
 import type { CardRecord, Json, JsonObject, Labels } from '@xinu/proto';
 import { setMeta } from '../../bots/home-log.ts';
+import { keepAudience } from '../../bots/import/brought.ts';
 import type { Proposals } from '../../bots/proposals.ts';
 import { putNotice } from '../../engine/health.ts';
 import { type Reader, meta } from '../../engine/rows.ts';
@@ -85,6 +86,12 @@ export function sayAudience(
   const kept: Kept = { entityId, said: audience, suggested: person.audience, asked };
   if (card !== null) setMeta(t, KEY + card, JSON.stringify(kept), o.now());
   return true;
+}
+/** They have said once more who somebody is. Where only their yes to an import had said it, it is their own word now. */
+export function sayAgain(t: Tx, w: { runId: string; person: Person; ownerWords: string }): void {
+  const { entityId, audience } = w.person;
+  if (audience === null || saidByOwner(t, w.runId, w.ownerWords) === null) return;
+  keepAudience(t, entityId, audience);
 }
 function isAbout(change: Json, person: Person): boolean {
   const { entity, handle } = change as JsonObject;

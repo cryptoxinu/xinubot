@@ -153,7 +153,7 @@ export function forgetAudiences(t: Tx, imports: readonly string[]): void {
  * The owner has said themselves who somebody is to them. Where an import says the same, that is their own word from here on
  * and does not go with it. `proposalId`: they said it as a yes to this, which counts unless an import had asked.
  */
-export function sayAudience(t: Tx, entity: string, audience: string, proposalId?: string): void {
+export function keepAudience(t: Tx, entity: string, audience: string, proposalId?: string): void {
   const isBrought = `EXISTS (SELECT 1 FROM imports i WHERE i.kind = 'folder' AND i.id = ${BROUGHT_BY})`;
   const asked = t.prepare(`SELECT 1 FROM proposals p WHERE p.id = ? AND ${isBrought}`).get([proposalId ?? '']);
   if (asked !== undefined) return;
