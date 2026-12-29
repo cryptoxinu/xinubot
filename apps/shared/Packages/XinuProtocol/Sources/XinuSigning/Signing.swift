@@ -140,6 +140,18 @@ public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String)
   try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
 }
 
+/// What a new device answers to show that the person at it holds the recovery key (R-252). `macKey`: from that key.
+public func recoveryProof(
+  _ macKey: Data, challenge: String, daemonKeyHash: String, signPub: String
+) throws -> String {
+  try tag(
+    macKey,
+    over: [
+      "challenge": .string(challenge), "daemonKeyHash": .string(daemonKeyHash),
+      "signPub": .string(signPub),
+    ])
+}
+
 /// What this device answers to go on with its take after a lost line. `key`: the SHA-256 of the secret of that take.
 public func resumeProof(
   _ key: Data, computer: String, takeId: String, gen: Int, fresh: String

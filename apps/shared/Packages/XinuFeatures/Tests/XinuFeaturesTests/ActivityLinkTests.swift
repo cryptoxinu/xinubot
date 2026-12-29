@@ -97,7 +97,8 @@ import XinuStore
       demo.client.destination = try tap(run, in: real.id)
       try await eventually("the real approval opens after leaving the copy") {
         demo.client.tryOut == nil && demo.client.destination == nil
-          && desk.spot == .thread(real.id) && desk.panel == CardPanel.route(to: card.id, in: real.id)
+          && desk.spot == .thread(real.id)
+          && desk.panel == CardPanel.route(to: card.id, in: real.id)
       }
       #expect(!desk.isSigning && desk.stage?.signing == nil)
       let requests = await demo.daemon.seen

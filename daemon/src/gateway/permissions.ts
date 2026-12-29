@@ -13,6 +13,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /pair/status': 'open',
   'POST /hello': 'open',
   'POST /pair/successor': 'open',
+  'POST /recovery/proof': 'open',
   'POST /hooks/{hook}': 'open',
   'GET /snapshot': 'read',
   'GET /sync': 'read',
@@ -20,6 +21,15 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /state': 'read',
   'PUT /state/{key}': 'write',
   'GET /backup': 'read',
+  // The sealed files of a copy that the person takes along. A command line carries none.
+  'GET /backup/relay': 'write',
+  'GET /backup/relay/{name}': 'write',
+  'POST /backup/relay/carried': 'write',
+  // Whose computer this runs on, and what its owner signs about it.
+  'GET /installation': 'read',
+  'POST /installation/notice': 'key',
+  'POST /installation/ready': 'key',
+  'POST /installation/retire': 'key',
   // A command line may start a backup or a test too: neither gives or changes anything (L34).
   'POST /backup/run': 'less',
   'POST /backup/test': 'less',

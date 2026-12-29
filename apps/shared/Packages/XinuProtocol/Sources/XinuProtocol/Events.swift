@@ -491,6 +491,43 @@ public struct LinkChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Something of a hosted installation is another: ask for it anew.
+public struct InstallationChanged: Codable, Sendable, Equatable {
+  public var notice: NoticeState
+  public var level: HostLevel?
+  public var push: Push
+
+  public init(notice: NoticeState, level: HostLevel? = nil, push: Push) {
+    self.notice = notice
+    self.level = level
+    self.push = push
+  }
+
+  public enum Push: OpenEnum {
+    case on
+    case off
+    case unknown(String)
+
+    public static let known: [Self] = [.on, .off]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "on": self = .on
+      case "off": self = .off
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .on: "on"
+      case .off: "off"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct DeviceChanged: Codable, Sendable, Equatable {
   public var device: DeviceRecord
   public var change: Change
@@ -1228,6 +1265,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case healthChanged(HealthChanged)
     case deviceChanged(DeviceChanged)
     case linkChanged(LinkChanged)
+    case installationChanged(InstallationChanged)
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
@@ -1287,6 +1325,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .healthChanged: "health.changed"
       case .deviceChanged: "device.changed"
       case .linkChanged: "link.changed"
+      case .installationChanged: "installation.changed"
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
@@ -1367,6 +1406,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
     case "device.changed": self.payload = .deviceChanged(try values.decode(DeviceChanged.self, forKey: .payload))
     case "link.changed": self.payload = .linkChanged(try values.decode(LinkChanged.self, forKey: .payload))
+    case "installation.changed": self.payload = .installationChanged(try values.decode(InstallationChanged.self, forKey: .payload))
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
@@ -1434,6 +1474,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceChanged(let value): try values.encode(value, forKey: .payload)
     case .linkChanged(let value): try values.encode(value, forKey: .payload)
+    case .installationChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)

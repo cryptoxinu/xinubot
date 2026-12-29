@@ -495,7 +495,7 @@ export class RecordStore {
   }
 
   /** Whether something in this row is as the owner wrote it. */
-  isTheirs(t: Tx, id: string): boolean {
+  #isTheirs(t: Tx, id: string): boolean {
     return [...deciders(revisionsOf(t, id)).values()].some((x) => x.origin === 'owner');
   }
   /** Rule 5: the row stays with its history, and Undo brings it back. */
@@ -519,7 +519,7 @@ export class RecordStore {
     // Taking a row away would replace all that the owner wrote in it (rule 12).
     if (
       !isOwner(w.origin) &&
-      ((fromOutside && this.isTheirs(t, row.id)) || (keepsDrafts(c) && isApproved(row.data)))
+      ((fromOutside && this.#isTheirs(t, row.id)) || (keepsDrafts(c) && isApproved(row.data)))
     )
       throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
         reason: 'owner_values',

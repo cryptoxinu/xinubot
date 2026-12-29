@@ -4,6 +4,7 @@ import HelperTestSupport
 import Testing
 
 @testable import Backup
+@testable import XinuSigning
 
 @Suite("recovery-key") struct RecoveryKeyTests {
   struct Vectors: Decodable {
