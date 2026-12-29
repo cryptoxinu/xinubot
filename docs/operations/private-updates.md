@@ -100,6 +100,18 @@ Run the following before relying on the feed.
 5. At the desk use `pnpm release withdraw <C-version>`. Check that the feed now offers B and a fresh proof for C
    is unavailable. A Mac already running C needs a local return or a newer repair. Withdrawal cannot recall copies.
 
+## Separate trial before enabling Try-out
+
+The installed-copy drill does not enable the optional preview of a release on a copy of real data. Leave
+`TRY_OUT.open` in `daemon/src/try/open.ts` false for normal builds. The release operator owns this check with the
+owner under R-569. First run `sh daemon/test/try/packets-mac.sh` in the isolated Mac lab with trial data and a
+reviewed build. Allow three minutes. Require the control traffic and zero packets from the sandboxed process.
+Keep no packet recording. After review, use an isolated test build with that switch on. In Updates choose the new
+version on a copy, leave models off, check the banner, ask a question and open a stream. The running installation,
+its files and its reader must stay separate. Verify Delete removes the copy. Repeat with the owner's approval for
+one day on a copy of their data, with the packet check in place. Any outbound packet, missing control, exposed
+credential or surviving copy stops activation. Only after that proof may a reviewed following release enable it.
+
 ## Friends and alternatives
 
 For an installation operated on the owner's equipment, keep the signed files with the operator. Use the hosted
