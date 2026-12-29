@@ -89,7 +89,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     id: ITEM,
     origin: 'owner',
   },
-  vault_versions: { item_id: ITEM, version: 1 },
+  // Given in a talk that every device sees, as the card names nothing else.
+  vault_versions: { item_id: ITEM, version: 1, source_thread: '' },
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },

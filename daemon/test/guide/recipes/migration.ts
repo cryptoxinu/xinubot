@@ -4,6 +4,7 @@ const [STORE, CONTRACTS] = ['proto/schema/store.json', 'docs/plan/07-contracts.m
 const [SET, GOES] = ['daemon/src/backup/set.ts', 'daemon/test/ledger/content-tables.test.ts'];
 const EXPORT = 'daemon/src/export/what.ts';
 const [PURGE, EMPTY] = ['daemon/src/memory/purge/rows.ts', 'daemon/test/kept/empty.ts'];
+const WHOSE = 'daemon/src/memory/purge/whose.ts';
 const TABLE = `-- What the owner counts the days to.
 CREATE TABLE day_counts (
   id TEXT NOT NULL PRIMARY KEY,
@@ -78,6 +79,12 @@ export const migration: Recipe = {
       says: PURGE,
       does: (tree) => tree.behind(PURGE, /export const rowPlaces = [^\n]*\[\n/, PLACE),
       ...{ check: 'purge.inventory', red: /day_counts\.label/ },
+    },
+    {
+      says: WHOSE,
+      does: (tree) =>
+        tree.behind(WHOSE, /const RULES = [^\n]*\n {2}Object\.entries\(\{\n/, "    'dct:': EVERYONE,\n"),
+      ...{ check: 'purge.whose', red: /day_counts: dct:/ },
     },
     {
       says: EMPTY,
