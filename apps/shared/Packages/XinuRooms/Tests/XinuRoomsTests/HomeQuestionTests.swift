@@ -18,7 +18,10 @@ import XinuSync
     -> Followed
   {
     var house = house
-    house.change { ($0.place, $0.network) = (network.asks == .first ? .unknown : .away, network) }
+    house.change {
+      $0.place = network.asks == .first ? .unknown("unknown") : .away
+      $0.network = network
+    }
     let followed = Followed(house)
     try await followed.start()
     return followed

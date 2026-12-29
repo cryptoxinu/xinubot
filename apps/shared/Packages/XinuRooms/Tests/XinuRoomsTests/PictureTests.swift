@@ -148,7 +148,7 @@ import XinuSync
     func house(_ asks: HouseNetwork.Asks, _ passing: Bool? = nil) -> SampleHouse {
       var house = asks == .first ? SampleHouse() : SampleHouse.small()
       house.change { view in
-        view.place = asks == .first ? .unknown : .away
+        view.place = asks == .first ? .unknown("unknown") : .away
         for index in view.parts.indices { view.parts[index].reach = .away }
         view.network = HouseNetwork(
           mark: "m", link: .wifi, since: SampleHouse.evening - 3 * 86_400_000, asks: asks,

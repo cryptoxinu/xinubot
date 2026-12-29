@@ -107,7 +107,10 @@ private struct Story: Decodable {
   @Test func theHomeNetworkIsSignedForAndANoIsNot() async throws {
     let workspace = try await open()
     let network = HouseNetwork(mark: "one", link: .wifi, since: 5, asks: .first)
-    await daemon.turn { ($0.house!.view.place, $0.house!.view.network) = (.unknown, network) }
+    await daemon.turn {
+      $0.house!.view.place = .unknown("unknown")
+      $0.house!.view.network = network
+    }
     try await workspace.isNoHome(network)
     #expect(try await workspace.readHouse().network?.asks == .no)
     var other = network
