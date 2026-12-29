@@ -849,7 +849,7 @@ list; a part that is not in the list does not exist, and nothing starts itself w
 | 5 `wire` | Each module hands over its ports, hooks, routes, tools and jobs. No reading, no writing, no network. Then every registry closes: a later registration throws, a missing required port or a second owner of one stops the start by name | stops |
 | 6 `reconcile` | The core modules alone, from local data and without the network: the restore transaction, the audit chain, the ledger, unfinished purges, then runs and actions, whose look-ups are only noted | stops |
 | 7 `serve` | The gateway listens. This is the moment the 3 seconds are measured to | stops |
-| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. Until then it shows as "starting" | that module is off |
+| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. One that may have left something running outside, as a telephone call, begins right behind the core modules. Until then it shows as "starting" | that module is off |
 
 **Core** modules are those of L01 to L03, L05, L06 and L08, L34's `restore` and `ledger`, and L12's purge. `HomeRepo`
 (L11) is called by the purge in `reconcile` and needs no `work`. A module registers fixed resolvers in `wire`;
