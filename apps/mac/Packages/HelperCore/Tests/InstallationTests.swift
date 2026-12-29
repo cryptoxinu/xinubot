@@ -159,7 +159,8 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     let (digest, other) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
     var here = ThisInstallation.Here(
       state: .starting, version: "1.0.0", daemonKeyHash: String(repeating: "d", count: 43),
-      linkId: nil, startedAt: now, agreed: .init(version: "1.1.0", digest: digest))
+      linkId: nil, startedAt: now,
+      agreed: .init(version: "1.1.0", digest: digest, commit: String(repeating: "f", count: 40)))
     try one.write(here, at: now)
     #expect(try shared.status()?.state == .starting && shared.status()?.installId == nil)
     var said = InstallationReport(
@@ -177,7 +178,7 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     one.report(said, at: now)
     try one.write(here, at: now + 2)
     let second = try #require(try shared.status())
-    #expect(second.proofAt == now)
+    #expect(second.proofAt == now && second.proofCommit == here.agreed?.commit)
     #expect(second.ready == .init(version: "1.1.0", digest: digest))
     #expect(second.state == .retiring && second.retire?.choice == .discard)
     // Once every service was told, that is the last word of one that is being removed.

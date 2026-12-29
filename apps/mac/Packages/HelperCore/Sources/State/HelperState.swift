@@ -142,9 +142,11 @@ public struct HelperState: Codable, Sendable, Equatable {
   public struct Agreed: Codable, Sendable, Equatable {
     public var version: String
     public var digest: String
-    public init(version: String, digest: String) {
+    public var commit: String?
+    public init(version: String, digest: String, commit: String? = nil) {
       self.version = version
       self.digest = digest
+      self.commit = commit
     }
   }
 

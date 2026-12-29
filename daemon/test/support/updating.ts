@@ -163,7 +163,7 @@ export function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
 /** The same private feed for an operator-managed host without a local placer. */
 export async function hostedOffer(t: TestContext) {
   const shelf = await Shelf.open(t);
-  const { entry } = shelf.put('9.9.9');
+  const { entry, image } = shelf.put('9.9.9');
   const { version, commit, sha256: digest } = entry;
   const options = {
     web: { net: shelf.web.net, ca: shelf.web.ca },
@@ -178,6 +178,7 @@ export async function hostedOffer(t: TestContext) {
   return {
     options,
     shelf,
+    restoreProof: () => shelf.lay(entry, image),
     release: { kind: 'release' as const, version, commit, digest },
     async offer(d: WholeDaemon) {
       shelf.enable(d.root);

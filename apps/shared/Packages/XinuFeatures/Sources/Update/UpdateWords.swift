@@ -99,6 +99,12 @@ struct UpdateLook: Equatable {
       look.text = "A backup is made first. That takes a few minutes."
       (look.isBusy, look.step) = (true, nil)
     case .ready:
+      if ready.reason == "not_reached" {
+        look.title = "Waiting for a connection"
+        look.text = "Your approval is saved. Your bot will check the update again in a minute."
+        (look.tone, look.step) = (.quiet, nil)
+        return look
+      }
       look.title = "Version \(offer.version) can come"
       look.text = "You agreed, and the backup is made. \(host) puts it in place next."
       (look.tone, look.step) = (.good, nil)

@@ -115,7 +115,11 @@ Allow another 20 minutes for this check, plus backup time.
 2. Run `sudo xinu-install place <number> /absolute/path/to/Xinu-Host.dmg` with the original disk image.
    The app inside has a different digest. The running installation checks the proof again when asked to place.
    Watch for `healthy`. A stale check, withdrawal or missing snapshot must leave the old build running.
-   A stopped account needs a successful check less than two minutes old and remains stopped.
+   Repeat with the account stopped and its data volume open. The operator runs the installed verifier as
+   that account without starting the bot. Withdraw the offer seconds after approval and check that placement
+   refuses it. Only a timeout or temporary outage on this request allows a matching proof under two minutes old.
+   Interrupt the connection for longer. Placement must wait with the old app in place. Restore the connection
+   and retry the command. A running bot checks again within a minute and needs no new signature after an outage.
 3. On the disposable copy, interrupt placement, check `sudo xinu-install list` and repeat the operation if
    the old version remains. For `needs_operator` or a failed change use `sudo xinu-install place --back <number>`.
    Repeat the same command after an interruption on the way back. Require the old version, a paused bot and

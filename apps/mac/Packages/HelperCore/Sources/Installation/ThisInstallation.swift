@@ -197,6 +197,7 @@ public final class ThisInstallation: Sendable {
     // The daemon alone could name any build. The signature was checked here, and only for this one.
     if let agreed = here.agreed, said?.ready == agreed.digest {
       status.ready = .init(version: agreed.version, digest: agreed.digest)
+      status.proofCommit = agreed.commit
     }
     if let retire = said?.retire,
       let choice = InstallationStatus.Retire.Choice(rawValue: retire.choice.rawValue)

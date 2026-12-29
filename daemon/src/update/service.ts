@@ -44,7 +44,8 @@ import type { Waits } from './listener.ts';
 import { layToTry } from './lay.ts';
 import { leftOrAll } from './left.ts';
 import { type Night, isQuiet, nightAfter } from './night.ts';
-import { type ProvenanceCheck, claimOf } from './provenance.ts';
+import { KEPT_MS, verifyLive } from './live-proof.ts';
+import type { ProvenanceCheck } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
   type Left,
@@ -65,9 +66,6 @@ import { isNewer } from './versions.ts';
 import { wentWords } from './went.ts';
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-/** How long the build before and its copy of the data are kept (L33, rule 9). */
-const KEPT_MS = 7 * DAY;
 /** How long a run that is at work may go on before the pause ends it. */
 const LAST_WORD_MS = 2 * MINUTE;
 /** The owner has the page open: it is looked again, but not more often than this. */
@@ -598,6 +596,7 @@ export class Updates {
       allowed: (health?.namespaces ?? []).flatMap((n) => (n.permission === 'ok' ? [n.name] : [])),
     };
     let otherwise: Why = 'not_placed';
+    let asked = false;
     try {
       // An earlier try of this night may have it already.
       files.emptyStaging(r.sha256);
@@ -643,46 +642,31 @@ export class Updates {
       stillNight(night, this.#h.clock.now());
       otherwise = 'not_placed';
       FAULT: await faultAt('before_update_asked');
+      asked = true;
       await helper.call('system.update.install', { digest: r.sha256 });
       FAULT: await faultAt('after_update_asked');
     } catch (e) {
-      if (signal.aborted) return;
+      if (signal.aborted && asked) return;
       this.#h.log.error('update.stopped', e, { version: r.version });
       // The answer was lost, not the yes: where it stands says Xinu Host.
-      if (!(files.journal()?.step === 'installing' && e instanceof XinuError && e.code === 'outcome_unknown'))
+      if (!(asked && e instanceof XinuError && e.code === 'outcome_unknown'))
         return this.#endOf(whyOf(e, otherwise), r.version, night);
     }
     await this.#follow({ ...j, step: 'installing' }, HANDOVER_MS);
   }
 
-  /** Only a timeout can use this process's proof from the same attempt. Two minutes covers a short
-   * handover and one failed read, never a long backup, a night's wait or an explicit refusal. */
-  async #prove(repository: string, r: ReleaseEntry, checked?: number): Promise<void> {
-    const { version, commit, sha256: digest } = r;
-    let proof: string;
-    try {
-      proof = await this.#p.releases().proof(repository, r, this.#stop.signal);
-    } catch (e) {
-      const age = checked === undefined ? Infinity : this.#h.clock.elapsed() - checked;
-      if (
-        e instanceof XinuError &&
-        e.code === 'timeout' &&
-        age >= 0 &&
-        age < 2 * MINUTE &&
-        !this.#stop.signal.aborted
-      )
-        return;
-      throw e;
-    }
-    this.#p.proves(proof, claimOf({ repository, version, commit, digest }));
+  #prove(repository: string, r: ReleaseEntry, checked?: number): Promise<void> {
+    return verifyLive(this.#p.releases(), this.#p.proves, repository, r, this.#stop.signal, () =>
+      checked === undefined ? Infinity : this.#h.clock.elapsed() - checked,
+    );
   }
 
   /** A line that is down may be up again before the night is over. What has come whole by then stays for that. */
   async #endOf(why: Why, version: string, night: Night | null): Promise<void> {
-    const { store, clock } = this.#h;
+    const { clock } = this.#h;
     if (night === null || why !== 'not_reached' || clock.now() >= night.until)
       return this.#giveUp(why, version);
-    store.tx((t) => {
+    await this.#withoutSwitch((t) => {
       rows.putNight(t, night, clock.now());
       this.#say(t, { state: 'tonight', version, from: night.from });
     });
@@ -848,10 +832,7 @@ export class Updates {
 
   async #giveUp(why: Why, version: string): Promise<void> {
     const isByHand = why === 'by_hand';
-    // What somebody installs at the Mac takes the place of the build before too, so no way back is left.
-    if (isByHand) this.files.keep(null);
-    keepSnapshotOf(this.#p.root, this.files.kept()?.from);
-    this.#h.store.tx((t) => {
+    await this.#withoutSwitch((t) => {
       if (why === 'withdrawn') rows.putOffer(t, null, this.#h.clock.now());
       if (isByHand) rows.putKept(t, null, this.#h.clock.now());
       this.#say(t, { state: 'refused', version, reason: why });
@@ -864,10 +845,32 @@ export class Updates {
       putNotice(t, { code: FORGED.has(why) ? 'update_forged' : 'update_refused', text });
       if (FORGED.has(why))
         t.append({ type: 'health.changed', payload: { component: 'update', state: 'refused', detail: why } });
-      this.#goOn(t);
     });
-    await this.#h.port('pauseSwitch').after();
+    if (isByHand) this.files.keep(null);
+    keepSnapshotOf(this.#p.root, this.files.kept()?.from);
     this.#over();
+  }
+
+  /** A retry waits without holding any work. File and audit errors must not strand a parked run either. */
+  async #withoutSwitch(record: (t: Tx) => void): Promise<void> {
+    const { store } = this.#h;
+    try {
+      store.tx((t) => {
+        record(t);
+        this.#goOn(t);
+      });
+    } finally {
+      try {
+        if (store.readTx((r) => isHeldBy(r, 'update')))
+          store.tx((t) => {
+            // A failed refusal transaction must not leave the resume guard at "installing".
+            if (rows.stateIn(t)?.state === 'installing') rows.clearState(t, this.#h.clock.now());
+            this.#goOn(t);
+          });
+      } finally {
+        await this.#h.port('pauseSwitch').after();
+      }
+    }
   }
   /** The bots work again already, so a purge may have come in the last moment: nothing may lie between the two. */
   #over(how?: 'and goes on'): void {

@@ -115,7 +115,12 @@ func stoppedBefore() throws {
   let one = Operator(host)
   try host.says(1) { $0.ready = next }
   one.run("stop", "1")
+  host.proofUnavailable = true
+  #expect(one.run("place", "1", "/next/Xinu Host.app") == 1 && host.proofRequests == 1)
+  #expect(one.text.contains("waiting") && host.record(1)?.off != nil)
+  host.proofUnavailable = false
   #expect(one.run("place", "1", "/next/Xinu Host.app") == 0, "\(one.text)")
+  #expect(host.proofRequests == 2)
   #expect(one.text.contains("was not started") && !host.did.contains("startSession xinuhosted1"))
   #expect(host.record(1)?.off != nil)
 }

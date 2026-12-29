@@ -220,12 +220,13 @@ export class InstallationService implements Installation {
     const report = this.#h.store.tx((t) => this.#report(t));
     const text = JSON.stringify(report);
     if (text === this.#lastReport && (!placing || report.ready === undefined)) return;
-    if (report.ready !== undefined && !(await checkedReady(this.#h, report.ready))) {
-      this.#h.store.tx((t) => this.changed(t));
-      return this.report();
+    if (report.ready !== undefined && !(await checkedReady(this.#h, report.ready, (t) => this.changed(t)))) {
+      // Hold back just the digest. A retained approval differs from this report on the next minute's look.
+      this.#lastReport = '';
+      delete report.ready;
     }
     await this.#h.port('helper').call('system.installation_report', report);
-    this.#lastReport = text;
+    this.#lastReport = JSON.stringify(report);
   }
   #report(t: Tx): Report {
     const carried = carriedIn(t);

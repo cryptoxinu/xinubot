@@ -50,7 +50,7 @@ export async function readerIn(root: string): Promise<string> {
 export interface Releases {
   /** The newest one. One reader per installation. `asked`: the owner has the page open. */
   newest(repository: string, signal: AbortSignal, asked: boolean): Promise<ReleaseEntry | null>;
-  proof(repository: string, r: ReleaseEntry, signal: AbortSignal): Promise<string>;
+  proof(repository: string, r: Pick<ReleaseEntry, 'version'>, signal: AbortSignal): Promise<string>;
   /** Writes the image to `to`, whole and with the digest of the release, or not at all. One that is there is not asked for. */
   image(repository: string, r: ReleaseEntry, to: string, signal: AbortSignal): Promise<void>;
 }

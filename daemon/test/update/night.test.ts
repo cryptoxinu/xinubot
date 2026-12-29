@@ -7,10 +7,11 @@ import { morningItems, morningTold } from '../../src/attention/morning.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { nextLocal, ownerZone } from '../../src/engine/zone.ts';
 import { because, readRelease } from '../../src/update/release.ts';
+import { automationApp } from '../support/automation-app.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { type Updating, isGood, updating } from '../support/updating.ts';
+import { type Updating, isGood, metaOf, updating } from '../support/updating.ts';
 import { says } from '../support/used-daemon.ts';
 import { inTwoHalves } from '../support/whole-daemon.ts';
 
@@ -250,6 +251,41 @@ test('tonight: a line that is down is tried again while the night lasts', async 
   while (u.state() === 'tonight') await looks(u);
   await u.asksToInstall();
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
+});
+
+test('tonight: a proof outage after copying resumes the parked run and due reminder immediately', async (t) => {
+  const u = await atNoon(
+    t,
+    [inTwoHalves('The first ', 'and the last word.'), says('Finished.')],
+    new FakeClock(),
+  );
+  const { d } = u;
+  const thread = await d.thread();
+  const app = automationApp(d.phone);
+  await signsForTonight(u);
+  let run = '';
+  let copied = false;
+  t.after(() => watchFaults(null));
+  watchFaults(async (at) => {
+    if (at === 'before_update_paused') {
+      await app.remind({ text: 'Water the plants', at: '2m' });
+      run = (await d.phone.send(thread, 'Say it.')).runId as string;
+      await until('the first half', () => d.script.seen.length === 1);
+    }
+    if (at === 'after_update_copied') {
+      assert.equal(d.rows('SELECT lease_owner FROM runs WHERE id = ?', run)[0]?.['lease_owner'], 'parked');
+      d.later(121_000);
+      u.shelf.proofStatus(u.entry.version, 503);
+      copied = true;
+    }
+  });
+  await goesTo(u, 2, 1);
+  await looks(u);
+  await until('the night still has time', () => copied && u.state() === 'tonight');
+  assert.equal(metaOf(d, 'paused'), '0');
+  assert.equal(await d.settled(run), 'succeeded');
+  await until('the due reminder', () => d.rows("SELECT 1 FROM cards WHERE kind = 'reminder'").length === 1);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify']);
 });
 
 /** Looks until so many images were asked for, and that try has ended too. */

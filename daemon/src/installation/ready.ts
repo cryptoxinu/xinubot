@@ -34,8 +34,13 @@ export function acceptReady(t: Tx, said: Release, now: number): void {
   put(t, { version: said.version, digest: said.digest, commit: said.commit, state: 'saving' }, now);
 }
 
+/** An inconclusive read blocks placement, never consumes another signature. */
+function unavailable(e: unknown): boolean {
+  return !['approval_mismatch', 'withdrawn', 'wrong_digest', 'no_provenance', 'no_copy'].includes(whyOf(e));
+}
+
 /** Repeat the live check when the operator asks to place. A late answer cannot revive a superseded approval. */
-export async function checkedReady(h: Host, digest: string): Promise<boolean> {
+export async function checkedReady(h: Host, digest: string, changed: (t: Tx) => void): Promise<boolean> {
   const ready = h.store.readTx(readyIn);
   if (ready?.state !== 'ready' || ready.digest !== digest) return false;
   const same = (r: Reader): boolean => {
@@ -44,14 +49,28 @@ export async function checkedReady(h: Host, digest: string): Promise<boolean> {
   };
   try {
     await h.port('updates').confirmForOperator(ready, true);
-    return h.store.readTx(same);
   } catch (e) {
     h.log.error('installation.check', e, { version: ready.version });
     h.store.tx((t) => {
-      if (same(t)) put(t, { ...ready, state: 'failed', reason: whyOf(e) }, h.clock.now());
+      if (!same(t)) return;
+      if (unavailable(e)) {
+        if (ready.reason === 'not_reached') return;
+        putMeta(t, KEY, JSON.stringify({ ...ready, reason: 'not_reached' }), h.clock.now());
+      } else put(t, { ...ready, state: 'failed', reason: whyOf(e) }, h.clock.now());
+      changed(t);
     });
     return false;
   }
+  return h.store.tx((t) => {
+    if (!same(t)) return false;
+    if (ready.reason !== undefined) {
+      const confirmed = { ...ready };
+      delete confirmed.reason;
+      putMeta(t, KEY, JSON.stringify(confirmed), h.clock.now());
+      changed(t);
+    }
+    return true;
+  });
 }
 
 /** A start finds what the last process did not end. The owner agrees once more. */
@@ -89,7 +108,13 @@ export async function makeReady(
     );
   try {
     await h.port('helper').call('system.update.agree', { authority });
-    await h.port('updates').confirmForOperator(said, false);
+    try {
+      await h.port('updates').confirmForOperator(said, false);
+    } catch (e) {
+      if (!unavailable(e)) throw e;
+      // The signature is valid. Finish the local backup, then wait for the live check in report().
+      log.error('installation.waiting', e, { version });
+    }
     await h.port('engine').pause('update', clock.now() + AWAY_MS);
     try {
       await answered(h);
@@ -100,7 +125,7 @@ export async function makeReady(
     } finally {
       await h.port('engine').resume('update');
     }
-    await h.port('updates').confirmForOperator(said, true);
+    // report() checks the offer and snapshot again before it may name this build.
     end('ready');
   } catch (e) {
     const reason = whyOf(e);

@@ -94,9 +94,9 @@ extension Command {
         ranBefore: runs, at: system.now())
       try bring(build, made, generation)
       // The pending act reaches this installation alone. Its daemon checks a live proof before
-      // reporting ready again. A stopped account can use only the same two-minute grace as an update.
+      // reporting ready again. A stopped account uses the verifier in its installed app.
       if !isEmpty || status?.ready != nil {
-        try confirmed(bound.record, made, since: runs ? asked : nil)
+        try confirmed(bound, made, from: from, since: runs ? asked : nil)
       }
       try journal.write(paths, generation)
       try turn(bound, &journal, to: made.version, step: .placed)
@@ -104,21 +104,30 @@ extension Command {
     }
   }
 
-  private func confirmed(_ record: HostedRecord, _ made: InstallationStatus.Ready, since: Int?)
+  private func confirmed(
+    _ bound: Bound, _ made: InstallationStatus.Ready, from: String?, since: Int?
+  )
     throws
   {
+    let record = bound.record
     let started = system.now()
     repeat {
       guard let latest = status(record), latest.ready == made,
         let checked = latest.proofAt, checked <= system.now(),
         record.installId == nil || record.installId == latest.installId
       else { break }
-      if checked >= (since ?? 0), system.now() - checked < 120_000 { return }
-      if since == nil { break }
+      guard let since else {
+        guard let from, let commit = latest.proofCommit else { break }
+        let app = "\(paths.releases(record.generation))/\(from)/\(Self.appName)"
+        try system.confirmPlacement(
+          app: app, account: bound.account, build: made, commit: commit, checked: checked)
+        return
+      }
+      if checked >= since, system.now() - checked < 120_000 { return }
       talk.wait(1000)
     } while system.now() - started < 120_000
     throw ActFault(
-      "The installation could not confirm this build. Check private updates and try again. The earlier version is still in place."
+      "Placement is waiting for confirmation. Check private updates and try again. The earlier version is still in place."
     )
   }
 
