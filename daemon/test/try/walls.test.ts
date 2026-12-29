@@ -183,7 +183,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['credentials_codes', 'vault_use'],
       // They start programs, or are brought by somebody else.
       ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
-      'systems',
+      ...['systems', 'desk-work'],
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers'],
       // They are about the real installation. Whose computer it is, who pays there and how busy it is the real daemon knows:

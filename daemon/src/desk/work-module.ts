@@ -3,7 +3,7 @@ import { registerSystemJob } from '../engine/module.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { DaemonModule, PortMap } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import { registerFacts } from '../policy/index.ts';
+import { registerFacts, registerStoreAccess } from '../policy/index.ts';
 import { registerNews } from '../runtime/linked-input.ts';
 import type { EventRow, Store } from '../store/index.ts';
 import type { FileParts } from '../tools/files/parts.ts';
@@ -101,6 +101,10 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
         notify: (threadId) => h.port('engine').notify(threadId),
       });
       registerFacts(OWN_MAC, '*', []);
+      // What is put there stays in that Mac, which is nobody's but the bot's.
+      registerStoreAccess(OWN_MAC, () =>
+        Promise.resolve({ ref: 'own_mac', access: 'only_owner', version: '1' }),
+      );
       // An address in what a program prints opens nothing, and nobody vouches for it.
       registerLinks(OWN_MAC, () => [], { opens: false });
       registerNews('mac_job', endedWords);
