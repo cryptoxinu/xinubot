@@ -5,6 +5,7 @@ import type { Automation } from '../scheduler/automation.ts';
 import { stateOf } from '../scheduler/occurrences.ts';
 import type { JobInput, JobOutput, JobParts } from '../scheduler/registries.ts';
 import type { Occurrence } from '../scheduler/rows.ts';
+import { hasNoSandbox } from '../scheduler/works.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -164,6 +165,7 @@ export class StepJob {
   }
 
   readonly parts: JobParts = {
+    onlyCode: true,
     made: (r, params) => {
       const now = inForce(r, read(params));
       return now === null ? null : automationOf(now.s, now.v.draft.system, now.step);
@@ -242,8 +244,8 @@ export class StepJob {
         ...(r.state === undefined ? {} : { state: r.state }),
       };
     } catch (e) {
-      // One that was stopped with the daemon has not failed: it runs again.
-      if (!signal.aborted) {
+      // One that was stopped with the daemon has not failed, and neither has one without a sandbox: it runs again.
+      if (!signal.aborted && !hasNoSandbox(e)) {
         const reason = e instanceof StepFailed ? e.reason : 'error';
         const log = e instanceof StepFailed && e.log !== '' ? { log: e.log } : {};
         store.tx((t) => putRun(t, { ...row, result: 'failed', reason, ...log, createdAt: p.clock.now() }));

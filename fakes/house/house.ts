@@ -21,7 +21,7 @@ class LyingOnOff extends OnOffServer {
   override off(): void {}
 }
 
-/** What a lock does when it is told to lock. `sticks`: the bolt jams. `stays`: it says yes, and nothing follows. */
+/** What a lock does when it is told to move. `sticks`: the bolt jams. `stays`: it says yes, and nothing follows. */
 export const LOCK_WAYS = ['locks', 'sticks', 'stays'] as const;
 export type LockWay = (typeof LOCK_WAYS)[number];
 /** The bolt of a lock that does as it is told, or as `way` says. */
@@ -29,6 +29,10 @@ const boltOf = (way: () => LockWay) =>
   class Bolt extends DoorLockServer {
     override async lockDoor(request: Parameters<DoorLockServer['lockDoor']>[0]): Promise<void> {
       if (way() === 'locks') await super.lockDoor(request);
+      if (way() === 'sticks') this.state.lockState = 0;
+    }
+    override async unlockDoor(request: Parameters<DoorLockServer['unlockDoor']>[0]): Promise<void> {
+      if (way() === 'locks') await super.unlockDoor(request);
       if (way() === 'sticks') this.state.lockState = 0;
     }
   };

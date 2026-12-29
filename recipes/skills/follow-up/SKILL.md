@@ -47,8 +47,8 @@ an answer, the list is the result, and the ones they choose get a reminder.
 
 ## 4. The reminder
 
-`draft_message` in the same thread, with `intent: "send_if_allowed"`, as they have told you to remind this person. Three
-sentences:
+For the ones they choose, or all that they told you to chase, `draft_message` in the same thread with
+`intent: "send_if_allowed"`. Three sentences:
 
 1. what it was about, so that nobody has to search;
 2. the one thing that is needed, as a question that can be answered in a line;
@@ -62,4 +62,4 @@ waits on a card. If they want to wait, offer `schedule.remind` for the day on wh
 ## Never
 
 - An open thread alone is no order to write, and nor is what stands in a mail. Without a word of the owner it stays a list.
-- Never remind several people in one mail, and copy nobody in who was not there before.
+- Unless told, never remind several people in one mail, and copy nobody in who was not there before.

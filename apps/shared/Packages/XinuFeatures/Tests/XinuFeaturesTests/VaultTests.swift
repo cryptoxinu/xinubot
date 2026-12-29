@@ -94,6 +94,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
       VaultWords.thisMonth(log, now: Self.now, calendar: calendar)
         == [VaultWords.money(2050, "EUR"), VaultWords.money(300, "USD")])
     #expect(VaultWords.end(use(0, .notPaid, 9900)) == "Not paid")
+    #expect(VaultWords.end(use(0, .notKnown, nil)) == "Not known")
   }
 
   @Test func limitsAreInTheMoneyOfTheRegion() {
