@@ -26,7 +26,11 @@ interface Lab extends Paired {
   /** The sheets that were taken away. */
   ended: string[];
   /** Somebody asks with the app closed, and the work comes to an act that has a sheet. */
-  asks: (words: string, thread?: string) => Promise<{ id: string; run: string; act: string; thread: string }>;
+  asks: (
+    words: string,
+    thread?: string,
+    root?: string,
+  ) => Promise<{ id: string; run: string; act: string; thread: string }>;
   waiting: (device?: Paired['phone']) => Promise<JsonObject[]>;
   notices: (code: string) => { text: string; state: string }[];
   end: (act: string, state: string) => void;
@@ -50,11 +54,14 @@ async function lab(t: TestContext): Promise<Lab> {
   return {
     ...{ ...p, ended },
     app: new OpenApp(p.phone, () => g.clock.now()),
-    async asks(words, thread = g.thread()) {
+    async asks(words, thread = g.thread(), root) {
       const { messageId, runId } = await p.phone.send(thread, words, { way: 'siri' });
       g.host.store.tx((x) => {
         x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId as string, messageId as string]);
-        x.prepare("UPDATE runs SET state = 'needs_owner' WHERE id = ?").run([runId as string]);
+        x.prepare("UPDATE runs SET state = 'needs_owner', root_id = coalesce(?, root_id) WHERE id = ?").run([
+          root ?? null,
+          runId as string,
+        ]);
       });
       const { actionId } = putAction(g, thread, runId as string, { decision: DECISION, at: g.clock.now() });
       await g.clock.advance(0);
@@ -239,17 +246,23 @@ test('unlock.requests: switching the lock off takes its notices away and leaves 
 });
 
 test('unlock.requests: a shared talk that continues private work keeps its request private', async (t) => {
-  const { add, asks, waiting, phone, g, notices } = await lab(t);
+  const { add, app, asks, waiting, phone, g, notices } = await lab(t);
   const mac = await add('mac');
   isMine({ g }, mac);
-  const parent = await asks('private work', g.thread({ privateTo: phone.id }));
-  const q = await asks('continue it');
-  g.host.store.tx((tx) => tx.prepare('UPDATE runs SET root_id = ? WHERE id = ?').run([parent.run, q.run]));
-  await g.clock.advance(LOOK);
-  assert.ok((await waiting()).some((item) => item['id'] === q.id));
+  await app.open();
+  const parent = await app.say(g.thread({ privateTo: phone.id }), 'private work');
+  const root = parent['runId'];
+  assert.ok(typeof root === 'string');
+  const q = await asks('continue it', g.thread(), root);
+  assert.deepEqual(
+    (await waiting()).map((item) => item['id']),
+    [q.id],
+  );
   assert.deepEqual(await waiting(mac), []);
   await assert.rejects(mac.change('POST', '/lock/requests/' + q.id, { isMine: false }), { code: 'conflict' });
-  assert.doesNotMatch(notices('while_closed').at(-1)?.text ?? '', /private work|continue it/);
+  const notice = notices('while_closed')[0];
+  assert.ok(notice);
+  assert.doesNotMatch(notice.text, /private work|continue it/);
 });
 
 test('unlock.requests: a private talk shows its request to its own device alone, and no words of it in the notice', async (t) => {
