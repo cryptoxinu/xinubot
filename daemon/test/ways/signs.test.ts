@@ -228,3 +228,27 @@ test('ways.signs: after "Remove everything" only what they do since counts', asy
   later(s, 6);
   assert.ok(told(s).includes(EARLY));
 });
+
+test('ways.signs: what was done on an old phone still counts, and nothing of one that was lost', (t) => {
+  const s = waysLab(t);
+  morning(s, 6);
+  later(s, 6);
+  s.sql("UPDATE devices SET state = 'revoked' WHERE id = ?", PHONE);
+  assert.ok(told(s).includes(EARLY));
+  s.sql('UPDATE devices SET lost = 1 WHERE id = ?', PHONE);
+  assert.deepEqual(told(s), []);
+});
+
+test('ways.signs: what was kept of somebody before two entries became one still counts', (t) => {
+  const s = waysLab(t);
+  const omar = s.person('Omar Haddad', 'omar@example.com');
+  const before = s.person('O. Haddad', 'haddad@example.com');
+  const account = s.newId('acc');
+  s.put('accounts', { id: account, space: 'work', kind: 'mail', label: 'Mail', state: 'ok' });
+  for (let i = 0; i < 5; i += 1)
+    s.put('way_past', {
+      ...{ account_id: account, ref: `r${i}`, space: 'work', entity_id: before, took_ms: 600_000 },
+    });
+  s.sql('UPDATE entities SET merged_into = ? WHERE id = ?', omar, before);
+  assert.deepEqual(told(s), ['You answer Omar Haddad within the hour.']);
+});

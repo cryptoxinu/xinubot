@@ -1,6 +1,5 @@
 import type { Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { IN_HAND } from '../gateway/owner-act.ts';
 import { labelled } from '../memory/retrieve/block.ts';
 import { HIDDEN, saysForgotten } from '../memory/tombstones.ts';
 import { correctionsOf } from '../skills/learn/corrections.ts';
@@ -9,17 +8,17 @@ import { saidIn } from '../tasks/teach/said.ts';
 import { NONE } from '../tools/labels.ts';
 import { answerSigns } from './answers.ts';
 import { aboutOf, areasIn, isAlike, isNamed, isTheSame } from './choose.ts';
-import type { Rules } from './known.ts';
-import { type WayArea, LEARNS_FOR, areaOf, keyIn, keyText } from './types.ts';
+import { type Rules, marksOf } from './known.ts';
+import { type WayArea, LEARNS_FOR, TEACHES, areaOf, keyIn, keyText } from './types.ts';
 import type { NameOf } from './words.ts';
 
 /** So many of each reach a run. */
 const MOST = 2;
-/** So many of the newest are looked at. The page shows every one of them. */
-const MOST_READ = 200;
+/** So many of the newest are looked at, whoever asks: the page shows every one that a run can be given. */
+const MOST_READ = 500;
 /** Of a correction the last month counts: what was wrong before that has been put right, or was forgotten. */
 const CORRECTED_FOR = 30 * 86_400_000;
-const isMarked = (l: Labels): boolean => l.privateSources.some((s) => /^memory:.*:sensitive$/.test(s));
+export const isMarked = (l: Labels): boolean => l.privateSources.some((s) => /^memory:.*:sensitive$/.test(s));
 
 export interface Asked {
   /** `asked:<card>`, by which it is removed on the page. */
@@ -29,6 +28,8 @@ export interface Asked {
   answer: string;
   at: number;
   labels: Labels;
+  /** They tapped one of the answers that the card offered. */
+  isOption: boolean;
 }
 export interface Corrected {
   /** `put:<message>`. */
@@ -44,8 +45,15 @@ export interface Earlier {
   labels: Labels;
 }
 export const NOTHING: Earlier = { asked: [], corrected: [], labels: NONE };
-/** Whether a text says something that only the bot that was told may know (R-292). */
-export type IsSensitive = (r: Reader, text: string) => boolean;
+/** What memory knows of a text. */
+export interface Discreet {
+  /** Whether it speaks of something sensitive (R-292). */
+  isSensitive: (r: Reader, text: string) => boolean;
+  /** Whether it is for the one bot alone (R-291). One reader for many texts. */
+  staysWithOne: (r: Reader) => (text: string) => boolean;
+}
+export const isOption = ({ options, answer }: Partial<QuestionCard>): boolean =>
+  answer !== undefined && options?.includes(answer) === true;
 
 export interface From {
   space: string;
@@ -65,6 +73,7 @@ function isOpen({ rules, nameOf }: From, words: string, keys: readonly string[])
   const areas: WayArea[] = areasIn(words).filter((a) => a !== 'asking');
   if ([...areas, 'asking' as const].some((a) => rules.off.has(a))) return false;
   if (keys.some((k) => rules.removed.has(k))) return false;
+  if (keys.map(keyIn).some((k) => k !== null && rules.off.has(areaOf(k)))) return false;
   if (keys.length > 0) return true;
   return ![...rules.removed].some((text) => {
     const key = keyIn(text);
@@ -75,44 +84,67 @@ function isOpen({ rules, nameOf }: From, words: string, keys: readonly string[])
   });
 }
 
+/** Which of them are asked for; without anything all, as the page shows them. */
+export interface Which {
+  /** Those about these words. */
+  like?: ReadonlySet<string>;
+  /** Those with one of these keys, whatever came after them. */
+  keys?: ReadonlySet<string>;
+  /** Whether the bot that asks for them may know one. */
+  isFor?: (q: Asked) => boolean;
+}
+
 /**
  * The questions of bots in one space that the owner has answered, the newest first, each once. Not one with words from
- * outside, nor one whose answer holds something of the vault, nor what they have had forgotten.
- * Which of two came last says the number of the card, as the clock may have been put back.
+ * outside, nor one whose answer holds something of the vault, nor what they have had forgotten. Only the last answer to a
+ * question holds: one that may not be told lets no older one come back in its place. Which of two came last says the number
+ * of the card, as the clock may have been put back.
  */
-export function answeredIn(r: Reader, o: From, isMeant: (about: Set<string>, q: Asked) => boolean): Asked[] {
+export function answeredIn(r: Reader, o: From, { like, keys, isFor }: Which = {}): Asked[] {
   const isForgotten = saysForgotten(r, o.space);
   const seen: Set<string>[] = [];
+  const words = like === undefined ? null : [...like];
   return r
     .prepare(
-      `SELECT c.rowid AS n, c.id, c.body, c.labels, c.resolved_at, h.bot FROM cards c JOIN threads h ON h.id = c.thread_id
-       WHERE c.kind = 'question' AND c.created_at >= ?2 AND h.space = ?1 AND h.private_to IS NULL
-         AND c.created_by = 'bot' AND c.state = 'resolved' AND c.resolved_at > ?3
-         AND c.resolved_by IN (SELECT id FROM devices WHERE ${IN_HAND}) AND c.id NOT IN (${HIDDEN})
-       ORDER BY c.created_at DESC LIMIT ${MOST_READ}`,
+      `SELECT * FROM (
+         SELECT c.rowid AS n, c.id, c.body, c.labels, c.resolved_at, h.bot, c.id IN (${HIDDEN}) AS hidden
+         FROM cards c JOIN threads h ON h.id = c.thread_id
+         WHERE c.kind = 'question' AND c.created_at >= ?2 AND h.space = ?1 AND h.private_to IS NULL
+           AND c.created_by = 'bot' AND c.state = 'resolved' AND c.resolved_at > ?3
+           AND c.resolved_by IN (SELECT id FROM devices WHERE ${TEACHES})
+         ORDER BY c.created_at DESC LIMIT ${MOST_READ}) q
+       WHERE ?4 IS NULL OR q.body ->> '$.prompt' GLOB '*[^ -~]*'
+         OR EXISTS (SELECT 1 FROM json_each(?4) w WHERE instr(lower(q.body ->> '$.prompt'), w.value) > 0)`,
     )
-    .all([o.space, o.now - LEARNS_FOR, Math.max(o.rules.from, 0)])
+    .all([
+      ...[o.space, o.now - LEARNS_FOR, Math.max(o.rules.from, 0)],
+      words === null ? null : JSON.stringify(words),
+    ])
     .toSorted((a, b) => Number(b['n']) - Number(a['n']))
     .flatMap((c): Asked[] => {
       const body = JSON.parse(String(c['body'])) as Partial<QuestionCard>;
       const labels = JSON.parse(String(c['labels'])) as Labels;
       const { prompt, answer, options } = body;
-      if (labels.untrusted || typeof prompt !== 'string' || typeof answer !== 'string') return [];
-      if (body.answerRanges !== undefined) return [];
+      if (typeof prompt !== 'string' || typeof answer !== 'string') return [];
       const [id, at] = [String(c['id']), Number(c['resolved_at'])];
-      const asked = { key: `${ASKED}${id}`, bot: String(c['bot']), prompt, answer, at, labels };
+      const key = `${ASKED}${id}`;
       const about = aboutOf(prompt);
-      if (!isMeant(about, asked)) return [];
-      const words = `${prompt}\n${answer}`;
-      if (isForgotten(words)) return [];
-      // Only the last answer to a question holds, also where that one was removed.
+      if ((like !== undefined && !isAlike(like, about)) || keys?.has(key) === false) return [];
       if (seen.some((x) => x.size > 0 && isTheSame(x, about))) return [];
       seen.push(about);
+      const said = `${prompt}\n${answer}`;
+      if (c['hidden'] === 1 || labels.untrusted || body.answerRanges !== undefined || isForgotten(said))
+        return [];
+      const asked = {
+        ...{ key, bot: String(c['bot']), prompt, answer, at, labels },
+        isOption: isOption(body),
+      };
+      if (isFor?.(asked) === false) return [];
       const signs = answerSigns(
         { prompt, answer, ...(options === undefined ? {} : { options }) },
         { at, ref: id },
       );
-      return isOpen(o, words, [...new Set(signs.map((s) => keyText(s.key)))]) ? [asked] : [];
+      return isOpen(o, said, [...new Set(signs.map((s) => keyText(s.key)))]) ? [asked] : [];
     });
 }
 
@@ -124,7 +156,10 @@ export function correctedIn(r: Reader, o: From, bot: string, like?: ReadonlySet<
   );
   if (found.length === 0) return [];
   const isForgotten = saysForgotten(r, o.space);
-  const message = r.prepare(`SELECT blocks FROM messages WHERE id = ? AND id NOT IN (${HIDDEN})`);
+  const message = r.prepare(
+    `SELECT blocks FROM messages WHERE id = ? AND id NOT IN (${HIDDEN})
+       AND device_id IN (SELECT id FROM devices WHERE ${TEACHES})`,
+  );
   return found
     .toReversed()
     .slice(0, MOST_READ)
@@ -140,46 +175,54 @@ const isIn =
   ({ rules }: From) =>
   (x: { key: string }): boolean =>
     !rules.removed.has(x.key);
-/** The labels of all of it: those that each card has, and that a sensitive one is one. */
+/**
+ * The labels of all of it: those that each card has, and that these are the owner's own words about themselves. No standing
+ * order covers that these go to somebody else, so there the owner is asked (R-023).
+ */
 const together = (
-  o: From,
+  { space }: From,
   asked: readonly Asked[],
   texts: readonly (Asked | Corrected)[],
   is: (x: Asked | Corrected) => boolean,
-): Labels =>
-  texts.reduce(
-    (l, x) => labelled(l, o.space, is(x)),
-    asked.reduce((l, q) => unionLabels(l, q.labels), NONE),
+): Labels => {
+  if (texts.length === 0) return NONE;
+  const own: Labels = { ...NONE, private: true, privateSources: [`memory:${space}:owner`] };
+  return texts.reduce(
+    (l, x) => labelled(l, space, is(x)),
+    asked.reduce((l, q) => unionLabels(l, q.labels), own),
   );
+};
 
 /**
- * What was asked and put right before about the same thing, as far as this bot may know it. What one bot was told all
- * bots of the space know; what is sensitive stays with the one that was told (R-292), and so does a correction.
+ * What was asked and put right before about the same thing, as far as this bot may know it. The other bots of the space
+ * know an answer only when it is a button of its card that says nothing sensitive, or when the reading found their own words
+ * everyday (R-696). What they said for one bot alone stays there whatever else speaks for it, and so does a correction.
  */
 export function earlierOf(
   r: Reader,
-  o: From & { bot: string; isSensitive: IsSensitive } & ({ words: string } | { keys: readonly string[] }),
+  o: From & Discreet & { bot: string } & ({ words: string } | { keys: readonly string[] }),
 ): Earlier {
-  const like = 'words' in o ? aboutOf(o.words) : null;
+  const like = 'words' in o ? aboutOf(o.words) : undefined;
   if (o.rules.off.has('asking') || like?.size === 0) return NOTHING;
-  const keys = new Set('keys' in o ? o.keys : []);
-  if (like === null && keys.size === 0) return NOTHING;
-  const most = like === null ? keys.size : MOST;
-  const isSensitive = (x: Asked | Corrected): boolean =>
-    'prompt' in x
-      ? isMarked(x.labels) || o.isSensitive(r, `${x.prompt}\n${x.answer}`)
-      : o.isSensitive(r, x.text);
-  const asked = answeredIn(
-    r,
-    o,
-    (about, q) =>
-      (like === null ? keys.has(q.key) : isAlike(like, about)) && (q.bot === o.bot || !isSensitive(q)),
-  )
+  const keys = 'keys' in o ? new Set(o.keys) : undefined;
+  if (keys?.size === 0) return NOTHING;
+  const most = keys?.size ?? MOST;
+  const stays = o.staysWithOne(r);
+  const everyday = marksOf(r, o.space, 'everyday');
+  const isSecret = (x: Asked | Corrected): boolean =>
+    'prompt' in x ? isMarked(x.labels) || stays(`${x.prompt}\n${x.answer}`) : stays(x.text);
+  const speaks = (x: Asked | Corrected): boolean =>
+    o.isSensitive(r, 'prompt' in x ? `${x.prompt}\n${x.answer}` : x.text);
+  const isFor = (q: Asked): boolean =>
+    q.bot === o.bot || (!isSecret(q) && (q.isOption ? !speaks(q) : everyday.has(q.key)));
+  const which = { ...(like === undefined ? {} : { like }), ...(keys === undefined ? {} : { keys }) };
+  const asked = answeredIn(r, o, { ...which, isFor })
     .filter(isIn(o))
     .slice(0, most);
-  const corrected = correctedIn(r, o, o.bot, like ?? undefined)
-    .filter((c) => (like === null ? keys.has(c.key) : true))
+  const corrected = correctedIn(r, o, o.bot, like)
+    .filter((c) => keys?.has(c.key) !== false)
     .filter(isIn(o))
     .slice(0, most);
+  const isSensitive = (x: Asked | Corrected): boolean => isSecret(x) || speaks(x);
   return { asked, corrected, labels: together(o, asked, [...asked, ...corrected], isSensitive) };
 }

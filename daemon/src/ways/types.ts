@@ -6,6 +6,11 @@ export const AREAS: readonly WayArea[] = ['scheduling', 'spending', 'priorities'
 const DAY = 86_400_000;
 /** Acts older than this say nothing any more. */
 export const LEARNS_FOR = 180 * DAY;
+/**
+ * In a `WHERE` on `devices`: those on which the owner acted themselves. Of an old phone that they put away it still says how
+ * they decide. Of one that they removed as lost, or took their word back from, nothing does.
+ */
+export const TEACHES = "is_owners = 1 AND lost = 0 AND kind NOT IN ('node', 'cli')";
 /** After so long an act counts for half. */
 export const HALF_LIFE = 60 * DAY;
 

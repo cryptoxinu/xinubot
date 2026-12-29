@@ -1,12 +1,11 @@
 import type { QuestionCard, WayWeek } from '@xinu/proto';
 import { dayAfter, dayIn, midnightOf } from '../connectors/calendar/time.ts';
 import type { Reader } from '../engine/rows.ts';
-import { IN_HAND } from '../gateway/owner-act.ts';
 import { aboutOf, isSameQuestion } from './choose.ts';
-import { LEARNS_FOR } from './types.ts';
+import { LEARNS_FOR, TEACHES } from './types.ts';
 
 const WEEKS = 8;
-const THEIRS = `(SELECT id FROM devices WHERE ${IN_HAND})`;
+const THEIRS = `(SELECT id FROM devices WHERE ${TEACHES})`;
 
 /**
  * What came of the work of the bots in each of the last weeks, the oldest first: how many drafts went out as they were

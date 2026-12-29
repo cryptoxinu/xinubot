@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deriveWays } from '../../src/ways/derive.ts';
+import { keyText } from '../../src/ways/types.ts';
 import { DAY, PHONE, waysLab } from './support/lab.ts';
 
 const ACTS = 18_000;
@@ -64,12 +65,35 @@ test('ways.fast: after a year of work a message waits no longer for it than 50 m
       context: { recipients: [{ handle: i % 9 === 0 ? 'omar@example.com' : `p${i % PEOPLE}@example.com` }] },
     });
   }
+  // Beside all that, once a week: a no to one person, a no to one kind of act, and an answer within the hour to another.
+  const nora = s.person('Nora Lind', 'nora@example.com');
+  s.person('Pavel Orlov', 'pavel@example.com');
+  for (let week = 1; week <= 12; week += 1) {
+    s.event({ at: '2026-03-04T11:00', decision: 'deny', with: ['nora@example.com'], daysAgo: week * 7 });
+    const bin = s.event({ at: '2026-03-04T11:00', decision: 'deny', daysAgo: week * 7 });
+    s.sql("UPDATE actions SET tool = 'files', operation = 'trash', target = '{}' WHERE id = ?", bin);
+    const [card, made] = [s.newId('crd'), now - week * 7 * DAY];
+    s.put('cards', {
+      ...{ id: card, thread_id: threadId, kind: 'draft', state: 'resolved', created_by: 'engine' },
+      ...{ created_at: made, resolved_by: PHONE, resolved_at: made + 600_000 },
+    });
+    s.put('drafts', {
+      ...{ id: s.newId('drf'), card_id: card, thread_id: threadId, run_id: runId, space: 'work' },
+      ...{ channel: 'mail', state: 'sent', newest_message_id: 'm1', created_at: made },
+      context: { recipients: [{ handle: 'Pavel@Example.com' }] },
+    });
+  }
   const chat = { threadId, runId };
   for (let i = 0; i < QUESTIONS; i += 1)
     s.asked({
       ...{ prompt: `Which train to town ${i} shall I book?`, options: ['Slow, €19', 'Fast, €49'], chat },
       ...{ answer: i % 3 === 0 ? 'Fast, €49' : 'Slow, €19', daysAgo: (i * 170) / QUESTIONS },
     });
+  const steady: [string, RegExp][] = [
+    ['Nora invites me, shall I accept the meeting?', /They turn down meetings with Nora Lind/],
+    ['Which mails should I answer first? Pavel wrote too.', /They answer Pavel Orlov within the hour/],
+  ];
+  for (const [words, habit] of steady) assert.match(s.given(words).text, habit);
   for (const words of [
     'Set up a meeting with Omar and answer his mail',
     'Move the files, book a train to town 7 and find a time for a call with Omar',
@@ -90,7 +114,8 @@ test('ways.fast: after a year of work a message waits no longer for it than 50 m
   const from = performance.now();
   const { signs } = s.known();
   t.diagnostic(`the page: ${(performance.now() - from).toFixed(1)} ms for ${signs.length} signs`);
-  assert.ok(deriveWays(signs, now).length > 0);
+  const ways = deriveWays(signs, now).map((w) => keyText(w.key));
+  for (const key of [`meets@${nora}`, 'do:files.trash']) assert.ok(ways.includes(key), `${key} on the page`);
 });
 
 test('ways.fast: no search before a run walks all acts, drafts, cards or messages', (t) => {

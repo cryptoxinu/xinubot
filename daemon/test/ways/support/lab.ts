@@ -3,7 +3,7 @@ import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../../src/engine/rows.ts';
 import type { SqlDriver } from '../../../src/store/driver.ts';
 import { openDatabase } from '../../../src/store/driver-node-sqlite.ts';
-import { speaksSensitive } from '../../../src/memory/files.ts';
+import { speaksSensitive, staysWithOne } from '../../../src/memory/files.ts';
 import type { People } from '../../../src/memory/people.ts';
 import { StoredPeople } from '../../../src/memory/people.ts';
 import { Stems } from '../../../src/memory/retrieve/stems.ts';
@@ -193,8 +193,8 @@ export function waysLab(t: TestContext): WaysLab {
   };
   s.look = (fn, space = 'work', within) => {
     const work = (r: Reader) => {
-      const { personOf, nameOf } = peopleIn(r, s.people, space);
-      return fn(r, { r, space, personOf, now: clock.now(), zone: 'UTC' }, nameOf);
+      const { personOf, whom, nameOf } = peopleIn(r, s.people, space);
+      return fn(r, { r, space, personOf, whom, now: clock.now(), zone: 'UTC' }, nameOf);
     };
     return within === undefined ? store.readTx(work) : work(within);
   };
@@ -225,6 +225,7 @@ export function waysLab(t: TestContext): WaysLab {
     givenTo(r, {
       ...{ runId, bot, space, words, now: clock.now(), zone: 'UTC', people: s.people },
       isSensitive: (x, text) => speaksSensitive(x, stems, text),
+      staysWithOne,
     });
   s.given = (words, o) => store.readTx((r) => s.givenIn(r, words, o));
   return s;

@@ -2,17 +2,22 @@ import type { JsonObject, QuestionCard } from '@xinu/proto';
 import { type EventTime, localIn, utcOf } from '../connectors/calendar/time.ts';
 import type { EventChanges } from '../connectors/calendar/index.ts';
 import type { Reader } from '../engine/rows.ts';
-import { IN_HAND } from '../gateway/owner-act.ts';
 import { HIDDEN, saysForgotten } from '../memory/tombstones.ts';
 import { answerSigns } from './answers.ts';
 import { DOES, suggests } from './words.ts';
-import { type Key, type Sign, type WayArea, LEARNS_FOR, areaOf } from './types.ts';
+import { type Key, type Sign, type WayArea, LEARNS_FOR, TEACHES, areaOf } from './types.ts';
 
-/** So many of the newest acts of a kind are read, and of the acts of one tool. More of them say nothing else. */
+/** So many of the newest rows of a kind are read. More of them say nothing else. */
 const MOST = 300;
+/** Of the acts of one tool and operation: so many of the newest, and so many of each slice of the half year. */
+const NEWEST = 60;
+const SLICE = 2 * 86_400_000;
+const OF_A_SLICE = 3;
+/** Of what has to do with one person: a habit of every week is seen in these, however much there is with others. */
+const OF_A_PERSON = 16;
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
-const THEIRS = `(SELECT id FROM devices WHERE ${IN_HAND})`;
+const THEIRS = `(SELECT id FROM devices WHERE ${TEACHES})`;
 /** A chat that is private to a device teaches nothing (R-695, point 1). */
 const OPEN = 'h.private_to IS NULL';
 
@@ -23,6 +28,8 @@ export interface Look {
   zone: string;
   /** The person behind an address or an id, as they are called now. Null: nobody of the address book. */
   personOf: (handleOrId: string) => string | null;
+  /** All who are asked about: for a run those whom its words name. */
+  whom: () => { addresses: readonly string[]; ids: readonly string[] };
 }
 /** What is asked for. `tools`: of a run, whose words are about these. Without it all is read, for the page. */
 export interface Wanted {
@@ -79,33 +86,89 @@ function eventSigns(l: Look, target: Aimed, isYes: boolean, by: Pick<Sign, 'at' 
   return signs;
 }
 
-const toolsIn = (l: Look): string[] =>
+/**
+ * Acts of which the owner had a say: what the policy let a bot do by itself is no act of theirs. The index
+ * `actions_of_theirs` has the same words.
+ */
+const ASKED = `(authorised_by IS NULL OR authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*'
+  OR facts ->> '$.order' IS NOT NULL)`;
+/** The kinds of acts of a tool. For a run those that a habit can be of, and for the page all that there are. */
+const operationsIn = (l: Look, { areas, tools }: Wanted): { tool: string; operation: string }[] => {
+  if (tools === undefined)
+    return l.r
+      .prepare(`SELECT DISTINCT tool, operation FROM actions WHERE space = ? AND ${ASKED}`)
+      .all([l.space])
+      .map((a) => ({ tool: String(a['tool']), operation: String(a['operation']) }));
+  const wanted = new Set([...(areas.includes('scheduling') ? ['calendar'] : []), ...tools]);
+  return Object.keys(DOES)
+    .map((what) => what.split('.'))
+    .flatMap(([tool = '', operation = '']) => (wanted.has(tool) ? [{ tool, operation }] : []));
+};
+/**
+ * The numbers of the acts of one kind that are read: the newest, and of every two days before them a few. So a habit of
+ * every week counts beside hundreds of other acts, and no act of another kind takes its place.
+ */
+function spread(l: Look, { tool, operation }: { tool: string; operation: string }, since: number): number[] {
+  const some = l.r.prepare(
+    `SELECT rowid AS n FROM actions WHERE space = ? AND tool = ? AND operation = ? AND ${ASKED}
+       AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT ?`,
+  );
+  const of = (from: number, to: number, most: number): number[] =>
+    some.all([l.space, tool, operation, from, to, most]).map((a) => Number(a['n']));
+  const newest = of(since, Number.MAX_SAFE_INTEGER, NEWEST);
+  if (newest.length < NEWEST) return newest;
+  const slices = Array.from({ length: Math.ceil((l.now - since) / SLICE) }, (_, i) => l.now - i * SLICE);
+  return [...newest, ...slices.flatMap((to) => of(Math.max(since, to - SLICE), to, OF_A_SLICE))];
+}
+/** Those with one of the people who are asked about among the first three guests: more than three say nothing of one. */
+function withPeople(l: Look, since: number): number[] {
+  const { addresses } = l.whom();
+  return [0, 1, 2].flatMap((i) => {
+    const some = l.r.prepare(
+      `SELECT rowid AS n FROM actions WHERE space = ? AND tool = 'calendar' AND target ->> '$.attendees[${i}]' = ?
+         AND created_at >= ? AND ${ASKED} ORDER BY created_at DESC LIMIT ${OF_A_PERSON}`,
+    );
+    return addresses.flatMap((a) => some.all([l.space, a, since]).map((x) => Number(x['n'])));
+  });
+}
+/** What they undid, also of the acts that nobody asked them about. */
+const undoneOf = (l: Look, tools: readonly string[], since: number): number[] =>
   l.r
-    .prepare('SELECT DISTINCT tool FROM actions WHERE space = ?')
-    .all([l.space])
-    .map((a) => String(a['tool']));
+    .prepare(
+      `SELECT a.rowid AS n FROM way_presses w JOIN cards c ON c.id = w.ref JOIN actions a ON a.id = c.action_id
+       WHERE w.kind = 'undo' AND w.created_at >= ?1 AND a.space = ?2 AND a.created_at >= ?1
+         AND a.tool IN (SELECT value FROM json_each(?3)) ORDER BY w.created_at DESC LIMIT ${NEWEST}`,
+    )
+    .all([since, l.space, JSON.stringify(tools)])
+    .map((a) => Number(a['n']));
+
 /** Cards that they signed or declined, what they ordered in their own words, and what they undid. */
-const acts: Take = (l, since, { areas, tools }) =>
-  (tools === undefined
-    ? toolsIn(l)
-    : [...new Set([...(areas.includes('scheduling') ? ['calendar'] : []), ...tools])]
-  ).flatMap((tool) => actsWith(l, tool, since));
-function actsWith(l: Look, tool: string, since: number): Sign[] {
+const acts: Take = (l, since, wanted) => {
+  const kinds = operationsIn(l, wanted);
+  const tools = [...new Set(kinds.map((k) => k.tool))];
+  const all = new Set([...kinds.flatMap((k) => spread(l, k, since)), ...undoneOf(l, tools, since)]);
+  const ofPeople = tools.includes('calendar') ? withPeople(l, since).filter((n) => !all.has(n)) : [];
+  return [
+    ...actSigns(l, [...all]),
+    // They were looked for by name, so they say something of that person, and nothing of the usual times.
+    ...actSigns(l, [...new Set(ofPeople)]).filter((s) => s.key.person !== undefined),
+  ];
+};
+function actSigns(l: Look, numbers: readonly number[]): Sign[] {
   const rows = l.r
     .prepare(
-      `SELECT act.id, act.operation, act.target, act.offer, h.id AS thread, p.decision,
+      `SELECT act.id, act.tool, act.operation, act.target, act.offer, h.id AS thread, p.decision,
          coalesce(p.created_at, act.created_at) AS at, act.facts ->> '$.order' AS ordered,
          (SELECT max(w.created_at) FROM cards c JOIN way_presses w ON w.ref = c.id AND w.kind = 'undo'
             WHERE c.action_id = act.id AND w.device_id IN ${THEIRS}) AS undone
-       FROM (SELECT id, run_id, operation, target, offer, facts, created_at FROM actions
-           WHERE space = ?1 AND tool = ?2 AND created_at >= ?3 ORDER BY created_at DESC LIMIT ${MOST}) act
+       FROM json_each(?) num CROSS JOIN actions act ON act.rowid = num.value
          JOIN runs x ON x.id = act.run_id JOIN threads h ON h.id = x.thread_id
          LEFT JOIN approvals p ON p.id = (SELECT q.id FROM approvals q WHERE q.action_id = act.id
            AND q.device_id IN ${THEIRS} ORDER BY q.rowid DESC LIMIT 1)
        WHERE ${OPEN} AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.action_id = act.id)
          AND (p.id IS NOT NULL OR ordered IS NOT NULL OR undone IS NOT NULL)`,
     )
-    .all([l.space, tool, since]);
+    .all([JSON.stringify(numbers)]);
   return rows.flatMap((row): Sign[] => {
     const target = parsed<JsonObject>(row['target']) ?? {};
     if ('purged' in target) return [];
@@ -116,6 +179,7 @@ function actsWith(l: Look, tool: string, since: number): Sign[] {
       ...{ at: undone ? Number(row['undone']) : Number(row['at']), ref: String(row['id']) },
       threadId: String(row['thread']),
     };
+    const tool = text(row['tool']);
     const what = `${tool}.${text(row['operation'])}`;
     // What they ordered themselves is no answer to something that a bot wanted.
     const isAnswer = decision !== null || (undone && row['ordered'] === null);
@@ -132,16 +196,22 @@ function actsWith(l: Look, tool: string, since: number): Sign[] {
   });
 }
 
+/** Questions of money, and others in which a time or a length can stand. Neither kind takes the place of the other. */
+const MONEY = `(c.body GLOB '*[€$£]*' OR ${['eur', 'usd', 'dollar', 'gbp', 'pound', 'chf'].map((x) => `c.body LIKE '%${x}%'`).join(' OR ')})`;
+const TIME = `(NOT ${MONEY} AND (c.body GLOB '*[0-9]*' OR c.body LIKE '%hour%'))`;
 const answers: Take = (l, since) => {
   const isForgotten = saysForgotten(l.r, l.space);
-  return l.r
-    .prepare(
-      `SELECT c.id, c.body, c.resolved_at, h.id AS thread FROM cards c JOIN threads h ON h.id = c.thread_id
-       WHERE c.kind = 'question' AND c.created_at >= ?2 AND h.space = ?1 AND ${OPEN} AND c.created_by = 'bot'
-         AND c.state = 'resolved' AND c.resolved_by IN ${THEIRS} AND c.id NOT IN (${HIDDEN})
-       ORDER BY c.created_at DESC LIMIT ${MOST}`,
+  return [MONEY, TIME]
+    .flatMap((kind) =>
+      l.r
+        .prepare(
+          `SELECT c.id, c.body, c.resolved_at, h.id AS thread FROM cards c JOIN threads h ON h.id = c.thread_id
+           WHERE c.kind = 'question' AND c.created_at >= ?2 AND h.space = ?1 AND ${OPEN} AND c.created_by = 'bot'
+             AND c.state = 'resolved' AND c.resolved_by IN ${THEIRS} AND c.id NOT IN (${HIDDEN}) AND ${kind}
+           ORDER BY c.created_at DESC LIMIT ${MOST}`,
+        )
+        .all([l.space, since]),
     )
-    .all([l.space, since])
     .flatMap((c) => {
       const body = parsed<QuestionCard>(c['body']);
       if (body === null || typeof body.prompt !== 'string') return [];
@@ -154,6 +224,21 @@ const answers: Take = (l, since) => {
 export const bucketOf = (tookMs: number): string =>
   tookMs <= HOUR ? 'hour' : tookMs <= 24 * HOUR ? 'day' : 'later';
 
+/** The newest rows of a table, and beside them those of each of the people who are asked about. */
+function newestAnd(l: Look, since: number, table: string, where: string, whose: string): string {
+  const some = (more: string, most: number) =>
+    l.r.prepare(
+      `SELECT rowid AS n FROM ${table} WHERE space = ? AND created_at >= ? AND ${where}${more}
+       ORDER BY created_at DESC LIMIT ${most}`,
+    );
+  const ofOne = some(` AND ${whose} = ? COLLATE NOCASE`, OF_A_PERSON);
+  const rows = [
+    ...some('', MOST).all([l.space, since]),
+    ...l.whom().addresses.flatMap((a) => ofOne.all([l.space, since, a])),
+  ];
+  return JSON.stringify([...new Set(rows.map((x) => Number(x['n'])))]);
+}
+
 /** Whom they answer, and how soon. One that they threw away was turned down. One that lapsed was perhaps never seen. */
 const drafts: Take = (l, since) =>
   l.r
@@ -163,11 +248,16 @@ const drafts: Take = (l, since) =>
          c.resolved_by IN ${THEIRS} AS by_them,
          (SELECT max(p.created_at) FROM approvals p WHERE p.action_id = d.action_id AND p.decision <> 'deny'
             AND p.device_id IN ${THEIRS}) AS signed
-       FROM drafts d JOIN threads h ON h.id = d.thread_id JOIN cards c ON c.id = d.card_id
-       WHERE d.space = ?1 AND ${OPEN} AND d.created_at >= ?2 AND d.state IN ('sent', 'discarded')
-       ORDER BY d.created_at DESC LIMIT ${MOST}`,
+       FROM json_each(?) num CROSS JOIN drafts d ON d.rowid = num.value
+         JOIN threads h ON h.id = d.thread_id JOIN cards c ON c.id = d.card_id
+       WHERE ${OPEN}`,
     )
-    .all([l.space, since])
+    .all([
+      newestAnd(
+        ...([l, since, 'drafts', "state IN ('sent', 'discarded')"] as const),
+        "context ->> '$.recipients[0].handle'",
+      ),
+    ])
     .flatMap((d): Sign[] => {
       const recipients = parsed<{ handle: string }[]>(d['recipients']) ?? [];
       const [one, ...more] = recipients;
@@ -193,13 +283,18 @@ const drafts: Take = (l, since) =>
 const edits: Take = (l, since) =>
   l.r
     .prepare(
-      `SELECT e.id, e.kind, e.created_at, e.recipients, a.size AS was, b.size AS now, h.id AS thread FROM style_events e
+      `SELECT e.id, e.kind, e.created_at, e.recipients, a.size AS was, b.size AS now, h.id AS thread, num.key AS place
+       FROM json_each(?) num CROSS JOIN style_events e ON e.rowid = num.value
          JOIN drafts d ON d.id = e.draft_id JOIN threads h ON h.id = d.thread_id JOIN blobs a ON a.sha256 = e.draft_blob
          LEFT JOIN blobs b ON b.sha256 = e.final_blob
-       WHERE e.space = ?1 AND ${OPEN} AND e.created_at >= ?2 AND e.kind <> 'discarded' AND e.origin = 'owner'
-       ORDER BY e.created_at DESC LIMIT ${MOST}`,
+       WHERE ${OPEN}`,
     )
-    .all([l.space, since])
+    .all([
+      newestAnd(
+        ...([l, since, 'style_events', "kind <> 'discarded' AND origin = 'owner'"] as const),
+        "recipients ->> '$[0]'",
+      ),
+    ])
     .flatMap((e): Sign[] => {
       const share = typeof e['now'] === 'number' && Number(e['was']) > 0 ? e['now'] / Number(e['was']) : 1;
       const side = share <= 0.8 ? 'shorter' : share >= 1.25 ? 'longer' : 'same';
@@ -207,7 +302,8 @@ const edits: Take = (l, since) =>
       const to = parsed<string[]>(e['recipients']) ?? [];
       const person = to.length === 1 ? l.personOf(to[0] ?? '') : null;
       return [
-        { key: { name: 'words' }, side, ...by },
+        // Those behind the newest were looked for by name.
+        ...(Number(e['place']) < MOST ? [{ key: { name: 'words' as const }, side, ...by }] : []),
         ...(person === null ? [] : [{ key: { name: 'words' as const, person }, side, ...by }]),
       ];
     });
@@ -215,11 +311,11 @@ const edits: Take = (l, since) =>
 const suggestions: Take = (l, since) =>
   l.r
     .prepare(
-      `SELECT p.id, p.kind, p.state, c.resolved_at, h.id AS thread FROM cards c JOIN threads h ON h.id = c.thread_id
+      `SELECT * FROM (SELECT p.id, p.kind, p.state, c.resolved_at, h.id AS thread,
+         row_number() OVER (PARTITION BY p.kind ORDER BY c.rowid DESC) AS place FROM cards c JOIN threads h ON h.id = c.thread_id
          JOIN proposals p ON p.id = c.body ->> '$.proposalId'
        WHERE c.kind = 'proposal' AND c.created_at >= ?2 AND h.space = ?1 AND ${OPEN} AND c.resolved_at IS NOT NULL
-         AND p.state IN ('accepted', 'rejected') AND p.decided_by IN ${THEIRS}
-       ORDER BY c.created_at DESC LIMIT ${MOST}`,
+         AND p.state IN ('accepted', 'rejected') AND p.decided_by IN ${THEIRS}) WHERE place <= ${NEWEST}`,
     )
     .all([l.space, since])
     .flatMap((p): Sign[] => {
@@ -252,14 +348,15 @@ const takeovers: Take = (l, since) => {
 };
 
 /** Mails from before, looked at once when the owner asked for it. Of an account that is gone they count no more. */
-const past: Take = (l, since) =>
-  l.r
-    .prepare(
-      `SELECT p.ref, p.entity_id, p.took_ms, p.created_at FROM way_past p JOIN accounts a ON a.id = p.account_id
-       WHERE p.space = ?1 AND a.space = ?1 AND a.state <> 'removing' AND p.created_at >= ?2
-       ORDER BY p.created_at DESC LIMIT ${MOST}`,
-    )
-    .all([l.space, since])
+const past: Take = (l, since) => {
+  const some = l.r.prepare(
+    `SELECT p.ref, p.entity_id, p.took_ms, p.created_at FROM way_past p JOIN accounts a ON a.id = p.account_id
+     WHERE p.space = ?1 AND p.entity_id = ?2 AND a.space = ?1 AND a.state <> 'removing' AND p.created_at >= ?3
+     ORDER BY p.created_at DESC LIMIT ${OF_A_PERSON}`,
+  );
+  return l
+    .whom()
+    .ids.flatMap((id) => some.all([l.space, id, since]))
     .flatMap((p): Sign[] => {
       const person = l.personOf(String(p['entity_id']));
       if (person === null) return [];
@@ -272,6 +369,7 @@ const past: Take = (l, since) =>
           : []),
       ];
     });
+};
 
 const FROM: readonly { take: Take; areas: readonly WayArea[] }[] = [
   { take: acts, areas: ['scheduling', 'asking'] },

@@ -1,10 +1,11 @@
 -- How the owner decides is read from the rows that hold their acts (R-695). Here is only what no such row holds, as ids,
 -- codes and numbers.
--- What the owner said of one way or of an area, and which questions code has asked already.
+-- What the owner said of one way or of an area, which questions code has asked already, and of an answer in their own words
+-- whether the reading found that the other bots may know it.
 CREATE TABLE way_marks (
   space TEXT NOT NULL,
   key TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('removed', 'off', 'asked', 'talking', 'talked', 'looked')),
+  state TEXT NOT NULL CHECK (state IN ('removed', 'off', 'asked', 'talking', 'talked', 'looked', 'everyday', 'own')),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (space, key, state)
 ) STRICT;
@@ -16,6 +17,7 @@ CREATE TABLE way_presses (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (ref, kind)
 ) STRICT;
+CREATE INDEX way_presses_by_age ON way_presses (kind, created_at);
 -- Which ways a run was given, with their numbers as they were then, for "why did you do it this way?".
 CREATE TABLE way_uses (
   run_id TEXT PRIMARY KEY,
@@ -34,4 +36,4 @@ CREATE TABLE way_past (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, ref)
 ) STRICT;
-CREATE INDEX way_past_by_space ON way_past (space, created_at);
+CREATE INDEX way_past_by_person ON way_past (space, entity_id, created_at);

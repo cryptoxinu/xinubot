@@ -182,7 +182,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `deliveries` | `occurrence_id`, `card_id`, `dedupe_key` (unique), `delivered_at?`, `seen_at?` |
 | `attention_log` | `id`, `item_id`, `bot?`, `space?`, `kind`, `asked` (row, card, notify, urgent), `channel` (the same), `until?`, `reason?`. One row for each decision of `Attention.offer`: ids and codes, no text, kept 30 days |
 | `attention_rates` | `space`, `kind`, `class` (a digest; primary key the three), `word` (less, never). What the owner wants less of (R-440) |
-| `way_marks` | `space`, `key`, `state` (removed, off, asked, talking, talked, looked; primary key the three). What the owner said of a way in which they decide, or of an area, and what code has asked or looked at (R-695) |
+| `way_marks` | `space`, `key`, `state` (removed, off, asked, talking, talked, looked, everyday, own; primary key the three). What the owner said of a way in which they decide, or of an area, what code has asked or looked at, and whether the reading found an answer on a card to be everyday (R-695, R-696) |
 | `way_presses` | `ref`, `kind` (undo, takeover; primary key the two), `device_id`. That the owner pressed Undo on a card or took over from a run |
 | `way_uses` | `run_id` (primary key), `space`, `ways` (keys, sides and counts, no text). What a run was given, kept 62 days |
 | `way_past` | `account_id`, `ref` (a digest; primary key the two), `space`, `entity_id`, `took_ms?`. How long a past mail waited for the owner's answer; none: it got none. Kept 180 days |

@@ -105,6 +105,9 @@ export function keepUsed(t: Tx, runId: string, space: string, used: readonly Use
 export function forgetOld(t: Tx, now: number, learnsFor: number): void {
   t.prepare('DELETE FROM way_uses WHERE created_at < ?').run([now - MOST_AGE]);
   t.prepare('DELETE FROM way_presses WHERE created_at < ?').run([now - learnsFor]);
+  t.prepare("DELETE FROM way_marks WHERE state IN ('everyday', 'own') AND created_at < ?").run([
+    now - learnsFor,
+  ]);
   t.prepare(
     `DELETE FROM way_past WHERE created_at < ? OR account_id NOT IN (SELECT id FROM accounts)
        OR entity_id NOT IN (SELECT id FROM entities)`,

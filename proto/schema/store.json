@@ -1975,7 +1975,7 @@
         "key": { "type": "text", "mark": "metadata" },
         "state": {
           "type": "text",
-          "values": ["removed", "off", "asked", "talking", "talked", "looked"],
+          "values": ["removed", "off", "asked", "talking", "talked", "looked", "everyday", "own"],
           "mark": "metadata"
         },
         "created_at": { "type": "integer", "mark": "metadata" }

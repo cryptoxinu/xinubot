@@ -26,7 +26,8 @@ import type { NameOf } from './words.ts';
 const HEAD = 'way/';
 export const predicateFor = (key: Key): string => `${HEAD}${keyText(key)}`;
 
-export type MarkState = 'removed' | 'off' | 'asked' | 'talking' | 'talked' | 'looked';
+/** `everyday`, `own`: of an answer in their own words, whether the reading found that other bots may know it. */
+export type MarkState = 'removed' | 'off' | 'asked' | 'talking' | 'talked' | 'looked' | 'everyday' | 'own';
 export const marksOf = (r: Reader, space: string, state: MarkState): Map<string, number> =>
   new Map(
     r
@@ -53,6 +54,7 @@ export const removedAll = (t: Tx, space: string, now: number): void => {
 export interface Folk {
   personOf: Look['personOf'];
   nameOf: NameOf;
+  whom: Look['whom'];
   /** Whether there is anybody to find. */
   hasAny: boolean;
 }
@@ -102,6 +104,19 @@ export function peopleIn(
       return found;
     },
     nameOf: (id) => get(id)?.name ?? null,
+    whom() {
+      const ids = new Set((meant ?? people?.all(r, ctx) ?? []).map((p) => p.entityId));
+      // What was kept of somebody before two entries became one stands under the old id.
+      const merged = r
+        .prepare('SELECT id FROM entities WHERE space = ? AND merged_into IS NOT NULL')
+        .all([space])
+        .map((p) => String(p['id']))
+        .filter((id) => ids.has(get(id)?.entityId ?? ''));
+      return {
+        addresses: [...addresses()].flatMap(([address, id]) => (id === null ? [] : [address])),
+        ids: [...ids, ...merged],
+      };
+    },
     hasAny: meant === null || meant.length > 0,
   };
 }

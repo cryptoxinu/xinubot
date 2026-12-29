@@ -28,6 +28,7 @@ import {
 } from './asking.ts';
 import { forgetOld, forgetUsed, keepUsed } from './block.ts';
 import { answeredIn, correctedIn, isEarlier } from './earlier.ts';
+import { dueAnswers, keepRead } from './everyday.ts';
 import {
   type Known,
   knownIn,
@@ -64,8 +65,8 @@ export function waysModule(): DaemonModule {
     wants: ['people', 'memoryService', 'mail'],
     wire(h) {
       const lookFor = (r: Reader, space: string): { look: Look; nameOf: NameOf } => {
-        const { personOf, nameOf } = peopleIn(r, h.optional('people'), space);
-        return { look: { r, space, personOf, now: h.clock.now(), zone: ownerZone(r) }, nameOf };
+        const { personOf, whom, nameOf } = peopleIn(r, h.optional('people'), space);
+        return { look: { r, space, personOf, whom, now: h.clock.now(), zone: ownerZone(r) }, nameOf };
       };
       const keeps: Keeps = {
         write: (t, f) => h.port('memoryService').writeIn(t, f),
@@ -77,6 +78,16 @@ export function waysModule(): DaemonModule {
       const known = (r: Reader, space: string): Known => knownIn(lookFor(r, space).look);
       const said = (r: Reader, space: string): Said[] => saidOf(r, lookFor(r, space).look);
 
+      if (h.optional('memoryService') !== null)
+        h.extend('memoryService', (m) => {
+          m.onAnswers({
+            due: (r, threadId) =>
+              dueAnswers(r, { threadId, now: h.clock.now(), staysWithOne: m.staysWithOne(r) }),
+            read(t, answers, everyday) {
+              keepRead(t, answers, everyday, h.clock.now());
+            },
+          });
+        });
       onOwnerPress((t, p) => {
         t.prepare(
           `INSERT INTO way_presses (ref, kind, device_id, created_at) VALUES (?, ?, ?, ?)
@@ -164,7 +175,7 @@ export function waysModule(): DaemonModule {
           .all([space])
           .map((b) => String(b['bot']));
         return {
-          asked: answeredIn(r, from, () => true),
+          asked: answeredIn(r, from),
           corrected: bots.flatMap((bot) => correctedIn(r, from, bot)),
         };
       };
@@ -218,7 +229,7 @@ export function waysModule(): DaemonModule {
             forgetUsed(t, space);
             t.prepare('DELETE FROM way_past WHERE space = ?').run([space]);
             t.prepare(
-              "DELETE FROM way_marks WHERE space = ? AND state IN ('talking', 'talked', 'looked')",
+              "DELETE FROM way_marks WHERE space = ? AND state IN ('talking', 'talked', 'looked', 'everyday', 'own')",
             ).run([space]);
             return removedAll(t, space, now);
           case 'area': {
@@ -277,6 +288,7 @@ function given(h: Host, runId: string, words: string): { ways: string; labels: L
     givenTo(r, {
       ...{ runId, bot, space, words, now, zone: ownerZone(r), people: h.optional('people') },
       isSensitive: (x, said) => h.port('memoryService').isSensitive(x, said),
+      staysWithOne: (x) => h.port('memoryService').staysWithOne(x),
     }),
   );
   h.store.tx((t) => {
