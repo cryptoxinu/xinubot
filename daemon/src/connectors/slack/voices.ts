@@ -56,18 +56,19 @@ async function talkOf({ slack }: VoiceParts, c: Credentials, a: Account, ref: Sl
   if (named === null ? !thread.some((m) => m.ts === ref.ts) : named.threadTs !== ref.threadTs)
     throw new XinuError('not_found', 'there is no such message in this thread');
   if (thread.length > 1 || of.kind !== 'dm') {
-    const [first, ...rest] = thread;
-    const all = named === null || first === undefined ? thread : [first, named, ...rest];
+    // Of a first message that was deleted nothing is left to show, and the thread goes on without it.
+    const begins = thread[0]?.ts === ref.threadTs ? 1 : 0;
+    const all = named === null ? thread : [...thread.slice(0, begins), named, ...thread.slice(begins)];
     const holes: [number, number | null][] =
       named === null
-        ? [[1, leftOut]]
+        ? [[begins, leftOut]]
         : [
-            [1, null],
-            [2, null],
+            [begins, null],
+            [begins + 1, null],
           ];
     return { of, all, holes: new Map(holes), must: [ref.threadTs, ref.ts] };
   }
-  const page = await slack.api.read(c, a.id, 'conversations.history', { channel: of.id, limit: TALK });
+  const page = await slack.historyPage(c, a, { channel: of.id, limit: TALK });
   const newest = await slack.read(c, a, of, listIn(page, 'messages'));
   const isThere = newest.some((m) => m.ts === ref.ts);
   return isThere
@@ -109,7 +110,7 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
           all.filter((m) => m.isOwn && m.text !== '').toReversed();
         const found = ref === null ? [] : own((await p.slack.threadOf(c, a, of, ref.threadTs)).all);
         if (found.length < MOST_OWN) {
-          const page = await p.slack.api.read(c, a.id, 'conversations.history', {
+          const page = await p.slack.historyPage(c, a, {
             ...{ channel: id, limit: LOOKED_AT },
           });
           const before = own(await p.slack.read(c, a, of, listIn(page, 'messages')));
@@ -189,7 +190,8 @@ export const slackTargets = (p: VoiceParts): TargetBuilder => ({
       const now = await readersOf(p.slack, c, a, conversation);
       const root = ref === null ? null : await p.slack.message(c, a, now.of, ref.threadTs);
       if (ref !== null) {
-        if (root === null || root.threadTs !== null)
+        // A thread outlives its first message: a reply that still stands in it shows that it is there.
+        if (root === null ? ref.ts === ref.threadTs : root.threadTs !== null)
           throw new XinuError('not_found', 'there is no such thread in this conversation');
         if (
           ref.ts !== ref.threadTs &&
