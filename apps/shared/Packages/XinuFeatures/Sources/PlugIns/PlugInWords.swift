@@ -6,7 +6,7 @@ import XinuSync
 /// What the app says about plug-ins. Every word of their authors stands apart from these.
 enum PlugInWords {
   static let title = "Plug-ins"
-  static let card = "Skills that others wrote"
+  static let card = "More that your bots can do"
   static let promise = "Nothing in it runs, and nothing is on before you say so."
   static let answered = "This was answered already, or it is no longer asked."
   static let notYet = "Not yet: programs run only once Xinu Bot has a closed-off place for them."
@@ -26,7 +26,7 @@ enum PlugInWords {
       guard !skills.isEmpty else { return "Nothing in it can be turned on yet" }
       let on = skills.count(where: \.enabled)
       if on == 0 { return "Nothing is on" }
-      return "\(on) of \(several(skills.count, "skill", "skills")) on"
+      return "\(on) of \(skills.count) on"
     }
   }
 

@@ -1,5 +1,4 @@
 import type {
-  ApprovalBody,
   CardAnswerRequest,
   CardNotifyAnswer,
   CardRecord,
@@ -299,8 +298,9 @@ export function mountCards(p: Parts): void {
       if (decision === 'deny') decided = port.deny(t, d);
       else {
         if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-        const signed: ApprovalBody = parseSignedBody(authority.body, ['approval']);
-        if (signed.actionId !== actionId || signed.decision !== decision) {
+        const signed = parseSignedBody(authority.body, ['approval', 'approval_series']);
+        const about = signed.kind === 'approval' ? signed.actionId : signed.members[0]?.actionId;
+        if (about !== actionId || signed.decision !== decision) {
           throw new XinuError('approval_mismatch', 'another decision was signed');
         }
         decided = port.decide(t, {
