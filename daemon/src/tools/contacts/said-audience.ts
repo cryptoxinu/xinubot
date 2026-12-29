@@ -5,6 +5,7 @@ import { putNotice } from '../../engine/health.ts';
 import { type Reader, meta } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { People, Person } from '../../memory/people.ts';
+import { staysInside } from '../../memory/rounds.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { ownersMessages } from '../../policy/owners-run.ts';
 import { ownVoiceIn } from '../../runtime/input.ts';
@@ -28,6 +29,8 @@ interface Kept {
 /** The words of a message in which the owner states it, as a second reader has found them. */
 export interface StatedWords {
   messageId: string;
+  entityId: string;
+  name: string;
   words: string;
 }
 export interface SaidAudienceParts {
@@ -59,12 +62,17 @@ export interface OwnersWords {
 }
 const plainly = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
 /** What the owner typed or spoke, on a phone or a Mac, in the messages that this work has read, oldest first. */
-const spoken = (r: Reader, runId: string): { id: string; threadId: string; text: string }[] =>
-  ownersMessages(r, runId).flatMap((m) =>
-    ownVoiceIn(r, m.runId)
-      .filter((x) => x.id === m.messageId)
-      .map(({ id, text }) => ({ id, threadId: m.threadId, text: plainly(text) })),
-  );
+function spoken(r: Reader, runId: string, only?: string): { id: string; threadId: string; text: string }[] {
+  const messages = ownersMessages(r, runId).filter((m) => only === undefined || m.messageId === only);
+  const threads = new Set(messages.map((m) => m.threadId));
+  for (const thread of threads) if (staysInside(r, thread)) threads.delete(thread);
+  const ids = new Map(messages.filter((m) => threads.has(m.threadId)).map((m) => [m.messageId, m.threadId]));
+  if (ids.size === 0) return [];
+  return ownVoiceIn(r, { messageIds: [...ids.keys()] }).flatMap(({ id, text }) => {
+    const threadId = ids.get(id);
+    return threadId === undefined ? [] : [{ id, threadId, text: plainly(text) }];
+  });
+}
 /**
  * The newest message in which these words stand. What the owner passed on from somebody else is not among them, and neither is
  * anything that the bot has read. That they stand there does not say what the owner means by them.
@@ -89,8 +97,9 @@ export function sayAudience(
   w: { runId: string; person: Person; audience: string; by: StatedWords; labels: Labels },
 ): boolean {
   const { person, audience, labels } = w;
-  if (person.audienceConfirmed) return false;
-  const said = spoken(t, w.runId).find((m) => m.id === w.by.messageId);
+  if (person.audienceConfirmed || person.entityId !== w.by.entityId || person.name !== w.by.name)
+    return false;
+  const [said] = spoken(t, w.runId, w.by.messageId);
   const shown = said === undefined ? null : passage(said.text, w.by.words);
   if (said === undefined || shown === null) return false;
   const { entityId } = o.people.says(t, person.entityId, audience);

@@ -35,6 +35,25 @@ async function begun(t: TestContext) {
   const all = () => x.store.readTx((r) => people.all(r, WORK));
   return { x, people, knows, reads, all };
 }
+test('people.restart: a name given after a split survives a manual join and a restart', async (t) => {
+  const { x, people, knows, reads } = await begun(t);
+  const original = knows('Nora Falk', 'falk');
+  const into = knows('Nora Lind', 'lind');
+  const address = handleFrom('other@post.example');
+  x.tx((tx) => people.give(tx, original, address));
+  const other = x.tx((tx) => people.split(tx, original, [address])).entityId;
+  assert.equal(reads(ACCOUNT, card('other', 'Cleo Moss', 'other')), other);
+  x.tx((tx) => people.merge(tx, into, other, 'owner'));
+  const names = () =>
+    x.store.readTx((r) => r.prepare('SELECT name, card_names FROM entities WHERE id = ?').get([other]));
+  const before = names();
+  assert.equal(before?.['name'], 'Cleo Moss');
+  assert.match(String(before?.['card_names']), /Cleo Moss/);
+  await x.crash();
+  assert.deepEqual(names(), before);
+  assert.equal(x.tx((tx) => people.split(tx, into, [address])).name, 'Cleo Moss');
+});
+
 async function forget(x: MemoryTest, ...refs: string[]): Promise<void> {
   const p = x.port('purger');
   const g = await p.gather(refs);

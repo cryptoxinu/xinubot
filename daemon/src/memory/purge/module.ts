@@ -4,7 +4,6 @@ import { idMaker } from '../../ids.ts';
 import { blankDenial, purgeRule } from '../../policy/index.ts';
 import type { DataDir } from '../../store/datadir.ts';
 import { forget } from '../../vault/items.ts';
-import { letGoOfNames } from '../people-handed.ts';
 import { keepOlderJoins } from '../people-store.ts';
 import { DataPurger } from './purger.ts';
 
@@ -67,10 +66,7 @@ export function purgeModule(o: { dir: DataDir }): DaemonModule {
     reconcile(h) {
       unfollow = h.store.onCommit((events) => purger.saw(events));
       // A removal that was under way can take the notes from which this is read.
-      h.store.tx((t) => {
-        keepOlderJoins(t);
-        letGoOfNames(t);
-      });
+      h.store.tx((t) => keepOlderJoins(t));
       return purger.resume();
     },
     async stop() {

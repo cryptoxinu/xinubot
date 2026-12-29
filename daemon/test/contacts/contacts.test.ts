@@ -206,6 +206,66 @@ test('people.audience: who somebody is holds at once when the owner says it, wit
   assert.deepEqual(known(), ['colleague', 1]);
 });
 
+async function audienceCase(t: TestContext) {
+  const words = 'Dana Reed is a customer';
+  const x = await calendarStart(t, {
+    wire: (h) => h.provide('voices', { audiences: () => ['customer'] } as never),
+    readAudience: () => Promise.resolve(words),
+  });
+  const add = (address: string, name = 'Dana Reed', space = 'work') =>
+    x.tx((tx) => x.port('people').ensure(tx, { space }, handleFrom(address), name, 'owner'))?.entityId ??
+    assert.fail('no person');
+  const entityId = add('first@post.example');
+  const ask = async (inside = false) => {
+    const thread = x.thread();
+    if (inside)
+      x.tx((tx) =>
+        tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([x.phone.deviceId, thread]),
+      );
+    const w = await x.atWork({ thread, words });
+    const args = { entityId, audience: 'customer', reason: words, ownerWords: words };
+    const result = await x.tool(w, 'set_audience_proposal', args, 'contacts');
+    await w.end();
+    return result;
+  };
+  const confirmed = () =>
+    x.read((r) =>
+      x
+        .port('people')
+        .all(r, WORK)
+        .filter((p) => p.audienceConfirmed),
+    );
+  return { x, add, ask, confirmed };
+}
+
+test('people.namesakes: the owner is asked once about the particular address', async (t) => {
+  const { x, add, ask, confirmed } = await audienceCase(t);
+  add('second@post.example');
+  await ask();
+  assert.equal(confirmed().length, 0);
+  assert.equal(x.proposed.length, 1);
+  assert.match(x.proposed[0]?.oneLine ?? '', /first@post\.example/);
+});
+
+test('people.namesakes: the same name in another space does not ask a question', async (t) => {
+  const { x, add, ask, confirmed } = await audienceCase(t);
+  add('other@post.example', 'Dana Reed', 'personal');
+  await ask();
+  assert.deepEqual([confirmed().length, x.proposed.length], [1, 0]);
+});
+
+test('people.inside: a private statement stays in the talk without a shared proposal or notice', async (t) => {
+  const { x, ask, confirmed } = await audienceCase(t);
+  const result = await ask(true);
+  assert.equal(confirmed().length, 0);
+  assert.equal(x.proposed.length, 0);
+  assert.equal(
+    x.cards('notice').some((c) => c.body['code'] === 'person_audience'),
+    false,
+  );
+  assert.match(textOf(result), /private chat/);
+});
+
 /** Two rows that the owner has, and the call that asks whether they are one. */
 async function two(t: TestContext) {
   const x = await calendarStart(t);

@@ -7,6 +7,8 @@ import { shownHandle } from '../../connectors/shared/handles.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { FromCard, People, Person } from '../../memory/people.ts';
+import { canBeOne } from '../../memory/people-cards.ts';
+import { staysInside } from '../../memory/rounds.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { plain } from '../../voices/normalise.ts';
@@ -95,8 +97,7 @@ export function contactsTool(p: ContactsParts): Tool {
         if (value === null) continue;
         const from = { space: ctx.space, account: account.id };
         people.refresh(t, from, value.known, value.all);
-        for (const card of value.cards) {
-          const found = people.ofCard(t, from, card);
+        for (const { card, found } of people.ofCards(t, from, value.cards)) {
           shared.push(...found.shared);
           const both = [found.person, ...found.maybe].flatMap((x) => x?.entityId ?? []);
           ids.push(...both);
@@ -120,8 +121,12 @@ export function contactsTool(p: ContactsParts): Tool {
         ),
       ];
       const more = all.length - shown.length + books.reduce((n, { value }) => n + (value?.more ?? 0), 0);
+      const details = people.shown(t, shown);
       return told(t, ctx, shown, {
-        people: shown.map((x) => ({ ...personFacts(x, of.get(x.entityId)), ...joinedTo(t, x) })),
+        people: shown.map((x) => ({
+          ...personFacts(x, of.get(x.entityId)),
+          ...joinedTo(details.get(x.entityId)?.joinedNames),
+        })),
         ...(more === 0
           ? {}
           : {
@@ -144,8 +149,7 @@ export function contactsTool(p: ContactsParts): Tool {
     });
   }
   /** A name of somebody who was joined to them can be one that the owner means somebody else by. */
-  const joinedTo = (r: Reader, x: Person): JsonObject => {
-    const names = people.shown(r, [x]).get(x.entityId)?.joinedNames ?? [];
+  const joinedTo = (names: readonly string[] = []): JsonObject => {
     return names.length === 0
       ? {}
       : {
@@ -171,7 +175,7 @@ export function contactsTool(p: ContactsParts): Tool {
       const person = inSpace(r, ctx, a.entityId);
       if (person.audienceConfirmed || !p.audiences(r, ctx.space).includes(audience)) return null;
       const found = ownersWords(r, ctx.runId, ownerWords);
-      return found === null ? null : { ...found, name: person.name };
+      return found === null ? null : { ...found, name: person.name, entityId: person.entityId };
     });
     if (asked === null) return null;
     const { runId, threadId, bot, space, stepId } = ctx;
@@ -179,20 +183,36 @@ export function contactsTool(p: ContactsParts): Tool {
       ...{ of: { runId, threadId, bot, space }, stepId, labels: own(ctx) },
       ...{ said: asked.said, name: asked.name, audience },
     });
-    return words === null ? null : { messageId: asked.messageId, words };
+    return words === null
+      ? null
+      : { messageId: asked.messageId, entityId: asked.entityId, name: asked.name, words };
   }
   async function propose(a: ProposalArgs, ctx: ToolContext): Promise<ToolResult> {
+    const inside = () => ({
+      ...said({ note: 'Keep this relationship in this private chat only.' }),
+      labels: own(ctx),
+    });
+    if (read((r) => staysInside(r, ctx.threadId))) return inside();
     const by = await stated(a, ctx);
     const labels = p.labels(ctx.threadId);
     return ctx.commit((t) => {
+      if (staysInside(t, ctx.threadId)) return inside();
       const person = inSpace(t, ctx, a.entityId);
       const choices = p.audiences(t, ctx.space);
       if (!choices.includes(a.audience))
         throw new XinuError('invalid_argument', `say one of: ${choices.join(', ')}`, { field: 'audience' });
       if (person.audienceConfirmed && person.audience === a.audience)
         return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
+      // The reader heard a name, not an id. Check it here in case a namesake arrived while it read.
+      const hasNamesake = t
+        .prepare(
+          "SELECT name FROM entities WHERE kind = 'person' AND space = ? AND merged_into IS NULL AND id <> ?",
+        )
+        .all([ctx.space, person.entityId])
+        .some((row) => canBeOne(person.name, String(row['name'])));
       if (
         by !== null &&
+        !hasNamesake &&
         sayAudience(t, p, { runId: ctx.runId, person, audience: a.audience, by, labels: own(ctx) })
       )
         return {
@@ -217,7 +237,9 @@ export function contactsTool(p: ContactsParts): Tool {
           ...{ threadId: ctx.threadId, runId: ctx.runId, bot: ctx.bot },
         },
         diff: `${person.name}, ${shownHandle(first)}\nSuggested: ${a.audience}\n${reason}${from}\n`,
-        oneLine: `Who is ${person.name} to you?`,
+        oneLine: hasNamesake
+          ? `Is ${person.name} (${shownHandle(first)}) your ${a.audience.replaceAll(/[_-]+/g, ' ')}?`
+          : `Who is ${person.name} to you?`,
       });
       return {
         ...said({ proposalId, note: 'It holds once the owner says yes. Until then nothing has changed' }),
@@ -376,7 +398,8 @@ export function contactsTool(p: ContactsParts): Tool {
         return Promise.resolve(
           read((r) => {
             const person = inSpace(r, ctx, a['entityId'] as string);
-            return told(r, ctx, [person], { ...personFacts(person), ...joinedTo(r, person) });
+            const details = people.shown(r, [person]).get(person.entityId);
+            return told(r, ctx, [person], { ...personFacts(person), ...joinedTo(details?.joinedNames) });
           }),
         );
       if (op === 'set_audience_proposal') return propose(args as ProposalArgs, ctx);

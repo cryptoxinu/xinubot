@@ -16,8 +16,8 @@ import {
   type Holder,
   addressesOn,
   canBeOne,
-  isSameName,
   meantBy,
+  nameKey,
   nameOn,
 } from './people-cards.ts';
 import {
@@ -136,6 +136,7 @@ export interface People {
   ensure(t: Tx, ctx: PeopleContext, h: Handle, name: string | null, origin: Origin): Person | null;
   /** The person of a card in the owner's address book: rows that share an address with it are joined (rule 19). */
   ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard;
+  ofCards(t: Tx, ctx: PeopleContext, cards: readonly ContactCard[]): { card: ContactCard; found: FromCard }[];
   /** Lets go of the addresses that the cards of an address book have no more. `cards`: those of the book that are asked for. */
   refresh(
     t: Tx,
@@ -299,7 +300,13 @@ export class StoredPeople implements People {
     // Whoever is called so today is meant, and not also somebody to whom a record of that name was joined.
     const called = namedLike(people, asked);
     if (called.some((p) => plain(p.name) === plain(asked))) return called;
-    const all = [...people.map((p) => ({ name: p.name, of: p.entityId })), ...names];
+    // Older transfers and manual joins left the same notes. Keep every original name, but a copy of a
+    // current name on a joined record must not redirect even a search by surname to a different person.
+    const current = new Set(called.map((p) => nameKey(p.name)));
+    const all = [
+      ...people.map((p) => ({ name: p.name, of: p.entityId })),
+      ...names.filter((x) => !current.has(nameKey(x.name))),
+    ];
     const found = new Set(namedLike(all, asked).map((x) => x.of));
     return people.filter((p) => found.has(p.entityId));
   }
@@ -390,11 +397,24 @@ export class StoredPeople implements People {
   }
 
   ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
+    return this.#ofCard(t, ctx, card, this.#bareNames(t, ctx));
+  }
+  ofCards(
+    t: Tx,
+    ctx: PeopleContext,
+    cards: readonly ContactCard[],
+  ): { card: ContactCard; found: FromCard }[] {
+    if (cards.length === 0) return [];
+    const bare = this.#bareNames(t, ctx);
+    return cards.map((card) => ({ card, found: this.#ofCard(t, ctx, card, bare) }));
+  }
+  #ofCard(t: Tx, ctx: PeopleContext, card: ContactCard, byName: ReadonlyMap<string, string[]>): FromCard {
     const found = this.#byAddress(t, ctx, card);
     const { person, maybe } = found;
     const name = nameOn(card);
     if (person === null || name === null) return found;
-    const bare = this.#bareNamed(t, ctx, name).filter(
+    const heads = (byName.get(nameKey(name)) ?? []).flatMap((id) => this.get(t, ctx, id) ?? []);
+    const bare = [...new Map(heads.map((x) => [x.entityId, x])).values()].filter(
       (x) => x.entityId !== person.entityId && !this.areApart(t, x.entityId, person.entityId),
     );
     return {
@@ -403,16 +423,21 @@ export class StoredPeople implements People {
     };
   }
   /** Those of this name whose last address went to somebody else, or whoever they are one with now. No address leads to them. */
-  #bareNamed(r: Reader, ctx: PeopleContext, name: string): Person[] {
-    const ids = r
+  #bareNames(r: Reader, ctx: PeopleContext): Map<string, string[]> {
+    const rows = r
       .prepare(
         `SELECT id, ifnull(own_record ->> '$.name', name) AS name FROM entities WHERE kind = 'person' AND space = ?
            AND ifnull(own_record -> '$.handles', handles) = '[]' AND name <> '' ORDER BY created_at, id`,
       )
-      .all([ctx.space])
-      .flatMap((x) => (isSameName(String(x['name']), name) ? [String(x['id'])] : []));
-    const heads = ids.flatMap((id) => this.get(r, ctx, id) ?? []);
-    return [...new Map(heads.map((x) => [x.entityId, x])).values()];
+      .all([ctx.space]);
+    const names = new Map<string, string[]>();
+    for (const row of rows) {
+      const key = nameKey(String(row['name']));
+      const ids = names.get(key) ?? [];
+      ids.push(String(row['id']));
+      names.set(key, ids);
+    }
+    return names;
   }
   #byAddress(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
     const name = nameOn(card);

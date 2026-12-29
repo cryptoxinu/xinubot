@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Person, PersonPart } from '../../src/memory/people.ts';
-import { letGoOfNames } from '../../src/memory/people-handed.ts';
 import { keepOlderJoins } from '../../src/memory/people-store.ts';
 import { WORK, mail, peopleStart } from '../support/people-start.ts';
 
@@ -87,7 +86,7 @@ test('people.older: where the note is missing the owner reads that nobody can sa
   assert.deepEqual([all(lab.get(a)), all(lab.get(b))], [all(rest), all(picked)]);
 });
 
-test('people.older: an address that went to somebody else before leaves the name of whoever had it, and a join of the owner keeps both', async (t) => {
+test('people.older: a current name wins over the old name of a transferred address without losing the record', async (t) => {
   const { p, people, make, get } = await peopleStart(t);
   const named = (name: string) => p.read((r) => people.find(r, WORK, name).map((x) => x.entityId));
   const names = (id: string) =>
@@ -106,16 +105,10 @@ test('people.older: an address that went to somebody else before leaves the name
   // What a stranger called themself is told to nobody as a name.
   const desk = make('Prize Desk', [mail('prize')], 'work', 'untrusted').entityId;
   p.tx((x) => people.merge(x, lind, desk, 'owner'));
-  assert.deepEqual(
-    [named('Falk'), names(lind)],
-    [
-      [lind, falk],
-      ['Nora Falk', 'Cleo Moss'],
-    ],
-  );
-  const done = (): number => p.tx((x) => letGoOfNames(x));
-  assert.deepEqual([done(), done()], [1, 0], 'the next start finds nothing to do');
-  assert.deepEqual([named('Falk'), named('Moss'), names(lind)], [[falk], [lind], ['Cleo Moss']]);
+  assert.deepEqual([named('Falk'), names(lind)], [[falk], ['Nora Falk', 'Cleo Moss']]);
+  const done = (): number => p.tx((x) => keepOlderJoins(x));
+  assert.deepEqual([done(), done()], [0, 0], 'neither start rewrites a name');
+  assert.deepEqual([named('Falk'), named('Moss'), names(lind)], [[falk], [lind], ['Nora Falk', 'Cleo Moss']]);
   assert.equal(get(id)?.entityId, lind);
   // Somebody who had been one person before, and was parted and joined by hand, has a name of their own.
   p.tx((x) => people.split(x, lind, [mail('moss')]));
