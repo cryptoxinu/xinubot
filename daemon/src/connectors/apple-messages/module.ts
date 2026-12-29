@@ -34,6 +34,8 @@ declare module '../../host.ts' {
   interface PortMap {
     /** The sign-in codes in the owner's texts, for the module that fills them in (L18b). No tool has it. */
     textCodes: CodeReader;
+    /** What reads the texts, for the wiki (L38c). */
+    texts: { connector: TextConnector };
   }
 }
 
@@ -62,6 +64,7 @@ export function appleMessagesModule(): DaemonModule {
       const work = new AccountWork({ clock, store, connections: () => h.port('connections') });
       const texts = new TextConnector({ store, helper, work });
       registerConnection(textDescriptor(texts));
+      h.provide('texts', { connector: texts });
 
       const tool = textsTool({
         ...{ store, texts, mask, people: () => h.optional('people') },
