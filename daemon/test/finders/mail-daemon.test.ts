@@ -245,7 +245,13 @@ test('finders.judged: one request for a look says what is there, a promise that 
   await d.phone.change('POST', '/finds/noticing', { on: true });
   await look();
   const found = (): number => d.rows("SELECT 1 FROM finds WHERE state = 'found'").length;
-  await until('it is found', () => found() === 1);
+  await until('it is found', () => found() === 3);
+  assert.deepEqual(await finds(), [
+    'no_answer: found',
+    'no_answer: found',
+    'promise: closed',
+    'waits_for_you: found',
+  ]);
 
   // Turned off while a model is asked: nothing of that look is kept, and its mails are read once more later.
   meanwhile = () => d.store.tx((x2) => setNoticing(x2, false, d.phone.id));
@@ -259,9 +265,9 @@ test('finders.judged: one request for a look says what is there, a promise that 
   // The next one begins when that one is over.
   await look(16 * MINUTE, jobs);
   await d.phone.change('POST', '/finds/noticing', { on: true });
-  assert.deepEqual([found(), keptAt()], [1, at]);
+  assert.deepEqual([found(), keptAt()], [3, at]);
   await look();
-  await until('it is found as well', () => found() === 2);
+  await until('it is found as well', () => found() === 4);
   assert.equal(ofPaint(), 2);
 });
 

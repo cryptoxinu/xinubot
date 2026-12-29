@@ -1,5 +1,6 @@
 import { wordOf } from '../attention/said.ts';
 import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
 import type { Find, NoticedKind, Stage } from './types.ts';
 
 // What a find is worth, by its kind and by how near it is (R-438), and what was learned from what the owner did with those
@@ -119,14 +120,46 @@ export function weigh(r: Reader, f: Find, now: number): Weighed {
   if (isRowsOnly || !isTold || isNever || weight < CARD) return { stage, worth, channel: 'row' };
   return { stage, worth, channel: !isDoubted && Math.max(worth, weight) >= NOTIFY ? 'notify' : 'card' };
 }
-/** The owner has acted on one of those alike, so whoever it is of is no stranger any more. */
-const acted = (r: Reader, f: Pick<Find, 'space' | 'class'>): boolean =>
-  r
-    .prepare(
-      `SELECT 1 AS n FROM finds f JOIN find_history h ON h.find_id = f.id AND h.by = 'owner' AND h.state IN ('yes', 'closed')
-       WHERE f.space = ? AND f.class = ? LIMIT 1`,
-    )
-    .get([f.space, f.class]) !== undefined;
+// A company is known by its proven domain, an individual by their address. Calendar entries use their own class.
+const SENDER = `coalesce(f.fields ->> 'domain', CASE WHEN f.kind = 'waits_for_you' THEN f.fields ->> 'handle' END)`;
+const ACTED = `(f.fields ->> 'acted' = 1 OR EXISTS (SELECT 1 FROM find_history h
+  WHERE h.find_id = f.id AND h.by = 'owner' AND h.state IN ('yes', 'closed')))`;
+const acted = (r: Reader, f: Find): boolean => {
+  const sender = f.fields.domain ?? (f.kind === 'waits_for_you' ? f.fields.handle : undefined);
+  const same = sender === undefined ? 'f.class = ?' : `${SENDER} = ?`;
+  return (
+    r
+      .prepare(`SELECT 1 AS n FROM finds f WHERE f.space = ? AND ${same} AND ${ACTED} LIMIT 1`)
+      .get([f.space, sender ?? f.class]) !== undefined
+  );
+};
+
+/**
+ * One fact per sender and account survives the mail. It stays on a find so the usual account, person and card purges
+ * take it too. Nothing about the original bill, conversation or device is needed to recognise the sender.
+ */
+export function forgetOld(t: Tx, before: number, now: number): void {
+  const old = `f.over_at < ?1 AND f.state <> 'not_right'
+    AND (f.fields ->> 'pausedFrom' IS NULL OR f.ends_at <= ?2)`;
+  if (
+    t.prepare(`SELECT 1 FROM finds f WHERE ${old} AND f.title <> '' LIMIT 1`).get([before, now]) === undefined
+  )
+    return;
+  t.prepare(
+    `DELETE FROM finds AS f WHERE ${old} AND f.id NOT IN (
+    SELECT max(f.id) FROM finds f WHERE ${old} AND ${SENDER} IS NOT NULL AND ${ACTED}
+    GROUP BY f.space, f.account_id, ${SENDER})`,
+  ).run([before, now]);
+  t.prepare(
+    `UPDATE finds AS f SET title='', why='', quote=NULL, evidence='[]', prepared='[]',
+    subject=id, clock=NULL, told_at=NULL, state='ended', labels=json_remove(labels,'$.privateSources'),
+    fields=json_patch('{"acted":1}',json_object('domain',fields ->> 'domain','handle',fields ->> 'handle'))
+    WHERE ${old} AND f.title <> ''`,
+  ).run([before, now]);
+  t.prepare(
+    "DELETE FROM find_history WHERE find_id IN (SELECT id FROM finds WHERE fields ->> 'acted' = 1)",
+  ).run();
+}
 
 const FIRST_DAYS = 7 * DAY;
 const MOST_FIRST = 3;

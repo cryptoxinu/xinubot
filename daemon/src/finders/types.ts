@@ -16,6 +16,10 @@ export interface Amount {
 export interface Fields {
   /** The person or the sender, as the owner reads it. */
   who?: string;
+  /** The switch alone put it away. */
+  pausedFrom?: 'found' | 'told';
+  /** All that is kept of the owner's response to an old mail. */
+  acted?: true;
   /** Their address. */
   handle?: string;
   /** All to whom it was said, where that is more than one. */

@@ -70,7 +70,8 @@ export function mountFinds({
   mount<RouteInput<NoticingRequest>, NoticingAnswer>('POST /finds/noticing', {
     handle(t, { body: { on } }, c) {
       setNoticing(t, on, c.deviceId);
-      if (!on) finds.stop(t);
+      if (on) finds.resume(t);
+      else finds.stop(t);
       ownerActed(t, c.deviceId, clock.now());
       return { status: 200, response: { on } };
     },

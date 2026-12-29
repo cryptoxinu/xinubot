@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardRecord, DigestCard } from '@xinu/proto';
+import { weigh } from '../../src/finders/worth.ts';
 import { levelOf } from '../../src/gateway/push/gate.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { cardRecord } from '../../src/store/index.ts';
@@ -278,4 +279,55 @@ test('finds.switch: off, what nobody said yes to leaves', async (t) => {
       .sort(),
     ['Asked for: yes', 'Open: ended'],
   );
+});
+
+test('finds.resume: bring back only what the switch put away and is still current', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const card = x.offer({ key: 'card' });
+  x.sweep();
+  const waiting = x.offer({ key: 'waiting' });
+  const gone = x.offer({ key: 'gone' });
+  const short = x.offer({ key: 'short', endsAt: NINE + HOUR });
+  b.tx((tx) => {
+    x.finds.drop(tx, gone);
+    x.finds.stop(tx);
+  });
+  await x.lab.pass(2 * HOUR, HOUR);
+  b.tx((tx) => x.finds.resume(tx));
+  const state = (id: string) => x.all().find((f) => f.id === id)?.state;
+  assert.deepEqual(
+    [card, waiting, gone, short].map((f) => state(f.id)),
+    ['told', 'found', 'ended', 'ended'],
+  );
+  x.sweep();
+  assert.equal(x.cards().length, 2, 'the card already told is not repeated');
+});
+
+test('finds.sender: after the mail is forgotten only its sender is remembered, until purged', async (t) => {
+  const x = await findLab(t);
+  const { b } = x.lab;
+  const fields = { ...BILL.fields, isStranger: true, handle: 'mail@power.example' };
+  for (const key of ['one', 'two']) {
+    const f = x.offer({ key, fields, quote: 'Your private invoice', accountId: 'acc_1' });
+    b.tx((tx) => x.finds.act(tx, f.id, { state: 'yes', act: 'done' }, byOwner(b.phone.deviceId)));
+  }
+  await x.lab.pass(100 * DAY, 25 * DAY);
+  x.sweep();
+  const now = b.clock.now();
+  const next = x.offer({ kind: 'renewal', key: 'another', fields, clock: now, endsAt: now + DAY });
+  const channel = (domain: string, space = 'personal') =>
+    b.read((r) => weigh(r, { ...next, space, fields: { ...fields, domain } }, now).channel);
+  assert.equal(channel('power.example'), 'notify');
+  assert.equal(channel('other.example'), 'row');
+  assert.equal(channel('power.example', 'work'), 'row');
+  const old = x.all().filter((f) => f.id !== next.id);
+  assert.equal(old.length, 1);
+  assert.deepEqual(
+    [old[0]?.title, old[0]?.quote, old[0]?.from, old[0]?.fields.askedAt],
+    ['', null, [], undefined],
+  );
+  assert.equal(old[0]?.accountId, 'acc_1');
+  b.tx((tx) => tx.prepare('DELETE FROM finds WHERE account_id = ?').run(['acc_1']));
+  assert.equal(channel('power.example'), 'row');
 });

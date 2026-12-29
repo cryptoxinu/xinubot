@@ -29,7 +29,7 @@ import { type Able, cardOf } from './shown.ts';
 import type { Candidate, Find, NoticedState, Prepared } from './types.ts';
 import { FIND, MORNING, clockAt, daysApart, plusDays } from './words.ts';
 import { putTogether } from './together.ts';
-import { NOTIFY, type Weighed, toldWorth, weigh } from './worth.ts';
+import { NOTIFY, type Weighed, forgetOld, toldWorth, weigh } from './worth.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -134,7 +134,22 @@ export class Finds {
    * its draft is theirs.
    */
   stop(t: Tx): void {
-    for (const f of findsWhere(t, "state IN ('found', 'told')", [])) this.drop(t, f);
+    for (const f of findsWhere(t, "state IN ('found', 'told')", [])) {
+      if (f.state === 'found' || f.state === 'told')
+        this.drop(t, { ...f, fields: { ...f.fields, pausedFrom: f.state } });
+    }
+  }
+  resume(t: Tx): void {
+    const now = this.#h.clock.now();
+    for (const f of findsWhere(t, "state = 'ended' AND ends_at > ? AND fields ->> 'pausedFrom' IS NOT NULL", [
+      now,
+    ])) {
+      const { pausedFrom: state, ...fields } = f.fields;
+      if (state === undefined) continue;
+      note(t, f, state, { who: 'code' }, now);
+      const next = this.#change(t, f, { state, fields, overAt: null });
+      this.#say(t, next, state);
+    }
   }
 
   /** Tells what is due to be told, ends what is past, and forgets what is long over. */
@@ -168,7 +183,7 @@ export class Finds {
           now,
         );
     }
-    t.prepare("DELETE FROM finds WHERE over_at < ? AND state <> 'not_right'").run([now - KEPT_MS]);
+    forgetOld(t, now - KEPT_MS, now);
     // That this was not right holds for good, so of these the matter is kept, and nothing that anybody wrote.
     t.prepare(
       `UPDATE finds SET title = '', why = '', quote = NULL, evidence = '[]', prepared = '[]', 
@@ -344,7 +359,13 @@ export class Finds {
   #undo(t: Tx, f: Find, by: By): Find {
     const now = this.#h.clock.now();
     const last = lastOf(t, f.id);
-    if (last === null || last.state !== f.state || f.state === 'told' || f.state === 'found')
+    if (
+      f.fields.pausedFrom !== undefined ||
+      last === null ||
+      last.state !== f.state ||
+      f.state === 'told' ||
+      f.state === 'found'
+    )
       return gone('there is nothing to take back');
     if (now - last.at > UNDO_MS) return gone('this is too old to be taken back');
     if (f.endsAt <= now) return gone('its time is over');
@@ -493,7 +514,11 @@ const OF_PEOPLE: ReadonlySet<Find['kind']> = new Set(['promise', 'waits_for_you'
  */
 function sameMatter(r: Reader, c: Candidate): Find | null {
   const { domain, reference, day, threadId } = c.fields;
-  const all = findsWhere(r, 'space = ? AND kind = ? ORDER BY created_at DESC, id DESC', [c.space, c.kind]);
+  const all = findsWhere(
+    r,
+    "space = ? AND kind = ? AND (title <> '' OR state = 'not_right') ORDER BY created_at DESC, id DESC",
+    [c.space, c.kind],
+  );
   const isSameTalk = (f: Find): boolean =>
     threadId !== undefined && f.fields.threadId === threadId && f.accountId === (c.accountId ?? null);
   const isNear = (f: Find): boolean =>

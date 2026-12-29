@@ -116,7 +116,13 @@ export function made(
     title: cut(c.title, 200),
     ...(c.quote === undefined ? {} : { quote: cut(c.quote, MOST_QUOTE) }),
     ...{ space: r.space, showsAt: c.showsAt ?? r.now, accountId: r.accountId, labels: r.labels },
-    fields: { threadId, messageId, askedAt: r.w.date, ...c.fields },
+    fields: {
+      threadId,
+      messageId,
+      askedAt: r.w.date,
+      ...(c.fields.domain === undefined ? {} : { handle: senderOf(r).handle }),
+      ...c.fields,
+    },
     from: [
       {
         ...{ kind: 'mail', label: cut(`${from}: ${withoutLinks(r.m.subject)}`, 200) },
