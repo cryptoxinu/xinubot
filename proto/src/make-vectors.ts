@@ -354,6 +354,17 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+good(
+  'owner, two numbers of Health',
+  'OwnerBody',
+  owner('health_kinds', { revision: 1, kinds: ['steps', 'sleep'] }),
+);
+good(
+  'owner, numbers of Health from an older day',
+  'OwnerBody',
+  owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
+);
+good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',

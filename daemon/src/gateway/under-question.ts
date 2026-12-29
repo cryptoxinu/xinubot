@@ -175,6 +175,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
+  // A bot reads the numbers later, and a day replaces the one that was there. To switch them on again takes a signature.
+  'POST /health-days': 'refused',
+  'PUT /health-days/kinds': 'refused',
+  'POST /health-days/off': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -204,6 +208,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PUT /link/choice': 'refused',
   'PUT /link/relay': 'refused',
   'POST /link/more': 'refused',
+  // Where the owner's phone is, is not for a device that may be somebody else's.
+  'PUT /owner-place': 'refused',
+  'DELETE /owner-place': 'refused',
   // It takes all of a space along.
   'POST /exports': 'refused',
   'POST /exports/{id}/saved': 'refused',

@@ -131,6 +131,8 @@ export interface ContextPolicy {
   spaces: string[];
   dataClass: DataClass;
   private: boolean;
+  /** A number of the owner's from Apple Health is in it, or something made with one: for models on this host alone (R-642). */
+  health: boolean;
 }
 
 /** What X's own interface bills, one by one (contracts, section 13.27). */

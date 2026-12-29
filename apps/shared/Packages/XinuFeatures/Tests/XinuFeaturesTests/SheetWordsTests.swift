@@ -164,6 +164,50 @@ import XinuProtocol
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 
+  /// The owner signs for these numbers alone, and reads where they go and who never gets them (R-642).
+  @Test func thePillsOfTheDailyNumbers() {
+    let health = { (from: String?) in
+      OwnerBody.healthKinds(
+        OwnerHealthKinds(
+          revision: 1, expiresAt: 0, epoch: 1, deviceId: "", nonce: "", kinds: [.steps, .pulse],
+          from: from))
+    }
+    #expect(OwnerWords.act(health(nil)) == "Read them")
+    let fields = OwnerWords.fields(health(nil))
+    #expect(fields.first?.value == "Steps, Resting pulse")
+    #expect(fields.last?.value.contains("No model in a cloud") == true)
+    #expect(!fields.contains { $0.name == "Older days too" })
+    let older = OwnerWords.fields(health("2027-01-19")).first { $0.name == "Older days too" }
+    #expect(older?.value.contains("19") == true && older?.value.contains("2027-01") == false)
+  }
+
+  @Test func thePillsOfDeletingTheDailyNumbers() {
+    let purge = OwnerBody.purge(
+      OwnerPurge(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", refs: [HealthDaysWords.all]))
+    #expect(OwnerWords.title(purge) == "Delete the numbers from Apple Health")
+    #expect(OwnerWords.fields(purge).contains { $0.value.contains("Apple Health on your iPhone") })
+    #expect(OwnerWords.isForGood(purge))
+  }
+
+  @Test func thePillsOfAPlace() {
+    let place = OwnerBody.ownerPlace(OwnerPlace(expiresAt: 0, epoch: 1, deviceId: "", nonce: ""))
+    #expect(OwnerWords.title(place) == "Let this phone say roughly where you are")
+    #expect(OwnerWords.act(place) == "Allow")
+    #expect(
+      OwnerWords.fields(place).first?.value
+        == "When I ask about something near me, my phone may say roughly where I am")
+  }
+
+  @Test func thePageOfThePlaceSaysWhoSaysNo() {
+    #expect(NearMeWords(isOn: false, isRefused: false).card == "Off")
+    #expect(NearMeWords(isOn: true, isRefused: false).state == .on)
+    // The no of the phone counts more than the yes of the owner, and the page leads to its settings.
+    #expect(NearMeWords(isOn: true, isRefused: true).state == .refused)
+    #expect(NearMeWords(isOn: false, isRefused: true).title == "Location is off for Xinu Bot")
+    #expect(NearMeWords(isOn: true, isRefused: false, isTooOld: true).state == .tooOld)
+  }
+
   @Test func thePillsOfAnExport() {
     let export = { (recovery: String?) in
       OwnerBody.export(

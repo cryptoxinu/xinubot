@@ -2,7 +2,7 @@ import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
-import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
+import { CARDS_OF, actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
   type Action,
   EffectNotApplied,
@@ -33,6 +33,7 @@ import {
   CannotDo,
   called,
   cannot,
+  cardOf,
   fieldsOf,
   neverRan,
   refOf,
@@ -654,6 +655,7 @@ export class Executor implements ToolExecutor {
       },
       labels: () => labels.read(run.threadId).labels,
       cite: (text) => this.#p.cite?.(run.id, text) ?? text,
+      ...(op === undefined ? {} : { ofCall: this.#steps.cardsOf(at) }),
     });
     return {
       ...{ runId: run.id, stepId: at.stepId, threadId: run.threadId, bot: run.bot, space: run.space },
@@ -690,6 +692,8 @@ export class Executor implements ToolExecutor {
       const at: At = {
         ...{ ctx, callId: stored.callId, stepId: String(row['id']), name, operation, args },
         ...{ old: true, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
+        ...(stored.asked === undefined ? {} : { asked: stored.asked }),
+        ...(stored.made === undefined ? {} : { left: stored.made }),
       };
       const result = await this.#ended(at, stored, o.ending === true);
       if (result !== null) all.push(this.#resumed(at, stored, result));
@@ -735,7 +739,18 @@ export class Executor implements ToolExecutor {
       return this.#waited(at, stored.wait);
     }
     const by = late ? undefined : at.ctx.resumed?.by;
-    if (action === undefined) return this.#settle(at, null, said('interrupted before anything was done'));
+    // Cut off between a card and the wait for it. It is not done again, so nobody hears what is said on that card.
+    const { left = [] } = at;
+    if (left.length > 0)
+      at.ctx.commit((t) => {
+        this.#steps.withdraw(t, left);
+      });
+    if (action === undefined)
+      return this.#settle(
+        at,
+        null,
+        said(left.length > 0 ? 'interrupted, result unknown' : 'interrupted before anything was done'),
+      );
     if (action.state === 'proposed') {
       if (late && !ending) return null;
       if (by === 'owner_message') return this.#stillWaiting(at);
@@ -802,40 +817,61 @@ export class Executor implements ToolExecutor {
   }
 
   /** The end of a wait that the tool itself asked for. */
-  async #waited(at: At, wait: ToolWait): Promise<Called> {
+  async #waited(at: At, noted: ToolWait): Promise<Called> {
+    const wait = this.#named(at, noted);
     // Not how the wait ended counts here, but how it stands: two calls may have met the owner at once.
     if (wait.needs === 'owner_takeover')
       return this.#settle(at, null, this.#stands(at.ctx) ? standsStill() : givenBack());
     const { ref, by } = at.ctx.resumed ?? {};
-    const mine = ref === refOf(at.stepId, wait) || by === 'owner_message';
+    const mine = ref === refOf(at.stepId, wait) || ref === refOf(at.stepId, noted) || by === 'owner_message';
     if (!mine || by === undefined || by === 'crash')
-      // The engine ends the wait at once when it is over.
+      // The engine ends the wait at once when it is over. Nothing is written, so what a crash has left stays in the step.
       return this.#settle(at, null, { ...said(''), wait });
     const found = await this.#find(at);
     if (!('tool' in found)) return this.#settle(at, null, found);
     const waiter = found.tool;
-    if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(at, wait, by));
-    const end = { stepId: at.stepId, by, wait };
+    if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(wait, by));
+    const end = { stepId: at.stepId, by, wait, asked: at.asked ?? [] };
     const goOn: Tool['run'] = (op, args, ctx) =>
       waiter.resume?.(op, args, ctx, end) ?? Promise.reject(new XinuError('unsupported', 'it cannot go on'));
     const ready = { ...found, tool: { ...waiter, run: goOn }, effect: this.#effectOf(at, found.op) };
     return this.#settle(at, ready.op, await this.#attempt(at, ready));
   }
 
-  #howItEnded(at: At, wait: ToolWait, by: WaitEnd['by']): Outcome {
+  /** A wait from before they named their cards. A run asked one question at a time then, so it was the last one. */
+  #named(at: At, wait: ToolWait): ToolWait {
+    const { needs } = wait;
+    if (!(needs in CARDS_OF) || cardOf(wait) !== undefined || (needs === 'sign_in' && 'accountId' in wait))
+      return wait;
+    const row = this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM cards WHERE run_id = ? AND kind IN (SELECT value FROM json_each(?))
+           ORDER BY rowid DESC LIMIT 1`,
+        )
+        .get([at.ctx.run.id, JSON.stringify(CARDS_OF[needs as keyof typeof CARDS_OF])]),
+    );
+    if (row === undefined) return wait;
+    const card = String(row['id']);
+    at.asked = [card];
+    return { ...wait, card } as ToolWait;
+  }
+
+  #howItEnded(wait: ToolWait, by: WaitEnd['by']): Outcome {
     const plain = (text: string): Outcome => ({ ...said(text), isError: false });
     if (by === 'owner_message')
       return plain('there was no answer: the owner did something else, which follows');
     if (by === 'expired') return plain('the time for an answer has passed');
     if (wait.needs === 'question' && by === 'answer') {
-      const card = this.#p.store().readTx((r) =>
-        r
-          .prepare(
-            `SELECT state, json_extract(body, '$.answer') AS answer FROM cards
-             WHERE run_id = ? AND kind = 'question' AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
-          )
-          .get([at.ctx.run.id]),
-      );
+      const card = this.#p
+        .store()
+        .readTx((r) =>
+          r
+            .prepare(
+              "SELECT state, json_extract(body, '$.answer') AS answer FROM cards WHERE id = ? AND kind = 'question'",
+            )
+            .get([cardOf(wait) ?? '']),
+        );
       return plain(JSON.stringify({ status: card?.['state'] ?? 'lost', answer: card?.['answer'] ?? null }));
     }
     return plain(`the wait has ended: ${by}`);

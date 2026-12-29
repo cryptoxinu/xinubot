@@ -8,7 +8,7 @@ extension Place {
     switch self {
     case .rooms, .vault, .vaultItem, .vaultAdd, .leftOver, .mac, .connection, .ownRelay, .device,
       .setUp, .waiting, .folder, .kept,
-      .update, .export:
+      .update, .export, .fromPhone, .nearMe:
       true
     case .surface(let route): route.isRealOnly
     case .thread, .bot, .botEdit, .card, .view, .inbox, .you, .mandates, .access, .rules, .rule,

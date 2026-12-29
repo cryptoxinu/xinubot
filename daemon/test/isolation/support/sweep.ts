@@ -193,6 +193,8 @@ const SIGNED: Record<Own, JsonObject> = {
   house_camera: { part: 'prt_1', name: 'Porch', on: true },
   house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  health_kinds: { revision: 1, kinds: ['steps'] },
+  owner_place: {},
   site_fill: {
     ...{
       account: 'acc_1',

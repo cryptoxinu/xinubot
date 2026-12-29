@@ -118,6 +118,8 @@ export interface StoredFacts extends EffectFacts {
   /** Of `web_fetch` alone: a call with several addresses, each of which it has judged as an action of its own. */
   eachAddress?: true;
   sink?: Sink;
+  /** Of a search: only an exact `false` says that it names no street from around the owner (R-589, point 7). */
+  tellsPlace?: boolean;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
   typed?: TypedText;
   recipients?: { account: string; handle: string }[];
@@ -268,6 +270,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.address === undefined ? {} : { address: p.address }),
     ...(p.eachAddress === undefined ? {} : { eachAddress: p.eachAddress }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
