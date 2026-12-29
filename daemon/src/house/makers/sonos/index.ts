@@ -599,7 +599,7 @@ export class Sonos {
   }
 
   /** Some speakers release their followers on taking something else to play. No new room may start unchecked. */
-  async #leftOf(lead: Player, before: CheckedGroup): Promise<Membership[]> {
+  async #leftOf(lead: Player, before: CheckedGroup): Promise<CheckedGroup['affected']> {
     const { refs, affected } = await this.#group(lead, lead);
     if (refs.some((ref) => !before.refs.includes(ref))) throw new CannotDo('The speaker group changed.');
     return affected;
