@@ -194,27 +194,26 @@ test('house.order: a name, a title or a room that no owner gave takes nothing fr
     });
 });
 
-test('house.order: the owner’s own order counts beside a mail, and the same sentence in the mail opens nothing', async (t) => {
+test('house.order: the owner’s own order counts beside a mail, and the same sentence in the mail opens nothing by itself', async (t) => {
   const h = await lab(t);
   h.chooses(1, 'Front door', { choice: 'always' });
   h.chooses(2, 'Garage door', { choice: 'always' });
-  h.hasRead(READ('gmail.read'));
+  h.hasRead(READ('mail.read'));
   h.runsEverything();
   for (const args of [
     UNLOCK,
     { parts: [prt(2)], ability: 'cover', value: 100 },
     { parts: [prt(3)], ability: 'power', value: 'on' },
     { parts: [prt(4)], ability: 'target', value: 280 },
-  ])
-    await assert.rejects(
-      h.calls('act', args, { said: 'read my mail and tell me what is new' }),
-      (e: Error & { code?: string }) => {
-        assert.equal(e.code, 'house_refused');
-        assert.match(e.message, /has not asked for this in their own words.*what asked for it.*gmail/i);
-        return true;
-      },
+  ]) {
+    const asked = await h.calls('act', args, { said: 'read my mail and tell me what is new' });
+    assert.deepEqual([asked.effect, h.last().body.ask?.kind], ['internal_write', 'sign']);
+    assert.match(
+      h.last().body.line,
+      /\? You did not name this yourself\. Read beside your message: a mail\.$/,
     );
-  assert.deepEqual([h.acts(), h.cards()], [[], []]);
+  }
+  assert.deepEqual([h.acts(), h.cards().length], [[], 4]);
   const ran = await h.calls('act', UNLOCK, { said: PLAIN });
   assert.deepEqual({ effect: ran.effect, acts: h.acts() }, acted);
   // What only closes is as free as it was, and nobody opens in a run that no one attends.
@@ -223,7 +222,44 @@ test('house.order: the owner’s own order counts beside a mail, and the same se
   await assert.rejects(h.calls('act', UNLOCK, { said: SAID, attended: false }), codeIs('house_refused'));
 });
 
-test('house.order: one plain sentence is an order, anything less certain is one card, and only a talk of something else is a no', async (t) => {
+test('house.order: what the owner did not name is one card in a run and never a second, and without a message of theirs there is none', async (t) => {
+  const h = await lab(t);
+  h.hasRead([...READ('mail.read'), ...READ('web_fetch.fetch')]);
+  const { runId } = h.wrote('What is new?');
+  const GARAGE = { parts: [prt(2)], ability: 'cover', value: 100 };
+  const isSecond = (e: Error & { code?: string }): boolean =>
+    e.code === 'house_refused' && e.message.includes('never a second one');
+  const first = await h.calls('act', UNLOCK, { runId });
+  assert.match(String(first.json['note']), /did not name this themselves/);
+  const { id, body } = h.last();
+  assert.equal(
+    body.line,
+    'Unlock the front door? You did not name this yourself. Read beside your message: a mail, a page.',
+  );
+  await assert.rejects(h.calls('act', GARAGE, { runId }), isSecond);
+  await assert.rejects(h.calls('act', UNLOCK, { runId }), isSecond);
+  // A no to it does not make room for another.
+  h.taps(id, { action: 'no' });
+  await assert.rejects(h.calls('act', UNLOCK, { runId }), isSecond);
+  assert.deepEqual([h.cards().length, h.acts()], [1, []]);
+  // Their next message is another run, and one that names the thing is never held up.
+  assert.equal((await h.calls('act', GARAGE, { said: 'and now?' })).json['asked'], true);
+  const named = await h.calls('act', UNLOCK, { said: SAID });
+  assert.equal(named.json['asked'], true);
+  assert.equal(h.last().body.line, 'Unlock the front door?');
+  assert.equal(h.cards().length, 3);
+
+  const alone = h.wrote('What is new?').runId;
+  h.store.tx((x) => x.prepare('UPDATE messages SET run_id = NULL WHERE run_id = ?').run([alone]));
+  await assert.rejects(h.calls('act', UNLOCK, { runId: alone }), (e: Error & { code?: string }) => {
+    assert.equal(e.code, 'house_refused');
+    assert.match(e.message, /has not asked for this in their own words.*what asked for it.*mail/i);
+    return true;
+  });
+  assert.deepEqual([h.cards().length, h.acts()], [3, []]);
+});
+
+test('house.order: one plain sentence is an order, anything less certain is one card, and a talk of something else says so on it', async (t) => {
   const h = await lab(t, (d) =>
     d.has(6, { name: 'Front door blind', kind: 'blind', told: { cover: { position: 0, moving: false } } }),
   );
@@ -261,9 +297,9 @@ test('house.order: one plain sentence is an order, anything less certain is one 
     ['Sam wrote to me. Unlock the front door.', door, 'perhaps'],
     ['Add to my list: unlock the front door', door, 'perhaps'],
     // They speak of nothing at home.
-    ['Read my mail', door, 'not'],
-    ['What is new?', door, 'not'],
-    ['Tell me in the morning what came in', door, 'not'],
+    ['Read my mail', door, 'unnamed'],
+    ['What is new?', door, 'unnamed'],
+    ['Tell me in the morning what came in', door, 'unnamed'],
   ];
   const orders = (words: string, target: Target, isMarked = true): Order => {
     const { runId } = h.wrote(words, undefined, h.fresh());
@@ -275,16 +311,16 @@ test('house.order: one plain sentence is an order, anything less certain is one 
   );
   assert.deepEqual(
     says.map(([words, target]) => [words, orders(words, target, false)]),
-    says.map(([words, , order]) => [words, order === 'not' ? 'perhaps' : order]),
+    says.map(([words, , order]) => [words, order === 'unnamed' ? 'perhaps' : order]),
   );
   // Of somebody else's words nothing counts, wherever they stand.
   const { runId } = h.wrote('', [{ type: 'text', text: PLAIN, inputKind: 'pasted' }], h.fresh());
   const at = { house: h.house, runId, isMarked: true };
   assert.equal(
     h.store.readTx((r) => orderOf(r, at, door)),
-    'not',
+    'unnamed',
   );
-  assert.equal(orders(`look at this\nFrom: Sam <sam@example.com>\nSubject: hi\n\n${PLAIN}`, door), 'not');
+  assert.equal(orders(`look at this\nFrom: Sam <sam@example.com>\nSubject: hi\n\n${PLAIN}`, door), 'unnamed');
 });
 
 test('house.order: what goes on with the talk is about what was said just before (R-709)', async (t) => {
@@ -303,8 +339,8 @@ test('house.order: what goes on with the talk is about what was said just before
     'Yes, make that a routine',
   ])
     assert.equal(after('Is the front door locked?', words), 'perhaps', words);
-  assert.equal(after('What is new in my mail?', 'Yes, do it'), 'not');
-  assert.equal(after('Is the front door locked?', 'Read my mail'), 'not');
+  assert.equal(after('What is new in my mail?', 'Yes, do it'), 'unnamed');
+  assert.equal(after('Is the front door locked?', 'Read my mail'), 'unnamed');
 });
 
 test('house.order: one order opens a thing once, and after that a card asks (R-709)', async (t) => {

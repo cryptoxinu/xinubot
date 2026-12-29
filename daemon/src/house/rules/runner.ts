@@ -18,19 +18,31 @@ import {
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { EngineContent, Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { labelsAround } from '../../policy/labels.ts';
+import type { LabelStore } from '../../policy/types.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Cause, Target } from '../acts.ts';
+import { besideWords, hasAskedUnnamed, noteUnnamed } from '../beside.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
 import { classOf, hasChoice, needsItsWord } from '../classes.ts';
 import type { House } from '../house.ts';
 import { RuleSkips } from '../makers/sonos/index.ts';
 import { type Ability, LIGHT, type Value } from '../model.ts';
-import { orderOf } from '../orders.ts';
+import { type Order, orderOf } from '../orders.ts';
 import { askedIn } from '../results.ts';
 import { readPart } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
 import { opensOnArrival } from '../local/rule-sheet.ts';
-import { didNot, isNeverOpened, isOpenedBy, notAsked, notSure, waitsForSignature } from '../words.ts';
+import {
+  ASKED_ONCE,
+  didNot,
+  isNeverOpened,
+  isOpenedBy,
+  notAsked,
+  notNamed,
+  notSure,
+  waitsForSignature,
+} from '../words.ts';
 import { checkRule } from './check.ts';
 import { textOf } from './pills.ts';
 import { houseOf, momentOf, zoneOfHouse } from './place.ts';
@@ -71,6 +83,8 @@ export interface RunParts {
   host: () => TriggerHost;
   fireLater: () => FireLater;
   up: () => Pick<UpRecord, 'known'> | null;
+  /** What each talk has read. */
+  labels: () => Pick<LabelStore, 'read'>;
 }
 
 /** Does what a rule says, with no model. */
@@ -114,11 +128,16 @@ export class Runs {
     // The owner takes and changes what lies before them. A bot puts a rule there that opens something only on their order.
     mayPropose: (params, { by, labels, runId }, r) => {
       if (by === 'owner' || !labels.untrusted) return;
-      const { house } = this.#p;
-      const isOrdered = openings(params as unknown as HouseRule, houseOf(house, r)).every(
-        (target) => runId !== undefined && orderOf(r, { house, runId, isMarked: true }, target) !== 'not',
-      );
-      if (!isOrdered) throw new XinuError('house_refused', notAsked());
+      const orders = this.#orders(r, params, runId);
+      if (orders.includes('not')) throw new XinuError('house_refused', notAsked());
+      if (runId !== undefined && orders.includes('unnamed') && hasAskedUnnamed(r, runId))
+        throw new XinuError('house_refused', ASKED_ONCE);
+    },
+    proposed: (t, params, { by, labels, runId }) => {
+      if (by === 'owner' || !labels.untrusted || runId === undefined) return null;
+      if (!this.#orders(t, params, runId).includes('unnamed')) return null;
+      noteUnnamed(t, runId, this.#p.clock.now());
+      return notNamed(besideWords(labelsAround(t, this.#p.labels(), runId).sources));
     },
     check: (params, at) => {
       // Whether a rule fits is a question of what starts it, too, so there is no answer without its automation.
@@ -142,6 +161,13 @@ export class Runs {
     ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
 
+  /** Of each opening of a rule, whether the owner has ordered it beside a text from outside. */
+  #orders(r: Reader, params: JsonObject, runId: string | undefined): Order[] {
+    const { house } = this.#p;
+    return openings(params as unknown as HouseRule, houseOf(house, r)).map((target) =>
+      runId === undefined ? 'not' : orderOf(r, { house, runId, isMarked: true }, target),
+    );
+  }
   #check(params: JsonObject, r: Reader, a: Automation): void {
     const [fault] = checkRule(params, houseOf(this.#p.house, r));
     if (fault !== undefined)

@@ -43,6 +43,10 @@ type Place = { threadId: string; runId?: string };
 interface Asked extends Place {
   taintSource?: string;
 }
+/** `note`: a sentence of ours that stands behind the question. */
+interface Unsure extends Asked {
+  note?: string;
+}
 
 /** The house in a chat: what the owner asks for in words that code reads, the card that says what came of it, and its buttons. */
 export class HouseTalk {
@@ -127,12 +131,12 @@ export class HouseTalk {
     this.askToSign(t, at, target);
   }
   /** The card whose quiet button asks for the owner's face or finger, and does this one act (rule 56). */
-  askToSign(t: Tx, at: Asked, { part: id, ability, value }: Target): void {
+  askToSign(t: Tx, at: Unsure, { part: id, ability, value }: Target): void {
     const part = readPart(t, id);
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
     const ask: HouseAsk = { kind: 'sign', parts: [part.id], set: [{ ability, value }] };
     this.#put(t, at, {
-      line: signFor(part, { ability, value }),
+      line: [signFor(part, { ability, value }), ...(at.note === undefined ? [] : [at.note])].join(' '),
       parts: [part.id],
       ability,
       ask,

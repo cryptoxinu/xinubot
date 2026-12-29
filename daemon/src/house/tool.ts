@@ -9,11 +9,11 @@ import { worksByMode } from '../policy/access.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
 import { labelsAround } from '../policy/labels.ts';
-import { OUTSIDE } from '../tools/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
+import { besideWords, fromOutside, hasAskedUnnamed, isOfHouse, noteUnnamed } from './beside.ts';
 import { calledIn, hasTitle, labelsOf } from './cards.ts';
 import { classOf, hasChoice, isEasy, needsItsWord } from './classes.ts';
 import { type Describing, descriptionForm } from './describing.ts';
@@ -24,7 +24,7 @@ import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
 import { asWords } from './grammar.ts';
 import { MAX_ALIAS } from './names.ts';
-import { isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
+import { type Order, isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type Trigger, requireZone } from '../scheduler/automation.ts';
@@ -34,6 +34,7 @@ import { type HouseRule, RULE_WORDS } from './rules/types.ts';
 import { goesByPresence } from './rules/when.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import {
+  ASKED_ONCE,
   NOBODY_THERE,
   NO_PHONE_SAYS,
   ONE_BY_ONE,
@@ -41,6 +42,7 @@ import {
   isNeverOpened,
   notAsked,
   notByProgram,
+  notNamed,
   refusal,
   saying,
   showsOnly,
@@ -48,6 +50,11 @@ import {
 } from './words.ts';
 
 const NAME = 'house';
+/** What the bot hears when a card asks for a signature. */
+const SIGNS =
+  'A card asks the owner. Only their own signature on it does it, once. Nothing is done yet, and you will not hear of it.';
+const SIGNS_UNNAMED =
+  'It says that they did not name this themselves. Tell them in one line what asked for it, and where you read it.';
 /** What is heard comes within this after a question. */
 const LISTEN_MS = 4_000;
 /** A lock or a blind takes longer than a lamp. What is not over by then is said to be under way. */
@@ -134,9 +141,22 @@ export function houseTool(p: HouseToolParts): Tool {
     return targets;
   }
 
+  /** Whether the owner has ordered it, with what their run has read. */
+  function orderFor(
+    r: Reader,
+    target: Target,
+    ctx: ToolContext,
+  ): { order: Order } & ReturnType<typeof labelsAround> {
+    const read = labelsAround(r, p.labels(), ctx.runId);
+    // What a device calls itself, or what plays on it, takes nothing from the owner's order.
+    const at = { house, runId: ctx.runId, isMarked: read.labels.untrusted && !isOfHouse(read.sources) };
+    return { order: orderOf(r, at, target), ...read };
+  }
+
   /**
    * What needs the owner's signature (R-478). An act that the owner ordered goes its way, whatever else was read beside it;
-   * for one that nothing of theirs asks for there is no card and no approval (R-709), and none in a run that nobody attends.
+   * for one that they did not name beside a text from outside there is one card in the whole run, and none at all where no
+   * message of theirs is there, or where nobody attends the run (R-709).
    */
   function guardOf(
     r: Reader,
@@ -149,18 +169,15 @@ export function houseTool(p: HouseToolParts): Tool {
       const row = readPart(r, part);
       return row !== null && classOf(row.kind, ability, value, row.limits) === 'guarded' ? [row] : [];
     });
-    const [row] = guarded;
-    if (row === undefined) return 'none';
+    const [[row], [target]] = [guarded, targets];
+    if (row === undefined || target === undefined) return 'none';
     const no = (words: string): XinuError => new XinuError('house_refused', words);
     if (row.built === true) throw no(notByProgram(row.name));
     if (!ctx.attended) throw no(NOBODY_THERE);
     if (op !== 'act' || (args as ActArgs).group !== undefined || targets.length > 1) throw no(ONE_BY_ONE);
-    const [target] = targets;
-    const { labels, sources } = labelsAround(r, p.labels(), ctx.runId);
-    // What a device calls itself, or what plays on it, takes nothing from the owner's order.
-    const at = { house, runId: ctx.runId, isMarked: labels.untrusted && !isOfHouse(sources) };
-    const order = target === undefined ? 'not' : orderOf(r, at, target);
+    const { order, labels, sources } = orderFor(r, target, ctx);
     if (order === 'not') throw no(notAsked(taintIn(r, labels, fromOutside(sources)).taintSource));
+    if (order === 'unnamed' && hasAskedUnnamed(r, ctx.runId)) throw no(ASKED_ONCE);
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
     if (row.choice === 'never') throw no(isNeverOpened(row.name));
@@ -262,14 +279,11 @@ export function houseTool(p: HouseToolParts): Tool {
             labelsOf([]),
           );
         }
-        talk.askToSign(t, at, first);
-        return answer(
-          {
-            asked: true,
-            note: 'A card asks the owner. Only their own signature on it does it, once. Nothing is done yet, and you will not hear of it.',
-          },
-          labelsOf([]),
-        );
+        const { order, sources: beside } = orderFor(t, first, ctx);
+        const isNamed = order !== 'unnamed';
+        talk.askToSign(t, isNamed ? at : { ...at, note: notNamed(besideWords(beside)) }, first);
+        if (!isNamed) noteUnnamed(t, ctx.runId, ctx.clock.now());
+        return answer({ asked: true, note: isNamed ? SIGNS : `${SIGNS} ${SIGNS_UNNAMED}` }, labelsOf([]));
       });
     }
     // What was allowed, and nothing that has come since.
@@ -678,10 +692,3 @@ const SAID: Readonly<Record<string, string>> = {
   ...{ you: 'the owner, in Xinu Bot', bot: 'a bot', rule: 'a rule' },
   ...{ switch: 'a switch, or another app', maker: 'the maker or the device itself' },
 };
-
-type Sources = ReturnType<LabelStore['read']>['sources'];
-/** Names and titles of the house are data that a card shows as such. They are no text that led a bot to anything. */
-const fromOutside = (sources: Sources): Sources => sources.filter((s) => s.tool.split('.')[0] !== NAME);
-const isOfHouse = (sources: Sources): boolean =>
-  sources.some((s) => s.label === 'untrusted') && !fromOutside(sources).some((s) => MARKS.has(s.label));
-const MARKS: ReadonlySet<string> = new Set(['untrusted', OUTSIDE]);

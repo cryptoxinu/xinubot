@@ -141,7 +141,7 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 | A store for keys | The helper's Keychain by name; the vault for what he typed (L80 to L82) |
 | A row of `accounts` or a form for a bridge, a hub or the fabric | nobody; they are rows of `house_links` (rule 12). Only a maker's account is a connection, from L92d |
 | A view of section 27 or a part of `XinuKit` for Rooms | nobody; Rooms is drawn by `XinuRooms` from typed data |
-| A card, an approval or a notice with a button for a guarded act that text from outside asked for | nobody (rule 106) |
+| A second card in a run for a guarded act that the owner did not name, or any where no message of theirs is there | nobody (rule 106) |
 | A screen of settings for a device; a form | nobody (R-474) |
 | A bot's view with a tile that acts | nobody; a view reads the source `house` |
 | A camera's picture or sound | L92k, for the owner's own look alone (R-639); a clip: nobody |
@@ -471,10 +471,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 **L92c, added with the ruling on text from outside.**
 
-106. **Text from outside proposes nothing.** Before the policy asks anything, the house reads the labels the daemon
+106. **Text from outside opens nothing, and asks once at most.** Before the policy asks anything, the house reads the labels the daemon
      recorded for the run (SEC-024: `untrusted` with its sources). With that label, and with no word of his own about the
-     home (`orderOf`, R-709), a `guarded` act gets `house_refused`: no approval, no card, no row in Needs you, no
-     notice with a button, on "Always", under `run_everything` and with full access too. The same check stands
+     home (`orderOf`, R-709), a `guarded` act is one card for the whole run that says so (`beside.ts`), and each
+     further one gets `house_refused`; with no message of his at all every one does: no approval, no card, no row in
+     Needs you, no notice with a button. That holds on "Always", under `run_everything` and with full access too. The same check stands
      in `house.act`, in `house.scene`, in `Automations.propose` for a rule of the house, and in the action of a
      bot-made screen. What the model says about its input is not read.
 107. **Where the label goes.** It is set by code when the text enters (a mail, a page, a message of another
@@ -631,7 +632,7 @@ locked" is the main button, the grammar makes it with 0 model requests).
 `daemon.house_guarded` (whole daemon): the daemon as `modules.ts` starts it, with a simulated lock. His typed
 "unlock the front door" gives the card of rule 108 with 0 model requests; "Unlock once" with a signed `house_act`
 passes the check of the process, and the tile shows "unlocked" only after the lock reported it. A run that read a
-page with the same words gets the refusal and no card, on "Always" too. A rule that unlocks at a time is refused
+page with the same words gets one card that says that he did not name it, and then the refusal, on "Always" too. A rule that unlocks at a time is refused
 when it is proposed. An automation's run that nobody attends reaches the lock by no tool.
 
 **Table D (L92d).** `house.helped` (integration); `house.describe.check` (unit; ST-311); `house.steps.page_orders`

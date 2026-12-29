@@ -15,10 +15,11 @@ import { askedIn } from './results.ts';
 /**
  * Whether the owner has ordered an act that needs their signature (R-709). `ordered`: one plain sentence of theirs names
  * the thing and the act and nothing else, so what they have chosen for it counts. `perhaps`: anything less certain, and
- * their signature on one card settles it. `not`: they have spoken of nothing at home, and something that was read beside
- * their words may have asked for it.
+ * their signature on one card settles it. `unnamed`: they have written, and spoken of nothing at home, and something that
+ * was read beside their words may have asked for it: one card for the whole run, which says so. `not`: no message of theirs
+ * is there at all.
  */
-export type Order = 'ordered' | 'perhaps' | 'not';
+export type Order = 'ordered' | 'perhaps' | 'unnamed' | 'not';
 
 /** Of the owner's words, for finding the names in them. */
 const MOST_WORDS = 200;
@@ -52,7 +53,6 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
   const all = isAbove ? '' : ownWords(r, at.runId);
   if (isPlainOrder(at.house, r, all, target) && !isCarriedOut(r, at.runId, target)) return 'ordered';
   if (!at.isMarked) return 'perhaps';
-  if (said.trim() === '') return 'not';
   const names = namesOf(at.house, r);
   const isOfHome = (text: string): boolean => {
     // Quoted with single marks, a word still is that word.
@@ -60,7 +60,8 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
     return OF_HOME.isIn(words) || speaksOfHouse(names, words);
   };
   const isMeant = isOfHome(said) || (GOES_ON.isIn(wordsOf(said)) && before(r, at.runId).some(isOfHome));
-  return isMeant ? 'perhaps' : 'not';
+  if (isMeant) return 'perhaps';
+  return hasWritten(r, at.runId) ? 'unnamed' : 'not';
 }
 /** Whether a text can be somebody's own order at all: one line, and nothing in it is told or quoted. */
 export const isPlain = (said: string): boolean => !TELLS.test(said.trim());
@@ -152,6 +153,14 @@ function wordsAround(r: Reader, runId: string): { said: string; isAbove: boolean
     run = findRun(r, run.parentId);
   }
   return { said: '', isAbove };
+}
+/** Whether a message of the owner is there, whatever stands in it, in this run or in one that it works for. */
+function hasWritten(r: Reader, runId: string): boolean {
+  for (let run = findRun(r, runId); run !== null; run = findRun(r, run.parentId)) {
+    if (messagesOf(r, run.id).length > 0) return true;
+    if (run.parentId === undefined) break;
+  }
+  return false;
 }
 /** Without a mail that they forwarded in what they typed. */
 function without(said: string): string {

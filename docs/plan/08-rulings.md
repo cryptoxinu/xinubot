@@ -6140,7 +6140,8 @@ so or when he says so; the way back needs his signature.
 | He taps a tile, a widget or a control | At once | His signature for that one act (`house_act`): "Unlock" on the part's own sheet asks for Face ID or Touch ID at once. The line on the sheet (on the Mac the system's own line) and the signed body name the part and the act. A locked phone unlocks first |
 | He taps the picture of a camera that he has switched on | | At once: the tap is the authority for that one look on that device, 5 minutes at most (R-639). No other row of this table opens a camera |
 | His own words to a bot, whatever else its run has read (R-709) | By the bot's mode, as any tool | The part's choice (R-478). Under "Ask me": one proposal card, on which "Keep locked" is the main button and "Unlock once" the quiet one, and "Unlock once" asks for his face. At once under "Always" |
-| A bot, where only a text from outside asks for it and nothing of his own (R-709) | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in one line what asked for which thing and that it did nothing |
+| A bot in a run of his that has read a text from outside, where no word of his speaks of the home (R-709) | By the bot's mode | One card for the whole run, whatever the choice, that needs his signature and says that he did not name this and what was read beside his message. A second one is refused |
+| A bot, where no message of his is there at all (R-709) | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in one line what asked for which thing and that it did nothing |
 | A rule (R-479) | Runs | Only what its signed sentence names, and only by R-478, point 4. A rule that a run with text from outside made can name a `guarded` act only when his own words asked for that rule (R-709) |
 | A run nobody watches: an automation with a prompt, a run that prepares for a find, a child | `open` only if the automation lists the tool; `safer` always | Never. The unattended gate refuses it at evaluation and at dispatch |
 | Words in a mail, a page, a calendar entry, a device's name, a guest in a group chat | Never an act. They are data | Never |
@@ -6158,7 +6159,8 @@ proposal learnt from it and recalled later, a routine such a run made or changed
 a run composed. A part's name is his word once he set it; a name the device gave and he never changed is the
 device's. So "unlock the front door", typed or spoken by him, is read by the command grammar and resolved by
 R-470 with no model, and the card is made by code; a model reaches a `guarded` act on his own order, which code reads
-in his own words (R-709). What a model says about where its words came from changes nothing.
+in his own words (R-709), or by the one card of a run that says that he did not name it. What a model says about where its
+words came from changes nothing.
 
 **R-478. Always, Ask me, Never, for each part that is guarded.**
 
@@ -10598,16 +10600,20 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 2. **Names and titles are data.** They are shown as such. They give no order, they hold up none, and no card says that one of
    them led a bot to it.
 3. **One place reads the order,** `orderOf` in `daemon/src/house/orders.ts`, from what the owner typed or spoke and from nothing
-   that was pasted, quoted from a mail or written by a bot. It gives one of three answers. *Ordered:* the whole message is one
+   that was pasted, quoted from a mail or written by a bot. It gives one of four answers. *Ordered:* the whole message is one
    plain sentence that names the thing and the act and nothing else, read in full by the grammar of the house, so that what they
    chose for the thing counts. One order opens a thing once. *Perhaps:* anything less certain, and one card settles it, also with
-   "Always": more stands in the message, it is for later, it tells or quotes, it goes on with what was said before. *Not:* a text
-   from outside was read, and neither their message nor, where it goes on with that, what was said just before it speaks of
-   anything at home. A name or a title of the house is no such text. Nobody is refused because code could not read their
-   sentence. When the lock's own answer to "did the owner order it" is there, it takes its place in this function, so it is
+   "Always": more stands in the message, it is for later, it tells or quotes, it goes on with what was said before. *Unnamed:* a
+   text from outside was read, and neither their message nor, where it goes on with that, what was said just before it speaks
+   of anything at home. *Not:* no message of theirs is there at all. A name or a title of the house is no text from outside.
+   Nobody is refused because code could not read their sentence. When the lock's own answer to "did the owner order it" is there, it takes its place in this function, so it is
    taught no more words.
-4. **Without a word of theirs nothing opens.** Then there is no act, no approval and no card that tempts to tap. The bot is told
-   where it read that, and tells the owner in one line what asked for what, and that nothing was done. A yes of theirs is enough.
+4. **What they did not name is one card in a run, and it says so.** "You did not name this yourself. Read beside your message: a
+   mail." Nothing is done without their signature, on "Always" too. There is never a second such card in the same run or in one
+   that works for it, whatever they answered, so that a text from outside fills no screen; the bot is told that, and tells them
+   in one line what else asked for what. Where no message of theirs is there, as in work that a time or a mail began, there is
+   no act, no approval and no card. (Decided on 2026-12-28: an order of theirs is never refused, and code cannot know every way
+   to say one.)
 5. **"Unlock the front door when I come home" is signed once,** when the rule is made. The sheet names the door and the
    condition. That signature is all that the rule needs: the door need not stand on "Always", and bots gain nothing by it. The
    program at home checks it again at each opening, against the text that was signed. "Never" on the door, a changed rule and a
