@@ -49,6 +49,7 @@ import {
   uploadMs,
   wholeBody,
 } from './body.ts';
+import { partHead } from '../installation/incoming.ts';
 import { Connections } from './connections.ts';
 import { successorProofs } from './continuity.ts';
 import type { Device } from './devices.ts';
@@ -98,7 +99,8 @@ const PAIRING: ReadonlySet<string> = new Set([
 ]);
 
 /** Their body is a file, or a part of one. */
-const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts']);
+const TO_RESTORE = 'PUT /restore/staging/{name}';
+const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts', TO_RESTORE]);
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
 const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}', 'POST /secrets/vault']);
 
@@ -473,7 +475,7 @@ export class GatewayServer {
     if (match.inTry !== undefined) return this.#passOn(req, res, caller, match.inTry);
     if (BRINGS_BYTES.has(id)) {
       this.#fits(req.socket);
-      return this.#upload(req, res, caller);
+      return id === TO_RESTORE ? this.#takeBack(req, res, caller) : this.#upload(req, res, caller);
     }
     const checks = ROUTE_CHECKS[id];
     const maxBytes = checks.body === null ? 0 : MAX_JSON;
@@ -758,6 +760,22 @@ export class GatewayServer {
       if (isPart) eraseAll(this.#h.port('blobs'), t, partsTooMany(t, device.id));
     });
     this.#send(res, 201, { sha256, size }, claims.nonce);
+  }
+
+  /** A part of a file of the copy that the person brings back (R-725). Which part, the head says: `content-range`. */
+  async #takeBack(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
+    const { claims, device, match } = caller;
+    checkLength(req, MAX_BLOB_BYTES);
+    if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
+    const length = Number(req.headers['content-length'] ?? 0);
+    const head = partHead(req.headers['content-range'], length);
+    this.#ask(match, device);
+    this.#mayStill(caller);
+    this.#continue(req, res);
+    const limits = { maxBytes: length, digest: claims.body, quietMs: QUIET_MS, wholeMs: uploadMs(length) };
+    const bytes = readBody(req, this.#h.clock, limits);
+    const answer = await this.#h.port('restoreParts').part(match.params['name'] ?? '', head, bytes);
+    this.#send(res, 200, { ...answer }, claims.nonce);
   }
 
   /** The sealed export for the device that signed, from where it stopped the last time. */

@@ -131,7 +131,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 29);
+  assert.equal(own.length, 31);
   let op = 0;
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
@@ -228,6 +228,7 @@ const SIGNED: Record<string, JsonObject> = {
   rollback: { version: '1.0.0' },
   hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
   retire: { choice: 'discard' },
+  restore: { step: 'open', set: 'a-set', fingerprint: 'ab', without: 0 },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

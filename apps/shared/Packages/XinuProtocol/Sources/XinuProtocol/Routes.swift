@@ -266,6 +266,91 @@ public struct CarriedRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it.
+public struct RestoreFile: Codable, Sendable, Equatable {
+  public var name: String
+  public var held: Int
+  public var size: Int?
+  public var mayLack: Bool?
+
+  public init(name: String, held: Int, size: Int? = nil, mayLack: Bool? = nil) {
+    self.name = name
+    self.held = held
+    self.size = size
+    self.mayLack = mayLack
+  }
+}
+
+/// A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. reason: why the last try to put it in place did not work.
+public struct RestoreStaging: Codable, Sendable, Equatable {
+  public var state: State
+  public var set: String?
+  public var wanted: [RestoreFile]
+  public var left: Int
+  public var leftBytes: Int
+  public var lost: Int
+  public var reason: String?
+
+  public init(state: State, set: String? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, reason: String? = nil) {
+    self.state = state
+    self.set = set
+    self.wanted = wanted
+    self.left = left
+    self.leftBytes = leftBytes
+    self.lost = lost
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case none
+    case open
+    case whole
+    case placing
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .open, .whole, .placing]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "open": self = .open
+      case "whole": self = .whole
+      case "placing": self = .placing
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .open: "open"
+      case .whole: "whole"
+      case .placing: "placing"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// So many bytes of the file are there now. whole: all of it, checked and at the place of the backups.
+public struct RestorePart: Codable, Sendable, Equatable {
+  public var held: Int
+  public var whole: Bool
+
+  public init(held: Int, whole: Bool) {
+    self.held = held
+    self.whole = whole
+  }
+}
+
+public struct RestoreClose: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+
+  public init(clientOpId: ClientOpId) {
+    self.clientOpId = clientOpId
+  }
+}
+
 /// Its form never changes, so that sides of any age can read it (R-334).
 public struct HelloRequest: Codable, Sendable, Equatable {
   public var nonce: String
@@ -12314,6 +12399,11 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/backup/relay", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/backup/relay/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/backup/relay/carried", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/restore/staging", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/restore/staging", auth: .device, approvalKey: ["restore"], mutation: true, transient: false),
+    Route(method: "PUT", path: "/restore/staging/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/restore/staging/place", auth: .device, approvalKey: ["restore"], mutation: true, transient: false),
+    Route(method: "POST", path: "/restore/staging/close", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/hooks/{hook}", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/snapshot", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/sync", auth: .device, approvalKey: nil, mutation: false, transient: false),

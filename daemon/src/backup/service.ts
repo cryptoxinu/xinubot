@@ -126,6 +126,8 @@ export interface ServiceParts {
   held?: () => readonly string[];
   /** Another Mac has taken over: nothing more is written there. */
   superseded: () => Promise<void>;
+  /** A copy of the owner's is on its way back to the place of the backups (R-725). Nothing else is written there then. */
+  isBringing?: () => boolean;
   /** A second copy of this installation was turned away there at this time. */
   twin?: (at: number) => void;
 }
@@ -173,6 +175,12 @@ export interface Trial {
   folder: string;
   /** What else works in the folder, and must have ended before it is emptied. */
   endsWith(end: () => Promise<unknown>): void;
+}
+/** What the way back of a copy works with. */
+export interface Bringing {
+  place: SealedPlace;
+  worker: WorkerLink;
+  key: KeyBundle;
 }
 interface Running {
   abort: AbortController;
@@ -414,6 +422,11 @@ export class BackupRunner {
     return this.#alone('copy', (r) => r.place.raw(requireStoredName(name), to));
   }
 
+  /** For a copy that comes back (R-725): what it brings is sealed already, and takes its turn like a copy of the ledger. */
+  bring<T>(fn: (b: Bringing) => Promise<T>): Promise<T> {
+    return this.#alone('copy', ({ place, worker, key }) => fn({ place, worker, key }));
+  }
+
   run(reason: Reason): Promise<RunResult> {
     return this.#alone('run', async (r) => {
       const { clock, log } = this.#p;
@@ -440,6 +453,7 @@ export class BackupRunner {
   /** The place is there, is under our key and ours to write to. */
   async #enter(r: Run): Promise<void> {
     const { place, installId, epoch } = r;
+    if (this.#p.isBringing?.() === true) throw trouble('restore_open');
     if (!(await place.to.stat()).present) throw trouble('destination_missing');
     await place.checkFormat({ write: true });
     const { clock, store } = this.#p;

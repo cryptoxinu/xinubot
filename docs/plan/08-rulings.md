@@ -10832,3 +10832,29 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-725. The person of a hosted installation brings their own copy back from their own device.** Adds to R-252, R-253 and
+R-342, point 1.
+
+1. **The way of the copy the other way round.** The sealed files go from the device through the daemon to the place of the
+   backups that the operator gave, and from there the same restore begins as on a Mac of the owner's. There is no second
+   restore. One file at most lies on the volume of the installation on its way, as at the copy (rule 25 of L70).
+2. **Only into an empty bot.** The owner has not written there yet. A bot in use is never written over.
+3. **Two signatures.** The first names the copy and the fingerprint of its key before a byte is taken. The second comes when
+   all of it is here and names how many of its files are lost. Xinu Host checks the second itself, so a daemon alone cannot
+   put anything in place.
+4. **In parts, and from where it stopped.** A file goes on at the byte where it was cut, after a start of the daemon too. Each is
+   checked against the manifest, which only the key of the person opens. Room for the whole copy is asked for before
+   anything large is sent.
+5. **Never half.** What tells a set from half of one (the claim, the ledger, the list of what is kept and the manifest) stays on
+   the volume until the second signature and goes to the place last, the manifest at the very end. A cut before it leaves no
+   set that anybody could take for whole.
+6. **Nobody stands at the computer of the operator to press a button.** When the restore stops before it has put the copy in
+   place, Xinu Host gives it up by itself, starts what was there before and leaves word why. When it has, Xinu Host takes the new
+   epoch by itself, since the owner has signed for exactly this copy. The operator can neither begin nor hold it up from
+   the window, and sees no name and no content.
+7. **Afterwards** every earlier device has ended (R-252). The person comes in with a new code at the host and the recovery key and
+   signs the notice again. The report of the restore waits for them.
+
+*Tests:* `restore.staging` in `daemon/test/installation/put-back.test.ts`, `hosted_restore` in the packages Backup and HelperCore,
+`put_back` in XinuFeatures.

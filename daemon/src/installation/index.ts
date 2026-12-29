@@ -51,6 +51,8 @@ export interface Installation {
   /** The working key is in the Keychain now, so there can be backups and a new device can be let in. */
   tookKey(t: Tx): void;
   hasKey(r: Reader): boolean;
+  /** A copy of the person's own is on its way back here (R-725). Until it is in place, no backup is made. */
+  bringsBack(): boolean;
   /**
    * Before work that keeps the host busy (R-246): waits for the one lock of the host, and gives what ends the hold. Null:
    * the work is put off, as the host is short and another one still has it.

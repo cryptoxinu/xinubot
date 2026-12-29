@@ -222,6 +222,7 @@ const SIGNED: Record<Own, JsonObject> = {
   rollback: { version: '1.0.0' },
   hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
   retire: { choice: 'discard' },
+  restore: { step: 'open', set: 'a-set', fingerprint: 'ab', without: 0 },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },

@@ -1266,6 +1266,16 @@
       "required": ["name"],
       "properties": { "name": { "type": "string", "maxLength": 512 } }
     },
+    "BackupPlaceBackParams": {
+      "description": "The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies at the place of the backups. without: the files that the set itself says it lacks, by their digests.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority", "without"],
+      "properties": {
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "without": { "type": "array", "maxItems": 10000, "items": { "type": "string", "maxLength": 64 } }
+      }
+    },
     "BackupListParams": {
       "type": "object",
       "additionalProperties": false,
@@ -3026,6 +3036,12 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/BackupName" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "backup.place_back": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/BackupPlaceBackParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "node.hello": {

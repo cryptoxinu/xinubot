@@ -212,6 +212,12 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /exports/{id}/saved': 'write',
   'DELETE /exports/{id}': 'write',
   'GET /restore': 'read',
+  // The copy that the person of a hosted installation brings back. Two signatures: that it may come, and that it counts.
+  'GET /restore/staging': 'read',
+  'POST /restore/staging': 'key',
+  'PUT /restore/staging/{name}': 'write',
+  'POST /restore/staging/place': 'key',
+  'POST /restore/staging/close': 'write',
   'POST /restore/seen': 'write',
   'GET /update': 'read',
   'POST /update/start': 'key',

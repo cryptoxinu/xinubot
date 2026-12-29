@@ -52,6 +52,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
         dataDir: o.dir.root,
       });
       const store = (): Host['store'] => h.store;
+      const isBringing = (): boolean => h.optional('installation')?.bringsBack() === true;
       const configured = (): boolean => h.store.readTx((r) => placeOf(r)) !== null;
       const runner = new BackupRunner({
         ...{ clock: h.clock, log: h.log, dir: o.dir, version: o.version, store, key: () => backupKey(h) },
@@ -63,6 +64,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
         ...{ identity: () => h.port('identity'), audit: () => h.port('audit') },
         ledger: () => h.optional('ledgerCopy'),
         destination: () => (configured() ? destination : null),
+        isBringing,
         held: () => h.optional('restoreSteps')?.heldSets() ?? [],
         async superseded() {
           await h.port('engine').pause('backup');
@@ -75,6 +77,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
         destination: () => (configured() ? destination : null),
         test: () => h.optional('lightTest'),
         ledger: () => h.optional('ledgerCopy')?.state() ?? 'ok',
+        isBringing,
         mayTest: () => mayBegin(h, 'restore-test'),
         heavy: () => h.optional('installation')?.heavy() ?? Promise.resolve(() => undefined),
         ran: async (done, why) => h.optional('restoreSteps')?.ran(done, why),
@@ -198,4 +201,5 @@ function mountBackup(b: Backups): void {
 function startable(b: Backups): void {
   if (b.state() === 'not_configured') throw trouble('not_configured');
   if (b.running) throw trouble('busy');
+  if (b.isBringing) throw trouble('restore_open');
 }

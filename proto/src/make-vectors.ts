@@ -326,6 +326,13 @@ good(
 );
 good('owner, leaves and gives the data up', 'OwnerBody', owner('retire', { choice: 'discard' }));
 good(
+  'owner, a copy comes back',
+  'OwnerBody',
+  owner('restore', {
+    ...{ step: 'place', set: '20270115T030000Z-e1-s12', fingerprint: '0123456789abcdef', without: 2 },
+  }),
+);
+good(
   'owner, a relay of its own',
   'OwnerBody',
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),

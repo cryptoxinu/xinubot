@@ -568,6 +568,11 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /backup/relay` | The sealed files of the newest whole set of a hosted installation, as section 14 says |
 | `GET /backup/relay/{name}` | One of them as bytes, from `Range: bytes=n-` on, with its SHA-256 in the signed head. `:` stands for each `/` of its name |
 | `POST /backup/relay/carried` | `{set, files, checked}`: a device holds a whole copy, as section 14 says |
+| `POST /restore/staging` **K** | An `OwnerBody` of kind `restore`, step `open`: the owner's own copy comes back to a hosted installation that is still empty, as section 14 says |
+| `GET /restore/staging` | What of that copy is here and what is missing, as section 14 says |
+| `PUT /restore/staging/{name}` | One file of it, in parts, as section 14 says. `:` stands for each `/` of its name |
+| `POST /restore/staging/place` **K** | An `OwnerBody` of kind `restore`, step `place`: the whole copy takes the place of what is here |
+| `POST /restore/staging/close` | Ends it without the copy. What lay at the place of the backups is as before |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}`. The form of a push: 13.18, "Push". A `live_activity` names its run, or it is `invalid_argument`. Its address goes when the run is over, 15 minutes later at the latest when Apple cannot be told, and in any case after 7 hours and 45 minutes |
 | `POST /push/unfollow` | `{token}`: "Stop following". Deletes this address of the device's own activities at once, whether or not Apple can be reached. An address that is not there is no error, so a repeat is well |
 | `GET /computers` | The computers of the bots, each with its space, its state, who works in it and who holds control (R-197) |
@@ -1381,7 +1386,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `media` | `convert(blob)` (a JPEG of the picture, long side at most 1,568 pixels, upright, without the place and the notes of the camera), `page(blob, page)` (the same of one page of a PDF), `text(blob, page?)` (the words that the system recognises, with how sure it is, how much of the picture they take, and whether the careful reader has read it). Blobs in and out, never paths; no network and no switch. What comes from outside is opened in a sandbox by the tool `xinu-media`, never by Xinu Host itself; the recogniser of the system works in no such sandbox and gets only the JPEG that was drawn there. A result lies in the store as `.up-media-<digest>` until the daemon takes it over. Built in lane L48b |
-| `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
+| `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`, `place_back(authority, without)` (R-725, below): sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
 | `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `rest(attempt)`, `wake(attempt, proxy?)`, `status`; for the view `subscribe(attempt, look, …)`, `want`, `keyframe`, `close(attempt, look)`, `freeze(attempt, gen, frozen)`, `input(attempt, event)`, `release_all`, `look_check`, `close_owner_items`, `note`; for its one folder `file_list`, `file_get(attempt, name, hand)`, `file_put(attempt, name, hand, bytes, sha256)`: the bot's own Mac. Section 13.15 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
 
@@ -1410,6 +1415,11 @@ recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R
 `{entry, value}` and are written under `entered`, and the rest of the bundle stays as it was. `secret_get` always
 refuses `site.` names, and `secret_put` refuses `site.` and `vault.` names: only the operation that the owner signed
 writes those.
+
+**The copy of the person comes back** (R-725). `backup.place_back({ authority, without })` begins the restore that the owner of a
+hosted installation has signed. `authority` is the `OwnerBody` of kind `restore`, step `place`; `without` holds the digests of the
+files that the copy has marked as lost, as many as the owner signed for. Xinu Host checks the signature, the key and the set
+itself. It answers before it ends the daemon.
 
 **Capability table** (R-066). Each `apple.*` operation answers `unsupported`, `host_locked` or `permission_missing` from
 the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.
@@ -1441,7 +1451,7 @@ daemon that begins in which one. `daemon.link_seen` says how it stands with each
 `daemon.mac_look(space, op, memoryMb?)`, `daemon.mac_ask(space, memoryMb?)`, `daemon.mac_make(space, memoryMb?)`, `daemon.mac_start(space)`, `daemon.mac_stop(force)`,
 `daemon.installation_changed` (the level of the host or the operator's acts are others), `daemon.mac_changed` and `daemon.mac_frame(attempt, look, data, …)`, one picture of its view (section 13.15), and `daemon.secret_typed(name)` after a key of a model was typed at the Mac: it carries
 the name alone, and the daemon makes the sign-in of that company or tries the new key of the one that has this name. `daemon.secret_labels` says what the owner
-calls the sign-in or connection that each stored key belongs to, never a value. A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
+calls the sign-in or connection that each stored key belongs to, never a value. A call may take 10 seconds; `backup.stat`, `backup.list`, `backup.remove` and `backup.place_back` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
 signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
 new device's own answer, so the daemon cannot add a key the owner did not confirm. A replacement key is active, and the
 old one retired, only when its sign-in is complete. The lane L08 brief lists the exact operations and the health
@@ -2788,7 +2798,11 @@ generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by 
 | `POST /recovery/proof` | A pairing route, signed with the claimed key as `GET /pair/status` is. For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
 | `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of a set at the operator's destination, with name, size and SHA-256, and one file, by range, streamed through the daemon and not kept on the volume |
 | `POST /backup/relay/carried` | `{ set, files: number, checked: true }` from a device that stored and checked a whole set; sets `carriedAt` |
-| `PUT /restore/staging/{name}` | Not built (CHANGES 1921). A carried copy is opened by the tool of R-252, or put back on a computer of the own |
+| `POST /restore/staging` **K** | An `OwnerBody` of kind `restore` with `{ step: 'open', set, fingerprint, without: 0 }`, `fingerprint` being that of the recovery key of the copy (R-253). Only in a hosted installation where the owner has not written yet; otherwise `conflict` with `details.reason` `data_present`. While it is open no backup runs and nothing at the place of the backups is cleared away. The same word again changes nothing; another copy is `restore_open`, and one from the future is `clock_wrong` |
+| `GET /restore/staging` | `{ state: 'none' \| 'open' \| 'whole' \| 'placing', set?, wanted: { name, held, size?, mayLack? }[], left, leftBytes, lost, reason? }`. `wanted` names at most 200 files, the one that was begun first; `held` is how much of it is here. Before the manifest is here it is the only one, since what else belongs to the copy is known from it alone. `mayLack` marks what an older copy may not have. `lost` counts the files that the copy itself has marked as lost |
+| `PUT /restore/staging/{name}` | A part of a sealed file: the bytes, with `Content-Range: bytes a-b/total`, the head being signed as at `POST /blobs/parts`. It answers `{ held, whole }`. A part goes on where the last one ended; another beginning is `conflict` with `offset` and `held`. An empty part with `bytes */total` asks to look again at a file that is all here. One file is on its way at a time (`other_file` with its `name`). The last part is followed by the check against the manifest (`not_as_sent`: the file is sent again from the beginning) and by the way to the place of the backups. Room is asked for the whole copy as soon as the manifest is here, and again before each part: `disk_low` with `no_room`, `free` and `needs` |
+| `POST /restore/staging/place` **K** | An `OwnerBody` of kind `restore` with `{ step: 'place', set, fingerprint, without }`, `without` being the number of lost files that the owner was shown. Another number or copy is `approval_mismatch`; missing files are `not_whole`. The daemon hands the signature to Xinu Host with `backup.place_back`, which checks it itself. When the copy cannot be put in place, what was here comes back and the state is `open` with the `reason` |
+| `POST /restore/staging/close` | `{ clientOpId }`. Not while the copy is being put in place (`placing`) |
 
 **Before the notice.** While a hosted installation has no valid signed notice, the gateway answers only: `POST /hello`,
 `POST /pair/complete`, `GET /pair/status`, `POST /pair/successor`, `POST /recovery/proof`, `GET /installation`, `POST
@@ -2805,8 +2819,9 @@ each open one and closes with 1008 those that are refused.
 New error codes in section 9: `notice_pending`; `client_too_old`; `already_paired` is a state of the app, not an
 answer of a daemon. The event `installation.changed` follows a signed notice, a change of level or of push,
 and each operator act. Audit kinds: `notice.signed`, `retire.signed`, `operator.stopped`, `operator.started`,
-`operator.limits`, `operator.placed`, `operator.removing`. The removal itself is in the receipt, which the installation
-cannot write. `meta` gains `hosted_notice`, `retire`, `operator_acts_n` and `carried_at`, all `metadata`.
+`operator.limits`, `operator.placed`, `operator.removing`, `restore.opened`, `restore.signed`, `restore.closed`. The removal
+itself is in the receipt, which the installation cannot write. `meta` gains `hosted_notice`, `retire`, `operator_acts_n`,
+`carried_at` and `restore_staging`, all `metadata`.
 
 **Who pays.** A provider entry of a hosted installation has `paidBy: { [sign-in]: { by: 'self' | 'operator', account, at } }` in
 its signed value. `POST /models/allow` takes `payer`, and a sign-in answers `payer`, or `payerAsk: true` while nobody has said it

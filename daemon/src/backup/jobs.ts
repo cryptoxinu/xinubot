@@ -38,7 +38,7 @@ import {
 import type { Reason } from './manifest.ts';
 import { type NotYet, mayConnectIn } from './may-connect.ts';
 import { RENEW_MS, STALE_MS } from './retention.ts';
-import type { BackupRunner, Check, FilesHere, RunResult, Trial } from './service.ts';
+import type { BackupRunner, Bringing, Check, FilesHere, RunResult, Trial } from './service.ts';
 import { dayInWords } from './whereabouts.ts';
 
 export type BackupState = (typeof BACKUP_STATES)[number];
@@ -65,6 +65,8 @@ export interface BackupsParts {
   ledger: () => string;
   /** Waits for the one lock of a host that holds several installations (R-246). Null: not now. */
   heavy?: () => Promise<(() => void) | null>;
+  /** A copy of the owner's is on its way back here (R-725). */
+  isBringing?: () => boolean;
   /** Whether a test may begin by itself now. */
   mayTest?: () => boolean;
   /** After each run. `why`: it did not work. */
@@ -88,6 +90,7 @@ export class Backups {
 
   async run(reason: Reason): Promise<RunResult> {
     if (this.#p.runner.running) throw trouble('busy');
+    if (this.isBringing) throw trouble('restore_open');
     const letGo = this.#p.heavy === undefined ? undefined : await this.#p.heavy();
     if (letGo === null) throw trouble('host_short');
     try {
@@ -187,6 +190,10 @@ export class Backups {
   carry(name: string, to: string): ReturnType<BackupRunner['carry']> {
     return this.#p.runner.carry(name, to);
   }
+  /** A copy that comes back to the place of the backups (R-725). */
+  bring<T>(fn: (b: Bringing) => Promise<T>): Promise<T> {
+    return this.#p.runner.bring(fn);
+  }
   /** The name of the newest set that is whole, or else of the newest; null: there is none. */
   newestToTest(): string | null {
     const { runner } = this.#p;
@@ -195,6 +202,9 @@ export class Backups {
   /** Of the ledger by itself, after a new line. */
   copyLedger(): Promise<void> {
     return this.#p.runner.copyLedger();
+  }
+  get isBringing(): boolean {
+    return this.#p.isBringing?.() === true;
   }
   get running(): boolean {
     return this.#p.runner.running;
@@ -369,7 +379,7 @@ export class Backups {
 
   /** Each hour: whether the place is there, what is late, what must go, and what the owner has to hear. */
   async housekeeping(): Promise<void> {
-    if (!this.#configured() || this.running) return;
+    if (!this.#configured() || this.running || this.isBringing) return;
     const was = this.#last();
     const at = await this.#look();
     this.#say();
@@ -572,7 +582,7 @@ const NOT_READ: readonly string[] = ['destination_missing', 'destination_unreada
 /** Known before anything is copied, or over in a moment: the next look tries again. */
 const COSTS_NOTHING: readonly Why[] = [
   ...(['busy', 'stopped', 'not_configured', 'destination_missing'] as const),
-  ...(['switched_off', 'host_locked', 'disk_low'] as const),
+  ...(['switched_off', 'host_locked', 'disk_low', 'restore_open'] as const),
 ];
 
 /** What waits for no second night. */
@@ -610,6 +620,7 @@ const SAYS: Record<Why, string> = {
     'The history of the files of the bots is damaged on this Mac. The backups made before are good: restore the newest in Xinu Host.',
   blob_missing: 'Stored files went away while they were copied. It is tried again by itself.',
   not_as_written: 'The backup disk does not keep what is written to it. Use another disk.',
+  restore_open: 'A copy is on its way back to this computer. Backups begin again when it is in place.',
   stopped: 'It was stopped before its end. It is tried again each hour.',
   switched_off: 'Backups are turned off. Turn them on in Xinu Host, under Permissions.',
   host_short:

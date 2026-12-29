@@ -9,6 +9,7 @@ import type { Host } from '../host.ts';
 import type { Tx } from '../store/index.ts';
 import { actsIn, actsSeen, noteActs } from './acts.ts';
 import { endAccounts, hasEnded } from './ending.ts';
+import { bringsIn } from './incoming.ts';
 import type { HostedClosed, HostedSeen, HostLevel, Installation, Joined, NoticeState } from './index.ts';
 import { BUSY, FOR_PARTS, HeavyTurns, isWorse, readLevel } from './level.ts';
 import { type Here, NOTICE, beforeNotice, noticeIn } from './notice.ts';
@@ -121,6 +122,9 @@ export class InstallationService implements Installation {
   }
   hasKey(r: Reader): boolean {
     return metaOf(r, HAS_KEY) !== null;
+  }
+  bringsBack(): boolean {
+    return this.#h.store.readTx(bringsIn);
   }
   heavy(): Promise<(() => void) | null> {
     return this.#heavy.take();

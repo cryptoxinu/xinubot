@@ -76,6 +76,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /host/readiness/{id}/leave': 'refused',
   'POST /host/restart/prepare': 'refused',
   'POST /restore/seen': 'refused',
+  'POST /restore/staging': 'refused',
+  'PUT /restore/staging/{name}': 'refused',
+  'POST /restore/staging/place': 'refused',
+  'POST /restore/staging/close': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
   'POST /bot-pictures': 'refused',
@@ -253,6 +257,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
 /** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */
 const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
   'GET /restore',
+  'GET /restore/staging',
   ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
   // All of the owner's data, sealed as it is.
   ...(['GET /backup/relay', 'GET /backup/relay/{name}'] as const),

@@ -766,6 +766,20 @@ export interface OwnerRetire {
   set?: string;
 }
 
+/** The person's own copy comes back to the computer of another person (R-725). open: it may be sent there. place: it takes the place of what the bot has there now. fingerprint: of the recovery key that opens it. without: so many files the copy lacks, as the person was shown. */
+export interface OwnerRestore {
+  v: 1;
+  kind: "restore";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  step: "open" | "place";
+  set: string;
+  fingerprint: string;
+  without: number;
+}
+
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
 export interface OwnerRollback {
   v: 1;
@@ -1088,7 +1102,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerRestore | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -4151,6 +4165,35 @@ export interface CarriedRequest {
   set: string;
   files: number;
   checked: boolean;
+}
+
+/** A file of the copy that the computer still lacks. held: so many of its bytes are there, and the next part begins with the one after them. size: absent until the computer knows it. mayLack: a copy can be whole without it. */
+export interface RestoreFile {
+  name: string;
+  held: number;
+  size?: number;
+  mayLack?: boolean;
+}
+
+/** A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. reason: why the last try to put it in place did not work. */
+export interface RestoreStaging {
+  state: "none" | "open" | "whole" | "placing";
+  set?: string;
+  wanted: RestoreFile[];
+  left: number;
+  leftBytes: number;
+  lost: number;
+  reason?: string;
+}
+
+/** So many bytes of the file are there now. whole: all of it, checked and at the place of the backups. */
+export interface RestorePart {
+  held: number;
+  whole: boolean;
+}
+
+export interface RestoreClose {
+  clientOpId: ClientOpId;
 }
 
 /** Its form never changes, so that sides of any age can read it (R-334). */
@@ -8679,6 +8722,12 @@ export interface BackupName {
   name: string;
 }
 
+/** The person has signed that their copy takes the place of what is here (R-725). Xinu Host checks the word, the key and that the set lies at the place of the backups. without: the files that the set itself says it lacks, by their digests. */
+export interface BackupPlaceBackParams {
+  authority: OwnerSigned;
+  without: string[];
+}
+
 export interface BackupListParams {
   prefix: string;
 }
@@ -9701,6 +9750,11 @@ export const ROUTES = {
   "GET /backup/relay": {"method":"GET","path":"/backup/relay","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /backup/relay/{name}": {"method":"GET","path":"/backup/relay/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /backup/relay/carried": {"method":"POST","path":"/backup/relay/carried","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /restore/staging": {"method":"GET","path":"/restore/staging","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/staging": {"method":"POST","path":"/restore/staging","auth":"device","approvalKey":["restore"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "PUT /restore/staging/{name}": {"method":"PUT","path":"/restore/staging/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/staging/place": {"method":"POST","path":"/restore/staging/place","auth":"device","approvalKey":["restore"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /restore/staging/close": {"method":"POST","path":"/restore/staging/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /hooks/{hook}": {"method":"POST","path":"/hooks/{hook}","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /snapshot": {"method":"GET","path":"/snapshot","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /sync": {"method":"GET","path":"/sync","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -10046,6 +10100,7 @@ export interface HelperParams {
   "backup.put": BackupName;
   "backup.get": BackupName;
   "backup.remove": BackupName;
+  "backup.place_back": BackupPlaceBackParams;
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
@@ -10206,6 +10261,7 @@ export interface HelperResults {
   "backup.put": BackupStored;
   "backup.get": BackupStored;
   "backup.remove": Done;
+  "backup.place_back": Done;
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
