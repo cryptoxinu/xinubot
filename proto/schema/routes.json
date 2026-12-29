@@ -491,6 +491,34 @@
         "excerpt": { "type": "string", "maxLength": 500 }
       }
     },
+    "MacFileMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "name", "size", "modified", "version", "mediaType", "inText"],
+      "properties": {
+        "ref": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 },
+        "modified": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string", "maxLength": 128 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "inText": { "type": "boolean" },
+        "notDownloaded": { "type": "boolean" }
+      }
+    },
+    "MacFileAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "matches": { "type": "array", "items": { "$ref": "#/$defs/MacFileMatch" }, "maxItems": 20 },
+        "namesOnly": { "type": "boolean" },
+        "cut": { "type": "boolean" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "reason": { "type": "string", "enum": ["off", "changed", "failed"] }
+      }
+    },
     "NotesAnswer": {
       "description": "askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.",
       "type": "object",
@@ -7385,6 +7413,12 @@
       "auth": "device",
       "mutation": false,
       "request": { "$ref": "#/$defs/PlaceAnswer" },
+      "response": { "x-json": true }
+    },
+    "POST /files/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/MacFileAnswer" },
       "response": { "x-json": true }
     },
     "POST /notes/answers": {

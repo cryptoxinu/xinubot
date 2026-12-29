@@ -1955,6 +1955,16 @@ export interface PlaceAsked {
   askId: string;
 }
 
+/** A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent. */
+export interface MacFileRequest {
+  askId: string;
+  selection: string;
+  space: string;
+  what: "find" | "check" | "send" | "unknown";
+  words?: string[];
+  ref?: string;
+}
+
 /** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
 export interface NotesAsked {
   askId: string;
@@ -3066,7 +3076,10 @@ export interface FileCandidate {
 
 export interface LookedPlace {
   label: string;
-  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space" | "unknown";
+  mac?: DeviceId;
+  seenAt?: Millis;
+  waiting?: boolean;
+  state: "searched" | "offline" | "not_allowed_yet" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space" | "unknown";
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
@@ -3412,6 +3425,26 @@ export interface FoundNote {
   locked?: boolean;
   shared?: boolean;
   excerpt?: string;
+}
+
+export interface MacFileMatch {
+  ref: string;
+  name: string;
+  size: number;
+  modified: Millis;
+  version: string;
+  mediaType: string;
+  inText: boolean;
+  notDownloaded?: boolean;
+}
+
+export interface MacFileAnswer {
+  askId: string;
+  matches?: MacFileMatch[];
+  namesOnly?: boolean;
+  cut?: boolean;
+  blob?: Sha256;
+  reason?: "off" | "changed" | "failed" | "unknown";
 }
 
 /** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
@@ -8368,6 +8401,7 @@ export type LiveFrame =
   | (LiveFields & { type: "house.now"; payload: HouseNow })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "files.request"; payload: MacFileRequest })
   | (LiveFields & { type: 'unknown'; raw: JsonObject });
 
 export type CardRecord =
@@ -8779,6 +8813,7 @@ export interface ReceivedTypes {
   "MandateChanged": MandateChanged;
   "HouseNow": HouseNow;
   "PlaceAsked": PlaceAsked;
+  "MacFileRequest": MacFileRequest;
   "NotesAsked": NotesAsked;
   "HousePartNow": HousePartNow;
   "ComputerChanged": ComputerChanged;
@@ -8972,6 +9007,8 @@ export interface ReceivedTypes {
   "NotesAccount": NotesAccount;
   "NotesFolder": NotesFolder;
   "FoundNote": FoundNote;
+  "MacFileMatch": MacFileMatch;
+  "MacFileAnswer": MacFileAnswer;
   "NotesAnswer": NotesAnswer;
   "LedgerRequest": LedgerRequest;
   "LedgerAnswer": LedgerAnswer;

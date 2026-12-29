@@ -805,6 +805,73 @@ public struct FoundNote: Codable, Sendable, Equatable {
   }
 }
 
+public struct MacFileMatch: Codable, Sendable, Equatable {
+  public var ref: String
+  public var name: String
+  public var size: Int
+  public var modified: Millis
+  public var version: String
+  public var mediaType: String
+  public var inText: Bool
+  public var notDownloaded: Bool?
+
+  public init(ref: String, name: String, size: Int, modified: Millis, version: String, mediaType: String, inText: Bool, notDownloaded: Bool? = nil) {
+    self.ref = ref
+    self.name = name
+    self.size = size
+    self.modified = modified
+    self.version = version
+    self.mediaType = mediaType
+    self.inText = inText
+    self.notDownloaded = notDownloaded
+  }
+}
+
+public struct MacFileAnswer: Codable, Sendable, Equatable {
+  public var askId: String
+  public var matches: [MacFileMatch]?
+  public var namesOnly: Bool?
+  public var cut: Bool?
+  public var blob: Sha256?
+  public var reason: Reason?
+
+  public init(askId: String, matches: [MacFileMatch]? = nil, namesOnly: Bool? = nil, cut: Bool? = nil, blob: Sha256? = nil, reason: Reason? = nil) {
+    self.askId = askId
+    self.matches = matches
+    self.namesOnly = namesOnly
+    self.cut = cut
+    self.blob = blob
+    self.reason = reason
+  }
+
+  public enum Reason: OpenEnum {
+    case off
+    case changed
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.off, .changed, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "off": self = .off
+      case "changed": self = .changed
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .off: "off"
+      case .changed: "changed"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.
 public struct NotesAnswer: Codable, Sendable, Equatable {
   public var askId: String
@@ -12147,6 +12214,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/files/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -605,6 +605,20 @@
       "required": ["askId"],
       "properties": { "askId": { "type": "string", "maxLength": 64 } }
     },
+    "MacFileRequest": {
+      "description": "A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "selection", "space", "what"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "selection": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 32 },
+        "what": { "type": "string", "enum": ["find", "check", "send"] },
+        "words": { "type": "array", "items": { "type": "string", "maxLength": 256 }, "maxItems": 12 },
+        "ref": { "type": "string", "maxLength": 80 }
+      }
+    },
     "NotesAsked": {
       "description": "A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but \"Recently Deleted\".",
       "type": "object",
@@ -728,6 +742,7 @@
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
     "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
     "notes.asked": { "payload": { "$ref": "#/$defs/NotesAsked" }, "live": true },
+    "files.request": { "payload": { "$ref": "#/$defs/MacFileRequest" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
     "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
     "vault.openers": { "payload": { "$ref": "#/$defs/VaultOpeners" } },
