@@ -319,6 +319,15 @@ export function browserTool(p: BrowserToolParts): Tool {
     }
   };
 
+  /** What a page shows after a press. It has been pressed by now, so a page that cannot be looked at only says nothing. */
+  const outlineOf = async (o: OpenTab, seen: Snapshot | undefined, ctx: ToolContext): Promise<string> => {
+    if (seen !== undefined) return seen.outline;
+    try {
+      return (await browser.look(o, { signal: ctx.signal })).outline;
+    } catch {
+      return '';
+    }
+  };
   const act = async (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const { tab, id: snapshotId, act: a } = actOf(op, args);
     const at = { touched: false, origin: '' };
@@ -344,8 +353,12 @@ export function browserTool(p: BrowserToolParts): Tool {
       const was = o.page?.url ?? o.address;
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
-      const gate = ctx.key === undefined ? null : pressGateFor(was);
-      if (gate?.after(ctx.key ?? '', was, done) === 'unknown') {
+      const key = ctx.key ?? '';
+      const gate = pressGateFor(was);
+      if (
+        gate?.waits(key) === true &&
+        gate.after(key, was, done, await outlineOf(o, seen, ctx)) === 'unknown'
+      ) {
         const why = 'it was pressed, and the page does not show whether the post stands there';
         throw new XinuError('tool_failed', why, { applied: 'unknown', because: why });
       }

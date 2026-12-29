@@ -4,6 +4,8 @@ import type { ActResult } from '../../src/browser/types.ts';
 import type { XDesk } from './x-desk.ts';
 
 export const COMPOSE = 'https://x.com/compose/post';
+/** As X names a post that was made then. */
+export const idFrom = (at: number): string => String(BigInt(at - 1_288_834_974_657) << 22n);
 
 /** The tool `browser` on X's website, as far as the one claim before a press is concerned. No Chrome is needed for it. */
 export class Website {
@@ -31,8 +33,9 @@ export class Website {
     return actionId;
   }
   /** What the page showed after it. */
-  after(actionId: string, done: Partial<ActResult> = {}): unknown {
-    return this.gate().after(actionId, COMPOSE, { outcome: 'done', url: COMPOSE, title: 'X', ...done });
+  after(actionId: string, done: Partial<ActResult> = {}, outline = ''): unknown {
+    const at = { outcome: 'done', url: COMPOSE, title: 'X', ...done } as const;
+    return this.gate().after(actionId, COMPOSE, at, outline);
   }
   /** The owner says of the press what became of it. */
   settle(actionId: string, state: 'confirmed' | 'failed'): void {

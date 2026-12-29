@@ -6,6 +6,7 @@ import { noChrome } from '../support/chrome-lab.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { postings, refused, xDesk } from '../support/x-desk.ts';
+import { idFrom } from '../support/x-website.ts';
 
 const TEXT = 'The garden is open on Sunday.';
 const FORM = `<title>X</title><form method=post action="/sent">
@@ -22,9 +23,8 @@ test(
     web.set('x.com/compose/post', { body: FORM });
     web.set('x.com/sent', () => {
       if (!isPosted) return { body: '<title>X</title><p>Something is slow. Look again later.</p>' };
-      return { status: 303, headers: { location: 'https://x.com/sam/status/77001' } };
+      return { status: 303, headers: { location: 'https://x.com/home' } };
     });
-    web.set('x.com/sam/status/77001', { body: `<title>X</title><p>${TEXT}</p>` });
     const turns = (): Turn[] => [
       browser({ op: 'open', url: 'https://x.com/compose/post' }),
       acts(d, (o) => ({ kind: 'type', ref: refIn(o, 'textbox', 'Post text'), text: TEXT })),
@@ -55,6 +55,11 @@ test(
     await x.settle(String(press['id']), 'failed');
     assert.deepEqual(hold(), [['browser', 'ended', 'not_there']]);
     isPosted = true;
+    // X stays on its list of posts, and the new one stands in it.
+    const link = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
+    web.set('x.com/home', {
+      body: `<title>X</title><article><a href="${link}">now</a><p>${TEXT}</p></article>`,
+    });
     const second = await x.talk(turns(), words);
     assert.equal(second.state, 'needs_owner', second.heard);
     await x.d.settled(await x.d.approve(), 'needs_owner');

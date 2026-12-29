@@ -24,8 +24,18 @@ export interface WatchedPress {
 export interface PressGate {
   watches(host: string): boolean;
   before(p: WatchedPress): void;
-  /** Whether the outcome of a press that it let through is known. `null`: it was none that counts. */
-  after(actionId: string, was: string, done: ActResult): 'done' | 'refused' | 'unknown' | null;
+  /** Whether this press was let through by `before` and waits for its outcome. */
+  waits(actionId: string): boolean;
+  /**
+   * Whether the outcome of a press that it let through is known. `null`: it was none that counts. `outline`: what the page
+   * shows after it, empty when nobody could look.
+   */
+  after(
+    actionId: string,
+    was: string,
+    done: ActResult,
+    outline: string,
+  ): 'done' | 'refused' | 'unknown' | null;
   /** An action of the browser has moved on. */
   follow(t: Tx, actionId: string, from: string | null, state: string): void;
 }

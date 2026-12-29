@@ -6,7 +6,7 @@ import { Claims, digestOfPost } from '../../src/connectors/x/claims.ts';
 import type { FakePost } from '../support/fake-x/index.ts';
 import { until } from '../support/model-lab.ts';
 import { type XDesk, isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
-import { COMPOSE, Website } from '../support/x-website.ts';
+import { COMPOSE, Website, idFrom } from '../support/x-website.ts';
 
 const holds = (x: XDesk): unknown[] =>
   x.d
@@ -133,7 +133,7 @@ test('x.hold: the interface and the browser at the same moment: one of them goes
   assert.deepEqual(x.card(t2).state, 'open');
   assert.match(x.card(t2).notSent ?? '', /may stand on X already/);
   // The page shows the new post, so it stands, and the claim is over.
-  const url = `https://x.com/${x.me.handle}/status/1234567`;
+  const url = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
   assert.equal(site.after(press, { outcome: 'navigated', url }), 'done');
   assert.deepEqual(holds(x).at(-1), ['browser', 'ended', 'posted']);
 });
@@ -220,6 +220,65 @@ test('x.hold: search and a change of page leave nothing for Follow to post', asy
   gate.before({ ...at, actionId: undefined, typed });
   gate.before({ ...at, url: 'https://x.com/garden', actionId: 'another-follow' });
   assert.deepEqual(holds(x), []);
+});
+
+test('x.hold: only the editor of a post is one: a message, a profile and a setting go like on any other site', async (t) => {
+  const x = await xDesk(t);
+  const gate = new Website(x).gate();
+  await x.talk([]);
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  const presses = (path: string, field: string, control: string, fields: string[]): string => {
+    const actionId = `${path} ${control}`;
+    const at = { runId, tab: 'one', url: `https://x.com${path}`, isHarmless: false };
+    const typed = { stepId: actionId, field, text: 'The garden is open.', replace: false };
+    gate.before({ ...at, fields: [], actionId: undefined, typed });
+    gate.before({ ...at, fields, actionId, control });
+    return actionId;
+  };
+  const text = 'The garden is open.';
+  const others = [
+    presses('/settings/profile', 'Name', 'Save', ['The Garden', text]),
+    presses('/messages/77-78', 'Start a new message', 'Send', [text]),
+    presses('/i/chat/77', 'Unencrypted message', 'Send', [text]),
+    presses('/compose/articles/edit/7', 'Title', 'Publish', ['The garden', text]),
+    presses('/i/lists/create', 'Name', 'Next', ['Gardens', text]),
+    presses('/home', 'Start a new message', 'Send', [text]),
+    presses('/home', 'Post text', 'Follow @garden', [text]),
+  ];
+  assert.deepEqual(holds(x), []);
+  assert.ok(others.every((id) => !gate.waits(id)));
+  // Each of these may put it before everybody.
+  for (const [path, control] of [
+    ['/home', 'Post'],
+    ['/alex/status/4242', 'Reply'],
+    ['/garden', 'Post'],
+  ] as const) {
+    const id = presses(path, 'Post text', control, [text]);
+    assert.ok(gate.waits(id), path);
+    x.d.store.tx((tx) => {
+      gate.follow(tx, id, 'dispatched', 'failed');
+    });
+  }
+  assert.equal(holds(x).length, 3);
+});
+
+test('x.hold: the page stays on its list of posts, and the new one of the owner there says that it stands', async (t) => {
+  const x = await xDesk(t);
+  const site = new Website(x);
+  const text = 'The garden is open on Sunday.';
+  const list = (handle: string): string =>
+    [
+      `article "${handle} now ${text}" [ref=e4]`,
+      `  link "now" [ref=e5] <https://x.com/${handle}/status/${idFrom(x.d.host.clock.now())}>`,
+    ].join('\n');
+  const url = 'https://x.com/home';
+  await x.draft('Something else.');
+  const theirs = site.press(text);
+  assert.equal(site.after(theirs, { url }, list(x.other.handle)), 'unknown', 'somebody else wrote that');
+  site.settle(theirs, 'failed');
+  const own = site.press(text);
+  assert.equal(site.after(own, { url }, list(x.me.handle)), 'done');
+  assert.deepEqual(holds(x).at(-1), ['browser', 'ended', 'posted']);
 });
 
 test('x.hold: a prefilled intent or unreadable compose page still claims the press', async (t) => {
