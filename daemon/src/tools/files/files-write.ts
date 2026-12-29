@@ -7,7 +7,7 @@ import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../t
 import { placeAttachments } from './attachments.ts';
 import { type EditArgs, type WriteArgs, makeChange, planChange, targetOfChange } from './change.ts';
 import { readWhole, sha256 } from './hash.ts';
-import { type Pairs, movePairs, moves, planPairs } from './move-pairs.ts';
+import { type Pairs, movePairs, moves, planPairs, recoverMoves } from './move-pairs.ts';
 import { type FileParts, bytes, provably, textAt } from './parts.ts';
 import {
   type MoveArgs,
@@ -182,6 +182,8 @@ export function filesWriteTool(p: FileParts): Tool {
     about: 'your files',
     lookup(op, action) {
       // It is asked first of all after a crash, so the owner reads of the change no later than of the end of the run.
+      if (op === 'move' && Array.isArray(action.target['pairs']))
+        return recoverMoves(p, action, action.target['pairs'] as JsonObject[], (pair) => outcome(op, pair));
       void p.kept.resume();
       return outcome(op, action.target);
     },
@@ -206,13 +208,6 @@ async function outcome(op: string, target: Action['target']): Promise<'applied' 
   const t: JsonObject = target;
   try {
     if (op === 'move') {
-      if (Array.isArray(t['pairs'])) {
-        const results = new Set<string>();
-        for (const pair of t['pairs']) results.add(await outcome(op, pair as JsonObject));
-        if (results.size === 1 && results.has('applied')) return 'applied';
-        if (results.size === 1 && results.has('not_applied')) return 'not_applied';
-        return 'unknown';
-      }
       const [from, to] = [textAt(t, 'from'), textAt(t, 'to')];
       if (!isThere(to)) return isThere(from) ? 'not_applied' : 'unknown';
       // Anybody could have put something there.

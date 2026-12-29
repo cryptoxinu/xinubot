@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { sentPage } from '../../src/errands/sent.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { MATCHES_FOR } from '../../src/outbound/handoff.ts';
 import { MAY_HAVE_GONE, endDrafts } from '../../src/voices/restored.ts';
@@ -221,6 +222,7 @@ test('handoff.unknown: nothing is assumed when its time is over, and a card of i
 test('handoff.unknown: an answer of before never closes words that were written since', async (t) => {
   const x = await outboundStart(t);
   const { d, id, card } = await lost(x);
+  const original = x.shown(d);
   await x.tap(d, { action: 'reopen' });
   await x.tap(d, { action: 'edit', rev: x.now(d).rev, text: 'Something else by now.' });
   const before = events(x);
@@ -228,6 +230,10 @@ test('handoff.unknown: an answer of before never closes words that were written 
   assert.deepEqual([x.now(d).state, rowOf(x, id)], ['open', 'reported']);
   assert.deepEqual([x.card(d).body.text, x.known(d, NORA)], ['Something else by now.', false]);
   assert.deepEqual([events(x) - before, reports(x).length], [0, 1]);
+  const old = x.tx((tx) => sentPage(tx, {}, DEVICE, 0)).sent?.find((item) => item.id === id);
+  assert.equal(old?.cardId, card);
+  assert.equal(old?.what, original);
+  assert.equal(old?.recipient, NORA);
 });
 
 test('handoff.purged: the words are gone, and the question stays without a name', async (t) => {

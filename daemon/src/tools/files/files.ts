@@ -45,6 +45,7 @@ export function filesTool(p: FileParts): Tool {
     (runId: string, from: Resolved) =>
     (real: string): boolean => {
       try {
+        if (from.hostChoice) return p.guard.chosen?.(real, runId)?.hostChoice === from.hostChoice;
         const { zone, hostChoice } = p.guard.zoneOf(real, runId);
         if (hostChoice !== from.hostChoice) return false;
         return zone !== 'sensitive' && (zone !== 'outside' || from.zone === 'outside');
@@ -126,7 +127,11 @@ export function filesTool(p: FileParts): Tool {
             entries: (cut: () => void) =>
               onHost(host, at.real, placeOf(at), 100, mayEnter(ctx.runId, at), cut),
             read: async (real: string) => {
-              const file = await fromHost(host, placeOf(p.guard.zoneOf(real, ctx.runId)), 5 * 1024 * 1024);
+              const file = await fromHost(
+                host,
+                placeOf(p.guard.chosen?.(real, ctx.runId) ?? p.guard.zoneOf(real, ctx.runId)),
+                5 * 1024 * 1024,
+              );
               from.set(real, file.sha256);
               return file.data;
             },

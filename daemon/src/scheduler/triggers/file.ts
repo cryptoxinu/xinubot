@@ -71,10 +71,10 @@ export class FileSource implements TriggerSource<FileTrigger> {
 
   async poll(w: Watch<FileTrigger>, state: Json | null) {
     const { clock, places } = this.#p;
-    await places.refresh();
-    let found = places.look(w.space, w.trigger.path);
+    let found = await places.look(w.space, w.trigger.path);
     // Looked at once more when somebody listens there, so that nothing falls between the two.
-    if (this.#ears.follow(placeOf(w), found.folder)) found = places.look(w.space, w.trigger.path);
+    if (!found.hosted && this.#ears.follow(placeOf(w), found.folder))
+      found = await places.look(w.space, w.trigger.path);
     const now = clock.now();
     const was = state as unknown as Was | null;
     const answer = (firings: FoundFiring[], next: Was) => ({ firings, state: next as unknown as Json });

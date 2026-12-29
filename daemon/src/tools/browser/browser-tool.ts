@@ -363,7 +363,7 @@ export function browserTool(p: BrowserToolParts): Tool {
           return { ...out, isError: true, applied: false };
       }
       // That it was pressed is all that is known; what the site made of it is on the page.
-      const ref = { origin: o.page?.origin ?? at.origin, outcome };
+      const ref = { origin: o.page?.origin ?? at.origin, outcome, ...(isUnseen && { answer: 'unseen' }) };
       return { ...out, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     });
   };

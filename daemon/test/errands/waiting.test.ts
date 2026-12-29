@@ -172,6 +172,13 @@ test('sheet.along: a form with the key of its own mailbox is laid out and sent, 
   );
   assert.deepEqual(finds(MAILBOX, await everywhere(d)), []);
   assert.equal(isKept(d, sha256Hex(MAILBOX)), false, 'the key can be guessed by its digest');
+  d.store.tx((tx) =>
+    tx
+      .prepare("UPDATE errands SET state='refused_by_site', step='refused', pressed_at=NULL WHERE id=?")
+      .run([id]),
+  );
+  const refused = await d.phone.call('GET', '/errands?sent=all');
+  assert.equal((refused['sent'] as JsonObject[])[0]?.['result'], 'Declined by the site');
 });
 
 test('errand.purge: a form that is forgotten leaves none of its words, and the same request is still known', async (t) => {

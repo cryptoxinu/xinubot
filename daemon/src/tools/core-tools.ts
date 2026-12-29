@@ -115,6 +115,7 @@ export function coreToolsModule(o: {
       const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
       const placeOf = placeFinder({ diskOf, ask });
       const parts: FileParts = {
+        ...(o.volumes && { deviceOf: o.volumes.deviceOf }),
         host,
         ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, placeOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
@@ -181,10 +182,11 @@ export function coreToolsModule(o: {
         if (first === undefined) throw new XinuError('invalid_argument', 'it names no file');
         return found.find((x) => x.access !== 'only_owner') ?? first;
       });
-      registerFolderPlace(async (path, choice) => {
+      registerFolderPlace(async (path, choice, verified) => {
         const picked = (await folders.choices()).find(
           (c) => c.path === path && (choice === undefined || c.folderId === choice),
         );
+        if (picked) verified?.(picked.folderId);
         // The folder itself counts, too: what it is called, and what a service left in it.
         const place = await placeOf(join(path, 'a file'));
         return {

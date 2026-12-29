@@ -3,6 +3,10 @@ import { dirname, extname } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
+import { putNotice } from '../../engine/health.ts';
+import type { Action, LookedUp } from '../../engine/types.ts';
+import { visible } from '../../policy/odd-characters.ts';
+import { isIn } from '../paths/guard.ts';
 import { folded } from '../paths/sensitive.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { type FileParts, facts } from './parts.ts';
@@ -33,11 +37,10 @@ export async function planPairs(p: FileParts, args: Pairs, ctx: ToolContext) {
       [from, to].some((at) => !at.folderId && !at.inWorkspace)
     )
       throw new XinuError('invalid_argument', 'Move plain files in open folders or the workspace together.');
-    for (const path of [from.real, to.real]) {
-      const key = folded(path);
-      const other = names.get(key);
+    for (const key of new Set([folded(from.real), folded(to.real)])) {
+      const other = [...names].find(([existing]) => isIn(existing, key) || isIn(key, existing))?.[1];
       if (other !== undefined)
-        throw new XinuError('conflict', `Both ${other} and ${pair.from} use ${path}. Nothing moved.`);
+        throw new XinuError('conflict', `Both ${other} and ${pair.from} use ${key}. Nothing moved.`);
       names.set(key, pair.from);
     }
     planned.push(move);
@@ -99,5 +102,70 @@ export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Pr
     origin: 'system',
     content,
     receipt: { level: 'read_back', ref: { moved, failed }, at: ctx.clock.now() },
+  };
+}
+
+/** Only the journal can prove which of these renames we made. A destination may belong to someone else. */
+export async function recoverMoves(
+  p: FileParts,
+  a: Action,
+  pairs: JsonObject[],
+  workspace: (pair: JsonObject) => Promise<string>,
+): Promise<LookedUp> {
+  await p.kept.resume();
+  const rows = p
+    .store()
+    .readTx((r) =>
+      r
+        .prepare(
+          "SELECT path,moved_to,new_digest,state FROM kept_files WHERE run_id=? AND kind='move' ORDER BY id DESC",
+        )
+        .all([a.runId]),
+    );
+  const moved: JsonObject[] = [],
+    untouched: JsonObject[] = [],
+    unsure: JsonObject[] = [];
+  for (const pair of pairs) {
+    const { from, to, tree, folderIds } = pair;
+    if (typeof from !== 'string' || typeof to !== 'string') return 'unknown';
+    const entry = rows.find((r) => r['path'] === from && r['moved_to'] === to && r['new_digest'] === tree);
+    const state =
+      Array.isArray(folderIds) && folderIds.length === 0
+        ? await workspace(pair)
+        : !entry
+          ? 'not_applied'
+          : ['written', 'undo', 'undone', 'left'].includes(String(entry['state']))
+            ? 'applied'
+            : 'unknown';
+    const group = state === 'applied' ? moved : state === 'not_applied' ? untouched : unsure;
+    group.push({ from, to });
+  }
+  const lines = (name: string, group: JsonObject[]) => [
+    name + ' (' + String(group.length) + ')',
+    ...group.map(({ from, to }) => visible(JSON.stringify(from) + ' → ' + JSON.stringify(to))),
+  ];
+  const text = [
+    ...lines('Moved', moved),
+    ...lines('Check these', unsure),
+    ...lines('Not moved', untouched),
+  ].join('\n');
+  if (unsure.length) return { state: 'unsure', text, no: 'not_done' };
+  if (!moved.length) return 'not_applied';
+  return {
+    state: 'applied',
+    ref: { moved, untouched, unsure, part: untouched.length > 0 },
+    keep(t) {
+      const run = t.prepare('SELECT thread_id FROM runs WHERE id=?').get([a.runId]);
+      if (run)
+        putNotice(t, {
+          runId: a.runId,
+          actionId: a.id,
+          threadId: String(run['thread_id']),
+          labels: a.labels,
+          code: untouched.length ? 'outcome_not_done' : 'outcome_done',
+          text,
+          actions: ['ack'],
+        });
+    },
   };
 }

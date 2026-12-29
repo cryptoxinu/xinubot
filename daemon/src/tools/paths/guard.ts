@@ -18,12 +18,14 @@ export interface Resolved {
   inWorkspace?: string;
 }
 export interface PathGuard {
+  /** Only for reads through Host, which checks the selected root and every component itself. */
+  chosen?(path: string, runId: string): Resolved | undefined;
   /** Relative paths begin at the run's `files/`. */
-  resolve(input: string, runId: string): Resolved;
+  resolve(input: string, runId: string, journalMate?: string): Resolved;
   /** Whether the last part of a path as it was given is a link itself. `resolve` has followed it. */
   isLink(input: string, runId: string): boolean;
   /** The zone of a path that is real already, as one that a listing of a real folder gave. */
-  zoneOf(real: string, runId: string): Resolved;
+  zoneOf(real: string, runId: string, journalMate?: string): Resolved;
   /** Whether something closed to the run lies inside a real folder, so that no tool may take it as a whole. */
   holdsClosed(real: string, runId: string): boolean;
 }
@@ -51,17 +53,40 @@ export class FileGuard implements PathGuard {
     this.#layers = o.layers;
   }
 
-  resolve(input: string, runId: string): Resolved {
+  chosen(input: string, runId: string): Resolved | undefined {
+    if (
+      !isAbsolute(input) ||
+      input.includes('\0') ||
+      input.length > MAX_PATH ||
+      input.split('/').includes('..')
+    )
+      return;
+    const real = withoutEnd(input);
+    const folder = this.#layers(this.#spaceOf(runId)).findLast((l) => isIn(real, l.path))?.folder;
+    if (!folder?.hostChoice) return;
+    if (isSensitive(real) || isIn(folded(real), folded(realpathSync.native(this.#root))))
+      throw new XinuError('permission_missing', 'This path is private.');
+    return {
+      real,
+      folderId: folder.id,
+      zone: folder.access === 'write' ? 'folder_write' : 'folder_read',
+      hostChoice: folder.hostChoice,
+      relPath: relative(folder.path, real),
+    };
+  }
+  resolve(input: string, runId: string, journalMate?: string): Resolved {
     const raw = this.#whole(input, runId);
     const real = realPath(raw, input);
     if (
-      (real !== withoutEnd(raw) || raw.split('/').includes('..')) &&
+      ((real !== withoutEnd(raw) &&
+        !(dirname(real) === dirname(raw) && folded(real) === folded(raw) && !this.isLink(input, runId))) ||
+        raw.split('/').includes('..')) &&
       this.#layers(this.#spaceOf(runId)).some(
         (l) => l.folder?.hostChoice && (isIn(raw, l.path) || isIn(real, l.path)),
       )
     )
       throw new XinuError('permission_missing', 'Use the file itself in the chosen folder.');
-    return this.zoneOf(real, runId);
+    return this.zoneOf(real, runId, journalMate);
   }
 
   isLink(input: string, runId: string): boolean {
@@ -74,7 +99,7 @@ export class FileGuard implements PathGuard {
     return join(realpathSync.native(this.#root), 'workspaces', runId, 'files', input);
   }
 
-  zoneOf(real: string, runId: string): Resolved {
+  zoneOf(real: string, runId: string, journalMate?: string): Resolved {
     const root = realpathSync.native(this.#root);
     const own = join(root, 'workspaces', runId);
     if (isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp'))) {
@@ -95,7 +120,13 @@ export class FileGuard implements PathGuard {
       );
     if (folder.hostChoice) {
       const s = lstatSync(real, { throwIfNoEntry: false });
-      if (s && (s.isSymbolicLink() || (s.isFile() && s.nlink !== 1)))
+      if (
+        s &&
+        (s.isSymbolicLink() ||
+          (s.isFile() &&
+            s.nlink !== 1 &&
+            !(s.nlink === 2 && journalMate && real !== journalMate && isPair(real, journalMate))))
+      )
         throw new XinuError('permission_missing', 'Use a file with one name in the chosen folder.');
     }
     return {
@@ -148,4 +179,11 @@ function oneName(real: string): string {
   } catch {
     return real;
   }
+}
+
+/** Only crash recovery supplies the other journalled name. Both leaves must still be this one file. */
+function isPair(path: string, other: string): boolean {
+  const a = lstatSync(path, { bigint: true });
+  const b = lstatSync(other, { bigint: true, throwIfNoEntry: false });
+  return b?.isFile() === true && a.ino === b.ino && a.dev === b.dev && realpathSync.native(other) === other;
 }

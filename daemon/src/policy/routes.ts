@@ -218,14 +218,17 @@ async function placeIn(o: RouteParts, items: readonly Json[]): Promise<FoundPlac
     return undefined;
   const { kind, path } = item;
   if (kind !== 'folder' || typeof path !== 'string' || !path.startsWith('/')) return undefined;
+  let selected: string | undefined;
   try {
     const found = Promise.try(() =>
-      look(path, typeof item['hostChoice'] === 'string' ? item['hostChoice'] : undefined),
+      look(path, typeof item['hostChoice'] === 'string' ? item['hostChoice'] : undefined, (id) => {
+        selected = id;
+      }),
     );
     return await withDeadline(o.clock, PLACE_MS, found, () => new XinuError('timeout', 'no answer'));
   } catch (e) {
     o.log.error('policy.folder_place', e, {});
-    return { place: 'unknown' };
+    return { place: 'unknown', ...(selected && { hostChoice: selected }) };
   }
 }
 

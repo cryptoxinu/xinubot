@@ -11,11 +11,33 @@ import { MAX_READ_BYTES } from './hash.ts';
 import { type FileHost, chunkSize, onHost } from './host-folder.ts';
 import { walk } from './search.ts';
 
+const hostVersion = (size: number, modified: number) => [size, modified].join('-');
 const gone = () => new XinuError('not_found', 'This file is no longer available. Choose it again.');
 const version = (s: Stats) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join('-');
 async function chunk(f: Folder, q: FolderFilesQuery, host: FileHost): Promise<string> {
   const { file = '', offset = 0 } = q;
   if (file.split('/').some((part) => !part || part.startsWith('.') || part.includes('\0'))) throw gone();
+  if (f.hostChoice) {
+    const place = { folderId: f.hostChoice, relPath: file };
+    const stat = () => host().call('files.stat', { place });
+    const before = await stat();
+    if (
+      before.kind !== 'file' ||
+      before.size > MAX_READ_BYTES ||
+      offset > before.size ||
+      hostVersion(before.size, before.modifiedAt) !== q.version
+    )
+      throw gone();
+    const result = await host().call('files.read', { place, offset, length: chunkSize });
+    const after = await stat();
+    if (
+      result.size !== before.size ||
+      after.kind !== 'file' ||
+      hostVersion(after.size, after.modifiedAt) !== q.version
+    )
+      throw gone();
+    return result.data;
+  }
   const real = join(f.path, file);
   const before = lstatSync(real, { throwIfNoEntry: false });
   if (
@@ -27,15 +49,6 @@ async function chunk(f: Folder, q: FolderFilesQuery, host: FileHost): Promise<st
     realpathSync.native(real) !== real
   )
     throw gone();
-  if (f.hostChoice) {
-    const result = await host().call('files.read', {
-      place: { folderId: f.hostChoice, relPath: file },
-      offset,
-      length: chunkSize,
-    });
-    if (version(lstatSync(real)) !== q.version || result.size !== before.size) throw gone();
-    return result.data;
-  }
   const h = await openReal(real, constants.O_RDONLY);
   try {
     const data = Buffer.alloc(Math.min(chunkSize, before.size - offset));
@@ -92,6 +105,18 @@ export function mountFolderFiles(folders: StoredFolders, host: FileHost, dataRoo
           for await (const e of entries) {
             if (hold.signal.aborted) throw gone();
             if (e.kind !== 'file' || !folded(e.path).includes(needle)) continue;
+            if (folder.hostChoice) {
+              if (e.size !== undefined && e.size <= MAX_READ_BYTES && e.modifiedAt !== undefined)
+                files.push({
+                  folderId: folder.id,
+                  label: folder.label,
+                  file: e.path,
+                  size: e.size,
+                  modifiedAt: e.modifiedAt,
+                  version: hostVersion(e.size, e.modifiedAt),
+                });
+              continue;
+            }
             const s = lstatSync(e.real, { throwIfNoEntry: false });
             if (
               !s?.isFile() ||

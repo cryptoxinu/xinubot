@@ -19,6 +19,7 @@ import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
 export interface FileParts {
+  deviceOf?: (path: string) => Promise<number>;
   host?: () => Pick<Helper, 'call'>;
   guard: PathGuard;
   folders: Folders;

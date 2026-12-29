@@ -107,6 +107,8 @@ export interface Folders {
 }
 
 const MOVED = 'folder_moved';
+const present = (f: Folder) => f.hostChoice !== undefined || leadsTo(f.path) === f.path;
+const needsHost = (path: string) => /^\/users\/[^/]+\/(desktop|documents|downloads)(\/|$)/.test(folded(path));
 const SPACE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_LABEL = 80;
 
@@ -118,11 +120,14 @@ export class StoredFolders implements Folders {
   readonly #where: Whereabouts;
   readonly #ask: (() => Promise<FolderInfo[]>) | undefined;
   #choices: FolderInfo[] = [];
+  #offline = true;
   async choices(): Promise<FolderInfo[]> {
     try {
       this.#choices = (await this.#ask?.()) ?? [];
+      this.#offline = false;
     } catch {
       this.#choices = [];
+      this.#offline = true;
     } // The host may be off. No saved answer opens a folder.
     this.changed();
     return this.#choices;
@@ -155,13 +160,13 @@ export class StoredFolders implements Folders {
 
   list(space?: string): Folder[] {
     return this.#read((r) => folderRows(r, this.#choices)).flatMap(({ folder: f, counts }) =>
-      counts && (space === undefined || f.space === space) && leadsTo(f.path) === f.path ? [f] : [],
+      counts && (space === undefined || f.space === space) && present(f) ? [f] : [],
     );
   }
 
   away(space: string): Folder[] {
     return this.#read((r) => folderRows(r, this.#choices)).flatMap(({ folder: f, counts }) =>
-      counts && f.space === space && leadsTo(f.path) !== f.path ? [f] : [],
+      counts && f.space === space && !present(f) ? [f] : [],
     );
   }
 
@@ -171,7 +176,7 @@ export class StoredFolders implements Folders {
     );
     const rows = signed.map(({ folder, counts, number }) => ({
       ...{ folder, number, isSigned: counts },
-      counts: counts && leadsTo(folder.path) === folder.path,
+      counts: counts && present(folder),
     }));
     const roots = (): string[] => rows.flatMap((r) => (r.counts ? [r.folder.path] : []));
     // Where the owner has said twice what a folder is, the last word goes with it.
@@ -217,7 +222,9 @@ export class StoredFolders implements Folders {
     )
       return wrong('Choose this folder and its access in Xinu Host.');
     const root = realpathSync.native(this.#dataRoot);
-    if (leadsTo(path) !== path) return wrong('the path is no folder, or a link; give the folder itself');
+    if (!hostChoice && needsHost(path)) return wrong('Choose this folder in Xinu Host.');
+    if (!hostChoice && leadsTo(path) !== path)
+      return wrong('the path is no folder, or a link; give the folder itself');
     if (path === '/' || isSensitive(path) || isIn(folded(path), folded(root)))
       throw new XinuError('policy_blocked', 'this folder is never opened to a bot');
     const { deviceId, space: signed } = parseSignedBody(authority.body, ['folder']);
@@ -235,7 +242,7 @@ export class StoredFolders implements Folders {
         authority.keyId,
         authority.signature,
         this.#clock.now(),
-        numberOf(path),
+        hostChoice ? null : numberOf(path),
         hostChoice ?? null,
       ],
     ]);
@@ -244,8 +251,17 @@ export class StoredFolders implements Folders {
   }
 
   isAway(folderId: string): boolean {
+    if (
+      this.#offline &&
+      this.#read((r) =>
+        r
+          .prepare("SELECT 1 FROM folders WHERE id=? AND opened_by='helper' AND revoked_at IS NULL")
+          .get([folderId]),
+      )
+    )
+      return true;
     return this.#read((r) => folderRows(r, this.#choices)).some(
-      ({ folder: f, counts }) => counts && f.id === folderId && leadsTo(f.path) !== f.path,
+      ({ folder: f, counts }) => counts && f.id === folderId && !present(f),
     );
   }
 
@@ -306,7 +322,13 @@ export class StoredFolders implements Folders {
          AND json_extract(body, '$.code') = ? AND json_extract(body, '$.text') = ?`,
     );
     for (const { folder: f, counts } of folderRows(t, this.#choices)) {
-      if (!counts || leadsTo(f.path) === f.path) continue;
+      if (!counts || present(f)) continue;
+      if (needsHost(f.path)) {
+        const text = `Choose “${f.label}” in Xinu Host under Permissions, then share it with ${f.space} again.`;
+        if (open.get([MOVED, text]) === undefined)
+          putNotice(t, { code: MOVED, text, actions: ['open', 'ack'] });
+        continue;
+      }
       const text = `The folder "${f.label}" is not where it was. Bots cannot use it until you choose it again.`;
       if (open.get([MOVED, text]) === undefined) putNotice(t, { code: MOVED, text });
     }
@@ -403,11 +425,8 @@ function permits(
   choices: readonly FolderInfo[],
   f: Pick<Folder, 'id' | 'hostChoice' | 'path' | 'access'>,
 ): boolean {
-  if (f.hostChoice === undefined)
-    return (
-      !f.id.startsWith('fld_H') &&
-      !/^\/users\/[^/]+\/(desktop|documents|downloads)(\/|$)/.test(folded(f.path))
-    );
+  // Earlier signatures, including ones restored from backup, predate the Host picker.
+  if (f.hostChoice === undefined) return !f.id.startsWith('fld_H');
   return (
     f.id.startsWith('fld_H' + f.hostChoice.slice(4, 19)) &&
     choices.some(
@@ -436,7 +455,6 @@ function folderRows(
         body.folderId === f.id &&
         (row['opened_by'] === 'helper') === (f.hostChoice !== undefined) &&
         permits(choices, f) &&
-        (f.hostChoice === undefined || (number !== null && numberOf(f.path) === number)) &&
         body.path === f.path &&
         body.access === f.access &&
         !isFolderClosed(r, f.id);

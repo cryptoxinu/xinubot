@@ -8,6 +8,7 @@ WITH acts AS (
   SELECT a.id, a.space, a.bot, r.thread_id, coalesce(d.card_id,n.id) AS card_id,
     coalesce(a.dispatched_at, a.created_at) AS at, CASE WHEN n.id IS NOT NULL AND a.state='confirmed' THEN 'calendar_undo'
     WHEN a.tool='calendar' AND a.state='confirmed' THEN 'calendar_done'
+    WHEN a.tool='browser' AND a.state='confirmed' AND (a.receipt ->> '$.ref.unseen' = 1 OR a.receipt ->> '$.ref.outcome'='unverified' OR a.receipt ->> '$.ref.answer'='unseen') THEN 'web_unseen'
     WHEN a.tool='browser' AND a.state='confirmed' THEN 'web_done' ELSE a.state END AS state,
     a.authorised_by AS authority,
     a.facts ->> 'order' AS ordered, a.receipt, a.receipt_level, a.undo_until,
@@ -29,9 +30,12 @@ WITH acts AS (
     (a.tool = 'calendar' AND a.operation IN ('create','update','respond','delete'))
   )
   UNION ALL
-  SELECT h.id, d.space, d.bot, d.thread_id, d.card_id, coalesce(h.ended_at,h.at), h.state,
-    'hand', NULL, NULL, NULL, NULL, 'draft_message', 'send', d.target, c.body ->> 'text'
-    FROM handoffs h JOIN drafts d ON d.id = h.draft_id JOIN cards c ON c.id = d.card_id
+  SELECT h.id, d.space, d.bot, d.thread_id, c.id, coalesce(h.ended_at,h.at), h.state,
+    'hand', NULL, NULL, NULL, NULL, 'draft_message', 'send', c.body -> 'target', nullif(c.body ->> 'text','')
+    FROM handoffs h JOIN drafts d ON d.id = h.draft_id LEFT JOIN cards c ON c.id = coalesce(
+      (SELECT s.id FROM cards s WHERE s.kind='draft' AND s.body ->> '$.settles.handoffId'=h.id
+        AND s.body ->> 'rev'=h.rev AND s.body ->> 'draftId'=h.draft_id ORDER BY s.id DESC LIMIT 1),
+      CASE WHEN d.rev=h.rev THEN d.card_id END) AND c.body ->> 'rev'=h.rev
     WHERE h.state IN ('reported','seen','unknown') AND d.target ->> 'purged' IS NULL AND d.text_blob NOT LIKE 'purged:%'
 ), history AS (
   SELECT id, space, bot, thread_id, card_id, at, state, authority, ordered, receipt_level, undo_until,
@@ -50,13 +54,13 @@ WITH acts AS (
   FROM acts
   UNION ALL
   SELECT e.id, e.space, e.bot, e.thread_id, e.card_id, coalesce(e.pressed_at, max(l.created_at)),
-    coalesce(e.resolved, CASE WHEN e.pressed_at IS NOT NULL THEN e.state
+    coalesce(e.resolved, CASE WHEN e.pressed_at IS NOT NULL OR e.state='refused_by_site' THEN e.state
       WHEN max(l.state = 'unknown' OR l.state = 'dispatched') THEN 'uncertain_fill' ELSE 'filled' END),
     CASE WHEN e.signed_rev IS NOT NULL THEN 'approval:' ELSE 'policy' END, NULL, NULL, NULL,
     e.purpose || coalesce(' · ' || (SELECT group_concat(DISTINCT x.label) FROM errand_lines x
         WHERE x.errand_id=e.id AND x.rev=e.rev AND x.state!='planned' AND x.label<>''),''), e.origin, e.reference
   FROM errands e LEFT JOIN errand_releases l ON l.errand_id = e.id AND l.state <> 'planned'
-  WHERE e.origin <> '' AND (e.pressed_at IS NOT NULL OR l.errand_id IS NOT NULL) GROUP BY e.id
+  WHERE e.origin <> '' AND (e.pressed_at IS NOT NULL OR e.state='refused_by_site' OR l.errand_id IS NOT NULL) GROUP BY e.id
   UNION ALL
   SELECT action_id, space, bot, thread_id, card_id, dialling_at, coalesce(outcome, state),
     'approval:', NULL, NULL, NULL, request ->> 'asks', request ->> 'business', note
@@ -81,6 +85,7 @@ const results: Record<string, string> = {
   confirmed: 'Sent',
   calendar_undo: 'Calendar changed · Open in talk to undo',
   calendar_done: 'Calendar changed',
+  web_unseen: 'Sent, no answer seen',
   web_done: 'Web action completed',
   dispatched: 'Started',
   approved: 'Waiting to send',

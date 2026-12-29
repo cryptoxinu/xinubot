@@ -434,7 +434,17 @@ export class KeptFiles {
     if (this.#p.folders.isAway(row.folderId)) return 'away';
     try {
       for (const path of [row.path, ...(row.movedTo === null ? [] : [row.movedTo])]) {
-        const at = this.#p.guard.resolve(path, row.runId);
+        const mate =
+          row.kind === 'move' &&
+          row.movedTo &&
+          (row.state === 'undo' || row.state === 'kept') &&
+          row.thingId !== null &&
+          thingAt(path) === row.thingId
+            ? path === row.path
+              ? row.movedTo
+              : row.path
+            : undefined;
+        const at = this.#p.guard.resolve(path, row.runId, mate);
         // In other capitals it is still the same file, which a rename can have given them.
         if (folded(at.real) !== folded(path)) return 'unlike';
         // The owner may have closed the folder and opened it again, which counts as well.
@@ -527,6 +537,7 @@ export class KeptFiles {
   }
 
   async #goOn(): Promise<void> {
+    await this.#p.folders.refresh?.();
     await this.#sweepCopies();
     for (const row of this.#where("state = 'kept'"))
       if (!this.#busy.has(row.id) && !this.#stopping) await this.#look(row);
@@ -547,7 +558,6 @@ export class KeptFiles {
    * reached now stays asked for.
    */
   async #putBack(askedAt: number): Promise<void> {
-    await this.#p.folders.refresh?.();
     for (const row of this.#where('asked_at IS NOT NULL')
       .filter((r) => r.askedAt === askedAt)
       .toReversed()) {

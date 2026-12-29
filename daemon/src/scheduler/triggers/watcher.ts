@@ -77,6 +77,7 @@ type Judged =
  */
 export class Watcher {
   readonly #host: () => TriggerHost;
+  readonly #refresh: (() => Promise<void>) | undefined;
   readonly #fire: () => Fire;
   readonly #wakes: Wakes;
   readonly #work = new Map<string, { abort: AbortController; ended: Promise<void> }>();
@@ -90,9 +91,10 @@ export class Watcher {
 
   constructor(
     clock: ConstructorParameters<typeof Wakes>[0],
-    o: { host: () => TriggerHost; fire: () => Fire },
+    o: { host: () => TriggerHost; fire: () => Fire; refresh?: () => Promise<void> },
   ) {
     this.#host = o.host;
+    this.#refresh = o.refresh;
     this.#fire = o.fire;
     this.#wakes = new Wakes(clock, {
       error: (...a) =>
@@ -203,6 +205,8 @@ export class Watcher {
   async #one(row: Watched, signal: AbortSignal): Promise<void> {
     const { p } = this.#host();
     const store = p.store();
+    if (row.source === 'file' || row.source === 'event:file') await this.#refresh?.();
+    if (signal.aborted) return;
     const x = store.readTx((r) => this.#judged(r, row));
     if (x.is !== 'ready') return store.tx((t) => this.#not(t, row, x));
     const { source, w } = x;
@@ -329,6 +333,16 @@ export class Watcher {
     const now = p.clock.now();
     // Without a network nobody can look, and nothing is wrong with the source.
     if (error instanceof XinuError && error.details?.['reason'] === 'offline') {
+      if (error.details['host'] === true) {
+        if (row.failures === 0)
+          holds.tell(
+            t,
+            s,
+            SOURCE_SAYS,
+            `“${holds.nameOf(t, s) ?? s.slug}” is waiting for Xinu Host. It will keep checking the folder.`,
+          );
+        return patchWatched(t, row, { nextAt: now + BACK_MS, failures: 1 });
+      }
       // A Slack workspace can be unreachable even while the rest of the network works.
       // Let Health show persistent trouble without putting the automation on hold.
       const failures = row.source === 'message:slack' ? Math.min(TOLD_AT, row.failures + 1) : row.failures;

@@ -13,7 +13,7 @@ import { isDigest } from './read.ts';
 export function readEffect(p: FileParts, path: string, runId: string): Effect {
   if (isDigest(path)) return 'read';
   try {
-    return isFree(p.guard.resolve(path, runId)) ? 'read' : 'external_effect';
+    return isFree(p.guard.chosen?.(path, runId) ?? p.guard.resolve(path, runId)) ? 'read' : 'external_effect';
   } catch {
     return 'external_effect'; // the facts say what is wrong with it, and nobody is asked
   }
@@ -27,7 +27,7 @@ export async function lookAt(
 ): Promise<Resolved> {
   await p.folders.refresh?.();
   await placeAttachments(p, ctx);
-  const at = readable(p, path, ctx.runId);
+  const at = p.guard.chosen?.(path, ctx.runId) ?? readable(p, path, ctx.runId);
   if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
     throw new XinuError('policy_blocked', `${path} is in no folder that the owner has opened`);
   return at;
@@ -43,7 +43,7 @@ export async function readFacts(
   if (isDigest(path)) return { ...none, target: { file: path }, payload: bytes('') };
   await p.folders.refresh?.();
   await placeAttachments(p, ctx);
-  const at = readable(p, path, ctx.runId);
+  const at = p.guard.chosen?.(path, ctx.runId) ?? readable(p, path, ctx.runId);
   try {
     if (at.hostChoice && p.host)
       await p.host().call('files.stat', { place: { folderId: at.hostChoice, relPath: at.relPath ?? '' } });

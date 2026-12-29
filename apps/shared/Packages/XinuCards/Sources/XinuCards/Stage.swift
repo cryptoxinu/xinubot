@@ -278,6 +278,7 @@ public struct DoneLine: Identifiable, Equatable, Sendable {
 @MainActor @Observable
 public final class Stage {
   public nonisolated static let cardSurface = "card"
+  public nonisolated static let folderSurface = "shared-folder"
   public nonisolated static let ruleSurface = "rule"
 
   public let catalog: Catalog
@@ -393,6 +394,7 @@ public final class Stage {
       } else {
         open(parameters["id"])
       }
+    case .open(Self.folderSurface, _): pageSurface = SurfaceRoute(surface: Self.folderSurface)
     case .open(Self.ruleSurface, let parameters): rule = RuleAsk(parameters)
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }

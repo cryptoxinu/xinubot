@@ -17,6 +17,7 @@ export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
 export type FolderPlace = (
   path: string,
   choice?: string,
+  verified?: (id: string) => void,
 ) => Promise<{
   hostChoice?: string;
   place: 'own' | 'copied' | 'shared' | 'unknown';
