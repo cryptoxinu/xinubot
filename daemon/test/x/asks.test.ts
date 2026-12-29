@@ -9,13 +9,20 @@ import { WHY, automation } from '../support/automations.ts';
 import { turnOn } from '../support/choice.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
-import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
-import { ownTexts } from '../support/own-texts.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { says, xDaemon } from '../support/x-daemon.ts';
-import { type Shown, type XDesk, drafts, postings, standing, xDesk } from '../support/x-desk.ts';
+import {
+  type Shown,
+  type XDesk,
+  allows,
+  drafts,
+  knowsVoice,
+  postings,
+  standing,
+  xDesk,
+} from '../support/x-desk.ts';
 
 // A post goes by the same rules as every other message: what the owner has allowed goes, and all else waits on its card.
 
@@ -34,26 +41,6 @@ async function signs({ d }: XDesk, kind: string, key: string, value: string): Pr
   const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
   await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
 }
-/** They sign that the bot may post from this account. */
-async function allows(d: WholeDaemon, account: string): Promise<void> {
-  const sheets = mandateApp(d, d.phone);
-  const subject = { kind: 'account', account };
-  const offer = await sheets.stage({
-    ...{ space: 'personal', everyday: true },
-    add: [{ tool: 'draft_message', operation: 'send', subject }],
-  });
-  await sheets.confirm(sheets.sign(offer));
-}
-/** The voice knows five texts of the owner, as many as anything needs that goes out without their tap. */
-const knowsVoice = (d: WholeDaemon): void =>
-  d.store.tx((t) => {
-    const files = Object.entries(ownTexts()).map(([path, own]) => ({
-      path: path.replace('work-partner', 'personal-neutral').replace('mail-new', 'x'),
-      text: own.replace('channel: mail\naudience: customer', 'channel: x'),
-    }));
-    const actor = { kind: 'system', job: 'test' } as const;
-    d.host.port('homeRepo').commitIn(t, { verb: 'edit', files, origin: 'owner', actor });
-  });
 const said = (x: XDesk, s: Shown): string =>
   JSON.stringify([s.state, s.noGrant, s.notSent, s.lint, x.d.lines.slice(-4)]);
 

@@ -31,6 +31,7 @@ export interface Hold extends Ref {
   state: 'claimed' | 'unresolved' | 'ended';
   ended?: 'posted' | 'refused' | 'there' | 'not_there';
   at: number;
+  textDigest: string;
   answers?: string;
   postId?: string;
 }
@@ -40,7 +41,7 @@ function holdOf(r: Row): Hold {
   return {
     ...{ id: String(r['id']), from: String(r['from']) as From, ref: String(r['ref']) },
     ...{ account: maybe(r['account_id']) ?? null, state: String(r['state']) as Hold['state'] },
-    at: Number(r['opened_at']),
+    ...{ at: Number(r['opened_at']), textDigest: String(r['text_digest']) },
     ...(ended === undefined ? {} : { ended: ended as NonNullable<Hold['ended']> }),
     ...(answers === undefined ? {} : { answers }),
     ...(postId === undefined ? {} : { postId }),
@@ -68,6 +69,40 @@ function alike(h: Hold, isOnItsWay: boolean): never {
       : `one like this ${WHO[h.from]}, and nobody knows whether it stands there. Look at X, and say on its card whether it is there`,
     { hold: { from: h.from, ref: h.ref, at: h.at } },
   );
+}
+
+/** One press in the browser can send a whole thread. The first post has the id of the press, and each other one its own. */
+export const partOf = (press: string, n: number): string => (n === 0 ? press : `${press}:post:${n}`);
+export const pressOf = (ref: string): string => ref.split(':post:', 1)[0] ?? ref;
+
+/** A post that is about to go: for which order, what it says, and since when it says that. */
+export interface OtherWords {
+  intentId: string;
+  /** The digests of its text. Of a thread each post has its own. */
+  texts: readonly string[];
+  writtenAt: number;
+  /** Null: a browser may be signed in as anybody. */
+  account: string | null;
+}
+/**
+ * The posts of the same order that went out before this one was written, in other words, and of which nobody knows whether
+ * they stand there. One that answers or corrects something has its place, and is found by that (`mustBeFree`). What was
+ * written before the other one went is meant as a post of its own.
+ */
+export function lostBefore(r: Reader, q: OtherWords): Hold[] {
+  if (q.intentId === '') return [];
+  return r
+    .prepare(
+      `SELECT * FROM x_holds WHERE state = 'unresolved' AND "from" <> 'handoff' AND answers IS NULL AND edits IS NULL
+         AND (intent_id = :intent OR substr(intent_id, 1, length(:series)) = :series) AND opened_at <= :written
+         AND (:account IS NULL OR account_id IS NULL OR account_id = :account)
+         AND text_digest NOT IN (SELECT value FROM json_each(:texts)) ORDER BY opened_at, id`,
+    )
+    .all({
+      ...{ intent: q.intentId, series: `${q.intentId}:post:`, written: q.writtenAt, account: q.account },
+      texts: JSON.stringify([UNKNOWN_TEXT, ...q.texts]),
+    })
+    .map(holdOf);
 }
 
 // Compare the full decimal ids as text. Neither JS numbers nor SQLite integers cover every X id.
@@ -280,6 +315,16 @@ export class Claims {
     const row = r.prepare('SELECT * FROM x_holds WHERE "from" = ? AND ref = ?').get([from, ref]);
     return row === undefined ? null : holdOf(row);
   }
+  /** All that one press has claimed. */
+  ofPress(r: Reader, press: string): Hold[] {
+    return r
+      .prepare(
+        `SELECT * FROM x_holds WHERE "from" = 'browser' AND (ref = :press OR substr(ref, 1, length(:more)) = :more)
+         ORDER BY rowid`,
+      )
+      .all({ press, more: `${press}:post:` })
+      .map(holdOf);
+  }
   /** Throws while one like it is on its way or may stand there, on whatever account and by whatever way. */
   mustBeFree(r: Reader, like: Like, self: Ref | null): void {
     const versions = like.answers === undefined ? [] : this.versionsOf(r, like.answers);
@@ -299,6 +344,11 @@ export class Claims {
     if (row === undefined) return;
     const hold = holdOf(row);
     alike(hold, hold.state === 'claimed' && this.#own.has(hold.id));
+  }
+  /** The same of a post of the same order in other words, for a way that has no question of its own to ask. */
+  mustBeFirst(r: Reader, q: OtherWords): void {
+    const [first] = lostBefore(r, q);
+    if (first !== undefined) alike(first, false);
   }
   /** Whether a program has answered this post already. X lets it do that once. */
   hasAnswered(r: Reader, postId: string): boolean {

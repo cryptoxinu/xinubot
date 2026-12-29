@@ -2,10 +2,12 @@ import type { PressGate, WatchedPress } from '../../browser/press-gate.ts';
 import { intentOrNone } from '../../engine/intent.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { type Claims, UNKNOWN_TEXT, digestOfPost } from './claims.ts';
+import { type Claims, type OtherWords, UNKNOWN_TEXT, digestOfPost, partOf } from './claims.ts';
 import { mustBeLookedEverywhere } from './looked.ts';
-import { isOnX, newOwnPost, statusIn } from './own-post.ts';
+import type { LostPosts } from './lost.ts';
+import { isOnX, isScheduled, newOwnPost, statusIn } from './own-post.ts';
 
 /** Pages that are nothing but the editor of a post. */
 const COMPOSE = /^\/(?:compose|(?:compose\/(?:post|tweet)|intent\/(?:tweet|post|reply))(?:\/.*)?)\/?$/i;
@@ -13,8 +15,14 @@ const COMPOSE = /^\/(?:compose|(?:compose\/(?:post|tweet)|intent\/(?:tweet|post|
 const AMONG_POSTS = /^\/(?:home\/?|[^/]+\/status\/\d+.*|i\/(?:communities|decks)\/.*)?$/i;
 /** What X calls the editor of a post, wherever it stands. */
 const EDITOR = /^(?:post|tweet) ?text/i;
-/** What X calls the button that sends it, or a button without a name. A picture, a poll, a time and one more post send nothing. */
-const SENDS = /^(?:(?:post|tweet)(?: all)?|reply)?$/i;
+/**
+ * What X calls the button that sends it, or a button without a name. "Schedule" is the last press of a post that goes out
+ * later. A picture, a poll, one more post and "Schedule post", which only asks for the time, send nothing.
+ */
+const SENDS = /^(?:(?:post|tweet)(?: all)?|reply|schedule)?$/i;
+const LATER = /^schedule$/i;
+/** What it calls the one that sends a whole thread. */
+const SENDS_ALL = /^(?:post|tweet) all$/i;
 const POSTS_INTO = /[?&]in_reply_to(?:_status_id)?=(\d{1,20})/;
 const MOST_TABS = 100;
 /** A key in the editor itself can send as well. */
@@ -40,6 +48,10 @@ const handlesIn = (r: Reader): string[] =>
 export function xPressGate(p: {
   store: () => Store;
   claims: Claims;
+  clock: Clock;
+  lost: Pick<LostPosts, 'look'>;
+  /** The accounts of X in this space: any of them can be the one that is signed in there. */
+  accounts: (r: Reader, space: string) => string[];
   /** Nothing goes out there yet, and the owner has to hear of it. */
   mustLook: () => void;
 }): PressGate {
@@ -52,37 +64,73 @@ export function xPressGate(p: {
     const [oldest] = written.keys();
     if (written.size > MOST_TABS && oldest !== undefined) written.delete(oldest);
   };
-  const pressed = new Map<string, { tab: string; text: string }>();
+  const pressed = new Map<string, { tab: string; texts: string[]; isLater: boolean }>();
+  const addressIn = (url: string) => {
+    const page = URL.parse(url);
+    const compose = COMPOSE.test(page?.pathname ?? '');
+    return {
+      ...{
+        path: page?.pathname ?? '',
+        compose,
+        initial: compose ? (page?.searchParams.get('text') ?? '') : '',
+      },
+      answers: POSTS_INTO.exec(url)?.[1] ?? statusIn(url)?.id,
+    };
+  };
+  /** The posts that this press sends: several of a thread, `['']` when nobody can read it. Null: it sends none. */
+  function postsOf({ tab, url, actionId, isHarmless, fields, labels = [], ...press }: WatchedPress) {
+    if (isHarmless || actionId === undefined || !isSending(press)) return null;
+    const { path, compose, initial } = addressIn(url);
+    const last = written.get(tab);
+    const previous = last?.url === url ? last : undefined;
+    if (!compose && !AMONG_POSTS.test(path) && !EDITOR.test(previous?.field ?? '')) return null;
+    const filled = fields
+      .map((text, n) => ({ text, label: labels[n] ?? '' }))
+      .filter((f) => f.text.trim() !== '');
+    // What else stands around them, as the choices of a poll, is no post.
+    const editors = filled.filter((f) => EDITOR.test(f.label));
+    const visible = (editors.length > 0 ? editors : filled).map((f) => f.text);
+    const isThread =
+      editors.length > 1 && (press.kind === 'key' || SENDS_ALL.test(press.control?.trim() ?? ''));
+    // With several populated fields we cannot identify the editor. Earlier typing may have changed.
+    if (visible.length > 1 && !isThread) {
+      written.delete(tab);
+      throw new XinuError('ambiguous_target', 'Show just the post editor and review its text before posting');
+    }
+    const texts = visible.length > 0 ? visible : [previous?.text ?? initial];
+    return !compose && visible.length === 0 && texts.every((text) => text.trim() === '') ? null : texts;
+  }
+  const askedBy = (r: Reader, runId: string, texts: readonly string[]): OtherWords => ({
+    intentId: intentOrNone(r, readRun(r, runId)) ?? `run:${runId}`,
+    texts: [...new Set(texts.map((text) => (text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(r, text))))],
+    ...{ writtenAt: p.clock.now(), account: null },
+  });
   return {
     watches: isOnX,
-    before({ runId, tab, actionId, url, typed, isHarmless, fields, ...press }) {
+    async look(press) {
+      const { runId, actionId, url, typed } = press;
+      if (typed !== undefined || actionId === undefined || addressIn(url).answers !== undefined) return;
+      const texts = postsOf(press);
+      if (texts === null) return;
+      const { asked, accounts } = p.store().readTx((r) => ({
+        asked: askedBy(r, runId, texts),
+        accounts: p.accounts(r, readRun(r, runId).space),
+      }));
+      await p.lost.look(asked, accounts, { runId, stepId: actionId });
+    },
+    before(press) {
+      const { runId, tab, actionId, url, typed } = press;
       if (written.get(tab)?.url !== url) written.delete(tab);
-      const previous = written.get(tab);
-      const page = URL.parse(url);
-      const path = page?.pathname ?? '';
-      const compose = COMPOSE.test(path);
-      const initial = compose ? (page?.searchParams.get('text') ?? '') : '';
       if (typed !== undefined) {
+        const previous = written.get(tab);
         if (typed.search === true || previous?.stepId === typed.stepId) return;
         const { field, stepId } = typed;
-        const prefix = previous?.field === field ? previous.text : initial;
+        const prefix = previous?.field === field ? previous.text : addressIn(url).initial;
         note(tab, { url, field, stepId, text: typed.replace ? typed.text : prefix + typed.text });
         return;
       }
-      if (isHarmless || actionId === undefined || !isSending(press)) return;
-      const isAmongPosts = AMONG_POSTS.test(path) || EDITOR.test(previous?.field ?? '');
-      if (!compose && !isAmongPosts) return;
-      const visible = fields.filter((f) => f.trim() !== '');
-      // With several populated fields we cannot identify the editor. Earlier typing may have changed.
-      if (visible.length > 1) {
-        written.delete(tab);
-        throw new XinuError(
-          'ambiguous_target',
-          'Show just the post editor and review its text before posting',
-        );
-      }
-      const text = visible[0] ?? previous?.text ?? initial;
-      if (!compose && text.trim() === '' && visible.length === 0) return;
+      const texts = postsOf(press);
+      if (texts === null || actionId === undefined) return;
       p.store().tx((t) => {
         try {
           mustBeLookedEverywhere(t);
@@ -90,46 +138,63 @@ export function xPressGate(p: {
           p.mustLook();
           throw e;
         }
-        const answers = POSTS_INTO.exec(url)?.[1] ?? statusIn(url)?.id;
-        const intentId = intentOrNone(t, readRun(t, runId)) ?? `run:${runId}`;
-        const textDigest = text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(t, text);
-        const like = { intentId, textDigest, answers };
-        p.claims.claim(t, { from: 'browser', ref: actionId }, null, like);
+        const { answers } = addressIn(url);
+        const asked = askedBy(t, runId, texts);
+        // The site was asked before (`look`). Where nobody can tell, the card of the first one asks the owner.
+        if (answers === undefined) p.claims.mustBeFirst(t, asked);
+        for (const [n, textDigest] of asked.texts.entries())
+          p.claims.claim(t, { from: 'browser', ref: partOf(actionId, n) }, null, {
+            ...{ intentId: asked.intentId, textDigest },
+            ...(n === 0 ? { answers } : {}),
+          });
       });
-      pressed.set(actionId, { tab, text });
+      pressed.set(actionId, { tab, texts, isLater: LATER.test(press.control?.trim() ?? '') });
     },
     waits: (actionId) => pressed.has(actionId),
     after(actionId, was, done, outline) {
-      const self = { from: 'browser', ref: actionId } as const;
-      const { tab, text = '' } = pressed.get(actionId) ?? {};
+      const { tab, texts = [''], isLater = false } = pressed.get(actionId) ?? {};
       pressed.delete(actionId);
       return p.store().tx((t) => {
-        const hold = p.claims.of(t, self);
-        if (hold?.state !== 'claimed') return null;
+        const holds = p.claims.ofPress(t, actionId).filter((h) => h.state === 'claimed');
+        const [first] = holds;
+        if (first === undefined) return null;
         const { status } = done.sent ?? {};
-        if (done.sent?.is === 'refused' && status !== undefined && status >= 400 && status < 500) {
-          p.claims.end(t, self, 'refused');
+        const isNo = done.sent?.is === 'refused' && status !== undefined && status >= 400 && status < 500;
+        // Of a thread X can have taken the first posts by then.
+        if (isNo && holds.length === 1) {
+          p.claims.end(t, first, 'refused');
           return 'refused';
         }
-        const at = { url: done.url, was, outline, handles: handlesIn(t), since: hold.at, text };
-        const made = newOwnPost(at);
-        if (made !== null) {
-          p.claims.end(t, self, 'posted', made);
-          if (tab !== undefined) written.delete(tab);
-          return 'done';
+        const at = { url: done.url, was, outline, handles: handlesIn(t), since: first.at };
+        const made = new Map(
+          texts.map((text) => [
+            text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(t, text),
+            isNo ? null : newOwnPost({ ...at, text }),
+          ]),
+        );
+        const isDue = isLater && isScheduled(outline);
+        const named = new Set<string>();
+        for (const hold of holds) {
+          const id = made.get(hold.textDigest) ?? null;
+          if (id === null && !isDue) p.claims.doubt(t, hold);
+          // One message of the page can speak of the whole thread, and names its first post.
+          else p.claims.end(t, hold, 'posted', id === null || named.has(id) ? undefined : id);
+          if (id !== null) named.add(id);
         }
-        p.claims.doubt(t, self);
-        return 'unknown';
+        if (p.claims.ofPress(t, actionId).some((h) => h.state !== 'ended')) return 'unknown';
+        if (tab !== undefined) written.delete(tab);
+        return 'done';
       });
     },
     follow(t, actionId, from, state) {
-      const self = { from: 'browser', ref: actionId } as const;
       if (['confirmed', 'unconfirmed', 'failed'].includes(state)) pressed.delete(actionId);
-      if (state === 'unconfirmed') p.claims.doubt(t, self);
-      else if (from === 'unconfirmed' && state === 'confirmed') p.claims.end(t, self, 'there');
-      else if (from === 'unconfirmed' && state === 'failed') p.claims.end(t, self, 'not_there');
-      // The page was proved untouched.
-      else if (state === 'failed') p.claims.end(t, self, 'refused');
+      for (const self of p.claims.ofPress(t, actionId)) {
+        if (state === 'unconfirmed') p.claims.doubt(t, self);
+        else if (from === 'unconfirmed' && state === 'confirmed') p.claims.end(t, self, 'there');
+        else if (from === 'unconfirmed' && state === 'failed') p.claims.end(t, self, 'not_there');
+        // The page was proved untouched.
+        else if (state === 'failed') p.claims.end(t, self, 'refused');
+      }
     },
   };
 }

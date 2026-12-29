@@ -66,6 +66,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
     if (strangers || (c.recipients.length === 0 && c.send?.channel !== 'x')) add('first_contact');
     const id = {
       ...{ ...c.keys, bare: a.bare ?? null, intentId: a.intentId ?? '' },
+      ...(a.writtenAt === undefined ? {} : { writtenAt: a.writtenAt }),
       ...{ actionId: a.actionId ?? null, send: c.send },
     };
     if (reachesTooMany(t, id, c.recipients, now)) add('same_text');

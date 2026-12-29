@@ -21,6 +21,10 @@ export interface Outgoing {
   /** The action itself, once there is one. */
   actionId: string | null;
 }
+/** The same before anything is asked, with when its text was written. */
+export interface Written extends Omit<Outgoing, 'actionId'> {
+  writtenAt: number;
+}
 /** What a channel does with a message that may go. A connector registers one for its kind of account, in `wire`. */
 export interface Sender {
   /**
@@ -41,6 +45,11 @@ export interface Sender {
    * it is prepared, and again in the transaction that lets it go. No yes of the owner reaches past it.
    */
   mayGo?(r: Reader, m: Outgoing): void;
+  /**
+   * An earlier message of the same order may have gone, in other words. Looks at the service for it, and throws
+   * `duplicate_unresolved` with `stands` where it is. Asked before the rules are, and it never throws because nobody can tell.
+   */
+  lookFirst?(m: Written, by: ByRun): Promise<void>;
   /** Proof by our own record that nothing of this very action has left. */
   leftNothing?(a: Action): Promise<boolean>;
   /** Why the service did not take it, for the card of the draft that is open again. */

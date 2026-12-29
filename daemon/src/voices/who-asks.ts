@@ -34,17 +34,25 @@ export type WhoAsks = Pick<DraftContext, 'asksWho' | 'askedIn' | 'unread'>;
 
 const digest = (...parts: string[]): string =>
   createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-const placeOf = ({ account, threadId, conversation, chat }: ThreadRef): string =>
-  digest(account, threadId ?? conversation ?? chat ?? '');
+const placeOf = ({ account, threadId, conversation, chat, postId }: ThreadRef): string =>
+  digest(account, threadId ?? conversation ?? chat ?? postId ?? '');
+const isPost = (thread: Pick<ThreadRef, 'channel'> | undefined): boolean => thread?.channel === 'x';
 
 /** The newest such question, with where it stands. `waiting`: null when nobody could read what else they wrote. */
 export function asksWhoIn(
-  excerpt: Pick<Excerpt, 'unanswered' | 'people'> | null,
+  excerpt: Pick<Excerpt, 'unanswered' | 'people' | 'shown'> | null,
   waiting: readonly Waiting[] | null,
   thread: ThreadRef | undefined,
 ): WhoAsks {
   // An answer to a mail goes to people, and only to those of its thread. Elsewhere the thread is the place itself.
-  const who = thread?.channel === 'mail' ? { who: excerpt?.people ?? [] } : {};
+  // Under a post it is its author, and not the others that are named in it.
+  const shown = excerpt?.shown === undefined ? {} : { shown: excerpt.shown };
+  const who =
+    thread?.channel === 'mail'
+      ? { who: excerpt?.people ?? [] }
+      : isPost(thread)
+        ? { who: talkWith({ recipients: [], ...shown }, thread).map((p) => p.handle) }
+        : {};
   const said: { text: string; in?: AskedIn }[] = [
     ...(excerpt?.unanswered ?? []).map((text) => ({
       text,
@@ -85,8 +93,19 @@ export function askedSince(
   };
 }
 
+/** A post is written to nobody by name. Whoever wrote the one above it is who the owner talks with there. */
+export function talkWith(
+  { recipients, shown }: Pick<DraftContext, 'recipients' | 'shown'>,
+  thread: ThreadRef | undefined,
+): readonly Recipient[] {
+  if (!isPost(thread)) return recipients;
+  const { author } = (shown?.['answers'] ?? {}) as { author?: string };
+  return author === undefined || author === '' ? [] : [{ kind: 'to', handle: author }];
+}
 /** Who gets what the owner types. */
 function answeredTo({ recipients, askedIn }: DraftContext): Recipient[] {
+  if (isPost(askedIn?.thread))
+    return (askedIn?.who ?? []).map((handle) => ({ kind: 'to', handle, name: `@${handle}` }));
   const to = recipients.filter((p) => p.kind === 'to');
   if (askedIn?.who === undefined) return to;
   const { who } = askedIn;
@@ -115,13 +134,15 @@ const SHOWN_IN_MS = 10 * 60_000;
 function isAnswered(r: Reader, { accountId, context }: Draft, now: number): boolean {
   const { asksWho, askedIn } = context;
   if (asksWho === undefined || askedIn === undefined) return false;
+  // X never says that a post was answered, so what went out from here says it for good.
+  const since = isPost(askedIn.thread) ? 0 : now - SHOWN_IN_MS;
   const own = r
     .prepare(
       `SELECT 1 AS n FROM drafts d WHERE d.account_id = ? AND d.context ->> '$.ownAnswer.place' = ?
          AND d.context ->> '$.ownAnswer.asked' = ? AND (d.state IN ('open', 'prepared', 'sending')
            OR d.state = 'sent' AND EXISTS (SELECT 1 FROM actions a WHERE a.id = d.action_id AND a.confirmed_at > ?))`,
     )
-    .get([accountId, placeOf(askedIn.thread), digest(asksWho), now - SHOWN_IN_MS]);
+    .get([accountId, placeOf(askedIn.thread), digest(asksWho), since]);
   if (own !== undefined) return true;
   const sent = r
     .prepare(
@@ -129,7 +150,7 @@ function isAnswered(r: Reader, { accountId, context }: Draft, now: number): bool
        WHERE d.account_id = ? AND d.context ->> '$.asksWho' = ? AND a.authorised_by GLOB 'approval:*'
          AND (a.state IN ('dispatched', 'unconfirmed') OR a.state = 'confirmed' AND a.confirmed_at > ?)`,
     )
-    .all([accountId, asksWho, now - SHOWN_IN_MS]);
+    .all([accountId, asksWho, since]);
   const place = placeOf(askedIn.thread);
   return sent.some(
     ({ thread }) => typeof thread === 'string' && placeOf(JSON.parse(thread) as ThreadRef) === place,
@@ -153,7 +174,10 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
   const open = openAsked(t, WHO_WRITES).filter((q) => q.kept['place'] === place);
   const same = open.find((q) => q.kept['asked'] === asked && q.kept['to'] === to);
   const names = people.map((p) => outsideName(p.name ?? p.handle, 60));
-  const { prompt, options } = whoWritesCard(asksWho, { to: names.join(', '), waits: isHeld(d) });
+  // X lets a program answer a post once, so what a bot has written there does not follow the owner's answer.
+  const underPost = isPost(askedIn.thread);
+  const waits = isHeld(d) && !underPost;
+  const { prompt, options } = whoWritesCard(asksWho, { to: names.join(', '), waits, isPost: underPost });
   if (same !== undefined) {
     if (isHeld(d)) reword(t, same.cardId, prompt);
     return;
@@ -204,7 +228,7 @@ export const isTakenOver = (r: Reader, account: string, to: readonly Recipient[]
 /** They have sent a draft of a bot there themself, so the bot may go on. */
 export function giveBack(t: Tx, d: Draft): void {
   if (d.context.takenOver !== true) return;
-  for (const p of d.context.recipients)
+  for (const p of talkWith(d.context, d.context.thread))
     t.prepare('DELETE FROM meta WHERE key = ?').run([takenKey(d.accountId, p)]);
 }
 
@@ -233,9 +257,12 @@ export function onWhoAnswer(o: WhoAsksParts): void {
 
   function takeOver(t: Tx, d: Draft): void {
     const now = clock.now();
-    for (const p of d.context.recipients) writeMeta(t, takenKey(d.accountId, p), now, now);
+    for (const p of talkWith(d.context, d.context.thread)) writeMeta(t, takenKey(d.accountId, p), now, now);
     for (const one of drafts.alive(t))
-      if (one.accountId === d.accountId && isTakenOver(t, d.accountId, one.context.recipients, now))
+      if (
+        one.accountId === d.accountId &&
+        isTakenOver(t, d.accountId, talkWith(one.context, one.context.thread), now)
+      )
         drafts.save(t, { ...one, context: { ...one.context, takenOver: true, ...saidOf(one) } });
   }
 
@@ -247,16 +274,24 @@ export function onWhoAnswer(o: WhoAsksParts): void {
     { thread }: AskedIn,
     { card, text, ...kept }: { card: string; text: string; [k: string]: unknown },
   ): string {
-    const { accountName, byHand, conversation, subject } = d.context;
+    const { accountName, byHand, conversation, subject, shown } = d.context;
     const isSame = isDeepStrictEqual({ ...thread }, { ...d.context.thread });
     const context: DraftContext = {
-      ...{ recipients, thread, flags: [], notes: [], missing: [], accepted: 0 },
+      ...{
+        recipients: isPost(thread) ? [] : recipients,
+        thread,
+        flags: [],
+        notes: [],
+        missing: [],
+        accepted: 0,
+      },
       ...{ modelText: '', writtenFor: [], untouched: false, touched: true },
       ask: { brief: '', points: [], verbatim: [] },
       ...(accountName === undefined ? {} : { accountName }),
       ...(byHand === undefined ? {} : { byHand }),
       ...(isSame && conversation !== undefined ? { conversation } : {}),
       ...(isSame && subject !== undefined ? { subject } : {}),
+      ...(isSame && shown !== undefined ? { shown } : {}),
       ownAnswer: {
         ...{ card, asked: String(kept['asked']), place: String(kept['place']), epoch: epochOf(t) },
       },

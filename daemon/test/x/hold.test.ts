@@ -430,6 +430,8 @@ test('x.review: a fresh browser gate recognizes the earlier id of a held browser
   const gate = xPressGate({
     store: () => x.d.store,
     claims: new Claims(systemClock),
+    clock: systemClock,
+    ...{ lost: { look: () => Promise.resolve() }, accounts: () => [] },
     mustLook: () => assert.fail('no restore'),
   });
   const at = { runId, tab: 'new', fields: ['Sunday.'], isHarmless: false, actionId: 'another' };

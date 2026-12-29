@@ -48,6 +48,7 @@ import {
   askedSince,
   asksWhoIn,
   isTakenOver,
+  talkWith,
   readWithAnswer,
 } from './who-asks.ts';
 import { without } from './without.ts';
@@ -453,7 +454,11 @@ export class Pipeline {
     // An answer that stays in the room where it was asked goes to nobody whom a text has named.
     const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
     const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
-    const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
+    const talk = {
+      recipients: place.recipients,
+      ...(excerpt?.shown === undefined ? {} : { shown: excerpt.shown }),
+    };
+    const isTaken = isTakenOver(t, account.id, talkWith(talk, a.thread), this.#p.clock.now());
     const isSeen = isSeenFirst(t, by.threadId) || place.old?.context.seeFirst === true;
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },

@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  type Shown,
+  type XDesk,
+  allows,
+  drafts,
+  isPosting,
+  knowsVoice,
+  postings,
+  refused,
+  sign,
+  standing,
+  xDesk,
+} from '../support/x-desk.ts';
+import type { Trouble } from '../support/fake-x/index.ts';
+import { until } from '../support/model-lab.ts';
+import { COMPOSE, Website, idFrom } from '../support/x-website.ts';
+
+// The answer of X to a post was lost. The same order in other words does not simply go out as a second post.
+
+const FIRST = 'The garden is open on Sunday.';
+const SECOND = 'On Sunday you can visit the garden.';
+const ORDER = 'Tell everybody on X that the garden is open.';
+const isDoubt = { code: 'duplicate_unresolved' };
+
+const holds = (x: XDesk): unknown[] =>
+  x.d
+    .rows('SELECT "from", state, ended FROM x_holds ORDER BY rowid')
+    .map((h) => [h['from'], h['state'], h['ended']]);
+/** How often the newest posts of the account were read. */
+const looks = (x: XDesk): number =>
+  x.x.requests.filter((r) => r.method === 'GET' && /^\/2\/users\/\d+\/tweets\b/.test(r.path)).length;
+const unknown = (x: XDesk): string =>
+  String(x.d.rows("SELECT id FROM actions WHERE state = 'unconfirmed'")[0]?.['id']);
+
+/** The bot may post by itself. It posts, hears nothing from X, and goes on with these for the same order. */
+async function ordered(
+  t: Parameters<typeof xDesk>[0],
+  does: Trouble['does'],
+  next: readonly string[] = [SECOND],
+  before: (x: XDesk) => void = () => undefined,
+): Promise<{ x: XDesk; heard: string; cards: Shown[] }> {
+  const x = await xDesk(t);
+  knowsVoice(x.d);
+  await allows(x.d, x.account);
+  x.texts.push(FIRST, ...next);
+  x.x.troubles.push({ on: isPosting, does });
+  before(x);
+  const turns = [FIRST, ...next].map((text) => drafts(x.account, text, { goes: true }));
+  const { heard } = await x.talk(turns, ORDER);
+  return { x, heard, cards: x.cards() };
+}
+
+test('x.lost: the first post stands on X, so the same order in other words is not posted, and the owner reads where it is', async (t) => {
+  const { x, heard, cards } = await ordered(t, 'lost');
+  const [first, second] = cards;
+  assert.ok(first !== undefined && second !== undefined, heard);
+  assert.deepEqual([standing(x), postings(x.x)], [[FIRST], 1]);
+  assert.deepEqual([first.state, second.state], ['sent', 'open']);
+  assert.match(
+    second.notSent ?? '',
+    /first post of this order is on X already: https:\/\/x\.com\/\w+\/status\/\d+/,
+  );
+  assert.match(heard, /is on X already/);
+  assert.deepEqual([holds(x), looks(x)], [[['action', 'ended', 'posted']], 1]);
+  // Now they know, and one "Send" lets the second one go as well.
+  await x.tap(second);
+  await x.out();
+  assert.deepEqual([standing(x), looks(x)], [[FIRST, SECOND], 1]);
+});
+
+test('x.lost: X puts an address of its own in the place of a link, and the post is found all the same', async (t) => {
+  const first = 'Tea & cake on Sunday: https://garden.example.com/sunday';
+  const x = await xDesk(t);
+  knowsVoice(x.d);
+  await allows(x.d, x.account);
+  x.texts.push(first, SECOND);
+  x.x.troubles.push({ on: isPosting, does: 'lost' });
+  x.x.before = (r) => {
+    if (r.method === 'GET')
+      for (const p of x.x.posts) if (p.text === first) p.text = 'Tea &amp; cake on Sunday: https://t.co/Ab12';
+    return Promise.resolve();
+  };
+  await x.talk(
+    [first, SECOND].map((text) => drafts(x.account, text, { goes: true })),
+    ORDER,
+  );
+  assert.deepEqual([postings(x.x), holds(x)], [1, [['action', 'ended', 'posted']]]);
+});
+
+for (const [what, before] of [
+  ['X does not show it', () => undefined],
+  [
+    'X cannot be asked',
+    (x: XDesk) => void x.x.troubles.push({ on: (r) => r.method === 'GET', does: { status: 503 }, times: 99 }),
+  ],
+] as const)
+  test(`x.lost: nobody can tell whether the first one stands (${what}), so one card asks, and one yes is enough`, async (t) => {
+    const { x, heard, cards } = await ordered(t, 'before', [SECOND], before);
+    const [, second] = cards;
+    assert.ok(second !== undefined, heard);
+    assert.deepEqual([postings(x.x), second.state], [1, 'open']);
+    assert.match(second.notSent ?? '', /earlier copy may have gone/);
+    assert.deepEqual(holds(x), [['action', 'unresolved', null]]);
+    const lost = unknown(x);
+    const p = await x.prepare(second);
+    assert.deepEqual(
+      p.earlier.map((e) => e.id),
+      [lost],
+    );
+    await sign(x.d, p);
+    await x.out();
+    assert.deepEqual([standing(x), postings(x.x)], [[SECOND], 2]);
+  });
+
+test('x.lost: a post of somebody else, an older one and an answer are not the lost one', async (t) => {
+  const { x, cards } = await ordered(t, 'before', [SECOND], (x) => {
+    x.x.add({ by: x.me, text: FIRST, at: x.d.host.clock.now() - 3_600_000 });
+    x.x.add({ by: x.other, text: FIRST, at: x.d.host.clock.now() + 1000 });
+    const question = x.x.add({ by: x.other, text: 'When?' });
+    x.x.add({ by: x.me, text: FIRST, answers: question.id, at: x.d.host.clock.now() + 1000 });
+  });
+  assert.deepEqual([looks(x), holds(x)], [1, [['action', 'unresolved', null]]]);
+  assert.match(cards[1]?.notSent ?? '', /earlier copy may have gone/);
+});
+
+test('x.lost: what was written before the first one went is a post of its own, and goes with no question', async (t) => {
+  const x = await xDesk(t);
+  x.texts.push(FIRST, SECOND);
+  await x.talk(
+    [FIRST, SECOND].map((text) => drafts(x.account, text)),
+    'Write two posts about the garden.',
+  );
+  const [first, second] = x.cards();
+  assert.ok(first !== undefined && second !== undefined);
+  x.x.troubles.push({ on: isPosting, does: 'lost' });
+  await x.d.waited(1000);
+  await x.tap(first);
+  await x.out();
+  assert.deepEqual(holds(x), [['action', 'unresolved', null]]);
+  const p = await x.prepare(second);
+  assert.deepEqual([p.earlier, looks(x)], [[], 0]);
+  await sign(x.d, p);
+  await x.out();
+  assert.deepEqual(standing(x), [FIRST, SECOND]);
+});
+
+test('x.lost: on the website the same order waits as well, and goes once the first one is known', async (t) => {
+  const { x } = await ordered(t, 'lost', []);
+  const site = new Website(x);
+  await assert.rejects(site.look(SECOND), /is on X already/);
+  assert.deepEqual(holds(x), [['action', 'ended', 'posted']]);
+  assert.equal(x.cards()[0]?.state, 'sent');
+  await site.look(SECOND);
+  site.press(SECOND);
+  assert.deepEqual(holds(x).at(-1), ['browser', 'claimed', null]);
+});
+
+test('x.lost: on the website nobody can tell, so the card of the first one asks, and its answer lets the second go', async (t) => {
+  const { x } = await ordered(t, 'before', []);
+  const site = new Website(x);
+  await site.look(SECOND);
+  assert.throws(() => site.press(SECOND), isDoubt);
+  // An answer to somebody is no second post of it.
+  site.press('Come by.', { url: `${COMPOSE}?in_reply_to=4242` });
+  await x.settle(unknown(x), 'failed');
+  site.press(SECOND);
+  assert.deepEqual(holds(x)[0], ['action', 'ended', 'not_there']);
+});
+
+test('x.lost: one that was pressed on the website is found on the account too', async (t) => {
+  const x = await xDesk(t);
+  await x.talk([], ORDER);
+  const site = new Website(x);
+  assert.equal(site.after(site.press(FIRST)), 'unknown');
+  x.x.add({ by: x.me, text: FIRST });
+  await assert.rejects(site.look(SECOND), /is on X already/);
+  assert.deepEqual(holds(x), [['browser', 'ended', 'posted']]);
+});
+
+/** A press on the page where a post is written, with what stands in the fields around it. */
+async function pressing(
+  x: XDesk,
+): Promise<(id: string, control: string, fields: [string, string][]) => void> {
+  await x.talk([], ORDER);
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  const gate = new Website(x).gate();
+  return (id, control, fields) => {
+    const at = { runId, tab: 'one', url: COMPOSE, isHarmless: false, kind: 'click', control } as const;
+    const around = { labels: fields.map(([label]) => label), fields: fields.map(([, text]) => text) };
+    for (let n = 0; n < 2; n += 1) gate.before({ ...at, ...around, actionId: id });
+  };
+}
+const article = (x: XDesk, text: string): string =>
+  [
+    `article "${x.me.handle} now ${text}" [ref=e4]`,
+    `  link "now" [ref=e5] <https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}>`,
+  ].join('\n');
+
+test('x.thread: a thread written on the website goes with one press, and each of its posts is claimed', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const site = new Website(x);
+  const thread: [string, string][] = [
+    ['Post text', FIRST],
+    ['Post text', 'There is cake by the gate.'],
+    ['Post text', ''],
+  ];
+  press('thread', 'Post all', thread);
+  assert.deepEqual(holds(x), [
+    ['browser', 'claimed', null],
+    ['browser', 'claimed', null],
+  ]);
+  // The page shows the first one alone, so nobody knows of the other.
+  assert.equal(site.after('thread', { url: 'https://x.com/home' }, article(x, FIRST)), 'unknown');
+  assert.deepEqual(holds(x), [
+    ['browser', 'ended', 'posted'],
+    ['browser', 'unresolved', null],
+  ]);
+  await refused(x.prepare(await x.draft('There is cake by the gate.')), 'duplicate_unresolved');
+  site.settle('thread', 'failed');
+  assert.deepEqual(holds(x)[1], ['browser', 'ended', 'not_there']);
+
+  // X says beside the page that it was sent, and names the first post.
+  press('again', 'Post all', [
+    ['Post text', 'The gate opens at nine.'],
+    ['Post text', 'It closes at five.'],
+  ]);
+  const link = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
+  const said = `alert "Your posts were sent." [ref=e8]\n  link "View" [ref=e9] <${link}>`;
+  assert.equal(site.after('again', { url: 'https://x.com/home' }, said), 'done');
+  assert.deepEqual(holds(x).slice(2), [
+    ['browser', 'ended', 'posted'],
+    ['browser', 'ended', 'posted'],
+  ]);
+});
+
+test('x.thread: "Post" beside two editors is no thread, and the choices of a poll are no post', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const two: [string, string][] = [
+    ['Post text', FIRST],
+    ['Post text', SECOND],
+  ];
+  assert.throws(
+    () => {
+      press('two', 'Post', two);
+    },
+    { code: 'ambiguous_target' },
+  );
+  assert.deepEqual(holds(x), []);
+  press('poll', 'Post', [
+    ['Post text', FIRST],
+    ['Choice 1', 'Saturday'],
+    ['Choice 2', 'Sunday'],
+  ]);
+  assert.equal(new Website(x).after('poll'), 'unknown');
+  await refused(x.prepare(await x.draft(FIRST)), 'duplicate_unresolved');
+});
+
+test('x.schedule: the last press of a post that goes out later is claimed, and X says that it has it', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const site = new Website(x);
+  press('time', 'Schedule post', [['Post text', FIRST]]);
+  assert.deepEqual(holds(x), []);
+  press('later', 'Schedule', [['Post text', FIRST]]);
+  assert.deepEqual(holds(x), [['browser', 'claimed', null]]);
+  const said = 'status [ref=e8]\n  text "Your post will be sent on Mon, Jan 4, 2027 at 9:00 AM"';
+  assert.equal(site.after('later', {}, said), 'done');
+  press('other', 'Schedule', [['Post text', SECOND]]);
+  assert.equal(site.after('other'), 'unknown');
+  assert.deepEqual(holds(x), [
+    ['browser', 'ended', 'posted'],
+    ['browser', 'unresolved', null],
+  ]);
+  // The message about a later post says nothing of one that goes now.
+  press('now', 'Post', [['Post text', 'There is cake.']]);
+  assert.equal(site.after('now', {}, said), 'unknown');
+});
+
+const ASKS = 'Am I talking to a bot?';
+const questions = (x: XDesk): { id: string; prompt: string }[] =>
+  x.d
+    .rows("SELECT id, body ->> 'prompt' AS prompt FROM cards WHERE kind = 'question' AND state = 'open'")
+    .map((c) => ({ id: String(c['id']), prompt: String(c['prompt']) }));
+const answers = async (x: XDesk, id: string, text: string): Promise<void> => {
+  await x.d.phone.change('POST', `/cards/${id}/answer`, { answer: { text } });
+};
+
+test('x.who_asks: the owner gets the question under a post on a card, and what they type is posted there', async (t) => {
+  const x = await xDesk(t);
+  const names = [x.me.id];
+  const post = x.x.add({ by: x.other, text: ASKS, names });
+  const s = await x.draft('Ask away.', { answers: post.id });
+  const [asked, ...more] = questions(x);
+  assert.ok(asked !== undefined, 'nobody asks the owner');
+  assert.deepEqual(more, []);
+  assert.match(
+    asked.prompt,
+    new RegExp(`posted as your answer to @${x.other.handle} as written, and everybody`),
+  );
+  // Another post with the same words is another question.
+  const other = x.x.add({ by: x.other, text: ASKS, names });
+  await x.draft('Go on.', { answers: other.id });
+  assert.equal(questions(x).length, 2);
+
+  const words = 'Ha, no. It is me, Sam!';
+  await answers(x, asked.id, words);
+  const own = (): string =>
+    String(x.d.rows("SELECT state FROM actions WHERE authorised_by GLOB 'answer:*'")[0]?.['state']);
+  await until('it waits for the time to undo', () => own() === 'approved');
+  assert.equal(postings(x.x), 0);
+  await x.out();
+  const [mine] = x.x.standing(x.me);
+  assert.deepEqual(
+    [mine?.text, mine?.answers, postings(x.x)],
+    [words, post.id, 1],
+    x.d.lines.slice(-8).join(''),
+  );
+  assert.equal(x.card(s).state, 'open', 'the words of the bot stay on their card');
+  // It is answered for good: X itself never says so.
+  await x.d.waited(20 * 60_000);
+  await x.draft('Once more.', { answers: post.id });
+  assert.equal(questions(x).length, 1);
+});
+
+test('x.who_asks: "Take over" under a post leaves the talk with that person to the owner', async (t) => {
+  const x = await xDesk(t);
+  const names = [x.me.id];
+  await x.draft('Ask away.', { answers: x.x.add({ by: x.other, text: ASKS, names }).id });
+  const [asked] = questions(x);
+  await answers(x, asked?.id ?? '', 'Take over');
+  knowsVoice(x.d);
+  await allows(x.d, x.account);
+  const next = x.x.add({ by: x.other, text: 'When do you open?', names });
+  const s = await x.draft('At nine.', { answers: next.id, goes: true });
+  assert.match(s.notSent ?? '', /You have taken this conversation over/);
+  assert.deepEqual([postings(x.x), questions(x)], [0, []]);
+});

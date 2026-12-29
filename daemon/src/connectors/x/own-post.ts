@@ -14,8 +14,8 @@ export function statusIn(url: string): { handle: string; id: string } | null {
 /** X counts the milliseconds of an id from here on. */
 const X_BEGAN = 1_288_834_974_657;
 /** The clocks of X and of this Mac need not agree. */
-const APART_MS = 60_000;
-const bornAt = (id: string): number => Number(BigInt(id) >> 22n) + X_BEGAN;
+export const APART_MS = 60_000;
+export const bornAt = (id: string): number => Number(BigInt(id) >> 22n) + X_BEGAN;
 /** Of a long text the page shows the beginning, and of an address in it something shorter. */
 const beginning = (text: string): string =>
   flat(text.split(/https?:\/\//, 1)[0] ?? '')
@@ -31,6 +31,17 @@ const linesOf = (outline: string): Line[] =>
     .split('\n')
     .map((l) => ({ depth: l.search(/\S/), says: flat(l.replaceAll('\\"', '"')) }))
     .filter((l) => l.depth >= 0);
+
+/** X says of a post that goes out later when that is, in a message beside the page. Its time is still to come, so it has no id. */
+export function isScheduled(outline: string): boolean {
+  const lines = linesOf(outline);
+  return lines.some((box, from) => {
+    if (!/^(?:alert|status)\b/.test(box.says)) return false;
+    const next = lines.findIndex((l, n) => n > from && l.depth <= box.depth);
+    const said = lines.slice(from, next === -1 ? undefined : next).map((l) => l.says);
+    return /\bpost will be sent on\b/i.test(said.join(' '));
+  });
+}
 
 /**
  * The owner's own new post, as the page shows it after a press: it went on to it, says beside a link that it was sent, or

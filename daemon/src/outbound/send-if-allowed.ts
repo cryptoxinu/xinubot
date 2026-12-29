@@ -479,6 +479,14 @@ export function sendIfAllowedBy(o: SendIfParts): {
     if (partsOf(account.kind, target, text).length > 1)
       return { refused: { came: not('needs_approval', 'series'), card: { notSent: heldBack('series') } } };
     const who = { runId: by.runId, stepId: by.stepId };
+    const { textDigest } = keysFor(o.store(), target, new TextDecoder().decode(payload));
+    const written = { account: account.id, target, intentId: d.intentId, textDigest, writtenAt: d.editedAt };
+    try {
+      await service(async () => ways?.lookFirst?.(written, who));
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.details?.['stands'] === undefined) throw e;
+      return { refused: { came: not(e.code, e.message), card: { notSent: heldBack(e.message) } } };
+    }
     const canSend: CanSend =
       ways === null
         ? 'unsupported'

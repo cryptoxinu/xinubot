@@ -7,13 +7,14 @@ import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { typeByEnding } from '../../find/kinds.ts';
 import type { Logger } from '../../log.ts';
-import { type ByRun, type Outgoing, type Sender, bytesOf } from '../../outbound/senders.ts';
+import { type ByRun, type Outgoing, type Sender, type Written, bytesOf } from '../../outbound/senders.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import type { Going, XPost } from './api.ts';
 import { type Ref, likeOf } from './claims.ts';
 import { type DraftingParts, type XDrafting, questionShown } from './drafting.ts';
 import { type XWho, whoOf, xRow } from './index.ts';
 import { LOOK_FIRST, isLooked, mustBeLooked } from './looked.ts';
+import type { LostPosts } from './lost.ts';
 import type { Meter } from './meter.ts';
 import { XRefused, XUnsure } from './refusals.ts';
 import { newestOf, noCorrection } from './seen.ts';
@@ -21,6 +22,7 @@ import { hasLink, isLong, looksOf, wouldRefuse } from './text.ts';
 
 export interface XSendParts extends DraftingParts {
   drafting: XDrafting;
+  lost: LostPosts;
   meter: Meter;
   blobs: () => Pick<BlobStore, 'open'>;
   log: () => Logger;
@@ -80,6 +82,13 @@ export class XSender implements Sender {
     const seconds = Math.ceil((until - this.#p.clock.now()) / 1000);
     if (seconds > 0)
       throw new XinuError('provider_capacity', `X takes no more posts for ${seconds} seconds`, { seconds });
+  }
+
+  /** What answers or corrects something has its place, and the claim finds another one there by that. */
+  async lookFirst({ account, target, intentId, textDigest, writtenAt }: Written, by: ByRun): Promise<void> {
+    const { replyTo, edits, byHand } = xIn(target);
+    if (replyTo !== undefined || edits !== undefined || byHand !== undefined) return;
+    await this.#p.lost.look({ intentId, texts: [textDigest], writtenAt, account }, [account], by);
   }
 
   /** What X would refuse for certain is said before anybody is asked for a yes, and so is a price that nobody knows. */

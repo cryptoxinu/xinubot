@@ -224,6 +224,17 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const by = { runId: d.runId, stepId: o.store().readTx((r) => stepOf(r, d)) };
     // What our own record forbids is known before a service is asked, which can cost money.
     o.store().readTx((r) => mustBeFree(r, account, d, parts));
+    const [first] = parts;
+    if (first !== undefined) {
+      const { textDigest } = keysFor(
+        o.store(),
+        first.target,
+        new TextDecoder().decode(bytesIn(first.text, d)),
+      );
+      const one = { account: account.id, target: first.target, intentId: d.intentId, textDigest };
+      const written = { ...one, writtenAt: d.editedAt };
+      await read('the service', async () => ways?.lookFirst?.(written, by));
+    }
     for (const part of parts) {
       const can: CanSend =
         ways === null
@@ -321,6 +332,12 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       // The owner can have switched it on while the service was asked, and then nothing else would take the word back.
       if (p.canSend === 'switched_off' && mayLeaveNow(t, p.noted.account) === true) return refuse(MOVED);
       if (p.canSend !== undefined) cannot(p.canSend);
+      // Once it is said, the next "Send" lets this one go as well.
+      if (p.refused.details?.['stands'] !== undefined)
+        o.drafts().save(t, {
+          ...d,
+          context: { ...d.context, notSent: `It was not sent. ${p.refused.message}` },
+        });
       return refuse(p.refused);
     }
     if ('live' in p) {

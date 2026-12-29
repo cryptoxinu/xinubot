@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
+import { lostBefore, pressOf } from '../connectors/x/claims.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { placesUnder } from '../engine/send-keys.ts';
 import type { Row } from '../store/index.ts';
@@ -25,6 +26,8 @@ export interface SendId extends SendKeys {
   actionId: string | null;
   /** To whom. Null where the stored key alone can say it: after a purge, and through a desktop application. */
   send: SendTarget | null;
+  /** Since when a draft says what it says. Without it no post in other words counts. */
+  writtenAt?: number;
 }
 
 /**
@@ -83,7 +86,18 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
       ? []
       : [{ id: String(row['id']), state: String(row['state']), at: Number(row['at']), rule }];
   });
-  return withinOneYes([...sent, ...fromOlderData(r, s, { places, named: sent.map((c) => c.id) })]);
+  const older = fromOlderData(r, s, { places, named: sent.map((c) => c.id) });
+  return withinOneYes([...sent, ...older, ...inOtherWords(r, s)]);
+}
+
+/** On X a post of the same order in other words is a copy where nobody knows whether the first one stands there. */
+function inOtherWords(r: Reader, { send, intentId, textDigest, writtenAt }: SendId): Copy[] {
+  if (send?.channel !== 'x' || writtenAt === undefined) return [];
+  if (send.replyTo !== undefined || send.edits !== undefined || send.byHand !== undefined) return [];
+  const lost = lostBefore(r, { intentId, texts: [textDigest], writtenAt, account: send.account });
+  // A thread that went out with one press is one copy, and the owner says of the press what became of it.
+  const at = new Map(lost.map((h) => [pressOf(h.ref), h.at]));
+  return [...at].map(([id, at]) => ({ id, state: 'unconfirmed', at, rule: 'dup.unresolved' }));
 }
 
 const saysSame = (s: SendId, ...digests: unknown[]): boolean =>

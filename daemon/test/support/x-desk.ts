@@ -17,7 +17,9 @@ import { alex, sam } from './fake-auth/profiles.ts';
 import type { FakePost, FakeRequest, FakeX } from './fake-x/index.ts';
 import { textOf } from './loop-lab.ts';
 import { sameInternet } from './mail-daemon.ts';
+import { mandateApp } from './mandate-app.ts';
 import { until } from './model-lab.ts';
+import { ownTexts } from './own-texts.ts';
 import { Refused, type ScriptedDevice } from './scripted-client.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
@@ -41,6 +43,8 @@ export interface XDesk extends XDaemon {
   /** The owner, and somebody else. */
   me: User;
   other: User;
+  /** Texts that are written where a brief asks for them, so that one order can be for several. */
+  texts: string[];
   /** The bot writes just this onto a card, asked for with these `words` of the owner. */
   draft(text: string, about?: About, words?: string): Promise<Shown>;
   card(s: Pick<Shown, 'cardId'>): Shown;
@@ -82,10 +86,14 @@ export const drafts = (account: string, text: string, about: About = {}): Turn =
 /** An account at X that may write, and a bot that puts a post on a card, word for word. */
 export async function xDesk(t: TestContext, o: Parameters<typeof xDaemon>[2] = {}): Promise<XDesk> {
   let writes = '';
+  const texts: string[] = [];
   const x = await xDaemon(
     t,
-    (seen) =>
-      /^BRIEF /m.test(textOf(seen)) ? says(JSON.stringify({ text: writes, missing: [] })) : undefined,
+    (seen) => {
+      const brief = /^BRIEF .*$/m.exec(textOf(seen))?.[0];
+      const text = texts.find((one) => brief?.includes(one)) ?? writes;
+      return brief === undefined ? undefined : says(JSON.stringify({ text, missing: [] }));
+    },
     o,
   );
   const { d } = x;
@@ -100,7 +108,7 @@ export async function xDesk(t: TestContext, o: Parameters<typeof xDaemon>[2] = {
         ...{ cardId: String(row['id']), cardState: String(row['state']) },
       }));
   const desk: XDesk = {
-    ...{ ...x, account, me, other },
+    ...{ ...x, account, me, other, texts },
     async draft(text, about, words = 'Write this for X.') {
       writes = text;
       const { thread, state, heard } = await x.talk([drafts(account, text, about)], words);
@@ -216,3 +224,24 @@ export async function refused(work: Promise<unknown>, code: string): Promise<Ref
   assert.equal(e.code, code, e.message);
   return e;
 }
+
+/** They sign that the bot may post from this account. */
+export async function allows(d: WholeDaemon, account: string): Promise<void> {
+  const sheets = mandateApp(d, d.phone);
+  const subject = { kind: 'account', account };
+  const offer = await sheets.stage({
+    ...{ space: 'personal', everyday: true },
+    add: [{ tool: 'draft_message', operation: 'send', subject }],
+  });
+  await sheets.confirm(sheets.sign(offer));
+}
+/** The voice knows five texts of the owner, as many as anything needs that goes out without their tap. */
+export const knowsVoice = (d: WholeDaemon): void =>
+  d.store.tx((t) => {
+    const files = Object.entries(ownTexts()).map(([path, own]) => ({
+      path: path.replace('work-partner', 'personal-neutral').replace('mail-new', 'x'),
+      text: own.replace('channel: mail\naudience: customer', 'channel: x'),
+    }));
+    const actor = { kind: 'system', job: 'test' } as const;
+    d.host.port('homeRepo').commitIn(t, { verb: 'edit', files, origin: 'owner', actor });
+  });
