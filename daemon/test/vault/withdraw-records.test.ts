@@ -105,14 +105,12 @@ for (const isFollowed of [true, false])
       utimesSync(file, new Date(written), new Date(written));
     };
     writes(`lead,Say ${VALUE}`);
+    const said = 'Keep it in step with the sheet.';
     const d = await trackerDay(t, [
       calls('tracker', { op: 'fill', collection: 'pipeline', source: file }),
       says('They are in.'),
       ...(isFollowed
-        ? [
-            calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step' }),
-            says('It follows.'),
-          ]
+        ? [calls('tracker', { op: 'link', collection: 'pipeline', said }), says('It follows.')]
         : []),
       says('Kept.'),
     ]);
@@ -123,7 +121,7 @@ for (const isFollowed of [true, false])
       d.rows("SELECT 1 FROM automations WHERE provenance = 'system' AND enabled = 1").length;
     const thread = await d.thread();
     await d.ask(thread, 'Put my list into the pipeline.');
-    if (isFollowed) await d.ask(thread, 'Keep it in step with the sheet.');
+    if (isFollowed) await d.ask(thread, said);
     const look = async (): Promise<void> => {
       const { signal } = new AbortController();
       await jobOf(FOLLOW).run({} as unknown as JobInput, { link: 'personal/pipeline' }, signal);
