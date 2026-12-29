@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
 import { Strangers, inQuestion } from '../../src/engine/in-question.ts';
+import { runsOf } from '../../src/gateway/devices.ts';
 import { heardStranger } from '../../src/runtime/input.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
@@ -73,6 +74,18 @@ function rows() {
         },
         ...{ origin: 'owner', blocks: '[]', device_id: id('dev', device), created_at: at },
       }),
+    answers: (device: string, run: string, talk: string, at: number, kind: string) =>
+      add('cards', {
+        ...{
+          id: id('crd', String((n += 1))),
+          thread_id: id('thr', talk),
+          run_id: run,
+          kind,
+          state: 'resolved',
+        },
+        ...{ body: '{}', created_by: 'bot', labels: LABELS, resolved_by: id('dev', device) },
+        ...{ resolved_at: at, created_at: at },
+      }),
     session(name: string, talk: string, at: number, reason = 'idle', step?: string): void {
       add('sessions', {
         ...{
@@ -135,6 +148,22 @@ test('in_question.ends: with "This was not me" for the runs that begin after it,
   assert.equal(new Strangers(x.r).heardBy(next, undefined, 'out'), false);
   x.vouched('s2');
   assert.equal(inQuestion(x.r, next), false);
+});
+
+test('in_question.cards: an answer of such a device is a word, whichever card it answers', () => {
+  for (const kind of ['question', 'secret_form', 'redact_review', 'file_handoff', 'draft']) {
+    const x = rows();
+    const [before, heard] = [x.run('a', 'two', 100), x.run('b', 'one', 100)];
+    x.answers('s1', heard, 'one', 200, kind);
+    const after = x.run('c', 'one', 300);
+    assert.deepEqual(
+      [before, heard, after].map((run) => inQuestion(x.r, run)),
+      [false, true, true],
+      kind,
+    );
+    // What ends with the device when the owner removes it.
+    assert.deepEqual(runsOf(x.r, [id('dev', 's1')]), [heard], kind);
+  }
 });
 
 test('in_question.above: what a run above had heard goes down with it, and what a helper heard comes back', () => {

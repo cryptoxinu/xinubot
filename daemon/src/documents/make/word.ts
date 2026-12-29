@@ -164,6 +164,8 @@ export function makeWord(markdown: string): Buffer {
           '',
           `<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="${LINE}"/></w:pBdr>`,
         );
+      case 'picture':
+        throw wrong('a picture goes into a PDF here, and into no Word file');
       case 'page':
         return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
     }

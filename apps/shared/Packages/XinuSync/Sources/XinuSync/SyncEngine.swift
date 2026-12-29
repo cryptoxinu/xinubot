@@ -92,6 +92,8 @@ public actor SyncEngine {
   var opensWithin = SyncEngine.openLimit
   /// The talks that were asked for the number of their last message since the last snapshot.
   private var numbered: Set<ThreadId> = []
+  private var dayRound: Task<Void, Never>?
+  private var lastDayRound: Date?
   private var onLive: [@Sendable () async -> Void] = []
   private var onLock: @Sendable (LockWord) async -> Void = { _ in }
   private var faceTries: [String: Int] = [:]
@@ -186,6 +188,7 @@ public actor SyncEngine {
   }
 
   public func stop() async {
+    dayRound?.cancel()
     loop?.cancel()
     nap?.cancel()
     watch?.cancel()
@@ -672,6 +675,15 @@ public actor SyncEngine {
         }
       }
       try await store.noteContact(at: daemon.now().millis)
+      if DayServices.enabled, dayRound == nil,
+        daemon.now().timeIntervalSince(lastDayRound ?? .distantPast) >= 45
+      {
+        lastDayRound = daemon.now()
+        dayRound = Task { [daemon] in
+          await DayRound.run(daemon)
+          dayRound = nil
+        }
+      }
     case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:

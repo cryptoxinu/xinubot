@@ -157,6 +157,65 @@ import XinuSync
     #expect(!desk.isOwnInFront && desk.find(in: talk) !== own, "no words stay behind the lock")
   }
 
+  /// Stop is for the window that has the keyboard. What works elsewhere goes on.
+  @Test func stopReachesOnlyTheTalkInFront() async throws {
+    let (desk, demo, _) = try await desk()
+    let roster = try #require(desk.roster)
+    let watching = Task { await roster.follow() }
+    defer { watching.cancel() }
+    desk.open("poppy")
+    let quiet = try #require(desk.ownWindow)
+    desk.open("mara")
+    let busy = try #require(desk.ownWindow)
+    guard case .thread(let talk) = busy, case .thread(let other) = quiet else {
+      Issue.record("No talk is open")
+      return
+    }
+    await demo.daemon.stopRuns(in: other)
+    await demo.daemon.turn { $0.run("run_busy", .running, in: talk) }
+    try await eventually("one works and the other does not") {
+      roster.threads[talk]?.run?.id == "run_busy" && desk.runToStop?.run == "run_busy"
+        && roster.threads[other]?.run?.isActive != true
+    }
+    #expect(desk.reason(against: .stop) == nil)
+
+    for front in [quiet, .inbox] {
+      desk.cameToFront(front)
+      #expect(desk.runToStop == nil && desk.reason(against: .stop) != nil, "\(front)")
+      desk.leftFront(front)
+    }
+    desk.cameToFront(kept: "vw_boats")
+    #expect(desk.runToStop == nil && desk.reason(against: .stop) != nil, "a kept view has no talk")
+    desk.leftFront(kept: "vw_boats")
+    #expect(desk.runToStop?.thread == talk)
+
+    // The other way round: the main window is elsewhere, and the talk in front works.
+    desk.go(.inbox)
+    #expect(desk.runToStop == nil)
+    desk.cameToFront(busy)
+    #expect(desk.runToStop?.thread == talk && desk.reason(against: .stop) == nil)
+  }
+
+  // MARK: The menu bar
+
+  @Test func thePanelIsSureOfNothingOnlyWhileTheMacIsHeard() async throws {
+    let (demo, workspace) = try await XinuFeaturesTests.open(.scene("quiet"))
+    let stage = Stage(host: workspace, catalog: Catalog(registrations + demo.screens))
+    let around = OpenAround(workspace: workspace, stage: stage)
+    let watching = Task { await around.follow { _ in } }
+    defer { watching.cancel() }
+    try await eventually("the bots are there") {
+      around.roster.isLoaded && workspace.link == .live
+    }
+    #expect(MenuPanel.isSureOfNothing(around))
+    await demo.daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the Mac is away") { !workspace.link.isLive }
+    #expect(!MenuPanel.isSureOfNothing(around) && LinkWords(workspace) != nil)
+  }
+
   @Test func goToFindsTalksAndPages() async throws {
     let (desk, _, _) = try await desk()
     let roster = try #require(desk.roster)

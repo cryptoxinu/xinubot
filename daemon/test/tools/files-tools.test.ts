@@ -153,43 +153,95 @@ test('zones: what each operation may do in each place, with real signatures', as
         /no bot/,
       );
   });
-  await t.test('nothing is written outside the folders that are open for it', async () => {
-    const loose = join(x.owner, 'loose/file.txt');
-    const digest = sha256(readFileSync(loose));
-    const tries = (path: string) => [
-      { op: 'write', path, content: 'x', expectedSha256: digest },
-      { op: 'edit', path, edits: [{ find: 'o', replace: 'x' }], expectedSha256: digest },
-      { op: 'move', from: path, to: 'mine.txt' },
-      { op: 'trash', paths: [path] },
-    ];
-    for (const args of tries(loose))
-      refusedWith(
-        await alone(x, 'files_write', args),
-        'policy_blocked',
-        /outside the workspace|in no folder/,
-      );
-    // Out of a folder goes a copy, so reading is enough for that.
-    for (const args of tries(join(read, 'file.txt')).filter((a) => a.op !== 'move'))
-      refusedWith(await alone(x, 'files_write', args), 'policy_blocked', /reading only/);
-    // Through a link, and through a second name.
-    refusedWith(
-      await alone(x, 'files_write', tries(join(write, 'link.txt'))[0] ?? {}),
-      'policy_blocked',
-      /outside/,
-    );
-    refusedWith(
-      await alone(x, 'files_write', tries(join(write, 'hard.txt'))[0] ?? {}),
-      'policy_blocked',
-      /hard link/,
-    );
+  await t.test('a second name of a file and a whole opened folder stay as they are', async () => {
+    const digest = sha256(readFileSync(join(x.owner, 'loose/file.txt')));
+    const hard = { op: 'write', path: join(write, 'hard.txt'), content: 'x', expectedSha256: digest };
+    refusedWith(await alone(x, 'files_write', hard), 'policy_blocked', /hard link/);
     refusedWith(
       await alone(x, 'files_write', { op: 'trash', paths: [write] }),
       'policy_blocked',
       /whole folder/,
     );
-    assert.equal(readFileSync(loose, 'utf8'), 'loose');
   });
   assert.equal(x.p.cards('approval').length, 0);
+});
+
+test('zones.unopened: the word of the owner opens one place around which no folder is open, and nothing else there', async (t) => {
+  const x = await coreTools(t);
+  const loose = x.put('loose/file.txt', 'loose');
+  const read = x.put('read/file.txt', 'mine');
+  await x.addFolder(join(read, '..'), 'read');
+  const w = await x.p.atWork();
+  const asks = async (args: JsonObject, place: string): Promise<Called> => {
+    const c = await x.call(w, 'files_write', args);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    const { body } = x.p.card(x.actionOf(c).id);
+    assert.deepEqual(body.choices, ['once', 'never', 'deny'], 'no term fits it');
+    assert.ok(JSON.stringify(body).includes(place), JSON.stringify(body));
+    assert.match(JSON.stringify(body), /opened no folder there for writing/);
+    return c;
+  };
+  const yes = async (args: JsonObject, place: string): Promise<JsonObject> => {
+    const done = await x.answer(w, await asks(args, place));
+    assert.notEqual(done.isError, true, words(done));
+    return said(done);
+  };
+  await t.test('a new file on the desktop', async () => {
+    const path = join(x.owner, 'Desktop/list.txt');
+    await yes({ op: 'write', path, content: 'milk' }, path);
+    assert.equal(readFileSync(path, 'utf8'), 'milk');
+    const other = join(x.owner, 'Desktop/other.txt');
+    const next = await asks({ op: 'write', path: other, content: 'x' }, other);
+    assert.ok(!existsSync(other), 'one yes is for one place');
+    await x.answer(w, next, 'deny');
+  });
+  await t.test('a no leaves everything as it is', async () => {
+    const path = join(x.owner, 'Desktop/no.txt');
+    await x.answer(w, await asks({ op: 'write', path, content: 'x' }, path), 'deny');
+    assert.ok(!existsSync(path));
+  });
+  for (const [name, path, text] of [
+    ['in no folder', loose, 'loose'],
+    ['in one for reading', read, 'mine'],
+  ] as const)
+    await t.test(`a change of a file ${name} says that no version is kept`, async () => {
+      const args = { op: 'edit', path, edits: [{ find: text, replace: 'new' }] };
+      const done = await yes({ ...args, expectedSha256: sha256(readFileSync(path)) }, path);
+      assert.match(JSON.stringify(done['note']), /The version before is not kept/);
+      assert.equal(readFileSync(path, 'utf8'), 'new');
+    });
+  await t.test('through a link the card names where it leads', async () => {
+    const link = join(x.owner, 'read/link.txt');
+    symlinkSync(loose, link);
+    const change = { op: 'write', path: link, content: 'x', expectedSha256: sha256(readFileSync(loose)) };
+    await x.answer(w, await asks(change, loose), 'deny');
+  });
+  await t.test('what the bot has made goes there, and a file from there comes as a copy', async () => {
+    await x.call(w, 'files_write', { op: 'write', path: 'made.txt', content: 'made' });
+    const to = join(x.owner, 'Desktop/made.txt');
+    await yes({ op: 'move', from: 'made.txt', to }, to);
+    assert.equal(readFileSync(to, 'utf8'), 'made');
+    const c = await x.call(w, 'files_write', { op: 'move', from: loose, to: 'taken.txt' });
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    assert.ok(!existsSync(x.ws(w, 'taken.txt')), 'nothing is taken before the yes');
+    const done = await x.answer(w, c);
+    assert.equal(said(done)['copied'], true, words(done));
+    assert.deepEqual([readFileSync(x.ws(w, 'taken.txt'), 'utf8'), existsSync(loose)], ['new', true]);
+    assert.equal(x.p.port('workspace').labelsOf(w.run.id, 'files/taken.txt').labels.private, true);
+  });
+  await t.test('and it goes to the Trash, where no copy is kept for Undo', async () => {
+    const done = await yes({ op: 'trash', paths: [loose] }, loose);
+    assert.match(JSON.stringify(done['note']), /No copy is kept for Undo/);
+    assert.ok(!existsSync(loose));
+  });
+  await t.test('what is closed stays closed, whoever says so', async () => {
+    const path = x.put('.ssh/id_test', 'planted');
+    refusedWith(
+      await x.call(w, 'files_write', { op: 'write', path, content: '' }),
+      'policy_blocked',
+      /no bot/,
+    );
+  });
 });
 
 test('zones: a file in no folder is read once, when the owner says so', async (t) => {
@@ -475,6 +527,34 @@ test('trash: after a stop the files whose turn has not come stay, and the one on
   assert.deepEqual(gone, paths.slice(0, 1));
   assert.deepEqual(readdirSync(folder).sort(), ['b.txt', 'c.txt']);
   assert.equal(x.actionOf(c).state, 'confirmed', 'the receipt says what was done');
+});
+
+test('loss.moves: one destination in the Trash makes the whole batch count as a deletion', async (t) => {
+  const x = await coreTools(t);
+  const folder = join(x.owner, 'papers');
+  const a = x.put('papers/a.txt', 'one');
+  const b = x.put('papers/b.txt', 'two');
+  await x.addFolder(folder, 'write');
+  const tool =
+    x.p
+      .port('toolRegistry')
+      .all()
+      .find((y) => y.name === 'files_write') ?? assert.fail();
+  const w = await x.p.atWork();
+  const ctx: ToolContext = {
+    ...{ runId: w.run.id, stepId: 'stp_none', threadId: w.run.threadId, bot: w.run.bot },
+    ...{ space: w.run.space, attended: true, clock: x.p.clock, blobs: x.p.port('blobs'), key: 'act_none' },
+    ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
+    ...{ progress: () => undefined, cards: {} as ToolContext['cards'], commit: () => assert.fail() },
+  };
+  for (const place of ['Archive', 'Trash']) {
+    const pairs = [
+      { from: a, to: join(folder, 'new.txt') },
+      { from: b, to: join(folder, place, 'b.txt') },
+    ];
+    const facts = await tool.facts?.('move', { pairs }, ctx);
+    assert.equal(facts?.deletes, place === 'Trash');
+  }
 });
 
 for (const [name, over] of [

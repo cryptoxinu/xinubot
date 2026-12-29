@@ -410,10 +410,10 @@ export interface PatchedText {
 export function patchText(
   bytes: Buffer,
   change: TextChange,
-  o: { isUntracked: boolean; onSigned?: OwnersWord },
+  o: { isUntracked: boolean; onSigned?: OwnersWord; signs?: true },
 ): PatchedText {
   const parts = new Parts(bytes);
-  const unsigned = new Unsigned(parts, o.onSigned);
+  const unsigned = new Unsigned(parts, o.onSigned, o.signs);
   const main = parts.links('').find((l) => l.type === 'officeDocument')?.part;
   if (main === undefined) throw broken('it is no Office file');
   const isSlide = /<(?:[\w.-]+:)?presentation[\s>]/.test(parts.text(main));
@@ -682,6 +682,21 @@ function marksIn(all: readonly Paragraph[], fill: Readonly<Record<string, string
     ...{ matches, left: [...left] },
     notFound: Object.keys(fill).filter((name) => !used.has(nameOf(name))),
   };
+}
+
+/** The marks of the form `{{name}}` in a Word file, each once, with the text around the first place where it stands. */
+export function marksOfWord(bytes: Buffer): { name: string; beside: string }[] {
+  const parts = new Parts(bytes);
+  const main = parts.links('').find((l) => l.type === 'officeDocument')?.part;
+  if (main === undefined) throw broken('it is no Office file');
+  const found = new Map<string, { name: string; beside: string }>();
+  for (const paragraph of wordOf(parts, main, true).flatMap((f) => f.flow.paragraphs)) {
+    if (paragraph.isTwin) continue;
+    const text = textOf(paragraph);
+    for (const [, name = ''] of text.matchAll(MARK))
+      if (!found.has(nameOf(name))) found.set(nameOf(name), { name, beside: short(text.trim(), 120) });
+  }
+  return [...found.values()];
 }
 
 /** A text box stands twice in the file, for new and for old programs. Both get the new text. */

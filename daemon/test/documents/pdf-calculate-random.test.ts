@@ -74,8 +74,11 @@ test('pdf.random: in forms of all kinds no total is wrong without being named', 
       const brackets = shapes[name]?.brackets === true;
       const text = written(value, places, look, { groups: roll(2) === 0, brackets });
       // Bare digits that can be read both ways are refused, which has a test of its own.
-      return look.mark === ',' && /^-?\d{1,3}\.\d{3}$/.test(text)
-        ? written(value, places, look, { groups: false, brackets })
+      if (look.mark === ',' && /^-?\d{1,3}\.\d{3}$/.test(text))
+        return written(value, places, look, { groups: false, brackets });
+      // `15,375` is fifteen thousand, also in a German form: who means fifteen and a part writes one place more.
+      return look.mark === ',' && /^\D*\d{1,3},\d{3}\D*$/.test(text)
+        ? written(value, 4, look, { groups: false, brackets })
         : text;
     };
     // Hours in tenths by a price in hundredths have three places, which a German look may take for thousands.

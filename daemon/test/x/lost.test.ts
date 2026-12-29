@@ -456,10 +456,13 @@ test('x.thread: repeated words keep both positions and need two addresses', asyn
     ['Post text', FIRST],
     ['Post text', FIRST],
   ];
-  press('two', 'Post all', twice);
+  assert.doesNotThrow(() => press('two', 'Post all', twice));
   assert.equal(holds(x).length, 2);
   assert.equal(site.after('two', {}, article(x, FIRST)), 'unknown');
-  assert.deepEqual(holds(x)[1], ['browser', 'unresolved', null]);
+  assert.deepEqual(holds(x), [
+    ['browser', 'unresolved', null],
+    ['browser', 'unresolved', null],
+  ]);
   assert.throws(() => site.press(FIRST), isDoubt);
   site.settle('two', 'failed');
   press('again', 'Post all', twice);
@@ -526,7 +529,7 @@ test('x.poll: the same words in an ordinary post do not settle a poll on the pag
     ['Choice 1', 'Saturday'],
     ['Choice 2', 'Sunday'],
   ];
-  press('vote', 'Post', fields);
+  assert.doesNotThrow(() => press('vote', 'Post', fields));
   assert.equal(site.after('vote', {}, article(x, FIRST)), 'unknown');
   x.x.add({ by: x.me, text: FIRST });
   await assert.doesNotReject(site.look(SECOND), /is on X already/);

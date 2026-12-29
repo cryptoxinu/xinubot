@@ -46,7 +46,16 @@ export function triggersModule(o: {
       before = () => Promise.all([h.need('bots'), h.need('scheduler')]);
       const store = () => h.store;
       const roster = () => h.port('roster');
-      const mine = new Watcher(h.clock, { host: () => h.port('triggerHost'), fire: () => h.port('fire') });
+      const places = new OwnPlaces({
+        folders: () => h.optional('folders'),
+        host: () => h.optional('fileParts')?.host?.() ?? h.port('helper'),
+        dataRoot: o.dir.root,
+      });
+      const mine = new Watcher(h.clock, {
+        refresh: () => places.refresh(),
+        host: () => h.port('triggerHost'),
+        fire: () => h.port('fire'),
+      });
       watcher = mine;
       const parts = watchedParts({ store, newArming: randomUUID, now: () => h.clock.now() });
       for (const kind of WATCHED)
@@ -55,7 +64,6 @@ export function triggersModule(o: {
       registerTrigger('webhook', { ...parts, firedBy: 'others', immediate: true, keeps: true });
       registerTriggerSource('time', timeSource({ store, clock: h.clock }));
       registerTriggerSource('bot', botSource({ store, roster }));
-      const places = new OwnPlaces({ folders: () => h.optional('folders'), dataRoot: o.dir.root });
       files = new FileSource(
         { store, clock: h.clock, places, tell: () => mine.changed('file') },
         o.watchFolder,

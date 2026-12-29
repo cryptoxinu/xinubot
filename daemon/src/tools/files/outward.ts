@@ -1,5 +1,5 @@
-import { inflateRawSync } from 'node:zlib';
 import { extname } from 'node:path';
+import { gains } from './gains.ts';
 
 /**
  * Files that load nothing from outside (S1). What a page asks for when it is opened tells its sender that it was, and
@@ -40,21 +40,54 @@ const LOADS = new Set(
 );
 const LINKS = new Set(['a', 'area']);
 const STAYS = /^\s*["']?(?:data:image\/(?!svg)[a-z0-9.+-]+[;,]|#)/i;
+/** What a page of the bot's own may hold beside that: scripts that stand in it, and what they need to be read. */
+const OF_SCRIPTS = new Set(['script', 'template', 'noscript']);
 /** The browser itself holds to this, whatever was missed before. */
-const POLICY =
-  "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'\">";
+const policy = (more: string): string =>
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:${more} style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">`;
+const POLICY = policy(';');
+/** Scripts run, and reach nobody: they can load nothing, send nothing, and take the reader nowhere by themselves. */
+const WITH_SCRIPTS = `${policy(" blob:; script-src 'unsafe-inline'; media-src data: blob:; webrtc 'block';")}<script>(() => {
+  const { apply, getOwnPropertyDescriptor: described } = Reflect;
+  const stop = Event.prototype.preventDefault;
+  const isAsked = self.NavigateEvent && described(NavigateEvent.prototype, 'userInitiated').get;
+  const isInside = self.NavigateEvent && described(NavigateEvent.prototype, 'hashChange').get;
+  self.navigation?.addEventListener('navigate', (e) => {
+    if (!apply(isAsked, e, []) && !apply(isInside, e, [])) apply(stop, e, []);
+  });
+  Object.defineProperty(self, 'open', { value: () => null });
+})()</script>`;
+/** Whether it is one of those already, which holds to that from its first line on, whoever changed it since. */
+export const isQuiet = (page: string): boolean =>
+  page.replace(/^\s*<!doctype html>/i, '').startsWith(WITH_SCRIPTS);
+const isDrawing = (text: string): boolean => /^\s*(?:<\?xml[^>]*>\s*)?<svg/i.test(text);
 
+export interface Cleaned {
+  text: string;
+  /** How many things were taken out. */
+  removed: number;
+}
 /**
  * The page without what it would load, and how many such things there were. It goes through the page once and writes it
- * anew from the pieces it understood, so no reader can find a tag in it that was not judged here.
+ * anew from the pieces it understood, so no reader can find a tag in it that was not judged here. `keepsScripts`: the bot
+ * wrote it for the owner, so what runs in it stays, and reaches nothing outside.
  */
-export function withoutOutward(page: string): { text: string; removed: number } {
-  let removed = 0;
-  const gone = (): '' => {
-    removed++;
+export function withoutOutward(page: string, o: { keepsScripts?: boolean } = {}): Cleaned {
+  const { text, taken } = cleaned(page, o.keepsScripts === true && !isDrawing(page));
+  return { text, removed: taken.length };
+}
+/** Whether a page loads or runs something that it did not before. */
+export const gainsOutward = (was: string, is: string): boolean =>
+  gains(cleaned(was, false).taken, cleaned(is, false).taken);
+
+function cleaned(page: string, keepsScripts: boolean): { text: string; taken: string[] } {
+  const taken: string[] = [];
+  const gone = (what: string): '' => {
+    taken.push(what);
     return '';
   };
-  const text = page.replaceAll('\0', '');
+  // What was put before it the last time is no part of the page.
+  const text = page.replaceAll('\0', '').replaceAll(WITH_SCRIPTS, '').replaceAll(POLICY, '');
   const lower = text.toLowerCase();
   const upTo = (sign: string, from: number): number => {
     const found = lower.indexOf(sign, from);
@@ -74,11 +107,11 @@ export function withoutOutward(page: string): { text: string; removed: number } 
       // Entities stand between brackets, and one of them can name a file.
       const end = upTo('>', at);
       const own = text.slice(at, end).includes('[') && !lower.startsWith('<![cdata[', at);
-      if (own) gone();
+      if (own) gone(text.slice(at, end));
       at = own ? upTo(']', at) : end;
     } else if (lower.startsWith('<?', at)) {
       const end = upTo('>', at);
-      out += lower.startsWith('<?xml ', at) ? text.slice(at, end) : gone();
+      out += lower.startsWith('<?xml ', at) ? text.slice(at, end) : gone(text.slice(at, end));
       at = end;
     } else {
       const tag = tagAt(text, at);
@@ -87,15 +120,26 @@ export function withoutOutward(page: string): { text: string; removed: number } 
         at++;
         continue;
       }
+      const from = at;
       at = tag.end;
       const name = tag.name.toLowerCase().replace(/^.*:/, '');
-      if (REFUSED.has(name)) {
-        if (!tag.closes) gone();
+      const isLoaded = tag.attributes.some(([a]) => /^(?:src|(?:.*:)?href)$/i.test(a));
+      const runs = keepsScripts && OF_SCRIPTS.has(name) && !isLoaded;
+      if (REFUSED.has(name) && !runs) {
         if (name === 'script' && !tag.closes) at = upTo('>', upTo('</script', at));
+        if (!tag.closes) gone(text.slice(from, at));
+      } else if (name === 'script' && !tag.closes) {
+        // To its end it is no markup. One that never ends does not run.
+        at = upTo('>', upTo('</script', at));
+        const whole = text.slice(from, at);
+        out += /<\/script\s*>$/i.test(whole) ? whole : gone(whole);
       } else if (tag.closes) out += `</${tag.name}>`;
-      else if (name === 'meta' && tag.attributes.some(([a]) => a.toLowerCase() === 'http-equiv')) gone();
+      else if (name === 'meta' && tag.attributes.some(([a]) => a.toLowerCase() === 'http-equiv'))
+        gone(text.slice(from, at));
       else {
-        const kept = tag.attributes.flatMap(([a, value]) => attribute(name, a, value, gone));
+        const kept = tag.attributes.flatMap(([a, value]) =>
+          attribute(name, a, value, { gone, keepsScripts }),
+        );
         out += `<${tag.name}${kept.join('')}${tag.empty ? ' /' : ''}>`;
         if (name !== 'style' || tag.empty) continue;
         const end = lower.indexOf('</style', at);
@@ -104,13 +148,13 @@ export function withoutOutward(page: string): { text: string; removed: number } 
       }
     }
   }
-  return { text: withPolicy(out), removed };
+  return { text: withPolicy(out, keepsScripts ? WITH_SCRIPTS : POLICY), taken };
 }
 
-function withPolicy(text: string): string {
-  if (/^\s*(?:<\?xml[^>]*>\s*)?<svg/i.test(text)) return text;
+function withPolicy(text: string, first: string): string {
+  if (isDrawing(text)) return text;
   const start = /^\s*<!doctype html>/.exec(text)?.[0] ?? '';
-  return `${start}${POLICY}${text.slice(start.length)}`;
+  return `${start}${first}${text.slice(start.length)}`;
 }
 
 interface Tag {
@@ -164,7 +208,13 @@ function tagAt(text: string, from: number): Tag | null {
   return { ...tag, attributes: [] };
 }
 
-function attribute(element: string, given: string, value: string | null, gone: () => ''): string[] {
+type Gone = (what: string) => '';
+function attribute(
+  element: string,
+  given: string,
+  value: string | null,
+  { gone, keepsScripts }: { gone: Gone; keepsScripts: boolean },
+): string[] {
   if (!/^[\w:.@-]+$/.test(given)) return [];
   const name = given.toLowerCase().replace(/^.*:/, '');
   if (value === null) return name.startsWith('on') ? [] : [` ${given}`];
@@ -172,20 +222,23 @@ function attribute(element: string, given: string, value: string | null, gone: (
   const link = LINKS.has(element) && name === 'href';
   const loads = LOADS.has(name) || (name === 'href' && !link);
   const runs = link && /^(?:javascript|data|vbscript):/i.test(plain.replaceAll(/[^!-~]/g, ''));
-  if (name.startsWith('on') || runs || (loads && !STAYS.test(plain))) {
-    gone();
+  const isRun = name.startsWith('on') || (runs && /^\s*javascript:/i.test(plain));
+  if (isRun && keepsScripts) return [` ${given}="${escaped(plain)}"`];
+  if (isRun || runs || (loads && !STAYS.test(plain))) {
+    gone(`${given}=${plain}`);
     return [];
   }
   // In a drawing nearly any attribute can hold an address, as `fill` and `filter` do.
   const clean = loads || link ? plain : name === 'style' || /url/i.test(plain) ? styles(plain, gone) : plain;
-  const signs: Readonly<Record<string, string>> = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' };
-  return [` ${given}="${clean.replaceAll(/[&"<>]/g, (c) => signs[c] ?? c)}"`];
+  return [` ${given}="${escaped(clean)}"`];
 }
+const SIGNS: Readonly<Record<string, string>> = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' };
+const escaped = (value: string): string => value.replaceAll(/[&"<>]/g, (c) => SIGNS[c] ?? c);
 
 /** Functions of a style that fetch what they name. */
 const FETCHES = /(?:url|src|image|image-set|cross-fade|element|paint)\s*\(/gi;
 /** Styles in which nothing is fetched, however the letters are written. A rule that would fetch says nothing now. */
-function styles(css: string, gone: () => ''): string {
+function styles(css: string, gone: Gone): string {
   if (!/[\\(@]|\/\*/.test(css)) return css;
   const pieces = css
     .replaceAll(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => character(Number.parseInt(hex, 16)))
@@ -196,9 +249,9 @@ function styles(css: string, gone: () => ''): string {
     .map((p, n) => (n === 0 ? p : p.includes('*/') ? p.slice(p.indexOf('*/') + 2) : ''))
     .join('');
   return text
-    .replaceAll(/@(?:import|font-face)/gi, () => `${gone()}@removed`)
+    .replaceAll(/@(?:import|font-face)/gi, () => `${gone(css)}@removed`)
     .replaceAll(FETCHES, (whole, at: number) =>
-      STAYS.test(text.slice(text.indexOf('(', at) + 1, at + 60)) ? whole : `${gone()}removed(`,
+      STAYS.test(text.slice(text.indexOf('(', at) + 1, at + 60)) ? whole : `${gone(css)}removed(`,
     );
 }
 
@@ -207,7 +260,8 @@ const NAMED: Readonly<Record<string, string>> = {
   ...{ lpar: '(', rpar: ')', num: '#', semi: ';', comma: ',', period: '.', bsol: '\\' },
 };
 const character = (code: number): string => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '');
-const decoded = (value: string): string =>
+/** The signs of a value that is written as codes. */
+export const decoded = (value: string): string =>
   value.replaceAll(
     /&(?:#x([0-9a-f]{1,8})|#(\d{1,8})|([a-z]{1,10}));?/gi,
     (whole, hex?: string, number?: string, name?: string) =>
@@ -217,51 +271,3 @@ const decoded = (value: string): string =>
           ? character(Number(number))
           : (NAMED[(name ?? '').toLowerCase()] ?? whole),
   );
-
-const MAX_PART = 20 * 1024 * 1024;
-/**
- * Whether an office file names something outside that its program fetches when it is opened: a picture, a template, a
- * linked book. A plain link in the text stays. What cannot be read counts as one that does.
- */
-export function officeLoads(data: Buffer): boolean {
-  try {
-    return [...parts(data)].some(({ name, text }) => {
-      if (/\.rels$/i.test(name))
-        return [...text.matchAll(/<Relationship\b[^>]*>/gi)].some(
-          ([r]) => /TargetMode\s*=\s*["']External/i.test(r) && !/\/hyperlink["']/i.test(r),
-        );
-      // An open document: every address but that of a link in the text.
-      return (
-        /^(?:content|styles)\.xml$/i.test(name) &&
-        [...text.matchAll(/<(?!text:a\b)[\w:-]+[^>]*xlink:href="(?:[a-z][a-z+.-]*:|\/\/)/gi)].length > 0
-      );
-    });
-  } catch {
-    return true;
-  }
-}
-
-/** The parts of a zip file that hold relations, by its own list of contents. */
-function* parts(data: Buffer): Generator<{ name: string; text: string }> {
-  const end = data.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
-  if (end < 0) throw new Error('no zip file');
-  const count = data.readUInt16LE(end + 10);
-  let at = data.readUInt32LE(end + 16);
-  for (let n = 0; n < count; n++) {
-    if (data.readUInt32LE(at) !== 0x02014b50) throw new Error('a broken list');
-    const method = data.readUInt16LE(at + 10);
-    const size = data.readUInt32LE(at + 20);
-    const nameLength = data.readUInt16LE(at + 28);
-    const name = data.toString('utf8', at + 46, at + 46 + nameLength);
-    const local = data.readUInt32LE(at + 42);
-    at += 46 + nameLength + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
-    if (!/\.rels$|^content\.xml$|^styles\.xml$/i.test(name)) continue;
-    const start = local + 30 + data.readUInt16LE(local + 26) + data.readUInt16LE(local + 28);
-    const raw = data.subarray(start, start + size);
-    if (method !== 0 && method !== 8) throw new Error('packed in an unknown way');
-    yield {
-      name,
-      text: (method === 0 ? raw : inflateRawSync(raw, { maxOutputLength: MAX_PART })).toString('utf8'),
-    };
-  }
-}

@@ -27,6 +27,7 @@ export interface Said {
   pictures?: string[];
   account?: string;
   thread?: string;
+  internetId?: string;
 }
 const named = (line: string): Named => {
   const [, name, address] = /^(.*?) ?<(.+)>$/.exec(line) ?? [null, '', line];
@@ -46,6 +47,7 @@ export function readOf(o: Said): Read {
   const account = o.account ?? 'acc_1';
   const [dana, owner] = ['Dana Reed <dana@firm.example>', `Sam <${OWNER}>`];
   const w: Whole = {
+    ...(o.internetId ? { internetId: o.internetId } : {}),
     ...{
       id: `m-${at}`,
       threadId: o.thread ?? 't-1',

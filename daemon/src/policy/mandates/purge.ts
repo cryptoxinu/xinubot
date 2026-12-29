@@ -1,5 +1,6 @@
 import type { Json, MandateReach, Subject } from '@xinu/proto';
 import type { Row, Tx } from '../../store/index.ts';
+import { answeredUnder, forgetAnswered } from '../../voices/answering.ts';
 import { handleOf, omit } from '../case.ts';
 import { type Draft, draftOf, settleCard } from './drafts.ts';
 import type { MandateParts } from './parts.ts';
@@ -64,7 +65,7 @@ export function purgeRow(p: Purging, t: Tx, id: string, tombstoneId: string): vo
   if (m !== null) endWithout(p, t, m, tombstoneId);
 }
 /** What this term named is gone, so what else its mandate allowed waits for a new signature. */
-export function purgeTerm(p: MandateParts, t: Tx, grantId: string): void {
+export function purgeTerm(p: Purging, t: Tx, grantId: string): void {
   const row = t.prepare('SELECT mandate_id FROM grants WHERE id = ?').get([grantId]);
   const id = row?.['mandate_id'];
   const m = typeof id === 'string' ? findMandate(t, id) : null;
@@ -77,8 +78,10 @@ const isOpen = (m: Mandate): boolean => m.state === 'in_force' || m.state === 's
 const dropOf = (t: Tx, m: Mandate): void =>
   dropDrafts(t, t.prepare('SELECT id, card_id FROM mandate_drafts WHERE mandate_id = ?').all([m.id]));
 
-function restWithout(p: MandateParts, t: Tx, m: Mandate): void {
+function restWithout(p: Purging, t: Tx, m: Mandate): void {
   dropOf(t, m);
+  // This work has only one conversation. With it gone nothing remains for a new signature.
+  if (answeredUnder(t, m.id) !== null) return p.end(m.id);
   if (isOpen(m)) raise(p, t, m.id, { act: 'purged', set: { state: 'suspended', state_reason: 'purged' } });
 }
 /** Its signature speaks of a text that is gone, so nothing can bring it back. */
@@ -90,7 +93,11 @@ function endWithout(p: Purging, t: Tx, m: Mandate, tombstoneId: string): void {
   ).run([JSON.stringify(NO_REACH), tombstoneId, JSON.stringify({ purged: tombstoneId }), m.id]);
 }
 function dropDrafts(t: Tx, rows: readonly Row[]): void {
-  for (const d of rows) t.prepare('DELETE FROM mandate_drafts WHERE id = ?').run([String(d['id'])]);
+  for (const d of rows) {
+    const id = String(d['id']);
+    forgetAnswered(t, id);
+    t.prepare('DELETE FROM mandate_drafts WHERE id = ?').run([id]);
+  }
   for (const card of new Set(rows.map((d) => d['card_id'])))
     if (typeof card === 'string') settleCard(t, card, null);
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { carrierFor } from '../../src/finders/kinds/companies.ts';
 import {
   type Kept,
   guessesIn,
@@ -25,14 +26,19 @@ const card = (kind: NoticedKind, s: Said, line: string | null = null): Candidate
     .find((g) => g.kind === kind)
     ?.make(line) ?? assert.fail(`no ${kind} in: ${s.text ?? ''}`);
 
-test('finders.promise: what the owner said they would do, with its day, and never by code alone', () => {
+test('finders.promise: what the owner said they would do, with its day, also when the judge is unavailable', () => {
   const said = "I'll send you the plan by Friday.";
   const mail: Said = { sent: true, text: `Thanks for the call. ${said}` };
   const c = card('promise', mail, said);
   assert.deepEqual([c.quote, c.fields.day], [said, '2027-01-22']);
   assert.equal(c.title, "You told Dana Reed (dana@firm.example): I'll send you the plan by Friday.");
   assert.equal(card('promise', mail).quote, said, 'without a sentence code takes the likeliest');
-  assert.deepEqual(sure(mail), []);
+  assert.deepEqual(sure(mail), ['promise']);
+  assert.deepEqual(sure({ sent: true, text: 'If they agree I will send the contract.' }), []);
+  assert.deepEqual(
+    sure({ sent: true, text: 'Please send me the contract.', to: ['one@firm.example', 'two@firm.example'] }),
+    [],
+  );
   // No day was said: three working days later.
   assert.equal(
     card('promise', { sent: true, text: 'I will call you about the house.' }).fields.day,
@@ -238,9 +244,22 @@ test('finders.renewal_expiry_parcel: the facts of each come from its own words',
   assert.ok(isCancelled(readOf({ ...shop, text: 'Your plan has been cancelled.' }), plan));
   const paper = card('expiry', { ...shop, text: 'Your passport expires on 1 September 2027.' });
   assert.deepEqual([paper.fields.day, paper.fields.paper], ['2027-09-01', 'identity']);
-  // "Renews" is never said by code alone.
+  assert.deepEqual(sure({ ...shop, text: 'Your plan renews on 1 March 2027 for $99.00 per year.' }), [
+    'renewal',
+  ]);
+  assert.deepEqual(sure({ ...shop, text: 'Your Cloud Box plan renews on 1 March 2027.' }), ['renewal']);
+  assert.deepEqual(sure({ ...shop, text: 'Your passport expires on 1 September 2027.' }), ['expiry']);
+  assert.deepEqual(sure({ ...shop, text: 'Your parcel 1Z999AA10123456784 is arriving on Wednesday.' }), [
+    'delivery',
+  ]);
   for (const text of [
-    'Your plan renews on 1 March 2027 for $99.00 per year.',
+    'Your trial could renew on 1 March 2027 for $99.00 per year.',
+    'Your plan renews on 1 March 2027.',
+    'Your passport expires on 1 January 2027.',
+    'Newsletter. Your membership expires on 1 September 2027.',
+    'Your parcel 1Z999AA10123456785 is arriving on Wednesday.',
+    'Your parcel 1Z999AA10123456784 has been delivered.',
+    'Your plan renews for $99.00. The invoice comes on 1 March 2027.',
     'Your discount code expires on 1 March 2027.',
   ])
     assert.deepEqual(sure({ ...shop, text }), [], text);
@@ -265,4 +284,34 @@ test('finders.lines: a judge reads few sentences of a mail, the telling ones, an
   assert.ok(lines.length <= 14, String(lines.length));
   assert.ok(lines.includes('Can you sign it by Friday?'));
   assert.ok(lines.every((l) => !l.includes('://')));
+});
+
+test('finders.bind_parcel: a number does not give a different sender the order', () => {
+  const text = 'Your parcel 1Z999AA10123456784 is arriving on Wednesday.';
+  const shop = card('delivery', { from: 'shop@kites.example', text });
+  const other = card('delivery', { from: 'shop@flowers.example', text });
+  assert.notEqual(other.key, shop.key);
+  const number = shop.fields.number ?? assert.fail('missing tracking number');
+  const senders = ['flowers.example', 'fedex.com', 'ups.com', 'usps.com'];
+  const carriers = senders.filter((domain) => carrierFor(domain, number));
+  assert.deepEqual(carriers, ['ups.com']);
+  for (const domain of senders) {
+    const mail = readOf({ from: `fixture@${domain}`, text: `Your parcel ${number} was delivered.` });
+    assert.equal(hasArrived(mail, shop), carriers.includes(domain), domain);
+  }
+});
+test('finders.one_sent: copies of one owner message have the same identity across providers', () => {
+  for (const [kind, text] of [
+    ['promise', 'I will send you the folders on Friday.'],
+    ['no_answer', 'Can you send the folders on Friday?'],
+  ] as const) {
+    const key = (account: string, at = NOW) =>
+      card(kind, { text, sent: true, thread: account, account, at }).key;
+    const copy = (account: string, at: number, internetId: string) =>
+      card(kind, { text, sent: true, thread: account, account, at, internetId }).key;
+    assert.equal(copy('one', NOW, 'one@home.example'), copy('two', NOW + 42000, 'one@home.example'));
+    assert.notEqual(copy('one', NOW, 'one@home.example'), copy('two', NOW, 'another@home.example'));
+    assert.equal(key('one'), key('two'));
+    assert.notEqual(key('one'), key('one', NOW + DAY));
+  }
 });

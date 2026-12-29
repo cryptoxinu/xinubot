@@ -72,10 +72,9 @@ struct DoneForYouPage: View {
         } else {
           go(.thread(done.threadId))
         }
-      }
-    ) {
-      Avatar(bot, state: .idle, size: Size.tile)
-    }
+      },
+      picture: { Avatar(bot, state: .idle, size: Size.tile) }
+    )
   }
 
   private func takeBack(_ done: ActivityRow, _ mutation: Mutation) async {

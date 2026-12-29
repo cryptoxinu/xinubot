@@ -44,14 +44,14 @@ export function beginsAnew(t: Tx, threadId: string): void {
 /** With what came from these accounts, or with the accounts themselves. */
 export function letGoOfReplies(t: Tx, accounts: readonly string[]): void {
   t.prepare(
-    `DELETE FROM meta WHERE key GLOB 'reply_to:*'
+    `DELETE FROM meta WHERE (key GLOB 'reply_to:*' OR key GLOB 'answering:*')
        AND value ->> '$.account' IN (SELECT value FROM json_each(?))`,
   ).run([JSON.stringify(accounts)]);
 }
 /** After a restore: the account can be gone, or on its way out, in the data that came back. */
 export function endLostReplies(t: Tx): void {
   t.prepare(
-    `DELETE FROM meta WHERE key GLOB 'reply_to:*'
+    `DELETE FROM meta WHERE (key GLOB 'reply_to:*' OR key GLOB 'answering:*')
        AND value ->> '$.account' NOT IN (SELECT id FROM accounts WHERE state <> 'removing')`,
   ).run();
 }

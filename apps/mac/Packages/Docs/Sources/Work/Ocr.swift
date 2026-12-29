@@ -23,7 +23,7 @@ func recognise(_ step: Step) throws {
   try step.keep(pages, as: "words.json")
 }
 
-private func picture(_ file: URL) throws -> CGImage {
+func picture(_ file: URL) throws -> CGImage {
   guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
     CGImageSourceGetType(source) as String? == "public.png",
     let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
