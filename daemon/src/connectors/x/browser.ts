@@ -102,7 +102,7 @@ export function xPressGate(p: {
   }
   const askedBy = (r: Reader, runId: string, texts: readonly string[]): OtherWords => ({
     intentId: intentOrNone(r, readRun(r, runId)) ?? `run:${runId}`,
-    texts: [...new Set(texts.map((text) => (text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(r, text))))],
+    texts: texts.map((text) => (text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(r, text))),
     ...{ writtenAt: p.clock.now(), account: null },
   });
   return {
@@ -166,19 +166,13 @@ export function xPressGate(p: {
           return 'refused';
         }
         const at = { url: done.url, was, outline, handles: handlesIn(t), since: first.at };
-        const made = new Map(
-          texts.map((text) => [
-            text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(t, text),
-            isNo ? null : newOwnPost({ ...at, text }),
-          ]),
-        );
         const isDue = isLater && isScheduled(outline);
         const named = new Set<string>();
-        for (const hold of holds) {
-          const id = made.get(hold.textDigest) ?? null;
+        for (const [n, hold] of holds.entries()) {
+          const text = texts[n] ?? '';
+          const id = isNo ? null : newOwnPost({ ...at, text, named, first: n === 0 });
           if (id === null && !isDue) p.claims.doubt(t, hold);
-          // One message of the page can speak of the whole thread, and names its first post.
-          else p.claims.end(t, hold, 'posted', id === null || named.has(id) ? undefined : id);
+          else p.claims.end(t, hold, 'posted', id ?? undefined);
           if (id !== null) named.add(id);
         }
         if (p.claims.ofPress(t, actionId).some((h) => h.state !== 'ended')) return 'unknown';

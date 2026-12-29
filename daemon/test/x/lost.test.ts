@@ -213,10 +213,10 @@ async function pressing(
     for (let n = 0; n < 2; n += 1) gate.before({ ...at, ...around, actionId: id });
   };
 }
-const article = (x: XDesk, text: string): string =>
+const article = (x: XDesk, text: string, offset = 0): string =>
   [
     `article "${x.me.handle} now ${text}" [ref=e4]`,
-    `  link "now" [ref=e5] <https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}>`,
+    `  link "now" [ref=e5] <https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now() + offset)}>`,
   ].join('\n');
 
 test('x.thread: a thread written on the website goes with one press, and each of its posts is claimed', async (t) => {
@@ -250,11 +250,55 @@ test('x.thread: a thread written on the website goes with one press, and each of
   ]);
   const link = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
   const said = `alert "Your posts were sent." [ref=e8]\n  link "View" [ref=e9] <${link}>`;
-  assert.equal(site.after('again', { url: 'https://x.com/home' }, said), 'done');
+  assert.equal(site.after('again', { url: 'https://x.com/home' }, said), 'unknown');
   assert.deepEqual(holds(x).slice(2), [
     ['browser', 'ended', 'posted'],
-    ['browser', 'ended', 'posted'],
+    ['browser', 'unresolved', null],
   ]);
+});
+
+test('x.thread: one new address proves only the first position', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const site = new Website(x);
+  press('both', 'Post all', [
+    ['Post text', FIRST],
+    ['Post text', SECOND],
+  ]);
+  const url = `https://x.com/${x.me.handle}/status/${idFrom(x.d.host.clock.now())}`;
+  assert.equal(site.after('both', { url }, article(x, SECOND)), 'unknown');
+  assert.deepEqual(holds(x), [
+    ['browser', 'ended', 'posted'],
+    ['browser', 'unresolved', null],
+  ]);
+  x.x.add({ by: x.me, text: SECOND });
+  await site.look('Another garden.');
+  assert.deepEqual(holds(x)[1], ['browser', 'unresolved', null]);
+});
+
+test('x.thread: repeated words keep both positions and need two addresses', async (t) => {
+  const x = await xDesk(t);
+  const press = await pressing(x);
+  const site = new Website(x);
+  const twice: [string, string][] = [
+    ['Post text', FIRST],
+    ['Post text', FIRST],
+  ];
+  press('two', 'Post all', twice);
+  assert.equal(holds(x).length, 2);
+  assert.equal(site.after('two', {}, article(x, FIRST)), 'unknown');
+  assert.deepEqual(holds(x)[1], ['browser', 'unresolved', null]);
+  assert.throws(() => site.press(FIRST), isDoubt);
+  site.settle('two', 'failed');
+  press('again', 'Post all', twice);
+  assert.equal(site.after('again', {}, [article(x, FIRST, 1), article(x, FIRST, 2)].join('\n')), 'done');
+  assert.deepEqual(
+    x.d
+      .rows('SELECT post_id FROM x_holds ORDER BY rowid')
+      .slice(2)
+      .map((r) => r['post_id']),
+    [1, 2].map((n) => idFrom(x.d.host.clock.now() + n)),
+  );
 });
 
 test('x.thread: "Post" beside two editors is no thread, and the choices of a poll are no post', async (t) => {

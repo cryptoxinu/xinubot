@@ -97,6 +97,8 @@ export class LostPosts {
   }
   /** It says the same, it came there since, and no other post from here is known to be that one. */
   #isIt(r: Reader, hold: Hold, account: string, post: XPost): boolean {
+    // A later position must answer its predecessor. A standalone post cannot prove it.
+    if (hold.from === 'browser' && pressOf(hold.ref) !== hold.ref) return false;
     if (post.repost === true || post.answers !== undefined) return false;
     if ((post.at ?? bornAt(post.id)) < hold.at - APART_MS) return false;
     if (this.#p.claims.isOurs(r, account, post.id)) return false;

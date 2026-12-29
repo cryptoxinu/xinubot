@@ -327,16 +327,22 @@ export class Claims {
   }
   /** Throws while one like it is on its way or may stand there, on whatever account and by whatever way. */
   mustBeFree(r: Reader, like: Like, self: Ref | null): void {
+    // The same press is checked twice. Its claimed positions may repeat one another.
+    const press = self?.from === 'browser' ? pressOf(self.ref) : null;
     const versions = like.answers === undefined ? [] : this.versionsOf(r, like.answers);
     const row = r
       .prepare(
         `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
+           AND NOT ("from" = 'browser' AND state = 'claimed' AND :press IS NOT NULL
+             AND (ref = :press OR substr(ref, 1, length(:more)) = :more))
            AND (edits = :edits OR answers IN (SELECT value FROM json_each(:answers))
                 OR CASE WHEN :unknown IN (text_digest, :text) THEN intent_id = :intent ELSE text_digest = :text END)
          ORDER BY state = 'unresolved' DESC, opened_at LIMIT 1`,
       )
       .get({
         ...{ from: self?.from ?? '', ref: self?.ref ?? '', intent: like.intentId, text: like.textDigest },
+        press,
+        more: `${press ?? ''}:post:`,
         unknown: UNKNOWN_TEXT,
         answers: JSON.stringify([...versions, ...(like.versions ?? [])]),
         edits: like.edits ?? null,
