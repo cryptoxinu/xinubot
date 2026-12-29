@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import type { ReminderAnswer, ReminderCard, UpcomingAnswer } from '../../proto/gen/ts/index.ts';
+import { automation, every } from '../../daemon/test/support/automations.ts';
+import { usage } from '../../daemon/test/support/mandate-lab.ts';
+import { HOUR, MINUTE } from '../../daemon/test/support/scheduler-lab.ts';
+import { ACCOUNTS, Feed, byMail, triggersLab, watches } from '../../daemon/test/support/triggers-lab.ts';
+import {
+  type Ring,
+  at,
+  checkDays,
+  checkRings,
+  days,
+  offline,
+  outages,
+  reminders,
+  still,
+} from './calendar.ts';
+
+const size = (path: string) =>
+  readdirSync(path, { recursive: true, withFileTypes: true }).reduce(
+    (sum, f) => sum + (f.isFile() ? statSync(join(f.parentPath, f.name)).size : 0),
+    0,
+  );
+
+export async function simulate(t: TestContext, scripted: boolean) {
+  const mail = new Feed(),
+    calendar = new Feed(),
+    tasks = new Feed();
+  const sources = { 'message:mail': mail, 'calendar:calendar': calendar, tracker: tasks };
+  let down = false;
+  const lab = await triggersLab(t, sources, { isOffline: () => down });
+  const { b } = lab;
+  const now = () => b.clock.now();
+  const start = size(b.dir.root);
+  b.clock.set(at(days[0] ?? assert.fail(), 0) - now());
+  await b.crash();
+  const received = new Map<string, string[]>();
+  for (const [slug, trigger] of [
+    ['inbox', byMail],
+    ['meetings', { kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset: 10 }],
+    ['tasks', { kind: 'tracker', space: 'personal', collection: 'tasks', when: { op: 'updated' } }],
+  ] as const) {
+    received.set(slug, []);
+    await lab.make(
+      watches(
+        slug,
+        trigger,
+        scripted && slug === 'tasks' ? { prompt: 'Check the changed task and end quietly.' } : {},
+      ),
+    );
+  }
+  // This owner never opens the results. A routine doing local work must still run every morning.
+  await lab.make(automation({ slug: 'papers', trigger: every('0 8 * * *') }));
+  const calls: number[] = [];
+  b.worker.usual = (ctx) => {
+    calls.push(now());
+    ctx.commit((x) => void ctx.takeInputs(x));
+    const micro = 12000;
+    const ticket = ctx.budget.reserve({
+      runId: ctx.run.id,
+      stepId: 'stp_1',
+      attempt: 1,
+      amountMicro: micro,
+      priceVersion: 1,
+    });
+    assert.ok(ticket.ok);
+    ctx.budget.settle(ticket.id, usage(micro));
+    return { state: 'nothing_to_do' };
+  };
+  for (const [i, r] of reminders.entries()) {
+    const m = await b.route<ReminderAnswer>('POST /reminders', {
+      body: { clientOpId: 'op-month-' + i, bot: 'primary', text: r.text, at: r.when },
+    });
+    assert.equal(m.nextAt, r.at, r.text);
+  }
+  const costs: number[] = [],
+    notices: number[] = [],
+    rings: Ring[] = [];
+  const phone = new Map<string, Ring>();
+  let peak = 0;
+  const spent = () =>
+    Number(b.read((r) => r.prepare('SELECT ifnull(sum(cost_micro),0) AS n FROM usage').get([]))?.['n']);
+  const until = async (time: number) => {
+    if (time <= now()) return;
+    await b.clock.jump(time - now());
+    await lab.pass(5000);
+  };
+  const collect = () => {
+    for (const card of b.cards('reminder').slice(rings.length)) {
+      const body = card.body as unknown as ReminderCard;
+      const alarm = phone.get(body.firingId);
+      assert.equal(
+        b.port('heldFirings').speaks(b.phone.deviceId, body),
+        alarm !== undefined,
+        'exactly one speaker for ' + body.text,
+      );
+      const heard = b.read((r) => r.prepare('SELECT created_at FROM cards WHERE id=?').get([card.id]))?.[
+        'created_at'
+      ];
+      rings.push(alarm ?? { text: body.text, at: body.dueAt, heard: Number(heard) });
+      phone.delete(body.firingId);
+    }
+  };
+  for (const [i, day] of days.entries()) {
+    const before = spent(),
+      asked = calls.length,
+      sent = lab.pushes.sent.length;
+    down = i === offline;
+    const hours = outages.get(i);
+    if (hours !== undefined || down) {
+      const data = await b.route<UpcomingAnswer>('GET /reminders/upcoming', {
+        query: { days: 3, limit: 48 },
+      });
+      const from = at(day, hours ? 9 : 0),
+        to = from + (hours ?? 24) * HOUR;
+      const held = data.firings.filter((f) => f.at >= from && f.at < to);
+      assert.ok(held.length > 0, 'phone has an upcoming reminder');
+      await b.route('POST /reminders/held', {
+        body: {
+          deviceId: b.phone.deviceId,
+          seq: data.seq,
+          held: held.map(({ firingId, rev }) => ({ firingId, rev })),
+        },
+      });
+      for (const f of held) phone.set(f.firingId, { text: f.text, at: f.at, heard: f.at });
+    }
+    await until(at(day, 8));
+    if (hours !== undefined) {
+      await until(at(day, 9));
+      await b.crash(() => b.clock.set(hours * HOUR));
+      await lab.pass(MINUTE);
+    }
+    if (i !== still) {
+      for (const [slug, feed, what] of [
+        ['inbox', mail, 'Invoice'],
+        ['meetings', calendar, 'Planning'],
+        ['tasks', tasks, 'Review'],
+      ] as const) {
+        const key = slug + '-' + i;
+        received.get(slug)?.push(key);
+        feed.add(key, { title: what + ' ' + i, day: day.toString() });
+      }
+      if (!down) for (const name of Object.keys(sources) as (keyof typeof sources)[]) await lab.tell(name);
+    }
+    for (const r of reminders.filter((r) => r.when.startsWith(day.toString()))) await until(r.at);
+    await until(at(day, 23));
+    await lab.pass(10 * MINUTE);
+    collect();
+    costs.push(spent() - before);
+    notices.push(lab.pushes.sent.slice(sent).filter((p) => p.kind !== 'reminder').length);
+    peak = Math.max(peak, size(b.dir.root) - start);
+    if (i === still) assert.equal(calls.length, asked, 'no model on a quiet day');
+  }
+  assert.equal(phone.size, 0);
+  checkRings(rings);
+  assert.deepEqual(
+    lab.all('papers').map((o) => o.dueAt),
+    days.map((d) => at(d, 8)),
+    'ordered routine across both clock and month changes',
+  );
+  assert.ok(lab.states('papers').every((s) => s === 'nothing_to_do'));
+  for (const [slug, expected] of received) {
+    const rows = lab.all(slug);
+    assert.deepEqual(rows.map((o) => o.key).sort(), expected.sort(), slug + ' once each');
+    assert.ok(
+      rows.every((o) => o.state === 'nothing_to_do' || o.state === 'coalesced'),
+      slug + ': ' + JSON.stringify(rows.filter((o) => o.state !== 'nothing_to_do').slice(0, 2)),
+    );
+  }
+  assert.equal(
+    calls.length,
+    scripted ? lab.groups('tasks').length : 0,
+    'no model call for mail, calendar or reminders',
+  );
+  assert.equal(spent(), calls.length * 12000);
+  assert.equal(b.read((r) => r.prepare('SELECT count(*) AS n FROM actions').get([]))?.['n'], 0);
+  const urgent = Number(
+    b.read((r) =>
+      r
+        .prepare("SELECT count(*) AS n FROM attention_log WHERE channel='urgent' AND kind<>'reminder'")
+        .get([]),
+    )?.['n'],
+  );
+  checkDays(notices, urgent, costs, peak);
+  t.diagnostic(
+    'days 30, reminders ' +
+      rings.length +
+      ', runs ' +
+      calls.length +
+      ', cost (micro USD) ' +
+      spent() +
+      ', peak growth ' +
+      peak +
+      ' bytes, most notices ' +
+      Math.max(...notices),
+  );
+}
