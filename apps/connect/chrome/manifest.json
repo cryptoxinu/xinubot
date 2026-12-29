@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Xinu • This tab",
+  "version": "1.0.0",
+  "description": "Click to share just this page with Xinu on this Mac. Click again to stop.",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "action": { "default_title": "Share this tab with Xinu" },
+  "background": { "service_worker": "worker.js" },
+  "incognito": "not_allowed"
+}

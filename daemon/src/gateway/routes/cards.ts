@@ -20,6 +20,7 @@ import { actOnAnswer } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
+import { ownerPressed } from '../owner-act.ts';
 import type { Parts } from '../parts.ts';
 import {
   type AnswerRef,
@@ -119,6 +120,7 @@ function answerNotice(
   const does = noticeActs.get(card.body.code);
   if (does === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
   const became = does.act(t, card, action, c) ?? 'final';
+  if (action === 'undo') ownerPressed(t, { kind: 'undo', ref: card.id, deviceId: c.deviceId });
   return card.state === 'open' ? became : 'stays';
 }
 

@@ -5,8 +5,9 @@ import type { Before, Found } from '../recognise.ts';
 import { asksForSecret, mayBeTheSecret } from '../question.ts';
 import { isNumberOfAThing } from '../reference.ts';
 import { MOST_AFTER, isNamed, suspect } from '../suspect.ts';
-import { isMoment } from '../moment.ts';
-import { tokens } from '../text.ts';
+import { isInDate, isMoment } from '../moment.ts';
+import { inList } from '../several.ts';
+import { NUMBER_WORDS, bare, isPlain, tokens } from '../text.ts';
 import { withWholeLists } from '../word-list.ts';
 import { type Said, type Turn, valuesIn } from './ask.ts';
 import type { Asks, VaultReader } from './child.ts';
@@ -17,10 +18,11 @@ import { MOST_PIECES, moved, pieces } from './pieces.ts';
 /** So long a message waits for the reader (rule 27). */
 export const WAIT_MS = 2_000;
 /**
- * So sure of a place the reader must be: one that it has named and said what it opens, one that it only named, one that code asks about, one that code took for a word
- * beside it, and a whole answer to a question. Measured on the sets of `evals/vault-intake`.
+ * So sure of a place the reader must be: one that it has named and said what it opens, one that it only named, one that
+ * code asks about, one that code took for a word beside it, several plain words that code took so ("as printed on the
+ * sticker", where a real saying has more than 0.9), and a whole answer to a question. Measured on the sets of `evals/vault-intake`.
  */
-const SURE_OF = { named: 0.015, own: 0.1, asked: 0.15, word: 0.05, answer: 0.5 };
+const SURE_OF = { named: 0.015, own: 0.1, asked: 0.15, word: 0.05, words: 0.3, answer: 0.5 };
 /** So many parts of one message are looked at once more. */
 const MOST_CHECKS = 12;
 
@@ -41,8 +43,6 @@ export interface LookInput {
   open?: Before;
   /** What was said just before. */
   said?: readonly Turn[];
-  /** A run goes on with these words at once and cannot begin again, so less stays back when the reader is late. */
-  isAnswer?: boolean;
 }
 
 /** What the reader said, by block: the parts that code had not found, and those that code took for a value and are none. */
@@ -86,6 +86,8 @@ const overlaps = (a: Place, b: Place): boolean => a.start < b.end && b.start < a
 /** Puts a second reader behind the code, and says what stays back while it has not read. */
 export class SecondLook {
   readonly #o: { clock: Clock; log: () => Logger; reader: () => VaultReader | null };
+  /** Messages that it still reads, though they went on without it. */
+  #behind = 0;
 
   constructor(o: { clock: Clock; log: () => Logger; reader: () => VaultReader | null }) {
     this.#o = o;
@@ -100,13 +102,19 @@ export class SecondLook {
       return answer === null ? null : { how: 'unread', hold: answer };
     }
     const answer = this.#ask(reader, m, asks);
+    // It reads one after another, so what comes behind a late one is late as well, and no message waits for that twice.
+    if (this.#behind > 0) return this.#late(m, asks, answer);
     const late = Promise.withResolvers<'late'>();
     const timer = this.#o.clock.setTimer(WAIT_MS, () => late.resolve('late'));
     const got = await Promise.race([answer, late.promise]);
     timer.cancel();
-    if (got === 'late')
-      return { how: 'late', hold: holdOf(m, asks, m.isAnswer === true ? 'unread' : 'late'), answer };
-    return got === null ? { how: 'unread', hold: holdOf(m, asks, 'unread') } : { how: 'read', ...got };
+    if (got === 'late') return this.#late(m, asks, answer);
+    return got === null ? { how: 'unread', hold: holdOf(m, asks) } : { how: 'read', ...got };
+  }
+  #late(m: LookInput, asks: readonly Ask[], answer: Promise<Read | null>): Look {
+    this.#behind += 1;
+    void answer.finally(() => (this.#behind -= 1));
+    return { how: 'late', hold: holdOf(m, asks), answer };
   }
   /** The same with all the time that it takes. Null: nobody reads it. */
   async read(m: LookInput): Promise<Read | null> {
@@ -142,7 +150,7 @@ export class SecondLook {
 const asCode = (p: Place): Found => ({ ...p, kind: 'code', field: 'code', by: 'net' });
 
 /** What stays back of a message while nobody has read it. */
-export const holdOf = (m: LookInput, asks: readonly Ask[], how: 'late' | 'unread'): Place[][] =>
+export const holdOf = (m: LookInput, asks: readonly Ask[]): Place[][] =>
   theAnswer(m) ??
   m.texts.map((text, block) =>
     asks
@@ -150,7 +158,7 @@ export const holdOf = (m: LookInput, asks: readonly Ask[], how: 'late' | 'unread
       .flatMap((a) => {
         const taken = [...(m.found[block] ?? []), ...(m.closed[block] ?? [])];
         const inPiece = taken.map((p) => moved({ start: p.start, end: p.end }, -a.start));
-        return held(text.slice(a.start, a.end), inPiece, how).map((p) => moved(p, a.start));
+        return held(text.slice(a.start, a.end), inPiece, 'hold').map((p) => moved(p, a.start));
       }),
   );
 /** The whole of a short answer to a question for a secret, when code found nothing in it (LC-22). */
@@ -163,8 +171,8 @@ function theAnswer({ texts, found, closed, said = [] }: LookInput): Place[][] | 
     return x.trim() === '' ? [] : [{ start, end: x.trimEnd().length }];
   });
 }
-/** Of a message that nobody can read any more: what is named as a secret. */
-export const holdUnread = (m: LookInput): Place[][] => holdOf(m, toAsk(m), 'unread');
+/** Of a message that nobody can read any more. */
+export const holdUnread = (m: LookInput): Place[][] => holdOf(m, toAsk(m));
 
 /** One part of a message: both questions, and what comes of the answers. */
 async function readOne(
@@ -207,10 +215,19 @@ async function readOne(
   for (const f of o.found.filter((f) => isGuess(f) && isSecretField(f.kind, f.field)))
     if (
       isMoment(text.slice(f.start, f.end), `${before}\n${text}`) ||
+      isInDate(text, f) ||
       isNumberOfAThing(text, f, words) ||
-      (!named.some((p) => overlaps(p, f)) && !(await isSure(f, SURE_OF.word, true)))
+      (!named.some((p) => overlaps(p, f)) &&
+        !(await isSure(f, isSaying(text, f) ? SURE_OF.words : SURE_OF.word, true)))
     )
       no.push(f);
+  // "Gate 7712, pool 64, those are the codes": it doubts a short one, and the list says what it is.
+  const kept = [...taken.filter((f) => !no.includes(f)), ...more];
+  if (kept.some((f) => f.kind === 'code'))
+    for (const f of inList(words, kept)) {
+      const at = no.findIndex((x) => x.kind === 'code' && overlaps(x, f));
+      if (at >= 0) no.splice(at, 1);
+    }
   // What it knows to be none is free again: of "simply internet" the last word can be one.
   const stay = taken.filter((f) => !no.includes(f));
   const about = (): { isKnown: boolean; follows: boolean } => ({
@@ -247,6 +264,11 @@ interface Read1 {
   more: Found[];
   drop: Found[];
   left: number;
+}
+/** Several words of every day, that name no number. */
+function isSaying(text: string, f: Place): boolean {
+  const list = tokens(text.slice(f.start, f.end));
+  return list.length > 1 && list.every((t) => isPlain(t.text) && !NUMBER_WORDS.has(bare(t.text)));
 }
 /** A longer answer is asked about like any other place. */
 const MOST_ALONE = 6;

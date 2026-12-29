@@ -3,7 +3,7 @@ import type { JSONSchema } from '../../models/types.ts';
 import { argsFault } from '../../tools/schema.ts';
 import { hasChoice } from '../classes.ts';
 import { isAct, isObject, isPassing, isTold } from '../model.ts';
-import { isNeverOpened, notByProgram, refusal, sayWhat, showsOnly, tryFirst } from '../words.ts';
+import { isNeverOpened, notByProgram, refusal, sayWhat, showsOnly } from '../words.ts';
 import { allTargets, can, groupIn, isGuarded, partIn, targetsOf } from './reach.ts';
 import {
   ACTS,
@@ -161,8 +161,7 @@ function actFaults(a: RuleAct, field: string, rule: HouseRule, h: RuleHouse): Fa
     if (!p.abilities.includes(ability) || !isAct(ability, value, p.limits))
       return [fault(field, `a ${p.kind} takes no such value for ${ability}`)];
     if (p.limits.unsaid === true) return [{ ...fault(field, sayWhat(p.name)), refused: true }];
-    if (isGuarded(p, ability, value)) return opens(p, field, rule);
-    return p.untried === true ? [{ ...fault(field, tryFirst(p.name)), refused: true }] : [];
+    return isGuarded(p, ability, value) ? opens(p, field, rule) : [];
   }
   if (a.group !== EVERYTHING) {
     const group = groupIn(h, a.group ?? '');

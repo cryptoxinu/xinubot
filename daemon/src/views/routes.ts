@@ -9,6 +9,7 @@ import type {
   ViewQuery,
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { requireTheirs } from '../gateway/held.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
@@ -21,7 +22,8 @@ import { shown, withoutSteps } from './compose.ts';
 import { fallbackOf } from './fallback.ts';
 import { nameOf, rowsIn } from './one-row.ts';
 import { type State, textOf } from './rows.ts';
-import { controlsOf, stateFrom, withoutCardParts } from './state.ts';
+import { readyViews } from './ready.ts';
+import { cleanState, controlsOf, stateFrom } from './state.ts';
 import type { KeptViews } from './keep.ts';
 import type { LiveViews, Looked } from './live.ts';
 import {
@@ -86,16 +88,19 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows; live: ()
       const view = visible(t, params['id'] ?? '', c);
       const { threadId } = view;
       const now = shown(view.whole);
+      const isStep = now.actions?.find((a) => a.id === body.action)?.does.step !== undefined;
+      // The rows of a page are newer each morning. A form that waited for a night is still that of the same version.
+      if (isStep && body.digest !== undefined) return startStep(t, view, body, c);
       if (body.rev !== view.rev)
         throw new XinuError('conflict', 'the view has changed since', { rev: view.rev });
+      if (isStep) return startStep(t, view, body, c);
       const ask = askOf(now, body);
       const row = rowOf(now, body);
       const state = stateIn(t, now, body);
       const { clock } = h();
       const held = heldBack(t, view, clock.now());
       if (held !== undefined) return { status: 200, response: { held, threadId } };
-      const { value, hits } = h().port('redactor').redactJson(state, 'store', null);
-      const kept = withoutCardParts(value as State, hits);
+      const kept = cleanState(h().port('redactor'), state);
       // The rows may have come from a source since the bot made the view, and the tap says what they are called.
       h().port('labels').add(t, threadId, view.labels, '');
       p.rows().saveState(t, view, kept);
@@ -118,11 +123,36 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows; live: ()
     after(r) {
       if (r.messageId !== undefined) h().port('engine').notify(r.threadId);
     },
-    present: (_, { messageId, runId, seq, held }) =>
+    present: (_, { messageId, runId, seq, held, fired }) =>
       held !== undefined
         ? { held: { ...held } }
-        : { messageId: messageId ?? '', runId: runId ?? '', seq: seq ?? 0 },
+        : fired !== undefined
+          ? { fired }
+          : { messageId: messageId ?? '', runId: runId ?? '', seq: seq ?? 0 },
   });
+
+  /** The part that composes the view starts it. No model is asked, and nothing of it is said in the talk. */
+  function startStep(
+    t: Tx,
+    view: StoredView,
+    body: ViewActRequest,
+    c: CallContext,
+  ): { status: number; response: Acted } {
+    // What it starts keeps what was typed, and nothing takes that back. So it waits as a step by hand does (R-530).
+    requireTheirs(t, { id: c.deviceId, kind: c.kind });
+    const part = readyViews.get(view.whole.ready ?? '');
+    if (part?.tap === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    const now = shown(view.whole);
+    const row = rowOf(now, body);
+    const values = cleanState(h().port('redactor'), stateIn(t, now, body));
+    const fired = part.tap(t, {
+      ...{ view, action: body.action, values, clientOpId: body.clientOpId },
+      ...(row === undefined ? {} : { row: row.row }),
+      ...(body.digest === undefined ? {} : { digest: body.digest }),
+    });
+    ownerActed(t, c.deviceId, h().clock.now());
+    return { status: 202, response: { fired, threadId: view.threadId } };
+  }
 }
 
 /** As much of the title and the lead in words as `about` of the block takes. */
@@ -139,10 +169,7 @@ function keptState(r: Reader, view: View): JsonObject | null {
 function askOf(view: View, { action: id }: ViewActRequest): Action {
   const action = view.actions?.find((a) => a.id === id);
   if (action === undefined) throw new XinuError('not_found', 'the view has no such action');
-  const { does } = action;
-  if (does.ask !== undefined) return action;
-  // A view of a bot has none until systems declare them (L41).
-  if (does.step !== undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+  if (action.does.ask !== undefined) return action;
   throw new XinuError('invalid_argument', 'this action does not go this way');
 }
 
@@ -154,9 +181,9 @@ function stateIn(r: Reader, view: View, { values }: ViewActRequest): State {
 }
 
 /** The row that was tapped, as the stored view has it: its id and what it is called. */
-function rowOf(
+export function rowOf(
   view: View,
-  { row: id, action }: ViewActRequest,
+  { row: id, action }: { action: string; row?: string | undefined },
 ): { row: string; rowTitle: string } | undefined {
   if (id === undefined) return undefined;
   const found = view.blocks.flatMap((b) =>
