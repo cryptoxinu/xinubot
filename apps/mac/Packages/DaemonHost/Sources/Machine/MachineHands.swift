@@ -40,7 +40,7 @@ extension MachineKeeper {
 private let unknownAct = HelperFailure(.invalidArgument, "this Mac does not know this step")
 
 extension BotAct.Target {
-  fileprivate init(_ given: VmTarget) throws {
+  public init(_ given: VmTarget) throws {
     if let sight = given.sight, let ref = given.ref, let role = given.role, let label = given.label
     {
       self = .element(BotAct.Named(sight: sight, ref: ref, role: role, label: label))
@@ -53,7 +53,7 @@ extension BotAct.Target {
 }
 
 extension BotAct.Doing {
-  fileprivate init(_ given: VmDoing) throws {
+  public init(_ given: VmDoing) throws {
     switch given.kind.rawValue {
     case "click":
       let button = Touch.Button(rawValue: given.button?.rawValue ?? Touch.Button.left.rawValue)
@@ -76,7 +76,7 @@ extension BotAct.Doing {
 }
 
 extension VmProgram {
-  fileprivate init(_ one: InsideProgram) {
+  public init(_ one: InsideProgram) {
     self.init(id: one.id, name: one.name, running: one.isRunning)
   }
 }
@@ -91,7 +91,7 @@ extension VmElement {
 }
 
 extension VmSight {
-  fileprivate init(_ sight: InsideSight) {
+  public init(_ sight: InsideSight) {
     self.init(
       number: sight.number, app: sight.app.map(VmProgram.init), window: sight.window,
       elements: sight.elements.map(VmElement.init), cut: sight.isCut)
@@ -99,7 +99,7 @@ extension VmSight {
 }
 
 extension VmAimed {
-  fileprivate init(_ aim: InsideAim) {
+  public init(_ aim: InsideAim) {
     self.init(element: aim.element.map(VmElement.init), window: aim.window)
   }
 }
