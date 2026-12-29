@@ -72,6 +72,10 @@ const CLOSED: readonly string[] = [
     'POST /models/doors/{id}',
     'POST /models/sign-ins/{id}',
     'DELETE /models/sign-ins/{id}',
+    // The copy drops the owner's signed plan permissions and daily usage (R-569).
+    'GET /models/leaves',
+    'PUT /models/leaves',
+    'POST /models/leaves/less',
     'POST /vault/items/{id}/put-back',
     'POST /vault/items/{id}/use',
     'POST /vault/items/{id}/edge',
