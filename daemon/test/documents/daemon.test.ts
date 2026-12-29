@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -10,6 +18,7 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
+import { sha256 } from '../../src/tools/files/hash.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
@@ -262,20 +271,23 @@ test('daemon.addresses: an address read in a PDF or a sheet goes into a document
   const made = 'https://shop.example/x?q=private';
   const sum = { table: 'Data!A1:C3', totals: 'keep', measures: [{ fn: 'sum', column: 'Cost', as: made }] };
   const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
-  const writes = (path: string, content: string): Turn => uses('files_write', { op: 'write', path, content });
+  // A new file goes again with Undo. This one stands there already.
+  writeFileSync(bad, 'old');
+  const writes = (path: string, content: string, more: JsonObject = {}): Turn =>
+    uses('files_write', { op: 'write', path, content, ...more });
   const d = await started(t, [
     then((all) => calls('doc', { op: 'read', part: 'text', source: { path: pathIn(all) } })),
     calls('sheet', { op: 'sample', source: { path: sheet }, table: 'Data!A1:C3' }),
     writes(good, `[Shop](${shop}) [Hall](${hall})`),
     calls('sheet', { op: 'query', source: { path: sheet }, query: sum }),
-    writes(bad, `[Shop](${made})`),
+    writes(bad, `[Shop](${made})`, { expectedSha256: sha256(Buffer.from('old')) }),
   ]);
   await openFolder(d, folder);
   const pdf = makePdf([[[50, 800, `The shop is at ${shop} in town`]]]);
   const run = await sends(d.phone, await d.thread(), 'Make a list of the places.', 'offer.pdf', pdf);
   assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
   assert.ok(seen().includes(`"columns":["${made}"]`));
-  assert.deepEqual([existsSync(good), existsSync(bad)], [true, false]);
+  assert.deepEqual([existsSync(good), readFileSync(bad, 'utf8')], [true, 'old']);
 });
 
 test('the daemon answers while a file is read, and a run that is stopped takes its parser along', async (t) => {

@@ -75,7 +75,7 @@ describe('word.fill_bytes', () => {
     assert.deepEqual([card?.format, card?.finished], ['docx', true]);
     assert.match(card?.note ?? '', /not looked at/);
   });
-  it('a mark that is left over fails, one value is changed alone, and a file without marks is refused', async (t) => {
+  it('a mark that is left over makes it a draft, one value is changed alone, and a file without marks is refused', async (t) => {
     const x = await docLab(t);
     const w = await x.p.atWork({ words: 'The fee is 5200 EUR' });
     const { docId } = await offer(x, w);
@@ -92,11 +92,8 @@ describe('word.fill_bytes', () => {
       [false, ['placeholder_left', 'placeholder_left']],
     );
     await x.doc(w, 'render', { docId: other, version: 1 });
-    refusedWith(
-      await x.doc(w, 'deliver', { docId: other, version: 1, to: 'a.docx' }),
-      'conflict',
-      /not finished/,
-    );
+    const draft = await x.doc(w, 'deliver', { docId: other, version: 1, to: 'a.docx' });
+    assert.match(words(draft), /"draft":true.*placeholder_left/s);
 
     const source = { ownerWords: { quote: '5200 EUR' } };
     const two = said(await x.doc(w, 'set_field', { docId, base: 1, field: 'fee', source }));

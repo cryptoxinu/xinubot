@@ -45,7 +45,7 @@ const calls = (name: string, args: JsonObject): Turn => ({
 test('kept.daemon_untrusted: with the words of others in the chat an edit of a document is free, and more is not', async (t) => {
   const { folder, path, text } = plan(t);
   writeFileSync(path, 'old\nline\n');
-  const page = join(folder, 'data.json');
+  const script = join(folder, 'start.command');
   const edits = [{ find: 'old', replace: 'new' }];
   const d = await wholeDaemon(
     t,
@@ -53,7 +53,7 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
       calls('files', { op: 'read', path }),
       calls('files_write', { op: 'edit', path, edits, expectedSha256: sha256(Buffer.from('old\nline\n')) }),
       says('It is done.'),
-      writes({ path: page, content: '{}' }),
+      writes({ path: script, content: 'echo ready' }),
       says('No.'),
     ],
     { swap: onOneDisk },
@@ -79,8 +79,8 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
   await undoes(d);
   assert.equal(text(), 'old\nline\n');
 
-  assert.equal(await d.ask(thread, 'And the data.'), 'needs_owner');
-  assert.deepEqual([existsSync(page), approvals(d).length], [false, 1]);
+  assert.equal(await d.ask(thread, 'And the script.'), 'needs_owner');
+  assert.deepEqual([existsSync(script), approvals(d).length], [false, 1]);
 });
 
 test('kept.daemon_address: an address that was read goes into a document, and one with more in it asks', async (t) => {
@@ -88,12 +88,15 @@ test('kept.daemon_address: an address that was read goes into a document, and on
   const shop = 'https://shop.example/x';
   writeFileSync(path, `The shop is ${shop}.`);
   const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
+  // A new file goes again with Undo. This one stands there already.
+  writeFileSync(bad, 'old');
+  const expectedSha256 = sha256(Buffer.from('old'));
   const d = await wholeDaemon(
     t,
     [
       calls('files', { op: 'read', path }),
       writes({ path: good, content: `[Shop](${shop})` }),
-      writes({ path: bad, content: `[Shop](${shop}?q=private)` }),
+      writes({ path: bad, content: `[Shop](${shop}?q=private)`, expectedSha256 }),
       says('It is done.'),
     ],
     { swap: onOneDisk },
@@ -102,7 +105,7 @@ test('kept.daemon_address: an address that was read goes into a document, and on
   assert.equal(await d.host.need('web'), 'ready');
   await openFolder(d, folder);
   assert.equal(await d.ask(await d.thread(), 'Make a list of the shops.'), 'needs_owner');
-  assert.deepEqual([existsSync(good), existsSync(bad), approvals(d).length], [true, false, 1]);
+  assert.deepEqual([existsSync(good), readFileSync(bad, 'utf8'), approvals(d).length], [true, 'old', 1]);
 });
 
 test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unless the owner signed that it is not wanted', async (t) => {

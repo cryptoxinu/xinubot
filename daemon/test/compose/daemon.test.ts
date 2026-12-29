@@ -122,7 +122,7 @@ test('daemon.document: a letter takes its date from the tracker, one word change
   assert.doesNotMatch(again.lines.join(''), /Dana|Heron|Letter/, 'the log holds no word of it');
 });
 
-test('daemon.document: a figure that no source holds stops the build, and nothing is called finished or given out', async (t) => {
+test('daemon.document: a figure that no source holds is no finished one, and what the owner asked for is given out as a draft', async (t) => {
   const d = await trackerDay(t, nothingToKeep);
   const source = await withRow(d);
   d.script.add(
@@ -140,8 +140,7 @@ test('daemon.document: a figure that no source holds stops the build, and nothin
     versions(d).map((v) => v['finished']),
     [0],
   );
-  assert.match(seen(), /this version is not finished/);
-  assert.deepEqual(d.rows("SELECT id FROM actions WHERE operation = 'deliver'"), []);
+  assert.match(seen(), /Tell the owner in your answer that this is a draft/);
 });
 
 test('daemon.document: a document that the owner gives becomes a template with one yes, and the next one is made of it', async (t) => {

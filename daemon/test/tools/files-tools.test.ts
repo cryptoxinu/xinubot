@@ -153,8 +153,10 @@ test('zones.unopened: the word of the owner opens one place around which no fold
     const path = join(x.owner, 'Desktop/list.txt');
     await yes({ op: 'write', path, content: 'milk' }, path);
     assert.equal(readFileSync(path, 'utf8'), 'milk');
-    await asks({ op: 'write', path: join(x.owner, 'Desktop/other.txt'), content: 'x' }, 'other.txt');
-    assert.ok(!existsSync(join(x.owner, 'Desktop/other.txt')), 'one yes is for one place');
+    const other = join(x.owner, 'Desktop/other.txt');
+    const next = await asks({ op: 'write', path: other, content: 'x' }, other);
+    assert.ok(!existsSync(other), 'one yes is for one place');
+    await x.answer(w, next, 'deny');
   });
   await t.test('a no leaves everything as it is', async () => {
     const path = join(x.owner, 'Desktop/no.txt');
@@ -168,7 +170,7 @@ test('zones.unopened: the word of the owner opens one place around which no fold
     await t.test(`a change of a file ${name} says that no version is kept`, async () => {
       const args = { op: 'edit', path, edits: [{ find: text, replace: 'new' }] };
       const done = await yes({ ...args, expectedSha256: sha256(readFileSync(path)) }, path);
-      assert.match(String(done['note']), /The version before is not kept/);
+      assert.match(JSON.stringify(done['note']), /The version before is not kept/);
       assert.equal(readFileSync(path, 'utf8'), 'new');
     });
   await t.test('through a link the card names where it leads', async () => {
@@ -192,7 +194,7 @@ test('zones.unopened: the word of the owner opens one place around which no fold
   });
   await t.test('and it goes to the Trash, where no copy is kept for Undo', async () => {
     const done = await yes({ op: 'trash', paths: [loose] }, loose);
-    assert.match(String(done['note']), /No copy is kept for Undo/);
+    assert.match(JSON.stringify(done['note']), /No copy is kept for Undo/);
     assert.ok(!existsSync(loose));
   });
   await t.test('what is closed stays closed, whoever says so', async () => {

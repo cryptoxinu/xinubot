@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { Change } from '../../src/documents/work.ts';
 import { Quoted } from '../../src/errors.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
@@ -270,14 +270,15 @@ test('formulas.asked: what the owner asked for counts in a new book, also after 
   writeFileSync(x.path('prices.xlsx'), PRICES);
   const w = await x.p.atWork();
   x.taint(w);
-  const book = (name: string, last: JsonObject | string): JsonObject => ({
+  const PAID = [{ n: '4' }, { n: '6' }];
+  const book = (name: string, last: Json, first: Json[] = PAID): JsonObject => ({
     ...{ op: 'create', path: x.path(name), kind: 'xlsx' },
-    sheets: [{ name: 'Costs', columns: [{ name: 'Price' }], rows: [[{ n: '4' }], [{ n: '6' }], [last]] }],
+    sheets: [{ name: 'Costs', columns: [{ name: 'Price' }], rows: [...first, last].map((c) => [c]) }],
   });
   const sheetOf = (name: string): string => partsOf(x.bytes(name)).get('xl/worksheets/sheet1.xml') ?? '';
   made(await x.call(w, 'sheet', book('sum.xlsx', { formula: '=SUM(A2:A3)' })));
   assert.match(sheetOf('sum.xlsx'), /<f>SUM\(A2:A3\)<\/f>/);
-  made(await x.call(w, 'sheet', book('text.xlsx', "'=SUM(A2:A3)")));
+  made(await x.call(w, 'sheet', book('text.xlsx', "'=SUM(A2:A3)", ['four', 'six'])));
   assert.doesNotMatch(sheetOf('text.xlsx'), /<f>/);
   assert.match(textOf(partsOf(x.bytes('text.xlsx'))), />=SUM\(A2:A3\)</);
 
