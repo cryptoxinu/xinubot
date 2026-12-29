@@ -80,7 +80,8 @@ export function modelControlModule(): DaemonModule {
       const roster = () => h.optional('roster');
       const facts = (): ModelFacts | null => h.optional('modelFacts');
       const policy = () => h.port('policyChanges');
-      const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
+      const wake = (): void => h.optional('signals')?.limitChanged();
+      const places = new Places({ clock, home: () => h.optional('homeRepo'), roster, wake });
       // R-637: the one place that decides whether a leave covers a run. The gates and the resolver only ask it; its
       // `look` reads through the caller's own reader and writes nothing.
       const planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
@@ -144,9 +145,10 @@ export function modelControlModule(): DaemonModule {
       });
       mountLeaveRoutes({
         ...{ clock, control, facts: need, resolver, planLeaves, plansKnown },
+        labels: () => h.port('labels'),
         automations: () => h.optional('automations'),
         isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
-        wake: () => h.optional('signals')?.limitChanged(),
+        wake,
       });
       mountProgramRoutes({ plansKnown, audit: () => h.optional('audit') });
       registerConnectionSource(

@@ -20,6 +20,7 @@ import {
   planBusyEnd,
   planWaitSince,
   queuedOwnerOn,
+  quotaRetry,
   sweepPlanWaits,
 } from '../../src/engine/plan-busy.ts';
 import { tempStore } from '../support/temp-store.ts';
@@ -270,4 +271,18 @@ test('PB-6b: the deadline still ends the wait even while the owner message is qu
   // ...and at the span the deadline hands it to its chain regardless — never a reservation beside the owner for hours.
   s.clock.set(1);
   assert.equal(end2(), 'limit');
+});
+
+test('plan-wait.quota: invalid resets have a bounded delay', () => {
+  const now = 1_800_000_000_000;
+  for (const at of [
+    undefined,
+    now - 1,
+    now + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    now + 365 * 86_400_000,
+  ])
+    assert.equal(quotaRetry(now, at), now + PLAN_BUSY_WAIT_MS);
+  assert.equal(quotaRetry(now, now + 3_600_000), now + 3_600_000);
 });

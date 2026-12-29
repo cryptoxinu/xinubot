@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { setClockRight } from '../../src/engine/periods.ts';
+import { openPeriods, setClockRight } from '../../src/engine/periods.ts';
 import { reconcilePlanTurns } from '../../src/engine/recovery.ts';
 import { PlanLeaves, type Work } from '../../src/runtime/plan-leaves.ts';
 import { tempStore } from '../support/temp-store.ts';
@@ -437,4 +437,55 @@ test('plan-leaves.sheet: work that has no run yet is covered by its narrowest le
   );
   pl.end('acc', 'owner');
   assert.equal(covers(), false, 'they took it back');
+});
+
+test('plan-leaves.priority: an owner arriving between reservation and send takes precedence', (t) => {
+  const s = tempStore(t);
+  let queued = false;
+  const pl = new PlanLeaves({ store: () => s.store, clock: s.clock, queuedBusy: () => queued });
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 5 });
+  const held = pl.reserve({ runId: run(s), stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in held);
+  queued = true;
+  assert.deepEqual(pl.send(held.turn.id, 'acc'), { refused: 'waits' });
+  queued = false;
+  const owner = run(s, { attended: true });
+  s.store.tx((tx) => tx.prepare("UPDATE runs SET plan_account = 'acc' WHERE id = ?").run([owner]));
+  assert.deepEqual(pl.send(held.turn.id, 'acc'), { refused: 'waits' });
+  assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: false }]);
+});
+
+test('plan-leaves.across: a narrow share only shadows a wider one on the same sign-in', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  const work = { id: run(s, { automation: 'shop' }), attended: false };
+  pl.grant({ account: 'first', work: 'helper/shop', turnsPerDay: 1 });
+  pl.grant({ account: 'first', work: 'all', turnsPerDay: 5 });
+  const held = pl.reserve({ runId: work.id, stepId: 'stp_1', attempt: 0, account: 'first', attended: false });
+  assert.ok('turn' in held);
+  assert.equal(pl.probe(work), false);
+  pl.grant({ account: 'second', work: 'all', turnsPerDay: 5 });
+  assert.equal(pl.probe(work), true);
+  assert.equal(pl.probe(work, 'first'), false);
+});
+
+test('plan-leaves.clock: a day in doubt does not claim its turns were spent', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  const id = run(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 5 });
+  s.store.tx((tx) => {
+    openPeriods(tx, s.clock.now());
+    tx.prepare("UPDATE periods SET unsure = 2 WHERE kind = 'day'").run();
+  });
+  assert.ok(pl.waitForPlan({ id, attended: false }, ['acc']));
+  const message = s.store.readTx((r) =>
+    r
+      .prepare(
+        "SELECT json_extract(body,'$.text') AS text FROM cards WHERE json_extract(body,'$.code') = 'plan_share_used:acc'",
+      )
+      .get(),
+  );
+  assert.match(String(message?.['text']), /clock/);
+  assert.doesNotMatch(String(message?.['text']), /used its turns/);
 });

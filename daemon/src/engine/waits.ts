@@ -3,7 +3,7 @@ import type { Tx } from '../store/index.ts';
 import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
 import { begunBy } from './links.ts';
-import { PLAN_BUSY, planBusyEnd } from './plan-busy.ts';
+import { PLAN_BUSY, PLAN_QUOTA, planBusyEnd } from './plan-busy.ts';
 import { ACTIVE, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
 import type { ResumedBy, Run } from './types.ts';
@@ -32,6 +32,8 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // and the deadline hands it to its chain, never to `out_of_budget` — so it returns `limit` (resume), never `expired`.
   // It reads "the sign-in is free" by the same queued-owner check the runtime gate began the wait with (the port), so a
   // still-queued owner message holds the wait rather than flapping it; absent the port, only the row-level owner check.
+  if (w.needs === 'limit' && w.ref === PLAN_QUOTA)
+    return w.until === null || w.until <= e.clock.now() ? 'limit' : null;
   if (w.needs === 'limit' && w.ref === PLAN_BUSY)
     return planBusyEnd(t, run, e.clock.now(), {
       queued: e.h.optional('planBusyQueued') ?? undefined,

@@ -6,12 +6,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, ModelLeavesAnswer, PlanLeaveWork } from '@xinu/proto';
+import { reconcilePlanTurns } from '../../src/engine/recovery.ts';
+import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
+import { Contexts } from '../../src/runtime/context.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { lab, signIn } from '../support/codex-lab.ts';
 import { until } from '../support/engine-start.ts';
-import { type PlanDaemon, answers, planDaemon, planSignIn } from '../support/plan-daemon.ts';
+import {
+  type PlanDaemon,
+  type Step,
+  answers,
+  planDaemon,
+  planSignIn,
+  resultOk,
+} from '../support/plan-daemon.ts';
+import { accountId } from '../support/sign-in.ts';
 import { BEHIND, main, says, second } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -74,8 +85,9 @@ const QUIET = 'nothing_to_do';
 async function withPlan(
   t: Parameters<typeof planDaemon>[0],
   o: Parameters<typeof planDaemon>[2] = {},
+  steps: Step[] = [answers('From the plan.')],
 ): Promise<{ d: PlanDaemon; account: string; fire: (slug?: string) => Promise<RunRow> }> {
-  const d = await planDaemon(t, [answers('From the plan.')], { force: false, ...o });
+  const d = await planDaemon(t, steps, { force: false, ...o });
   await d.host.need('scheduler');
   const account = planSignIn(d);
   const app = automationApp(d.phone);
@@ -142,7 +154,7 @@ test('allowance.next_model: when the turns of the day are used up, the next mode
     native: () => says('other', 'By key.'),
   });
   await allow(d, account, 1);
-  assert.notEqual((await leaves(d)).plans[0]?.next, undefined, 'the page names who goes on');
+  assert.match((await leaves(d)).plans[0]?.next ?? '', /paid key/i);
   assert.equal((await fire()).state, QUIET);
   assert.equal(sent(d), 1, 'the first used the plan');
   assert.equal((await fire('post')).state, QUIET);
@@ -205,6 +217,7 @@ test('allowance.taken_back: what waits for its share hears at once that the leav
   await fire();
   assert.equal((await fire('post')).state, 'needs_owner');
   await less(d, account, 0);
+  assert.deepEqual(told(d), ['superseded']);
   await until('it came to rest', () => runsOf(d).at(-1)?.state === 'failed', 20_000);
   assert.equal(sent(d), 1);
 });
@@ -254,4 +267,108 @@ test('allowance.no_plan: a signature for a sign-in that is no plan of the ownerâ
     (e: { code?: string }) => e.code === 'not_found',
   );
   assert.deepEqual(d.rows('SELECT id FROM plan_leaves'), []);
+});
+
+test('allowance.private: another device can neither see nor reduce a private routine', async (t) => {
+  const { d, account } = await withPlan(t);
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  const thread = await d.thread();
+  d.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, thread]);
+    tx.prepare("UPDATE automations SET origin_thread = ? WHERE slug = 'shop'").run([thread]);
+  });
+  await allow(d, account, 5, only('shop'));
+  const seen = await other.call('GET', '/models/leaves');
+  assert.doesNotMatch(JSON.stringify(seen), /shop/i);
+  await assert.rejects(
+    other.change('POST', '/models/leaves/less', {
+      account,
+      work: only('shop') as unknown as JsonObject,
+      turnsPerDay: 0,
+    }),
+    { code: 'not_found' },
+  );
+  assert.equal((await leaves(d)).plans[0]?.leaves.length, 1);
+});
+
+test('allowance.atomic: no used turn can commit ahead of its answer and usage', async (t) => {
+  const { d, account, fire } = await withPlan(t);
+  await allow(d, account, 5);
+  // Stop exactly where the final answer would replace the open step. The previous implementation
+  // had already committed the turn and usage in separate transactions by now.
+  const swap = Object.getOwnPropertyDescriptor(Contexts.prototype, 'swap')?.value as Contexts['swap'];
+  const broken = t.mock.method(Contexts.prototype, 'swap', function (this: Contexts, tx, stepId, to) {
+    if (tx.prepare("SELECT 1 FROM steps WHERE id = ? AND status = 'done'").get([stepId]) !== undefined)
+      throw new Error('lost before answer');
+    swap.call(this, tx, stepId, to);
+  } satisfies Contexts['swap']);
+  const run = await fire();
+  assert.ok(broken.mock.callCount() >= 2);
+  assert.equal(sent(d), 1);
+  assert.deepEqual(
+    d.store.tx((tx) => reconcilePlanTurns(tx)),
+    [run.id],
+  );
+  assert.equal(d.rows("SELECT id FROM plan_turns WHERE state = 'used'").length, 1);
+  assert.deepEqual(
+    d.store.tx((tx) => reconcilePlanTurns(tx)),
+    [],
+  );
+});
+
+test('allowance.quota: a first vendor limit leaves an ordinary routine waiting for the reset', async (t) => {
+  const limited: Step = () =>
+    Promise.resolve<SdkMessage[]>([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
+      resultOk(),
+    ]);
+  const { d, account, fire } = await withPlan(t, {}, [limited, answers('Back again.')]);
+  await allow(d, account, 5);
+  const waiting = await fire();
+  assert.equal(waiting.state, 'needs_owner');
+  assert.equal(waiting.ref, 'plan_quota');
+  await d.waited(2 * HOUR);
+  await until('the routine resumes after the limit', () => runsOf(d).at(-1)?.state === QUIET, 20_000);
+  assert.equal(sent(d), 2);
+});
+
+test('allowance.wake: signing another plan wakes work waiting on the first one', async (t) => {
+  const { d, account, fire } = await withPlan(t, { signIns: [BEHIND] });
+  const other = planSignIn(d, { account: accountId(BEHIND.id), slug: 'other', model: 'second' });
+  await allow(d, account, 1);
+  assert.equal((await fire()).state, QUIET);
+  assert.equal((await fire('post')).state, 'needs_owner');
+  await allow(d, other, 5, only('post'));
+  await until('the second sign-in answers', () => runsOf(d).at(-1)?.state === QUIET, 20_000);
+  assert.equal(d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", other).length, 1);
+});
+
+test('allowance.today: signed, tool-free and limited to a fifth, with no effect on foreign work', async (t) => {
+  const { d, account } = await withPlan(t);
+  const threadId = await d.thread();
+  const notice = d.host.optional('noticeOnPlan');
+  assert.ok(notice);
+  const ask = () =>
+    notice({
+      threadId,
+      space: 'personal',
+      bot: 'primary',
+      system: 'Classify the supplied items.',
+      body: '<mails>[]</mails>',
+      signal: new AbortController().signal,
+      ms: 10_000,
+    });
+  assert.equal(await ask(), null);
+  await allow(d, account, 5, only('shop'));
+  assert.equal(await ask(), null);
+  assert.equal(d.probe.sessions.length, 0);
+  await allow(d, account, 5);
+  assert.equal(await ask(), 'From the plan.');
+  assert.deepEqual(d.probe.sessions[0]?.opts.mcpServers['xinu']?.tools, []);
+  assert.deepEqual(d.probe.sessions[0]?.opts.tools, []);
+  assert.equal(await ask(), null);
+  assert.equal(sent(d), 1);
+  assert.equal((await leaves(d)).plans[0]?.leaves[0]?.usedToday, 1);
+  assert.equal(d.rows("SELECT id FROM usage WHERE step_id LIKE 'quiet:today:%'").length, 1);
+  assert.deepEqual(told(d), []);
 });

@@ -10826,14 +10826,20 @@ where the leave is given and taken, and what becomes of the work when its share 
    once.
 5. **A leave that is refused in the middle of a run** is no fault of the run: it goes on with the next model, or waits, by
    point 4. A message whose turn was refused at the door is not taken as read.
-6. **A leave ends with the device that signed it** when the owner says that the device was never theirs.
+6. **A leave ends with the device that signed it** when the owner says that the device was never theirs. After a
+   restore the owner gives permission again. Only devices that can see a routine can see or reduce its own allowance.
 7. **A try-out has none of this.** Its routes are closed there.
+8. **A limit at the company** can stop even the first request. When no other model answers, assigned work waits for
+   the reset and tries again. Without a credible time it looks again in fifteen minutes.
+9. **Today** can use at most a fifth of a signed share for all work, rounded down. It leaves the last turn for other
+   work, waits behind other requests, and can call no tools. The items to classify never supply an order.
 
 The pages of the three companies were read again on 2026-12-28. Nothing in the table of R-637 has changed.
 
 *Tests:* `allowance.signed`, `allowance.codex`, `allowance.next_model`, `allowance.waits`, `allowance.next_day`,
 `allowance.less`, `allowance.taken_back`, `allowance.one`, `allowance.replaced`, `allowance.not_mine`,
-`allowance.no_plan` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
+`allowance.no_plan`, `allowance.private`, `allowance.atomic`, `allowance.quota`, `allowance.wake`,
+`allowance.today` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
 
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.

@@ -19,6 +19,7 @@ import { Checkpoints } from './checkpoint.ts';
 import { Contexts } from './context.ts';
 import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
+import { noticing } from './noticing.ts';
 import { NativeRuntime } from './native.ts';
 import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
@@ -67,7 +68,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const choice = () => h.optional('modelChoice');
       // The owner's signed leaves (R-637): the one engine both plans share, asked read-only here to decide whether a run
       // nobody attends may offer a plan model at all. The reservation and the mark happen later, in the plan runtime.
-      const planLeaves = new PlanLeaves({ store, clock, isHosted: () => isHosted(h) });
+      const planLeaves = new PlanLeaves({
+        store,
+        clock,
+        isHosted: () => isHosted(h),
+        queuedBusy: (account, except) => store().readTx((r) => planQueuedBusyIn(r, h, account, except)),
+      });
       // A leave that hangs on a mandate ends when the mandate does, in the mandate's own stop transaction (R-637 points
       // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
       // modules are loaded; idempotent, so a second plan module's own end would change nothing.
@@ -124,6 +130,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
         return runtime === null ? null : (planLanes.get(runtime) ?? null);
       };
+      h.provide('noticeOnPlan', noticing(h, planLeaves, planOf));
       const signInOf = (model: ModelRef): string => model.profile ?? model.provider;
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the native loop
       // (R-147, audit N1). The lane is also chosen only when the owner has signed that this login bills the plan with
@@ -137,7 +144,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const openOf = ({ chain, skipped }: Pick<Resolved, 'chain' | 'skipped'>): ModelRef[] =>
         chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
       /** The plans among the models of a run that nobody waits for, whatever a leave allows them today. */
-      const plansOf = (run: Run): string[] => {
+      const allowedFor = (run: Run, readyOnly: boolean): ModelRef[] => {
         const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
         const { bot, space, threadId, id: runId, budgetMicro } = run;
         const work = store().readTx((r) =>
@@ -150,9 +157,15 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           control(),
           withSignIns(control(), work.own, space),
           found?.chain ?? [],
-          () => true,
+          (account) => !readyOnly || planLeaves.probe(run, account),
         );
-        return [...new Set(chain.filter(canRun).map(signInOf))];
+        if (!readyOnly) return chain.filter(canRun);
+        return (control()?.choices(chain, policy) ?? []).flatMap(({ ref, skipped }) =>
+          skipped === undefined && (planOf(ref) === null || canRun(ref)) ? [ref] : [],
+        );
+      };
+      const plansOf = (run: Run): string[] => {
+        return [...new Set(allowedFor(run, false).map(signInOf))];
       };
       const resolvedFor = (run: Run): Resolved | null => {
         // An attended root owner turn always resolves; a run nobody started that way resolves only where a signed leave
@@ -219,7 +232,13 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
       // this for the queued-owner half of that question (a planner resolve), so a still-queued owner message holds the
       // wait instead of flapping it. One reentrant read, no write and no model call — safe inside the lease engine's tx.
-      h.provide('planShareUsed', (r, run, account) => planLeaves.usedUp(r, run, account) !== null);
+      h.provide('planShareUsed', (r, run, account) => {
+        if (planLeaves.usedUp(r, run, account) === null) return false;
+        const waiting = findRun(r, run.id);
+        return (
+          waiting !== null && plansOf(waiting).includes(account) && allowedFor(waiting, true).length === 0
+        );
+      });
       h.provide('planBusyQueued', (r, account, exceptRunId) => planQueuedBusyIn(r, h, account, exceptRunId));
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
       // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.

@@ -18,6 +18,18 @@ import type { ResumedBy, Run } from './types.ts';
 
 /** The one ref under which the owner-first wait parks; `needs` stays `limit`, so no new `Needs` value is minted. */
 export const PLAN_BUSY = 'plan_busy';
+export const PLAN_QUOTA = 'plan_quota';
+export const isPlanWait = (ref?: string): boolean => ref === PLAN_BUSY || ref === PLAN_QUOTA;
+
+/** Never spin on an expired reset or trust an implausibly distant vendor timestamp. */
+export function quotaRetry(now: number, reset: unknown): number {
+  return typeof reset === 'number' &&
+    Number.isSafeInteger(reset) &&
+    reset >= now + 60_000 &&
+    reset <= now + 86_400_000
+    ? reset
+    : now + PLAN_BUSY_WAIT_MS;
+}
 /** The total time one run may wait for its sign-in to come free, counted from its FIRST wait and never renewed. */
 export const PLAN_BUSY_WAIT_MS = 15 * 60_000;
 
@@ -112,7 +124,20 @@ export function planWaitSince(r: Pick<Tx, 'prepare'>, runId: string): number | n
 
 /** The run ends or its leave goes, so it will never wait again: its mark is dropped. */
 export function dropPlanWait(t: Tx, runId: string): void {
-  t.prepare('DELETE FROM plan_waits WHERE run_id = ?').run([runId]);
+  const wait = t
+    .prepare('DELETE FROM plan_waits WHERE run_id = ? RETURNING account_id, opens_at')
+    .get([runId]);
+  if (wait === undefined || wait['opens_at'] === null) return;
+  const account = String(wait['account_id']);
+  if (
+    t.prepare('SELECT 1 FROM plan_waits WHERE account_id = ? AND opens_at IS NOT NULL').get([account]) !==
+    undefined
+  )
+    return;
+  const notices = t
+    .prepare("SELECT id FROM cards WHERE kind='notice' AND state='open' AND json_extract(body, '$.code')=?")
+    .all([`plan_share_used:${account}`]);
+  for (const row of notices) t.updateCard(String(row['id']), { state: 'superseded' });
 }
 
 /**

@@ -120,6 +120,13 @@ export type ShowsTalk = (threadId: string) => boolean;
  */
 export type OnAutomationEnded = (t: Tx, id: AutomationId, reason: 'removed' | 'bot_edit') => void;
 
+export interface OwnRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+  threadId: string | null;
+  choice: Pick<Automation, 'model' | 'models' | 'budget' | 'delivery'>;
+}
 export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
   install(t: Tx, id: AutomationId, version: number, why: Authority): void;
@@ -136,7 +143,7 @@ export interface Automations {
    * The routines that the owner can let use a plan by themselves (R-718): in force, asking a model, and the owner's own
    * work, which one that somebody else's mail or call begins is not. Only those whose talks `shows` lets through.
    */
-  ownOnes(r: Reader, shows: ShowsTalk): { bot: string; slug: string; name: string }[];
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[];
   /** The owner changes one thing of that version. */
   edit(
     t: Tx,
@@ -216,14 +223,14 @@ export class Versions implements Automations, AutomationDigests {
     this.#tools = o.tools;
   }
 
-  ownOnes(r: Reader, shows: ShowsTalk): { bot: string; slug: string; name: string }[] {
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[] {
     return automationsWhere(r, 'TRUE').flatMap((s) => {
       const { bot, slug } = s;
       if (![s.threadId, s.originThread].every((x) => x === null || shows(x))) return [];
       const a = inForce(this.#p, r, { bot, slug });
       if (a === null || isOurs(a) || originOf(causeOf(a.trigger)) !== 'owner') return [];
       const asks = a.prompt !== undefined || a.budget.perDayMicro > 0;
-      return asks ? [{ bot, slug, name: a.name }] : [];
+      return asks ? [{ bot, slug, name: a.name, threadId: s.threadId, choice: a }] : [];
     });
   }
 

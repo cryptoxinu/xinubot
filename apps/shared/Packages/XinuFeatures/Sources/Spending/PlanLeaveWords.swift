@@ -28,18 +28,21 @@ enum PlanLeaveWords {
   }
 
   static func used(_ leave: ModelLeave) -> String {
-    "\(min(leave.usedToday, leave.turnsPerDay)) of \(leave.turnsPerDay) used today"
+    if leave.usedToday > leave.turnsPerDay {
+      return "\(leave.usedToday) used today. New limit \(leave.turnsPerDay)"
+    }
+    return "\(leave.usedToday) of \(leave.turnsPerDay) used today"
   }
 
   /// What becomes of the work when the share of the day is used up.
   static func after(_ plan: ModelLeavePlan) -> String {
-    plan.next.map { "When they are used up, \($0) goes on." }
+    plan.next.map { "When they are used up, \($0) may take over." }
       ?? "When they are used up, the work waits for the next day and you are told."
   }
 
   /// How a share stands that is used up now.
   static func usedUp(_ plan: ModelLeavePlan, until day: Date, now: Date) -> String {
-    plan.next.map { "Used up for today. \($0) goes on." }
+    plan.next.map { "Used up for today. \($0) may take over." }
       ?? "Used up for today. The work waits until \(Words.moment(day, now: now))."
   }
 
@@ -47,6 +50,9 @@ enum PlanLeaveWords {
   static func stopped(_ leave: ModelLeave, of plan: ModelLeavePlan) -> String {
     let isCovered = leave.work.routine != nil && plan.leaves.contains { $0.work.routine == nil }
     if isCovered { return "“\(name(leave))” now counts with all the other work." }
+    if leave.work.routine == nil && plan.leaves.contains(where: { $0.work.routine != nil }) {
+      return "Only routines with their own allowances can still use \(plan.label)."
+    }
     return leave.work.routine == nil
       ? "Work in the background no longer uses \(plan.label)."
       : "“\(name(leave))” no longer uses \(plan.label)."

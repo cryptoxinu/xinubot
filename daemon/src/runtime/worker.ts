@@ -2,8 +2,8 @@ import type { ErrorBody, Labels } from '@xinu/proto';
 import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
-import { PLAN_BUSY } from '../engine/plan-busy.ts';
-import { findRun } from '../engine/rows.ts';
+import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
+import { findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -518,6 +518,13 @@ export class Worker implements RunWorker {
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // The owner has let it use a plan, and nothing else can go on in its place: it waits for that one (R-718).
+    if (code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run))
+      return {
+        state: 'needs_owner',
+        needs: 'limit',
+        ref: PLAN_QUOTA,
+        until: quotaRetry(this.#p.clock.now(), details['resetsAt']),
+      };
     const waits = NOBODY.has(code) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
     if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
     // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.

@@ -102,7 +102,7 @@ private let all = PlanLeaveWork.everything
     let share = ModelLeave(work: brief, name: "The brief", turnsPerDay: 5, usedToday: 7)
     let whole = ModelLeave(work: all, turnsPerDay: 20, usedToday: 0)
     var plan = ModelLeavePlan(account: "acc_1", label: "Claude plan", says: "", leaves: [share])
-    #expect(PlanLeaveWords.used(share) == "5 of 5 used today")
+    #expect(PlanLeaveWords.used(share) == "7 used today. New limit 5")
     #expect(PlanLeaveWords.stopped(share, of: plan) == "“The brief” no longer uses Claude plan.")
     #expect(PlanLeaveWords.after(plan).hasSuffix("waits for the next day and you are told."))
     let now = Date(timeIntervalSince1970: 1_798_553_540)
@@ -110,10 +110,11 @@ private let all = PlanLeaveWork.everything
       PlanLeaveWords.usedUp(plan, until: now, now: now)
         == "Used up for today. The work waits until \(Words.moment(now, now: now)).")
     (plan.next, plan.leaves) = ("Haiku 5.5", [whole, share])
+    #expect(PlanLeaveWords.stopped(whole, of: plan).contains("own allowances"))
     // The routine does not end with its own share: the wider one covers it.
     #expect(
       PlanLeaveWords.stopped(share, of: plan) == "“The brief” now counts with all the other work.")
-    #expect(PlanLeaveWords.after(plan) == "When they are used up, Haiku 5.5 goes on.")
+    #expect(PlanLeaveWords.after(plan) == "When they are used up, Haiku 5.5 may take over.")
   }
 
   @Test func theRouteOfTheSheetSaysWhatItIsFor() {

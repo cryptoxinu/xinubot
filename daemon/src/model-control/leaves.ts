@@ -15,11 +15,15 @@ import { planDoors } from '../models/plan-door.ts';
 import type { ModelControl, PlanRuntime } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
-import type { LeaveNow, PlanLeaves } from '../runtime/plan-leaves.ts';
-import type { Automations } from '../scheduler/versions.ts';
+import { aloneChain, withSignIns } from '../runtime/alone-chain.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
+import type { LabelStore } from '../policy/types.ts';
+import { NONE } from '../tools/labels.ts';
+import type { PlanLeaves } from '../runtime/plan-leaves.ts';
+import type { Automations, OwnRoutine } from '../scheduler/versions.ts';
 import { shownName } from './automatic-words.ts';
 import type { Resolver } from './resolver.ts';
-import { HOME_SPACE, ok } from './routes.ts';
+import { ok } from './routes.ts';
 import { rowsOf } from './sign-ins.ts';
 
 /** What the sheet offers first: enough for a routine or two a day, and far from what a plan holds (R-637, point 3). */
@@ -30,6 +34,7 @@ interface LeaveParts {
   control: () => ModelControl;
   facts: () => ModelFacts;
   resolver: Resolver;
+  labels: () => LabelStore;
   planLeaves: PlanLeaves;
   automations: () => Pick<Automations, 'ownOnes'> | null;
   /** Whether the word of the owner that nothing is paid beside a plan is signed and holds. */
@@ -50,21 +55,56 @@ function workOf(key: string): PlanLeaveWork {
  * more of it, takes a signature; less of it, or none, takes a tap.
  */
 export function mountLeaveRoutes(p: LeaveParts): void {
-  const routines = (r: Reader, deviceId: string): ModelLeavesAnswer['routines'] => {
+  const routines = (r: Reader, deviceId: string): OwnRoutine[] => {
     const seen = new Visibility(r, deviceId);
     return p.automations()?.ownOnes(r, (thread) => seen.thread(thread)) ?? [];
   };
 
-  /** Who goes on when this plan has nothing left for today: a model with a key, or another plan that is allowed too. */
-  function nextAfter(r: Reader, account: string, standing: readonly LeaveNow[]): string | undefined {
-    const plans = new Set(rowsOf(r).flatMap((x) => (x.runtime === null ? [] : [x.id])));
-    const isAllowed = (id: string): boolean =>
-      !plans.has(id) || standing.some((l) => l.account === id && l.work === 'all' && l.turnsPerDay > 0);
-    const where = { space: HOME_SPACE, alone: { plans: true, budgetMicro: 0 } };
-    const next = p.resolver
-      .resolve(r, 'background', where)
-      .chain.find((ref) => ref.profile !== undefined && ref.profile !== account && isAllowed(ref.profile));
-    return next === undefined ? undefined : shownName(p.facts().all(), next);
+  function checkWork(r: Reader, deviceId: string, work: PlanLeaveWork): void {
+    if (
+      work.kind === 'automation' &&
+      !routines(r, deviceId).some((x) => x.bot === work.bot && x.slug === work.slug)
+    )
+      throw new XinuError('not_found', 'there is no such routine of yours that asks a model');
+  }
+
+  /** A plan has a single line for all visible routines. If any can reach a paid key, say so first. */
+  function nextAfter(r: Reader, account: string, all: readonly OwnRoutine[]): string | undefined {
+    const control = p.control();
+    const accounts = rowsOf(r);
+    let other: string | undefined;
+    for (const { bot, slug, threadId, choice: a } of all) {
+      const { space } = a.delivery;
+      const policy = contextPolicy(threadId === null ? NONE : p.labels().read(threadId).labels, space);
+      const where = {
+        bot,
+        space,
+        ...(threadId === null ? {} : { threadId }),
+        alone: { plans: true, budgetMicro: a.budget.perRunMicro },
+      };
+      const found = p.resolver.resolve(r, a.model === 'background' ? 'background' : 'talk', where, {
+        policy,
+      });
+      const own = withSignIns(control, a.models ?? [], space);
+      const chain = aloneChain(
+        control,
+        own,
+        found.chain,
+        (id) => id !== account && p.planLeaves.coversWork(r, { bot, automation: slug, mandate: null }, id),
+      );
+      const next = control
+        .choices(chain, policy)
+        .find((c) => c.skipped === undefined && c.ref.profile !== account)?.ref;
+      if (next === undefined) continue;
+      const name = shownName(p.facts().all(), next);
+      if (
+        control.runtimeOf(next) === null &&
+        accounts.some((x) => x.id === next.profile && x.auth === 'api_key')
+      )
+        return `${name} with a paid key`;
+      other ??= name;
+    }
+    return other;
   }
 
   function view(r: Reader, deviceId: string): ModelLeavesAnswer {
@@ -74,7 +114,7 @@ export function mountLeaveRoutes(p: LeaveParts): void {
     const plans = rowsOf(r).flatMap((x): ModelLeavePlan[] => {
       const door = x.runtime === null ? undefined : planDoors.get(x.runtime);
       if (x.runtime === null || door === undefined) return [];
-      const own = standing.filter((l) => l.account === x.id);
+      const own = standing.filter((l) => l.account === x.id && (l.work === 'all' || nameOf.has(l.work)));
       const isSignedIn = door.signIn(x.id).step === 'signed_in';
       if (!isSignedIn && own.length === 0) return [];
       const not =
@@ -86,7 +126,7 @@ export function mountLeaveRoutes(p: LeaveParts): void {
             : !p.isPlanOnly(x.runtime, x.id)
               ? 'First say at this sign-in that its paid extra use is off'
               : undefined);
-      const next = nextAfter(r, x.id, standing);
+      const next = nextAfter(r, x.id, all);
       return [
         {
           ...{ account: x.id, label: x.label, says: door.unasked },
@@ -100,7 +140,12 @@ export function mountLeaveRoutes(p: LeaveParts): void {
       ];
     });
     const { day } = periodsNow(r, p.clock.now());
-    return { plans, routines: all, suggested: SUGGESTED, newDayAt: day.to };
+    return {
+      plans,
+      routines: all.map(({ bot, slug, name }) => ({ bot, slug, name })),
+      suggested: SUGGESTED,
+      newDayAt: day.to,
+    };
   }
   const shown = (r: Reader, deviceId: string): { status: number; response: Json } => ok(view(r, deviceId));
 
@@ -118,10 +163,7 @@ export function mountLeaveRoutes(p: LeaveParts): void {
       const plan = view(t, deviceId).plans.find((x) => x.account === account);
       if (plan === undefined) throw new XinuError('not_found', 'there is no such plan that is signed in');
       if (plan.not !== undefined) throw new XinuError('conflict', plan.not);
-      const isThere = (x: { bot: string; slug: string }): boolean =>
-        work.kind === 'automation' && x.bot === work.bot && x.slug === work.slug;
-      if (work.kind === 'automation' && !routines(t, deviceId).some(isThere))
-        throw new XinuError('not_found', 'there is no such routine of yours that asks a model');
+      checkWork(t, deviceId, work);
       p.planLeaves.grantIn(t, { account, work: keyOf(work), turnsPerDay, by: deviceId });
       return shown(t, deviceId);
     },
@@ -132,6 +174,7 @@ export function mountLeaveRoutes(p: LeaveParts): void {
     prepare: p.plansKnown,
     handle(t, { body }, { deviceId }) {
       const { account, work, turnsPerDay } = body;
+      checkWork(t, deviceId, work);
       p.planLeaves.narrowIn(t, { account, work: keyOf(work), turnsPerDay });
       return shown(t, deviceId);
     },

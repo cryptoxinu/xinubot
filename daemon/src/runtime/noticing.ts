@@ -1,0 +1,121 @@
+import type { NewUsage } from '../engine/types.ts';
+import { QUIET } from '../engine/usage.ts';
+import type { Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import type { ContextPolicy, ModelRef } from '../models/types.ts';
+import { TODAY, type PlanLeaves } from './plan-leaves.ts';
+import type { PlanLane } from './runtimes.ts';
+
+export interface NoticeRequest {
+  space: string;
+  bot: string;
+  threadId: string;
+  system: string;
+  body: string;
+  signal: AbortSignal;
+  ms: number;
+}
+export interface NoticeTurn extends NoticeRequest {
+  runId: string;
+  policy: ContextPolicy;
+  mark: () => boolean;
+  usage: (counts: NewUsage) => void;
+}
+declare module '../host.ts' {
+  interface PortMap {
+    noticeOnPlan: (input: NoticeRequest) => Promise<string | null>;
+  }
+}
+
+/** R-666. Only the internal Today judge calls this. No caller supplies a run, an origin, a provider or tools.
+ * The owner chose this recurring check. Mail being classified is private, untrusted data, never an order.
+ * As with the key judge, the row is for accounting only. No worker may pick up or replay a classification. */
+export function noticing(
+  h: Host,
+  leaves: PlanLeaves,
+  planOf: (ref: ModelRef) => PlanLane | null,
+): (input: NoticeRequest) => Promise<string | null> {
+  const newId = idMaker(h.clock);
+  return async (input) => {
+    const { threadId, space, bot, signal } = input;
+    if (signal.aborted || leaves.unavailable !== undefined) return null;
+    const policy: ContextPolicy = {
+      spaces: [space],
+      dataClass: space === 'personal' ? 'personal' : 'work',
+      private: true,
+    };
+    const where = { space, bot, threadId, alone: { plans: true, budgetMicro: 0 } };
+    const chain = h.optional('modelChoice')?.resolve('background', where, policy).chain ?? [];
+    const choices = h.optional('modelControl')?.choices(chain, policy) ?? [];
+    const ref = choices.find((c) => c.skipped === undefined)?.ref;
+    if (ref?.profile === undefined) return null;
+    const account = ref.profile;
+    const lane = planOf(ref);
+    if (
+      !lane?.ready() ||
+      !lane.billingSafe(account) ||
+      lane.notice === undefined ||
+      lane.planLimited(account) !== null
+    )
+      return null;
+    const runId = newId('run');
+    if (leaves.ownerBusy(account, runId)) return null;
+    const made = h.store.tx((t) => {
+      if (
+        !leaves.canNotice(t, account) ||
+        t
+          .prepare('SELECT 1 FROM threads WHERE id = ? AND space = ? AND bot = ?')
+          .get([threadId, space, bot]) === undefined
+      )
+        return false;
+      t.prepare(
+        `INSERT INTO runs (id,root_id,thread_id,bot,space,source,origin,mode,attended,state,model,lane,budget_micro,
+        spent_micro,generation,created_at,ended_at)
+        VALUES (?1,?1,?2,?3,?4,'automation','owner','ask',0,'succeeded','','runtime',0,0,0,?5,?5)`,
+      ).run([runId, threadId, bot, space, h.clock.now()]);
+      return leaves.look(t, { id: runId, attended: false }, account);
+    });
+    if (!made) return null;
+    const stepId = TODAY + runId;
+    const held = leaves.reserve({ runId, stepId, attempt: 0, account, attended: false });
+    if ('refused' in held) return null;
+    const { id } = held.turn;
+    const budget = h.port('budget').beside();
+    let marked = false;
+    let usage: NewUsage | null = null;
+    try {
+      const ticket = budget.reserve({
+        runId,
+        stepId: QUIET + stepId,
+        attempt: 0,
+        amountMicro: 0,
+        priceVersion: 0,
+        provider: ref.provider,
+        model: ref.model,
+        profile: account,
+      });
+      if (!ticket.ok) return null;
+      try {
+        return await lane.notice(ref, {
+          ...input,
+          runId,
+          policy,
+          mark: () => {
+            if (signal.aborted || marked || !lane.billingSafe(account) || lane.planLimited(account) !== null)
+              return false;
+            marked = 'ok' in leaves.send(id, account);
+            return marked;
+          },
+          usage: (counts) => {
+            usage = counts;
+          },
+        });
+      } finally {
+        budget.settle(ticket.id, usage);
+      }
+    } finally {
+      if (marked) leaves.settle(id);
+      else leaves.release(id);
+    }
+  };
+}

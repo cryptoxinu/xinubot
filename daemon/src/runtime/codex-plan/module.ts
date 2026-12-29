@@ -27,7 +27,6 @@ import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
-import type { AgentRuntime } from '../types.ts';
 import bundled from './codex-pins.json' with { type: 'json' };
 import { sandboxed } from './process.ts';
 import type { ProgramParts, StartProgram } from './program.ts';
@@ -141,7 +140,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       );
       const trains = signedTrains(store);
 
-      const make = (ref: ModelRef): AgentRuntime => {
+      const make = (ref: ModelRef): ClaudePlanRuntime => {
         const reader = new PictureReader({
           ...{ clock, log: () => h.log, contexts, labels: h.port('labels') },
           redactor: () => h.port('redactor'),
@@ -211,6 +210,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       );
       registerPlanLane('codex', {
         make,
+        notice: (ref, turn) => make(ref).notice(ref, turn),
         ready: () => isReady,
         billingSafe: (account) => billing(account).planOnly,
         planLimited: (profile) => {

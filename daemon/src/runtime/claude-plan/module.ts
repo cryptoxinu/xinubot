@@ -28,7 +28,6 @@ import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
-import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
 import { PINS, type FetchTarball, type Pins, type Ready, programEntry, thisPlatform } from './install.ts';
 import { hasPlanAt, isOtherAccount, rememberAccount, signedBilling } from './billing.ts';
@@ -186,7 +185,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const limitedUntil = (profile: string): number | null =>
         holds.limitedUntil({ provider: providerOf(profile), profile });
 
-      const make = (first?: ModelRef): AgentRuntime => {
+      const make = (first?: ModelRef): ClaudePlanRuntime => {
         if (transport === null)
           throw new XinuError('unsupported', 'the Claude Agent SDK is not available on this build');
         const reader = new PictureReader({
@@ -288,6 +287,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       signer = signIn;
       registerPlanLane('claude', {
         make,
+        notice: (ref, turn) => make(ref).notice(ref, turn),
         ready: () => transport !== null,
         // Read by the same reader that admission uses, so what chooses the lane and what lets a turn in never disagree.
         billingSafe: (profile) => admit.billing(profile).planOnly,
