@@ -168,3 +168,25 @@ test('daemon.handoff: the words come once more when the answer was lost, never f
   await assert.rejects(tap(), (e) => e instanceof Refused && e.code === 'not_found');
   assert.deepEqual(await service.done(), [], 'nothing of ours has sent it');
 });
+
+test('sent: the exact draft, receiver, authority, undo and result share one row', async (t) => {
+  const { d } = await begin(t);
+  const first = await draft(d);
+  const sent = async (scope: string) =>
+    (await d.phone.call('GET', '/errands?sent=all&space=' + scope))['sent'] as JsonObject[];
+  assert.deepEqual(await sent('work'), []);
+  const act = await send(d, first, 'I will be there by nine.');
+  const [pending] = await sent('work');
+  assert.equal(pending?.['id'], act.actionId);
+  assert.equal(pending?.['recipient'], NORA);
+  assert.match(String(pending?.['what']), /by nine/);
+  assert.equal(typeof pending?.['undoUntil'], 'number');
+  assert.deepEqual(await sent('personal'), []);
+  await d.waited(10500);
+  await until('sent', () => shown(d, 'id = ?', first.cardId).state === 'sent');
+  const rows = await sent('work');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.['undoUntil'], undefined);
+  assert.equal(rows[0]?.['authority'], 'You approved it');
+  assert.ok(rows[0]?.['receipt']);
+});
