@@ -81,4 +81,7 @@ public let registrations: [Registration] = [
   .surface(HostSurface.self),
   .surface(HostedSurface.self),
   .surface(RecoverySurface.self),
+  .surface(WikiSurface.self),
+  .surface(WikiPageSurface.self),
+  .surface(WikiSourceSurface.self),
 ]

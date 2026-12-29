@@ -9,6 +9,7 @@ import type { Tool } from '../tools/types.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
+import { keepsPending } from './triggers/kinds.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
@@ -269,9 +270,11 @@ export class Outcomes {
    */
   notKnown(t: Tx, f: Fired, tried: Tried): boolean {
     const { all } = f;
-    const away = all.filter((o) => awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all');
-    markKnown(t, away);
-    const asked = all.filter((o) => !away.includes(o));
+    const kept = all.filter(
+      (o) => keepsPending(t, f.s, f.a, o.key) || awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all',
+    );
+    markKnown(t, kept);
+    const asked = all.filter((o) => !kept.includes(o));
     const over = markUnknown(t, asked, tried).filter((o) => isUnknownTooLong(o, tried.now));
     if (over.length < all.length) {
       if (over.length === 0) return true;

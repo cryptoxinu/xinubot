@@ -1,6 +1,6 @@
 ---
 name: sum-up
-description: Summing up an article, video, podcast or recording.
+description: Summing up an article, video or podcast.
 metadata:
   xinu-when: 'sum up this article; what is this video about; give me the gist of that podcast episode; write down this voice memo; is this film worth watching, what do they say'
   xinu-not-for: 'sum up my week; add up these numbers; play some music; what did we say about it last week'

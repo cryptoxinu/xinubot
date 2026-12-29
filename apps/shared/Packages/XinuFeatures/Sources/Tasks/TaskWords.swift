@@ -8,6 +8,7 @@ enum TaskWords {
   static func title(_ bot: String) -> String { "What \(bot) can do" }
   static let taught = "You taught it"
   static let pickedUp = "It picked up"
+  static let learnt = "What it learned"
   static func teach(_ bot: String) -> String { "Teach \(bot) something" }
   static func tell(_ bot: String) -> String { "Tell \(bot) what to change" }
   /// Above the field while a task is being changed, and as the first words of what is sent.
@@ -49,6 +50,30 @@ enum TaskWords {
     let from =
       note.madeBy == .owner ? "You taught \(bot) this \(when)." : "\(bot) picked this up \(when)."
     return "\(from) \(used(note.used))."
+  }
+
+  /// "New, read in handbook.example/rope on Monday. All bots have it."
+  static func learnt(_ row: LearntRow, now: Date) -> String {
+    let what =
+      switch row.what {
+      case .new: "New"
+      case .changed: "Changed"
+      case .gone: "Let go"
+      case .back: "Brought back"
+      case .unknown: "Changed"
+      }
+    let way: String? =
+      switch row.way {
+      // What it let go was not learned from anywhere.
+      case _ where row.what == .gone: nil
+      case .told: "you told it"
+      case .read: row.from.map { "read in \($0)" } ?? "read in a text from outside"
+      case .noticed: "noticed at work"
+      case .unknown: nil
+      }
+    let first = [what, way].compactMap(\.self).joined(separator: ", ")
+    let shared = row.shared == true ? " All bots have it." : ""
+    return "\(first) \(day(row.at, now: now)).\(shared)"
   }
 
   static func added(_ at: Millis, now: Date) -> String { "Added \(day(at, now: now))" }

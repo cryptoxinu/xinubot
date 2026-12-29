@@ -1,6 +1,6 @@
 ---
 name: receipts-into-a-list
-description: Photos and files of receipts into one table.
+description: Receipts into one table.
 metadata:
   xinu-when: 'turn these receipts into a spreadsheet; put the photos of my receipts in a table; add up these slips; type off these bills for me; make a list out of this pile of receipts'
   xinu-not-for: 'did I pay the bill; how much is the electricity bill; hand in an expense claim; what does an invoice term mean; how much did we spend last month'

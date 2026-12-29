@@ -1,6 +1,6 @@
 ---
 name: contract-duties
-description: Dates, notice, sums and duties in a contract.
+description: Dates, sums and duties in a contract.
 metadata:
   xinu-when: 'go through this contract; what do I have to do under this lease; when can I cancel according to the agreement; which deadlines are in this policy; what am I committing to with this agreement'
   xinu-not-for: 'where do I sign; sign a pdf; is it legal; write a contract for me; how do I dispute a bill; what a word in a contract means in general'
