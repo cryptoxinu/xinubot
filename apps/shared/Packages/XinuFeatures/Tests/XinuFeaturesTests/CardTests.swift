@@ -150,6 +150,19 @@ private let makers: [String: [String]] = {
         .map { String(localized: $0.title) }
     }
     #expect(titles(Samples.askDo) == ["Not now", "Turn off"])
+    let homes = [HouseAskHome(name: "Home"), HouseAskHome(home: "dev_lake", name: "Lake house")]
+    let house = HouseAsk(kind: .house, message: "msg_1", homes: homes, parts: [], set: [])
+    #expect(titles(house) == ["Home", "Lake house"])
+    let answers = catalog.actions(
+      samples.card(Samples.house(until: 0, ask: house)), CardStatus()
+    ).compactMap { action -> JSONValue? in
+      if case .atHome(let mutation) = action.effect { mutation.body["answer"] } else { nil }
+    }
+    #expect(
+      answers == [
+        .object(["action": .string("house")]),
+        .object(["action": .string("house"), "home": .string("dev_lake")]),
+      ], "without a home it is the house of the server")
     var more = Samples.askDo
     more.set = []
     #expect(titles(more) == ["Not now", "Do it"], "more than one thing has no word of its own")

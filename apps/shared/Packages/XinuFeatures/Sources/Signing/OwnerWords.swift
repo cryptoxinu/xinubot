@@ -237,6 +237,8 @@ enum OwnerWords {
       }
     case .restart:
       "Your bots stop, and what is on its way gets up to 30 seconds to end. Xinu Bot restarts nothing itself: somebody does that at the Mac. Everything goes on by itself when the Mac is back, or half an hour after the time above if nobody restarts it."
+    case .device(let device) where device.deviceKind == .node:
+      "It reads none of your talks and approves nothing. It may do nothing at all until you choose that on its page, under Devices. Go on only if this is your own Mac and its code is in front of you now."
     case .device(let device):
       "It will read all your talks and write to your bots as you. Go on only if this is your own Mac and its code is in front of you now."
         + (device.hostInstalled
@@ -257,6 +259,7 @@ enum OwnerWords {
     switch kind {
     case .phone: "Phone"
     case .mac: "Mac"
+    case .node: "Mac that helps"
     }
   }
 

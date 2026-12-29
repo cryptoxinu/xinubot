@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
+import XinuProtocol
 import XinuSync
 
 /// What this device may do, and how it ends.
@@ -9,6 +10,9 @@ struct DevicePage: View {
   let workspace: Workspace
   let stage: Stage
   let roster: RosterModel
+  let go: (Place) -> Void
+  /// The Macs that help. Nil until the server has said it.
+  @State private var macs = Reading<NodesAnswer>()
   @Environment(Client.self) private var client: Client?
   @Environment(\.macOptions) private var macOptions
   @AppStorage(ShowTime.key) private var seconds = VaultDesk.usualTime
@@ -26,8 +30,11 @@ struct DevicePage: View {
         AlarmsCard(workspace: workspace, stage: stage)
         if let macOptions { MacOptionsCard(options: macOptions) }
         showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
-        OtherDevices(workspace: workspace, stage: stage, roster: roster)
-        AddMac(workspace: workspace, stage: stage)
+        HelperRows(macs: macs.value?.nodes ?? []) { go(.helper($0)) }
+        OtherDevices(
+          workspace: workspace, stage: stage, roster: roster,
+          helpers: Set(macs.value?.nodes.map(\.id) ?? []))
+        AddMac(workspace: workspace, stage: stage, takesHelpers: macs.value?.open == true)
       }
     } buttons: {
       if workspace.approving.canPairAgain {
@@ -38,6 +45,9 @@ struct DevicePage: View {
       if let client { Unpair(id: "device.unpair") { await client.leave(about: $0) } }
     }
     .task { await workspace.lookForHost() }
+    .rereads(workspace, stage, on: workspace.news.devices) {
+      await macs.read("/nodes", of: workspace)
+    }
   }
 
   private var showTime: some View {

@@ -25,6 +25,8 @@ public enum Place: Hashable, Sendable {
   case connection
   case ownRelay
   case device
+  /// A further Mac that helps, and what it may do.
+  case helper(DeviceId)
   case vault
   case vaultItem(ItemId)
   case vaultAdd
@@ -362,7 +364,9 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
-    case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
+    case .device: DevicePage(workspace: workspace, stage: stage, roster: roster, go: go)
+    case .helper(let id):
+      HelperPage(id, workspace: workspace, stage: stage, roster: roster, close: back).id(id)
     case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):
       if Compat.isPhone {

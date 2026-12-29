@@ -15,6 +15,8 @@ extension EnvironmentValues {
 struct AddMac: View {
   let workspace: Workspace
   let stage: Stage
+  /// A Mac that only helps can be added too (R-683).
+  var takesHelpers = false
   @Environment(\.codeScanner) private var scanner
   @State private var isOpen = false
   @State private var found: OfferCode?
@@ -27,7 +29,11 @@ struct AddMac: View {
         isOpen = true
       } label: {
         ListRow(
-          Text("Add a Mac"), line: Text("Open Xinu Bot on it, then scan the code that it shows")
+          Text("Add a Mac"),
+          line: Text(
+            takesHelpers
+              ? "Open Xinu Bot on it, or Xinu Host when it should only help, then scan its code"
+              : "Open Xinu Bot on it, then scan the code that it shows")
         ) {
           Tile("plus")
         }
@@ -36,7 +42,7 @@ struct AddMac: View {
       .disabled(!workspace.canApprove || !workspace.link.isLive)
       .accessibilityIdentifier("device.add_mac")
       .cover(item: camera) { _ in
-        OfferCamera(scanner: scanner) {
+        OfferCamera(scanner: scanner, takesHelpers: takesHelpers) {
           found = $0
           isOpen = false
         } close: {
@@ -62,6 +68,9 @@ struct AddMac: View {
   /// The words for this one route. Its refusals are about the new Mac and never about this device.
   static func problem(_ error: any Error) -> String {
     guard let body = (error as? DaemonError)?.body else { return Words.problem(error) }
+    if case .string("too_many")? = body.details?["reason"] {
+      return "Three Macs help already. Remove one of them first."
+    }
     return switch body.code {
     case .approvalExpired,
       .conflict where body.details?["reason"] == nil:
@@ -78,10 +87,13 @@ struct AddMac: View {
 /// The camera for the code of a Mac. Anything else that it reads is no code, and the page says so.
 struct OfferCamera: View {
   let scanner: CodeScanner
+  var takesHelpers = false
   let found: (OfferCode) -> Void
   let close: () -> Void
   @State private var isRefused = false
   @State private var isOther = false
+  /// As the menu of Xinu Host has it.
+  private static let helping = "Help another Mac’s bots"
 
   var body: some View {
     Group { if isRefused { Color.clear } else { hint } }
@@ -111,7 +123,10 @@ struct OfferCamera: View {
     CameraHint(
       title: isOther ? "That is not the code of a Mac" : "Point at the code on the new Mac",
       line: isOther
-        ? "Open Xinu Bot on the Mac that you want to add" : "Xinu Bot › Pair with your bots"
+        ? "Open Xinu Bot on the Mac that you want to add"
+        : takesHelpers
+          ? "Xinu Bot › Pair with your bots, or Xinu Host › \(Self.helping)"
+          : "Xinu Bot › Pair with your bots"
     )
     .accessibilityIdentifier(isOther ? "add_mac.other" : "add_mac.hint")
   }

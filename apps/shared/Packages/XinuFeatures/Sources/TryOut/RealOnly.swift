@@ -7,7 +7,7 @@ extension Place {
   var isRealOnly: Bool {
     switch self {
     case .rooms, .vault, .vaultItem, .vaultAdd, .leftOver, .mac, .connection, .ownRelay, .device,
-      .setUp, .waiting, .folder, .kept,
+      .helper, .setUp, .waiting, .folder, .kept,
       .update, .export:
       true
     case .surface(let route): route.isRealOnly
