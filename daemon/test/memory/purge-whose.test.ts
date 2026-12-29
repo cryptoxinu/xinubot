@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { digests } from '../../src/memory/tombstones.ts';
+import { blobRef, homeRef, lineRef, pathRef } from '../../src/memory/purge/files.ts';
+import { type RowPlace, rowPlaces } from '../../src/memory/purge/rows.ts';
+import { shownTo, wordsShownTo } from '../../src/memory/purge/shown.ts';
+import { hasRule } from '../../src/memory/purge/whose.ts';
+import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+
+/*
+ * The card of a purge names to a device only what that device is told of elsewhere, and a kind of row of which nobody has
+ * said for whom it is is named to none.
+ */
+
+const PHONE = 'dev_phone';
+const TABLET = 'dev_tablet';
+const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
+const ITEM = id('itm', 1);
+
+const seenBy = (x: MemoryTest, device: string, refs: readonly string[]): string[] =>
+  x.store.readTx((r) =>
+    refs.filter(
+      shownTo(r, { store: x.store, root: x.dir.root, deviceId: device, now: 0, digest: digests(r) }),
+    ),
+  );
+const both = (x: MemoryTest, refs: readonly string[]): string[][] =>
+  [PHONE, TABLET].map((device) => seenBy(x, device, refs));
+
+/** A thing in the vault that was given in this talk. With '' it is for every device, and with null nobody knows. */
+function keep(
+  x: MemoryTest,
+  o: { item: string; title: string; talk: string | null; source?: string; blob?: string },
+): void {
+  x.tx((t) => {
+    t.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state,
+         origin, created_at, updated_at)
+       VALUES (?, 'work', 'wifi', ?, '[]', '[]', '{}', '{}', 1, 'ask', 'in_force', 'owner', 5, 5)`,
+    ).run([o.item, o.title]);
+    t.prepare(
+      `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at, source_thread, blob)
+       VALUES (?, 1, '{}', '[]', '{}', '{}', 5, ?, ?)`,
+    ).run([o.item, o.talk, o.blob ?? null]);
+    if (o.source === undefined) return;
+    t.prepare(
+      `INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, 1, 'new', '', 5)`,
+    ).run([o.source, o.item]);
+    t.prepare(
+      `INSERT INTO vault_files (source, item_id, path, stand_in, created_at) VALUES (?, ?, 'a.md', 'x', 5)`,
+    ).run([o.source, o.item]);
+  });
+}
+
+test('purge.whose: somebody has said of every kind of row for whom it is', () => {
+  // The places only take what they are given when a row goes.
+  const places: RowPlace[] = rowPlaces({} as Parameters<typeof rowPlaces>[0]);
+  assert.ok(places.length > 80, String(places.length));
+  assert.deepEqual(
+    places.flatMap((p) => (hasRule(`${p.ids}x`) ? [] : [`${p.table}: ${p.ids}`])),
+    [],
+    'a new table says in `whose.ts` who may be told of its rows',
+  );
+  // What the other places give: files, the drafts of a device, an account, a talk with an earlier assistant.
+  const others = ['state:', 'blob:', 'file:', 'home:', 'path:', 'from:', 'chats:', 'och:', 'tgc:'];
+  assert.deepEqual(
+    others.filter((start) => !hasRule(`${start}x`)),
+    [],
+  );
+});
+
+test('purge.whose: a kind that nobody knows is named to no device, whether a talk is private or not', async (t) => {
+  const x = await memoryStart(t);
+  const refs = ['zzz_1', 'zzz:1', 'nothing', '', 'constructor:x', id('msg', 1)];
+  assert.deepEqual(both(x, refs), [[id('msg', 1)], [id('msg', 1)]]);
+  x.chat({ privateTo: PHONE });
+  assert.deepEqual(both(x, refs), [[id('msg', 1)], [id('msg', 1)]]);
+});
+
+async function vault(t: TestContext): Promise<{ x: MemoryTest; own: string; refs: string[] }> {
+  const x = await memoryStart(t);
+  const own = x.chat({ privateTo: PHONE });
+  const blob = 'a'.repeat(64);
+  keep(x, { item: ITEM, title: 'The cabin', talk: own, source: id('msg', 7), blob });
+  const audit = x.tx((tx) => {
+    x.port('auditLog').append(tx, { kind: 'vault', body: { item: ITEM, what: 'saved' } });
+    return Number(tx.prepare('SELECT max(n) AS n FROM audit_log').get()?.['n']);
+  });
+  const file = x.store.readTx((r) => blobRef(digests(r), blob));
+  return { x, own, refs: [ITEM, `vlv:${ITEM}:1`, `vlf:${id('msg', 7)}:${ITEM}`, `aud:${audit}`, file] };
+}
+
+test('purge.whose: what a private talk gave to the vault is named on its own device alone', async (t) => {
+  const { x, refs } = await vault(t);
+  assert.deepEqual(both(x, refs.slice(0, 4)), [refs.slice(0, 4), []]);
+  assert.deepEqual(seenBy(x, TABLET, refs), []);
+  const open = id('itm', 2);
+  keep(x, { item: open, title: 'The boat', talk: '' });
+  assert.deepEqual(both(x, [open, `vlv:${open}:1`]), [
+    [open, `vlv:${open}:1`],
+    [open, `vlv:${open}:1`],
+  ]);
+});
+
+test('purge.whose: where a thing in the vault was used is named only where the thing is', async (t) => {
+  const { x } = await vault(t);
+  const boat = id('itm', 2);
+  keep(x, { item: boat, title: 'The boat', talk: '' });
+  const uses = [ITEM, boat].map((item, n) => {
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO vault_uses (id, item_id, version, bot, run_id, root_id, origin, place, under, phase, outcome,
+             created_at, ended_at)
+           VALUES (?, ?, 1, 'primary', 'run_x', 'run_x', 'owner', '{}', 'once', 'over', 'given', 5, 6)`,
+        )
+        .run([id('act', n), item]),
+    );
+    return `vlu:${id('act', n)}`;
+  });
+  assert.deepEqual(both(x, uses), [uses, uses.slice(1)]);
+});
+
+test('purge.whose: the vault is asked too where no talk is private to another device', async (t) => {
+  const { x, own, refs } = await vault(t);
+  // Its talk is gone, so nobody knows for whom it was, and nothing else here is private.
+  x.tx((tx) => tx.prepare('UPDATE vault_versions SET source_thread = NULL').run());
+  x.tx((tx) => tx.prepare('UPDATE threads SET private_to = NULL WHERE id = ?').run([own]));
+  assert.deepEqual(both(x, refs), [[], []]);
+  assert.deepEqual(both(x, [`vlt:${id('msg', 7)}:${ITEM}`]), [[], []]);
+});
+
+test('purge.whose: a preview says the name of a thing in the vault only where the device sees that thing', async (t) => {
+  const { x } = await vault(t);
+  const said = (device: string, words: string): string =>
+    x.store.readTx((r) => wordsShownTo(r, { deviceId: device })(words));
+  keep(x, { item: id('itm', 2), title: 'The boat', talk: '' });
+  const words = 'Use [vault: The cabin] and [vault: The boat], not [vault: removed].';
+  assert.equal(said(PHONE, words), words);
+  assert.equal(said(TABLET, words), 'Use [vault: private] and [vault: The boat], not [vault: removed].');
+  // As a preview cuts it.
+  assert.equal(said(TABLET, 'It is [vault: The ca…'), 'It is [vault: private]');
+});
+
+test('purge.whose: the card itself says it so', async (t) => {
+  const { x } = await vault(t);
+  const talk = x.chat();
+  await x.tell(talk, 'The boathouse at quokkatown opens with [vault: The cabin].');
+  const [message] = x.store
+    .readTx((r) => r.prepare("SELECT id FROM messages WHERE role = 'owner' ORDER BY n").all())
+    .map((m) => String(m['id']));
+  const on = async (device: string): Promise<string> =>
+    JSON.stringify(await x.port('purger').card([message ?? ''], device));
+  assert.match(await on(PHONE), /\[vault: The cabin\]/);
+  const tablet = await on(TABLET);
+  assert.match(tablet, /quokkatown opens with \[vault: private\]/);
+  assert.doesNotMatch(tablet, /The cabin/);
+});
+
+test('purge.whose: pictures that a private talk had or made are named on its own device alone', async (t) => {
+  const x = await memoryStart(t);
+  const own = x.chat({ privateTo: PHONE });
+  const talk = x.chat();
+  const labels = '{}';
+  x.tx((tx) => {
+    for (const [n, thread] of [own, null].entries()) {
+      tx.prepare(
+        `INSERT INTO picture_refs (id, space, thread_id, blob, page, name, labels, state, created_at)
+         VALUES (?, 'work', ?, ?, 0, 'a.png', ?, 'words', 5)`,
+      ).run([id('pic', n), thread, `blob${n}`, labels]);
+      tx.prepare(
+        `INSERT INTO blob_notes (blob, page, copy_version, text, hides, confidence, coverage, careful, judged_by, created_at)
+         VALUES (?, 0, 1, 'words', '[]', 1, 1, 1, 'x', 5)`,
+      ).run([`blob${n}`]);
+      tx.prepare(
+        `INSERT INTO made_pictures (id, space, thread_id, run_id, root_id, step_id, op, prompt, provider, model, state,
+           labels, after_n, created_at)
+         VALUES (?, 'work', ?, 'run_x', 'run_x', 'stp_x', 'make', 'a lake', 'p', 'm', 'made', ?, 0, 5)`,
+      ).run([id('mpc', n), thread ?? talk, labels]);
+    }
+  });
+  const refs = (n: number): string[] => [id('pic', n), `pnt:blob${n}:0:1`, id('mpc', n)];
+  assert.deepEqual(both(x, [...refs(0), ...refs(1)]), [[...refs(0), ...refs(1)], refs(1)]);
+  // Of a picture that no place has any more nobody can say whose it was.
+  assert.deepEqual(both(x, ['pnt:blob9:0:1']), [[], []]);
+});
+
+test('purge.whose: a file of an automation of a private talk is named on its own device alone', async (t) => {
+  const x = await memoryStart(t);
+  x.chat({ privateTo: PHONE });
+  const paths = ['bots/primary/automations/shop/a.md', 'bots/primary/notes/b.md'];
+  x.tx((tx) => {
+    const n = Number(tx.prepare('SELECT max(n) AS n FROM home_changes').get()?.['n']);
+    for (const path of paths)
+      tx.prepare('INSERT INTO home_paths (path, n, created_at) VALUES (?, ?, 5)').run([path, n]);
+    tx.prepare(
+      "INSERT INTO meta (key, value, created_at) VALUES ('automation_audience:primary/shop', ?, 5)",
+    ).run([JSON.stringify([PHONE])]);
+  });
+  const [shop = [], notes = []] = x.store.readTx((r) =>
+    paths.map((path) => [
+      homeRef(digests(r), path),
+      pathRef(digests(r), path),
+      lineRef(digests(r), path, 'a'),
+    ]),
+  );
+  assert.deepEqual(both(x, [...shop, ...notes]), [[...shop, ...notes], notes]);
+  assert.deepEqual(both(x, ['aut:primary/shop', 'wat:primary/shop/one', 'aut:primary/tide']), [
+    ['aut:primary/shop', 'wat:primary/shop/one', 'aut:primary/tide'],
+    ['aut:primary/tide'],
+  ]);
+});
