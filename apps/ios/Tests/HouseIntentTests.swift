@@ -24,7 +24,7 @@ import XinuSync
         .init(id: "a", name: "Big lamp", symbol: "lightbulb", act: .switches),
         .init(id: "b", name: "Front door", symbol: "lock", act: .locks),
       ], scenes: [.init(id: "c", name: "Evening")])
-    func said(_ end: OutsideEnd, _ ask: HouseAsk) -> HouseSaid {
+    func said(_ end: OutsideEnd, _ ask: HouseWish) -> HouseSaid {
       HouseSaid(end, of: ask, in: house)
     }
     #expect(said(.done, .power("a", on: false)).words == "Big lamp is off.")
@@ -35,7 +35,7 @@ import XinuSync
     #expect(said(.noWord, .lock("b")).words == "Not known whether it was done.")
     #expect(said(.silent(["Big lamp"]), .scene("c")).words == "Big lamp did not answer.")
     #expect(said(.needsApp, .power("a", on: true)).end == .needsApp)
-    #expect(HouseAsk.lock("b").part == "b" && HouseAsk.scene("c").part == nil)
+    #expect(HouseWish.lock("b").part == "b" && HouseWish.scene("c").part == nil)
     let ends: [OutsideEnd] = [
       .silent(["Big lamp"]), .isGone, .noWay, .noWord, .refused(nil), .unpaired,
     ]
