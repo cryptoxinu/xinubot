@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { PRESENT, WORK_MANIFEST } from '../../src/access/rows.ts';
+import { wordsOfRow } from '../../src/access/words.ts';
 import { WORK } from '../../src/desk/work-open.ts';
 import { XinuError } from '../../src/errors.ts';
 import { CannotDo } from '../../src/tools/outcome.ts';
@@ -347,6 +349,25 @@ test('shell.guest_off: while the switch is off no bot is offered it, and Permiss
   assert.deepEqual(x.d.rows('SELECT 1 FROM desk_projects'), []);
   const { on, off } = x.d.host.port('accessManifest').sheet();
   assert.doesNotMatch([...on, ...off].join('\n'), /Work in its own Mac/);
+  assert.ok(
+    x.d.host
+      .port('toolRegistry')
+      .all()
+      .every((tool) => tool.name !== 'own_mac'),
+  );
+  assert.ok(PRESENT.on.every((r) => r.kind !== 'operation' || r.tool !== 'own_mac'));
+});
+
+test('shell.guest_rows: on the day of the switch each operation has its row in Permissions, with its words', () => {
+  const { operations } = ownMacTool({ isOpen: () => true } as unknown as OwnMacParts);
+  const effects = Object.entries(operations).map(([name, o]) => [
+    ...[`own_mac.${name}`, `${typeof o.effect === 'string' ? o.effect : 'by_call'} ${o.reach ?? ''}`],
+  ]);
+  const rows = WORK_MANIFEST.on.flatMap((r) =>
+    r.kind === 'operation' ? [[`${r.tool}.${r.operation}`, `${r.effect} ${r.reach}`]] : [],
+  );
+  assert.deepEqual(Object.fromEntries(rows), Object.fromEntries(effects));
+  assert.ok(WORK_MANIFEST.on.every((r) => wordsOfRow(r.rowId) !== undefined));
 });
 
 test('shell.agent_attended: without the owner there no agent starts on their plan, and nobody is asked about it', async () => {

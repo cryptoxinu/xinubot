@@ -1,7 +1,7 @@
 import type { RunState } from '@xinu/proto';
 import { registerSystemJob } from '../engine/module.ts';
 import { isPaused } from '../engine/rows.ts';
-import type { DaemonModule } from '../host.ts';
+import type { DaemonModule, PortMap } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import { registerNews } from '../runtime/linked-input.ts';
@@ -73,11 +73,12 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
         ...{ folder: o.folder, work: made, hands },
         ...(o.program === undefined ? {} : { program: o.program }),
       });
-      h.extend('toolRegistry', (r) =>
+      // Before the switch it is not even registered, so that Permissions and the check of its rows know nothing of it.
+      const register = (r: Pick<PortMap['toolRegistry'], 'register'>): void =>
         r.register(
           ownMacTool({
             ...{
-              isOpen: () => isOpen && h.optional('ownMac') !== null,
+              isOpen: () => h.optional('ownMac') !== null,
               work: () => made,
               hands: () => hands,
               agent: () => agent,
@@ -87,8 +88,8 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
             skills: () => h.optional('skills'),
             ...(o.holdMs === undefined ? {} : { holdMs: o.holdMs }),
           }),
-        ),
-      );
+        );
+      if (isOpen) h.extend('toolRegistry', register);
       registerFacts(OWN_MAC, '*', []);
       // An address in what a program prints opens nothing, and nobody vouches for it.
       registerLinks(OWN_MAC, () => [], { opens: false });

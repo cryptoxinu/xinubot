@@ -40,7 +40,7 @@ const minutes: Json = { type: 'integer', minimum: 1, maximum: MOST_MINUTES };
 const job: Json = { type: 'string', pattern: '^djb_[0-9A-Z]{26}$' };
 
 export interface OwnMacParts {
-  /** Whether work there is switched on, and there is a part of the daemon that knows that Mac. */
+  /** Whether there is a part of the daemon that knows that Mac. */
   isOpen: () => boolean;
   work: () => MacWork;
   hands: () => WorkHands;
@@ -490,7 +490,7 @@ export function ownMacTool(p: OwnMacParts): Tool {
 }
 
 const notHere = (): XinuError =>
-  new XinuError('unsupported', "work in the bot's own Mac is not switched on in this build");
+  new XinuError('unsupported', "the bot's own Mac is not there in this start of the daemon");
 const effectOf = (e: Operation['effect'] | undefined, a: unknown, ctx: ToolContext): Effect =>
   typeof e === 'function' ? e(a, ctx) : (e ?? 'external_effect');
 const receiptOf = (value: JsonObject): JsonObject => ({
