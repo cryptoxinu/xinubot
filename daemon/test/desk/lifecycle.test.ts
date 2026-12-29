@@ -100,6 +100,19 @@ for (const checking of [true, false]) {
   });
 }
 
+test('lifecycle: Shut Down supersedes a guest change while its facts are on the way', async () => {
+  const { mac, daemon } = lab();
+  const changes: boolean[] = [];
+  const life = daemon((_, changed) => void changes.push(changed));
+  const late = Promise.withResolvers<void>();
+  mac.beforeFacts = () => late.promise;
+  const change = life.look('work', true);
+  await life.stop({ owner: true });
+  late.resolve();
+  await change;
+  assert.deepEqual(changes, [false]);
+});
+
 test('lifecycle: a timed out change waits for the next confirmed facts', async () => {
   const { mac, daemon } = lab();
   const changes: boolean[] = [];

@@ -1,5 +1,6 @@
 import { ANSWERS } from '../answering/open.ts';
 import { CALLS } from '../calls/open.ts';
+import { WORK } from '../desk/work-open.ts';
 import { FORMS } from '../errands/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
 
@@ -33,6 +34,20 @@ export const CALL_MANIFEST: Pick<Manifest, 'on'> = {
     op('calls.status', 'call.status', 'read', 'L97'),
   ],
 };
+/** Of the work in the bot's own Mac. What opens a project to the internet, or puts something private there, asks once (R-682). */
+export const WORK_MANIFEST: Pick<Manifest, 'on'> = {
+  on: [
+    op('ownmac.open', 'own_mac.open', 'by_call', 'L60c'),
+    op('ownmac.run', 'own_mac.run', 'by_call', 'L60c'),
+    op('ownmac.look', 'own_mac.look', 'read', 'L60c'),
+    op('ownmac.stop', 'own_mac.stop', 'internal_write', 'L60c'),
+    op('ownmac.give', 'own_mac.give', 'by_call', 'L60c'),
+    op('ownmac.take', 'own_mac.take', 'internal_write', 'L60c'),
+    op('ownmac.skill', 'own_mac.skill', 'by_call', 'L28b'),
+    op('ownmac.agent', 'own_mac.agent', 'by_call', 'L60c'),
+  ],
+};
+const WORK_ROWS = WORK.open ? WORK_MANIFEST.on : [];
 /** Of conversations that a bot goes on answering. What goes out there goes by the sheet that the owner signs (R-731). */
 export const ANSWER_MANIFEST: Pick<Manifest, 'on'> = {
   on: [
@@ -210,6 +225,7 @@ const ON: OnRow[] = [
   op('trackers.aim', 'tracker.aim', 'internal_write', 'L24'),
   ...FORM_ROWS,
   ...CALL_ROWS,
+  ...WORK_ROWS,
   ...ANSWER_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
   op('trackers.unlink', 'tracker.unlink', 'internal_write', 'L94'),

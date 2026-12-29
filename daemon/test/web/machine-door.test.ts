@@ -12,14 +12,15 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, NONE_HELD, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { codeIs } from '../support/temp-store.ts';
 
-function lab(t: TestContext, o: { hasDoor?: boolean; ports?: ProxyParts['ports'] } = {}) {
+function lab(t: TestContext, o: { hasDoor?: boolean; ports?: ProxyParts['ports']; from?: number } = {}) {
   const folder = scratch(t);
   const [path, socket] = [join(folder, 'egress.jsonl'), join(folder, 'web.sock')];
   const [net, clock] = [new FakeNetwork(), new FakeClock()];
   const s = { paused: false };
   const log = new EgressLog({ path, clock, room: () => undefined });
   const dialer = new Dialer({ net, clock, log, paused: () => s.paused });
-  let n = 0;
+  // `from`: in life no two proxies give out the same name.
+  let n = o.from ?? 0;
   const proxy = new Proxy({
     ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused, localEndpoint: () => null },
     ports: o.ports ?? NONE_HELD,
@@ -99,6 +100,46 @@ test('relay.no_port: a credential opens its own door only', async (t) => {
   // Every program of this Mac reaches the port.
   assert.equal((await tunnel(t, chrome.port, mac, 'site.example:443')).status, 407);
   assert.equal((await tunnel(t, x.socket, chrome, 'site.example:443')).status, 407);
+});
+
+test('shell.guest_hosts: a job reaches the hosts of its project and no other, and goes on under the next daemon', async (t) => {
+  const x = lab(t);
+  const there = ['site.example', 'registry.npmjs.org', 'other.example'];
+  await site(t, x, ...there);
+  const hosts = ['site.example', 'registry.npmjs.org'];
+  const { digest, ...job } = await x.proxy.issueToWork({ runId: 'run_1', hosts });
+  const status = async (door: typeof x, who: Login, to: string): Promise<number> =>
+    (await tunnel(t, door.socket, who, to)).status;
+  assert.deepEqual(
+    [await status(x, job, 'site.example:443'), await status(x, job, 'registry.npmjs.org:443')],
+    [200, 200],
+  );
+  assert.equal(await status(x, job, 'other.example:443'), 403);
+  assert.equal(await status(x, job, 'site.example:22'), 403);
+  assert.ok(x.lines().every((l) => l['client'] === 'machine_shell'));
+
+  const next = lab(t, { from: 100 });
+  await site(t, next, ...there);
+  await next.proxy.issueToMachine({ space: 'work' });
+  assert.equal(await status(next, job, 'site.example:443'), 407, 'nobody knows it yet');
+  await next.proxy.keepWork({ runId: 'run_1', hosts, kept: { id: job.id, digest } });
+  assert.equal(await status(next, job, 'site.example:443'), 200);
+  assert.equal(await status(next, { ...job, password: 'wrong' }, 'site.example:443'), 407);
+  assert.equal(await status(next, job, 'other.example:443'), 403);
+  next.proxy.revoke(job.id);
+  assert.equal(await status(next, job, 'site.example:443'), 407);
+});
+
+test('shell.guest_refused: a server of a plug-in is told of by each place once that it may not reach', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const refused: string[] = [];
+  const job = await x.proxy.issueToWork({ hosts: ['site.example'], refused: (host) => refused.push(host) });
+  const status = async (to: string): Promise<number> => (await tunnel(t, x.socket, job, to)).status;
+  for (const to of ['other.example:443', 'other.example:443', 'third.example:443'])
+    assert.equal(await status(to), 403);
+  assert.equal(await status('site.example:443'), 200);
+  assert.deepEqual(refused, ['other.example', 'third.example']);
 });
 
 test('relay.no_port: what a crash left in its place goes, and what is no socket stays and stops it', async (t) => {

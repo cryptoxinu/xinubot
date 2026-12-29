@@ -72,6 +72,8 @@ const WITH_ACCESS: ReadonlySet<string> = new Set([
   ...['mail.trash', 'files_write.move', 'files_write.trash'],
   // Of a command only an install is an effect outside. It says so of packages pinned by digest and out for a week.
   'shell.run',
+  // The bot's own Mac holds nothing of the owner's. A repository of others states its risk, and asks whatever was signed.
+  ...['own_mac.open', 'own_mac.run', 'own_mac.give', 'own_mac.skill', 'own_mac.agent'],
 ]);
 
 /** For the test that holds the rows against what is registered. */

@@ -235,8 +235,24 @@ each call is `unsupported`. The helper of the desktop's account
 
 ### L60c: a shell and foreign code
 
-These tables carry out R-586, points 10 to 13, and the rows of L60c in `07-contracts.md`, 13.15 (CHANGES 1292 and 1333). No
-code exists. The slice changes nothing while `MAKING_IS_OPEN` is false, and nothing of it is on by default.
+**L60c as built** (CHANGES 1939 to 1942 and 2159 to 2161, R-682, R-729). Where the tables below say something else, this holds.
+
+| Below | As built |
+|---|---|
+| `shell.run` with `environment: mac`, `GuestShell`, `PluginRunner` | A tool of its own, `own_mac`, with `open`, `run`, `look`, `stop`, `give`, `take`, `skill` and `agent`. The shell of the workspace stays as it is and names that tool for foreign code |
+| Operations | `vm.hold`, `vm.work_begin`, `vm.job_start`, `vm.job_look`, `vm.job_say`, `vm.job_end`, `vm.work_list`, `vm.work_get`, `vm.work_put`. The daemon asks every two seconds; nothing is sent up. Files go by `run/mac-work` |
+| 36, the lease `vm:<space>` | That lease is for the hands on the desktop. Work in the second account goes on beside them, four jobs at once, and holds the guest awake |
+| 38, made by `Install.command` | The helper of root makes the account `xinuwork` (487) by itself, with the first start after the update, and starts its own program there with the argument `work` |
+| 40 | At the port 3131. It shows the value `WorkValue`, which only root's helper could have told it |
+| 41, `~/runs/<job>` | A folder for each project: `in`, `out`, `code`, `home`, `tmp`, `skills`. It stays for the next job and goes with the talk |
+| 47, `stays` | A server is a job that runs long |
+| Servers of plug-ins | A job of that account without a row of its own: `vm.job_say` is its input and `vm.job_look` its output, asked for every 25 ms to 1 s. Four at once beside the four jobs. Its folder has a name made of its connection, so what it keeps is there the next time |
+| Coding agents | Codex and Claude Code, each at a pinned version, each with a sign-in of its own there |
+| 48, 49 | The way out of the work is a port of its own (3131 inside, 3132 at the host) with a credential for each job. The passage of the desktop asks macOS whose end a connection is and closes one of the work. A job may use the loopback of the guest but for a closed list of ports, as programs that are built test themselves there. So **no part of ours may listen on a loopback port there that is not in `WorkWalls.closedPorts`** |
+| 50, the end of a run | A job outlives its run and is told in its talk. The owner's Stop, a Pause and its limits end it |
+| 52 | One that rests or is off is restarted for the copy. When others are at work in it the answer says that there is no copy |
+
+These tables carry out R-586, points 10 to 13, and the rows of L60c in `07-contracts.md`, 13.15 (CHANGES 1292 and 1333). The slice changes nothing while `MAKING_IS_OPEN` is false, and nothing of it is on by default.
 
 **Helper operations**, namespace `vm`, from the daemon; `xinu-vm` passes them down the link to the
 helper of the second account, which carries them out in its own name. Each names the `attempt`. Each answers within the 10 seconds of a call, so a job is started by one call and its

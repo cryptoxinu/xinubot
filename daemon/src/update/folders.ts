@@ -47,6 +47,7 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'run/mac-files/': { out: "on its way to or from a bot's own Mac, which a way back does not change" },
+  'run/mac-work/': { out: "on its way to or from the work in a bot's own Mac, and emptied at each start" },
   'previous/': { out: 'the copy itself, and what was put aside' },
   'update/': { out: 'the update itself' },
   'try/': { out: 'a try-out, which an update ends (R-569)' },

@@ -101,7 +101,7 @@ const PAIRING: ReadonlySet<string> = new Set([
 const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts']);
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
 const TAKES_A_SECRET: ReadonlySet<string> = new Set([
-  ...['POST /secrets/{name}', 'POST /secrets/vault'],
+  ...['POST /secrets/{name}', 'POST /secrets/vault', 'POST /secrets/once/{id}'],
   // The PIN of the owner, or their recovery key.
   ...['POST /lock/unlock', 'POST /lock/pin'],
 ]);

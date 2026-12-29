@@ -62,6 +62,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   backup: 'Your backups',
   export: 'Taking your data along',
   mac: 'The Mac of your bots',
+  'desk-work': "Programs in the bot's own Mac",
   scheduler: 'Reminders and routines',
   triggers: 'Routines that start on news',
   answering: 'Conversations that your bots answer for you',

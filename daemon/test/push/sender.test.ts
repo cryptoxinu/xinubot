@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApprovalCard } from '@xinu/proto';
+import type { ApprovalCard, FilesCard } from '@xinu/proto';
 import type { CardContent } from '../../src/store/index.ts';
 import { verify } from 'node:crypto';
 import { putCard, question } from '../support/cards.ts';
@@ -8,6 +8,7 @@ import { ACCOUNT_KEY } from '../support/fake-push.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { sample } from '../support/routes.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 const HOUR = 3_600_000;
 /** The phone has its app open, with its stream. */
@@ -65,6 +66,64 @@ test('push: a question is told once, and in the clear only that something is the
   await x.calm();
   assert.equal(x.apple.alerts.length, 1);
   assert.doesNotMatch(x.g.f.lines.join('\n'), /Porto|token-of/);
+});
+
+test('push.files: only the first real choices after a Mac reconnects reach the closed phone', async (t) => {
+  const x = await pushLab(t);
+  const threadId = x.g.thread();
+  const runId = x.run(threadId);
+  const waiting: FilesCard = {
+    findId: 'fpk_01JZ0000000000000000000001',
+    request: 'garden',
+    for: 'work',
+    waits: true,
+    candidates: [],
+    more: 0,
+    looked: [
+      { label: 'Desk', mac: 'dev_01JZ0000000000000000000001', state: 'offline', found: 0, waiting: true },
+    ],
+  };
+  const id = x.g.host.store.tx((tx) =>
+    tx.putCard({
+      threadId,
+      runId,
+      kind: 'files',
+      createdBy: 'bot',
+      labels: NO_LABELS,
+      body: waiting,
+      fallback: 'Waiting',
+    }),
+  );
+  const update = (body: FilesCard) =>
+    x.g.host.store.tx((tx) => tx.updateCard(id, { body, fallback: 'Search' }));
+  update(waiting);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 0, 'no question while nothing can be chosen');
+  const found: FilesCard = {
+    ...waiting,
+    looked: [{ label: 'Desk', state: 'searched', found: 1 }],
+    candidates: [
+      {
+        id: '2-1',
+        name: 'Garden.pdf',
+        kind: 'pdf',
+        changedAt: 1,
+        size: 1,
+        place: 'Desk',
+        why: ['name'],
+        versions: [],
+      },
+    ],
+  };
+  update(found);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1, 'the choices reached the phone');
+  const [notice] = await x.told(1);
+  assert.deepEqual([notice?.kind, notice?.cardId, notice?.body], ['files', id, 'Which one is it?']);
+  await x.phone.change('POST', `/cards/${id}/seen`);
+  update(found);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1, 'the same choices do not ring twice');
 });
 
 test('push: it ends at the end of the card, and one whose end has passed is not sent', async (t) => {

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import XinuSync
+@testable import XinuCompat
 
 @Suite @MainActor struct DayRoundTests {
   @Test func dismissalDoesNotEraseAnArrival() throws {

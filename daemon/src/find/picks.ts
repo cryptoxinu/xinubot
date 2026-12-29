@@ -4,7 +4,7 @@ import type { NewId } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
-import type { PastPick } from './types.ts';
+import type { PastPick, FindQuery } from './types.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 
@@ -22,6 +22,7 @@ export type Goal =
 export interface FileKey {
   id: string;
   source: string;
+  selection?: string;
   ref: string;
   name: string;
   size: number;
@@ -29,6 +30,11 @@ export interface FileKey {
   digest?: string;
 }
 export interface Candidates {
+  later?: {
+    query: FindQuery;
+    until: number;
+    devices: { id: string; selection: string; waiting: boolean; changed?: boolean }[];
+  };
   shown: FileCandidate[];
   /** Of every candidate, and of every version under one. */
   keys: FileKey[];

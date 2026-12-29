@@ -128,6 +128,7 @@ export function unlockModule({ dir }: { dir?: Pick<DataDir, 'lockOff'> } = {}): 
       };
       onSheetDue('unlock', (t, a) => orElse('sheet', null, () => (isOn(t) ? requests.laterEnd(t, a) : null)));
       given.provide('ownerSessions', {
+        isOn: (r) => orElse('settings', false, () => isOn(r)),
         isPaused: (r, run) => orElse('paused', false, () => isOn(r) && isPaused(r, run, isAppOpen)),
         tellPaused: (t, run) => {
           tellPaused(t, h(), run);

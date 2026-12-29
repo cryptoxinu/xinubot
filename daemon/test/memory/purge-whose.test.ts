@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { WorkRows } from '../../src/desk/work-rows.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { changeFind, insertFind } from '../../src/finders/rows.ts';
 import { cardOf } from '../../src/finders/shown.ts';
 import { digests } from '../../src/memory/tombstones.ts';
@@ -203,6 +205,37 @@ test('purge.whose: a travel offer and a site visit belong to the device of the p
   const refs = [offer, visit];
   assert.deepEqual(seenBy(x, DEVICE, refs), refs);
   assert.deepEqual(seenBy(x, TABLET, refs), []);
+});
+
+test('purge.whose: projects and jobs in the bot’s Mac are shown only where their talk is visible', async (t) => {
+  const x = await memoryStart(t);
+  const work = new WorkRows(() => x.store);
+  const refs = (n: number): string[] => [id('dpr', n), id('djb', n)];
+  for (const [n, threadId] of [x.chat({ privateTo: PHONE }), x.chat()].entries()) {
+    const common = {
+      threadId,
+      runId: id('run', n),
+      bot: 'primary',
+      space: 'work',
+      labels: NONE,
+      createdAt: 5,
+    };
+    const projectId = id('dpr', n);
+    work.open({ ...common, id: projectId, name: 'clock', repository: null, hosts: [] });
+    work.add({
+      ...common,
+      id: id('djb', n),
+      projectId,
+      kind: 'command',
+      command: 'date',
+      attempt: 1,
+      canRetry: false,
+      untilAt: 10,
+      way: null,
+    });
+  }
+  const all = [...refs(0), ...refs(1)];
+  assert.deepEqual(both(x, all), [all, refs(1)]);
 });
 
 test('purge.whose: pictures that a private talk had or made are named on its own device alone', async (t) => {

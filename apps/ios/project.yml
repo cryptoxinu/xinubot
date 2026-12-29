@@ -31,6 +31,8 @@ targets:
     dependencies:
       - target: XinuNotices
       - package: XinuPlatform
+        product: XinuCompat
+      - package: XinuPlatform
         product: XinuPlatform
       - package: XinuSecurity
         product: XinuSecurity

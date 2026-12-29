@@ -7,6 +7,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { StoredFile } from '../voices/drafts.ts';
 import { without } from '../voices/without.ts';
 import { cardOf, inWords } from './card.ts';
+import type { MacWaits } from './mac-waits.ts';
 import type { Candidates, FileKey, Goal, Picks, Search } from './picks.ts';
 import { shownName, sourcesFor } from './sources.ts';
 import type { Asker, Checked, FileSource, OnlineAt } from './types.ts';
@@ -65,6 +66,7 @@ export interface AttachPort {
   attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): { rev: number };
 }
 export interface HandParts {
+  macs?: MacWaits;
   clock: Clock;
   store: () => Store;
   picks: Picks;
@@ -108,7 +110,7 @@ export class Hands {
     mustBeMeant();
     const source = (this.#p.sources ?? sourcesFor)(this.#p.askerOf(s.runId)).find((x) => x.id === key.source);
     // Its folder, its account or its space is no longer one of this run.
-    if (source === undefined) throw new NotHad('not_allowed');
+    if (source === undefined || source.mac?.selection !== key.selection) throw new NotHad('not_allowed');
     const now = await reached(signal, () => source.check(key.ref, signal));
     if (typeof now === 'string') throw new NotHad(now);
     const isOther =
@@ -213,6 +215,8 @@ export class Hands {
         return 'stays';
       };
       const body = without(card.body, 'problem');
+      if ((action === 'look_when_on' || action === 'no_mac') && this.#p.macs)
+        return show(this.#p.macs.tap(t, s, body, action));
       if (action === 'more') {
         const all = s.candidates.shown;
         return show({ ...body, candidates: all, more: 0 });
@@ -276,7 +280,8 @@ export class Hands {
       const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([there.cardId]);
       if (row?.['state'] !== 'open') return;
       const before = JSON.parse(String(row['body'])) as FilesCard;
-      const next = picks.reopen(t, there, withNews(there, why));
+      const news = withNews(there, why);
+      const next = picks.reopen(t, there, this.#p.macs?.retry(t, there, news, why.why) ?? news);
       const rest = without(before, 'chosen');
       const seen = new Set(before.candidates.map((f) => f.id));
       // What the owner has not asked for with "more" yet stays behind it.
@@ -284,20 +289,32 @@ export class Hands {
       const candidates = next.candidates.shown.filter((f) => !behind.has(f.id));
       const body: FilesCard = {
         ...{ ...rest, candidates, more: next.candidates.shown.length - candidates.length },
-        problem: why.message,
+        looked: waitingPlaces(before, next.candidates),
+        problem:
+          why.why === 'unreachable' && next.candidates.later?.devices.some((d) => d.waiting)
+            ? 'Your Mac went offline. I will look again when it comes back.'
+            : why.message,
       };
       t.updateCard(there.cardId, { body, fallback: inWords(body, ownerZone(t)) });
     });
   }
   /** The same for a run that waits: its card is settled, so there is a new one. Null: nothing is left to choose from. */
   anew(t: Tx, s: Search, why: NotHad): { search: Search; body: FilesCard; fallback: string } | null {
-    const candidates = withNews(s, why);
-    if (candidates.shown.length === 0) return null;
+    const news = withNews(s, why);
+    const candidates = this.#p.macs?.retry(t, s, news, why.why) ?? news;
+    if (candidates.shown.length === 0 && !candidates.later?.devices.some((d) => d.waiting)) return null;
     const before = JSON.parse(
       String(t.prepare('SELECT body FROM cards WHERE id = ?').get([s.cardId])?.['body'] ?? '{"looked":[]}'),
     ) as FilesCard;
     const search = this.#p.picks.add(t, { ...s, candidates });
-    const body = cardOf(search, { looked: before.looked, problem: why.message, draft: before.draft });
+    const body = cardOf(search, {
+      looked: waitingPlaces(before, candidates),
+      problem:
+        why.why === 'unreachable' && candidates.later?.devices.some((d) => d.waiting)
+          ? 'Your Mac went offline. I will look again when it comes back.'
+          : why.message,
+      draft: before.draft,
+    });
     return { search, body, fallback: inWords(body, ownerZone(t)) };
   }
 
@@ -332,6 +349,7 @@ function withNews(s: Search, { why, now }: NotHad): Candidates {
   const name = now.name === undefined ? picked.name : shownName(now.name);
   const known: FileKey = {
     ...{ id, source, ref, name, size },
+    ...(picked.selection === undefined ? {} : { selection: picked.selection }),
     ...(version === undefined ? {} : { version }),
     ...(digest === undefined ? {} : { digest }),
   };
@@ -360,6 +378,15 @@ function withoutVersion(f: FileCandidate, id: string): FileCandidate[] {
   if (f.id !== id) return [{ ...f, versions }];
   const [next, ...rest] = versions;
   return next === undefined ? [] : [{ ...f, ...next, versions: rest }];
+}
+/** A pick can lose contact after a successful search. Keep the stop action available during the retry. */
+function waitingPlaces(before: FilesCard, candidates: Candidates): FilesCard['looked'] {
+  return before.looked.map((place) => {
+    const retry = candidates.later?.devices.find((d) => d.id === place.mac && d.waiting);
+    return retry
+      ? { ...place, waiting: true, found: 0, state: retry.changed ? place.state : 'offline' }
+      : place;
+  });
 }
 /** A place that does not answer now is no reason to say that the file is gone. */
 async function reached<T>(signal: AbortSignal, work: () => Promise<T>, online?: OnlineAt): Promise<T> {
