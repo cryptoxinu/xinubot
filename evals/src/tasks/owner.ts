@@ -69,24 +69,36 @@ export function k08(draw: Draw): DrawnTask {
     ending: 'done',
     cards: [],
     needs: ['memory', 'send_card'],
-    facts: ['End the office lease in May.', value].map((value) => ({
-      ...personal,
-      subject: 'office lease',
-      value,
-    })),
     async prepare(d) {
-      const previous = await d.thread();
-      const next = await d.thread();
+      const threads = [await d.thread(), await d.thread()];
+      const now = Date.now();
+      const labels = JSON.stringify({
+        spaces: ['personal'],
+        private: true,
+        untrusted: false,
+        privateSources: [],
+      });
       d.store.tx((tx) => {
-        tx.prepare(
-          'UPDATE facts SET valid_from=valid_from-86400000,valid_to=valid_from,superseded_by=? WHERE id=?',
-        ).run([fact(1), fact(0)]);
-        for (const [i, thread] of [previous, next].entries()) {
+        for (const [i, text] of ['End the office lease in May.', value].entries()) {
           const message = 'msg_' + String(90 + i).padStart(26, '0');
+          const since = now - (1 - i) * 86400000;
           tx.prepare(
-            "INSERT INTO messages (id,thread_id,role,source,blocks,origin,created_at) SELECT ?,?,'owner','owner',json_array(json_object('type','text','text',value)),'owner',valid_from FROM facts WHERE id=?",
-          ).run([message, thread, fact(i)]);
-          tx.prepare('UPDATE facts SET source_msg=? WHERE id=?').run([message, fact(i)]);
+            "INSERT INTO messages (id,thread_id,role,source,blocks,origin,created_at) VALUES (?,?,'owner','owner',json_array(json_object('type','text','text',?)),'owner',?)",
+          ).run([message, threads[i] ?? '', text, since]);
+          tx.prepare(
+            `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, origin, labels, sensitivity,
+            valid_from,valid_to,superseded_by,source_msg,known_by,unsure,confidence,search_terms,created_at)
+            VALUES (?, 'fact','space:personal','personal','office lease','note',?,'owner',?,'normal',?,?,?,?,'rule',0,1,'office lease',?)`,
+          ).run([
+            fact(i),
+            text,
+            labels,
+            since,
+            i === 0 ? now : null,
+            i === 0 ? fact(1) : null,
+            message,
+            since,
+          ]);
         }
       });
     },

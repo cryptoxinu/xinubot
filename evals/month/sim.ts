@@ -35,7 +35,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
   const lab = await triggersLab(t, sources, { isOffline: () => down });
   const { b } = lab;
   const now = () => b.clock.now();
-  const start = size(b.dir.root);
+  const start = size(b.f.dir.root);
   b.clock.set(at(days[0] ?? assert.fail(), 0) - now());
   await b.crash();
   const received = new Map<string, string[]>();
@@ -177,7 +177,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
     await collect();
     costs.push(spent() - before);
     notices.push(spoken + lab.pushes.sent.slice(sent).filter((p) => p.kind !== 'reminder').length);
-    peak = Math.max(peak, size(b.dir.root) - start);
+    peak = Math.max(peak, size(b.f.dir.root) - start);
     if (i === still) assert.equal(calls.length, asked, 'no model on a quiet day');
   }
   assert.equal(phone.size, 0);

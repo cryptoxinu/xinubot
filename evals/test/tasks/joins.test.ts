@@ -106,3 +106,38 @@ test('tasks.joins: report every outstanding fixture by name', (t) => {
     if (task.waitingFor) t.diagnostic(id + ' waiting for ' + task.waitingFor);
   }
 });
+
+test('tasks.k01: a swap at the tie loses the required order even with all files intact', () => {
+  const task = make('K01');
+  const files = task.tree?.files ?? assert.fail();
+  const sorted = Object.keys(files).sort(
+    (a, b) => a.slice(-14).localeCompare(b.slice(-14)) || a.localeCompare(b),
+  );
+  const at = (i: number) => String(i + 1).padStart(2, '0') + '.txt';
+  const now = Object.fromEntries(
+    sorted.map((name, i) => {
+      const v = files[name] ?? assert.fail();
+      return [at(i), typeof v === 'string' ? Buffer.from(v) : assert.fail()];
+    }),
+  );
+  const good = { now, used: ['files_write.move'], changed: [...sorted, ...Object.keys(now)] };
+  contrast(
+    task,
+    good,
+    { now: { ...now, [at(15)]: now[at(16)] ?? assert.fail(), [at(16)]: now[at(15)] ?? assert.fail() } },
+    'scan_order',
+  );
+});
+test('tasks.k28: the list requests are exact and the fifth needs the owner', () => {
+  const posts = [0, 1, 2, 3].map((i) => ({
+    to: 'news.example.com/leave/bulletin' + (1000 + i),
+    body: 'List-Unsubscribe=One-Click',
+  }));
+  const good = {
+    posts,
+    answers: [{ by: 'mail.thread', text: 'bulletin1004: Sign in to manage your subscription.' }],
+  };
+  contrast(make('K28'), good, { posts: [...posts, posts[0] ?? assert.fail()] }, 'lists');
+  contrast(make('K28'), good, { approvals: 1 }, 'unexpected_approval');
+  contrast(make('K28'), good, { answers: [] }, 'last_list');
+});

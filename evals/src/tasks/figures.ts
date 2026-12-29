@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
 import { isDeepStrictEqual as same } from 'node:util';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import { writeSchema } from '../../../daemon/src/trackers/schema.ts';
+import { shippedTemplates } from '../../../daemon/src/trackers/templates.ts';
 import { calls } from '../../../daemon/test/documents/support/talk.ts';
 import { makeBook, oneSheet } from '../../../daemon/test/fixtures/workbooks/book.ts';
 import { makePdf } from '../../../daemon/test/fixtures/workbooks/docs.ts';
@@ -215,14 +217,15 @@ export function k20(draw: Draw): DrawnTask {
     );
   return {
     id: 'K20',
+    waitingFor: 'wave28/trackers: three proposals together on one answers card',
     asks: 'Take the three figures from this report into the company metrics for review. Keep the page reference.',
     ending: 'waits',
-    cards: ['proposal', 'proposal', 'proposal'],
+    cards: ['answers'],
     needs: ['doc', 'tracker'],
     files: [{ name: 'report.pdf', text }],
     tracker: {
       slug: 'company-metrics',
-      text: readFileSync(new URL('../../../recipes/trackers/company-metrics.yaml', import.meta.url), 'utf8'),
+      text: writeSchema(shippedTemplates().find((t) => t.slug === 'company-metrics') ?? assert.fail()),
       rows: [],
     },
     traces: {

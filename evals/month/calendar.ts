@@ -33,7 +33,7 @@ export function checkRings(rings: Ring[]) {
   assert.equal(rings.length, 60, 'all reminders');
   assert.deepEqual(
     rings.map(({ text, at }) => ({ text, at })).sort((a, b) => a.at - b.at),
-    reminders,
+    reminders.map(({ text, at }) => ({ text, at })),
     'no reminder lost, changed or doubled',
   );
   for (const r of rings)

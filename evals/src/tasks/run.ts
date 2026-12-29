@@ -691,7 +691,7 @@ export async function runTask(
     d
       .rows(
         `SELECT kind, body FROM cards WHERE state = 'open'
-         AND (kind IN ('question', 'approval', 'draft', 'files', 'errand') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+         AND (kind IN ('question', 'approval', 'draft', 'files', 'errand') OR (kind IN ('proposal','answers') AND thread_id = ?)) ORDER BY id`,
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }));
