@@ -1,12 +1,47 @@
+import type { NoticeCard } from '@xinu/proto';
 import { hideInOrder } from '../policy/standing-marks.ts';
-import { findsOf } from '../redact/withheld.ts';
+import { findsOf, swapped } from '../redact/withheld.ts';
 import { EACH_SPACE, type OfSpace, neutral, rewrite } from './withdraw-entry.ts';
+import { isSame, parsed } from './withdraw-values.ts';
 
 /* "Who tried" and what a routine may do without a question, without a value that is noticed late (R-545). */
 
 const OF_MESSAGE = 'LEFT JOIN messages m ON m.id = x.message_id LEFT JOIN threads th ON th.id = m.thread_id';
 
+// The ordinary pass handles the current space. Only a notice of this shared page reaches across spaces.
+const ELSEWHERE = `JOIN threads th ON th.id = x.thread_id ${EACH_SPACE} ON k.space <> th.space`;
+
 export const OF_LOCK = {
+  cards: {
+    columns: ['body', 'fallback'],
+    from: `cards x ${ELSEWHERE} AND x.kind = 'notice' AND x.body ->> '$.code' = 'who_tried'`,
+    space: 'k.space',
+    at: 'x.created_at',
+    change({ t, reworded }, x, swaps) {
+      const safe = neutral(swaps);
+      const body = parsed(x['body']) as unknown as NoticeCard;
+      const next = swapped(body, safe);
+      const words = typeof x['fallback'] === 'string' ? x['fallback'] : undefined;
+      const fallback = words === undefined ? undefined : swapped(words, safe);
+      if (isSame(body, next) && words === fallback) return;
+      const id = String(x['id']);
+      t.updateCard(id, { body: next, ...(fallback === undefined ? {} : { fallback }) });
+      reworded.push(id);
+    },
+  },
+  events: {
+    columns: ['payload'],
+    from: `events x ${ELSEWHERE} AND x.type IN ('card.created', 'card.updated')
+           AND x.payload ->> '$.card.kind' = 'notice' AND x.payload ->> '$.card.body.code' = 'who_tried'`,
+    space: 'k.space',
+    at: 'x.at',
+    change({ t, seqs }, x, swaps) {
+      const seq = Number(x['seq']);
+      seqs.push(
+        ...t.rewriteEvents(null, (payload) => swapped(payload, neutral(swaps)), undefined, [seq, seq]),
+      );
+    },
+  },
   owner_attempts: {
     columns: ['who', 'address', 'asked'],
     // The page is one for all spaces, so nothing on it tells the name of an item.

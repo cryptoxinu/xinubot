@@ -56,8 +56,8 @@ export function appleMessagesModule(): DaemonModule {
   return {
     name: 'apple-messages',
     core: false,
-    requires: ['policy', 'ownerOrder', 'toolRegistry', 'redactor', 'helper', 'handoffs'],
-    wants: ['connections', 'refusedSearches', 'people'],
+    requires: ['policy', 'ownerOrder', 'toolRegistry', 'redactor', 'helper'],
+    wants: ['connections', 'refusedSearches', 'people', 'handoffs'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -116,9 +116,23 @@ export function appleMessagesModule(): DaemonModule {
       });
 
       h.provide('textCodes', new TextCodes({ clock, store, texts, log }));
-      registerSystemJob('texts.handoffs', 'every@1m', () =>
-        lookForHandoffs({ store, texts, handoffs: () => h.port('handoffs'), log }),
+      h.extend('healthParts', (health) =>
+        health.also(() =>
+          h.optional('handoffs') === null
+            ? [
+                {
+                  component: 'texts.handoffs',
+                  state: 'degraded',
+                  detail: 'Sending drafts is off. I cannot check whether you sent a draft in Messages.',
+                },
+              ]
+            : [],
+        ),
       );
+      registerSystemJob('texts.handoffs', 'every@1m', async () => {
+        const handoffs = h.optional('handoffs');
+        if (handoffs !== null) await lookForHandoffs({ store, texts, handoffs: () => handoffs, log });
+      });
     },
     work() {
       stop ??= start?.();

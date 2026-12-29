@@ -56,7 +56,8 @@ const DOING: Readonly<Record<string, string>> = {
 };
 
 const changes: Omit<Operation, 'schema'> = {
-  ...{ effect: 'external_effect', reach: 'own', labels: 'per_result', timeoutMs: TIMEOUT_MS },
+  // The names of the service, as its Trash, are no labels here, and the archive keeps the mail.
+  ...{ effect: 'external_effect', reach: 'own', deletes: false, labels: 'per_result', timeoutMs: TIMEOUT_MS },
 };
 
 /** The mail of the owner, as a bot reads it, labels it and puts it away. What sends a mail is another tool. */
@@ -108,7 +109,8 @@ export function mailTool(p: MailToolParts): Tool {
       label: { ...changes, schema: object({ ref, add: labels, remove: labels }, ['ref']) },
       archive: { ...changes, schema: object({ ref }, ['ref']) },
       [LEAVE]: {
-        ...{ effect: 'external_effect', reach: 'others', labels: 'per_result', timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'external_effect', reach: 'others', deletes: false },
+        ...{ labels: 'per_result', timeoutMs: TIMEOUT_MS },
         schema: object({ ref }, ['ref']),
       },
     },
@@ -148,6 +150,7 @@ export function mailTool(p: MailToolParts): Tool {
       isChange(op) ? changeLookup(p, op, action) : Promise.resolve('unknown' as const),
     // Nowhere can it be read whether a list has heard that somebody leaves it.
     looksUp: ['label', 'archive'],
+    comesLate: true,
     run,
     async resume(op, args, ctx, { by, wait }) {
       // What changes something never waits for a sign-in, and is done in its own action alone.

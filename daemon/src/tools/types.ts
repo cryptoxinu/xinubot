@@ -35,6 +35,12 @@ export interface Operation {
    * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
    */
   reach?: 'own' | 'others';
+  /**
+   * Whether something that the owner has is gone after a call: a file, a row, a cell that is emptied, a text that nothing
+   * takes the place of. What only the bot itself has does not count. `by_call`: `Tool.facts` states it of each call. Every
+   * operation that is no `read` says it (`pnpm check:manifest`), for a rule against deleting goes by this and by no name.
+   */
+  deletes?: boolean | 'by_call';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */
@@ -150,6 +156,8 @@ export interface ToolContext {
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;
+  /** Only set when policy judged the call as taking something away. */
+  judgedDeletion?: true;
   /** The id of the action, in an external effect only. */
   key?: string;
   /**

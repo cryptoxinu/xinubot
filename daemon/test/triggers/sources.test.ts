@@ -1182,3 +1182,36 @@ test('watch.state: whatever a source keeps comes back as it was', async (t) => {
   lab.b.tx((x) => lab.versions.remove(x, id('mail'), { bot: 'primary', by: 'owner', labels: NO_LABELS }));
   assert.equal(lab.b.read((r) => r.prepare('SELECT count(*) AS n FROM watches').get([]))?.['n'], 0);
 });
+
+test('events.one_talk: a message whose source names its conversation has nothing else of the account with it', async (t) => {
+  const [mail, places] = [new Feed(), new Feed()];
+  const lab = await triggersLab(t, { 'message:mail': mail, 'registered:places': places });
+  await lab.make(watches('mail', byMail));
+  await lab.make(watches('mine', placesWith({ account: ACCOUNTS.mail })));
+  const from = (...privateSources: string[]) => ({ ...NO_LABELS, private: true, privateSources });
+  const talk = `${ACCOUNTS.mail}/t-1`;
+  const given = [
+    [talk],
+    // Something beside it, another account whose name begins alike, or nothing said: then it is the whole account.
+    [talk, 'tracker:cars'],
+    [`${ACCOUNTS.mail}0/t-1`],
+    [ACCOUNTS.mail],
+    [],
+  ];
+  for (const [n, sources] of given.entries()) {
+    mail.add(`m${n}`, {}, from(...sources));
+    await lab.tell('message:mail');
+  }
+  const whole = (...more: string[]): string[] => [...more, ACCOUNTS.mail].toSorted();
+  assert.deepEqual(
+    lab.all('mail').map((o) => [o.labels?.untrusted, o.labels?.private, o.labels?.privateSources.toSorted()]),
+    [[talk], whole(talk, 'tracker:cars'), whole(`${ACCOUNTS.mail}0/t-1`), whole(), whole()].map((of) => [
+      ...[true, true],
+      of,
+    ]),
+  );
+  // Only of a message: whatever else is of an account has the account.
+  places.add('one', {}, from(talk));
+  await lab.tell('registered:places');
+  assert.deepEqual(lab.all('mine')[0]?.labels?.privateSources.toSorted(), whole(talk));
+});

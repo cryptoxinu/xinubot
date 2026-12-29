@@ -274,7 +274,8 @@
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
         "define": { "effect": "internal_write" },
-        "fill": { "effect": "internal_write" }
+        "fill": { "effect": "internal_write" },
+        "aim": { "effect": "internal_write" }
       }
     },
     "schedule": {
@@ -471,6 +472,16 @@
       "lane": "L36d",
       "labels": ["per_result"],
       "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
+    },
+    "finds": {
+      "load": "deferred",
+      "lane": "L91b",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "why": { "effect": "read" },
+        "act": { "effect": "internal_write" }
+      }
     },
     "house": {
       "load": "deferred",

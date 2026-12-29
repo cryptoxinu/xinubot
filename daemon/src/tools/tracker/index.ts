@@ -28,6 +28,9 @@ import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
 import type { Proposals } from '../../bots/proposals.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { type Aims, saidOf } from '../../trackers/aims/aims.ts';
+import { COUNTS } from '../../trackers/aims/ask.ts';
+import { EVERY } from '../../trackers/aims/types.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
 import { evidenceFor, givenIn, standsIn, unsaidIn } from '../../trackers/evidence.ts';
@@ -39,6 +42,7 @@ import {
   listOf,
   mapped,
   dropRows,
+  rowsToDrop,
   pastedIn,
   separatorOf,
 } from '../../trackers/fill.ts';
@@ -50,6 +54,7 @@ import { askOwner } from '../../trackers/proposals.ts';
 import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
+import { NeedsRates } from '../../trackers/one-sum.ts';
 import { isReceipts } from '../../trackers/receipts.ts';
 import { doublesIn, extrasIn } from '../../trackers/same-purchase.ts';
 import { sumsOf } from '../../trackers/sums.ts';
@@ -90,7 +95,8 @@ import {
   figureNamed,
   openQuestion,
 } from '../../voices/figure-question.ts';
-import { same, shown } from '../../trackers/values.ts';
+import { isCurrency, same, shown } from '../../trackers/values.ts';
+import type { RatesFound, RatesPort } from '../../lookups/rates.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
 import { forAnswer } from '../cards/answer-time.ts';
@@ -133,12 +139,15 @@ export interface TrackerToolParts extends DefineParts {
   labels: () => Pick<LabelStore, 'read'>;
   workbooks: () => Promise<Workbooks>;
   keepers: Pick<Keepers, 'ifThere'>;
+  aims: Aims;
   /** Which trackers follow a sheet. Null while that part is off. */
   links: () => SheetLinks | null;
   /** Null: nothing here reads pictures. */
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   /** What reads a mail or a meeting that the check of a run has found. */
   extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar' | 'enclosed'>;
+  /** What one currency is worth in another today. Null: that part is off. */
+  rates: () => RatesPort | null;
   clock: Clock;
 }
 
@@ -235,7 +244,7 @@ const perhapsTwice = (r: Reader, c: Collection): JsonObject => {
   const { length } = extrasIn(liveRows(r, c));
   return length === 0 ? {} : { mayBeDouble: length };
 };
-const LINKS = { effect: 'internal_write', labels: 'per_result' } as const;
+const LINKS = { effect: 'internal_write', deletes: false, labels: 'per_result' } as const;
 const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
 
 const inWords = (f: FieldDef): string =>
@@ -302,22 +311,39 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
+  /** What the owner wants to reach with a tracker, and where that stands: code has reckoned it. */
+  const aimsOf = (r: Reader, ctx: ToolContext, slug: string): JsonObject => {
+    const all = o.aims.standing(r, { space: ctx.space, bot: ctx.bot, collection: slug });
+    return all.length === 0 ? {} : { aims: all.map(saidOf) };
+  };
+  function aim(a: JsonObject, ctx: ToolContext): ToolResult {
+    const { labels } = o.labels().read(ctx.threadId);
+    return ctx.commit((t) =>
+      t.savepoint(() => {
+        const { aim: n, collection, says } = o.aims.asked(t, a, ctx, o);
+        return answer({ aim: n, shown: says, note: SHOWN }, unionLabels(ofSpace(ctx, collection), labels));
+      }),
+    );
+  }
+
   function listAll(ctx: ToolContext): ToolResult {
     return read((r) => {
       const there = collectionsIn(r, ctx.space).filter((c) => maySee(r, c, ctx.bot));
       const withRows = there.flatMap((c) => {
         const rows = countRows(r, c);
-        return rows === 0 ? [] : [{ c, rows }];
+        const more = aimsOf(r, ctx, c.slug);
+        return rows === 0 && more['aims'] === undefined ? [] : [{ c, rows, more }];
       });
       const labels = withRows.map(({ c }) => labelsOfRows(r, c, [])).reduce(unionLabels, ofSpace(ctx, '*'));
       const templates = o.files.templates.filter((x) => findCollection(r, ctx.space, x.slug) === null);
       return answer(
         {
-          trackers: withRows.map(({ c, rows }) => ({
+          trackers: withRows.map(({ c, rows, more }) => ({
             ...{ collection: c.slug, rows, fields: c.schema.fields.map(inWords), key: c.schema.key },
             ...{ views: c.schema.views.map((v) => v.name), writes: c.schema.writers.includes(ctx.bot) },
             ...aboutOf(c.slug),
             ...followsOf(r, ctx.space, c.slug),
+            ...more,
           })),
           // One of these begins with its first row.
           ready: templates.map((x) => ({
@@ -329,16 +355,19 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
-  function queryRows(a: JsonObject, ctx: ToolContext, ask = true): ToolResult {
+  /** `found`: the rates for the one sum that the owner has asked for. Without them it throws `NeedsRates` where it needs any. */
+  function queryRows(a: JsonObject, ctx: ToolContext, ask = true, found?: RatesFound): ToolResult {
     const slug = textOf(a['collection']);
+    const to = a['oneSumIn'] === undefined ? null : textOf(a['oneSumIn']).toUpperCase();
+    if (to !== null && !isCurrency(to)) refuse('oneSumIn', 'is the code of a currency, such as EUR');
     return read((r) => {
-      const found = findCollection(r, ctx.space, slug);
-      const template = found === null ? o.files.template(slug) : null;
+      const there = findCollection(r, ctx.space, slug);
+      const template = there === null ? o.files.template(slug) : null;
       if (template !== null && slug !== FIGURES)
         return answer({ records: [], total: 0, draftsLeftOut: 0 }, ofSpace(ctx, slug));
       const c = requireSight(
         r,
-        found ?? (template === null ? null : { space: ctx.space, slug, schema: template }),
+        there ?? (template === null ? null : { space: ctx.space, slug, schema: template }),
         slug,
         ctx.bot,
       );
@@ -377,6 +406,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const isSeen = (f: string): boolean => wanted === undefined || wanted.includes(f);
       const added =
         keeper?.adds(slug) ?? fields.flatMap((f) => (f.type === 'money' && isSeen(f.name) ? [f.name] : []));
+      if (to !== null && (added.length === 0 || slug === FIGURES))
+        refuse('oneSumIn', 'is for a tracker whose amounts of money are added up');
       const every = added.length === 0 || (keeper === null && got.total === 0) ? null : got.every();
       const shows = (data: Values): Values =>
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
@@ -399,17 +430,33 @@ export function trackerTool(o: TrackerToolParts): Tool {
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
+          ...aimsOf(r, ctx, slug),
           ...(got.total === 0 || toShow === undefined ? {} : { toShow }),
           ...(every === null
             ? {}
             : sumsOf(r, every, {
                 ...{ keeper, fields: added },
+                ...(to === null ? {} : { one: { to, ...(found === undefined ? {} : { found }) } }),
                 mayBeDouble: new Set(isReceipts(c) ? extrasIn(every).map((x) => x.id) : []),
               })),
         },
         every === null ? got.labels : labelsOfRows(r, c, every),
       );
     });
+  }
+
+  /** One sum over several currencies. The bank is asked only where there are several, and only once the owner has said yes. */
+  async function withOneSum(a: JsonObject, ctx: ToolContext, end?: WaitEnd): Promise<ToolResult> {
+    try {
+      return queryRows(a, ctx);
+    } catch (e) {
+      if (!(e instanceof NeedsRates)) throw e;
+    }
+    const call = { tool: 'tracker', operation: 'query', ...(end === undefined ? {} : { end }) };
+    const found = (await o.rates()?.today(ctx, call)) ?? { why: 'Exchange rates are not to be had here.' };
+    return 'wait' in found
+      ? { ...found.wait, labels: ofSpace(ctx, textOf(a['collection'])) }
+      : queryRows(a, ctx, true, found);
   }
 
   /** What stands in a mail or a meeting, as code and one question of its own have read it. This run hears no word of it. */
@@ -1037,7 +1084,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     }
   }
 
-  async function fill(a: JsonObject, ctx: ToolContext, answers: readonly string[] = []): Promise<ToolResult> {
+  async function readFill(a: JsonObject, ctx: ToolContext) {
     const slug = textOf(a['collection']);
     const source = a['source'] as string | Given;
     const { labels: before } = o.labels().read(ctx.threadId);
@@ -1067,7 +1114,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
         : await readPasted(Buffer.from(pasted), before, ask, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
-      return { ...got.known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
+      const fault: ToolResult = {
+        ...got.known,
+        isError: true,
+        content: [{ type: 'text', text: `${code}: ${message}` }],
+      };
+      return { fault };
     }
     const { known, tag } = got;
     // Giving it with the message that asks for it is the owner's yes to what it holds.
@@ -1080,6 +1132,44 @@ export function trackerTool(o: TrackerToolParts): Tool {
         'only a file that the owner gave, or one in a folder that they opened, fills this tracker, and only when they ask',
         { reason: 'not_given' },
       );
+    const words = asked.map((m) => m.words).join('\n');
+    const keptAt = (r: Tx, collection: Collection, answers: readonly string[] = []) =>
+      keeper?.list(r, {
+        ...{ collection, table: got.table, columns, every, words },
+        answered: (prompt) => answeredOn(r, ctx.runId, answers, prompt)?.answer ?? null,
+      });
+    return { slug, got, keeper, columns, table, asked, isGiven, isPasted, keptAt };
+  }
+
+  /** Only a file that may replace other rows needs a look before policy. */
+  async function fillDeletes(a: JsonObject, ctx: ToolContext): Promise<boolean> {
+    const slug = textOf(a['collection']);
+    const other = o.keepers.ifThere(slug)?.replaces(slug);
+    if (other == null || read((r) => staysInside(r, ctx.threadId))) return false;
+    if (read((r) => countRows(r, { space: ctx.space, slug: other })) === 0) return false;
+    const file = await readFill(a, ctx);
+    if (file.fault !== undefined) return false;
+    return o.store().tx((r) => {
+      const c = findCollection(r, ctx.space, slug);
+      if (c === null) return true;
+      try {
+        return (file.keptAt(r, c)?.also ?? []).some(({ collection, gone = [] }) => {
+          const part = findCollection(r, ctx.space, collection);
+          return part !== null && rowsToDrop(r, part, gone).length > 0;
+        });
+      } catch (e) {
+        // A question about the file has to be settled before it can be read as a replacement.
+        if (e instanceof AskFirst) return true;
+        throw e;
+      }
+    });
+  }
+
+  async function fill(a: JsonObject, ctx: ToolContext, answers: readonly string[] = []): Promise<ToolResult> {
+    const file = await readFill(a, ctx);
+    if (file.fault !== undefined) return file.fault;
+    const { slug, got, keeper, columns, table, asked, isGiven, isPasted, keptAt } = file;
+    const { known, tag } = got;
     const labels = unionLabels(o.labels().read(ctx.threadId).labels, {
       ...known.labels,
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
@@ -1111,11 +1201,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         requireRight(t, old, ctx.bot);
         complete(t);
         const c = findCollection(t, ctx.space, slug) ?? old;
-        const words = asked.map((m) => m.words).join('\n');
-        const kept = keeper?.list(t, {
-          ...{ collection: c, table: got.table, columns, every, words },
-          answered: (prompt) => answeredOn(t, ctx.runId, answers, prompt)?.answer ?? null,
-        });
+        const kept = keptAt(t, c, answers);
         const { list, unmapped } =
           kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
         const from = {
@@ -1134,7 +1220,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
           );
           requireRight(t, other, ctx.bot);
           const and = fillRows(t, records, other, { ...from, list: more });
-          const dropped = dropRows(t, records, other, { ...from, gone });
+          const ids = rowsToDrop(t, other, gone);
+          // Another import or a change of file since the decision must not turn an addition into a deletion.
+          if (ids.length > 0 && ctx.judgedDeletion !== true)
+            throw new XinuError(
+              'conflict',
+              'The list has changed. Nothing was written. Try the import again.',
+            );
+          const dropped = dropRows(t, records, other, { ...from, ids });
           isDone ||= and.written + and.changed + dropped > 0;
           proposals.push(
             ...and.proposals,
@@ -1207,7 +1300,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
   return {
     name: 'tracker',
     description:
-      'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. When the owner says that something happened, write it down with one define with row, or upsert, and ask nothing. For a file or a pasted list use fill and copy nothing.',
+      'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. When the owner says that something happened, write it down with one define with row, or upsert, and ask nothing. When they say a number that they want to reach, set an aim, after a define where no tracker counts it yet. For a file or a pasted list use fill and copy nothing.',
     load: 'deferred',
     feature: 'trackers',
     operations: {
@@ -1220,6 +1313,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ids: {
               ...(list(TEXT, MOST_IDS) as JsonObject),
               description: 'only these rows. Each query has the sums of all rows that fit, made by code',
+            },
+            oneSumIn: {
+              ...{ type: 'string', pattern: '^[A-Za-z]{3}$' },
+              description:
+                'a currency, only when the owner asks for one sum over several: code converts at the rates of the day and names them. Else say one sum for each currency',
             },
             ...{ limit: { type: 'integer', minimum: 1, maximum: 100 }, after: TEXT },
           },
@@ -1246,14 +1344,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: EXTRACT_MS },
+        ...{ effect: 'internal_write', deletes: 'by_call', labels: 'per_result', timeoutMs: EXTRACT_MS },
       },
       remove: {
         schema: object(
           { collection: COLLECTION, recordId: TEXT, reason: { ...TEXT, maxLength: MOST_REASON }, said: SAID },
           ['collection', 'recordId', 'reason'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: true, labels: 'per_result' },
       },
       define: {
         schema: object(
@@ -1278,7 +1376,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection', 'fields'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
       fill: {
         schema: object(
@@ -1313,7 +1411,39 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection', 'source'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: FILL_MS },
+        ...{ effect: 'internal_write', deletes: 'by_call', labels: 'per_result', timeoutMs: FILL_MS },
+      },
+      aim: {
+        schema: object(
+          {
+            collection: COLLECTION,
+            goal: { type: 'number', description: 'the number that the owner says, as they say it' },
+            unit: { ...TEXT, maxLength: 20, description: 'only when they say one: km, hours, pages' },
+            counts: {
+              ...{ type: 'string', enum: [...COUNTS] },
+              description:
+                'entries: how many rows. sum: what field adds up to. now: the newest figure, or all accounts together. more, less: so much above or below where it stands now',
+            },
+            ...{ field: TEXT, where: WHERE },
+            every: { type: 'string', enum: [...EVERY], description: 'when it begins anew: "3 times a week"' },
+            until: {
+              ...{ ...TEXT, maxLength: 20 },
+              description:
+                'the last day: 2027-06-30, this_year, next_month, month:6, weekday:5, "in:3 months". Reckon no day yourself. None when they name no time',
+            },
+            words: {
+              ...object({ number: TEXT, time: TEXT }, []),
+              description: 'their words for the number with its unit and for the time, letter for letter',
+            },
+            aim: {
+              ...{ type: 'integer', minimum: 1 },
+              description: 'the one that is changed, with only what is new, or dropped',
+            },
+            drop: { type: 'boolean' },
+          },
+          [],
+        ),
+        ...{ effect: 'internal_write', deletes: 'by_call', labels: 'per_result' },
       },
       // After a fill from a sheet of the owner: the tracker stays as that sheet is, until they end it.
       link: {
@@ -1342,7 +1472,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     async run(op, given, ctx) {
       const a = given as JsonObject;
       if (op === 'list') return listAll(ctx);
-      if (op === 'query') return queryOrAsk(a, ctx);
+      if (op === 'query') return a['oneSumIn'] === undefined ? queryOrAsk(a, ctx) : withOneSum(a, ctx);
       if (read((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
@@ -1354,6 +1484,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           return defineOne(a, ctx);
         case 'fill':
           return fill(a, ctx);
+        case 'aim':
+          return aim(a, ctx);
         case 'link':
         case 'unlink':
           return linkOrNot(op, a, ctx);
@@ -1361,7 +1493,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
           throw new XinuError('unsupported', 'the tracker has no such operation');
       }
     },
-    async resume(op, given, ctx, { by, wait, asked }: WaitEnd) {
+    async resume(op, given, ctx, end: WaitEnd) {
+      const { by, wait, asked } = end;
+      if (op === 'query' && (given as JsonObject)['oneSumIn'] !== undefined)
+        return withOneSum(given as JsonObject, ctx, end);
       const slug = textOf((given as JsonObject)['collection']);
       const isOrder = op === 'upsert' || op === 'remove' || op === 'link';
       if (op !== 'fill' && op !== 'query' && !isOrder)
@@ -1397,7 +1532,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             : 'The owner did not say how the days of this file are read, so nothing was written.';
       return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },
-    facts(op, given, ctx) {
+    async facts(op, given, ctx) {
       const a = given as JsonObject;
       const about = read((r): { target: JsonObject; removed: number } => {
         const target = { collection: textOf(a['collection']) };
@@ -1416,6 +1551,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
       return Promise.resolve({
         ...{ subject: null, account: null, machine: 'host', target: about.target },
         risks: op === 'remove' && about.removed >= BULK ? ['bulk_trash' as const] : [],
+        ...(op === 'fill' ? { deletes: await fillDeletes(a, ctx) } : {}),
+        ...(op === 'aim' ? { deletes: a['drop'] === true } : {}),
+        ...(op === 'upsert' ? { deletes: Object.values(a['values'] ?? {}).includes(null) } : {}),
         payload: bytes(JSON.stringify(a)),
       });
     },
@@ -1426,6 +1564,7 @@ const SUMMARY: Readonly<Record<string, string>> = {
   ...{ list: 'Looking which trackers there are', query: 'Looking at a tracker' },
   ...{ upsert: 'Writing into a tracker', remove: 'Taking a row out of a tracker' },
   ...{ define: 'Setting up a tracker', fill: 'Filling a tracker from a list' },
+  aim: 'Looking after an aim',
   ...{ link: 'Keeping a tracker in step with a sheet', unlink: 'Ending that a tracker follows a sheet' },
 };
 

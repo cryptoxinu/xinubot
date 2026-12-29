@@ -1,6 +1,9 @@
-import type { BotRecord, CardRecord, MessageBlock } from '@xinu/proto';
+import type { BotRecord, CardRecord, MessageBlock, NoticedKind } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { beganAll, ownerStopped } from '../../engine/links.ts';
+import { findOfCard } from '../../finders/rows.ts';
+import { areWorthHearing } from '../../finders/together.ts';
+import { NOTIFY } from '../../finders/worth.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
@@ -60,6 +63,20 @@ function faceOf(bot: BotRecord | undefined, showPicture = true): Pick<PushMessag
   return { bot: bot.slug, ...(picture === undefined ? {} : { picture }) };
 }
 
+/** What a notice says of each kind, and no more (S2). */
+const NOTICED: Readonly<Record<NoticedKind, string>> = {
+  promise: 'Something you said you would do',
+  waits_for_you: 'Somebody waits for your answer',
+  no_answer: 'A question of yours has no answer yet',
+  bill: 'A bill is due soon',
+  renewal: 'Something renews soon',
+  delivery: 'A parcel is on its way',
+  birthday: 'A birthday',
+  expiry: 'Something runs out soon',
+  conflict: 'Two things are at the same time',
+  meeting: 'A meeting begins soon',
+};
+
 function ofCard(
   card: CardRecord,
   bot: BotRecord | undefined,
@@ -76,7 +93,8 @@ function ofCard(
     case 'secret_form':
       return named(`${name} asks for something for your vault`, card.body.why);
     case 'draft':
-      return named(`${name} wrote a draft for you`, card.body.text);
+      // Why it did not go by itself comes first, as a long text would push it off the line.
+      return named(`${name} wrote a draft for you`, [card.body.notSent, card.body.text].join(' '));
     case 'challenge':
       return named(`${name} needs a hand`, `${card.body.site} wants to see that you are there.`);
     case 'sign_in':
@@ -94,6 +112,9 @@ function ofCard(
       return named(name, card.body.markdown);
     case 'digest':
       return named(name, card.body.title);
+    // A lock screen names nobody and no amount: the kind is enough to know whether to look.
+    case 'find':
+      return named(`${name} noticed something`, NOTICED[card.body.kind]);
     default:
       return { title: name, body: GENERIC };
   }
@@ -206,6 +227,14 @@ function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefine
   return find(slug);
 }
 
+/** Of what was noticed: one that is worth it, by itself or on a card of several. */
+function isWorthHearing(r: Reader, card: CardRecord): boolean {
+  if (card.kind === 'find') return (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY;
+  if (card.kind !== 'digest') return false;
+  const at = r.prepare('SELECT created_at AS at FROM cards WHERE id = ?').get([card.id])?.['at'];
+  return areWorthHearing(r, card.body.items, Number(at));
+}
+
 const asksWhileClosed = (r: Reader, actionId: string): boolean =>
   String(r.prepare('SELECT decision FROM actions WHERE id = ?').get([actionId])?.['decision']).includes(
     `"${WHILE_CLOSED}"`,
@@ -256,6 +285,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     ...(card.kind === 'notice' ? { class: card.body.code } : asked === undefined ? {} : { class: asked }),
     ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
+    ...(isWorthHearing(r, card) ? { isWorthIt: true } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it, and a
     // question also when a helper asks it for their order.
     asked:

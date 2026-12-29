@@ -37,9 +37,9 @@ function desk(x: Alone) {
   const open = (kind: string) =>
     d.rows('SELECT id, run_id, body FROM cards WHERE kind = ? AND state = ? ORDER BY rowid', kind, 'open');
   /** The run that this begins rests in this state. */
-  const rests = async (state: string, begin: () => unknown): Promise<string> => {
+  const rests = async (state: string, begin: (before: number) => unknown): Promise<string> => {
     const { length } = runs();
-    await begin();
+    await begin(length);
     await until(
       `it is ${state}`,
       () => {
@@ -61,7 +61,12 @@ function desk(x: Alone) {
         d.store.tx((tx) => d.host.port('fire')(tx, ID, { key, labels: NO_LABELS }));
       }),
     /** Its next time comes. */
-    comes: (state: string): Promise<string> => rests(state, () => x.due('shop')),
+    comes: (state: string): Promise<string> =>
+      rests(state, async (before) => {
+        await x.due('shop');
+        // A jump past the wake timer can leave this firing in the scheduler's catch-up period.
+        await x.reaches('the scheduled run starts', () => runs().length > before);
+      }),
     lines: (code: string): string[] =>
       d
         .rows(
@@ -71,9 +76,6 @@ function desk(x: Alone) {
         .map((c) => String(c['text'])),
     pushed: async (kind: string, like = ''): Promise<string[]> =>
       (await x.heard()).filter((p) => p.kind === kind && p.body.includes(like)).map((p) => p.body),
-    /** Nothing waits to be sent any more. */
-    sent: (): Promise<void> =>
-      until('all went out', () => d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0),
     versions: (): Versions => d.host.port('automations') as Versions,
   };
 }
@@ -174,7 +176,7 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
   assert.deepEqual([at.open('question').length, waits()], [MANY, MANY]);
   const whole = `has ${MANY} questions for you`;
   await until('one line counts them', () => at.lines('automation_questions').join().includes(whole));
-  await at.sent();
+  await x.sent();
   assert.deepEqual(await at.pushed('question'), ['Which account?']);
   assert.equal((await at.pushed('notice', 'for you')).length, 1);
   assert.equal(at.lines('automation_questions').length, 1);
@@ -197,7 +199,7 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
       .join()
       .includes(`has ${MANY - 2} questions`),
   );
-  await later.sent();
+  await x.sent();
   assert.equal((await later.pushed('notice', 'for you')).length, 1, 'and that makes no sound');
 });
 
@@ -304,7 +306,9 @@ test('alone.outdated: a question ends with the work it was asked for, one line s
   assert.notEqual(second, first);
 
   await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
-  await until('it is closed', () => x.run(first).state === 'cancelled').catch(() => assert.fail(x.why()));
+  await until('it is closed', () => x.run(first).state === 'cancelled').catch(() =>
+    assert.fail(`the question outlived its work: ${x.why()}`),
+  );
   assert.deepEqual([x.run(first).reason, at.open('question').length], ['outdated', 0]);
   assert.equal(at.lines('automation_outdated').length, 1);
   assert.match(

@@ -560,13 +560,13 @@ export function botAdmin(o: BotAdminParts): Tool {
     localSummary:
       'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {
-      design: { schema: DESIGN, effect: 'internal_write', labels: NONE },
-      create: { schema: CREATE, effect: 'external_effect', labels: NONE },
+      design: { schema: DESIGN, effect: 'internal_write', deletes: false, labels: NONE },
+      create: { schema: CREATE, effect: 'external_effect', deletes: false, labels: NONE },
       read: { schema: READ, effect: 'read', labels: 'per_result' },
-      propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
-      set_picture: { schema: PICTURE, effect: 'internal_write', labels: NONE },
-      export: { schema: EXPORT, effect: 'internal_write', labels: NONE },
-      bring_over: { schema: BRING, effect: 'internal_write', labels: 'per_result' },
+      propose_edit: { schema: EDIT, effect: 'internal_write', deletes: false, labels: NONE },
+      set_picture: { schema: PICTURE, effect: 'internal_write', deletes: false, labels: NONE },
+      export: { schema: EXPORT, effect: 'internal_write', deletes: false, labels: NONE },
+      bring_over: { schema: BRING, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     async facts(op, given, ctx) {
       // Nothing else that it does leaves this Mac or needs a yes before it runs.

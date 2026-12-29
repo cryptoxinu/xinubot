@@ -89,6 +89,18 @@ test('ways.question: acts that go two ways are asked about once, and the answer 
     'I take the dearest when there are several prices.',
     'It depends, keep asking me',
   ]);
+  const cursor = s.store.readTx((r) =>
+    r
+      .prepare(
+        `SELECT x.created_at AS asked, c.created_at AS shown, x.position ->> '$.key' AS key,
+        x.position ->> '$.asks' AS digest FROM cursors x JOIN cards c ON x.stream = 'card:' || c.id WHERE c.id = ?`,
+      )
+      .get([q.id]),
+  );
+  assert.ok(cursor);
+  assert.equal(cursor['asked'], cursor['shown']);
+  assert.equal(cursor['key'], 'price');
+  assert.equal(typeof cursor['digest'], 'string');
   answer(s, 'split', q.options[1] ?? '');
   assert.deepEqual(said(s), ['I take the dearest when there are several prices.']);
   assert.ok(!s.known().ways.some((w) => w.key.name === 'price'), 'their word stands in its place');

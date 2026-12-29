@@ -1244,6 +1244,15 @@
       "lane": "L24"
     },
     {
+      "rowId": "trackers.aim",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "aim",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
       "rowId": "trackers.link",
       "kind": "operation",
       "tool": "tracker",
@@ -1413,6 +1422,33 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L25d"
+    },
+    {
+      "rowId": "finds.list",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "finds.why",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "why",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "finds.act",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "act",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L91b"
     },
     {
       "rowId": "systems.list",

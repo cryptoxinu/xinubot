@@ -26,9 +26,10 @@ public enum CardKind: OpenEnum {
   case files
   case screenHelp
   case call
+  case find
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call, .find]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -56,6 +57,7 @@ public enum CardKind: OpenEnum {
     case "files": self = .files
     case "screen_help": self = .screenHelp
     case "call": self = .call
+    case "find": self = .find
     default: self = .unknown(rawValue)
     }
   }
@@ -86,6 +88,7 @@ public enum CardKind: OpenEnum {
     case .files: "files"
     case .screenHelp: "screen_help"
     case .call: "call"
+    case .find: "find"
     case .unknown(let value): value
     }
   }
@@ -1551,10 +1554,11 @@ public enum NoticeAction: OpenEnum {
   case lookAgain
   case notThere
   case notDone
+  case iKnowThem
   case readCodes
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone, .readCodes]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone, .iKnowThem, .readCodes]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1576,6 +1580,7 @@ public enum NoticeAction: OpenEnum {
     case "look_again": self = .lookAgain
     case "not_there": self = .notThere
     case "not_done": self = .notDone
+    case "i_know_them": self = .iKnowThem
     case "read_codes": self = .readCodes
     default: self = .unknown(rawValue)
     }
@@ -1601,6 +1606,7 @@ public enum NoticeAction: OpenEnum {
     case .lookAgain: "look_again"
     case .notThere: "not_there"
     case .notDone: "not_done"
+    case .iKnowThem: "i_know_them"
     case .readCodes: "read_codes"
     case .unknown(let value): value
     }
@@ -2292,6 +2298,70 @@ public struct HouseCard: Codable, Sendable, Equatable {
     self.undo = undo
     self.ask = ask
     self.taintSource = taintSource
+  }
+}
+
+/// Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.
+public struct FindCard: Codable, Sendable, Equatable {
+  public var findId: NoticedId
+  public var kind: NoticedKind
+  public var title: String
+  public var why: String
+  public var quote: String?
+  public var lines: [String]?
+  public var clock: Millis?
+  public var from: [NoticedSource]
+  public var prepared: [NoticedPrepared]
+  public var choices: [NoticedChoice]
+  public var extra: [NoticedChoice]?
+  public var more: [More]
+
+  public init(findId: NoticedId, kind: NoticedKind, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More]) {
+    self.findId = findId
+    self.kind = kind
+    self.title = title
+    self.why = why
+    self.quote = quote
+    self.lines = lines
+    self.clock = clock
+    self.from = from
+    self.prepared = prepared
+    self.choices = choices
+    self.extra = extra
+    self.more = more
+  }
+
+  public enum More: OpenEnum {
+    case later
+    case notRight
+    case less
+    case openSource
+    case undo
+    case unknown(String)
+
+    public static let known: [Self] = [.later, .notRight, .less, .openSource, .undo]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "later": self = .later
+      case "not_right": self = .notRight
+      case "less": self = .less
+      case "open_source": self = .openSource
+      case "undo": self = .undo
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .later: "later"
+      case .notRight: "not_right"
+      case .less: "less"
+      case .openSource: "open_source"
+      case .undo: "undo"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4143,6 +4213,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case files(FilesCard)
     case screenHelp(ScreenHelpCard)
     case call(CallCard)
+    case find(FindCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -4171,6 +4242,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .files: "files"
       case .screenHelp: "screen_help"
       case .call: "call"
+      case .find: "find"
       case .unknown(let tag, _): tag
       }
     }
@@ -4228,6 +4300,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
     case "screen_help": self.body = .screenHelp(try values.decode(ScreenHelpCard.self, forKey: .body))
     case "call": self.body = .call(try values.decode(CallCard.self, forKey: .body))
+    case "find": self.body = .find(try values.decode(FindCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -4268,6 +4341,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .files(let value): try values.encode(value, forKey: .body)
     case .screenHelp(let value): try values.encode(value, forKey: .body)
     case .call(let value): try values.encode(value, forKey: .body)
+    case .find(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

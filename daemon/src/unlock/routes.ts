@@ -178,8 +178,8 @@ export function mountLock(p: LockParts): void {
 
   mount<RouteInput<SignedOperation>, JsonObject>('POST /lock/settings', {
     handle(t, _, c) {
-      const { isOn, idleMinutes, pausesStanding } = need(signedOf(c, 'lock'));
-      const all = { isOn, idleMinutes, pausesStanding };
+      const { rev, isOn, idleMinutes, pausesStanding } = need(signedOf(c, 'lock'));
+      const all = { rev, isOn, idleMinutes, pausesStanding };
       setLock(t, all, h().clock.now());
       if (!isLockOn(t)) p.endLock(t);
       changed(

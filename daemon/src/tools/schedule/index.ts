@@ -135,6 +135,7 @@ export interface FormKept {
   runId: string;
   threadId: string;
 }
+const formAsked = ({ asked, a }: FormKept): string => `${asked.bot}/${a.slug}`;
 interface TestArgs {
   slug?: string;
   script?: Script;
@@ -595,23 +596,17 @@ export function scheduleTool(p: ScheduleParts): Tool {
   /** One card with what was understood, and nothing is made before its answer. */
   function ask(ctx: ToolContext, { a, asked }: Plan): JsonObject {
     return p.store().tx((t) => {
-      const isThere = t
-        .prepare("SELECT 1 AS n FROM cursors WHERE account_id = ? AND json_extract(position, '$.a.slug') = ?")
-        .get([`question:${REMINDER_FORM}`, a.slug]);
       const zone = ownerZone(t);
       const at = a.trigger.kind === 'once' ? timeWords(a.trigger.at, zone) : '';
       const what = a.job?.params['text'];
       const kept: FormKept = { a, asked, runId: ctx.runId, threadId: ctx.threadId };
-      if (isThere === undefined)
-        putQuestion(
-          t,
-          {
-            ...{ kind: REMINDER_FORM, threadId: ctx.threadId, runId: ctx.runId, labels: asked.labels },
-            prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
-            ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
-          },
-          p.clock.now(),
-        );
+      putQuestion(t, {
+        ...{ kind: REMINDER_FORM, asks: formAsked(kept), labels: asked.labels },
+        legacyAsks: (k) => formAsked(k as unknown as FormKept),
+        ...{ threadId: ctx.threadId, runId: ctx.runId },
+        prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
+        ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
+      });
       return {
         status: 'asked',
         note: 'Nothing is set yet: the time in this call is not the one in their words, so a card asks the owner. Do not ask again.',
@@ -811,7 +806,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
   }
 
   const op = (schema: JsonObject, effect: Operation['effect'], more: Partial<Operation> = {}): Operation => ({
-    ...{ schema, effect, labels: OWN },
+    // What is stopped can start again, and every version stays.
+    ...{ schema, effect, deletes: false, labels: OWN },
     ...more,
   });
   const changes = (name: string, schema: JsonObject, more?: Partial<Operation>): Operation =>

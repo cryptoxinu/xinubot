@@ -10,6 +10,8 @@ import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { PROTECTION } from '../protection/open.ts';
+import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
 import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
@@ -30,6 +32,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
+  'send.replies_per_day': 'By your rules no more messages go out today without being shown to you.',
   'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
@@ -95,7 +98,7 @@ function serverIn(r: Reader, ref: string): string | null {
   return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
-function toolIn(r: Reader, tool: string): string {
+export function toolIn(r: Reader, tool: string): string {
   const server = mcpServer(tool) === null ? null : serverIn(r, tool);
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
@@ -166,6 +169,18 @@ function receiversOf(r: Reader, a: Action): Receiver[] {
 const shown = ({ handle, fields }: Receiver): string =>
   fields.length === 0 ? visible(handle) : `${visible(handle)} (${fields.join(', ')})`;
 
+/** A new address that looks like one the owner knows stands beside that one. */
+function takenFor(r: Reader, a: Action, strangers: readonly Receiver[]): string[] {
+  const space = findRun(r, a.runId)?.space;
+  if (space === undefined || !PROTECTION.open) return [];
+  return strangers.flatMap((x) => {
+    const like = likeKnown(r, space, x.handle);
+    return like === null
+      ? []
+      : [`${visible(x.handle)} looks like ${visible(like)}, whom you know, and it is another address.`];
+  });
+}
+
 /** Those to whom nothing was ever sent stand first and are never cut (SEC-036). */
 function peopleIn(receivers: readonly Receiver[]): string[] {
   const strangers = receivers.filter((x) => x.isNew);
@@ -189,7 +204,10 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */
@@ -260,6 +278,7 @@ export function wordsFor(
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
+      ...takenFor(r, a, strangers),
       ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),

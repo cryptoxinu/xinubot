@@ -319,7 +319,11 @@ export function notesTool(p: NotesToolParts): Tool {
         return Promise.try(() => handOver(args as { text: string }, ctx));
     }
   };
-  const writes: Omit<Operation, 'schema'> = { effect: 'internal_write', labels: 'per_result' };
+  const writes: Omit<Operation, 'schema'> = {
+    effect: 'internal_write',
+    deletes: false,
+    labels: 'per_result',
+  };
   return {
     name: NOTES_TOOL,
     description:

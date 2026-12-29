@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { EventFrame, SyncPage, ThreadEventsPage, VaultChip } from '@xinu/proto';
 import { putNotice } from '../../src/engine/health.ts';
-import { cardRecord } from '../../src/store/index.ts';
+import { mirrorMessage } from '../../src/store/fts.ts';
+import { cardRecord, openOf } from '../../src/store/index.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { pairAtHost } from '../support/strangers.ts';
@@ -19,10 +20,13 @@ function beforeUndoRepair(t: TestContext) {
   const survivor = (threadId: string, title: string): VaultChip => {
     const [item, source] = [old.newId('itm'), old.newId('msg')];
     old.store.tx((tx) => {
-      tx.putMessage({
-        ...{ id: source, threadId, role: 'bot', source: 'bot', origin: 'agent' },
-        blocks: typed(title),
-      });
+      // Write the row as it stood at 0202, before the message writer also stored proof.
+      const { db } = openOf(tx);
+      db.prepare(
+        `INSERT INTO messages (id, thread_id, role, source, origin, blocks, created_at)
+         VALUES (?, ?, 'bot', 'bot', 'agent', ?, 5)`,
+      ).run([source, threadId, JSON.stringify(typed(title))]);
+      mirrorMessage(db, source, typed(title));
       tx.prepare(
         `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state,
            origin, created_at, updated_at)

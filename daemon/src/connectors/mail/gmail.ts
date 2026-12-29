@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
+import { pageIn } from '../shared/api-reader.ts';
 import {
   type MailClient,
   type Provider,
@@ -9,6 +10,7 @@ import {
   eachOf,
   idIn,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -21,6 +23,7 @@ import {
   decodedWords,
   fileNameOf,
   isAutomatic,
+  isInlinePicture,
   isMarked,
   lineOf,
   linkedBy,
@@ -137,7 +140,7 @@ export class Gmail implements MailBackend {
     const query = { format: 'full', fields: FACTS };
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query);
     const parts = partsOf(objectIn(m, 'payload'));
-    return { ...headOf(m), attachments: parts.filter((p) => !isText(p)).flatMap(listed) };
+    return { ...headOf(m), attachments: parts.filter((p) => !isText(p)).flatMap((p) => listed(p)) };
   }
   async #ids(c: Credentials, query: Record<string, string>, limit: number): Promise<string[]> {
     const ids: string[] = [];
@@ -177,32 +180,50 @@ export class Gmail implements MailBackend {
     const w = await this.#read(c, id);
     // Google writes the owner's own labels as ids, and whoever asks for one knows its name.
     if (!w.labels.some((l) => OWN_LABEL.test(l))) return w;
-    const names = await this.labels(c);
+    const { names } = await this.labels(c);
     return { ...w, labels: w.labels.map((l) => names.get(l) ?? l) };
   }
   async #read(c: Credentials, id: string): Promise<Whole> {
     return this.#whole(c, await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { format: 'full' }));
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
-    const [m, names] = await Promise.all([
+    const [m, { names, ids }] = await Promise.all([
       this.#client.json(c, `${ME}/messages/${idIn(id)}`, {
         ...{ format: 'metadata', metadataHeaders: HEAD_LINES },
       }),
       this.labels(c),
     ]);
+    if (namesIn(m, 'labelIds') === null)
+      throw new XinuError('outcome_unknown', 'the mail service did not show the labels');
     const { from, subject, threadId, draft, away, labels } = headOf(m);
     return {
       ...{ from, subject, threadId, draft },
       place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
-      labels: labels.flatMap((l) => names.get(l) ?? []),
+      ...(ids === null || labels.some((l) => OWN_LABEL.test(l) && !names.has(l))
+        ? { labels: null }
+        : { labels: labels.flatMap((l) => names.get(l) ?? []), labelIds: ids }),
     };
   }
-  /** The labels that the owner has made, by their ids. Those of Google itself, such as that of the bin, are not among them. */
-  async labels(c: Credentials): Promise<Map<string, string>> {
-    const all = listIn(await this.#client.json(c, `${ME}/labels`), 'labels');
-    return new Map(
-      all.filter((l) => textIn(l, 'type') === 'user').map((l) => [textIn(l, 'id'), textIn(l, 'name')]),
-    );
+  /** A partial directory can supply names for display, but only an unambiguous one can prove a change. */
+  async labels(c: Credentials): Promise<{ names: Map<string, string>; ids: Map<string, string> | null }> {
+    const { items, isWhole } = pageIn(await this.#client.json(c, `${ME}/labels`), 'labels');
+    const names = new Map<string, string>();
+    const ids = new Map<string, string>();
+    let complete = isWhole;
+    for (const item of items) {
+      const type = textIn(item, 'type');
+      if (type === 'system') continue;
+      const id = textIn(item, 'id');
+      const name = textIn(item, 'name');
+      const key = name.toLowerCase();
+      if (type !== 'user' || !id.trim() || !name.trim() || names.has(id) || ids.has(key)) {
+        complete = false;
+        continue;
+      }
+      names.set(id, name);
+      ids.set(key, id);
+    }
+    return { names, ids: complete ? ids : null };
   }
   async thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
@@ -244,7 +265,7 @@ export class Gmail implements MailBackend {
       ...head,
       body: { ...body, cut },
       ...(list === null ? {} : { list }),
-      attachments: parts.filter((p) => !texts.includes(p)).flatMap(listed),
+      attachments: parts.filter((p) => !texts.includes(p)).flatMap((p) => listed(p, html)),
     };
   }
 
@@ -456,6 +477,8 @@ interface Part {
   data: string;
   size: number;
   isAttached: boolean;
+  disposition: string;
+  contentId: string;
 }
 const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
 const MOST_PARTS = 500;
@@ -477,11 +500,14 @@ function partsOf(payload: JsonObject | undefined): Part[] {
     }
     const body = objectIn(p, 'body');
     const said = valuesOf(lines, 'content-type')[0] ?? '';
+    const how = valuesOf(lines, 'content-disposition')[0] ?? '';
+    const disposition = /^\s*(attachment|inline)/i.exec(how)?.[1]?.toLowerCase() ?? '';
     out.push({
       ...{ type, name, charset: /charset\s*=\s*"?([\w:.-]+)/i.exec(said)?.[1] },
       ...{ id: textIn(body, 'attachmentId'), partId: textIn(p, 'partId'), data: textIn(body, 'data') },
       size: Number(body?.['size'] ?? 0),
-      isAttached: /^\s*attachment/i.test(valuesOf(lines, 'content-disposition')[0] ?? ''),
+      isAttached: disposition === 'attachment',
+      ...{ disposition, contentId: valuesOf(lines, 'content-id')[0] ?? '' },
     });
   }
   return out;
@@ -495,10 +521,15 @@ function filenameIn(lines: readonly HeaderLine[], given: string): string {
   const isRaw = said.includes(given) && !/\bname\*/i.test(said.replaceAll(/\bfilename\*/gi, 'name*'));
   return isRaw ? decodedWords(given) : given;
 }
-const listed = (p: Part): MailAttachment[] =>
+const listed = (p: Part, html: string | null = null): MailAttachment[] =>
   p.type.startsWith('multipart/') || (p.size === 0 && p.name === '' && p.id === '')
     ? []
-    : [{ id: p.partId, name: p.name === '' ? nameless(p.type) : p.name, mediaType: p.type, size: p.size }];
+    : [
+        {
+          ...{ id: p.partId, name: p.name === '' ? nameless(p.type) : p.name, mediaType: p.type },
+          ...{ size: p.size, ...(isInlinePicture(p, html) ? { isInline: true } : {}) },
+        },
+      ];
 /** What a part without a name is called. */
 export const nameless = (type: string): string =>
   type === 'message/rfc822' ? 'attached mail' : type.startsWith('image/') ? 'picture' : 'file without a name';

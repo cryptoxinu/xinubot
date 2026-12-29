@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { attentionModule } from './attention/module.ts';
+import { findersModule } from './finders/module.ts';
 import { attentionRulesModule } from './attention/rules.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
@@ -62,6 +63,8 @@ import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
+import { protectionModule } from './protection/module.ts';
+import { PROTECTION } from './protection/open.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
@@ -289,6 +292,8 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
+          // Who claims to be the owner or somebody they know, and what kind a file from outside really is.
+          ...(PROTECTION.open ? [{ module: protectionModule(), whenPaused: true as const }] : []),
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
@@ -369,6 +374,8 @@ export const modules = (o: {
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // What the bots notice by themselves (L91b), told by the way above.
+          { module: findersModule() },
           // How the owner decides, read from what they do (L98), above memory and the parts that hold those acts.
           { module: waysModule() },
         ]

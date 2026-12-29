@@ -431,15 +431,19 @@ function ownVoice(row: Record<string, unknown>): string[] {
   const texts = blocksOf(row).flatMap((b) => (b.type === 'text' ? [withoutStrange(b)] : []));
   return texts.length === 0 ? [] : [texts.join('\n').trim()];
 }
-/** The same of each message that this run has read, oldest first. */
-export const ownVoiceIn = (r: Reader, runId: string): { id: string; text: string; deviceId: string }[] =>
+/** The same of each message that this run has read, or just the messages named, oldest first. */
+export const ownVoiceIn = (
+  r: Reader,
+  from: string | { messageIds: readonly string[] },
+): { id: string; text: string; deviceId: string }[] =>
   r
     .prepare(
       `SELECT m.id AS message, m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
+       WHERE ${typeof from === 'string' ? 'm.run_id = ?' : 'm.id IN (SELECT value FROM json_each(?))'}
+         AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
          AND m.id NOT IN (${HIDDEN}) AND ${FROM_OWNER} ORDER BY m.n`,
     )
-    .all([runId])
+    .all([typeof from === 'string' ? from : JSON.stringify(from.messageIds)])
     .flatMap((row) =>
       ownVoice(row).map((text) => ({ id: String(row['message']), text, deviceId: String(row['id']) })),
     );

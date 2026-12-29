@@ -73,6 +73,8 @@ const TOGETHER =
 const BOTS =
   'Read and export your bots, suggest changes to them, and give one the picture that you sent for it';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const FINDS =
+  'See what it noticed by itself in your mail and calendars, and prepare or close it when you ask';
 const SYSTEMS =
   'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
@@ -226,6 +228,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.aim': TRACKERS,
   'errands.open': FORMS,
   'errands.plan': FORMS,
   'errands.ask': FORMS,
@@ -252,6 +255,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
   'schedule.alarm_kind': PLANS,
+  ...{ 'finds.list': FINDS, 'finds.why': FINDS, 'finds.act': FINDS },
   'systems.list': SYSTEMS,
   'systems.status': SYSTEMS,
   'systems.logs': SYSTEMS,

@@ -10,7 +10,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { connectMail, mailWorld, mayConnect, signIn, switchMail } from '../support/mail-daemon.ts';
-import { until } from '../support/model-lab.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { type Alone, DAY, HOUR, MINUTE, alone } from './lab.ts';
@@ -42,14 +42,18 @@ const notices = (x: Alone, code: string): string[] =>
 test('alone.clock: a routine works at each of its times though nobody opens a result, each comes as a push, and all is there on opening', async (t) => {
   const x = await routine(t);
   const DAYS = 12;
-  for (let day = 1; day <= DAYS; day += 1) assert.equal(await x.comes('shop'), 'done', `day ${day}`);
   const results = async () => (await x.heard()).filter((p) => p.body === FOUND);
-  await x.hears((p) => p.body === FOUND);
-  await until(
-    'the last went out',
-    () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0,
-  );
-  assert.equal((await results()).length, DAYS, 'one for each');
+  for (let day = 1; day <= DAYS; day += 1) {
+    assert.equal(await x.comes('shop'), 'done', `day ${day}`);
+    // A push lasts a day. Let this one reach the closed phone before jumping to tomorrow.
+    await untilTold(`the result of day ${day}`, async () => (await results()).length >= day).catch(() =>
+      assert.fail(`day ${day}: ${x.why()}`),
+    );
+    await x.sent();
+    assert.equal((await results()).length, day, 'one for each');
+    const [row] = x.d.rows("SELECT holds FROM automations WHERE slug = 'shop'");
+    assert.equal(row?.['holds'], '[]', `unopened results must not pause the routine on day ${day}`);
+  }
   assert.equal(notices(x, 'automation_unread').length, 1, 'it is asked once whether it is still wanted');
 
   await x.d.phone.resume();
