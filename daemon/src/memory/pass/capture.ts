@@ -89,6 +89,8 @@ export interface CaptureParts {
     reason: string,
     where: { threadId: string; messageId: string },
   ) => Promise<unknown>;
+  /** A card is answered and the first step of forgetting is recorded in the same transaction. */
+  forgetIn: (t: Tx, ...args: Parameters<CaptureParts['forget']>) => void;
   /** Writes a preference on pages that a bot begins with, as the owner has just wanted. */
   note: (t: Tx, fact: Fact, pages: string[], deviceId: string) => void;
   /** The reason why no model reads, for the health of the module; null when one does. */
@@ -637,77 +639,74 @@ export class Capture {
   /** The owner has answered one of the cards of this part. */
   async answered(cardId: string): Promise<void> {
     const { store, ledger } = this.#p;
-    let threadId = '';
-    /** In whose words the owner asked for what is forgotten. */
-    let messageId = '';
-    const refs = store().tx((t): string[] => {
-      const card = t
-        .prepare(
-          // That of a device in question waits like what it writes (R-541).
-          `SELECT body, thread_id, resolved_by FROM cards c WHERE id = ? AND state = 'resolved'
+    await Promise.try(() =>
+      store().tx((t): void => {
+        const card = t
+          .prepare(
+            // That of a device in question waits like what it writes (R-541).
+            `SELECT body, thread_id, resolved_by FROM cards c WHERE id = ? AND state = 'resolved'
              AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = c.resolved_by AND d.is_owners = 0)`,
-        )
-        .get([cardId]);
-      const asked = t
-        .prepare(`SELECT after FROM memory_audit a WHERE ${UNANSWERED} AND target = ?`)
-        .get([cardId]);
-      if (card === undefined || asked === undefined) return [];
-      threadId = String(card['thread_id']);
-      const thread = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
-      const g = { threadId, bot: String(thread?.['bot']) };
-      const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
-      const p = JSON.parse(String(asked['after'])) as Pending;
-      // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
-      if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return [];
-      const isMoot = whyMoot(t, cardId, answer) !== null;
-      ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
-      // The owner has read why with their answer (`gateway/asked.ts`).
-      if (isMoot) return [];
-      if (p.do === 'replace') {
-        if (answer !== REPLACE) return [];
-        const kept = ledger.write(t, p.fact);
-        t.append({
-          ...{ type: 'memory.kept', threadId },
-          payload: { threadId, messageId: p.messageId, refs: [kept.id] },
-        });
-        return [];
-      }
-      if (p.do === 'sheet') {
-        const fact = ledger.read(t, p.ref);
-        const pages = p.options[answer] ?? [];
-        if (fact !== null && fact.validTo === null && !ledger.isHidden(t, fact.id) && pages.length > 0)
-          this.#p.note(t, fact, pages, String(card['resolved_by']));
-        return [];
-      }
-      if (p.do === 'care') {
-        const acts = Object.values(p.options).flat();
-        const chosen = Object.hasOwn(p.options, answer) ? p.options[answer] : undefined;
-        if (chosen === undefined) {
-          for (const id of acts.flatMap((a) => a.over)) ledger.untie(t, id, p.beside);
-          return [];
+          )
+          .get([cardId]);
+        const asked = t
+          .prepare(`SELECT after FROM memory_audit a WHERE ${UNANSWERED} AND target = ?`)
+          .get([cardId]);
+        if (card === undefined || asked === undefined) return;
+        const threadId = String(card['thread_id']);
+        const thread = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+        const g = { threadId, bot: String(thread?.['bot']) };
+        const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
+        const p = JSON.parse(String(asked['after'])) as Pending;
+        // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
+        if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return;
+        const isMoot = whyMoot(t, cardId, answer) !== null;
+        ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
+        // The owner has read why with their answer (`gateway/asked.ts`).
+        if (isMoot) return;
+        if (p.do === 'replace') {
+          if (answer !== REPLACE) return;
+          const kept = ledger.write(t, p.fact);
+          t.append({
+            ...{ type: 'memory.kept', threadId },
+            payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+          });
+          return;
         }
-        const m = { id: p.messageId, runId: '', at: this.#p.clock.now() };
-        const refs = chosen.map((a) => {
-          const id = perform(t, ledger, g, a, m, true);
-          if (id === null) throw new XinuError('conflict', 'What I know has changed since.');
-          return id;
+        if (p.do === 'sheet') {
+          const fact = ledger.read(t, p.ref);
+          const pages = p.options[answer] ?? [];
+          if (fact !== null && fact.validTo === null && !ledger.isHidden(t, fact.id) && pages.length > 0)
+            this.#p.note(t, fact, pages, String(card['resolved_by']));
+          return;
+        }
+        if (p.do === 'care') {
+          const acts = Object.values(p.options).flat();
+          const chosen = Object.hasOwn(p.options, answer) ? p.options[answer] : undefined;
+          if (chosen === undefined) {
+            for (const id of acts.flatMap((a) => a.over)) ledger.untie(t, id, p.beside);
+            return;
+          }
+          const m = { id: p.messageId, runId: '', at: this.#p.clock.now() };
+          const refs = chosen.map((a) => {
+            const id = perform(t, ledger, g, a, m, true);
+            if (id === null) throw new XinuError('conflict', 'What I know has changed since.');
+            return id;
+          });
+          givesWay(t, ledger, p.beside, acts, refs);
+          t.append({ type: 'memory.kept', threadId, payload: { threadId, messageId: p.messageId, refs } });
+          return;
+        }
+        const ref = p.options[answer];
+        if (ref === undefined) return;
+        const messageId = p.messageId;
+        if (p.do === 'forget') return this.#p.forgetIn(t, [ref], SAID_SO, { threadId, messageId });
+        this.#told(t, ref, p.to, {
+          space: String(thread?.['space']),
+          id: p.messageId,
+          at: this.#p.clock.now(),
         });
-        givesWay(t, ledger, p.beside, acts, refs);
-        t.append({ type: 'memory.kept', threadId, payload: { threadId, messageId: p.messageId, refs } });
-        return [];
-      }
-      const ref = p.options[answer];
-      if (ref === undefined) return [];
-      messageId = p.messageId;
-      if (p.do === 'forget') return [ref];
-      this.#told(t, ref, p.to, {
-        space: String(thread?.['space']),
-        id: p.messageId,
-        at: this.#p.clock.now(),
-      });
-      return [];
-    });
-    if (refs.length > 0) await this.#p.forget(refs, SAID_SO, { threadId, messageId });
+      }),
+    );
   }
   /** Answers that came while nobody listened. */
   async redoAnswers(): Promise<void> {

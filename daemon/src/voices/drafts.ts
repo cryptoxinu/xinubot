@@ -80,6 +80,8 @@ export interface Drafts {
   ): { rev: number };
   /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
   mayGoAgain(t: Tx, accountId: string): void;
+  /** Ends a held draft after the owner answered its thread elsewhere. */
+  withdraw(t: Tx, d: Draft): void;
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
@@ -475,6 +477,14 @@ export class StoredDrafts implements Drafts {
        WHERE state IN ('open', 'prepared')
          AND (run_id = ?2 OR context ->> '$.step' IN (SELECT id FROM steps WHERE run_id = ?2))`,
     ).run([lastEvent(t), runId]);
+  }
+
+  withdraw(t: Tx, d: Draft): void {
+    const now = this.changes(t, d, 'discard');
+    const context = without(now.context, 'toGo', 'notSent', 'canSend', 'copies');
+    const ended = { ...now, context, state: 'discarded' as const, rev: now.rev + 1 };
+    const { body } = this.save(t, ended, { card: 'later' });
+    t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: null });
   }
 
   /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */

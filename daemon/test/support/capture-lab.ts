@@ -5,6 +5,7 @@ import { Capture, type OwnerWords, type Teaching } from '../../src/memory/pass/c
 import { REPLACE, question } from '../../src/memory/pass/apply.ts';
 import type { AnswerSink } from '../../src/memory/pass/on-cards.ts';
 import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
+import type { Tx } from '../../src/store/index.ts';
 import type { Fact } from '../../src/memory/types.ts';
 import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -217,6 +218,13 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
     settle: () => undefined,
     ratio: () => null,
   };
+  const forgetIn = (tx: Tx, refs: string[]): void => {
+    putTombstone(tx, {
+      ...{ id: s.newId('tmb'), kind: 'fact', reason: '', mode: 'suppress', at: s.clock.now() },
+      match: matchOf(tx, refs),
+    });
+    s.forgotten.push(refs);
+  };
   s.again = () =>
     new Capture({
       ...{ clock: s.clock, log: () => s.log, store: () => s.store, ledger: s.ledger },
@@ -237,14 +245,9 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         promises: null,
       },
       shared: (space, predicate) => s.sharedKinds.has(`${space}/${predicate}`),
+      forgetIn,
       forget: (refs) => {
-        s.forgotten.push(refs);
-        s.store.tx((tx) =>
-          putTombstone(tx, {
-            ...{ id: s.newId('tmb'), kind: 'fact', reason: '', mode: 'suppress', at: s.clock.now() },
-            match: matchOf(tx, refs),
-          }),
-        );
+        s.store.tx((tx) => forgetIn(tx, refs));
         return Promise.resolve();
       },
       note: () => undefined,

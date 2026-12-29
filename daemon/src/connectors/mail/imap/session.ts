@@ -65,6 +65,8 @@ export class Session {
   readonly #reader: Reader;
   readonly #clock: Clock;
   readonly #signal: AbortSignal | undefined;
+  #beforeCommand: (() => void) | undefined;
+  #selected: { raw: string; at: Opened } | undefined;
   #n = 0;
   #isLate = false;
 
@@ -80,7 +82,13 @@ export class Session {
   /** Connects and signs in. `names`: the forms in which this server may want the name; the first that works counts. */
   static async open(
     p: SessionParts,
-    a: { host: string; names: readonly string[]; password: string; signal?: AbortSignal },
+    a: {
+      host: string;
+      names: readonly string[];
+      password: string;
+      beforeCommand?: () => void;
+      signal?: AbortSignal;
+    },
   ): Promise<Session> {
     const { host, names, password, signal } = a;
     const socket = await p.dialer().connect(host, PORT, {
@@ -92,6 +100,7 @@ export class Session {
     tls.on('error', () => undefined);
     socket.on('error', () => tls.destroy());
     const s = new Session(tls, p.clock, signal);
+    s.#beforeCommand = a.beforeCommand;
     try {
       await s.#timed(async () => {
         const hello = textOf(await s.#reader.answer());
@@ -131,6 +140,9 @@ export class Session {
   }
   /** Every further question is about this one. */
   async examine(raw: string): Promise<Opened> {
+    // A bounded read never selects a mailbox for writing or changes its contents.
+    if (this.#selected?.raw === raw) return this.#selected.at;
+    this.#selected = undefined;
     const now: { validity: string; next: number | null; count: number } = {
       ...{ validity: '', next: null, count: 0 },
     };
@@ -147,6 +159,7 @@ export class Session {
       },
     );
     if (now.validity === '') throw new XinuError('provider_error', 'the mail service names no mailbox');
+    if (this.#beforeCommand !== undefined) this.#selected = { raw, at: now };
     return now;
   }
   /** The numbers of those that match, the oldest first. */
@@ -229,6 +242,7 @@ export class Session {
     each: (v: Value[]) => void = () => undefined,
     status: (line: string) => void = () => undefined,
   ): Promise<void> {
+    this.#beforeCommand?.();
     const tag = `x${(this.#n += 1)}`;
     await this.#timed(async () => {
       const [first, ...rest] = piecesOf(tag, verb, args);
