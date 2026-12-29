@@ -119,11 +119,13 @@ export interface NearQuestion extends ServiceAsk {
 }
 /**
  * `most`: of a volume, what it may not go above; without it the owner has named this one. `isNight`: what plays along is
- * held down by night as well. `isOrdered`: the owner ordered it, so nothing that plays along holds it back.
+ * held down by night as well. `isOrdered`: the owner ordered it, so nothing that plays along holds it back. `isRule`: a
+ * rule that they have set does it, so one that plays along and is silent does not either.
  */
 export type MakerAct = Requests['act']['params'] & {
   most?: number;
   isOrdered?: true;
+  isRule?: true;
   isNight?: true;
   request?: object;
   requireGroup?: string | null;
@@ -538,6 +540,7 @@ export class Accounts {
               ...(m.requireGroup === undefined ? {} : { requireGroup: m.requireGroup }),
               request: m.request,
               ...(m.isOrdered === undefined ? {} : { isOrdered: m.isOrdered }),
+              ...(m.isRule === undefined ? {} : { isRule: m.isRule }),
             }),
           ),
         );

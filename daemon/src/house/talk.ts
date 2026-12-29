@@ -252,7 +252,8 @@ export class HouseTalk {
   }
 
   /** Sets back what could be seen before the act, as one act. */
-  #undo(t: Tx, cardId: string, { undo }: HouseCard, cause: Cause): HouseCard {
+  #undo(t: Tx, cardId: string, body: HouseCard, cause: Cause): HouseCard {
+    const { undo } = body;
     if (undo === undefined) throw new XinuError('invalid_argument', 'there is nothing to take back');
     if (undo.until <= this.#p.clock.now())
       throw new XinuError('conflict', 'the time to take it back is over');
@@ -262,10 +263,10 @@ export class HouseTalk {
       sent: 'Setting it back.',
       done: (all: readonly Happened[]) => setBackLine(all.filter((h) => old.has(h.part.id))),
     };
-    const { targets, volumes } = setBack(t, undo.before);
+    const { targets, ...rest } = setBack(t, cardId, body);
     const groups = [{ targets, says }];
     let final: HouseCard | null = null;
-    this.#doings.begin(t, { groups, cause, undo: { volumes } }, (c) => {
+    this.#doings.begin(t, { groups, cause, undo: rest }, (c) => {
       final = houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }).body;
       return cardId;
     });

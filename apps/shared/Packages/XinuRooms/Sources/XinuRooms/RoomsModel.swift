@@ -468,8 +468,14 @@ public final class RoomsModel {
   private func finish(
     _ id: PartId, _ ask: Asked, _ outcome: HouseActOutcome?, words: String?
   ) {
-    guard asked[id] == ask else { return }
     let words = outcome?.words ?? words
+    guard asked[id] == ask else {
+      // The speaker can say that it plays before the answer is here. What else came of it is said all the same.
+      if isFollowed, asked[id] == nil, outcome?.result == .confirmed, let words, !words.isEmpty {
+        say(.done(words), of: id, media: .done)
+      }
+      return
+    }
     switch outcome?.result.rawValue {
     case "confirmed":
       end(id)

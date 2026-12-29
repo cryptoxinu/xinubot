@@ -60,20 +60,18 @@ export class MediaTalk {
     if (speakers.length === 0) return 'pass';
     const said = ctx.read((r) => mediaSaid(m.words, house.view(r), new Set(speakers.map((p) => p.id))));
     const last = ctx.read((r) => this.#lastBefore(r, m));
-    // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything.
+    // "Quieter" by itself needs no talk before it while something plays. "Next one" and "skip it" can mean a task just as
+    // well: once something else was said, a model reads them, which knows the talk.
     const isAlone = said?.isLoose === true && last?.isJustSaid !== true;
-    const { do: does } = said?.wish ?? { do: null };
-    // Once something else was said "next one" is about the music for as long as it plays, and "continue" is not.
-    if (said === null || (isAlone && does !== 'step' && (does !== 'next' || last === null))) return 'pass';
+    if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
     await this.#look(speakers);
     const found = ctx.read((r) => {
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
       const all = readParts(r).filter(isSpeaker);
       const playing = all.filter(isPlaying).map((p) => p.id);
       const mine = last?.isJustSaid === true || last?.parts.some((id) => playing.includes(id)) ? last : null;
-      const isNobodys = isAlone && (does === 'next' ? mine === null : playing.length === 0);
       return {
-        plan: isNobodys ? null : planOf(said, all, mine),
+        plan: isAlone && playing.length === 0 ? null : planOf(said, all, mine),
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
         isFree: worksByMode(r, { bot: m.bot }),

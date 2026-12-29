@@ -126,6 +126,46 @@ test('daemon.rule_next: a skip whose answer is lost is asked for once, and the o
   assert.match(String(card?.['body']), /did not answer/);
 });
 
+test('daemon.rule_next: a speaker that could not be reached at all is asked again, and the title goes one further', async (t) => {
+  const { d, make, run, skips, gate, lead } = await rooms(t, 'apart');
+  const slug = await make('Arrival music', 'i_arrive', [lead]);
+  const silent = () => Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
+  gate.reply = (ref) => (ref === lead.ref ? silent() : undefined);
+  await run(slug);
+  const ends = () => d.rows("SELECT result FROM house_log WHERE cause LIKE 'rule:%'").map((r) => r['result']);
+  await until('it was not reached', () => ends()[0] === 'no_answer');
+  assert.equal(skips(), 0);
+  delete gate.reply;
+  await until('the next try is done', () => ends()[1] === 'confirmed', 40_000);
+  assert.deepEqual([skips(), lead.at], [1, 1]);
+});
+
+test('daemon.rule_next: a room that was silent while the other one of its group skipped does not skip once more', async (t) => {
+  const { d, make, run, skips, gate, lead, member } = await rooms(t);
+  const slug = await make('Arrival music', 'i_arrive');
+  const silent = () => Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
+  gate.reply = (ref) => (ref === member.ref ? silent() : undefined);
+  await run(slug);
+  await until('the title has changed', () => skips() === 1);
+  delete gate.reply;
+  await until('the rule is over', () => d.rows("SELECT 1 FROM occurrences WHERE state = 'due'").length === 0);
+  assert.deepEqual([skips(), lead.at], [1, 1]);
+  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
+  assert.match(String(card?.['body']), /Bath speaker did not answer/);
+});
+
+test('daemon.rule_next: a rule starts beside a silent room of the group, and its card names that room', async (t) => {
+  const { d, make, run, skips, memberLost, lead } = await rooms(t);
+  const slug = await make('Arrival music', 'i_arrive', [lead]);
+  lead.play = 'PAUSED_PLAYBACK';
+  memberLost.add('GetVolume');
+  await run(slug);
+  await until('it has begun', () => skips() === 1);
+  await until('the rule is over', () => d.rows("SELECT 1 FROM occurrences WHERE state = 'due'").length === 0);
+  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
+  assert.match(String(card?.['body']), /Arrival music.* ran\. .*I couldn't check how loud Bath speaker is\./);
+});
+
 test('daemon.rule_next: a restart in the middle of a skip does not skip again', async (t) => {
   const { d, make, run, log, skips, gate, lead, restart } = await rooms(t);
   const slug = await make('Arrival music', 'i_arrive');

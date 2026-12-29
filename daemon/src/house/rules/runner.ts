@@ -124,6 +124,9 @@ export class Runs {
 
     const start = clock.now();
     const failed: Happened[] = [];
+    // Done, and with something that the owner hears: a room beside it was silent or was turned down.
+    const noted: Happened[] = [];
+    let skips: string[] = [];
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
@@ -133,7 +136,8 @@ export class Runs {
         if (!this.#stands(t, i, params)) return null;
         const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
-        const targets = this.#open(t, mine, cause, first);
+        skips = all.filter(isNext).map((x) => x.part);
+        const targets = this.#open(t, mine, { cause, first, skips });
         const s = house.start(t, targets, cause);
         if (n === 1 && !hasBegun) this.#beside(t, i, rule, { cause, isFirst: first === null });
         return s;
@@ -144,21 +148,24 @@ export class Runs {
         break;
       }
       await house.ended(started);
-      const ended = store().readTx((r) =>
-        started.steps.flatMap(({ target, outcome, row }): Happened[] => {
+      const { ended, isSkipped } = store().readTx((r) => ({
+        ended: started.steps.flatMap(({ target, outcome, row }): Happened[] => {
           const part = readPart(r, target.part);
           const end = outcome ?? (row === null ? null : house.acts.outcomeOf(row, r));
           return part === null || end === null
             ? []
             : [{ part, ability: target.ability, value: target.value, outcome: end }];
         }),
-      );
+        isSkipped: hasSkipped(r, cause, skips),
+      }));
       const isSilent = ({ outcome }: Happened): boolean =>
         outcome?.result === 'no_answer' || outcome?.result === 'away';
       const isFailed = ({ outcome }: Happened): boolean =>
         outcome?.result === 'refused' || outcome?.result === 'failed';
-      silent = ended.filter((h) => isSilent(h) && !isNext(h));
-      failed.push(...ended.filter((h) => isFailed(h) || (isSilent(h) && isNext(h))));
+      const isLeft = (h: Happened): boolean => isNext(h) && isSkipped;
+      silent = ended.filter((h) => isSilent(h) && !isLeft(h));
+      failed.push(...ended.filter((h) => isFailed(h) || (isSilent(h) && isLeft(h))));
+      noted.push(...ended.filter((h) => h.outcome?.result === 'confirmed' && h.outcome.words !== undefined));
       const left = start + n * TRY_MS - clock.now();
       const isOver = n === TRIES || clock.now() - start >= TRIES * TRY_MS;
       if (silent.length === 0 || isOver) {
@@ -168,9 +175,9 @@ export class Runs {
       again = new Set(silent.map((h) => keyOf({ part: h.part.id, ability: h.ability })));
       if (left > 0) await pause(clock, left, signal);
     }
-    if (failed.length === 0) return { result: 'nothing' };
+    if (failed.length + noted.length === 0) return { result: 'nothing' };
     return {
-      ...report(store().readTx((r) => this.#toldOf(r, i, failed))),
+      ...report(store().readTx((r) => this.#toldOf(r, i, failed, noted))),
       ...(failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
     };
   };
@@ -210,9 +217,13 @@ export class Runs {
 
   /**
    * What is still to be done: not what this start has done already, and nothing that somebody has set since, for his hand
-   * counts more than a step that comes later (R-482, point 5).
+   * counts more than a step that comes later (R-482, point 5). `skips`: all that it asks for the next title.
    */
-  #open(t: Tx, targets: readonly Target[], cause: Cause, first: string | null): Target[] {
+  #open(
+    t: Tx,
+    targets: readonly Target[],
+    { cause, first, skips }: { cause: Cause; first: string | null; skips: readonly string[] },
+  ): Target[] {
     const own = [cause, ...(first === null ? [] : [`rule:${first}`])];
     this.#p.house.acts.noteTurns(
       t,
@@ -220,14 +231,15 @@ export class Runs {
     );
     const done = t.prepare(
       `SELECT 1 AS n FROM house_log
-       WHERE cause = ? AND part_id = ? AND ability = ? AND (result = 'confirmed' OR ?)`,
+       WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
     );
+    const isSkipped = hasSkipped(t, cause, skips);
     const since = t.prepare(
       `SELECT 1 AS n FROM house_log WHERE part_id = ?1 AND id > ?2 AND result IN ('told', 'confirmed', 'sent')
          AND ability IN (SELECT value FROM json_each(?3)) AND cause NOT IN (SELECT value FROM json_each(?4)) LIMIT 1`,
     );
     return targets.filter(({ part, ability, value }) => {
-      if (done.get([cause, part, ability, isNext({ value }) ? 1 : 0]) !== undefined) return false;
+      if (isNext({ value }) ? isSkipped : done.get([cause, part, ability]) !== undefined) return false;
       const from = idsOf(t, own, part);
       if (from === null) return true;
       const alike = LIGHT.includes(ability) ? LIGHT : [ability];
@@ -266,9 +278,10 @@ export class Runs {
   }
 
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
-  #toldOf(r: Reader, i: Named, failed: readonly Happened[]): Told[] {
+  #toldOf(r: Reader, i: Named, failed: readonly Happened[], noted: readonly Happened[] = []): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
-    const [watched, others] = [failed.filter(isWatched), failed.filter((h) => !isWatched(h))];
+    const watched = failed.filter(isWatched);
+    const others = [...noted, ...failed.filter((h) => !isWatched(h))];
     const name = this.#nameIn(r, i);
     return [
       ...(watched.length === 0
@@ -310,10 +323,18 @@ export class Runs {
 }
 
 /**
- * It is asked for once and never again: a title that was skipped without a word would be two. So its silence is told like
- * a refusal, and after a restart what was asked counts as done.
+ * It is asked for once: a title that was skipped without a word would be two. So once a request for it has gone out its
+ * silence is told like a refusal, and after a restart what was asked counts as done.
  */
 const isNext = ({ value }: Pick<Happened, 'value'>): boolean => value === 'next';
+/** One of these rooms was asked for it by this start. For all of them then: they may play the same. */
+const hasSkipped = (r: Reader, cause: Cause, rooms: readonly string[]): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM house_log WHERE cause = ? AND ability = 'media' AND t_out IS NOT NULL
+         AND part_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    )
+    .get([cause, JSON.stringify(rooms)]) !== undefined;
 
 /** What closes a way into the house or shuts a thing off. */
 const isWatched = ({ part, ability, value }: Happened): boolean =>

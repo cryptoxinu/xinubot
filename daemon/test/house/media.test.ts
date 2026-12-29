@@ -279,20 +279,22 @@ test('house.media.talk: a word that can mean anything is about music only where 
   assert.equal(await h.hears('next'), true, 'now it is spoken of');
   assert.deepEqual(h.did.splice(0), [[BATH, 'next']]);
   await h.clock.advance(31 * 60_000);
-  assert.equal(await h.hears('next'), true, 'and it is for as long as it plays');
+  assert.equal(await h.hears('next'), false, 'and half an hour later it can be anything again');
+  assert.equal(await h.hears('next song'), true);
   h.is(3, { play: 'paused' });
   await h.clock.advance(20);
   assert.equal(await h.hears('next'), true, 'right after it, also when it has ended');
   assert.equal(h.last().body.line, NOTHING_PLAYS);
 });
 
-test('house.media.talk: once something else was said, "next one" is about the last speaker while it plays, and "continue" is not', async (t) => {
+test('house.media.talk: once something else was said, "next one" can mean the next task, and "next song" is about the last speaker', async (t) => {
   const h = await musicHouse(t);
   for (const isPlaying of [true, false])
     for (const [words, value] of [
-      ['next one', 'next'],
-      ['skip it', 'next'],
+      ['next one', null],
+      ['skip it', null],
       ['continue', null],
+      ['next song', 'next'],
     ] as const) {
       const how = `${words}, ${isPlaying ? 'while it plays' : 'once it is over'}`;
       assert.equal(await h.hears('play some music in the kitchen'), true);
@@ -302,9 +304,8 @@ test('house.media.talk: once something else was said, "next one" is about the la
       await h.clock.advance(20);
       assert.equal(await h.hears('what is on my list today?'), false);
       h.did.length = 0;
-      const isAboutIt = isPlaying && value !== null;
-      assert.equal(await h.hears(words), isAboutIt, how);
-      assert.deepEqual(h.did, isAboutIt ? [[KITCHEN, value]] : [], how);
+      assert.equal(await h.hears(words), value !== null, how);
+      assert.deepEqual(h.did, value === null ? [] : [[isPlaying ? KITCHEN : LIVING, value]], how);
       await h.clock.advance(4_000);
     }
 });

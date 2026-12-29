@@ -233,6 +233,24 @@ import XinuSync
     #expect(house.look(bedroom).line == words)
   }
 
+  @Test func whatElseCameOfAPlayIsSaidAlsoWhenTheSpeakerWasFaster() async throws {
+    let house = try await open()
+    let id = house.id(bedroom)
+    let words = "Bath speaker turned down to 50."
+    house.host.answer = nil
+    house.host.ending = nil
+    house.model.tap(id)
+    house.host.tell(id) { sounds(&$0, ["play": .string("playing"), "title": .string("Song")]) }
+    try await eventually("the speaker ended the tap") { house.model.asked[id] == nil }
+    #expect(!house.look(bedroom).isNote)
+    house.host.answer = HouseActAnswer(outcomes: [
+      HouseActOutcome(
+        part: id, result: .confirmed, at: SampleHouse.evening + 500, words: words)
+    ])
+    try await eventually("the words are there") { house.look(bedroom).line == words }
+    #expect(house.look(bedroom).look == .on)
+  }
+
   @Test func aFailedPlayFallsBackToTheAnswerThenTheSpeaker() async throws {
     let house = try await open()
     let id = house.id(bedroom)

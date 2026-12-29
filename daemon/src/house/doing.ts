@@ -1,4 +1,4 @@
-import type { HouseActOutcome, HouseBefore } from '@xinu/proto';
+import type { HouseActOutcome, HouseBefore, HouseCard } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -12,7 +12,7 @@ import { type CutOff, askedIn } from './results.ts';
 import { groupOf } from './plays-with.ts';
 import { type PartRow, readPart } from './rows.ts';
 import { stepIn, volumeIn } from './volume.ts';
-import { asLoudAs, cutOff, isOffNow, replaced, together } from './words.ts';
+import { asLoudAs, cutOff, isOffNow, keepsVolume, replaced, together } from './words.ts';
 
 /** Things that are done by one wish. `says`: of a scene, or of what is set back, which is no one value for all. */
 export interface Group {
@@ -28,8 +28,8 @@ export interface Doing {
   groups: readonly Group[];
   cause: Cause;
   also?: string;
-  /** Undo is not itself undone. A speaker may still have to get its volume back. */
-  undo?: { volumes: Volumes };
+  /** Undo is not itself undone. A speaker may still have to get its volume back. `left`: whose volume it leaves. */
+  undo?: { volumes: Volumes; left: readonly Target[] };
   taintSource?: string;
 }
 /** The volumes that wait until this part has confirmed the first act of "Undo": its own, and of those that play along. */
@@ -59,6 +59,7 @@ export class Doings {
   begin(t: Tx, d: Doing, put: (c: CardParts) => string): { started: Started; cardId: string } {
     const targets = d.groups.flatMap((g) => g.targets);
     const started = this.#p.house.start(t, targets, d.cause);
+    for (const x of d.undo?.left ?? []) this.#leaves(t, started, x);
     for (const { scene } of d.groups) if (scene !== undefined) this.#p.house.sceneRan(t, scene, d.cause);
     const f = { ...d, started, until: this.#p.clock.now() + UNDO_MS };
     const cardId = put(this.#bodyOf(t, f));
@@ -146,7 +147,12 @@ export class Doings {
         `SELECT max(id) AS id FROM house_log WHERE part_id = ? AND ability = 'media' AND t_in IS NOT NULL`,
       );
       const isNewer = (id: string): boolean => Number(latest.get([id])?.['id'] ?? 0) > row;
-      const others = volumes.filter((v) => v !== own && !isNewer(v.part));
+      const others = volumes.flatMap((v) => {
+        if (v === own) return [];
+        if (!isNewer(v.part) && isAlong(t, v.part, part.id)) return [inGroupOf(part, v)];
+        this.#leaves(t, f.started, v);
+        return [];
+      });
       if (own === undefined) return this.#restore(t, cardId, f, others);
       if (isNewer(target.part)) {
         step.outcome = { ...end, result: 'replaced', words: replaced(part.name) };
@@ -181,6 +187,23 @@ export class Doings {
       if (s.target.part === target.part) f.started.steps[index] = s;
       else f.started.steps.push(s);
     await this.#p.house.ended(next);
+    // Those that play along are looked at once more when it goes out. One that has left them meanwhile keeps what it has.
+    this.#p.store().readTx((r) => {
+      for (const s of next.steps) {
+        const end = s.row === null ? null : this.#p.house.acts.outcomeOf(s.row, r);
+        const name = readPart(r, s.target.part)?.name;
+        if (s.target.part !== target.part && end?.result === 'refused' && name !== undefined)
+          s.outcome = { ...end, words: keepsVolume(name) };
+      }
+    });
+  }
+  /** The line says of whom the volume is not set back. */
+  #leaves(r: Reader, started: Started, target: Target): void {
+    const part = readPart(r, target.part);
+    if (part === null) return;
+    const words = keepsVolume(part.name);
+    const outcome = { part: part.id, result: 'replaced' as const, at: this.#p.clock.now(), words };
+    started.steps.push({ target, outcome, row: null });
   }
   #restore(t: Tx, cardId: string, f: Followed, volumes: readonly Target[]): Started {
     const started = this.#p.house.start(t, volumes, f.cause);
@@ -218,7 +241,7 @@ function loudOf(
     if (ceiling === undefined || part === null || (outcome !== null && outcome.result !== 'confirmed'))
       return [];
     const now = volumeIn(stateOf(part.state, 'media')?.value) ?? 0;
-    const isAtTop = stepIn(target.value) > 0 && outcome !== null && now >= ceiling.volume;
+    const isAtTop = stepIn(target.value) > 0 && outcome !== null && now === ceiling.volume;
     return isCut === true || isAtTop ? [asLoudAs(ceiling.volume, ceiling.isNight)] : [];
   });
   return [...new Set(lines)].map((l) => ` ${l}`).join('');
@@ -249,12 +272,32 @@ const isAlong = (r: Reader, id: string, other: string): boolean => {
   const part = readPart(r, id);
   return part !== null && groupOf(part).includes(other);
 };
+/** A volume that is set only while the speaker still plays with this one. */
+const inGroupOf = ({ via }: PartRow, x: Target): Target =>
+  via === undefined ? x : { ...x, requireGroup: via.ref };
+/** Something was asked of this speaker after all that the card is about. */
+const isAskedSince = (r: Reader, cardId: string, part: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM house_log WHERE part_id = ? AND ability = 'media' AND t_in IS NOT NULL
+         AND id > (SELECT max(id) FROM house_log WHERE card_id = ?) LIMIT 1`,
+    )
+    .get([part, cardId]) !== undefined;
 /**
  * What has to be asked to have the parts as they could be seen before, in an order in which nothing lights up on the
  * way: what was off is switched off first and takes the rest in the dark, and what was on gets its light last. Nothing
- * that needs a signature is among it (rule 28).
+ * that needs a signature is among it (rule 28). `left`: speakers that were only turned down because another one began to
+ * play, and that play elsewhere by now or were asked for something else since.
  */
-export function setBack(r: Reader, before: readonly HouseBefore[]) {
+export function setBack(r: Reader, cardId: string, { parts, undo }: Pick<HouseCard, 'parts' | 'undo'>) {
+  const before = undo?.before ?? [];
+  const asked = new Set([
+    ...parts.map((p) => String(p.id)),
+    ...r
+      .prepare('SELECT DISTINCT part_id FROM house_log WHERE card_id = ?')
+      .all([cardId])
+      .map((row) => String(row['part_id'])),
+  ]);
   const volumes = new Map<string, Target[]>();
   const targets = [...new Set(before.map((b) => String(b.part)))].flatMap((id): Target[] => {
     const part = readPart(r, id);
@@ -282,14 +325,30 @@ export function setBack(r: Reader, before: readonly HouseBefore[]) {
   });
   // One that was turned down because the other began to play gets its volume back once that one is still again.
   const stops = targets.filter((x) => x.value === 'paused').map((x) => x.part);
-  const waits = targets.filter((x) => {
+  const left: Target[] = [];
+  const now = targets.flatMap((x): Target[] => {
+    if (volumeIn(x.value) === undefined) return [x];
     const lead = stops.find((id) => id !== x.part && isAlong(r, x.part, id));
-    if (volumeIn(x.value) === undefined || lead === undefined) return false;
+    if (!asked.has(x.part)) {
+      // Where nothing began to play after all there is nothing to wait for.
+      const still = lead ?? [...asked].find((id) => isAlong(r, x.part, id) && isStill(r, id));
+      const other = still === undefined ? null : readPart(r, still);
+      if (other === null || isAskedSince(r, cardId, x.part)) {
+        left.push(x);
+        return [];
+      }
+      if (lead === undefined) return [inGroupOf(other, x)];
+    }
+    if (lead === undefined) return [x];
     volumes.set(lead, [...(volumes.get(lead) ?? []), x]);
-    return true;
+    return [];
   });
-  return { targets: targets.filter((x) => !waits.includes(x)), volumes };
+  return { targets: now, volumes, left };
 }
+const isStill = (r: Reader, id: string): boolean => {
+  const media = stateOf(readPart(r, id)?.state ?? [], 'media')?.value;
+  return typeof media === 'object' && media !== null && !Array.isArray(media) && media['play'] === 'paused';
+};
 
 /** The cards of acts that a restart cut off: what is known, and that the rest is not. Nothing unknown is taken back. */
 export function mendCards(t: Tx, cut: readonly CutOff[]): void {

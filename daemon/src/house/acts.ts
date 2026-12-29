@@ -143,6 +143,7 @@ interface Pending extends Target, Wish {
   over?: number;
 }
 type Answer = Pick<MakerDone, 'result' | 'at' | 'words'> & {
+  isUnasked?: true;
   lowered?: readonly { part: string; from: number }[];
 };
 
@@ -293,8 +294,8 @@ export class Acts {
 
   /**
    * What a speaker is not set above: what the owner allows, and by night half of it for what they did not order. A number
-   * that they name counts as it is, and so does "quieter": undefined. What they only start keeps the volume that they gave
-   * it.
+   * that they name counts as it is, and so do "quieter" and a "louder" that begins above the limit: undefined. What they
+   * only start keeps the volume that they gave it.
    */
   #ceilingOf(t: Tx, part: PartRow, value: Value, ordered: boolean): Ceiling | undefined {
     const volume = loudestOf(part.limits);
@@ -304,7 +305,11 @@ export class Acts {
         : { volume: byNight(volume), isNight: true };
     const step = stepIn(value);
     if (volumeIn(value) !== undefined || step < 0) return undefined;
-    return { volume: step > 0 ? volume : Math.max(volume, levelOf(t, part.id)) };
+    if (step > 0) {
+      const now = volumeIn(stateOf(part.state, 'media')?.value) ?? 0;
+      return now > volume ? undefined : { volume };
+    }
+    return { volume: Math.max(volume, levelOf(t, part.id)) };
   }
 
   /** A late tap loses only to one that undoes it. Every step and every Next counts. */
@@ -481,6 +486,7 @@ export class Acts {
     let why: string | undefined;
     let also: readonly Setting[] = [];
     let lowered: Answer['lowered'];
+    let isUnasked: Answer['isUnasked'];
     try {
       const { part, ability, value, quiet, most, isNight, isOrdered: ordered } = p;
       const deadlineMs = p.waitMs - REST_MS;
@@ -490,6 +496,7 @@ export class Acts {
         also = [],
         words: why,
         lowered,
+        isUnasked,
       } = await this.#o.send({
         ...{ part, ability, value, deadlineMs },
         ...(p.request === undefined ? {} : { request: p.request }),
@@ -498,6 +505,7 @@ export class Acts {
         ...(most === undefined ? {} : { most }),
         ...(isNight === undefined ? {} : { isNight }),
         ...(ordered === undefined ? {} : { isOrdered: ordered }),
+        ...(p.cause.startsWith('rule:') ? { isRule: true as const } : {}),
       }));
     } catch (e) {
       if (!(e instanceof XinuError) || !EXPECTED.has(e.code)) this.#o.log().error('house.act_failed', e);
@@ -508,6 +516,9 @@ export class Acts {
     const newer = this.#beside.has(p) ? this.#pending.get(key(p.part, p.ability)) : undefined;
     for (const l of lowered ?? []) noteLowered(p, l);
     if (why !== undefined) p.note = why;
+    // The thing was never asked, so it may be asked again.
+    if (isUnasked === true)
+      this.#o.store().tx((t) => t.prepare('UPDATE house_log SET t_out = NULL WHERE id = ?').run([p.id]));
     if (result === 'sent') p.heardAt = at;
     else this.#settle(p, result, why);
     const now = this.#o.clock.now();

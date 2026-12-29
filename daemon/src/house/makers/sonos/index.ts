@@ -83,6 +83,8 @@ export interface SonosWish {
   requireGroup?: string | null;
   /** The owner ordered it: a speaker that plays along and stays loud or silent is named, and holds nothing back. */
   isOrdered?: true;
+  /** A rule that the owner has set does it: one that is silent is named and holds nothing back, one that is loud does. */
+  isRule?: true;
 }
 /** One that was turned down before anything began to sound. */
 export interface Lowered {
@@ -93,13 +95,14 @@ export interface Lowered {
 }
 /**
  * `others`: more speakers than this one are something else now. `words`: why it could not be done, or what else came of
- * it. `lowered`: what "Undo" has to turn up again.
+ * it. `lowered`: what "Undo" has to turn up again. `isUnasked`: no request for the next title has gone out.
  */
 export type SonosDone = Omit<Done, 'result'> & {
   result: Said | 'failed';
   others?: true;
   words?: string;
   lowered?: readonly Lowered[];
+  isUnasked?: true;
 };
 class CannotDo extends Error {}
 class PartialStart extends Error {}
@@ -110,9 +113,11 @@ interface Changes {
   lower: Map<string, Lowered>;
   unsure: Map<string, string>;
   station?: 'selected' | 'uncertain';
+  /** The next title was asked for, whatever came of it. */
+  isSkipping?: true;
 }
 type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number>; left: Left };
-/** Of an order of the owner: those that play all the same, too loud or without a word on how loud they are. */
+/** Of an order or a rule of the owner: those that play all the same, too loud or without a word on how loud they are. */
 interface Left {
   loud: string[];
   silent: string[];
@@ -422,8 +427,9 @@ export class Sonos {
       }
       if (e instanceof CannotDo) return { result: 'refused', also: [], words: e.message };
       if (e instanceof PlayerSaidNo) return { result: 'refused', also: [] };
-      if (isSilent(e)) return { result: 'no_answer', also: [] };
-      throw e;
+      if (!isSilent(e)) throw e;
+      const isUnasked = w.value === 'next' && w.changes.isSkipping === undefined;
+      return { result: 'no_answer', also: [], ...(isUnasked ? { isUnasked } : {}) };
     }
   }
   /** A separation can release the old volume. The source and the latest group must agree before that. */
@@ -569,6 +575,7 @@ export class Sonos {
         for (const [ref, l] of last.changes.lower) w.changes.lower.set(ref, l);
         for (const [ref, name] of last.changes.unsure) w.changes.unsure.set(ref, name);
         w.left = last.left;
+        if (last.changes.isSkipping === true) w.changes.isSkipping = true;
       });
     const said = this.#inTurn<Said>(`${lead.ref} plays`, async () => {
       // Some begin to play with it.
@@ -579,7 +586,10 @@ export class Sonos {
         return before.position !== null && after.position !== null && after.position !== before.position;
       };
       const result = await this.#sure(
-        () => lead.next(group.affected),
+        () => {
+          w.changes.isSkipping = true;
+          return lead.next(group.affected);
+        },
         () => this.#soon(isOther),
       );
       // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
@@ -687,7 +697,7 @@ export class Sonos {
   /**
    * Before any of these begins to sound: somebody may have left it louder than the owner allows. Each has a limit of its
    * own. When one does not come under it, or does not say how loud it is, nothing begins by itself; on an order of the
-   * owner it does, and they hear which one that is.
+   * owner it does, and they hear which one that is. A rule of theirs begins without the word of another room as well.
    */
   async #allWithin(
     refs: readonly string[],
@@ -756,11 +766,12 @@ export class Sonos {
       }
     });
     if (stopped !== undefined) throw stopped;
-    if (w.isOrdered === true) {
+    const isLoud = unsure.size + tooLoud.length > 0;
+    if (w.isOrdered === true || (w.isRule === true && !isLoud && ownError === undefined)) {
       Object.assign(w.left, { loud: tooLoud, silent: unheard });
       return;
     }
-    if (changed(w.changes) && (unsure.size > 0 || tooLoud.length + unheard.length > 0))
+    if (changed(w.changes) && (isLoud || unheard.length > 0))
       throw new PartialStart(partialStart(w, undefined, { loud: tooLoud, silent: unheard }));
     if (ownError instanceof Error) throw ownError;
     if (tooLoud.length + unheard.length > 0) throw new CannotDo(notTurnedDown(tooLoud, unheard));

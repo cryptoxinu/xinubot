@@ -261,6 +261,8 @@ export function notTurnedDown(tooLoud: readonly string[], unheard: readonly stri
 
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
+/** "Undo" leaves it: it plays with others now, or something else was asked of it since. */
+export const keepsVolume = (name: string): string => `${name} keeps the volume that it has now.`;
 
 export const degrees = (tenths: number): string => `${tenths / 10}°`;
 /** A value in one or two words, for a line that says what was done. */

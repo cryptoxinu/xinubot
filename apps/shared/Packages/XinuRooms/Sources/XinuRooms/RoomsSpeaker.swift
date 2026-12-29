@@ -103,7 +103,7 @@ struct SpeakerControls: View {
 
   private var limit: some View {
     Sentence(between: Space.s, alignment: .center) {
-      Text("Never louder than").font(Letters.note).foregroundStyle(Tint.ink)
+      Text("By itself, never louder than").font(Letters.note).foregroundStyle(Tint.ink)
         .multilineTextAlignment(.center)
       InlinePill(Percent.words(part.loudest), id: "speaker.loudest") {
         ForEach(Self.limits, id: \.self) { most in
@@ -160,7 +160,7 @@ extension RoomsModel {
     act(who.id, HouseSetting(ability: .media, value: .object(["with": .string(whom.id)])))
   }
 
-  /// It stops at the limit, here as on the server.
+  /// The bar ends at the limit. Only a number that the owner says goes above it.
   func setVolume(_ part: HousePart, _ volume: Int) {
     let volume = min(volume, part.loudest)
     act(
