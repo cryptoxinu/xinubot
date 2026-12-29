@@ -68,7 +68,8 @@ export class Decisions {
       )
       .get([day.from, day.to]);
     const here = this.#waiting.filter(
-      (d) => (d.channel === 'notify' || d.channel === 'urgent') && d.reason !== 'exempt' && d.reason !== 'quiet',
+      (d) =>
+        (d.channel === 'notify' || d.channel === 'urgent') && d.reason !== 'exempt' && d.reason !== 'quiet',
     );
     return Number(row?.['n']) + here.length;
   }

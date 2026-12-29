@@ -189,7 +189,11 @@ test('notify.holds_up: a question for which a routine stands still is kept back 
   const [night, seven] = [NINE + 14 * HOUR, NINE + 22 * HOUR];
   for (let n = 0; n < 9; n++) gate('push', false)(item(`by the way ${n}`), 'time_sensitive', NINE);
   assert.deepEqual(gate('inbox', false)(item('of no matter'), 'time_sensitive', NINE), { as: 'card' });
-  assert.deepEqual(gate('inbox')(item('by day'), 'time_sensitive', NINE), urgent, 'over the ceiling and the cap');
+  assert.deepEqual(
+    gate('inbox')(item('by day'), 'time_sensitive', NINE),
+    urgent,
+    'over the ceiling and the cap',
+  );
   assert.deepEqual(gate('push')(item('loud'), 'time_sensitive', night), urgent);
   // Another device asks for the same later in the night, and one after it.
   for (const at of [night, night + HOUR])

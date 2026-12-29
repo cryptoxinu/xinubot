@@ -1,12 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { CHANNEL, canBeExempt, isExempt } from '../gateway/push/gate.ts';
-import type {
-  AttentionChannel,
-  AttentionItem,
-  GateAnswer,
-  PushGate,
-} from '../gateway/push/types.ts';
+import type { AttentionChannel, AttentionItem, GateAnswer, PushGate } from '../gateway/push/types.ts';
 import { type Decision, Decisions } from './log.ts';
 import { quietUntil } from './quiet.ts';
 

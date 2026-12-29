@@ -200,7 +200,10 @@ test('alone.helper_asks: the question of a bot that was given a part of an order
   const [asked] = d.rows("SELECT id, run_id FROM cards WHERE kind = 'question' AND state = 'open'");
   await d.phone.answer(String(asked?.['id']), { option: 'Large' });
   assert.equal(await d.settled(String(asked?.['run_id']), 'needs_owner'), 'succeeded', x.why());
-  await x.hears((p) => p.body.includes('Ada is done'));
+  // Its result makes no sound at night: it stands in the talk, and the line of the morning tells of it.
+  const isTold = (): boolean =>
+    d.rows("SELECT 1 AS n FROM messages WHERE role = 'bot' AND blocks LIKE '%Ada is done%'").length > 0;
+  await until('the talk hears of it', isTold).catch(() => assert.fail(x.why()));
 });
 
 test('alone.asks_killed: the daemon is killed while a question waits, and the answer goes on where the work stood', async (t) => {

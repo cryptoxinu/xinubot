@@ -209,7 +209,9 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const run =
     card.runId === undefined
       ? undefined
-      : r.prepare('SELECT source, root_id, state, state_reason AS reason FROM runs WHERE id = ?').get([card.runId]);
+      : r
+          .prepare('SELECT source, root_id, state, state_reason AS reason FROM runs WHERE id = ?')
+          .get([card.runId]);
   // Code says what an automation found on a card without a run. A reminder and a notice are more than that.
   const isResult =
     card.runId === undefined &&

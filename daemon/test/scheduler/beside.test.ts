@@ -11,7 +11,11 @@ function waiting(t: { after(fn: () => void): void }, kind: 'cron' | 'event', nee
   db.exec(`CREATE TABLE occurrences (id TEXT, bot TEXT, automation TEXT, run_id TEXT, state TEXT, due_at INTEGER);
     CREATE TABLE runs (id TEXT, state TEXT, needs TEXT)`);
   needs.forEach((need, n) => {
-    db.prepare("INSERT INTO occurrences VALUES (?, 'primary', 'shop', ?, 'running', ?)").run(`o${n}`, `r${n}`, n);
+    db.prepare("INSERT INTO occurrences VALUES (?, 'primary', 'shop', ?, 'running', ?)").run(
+      `o${n}`,
+      `r${n}`,
+      n,
+    );
     db.prepare("INSERT INTO runs VALUES (?, 'needs_owner', ?)").run(`r${n}`, need);
   });
   const r = { prepare: (sql: string) => ({ all: () => db.prepare(sql).all() }) } as unknown as Reader;
