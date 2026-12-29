@@ -87,6 +87,7 @@ export type RefStart =
   | 'rec_'
   | 'rch:'
   | 'col:'
+  | 'aim:'
   | 'ctm:'
   | 'xit:'
   | 'shb:'

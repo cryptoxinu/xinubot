@@ -100,7 +100,7 @@ function serverIn(r: Reader, ref: string): string | null {
   return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
-function toolIn(r: Reader, tool: string): string {
+export function toolIn(r: Reader, tool: string): string {
   const server = mcpServer(tool) === null ? null : serverIn(r, tool);
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
@@ -207,7 +207,10 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */

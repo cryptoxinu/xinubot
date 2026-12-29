@@ -12,6 +12,7 @@ import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import { type Change, type Drafts, flagged, isHeld, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
+import { lastEvent } from '../voices/owner-acts.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
@@ -63,13 +64,18 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...this.#keptBack(t, d, a), state: 'prepared' });
-      case 'dispatched':
-        mustBeAsShown(t, this.#o.drafts(), d, a);
-        // It waits for nothing any more.
         return void this.#o
           .drafts()
-          .save(t, { ...d, context: without(d.context, 'canSend'), state: 'sending' });
+          .save(t, { ...atSignature(t, this.#keptBack(t, d, a), a), state: 'prepared' });
+      case 'dispatched':
+        mustBeAsShown(t, this.#o.drafts(), d, a);
+        // It waits for nothing any more. Keep the sequence of the owner's signature.
+        return void this.#o
+          .drafts()
+          .save(t, {
+            ...atSignature(t, { ...d, context: without(d.context, 'canSend') }, a),
+            state: 'sending',
+          });
       case 'unconfirmed':
         // At the first doubt nothing after it goes by itself. What is left has its card once the owner has settled this one.
         endFollowers(t, this.#o, seriesOf(t, a.id), nOf(t, a) + 1);
@@ -141,11 +147,14 @@ export class DraftStates {
     if (n > 0) return this.#endedAt(t, d, a, n, why ?? 'The posts before this one stand.');
     // Whoever was to send it has refused it. One that has waited for the owner's word is not tried a second time.
     const isLast = a.state === 'failed' && d.context.toGo?.held === true;
-    const context = {
+    const reopenedContext = {
       ...without(d.context, ...(isLast || d.context.toGo?.toSign !== undefined ? (['toGo'] as const) : [])),
       ...(why === null ? {} : { notSent: why }),
       ...(said?.canSend === undefined ? {} : { canSend: said.canSend }),
     };
+    // A send that the owner refused, took back or let lie is a no to it, and what they said before that asks for nothing.
+    const isBots = a.authorisedBy !== undefined && !byOwner(a);
+    const context = isBots ? reopenedContext : { ...reopenedContext, acted: lastEvent(t) };
     const changed = said?.changed;
     const reopened = { ...d, context, state: 'open' as const, actionId: null };
     this.#o.drafts().save(
@@ -245,19 +254,33 @@ export class DraftStates {
   }
 }
 
+/** One signature, even when pausing and releasing Undo announce the approved state again. */
+function approvalOf(r: Reader, a: Action) {
+  if (a.authorisedBy?.startsWith('approval:') !== true) return undefined;
+  return r
+    .prepare(
+      `SELECT device_id, seq FROM approvals WHERE id = ? AND action_id = ?
+       AND decision IN ('once', 'task', 'always')`,
+    )
+    .get([a.authorisedBy.slice('approval:'.length), a.id]);
+}
+
+/** Dispatch also covers a draft signed before the upgrade or one whose approval hook failed. */
+function atSignature(r: Reader, d: Draft, a: Action): Draft {
+  const row = approvalOf(r, a);
+  if (row === undefined) return d;
+  return { ...d, context: { ...d.context, acted: Number(row['seq']) } };
+}
+
 /** Which one of its series it is; 0 for a send of its own. */
 const nOf = (r: Reader, a: Action): number => seriesOf(r, a.id).find((m) => m.actionId === a.id)?.n ?? 0;
 
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
-  if (by !== 'approval' && by !== 'answer') return null;
-  const row = r
-    .prepare(
-      by === 'answer'
-        ? 'SELECT resolved_by AS device_id FROM cards WHERE id = ?'
-        : 'SELECT device_id FROM approvals WHERE id = ?',
-    )
-    .get([id]);
+  const [by, card = ''] = (a.authorisedBy ?? '').split(':', 2);
+  const row =
+    by === 'answer'
+      ? r.prepare('SELECT resolved_by AS device_id FROM cards WHERE id = ?').get([card])
+      : approvalOf(r, a);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }

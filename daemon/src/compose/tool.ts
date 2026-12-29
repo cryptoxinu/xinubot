@@ -142,7 +142,8 @@ const DRAFT = 'Tell the owner in your answer that this is a draft, and what is s
 /** Documents from blocks and sources, or filled into a file of the owner, to a checked file, in versions (L51). */
 export function documentTool(p: ComposeParts): Tool {
   const operation = (schema: JSONSchema, effect: Operation['effect'], timeoutMs: number): Operation => ({
-    ...{ schema, effect, reach: 'own', labels: 'per_result', timeoutMs },
+    // Delivery writes a new file. Earlier versions stay available for restore.
+    ...{ schema, effect, reach: 'own', deletes: false, labels: 'per_result', timeoutMs },
   });
   const editor = (): DocumentEditor => p.documents().editor;
   const read = (args: unknown, ctx: Pick<ToolContext, 'threadId'>): DocRow =>

@@ -529,6 +529,34 @@ test('trash: after a stop the files whose turn has not come stay, and the one on
   assert.equal(x.actionOf(c).state, 'confirmed', 'the receipt says what was done');
 });
 
+test('loss.moves: one destination in the Trash makes the whole batch count as a deletion', async (t) => {
+  const x = await coreTools(t);
+  const folder = join(x.owner, 'papers');
+  const a = x.put('papers/a.txt', 'one');
+  const b = x.put('papers/b.txt', 'two');
+  await x.addFolder(folder, 'write');
+  const tool =
+    x.p
+      .port('toolRegistry')
+      .all()
+      .find((y) => y.name === 'files_write') ?? assert.fail();
+  const w = await x.p.atWork();
+  const ctx: ToolContext = {
+    ...{ runId: w.run.id, stepId: 'stp_none', threadId: w.run.threadId, bot: w.run.bot },
+    ...{ space: w.run.space, attended: true, clock: x.p.clock, blobs: x.p.port('blobs'), key: 'act_none' },
+    ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
+    ...{ progress: () => undefined, cards: {} as ToolContext['cards'], commit: () => assert.fail() },
+  };
+  for (const place of ['Archive', 'Trash']) {
+    const pairs = [
+      { from: a, to: join(folder, 'new.txt') },
+      { from: b, to: join(folder, place, 'b.txt') },
+    ];
+    const facts = await tool.facts?.('move', { pairs }, ctx);
+    assert.equal(facts?.deletes, place === 'Trash');
+  }
+});
+
 for (const [name, over] of [
   ['a stop', { signal: new AbortController().signal, stopping: AbortSignal.abort() }],
   ['the end of its time', { signal: AbortSignal.abort(), stopping: new AbortController().signal }],

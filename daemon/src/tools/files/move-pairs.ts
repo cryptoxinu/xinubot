@@ -6,6 +6,7 @@ import { XinuError } from '../../errors.ts';
 import { putNotice } from '../../engine/health.ts';
 import type { Action, LookedUp } from '../../engine/types.ts';
 import { visible } from '../../policy/odd-characters.ts';
+import { isTrash } from '../../policy/trash.ts';
 import { isIn } from '../paths/guard.ts';
 import { folded } from '../paths/sensitive.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
@@ -79,7 +80,14 @@ export async function planPairs(p: FileParts, args: Pairs, ctx: ToolContext) {
         (lstatSync(from.real).mode & 0o111) === 0,
     );
   const target = { pairs, folderIds: ids, paths: paths.map((at) => at.real) };
-  return { target, plain, starts, says: planned.map((m) => `${m.from.real} → ${m.to.real}`).join('\n') };
+  const deletes = planned.some(({ to }) => to.inWorkspace === undefined && isTrash(to.real));
+  return {
+    target,
+    plain,
+    starts,
+    deletes,
+    says: planned.map((m) => `${m.from.real} → ${m.to.real}`).join('\n'),
+  };
 }
 
 export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Promise<ToolResult> {

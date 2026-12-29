@@ -207,10 +207,7 @@ const says = async (x: OutboundTest, n: number, by: 'bot' | 'owner' = 'bot'): Pr
   else x.writes(text);
   return x.now(await x.draft({ ...IF_ALLOWED, brief: text }));
 };
-const putAway = async (x: OutboundTest, d: Draft): Promise<void> => {
-  await x.tap(d, { action: 'discard', rev: d.rev });
-  await rest();
-};
+// Leave a held draft open. Discarding it tells the bot not to send to that person by itself again.
 test('reply.count: by the rules alone so many go in a day and the next one says why it stays; tomorrow counts anew', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
@@ -224,7 +221,6 @@ test('reply.count: by the rules alone so many go in a day and the next one says 
     /By your rules no more messages go out today without being shown to you/,
   );
   assert.equal(x.service.done.length, 1);
-  await putAway(x, second);
   await x.wait(25 * HOUR);
   const third = await says(x, 2);
   assert.equal(third.state, 'sent', JSON.stringify(x.card(third).body));
@@ -287,7 +283,6 @@ test('reply.off: zero shows every one first, and what the owner signed for by it
     x.card(d).body.notSent ?? '',
     /By your rules no more messages go out today without being shown to you/,
   );
-  await putAway(x, d);
   x.grants(toMira);
   const next = await says(x, 1);
   assert.equal(next.state, 'sent', JSON.stringify(x.card(next).body));
@@ -304,7 +299,6 @@ test('reply.count: a number that the owner did not sign lets no more go than the
   planted('many');
   const none = await says(x, 0);
   assert.equal(none.state, 'open');
-  await putAway(x, none);
   planted(200);
   assert.equal((await says(x, 1)).state, 'sent');
 });

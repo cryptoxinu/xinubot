@@ -46,8 +46,8 @@ export interface WorkSays {
 }
 /** What came of a call. `failed` without a code: its tool says no more than that. */
 export type WorkCame = { is: 'done' } | { is: 'unknown' } | { is: 'failed'; code?: ErrorCode };
-/** The rule in the owner's own words; or, where the order of the work speaks and no rule, a sentence of ours. */
-export type WorkWords = { work: string; rule: string } | { work: string; sentence: string };
+/** The rule in the owner's own words, with a sentence on what code cannot tell of this very call; or, where the order of the work speaks and no rule, a sentence of ours. */
+export type WorkWords = { work: string; rule: string; unsure?: string } | { work: string; sentence: string };
 /** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
 export interface WorkRules {
   /** Whether the owner gave any rule for what this run works on. */

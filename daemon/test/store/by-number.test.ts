@@ -67,6 +67,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },
+  'daemon/src/engine/owner-dispatch.ts': {
+    'a.undoUntil <= a.createdAt': 'whether this send was due at creation, without an undo interval',
+  },
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
@@ -91,6 +94,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
+  },
+  'daemon/src/mcp/extensions/leans.ts': {
+    'b.created_at >=': 'the run and the automation were created in different tables with no shared sequence',
   },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',
@@ -233,10 +239,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/voices/relations.ts': {
     'm.created_at >': 'since a draft was changed, which has a time alone',
-  },
-  'daemon/src/ways/asking.ts': {
-    'askedAt <= from': 'against the moment at which they had all of it removed, which has a time alone',
-    's.at > askedAt': 'against what they said since, a fact, which has a time alone',
   },
   'daemon/src/ways/earlier.ts': {
     'c.created_at >=': 'how long ago it was',

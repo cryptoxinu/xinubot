@@ -34,14 +34,19 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
           },
           ['title', 'instructions', 'tools'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
       check: { schema: object(CHILD, ['childRunId']), effect: 'read', labels: 'per_result' },
       message: {
         schema: object({ ...CHILD, text: { ...TEXT, maxLength: 2_000 } }, ['childRunId', 'text']),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
-      stop: { schema: object(CHILD, ['childRunId']), effect: 'internal_write', labels: 'per_result' },
+      stop: {
+        schema: object(CHILD, ['childRunId']),
+        effect: 'internal_write',
+        deletes: false,
+        labels: 'per_result',
+      },
     },
     async facts(op, args, ctx) {
       if (op === 'spawn') return spawn().facts(args as SpawnArgs, ctx);

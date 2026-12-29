@@ -21,6 +21,8 @@ export type OnlineChange =
       onSigned?: OwnersWord;
       signs?: true;
       byCode?: ByCode;
+      /** The edit, or its action, of which this shall do the same once more. */
+      again?: string;
     }
   | {
       op: 'online_text';
@@ -30,6 +32,7 @@ export type OnlineChange =
       isUntracked: boolean;
       onSigned?: OwnersWord;
       signs?: true;
+      again?: string;
     };
 /** What a tool asks for of a file at a service. */
 export type OnlineEditAsk = OnlineChange | { op: 'undo'; editId: string };

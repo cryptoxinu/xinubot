@@ -303,6 +303,7 @@ export function transcriptTool(p: TranscriptParts): Tool {
       file: {
         ...{ reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS, maxChars: MOST_CHARS },
         effect: (args, ctx): Effect => readEffect(p.files(), (args as FileArgs).file, ctx.runId),
+        deletes: false,
         schema: {
           type: 'object',
           properties: { file: { type: 'string', minLength: 1, maxLength: 4096 }, ...HOW },

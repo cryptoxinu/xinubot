@@ -43,6 +43,10 @@ export interface Brief {
   items: readonly string[];
   /** Names in the list of sites. */
   sites: readonly string[];
+  /** It has answered already, and these words of the owner stood nowhere in its answer. */
+  missed?: readonly string[];
+  /** Less than the whole time, where some of it is over. */
+  ms?: number;
 }
 
 const text: JsonObject = { type: 'string' };
@@ -71,7 +75,7 @@ const OUTPUT = record({
 const SYSTEM = readFileSync(join(import.meta.dirname, 'teach-prompt.md'), 'utf8').trim();
 
 const marked = (name: string, body: string): string =>
-  `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|task|names|done))/gi, '(')}\n</${name}>`;
+  `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|task|names|done|missed))/gi, '(')}\n</${name}>`;
 
 /** The one request of a teaching: no tools, no conversation, and nothing that the owner did not say. */
 export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Promise<Proposal | null> {
@@ -93,12 +97,13 @@ export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Pr
         .join('\n\n')
         .slice(-MOST_WORDS),
     ),
+    ...(b.missed === undefined ? [] : [marked('missed', b.missed.map((x) => `- ${x}`).join('\n'))]),
   ].join('\n\n');
   const { runId, bot, space, threadId } = b;
   const said = await askOnce(
     p,
     { runId, bot, space, threadId },
-    { system: SYSTEM, body, output: OUTPUT, labels, maxOutputTokens: MOST_OUTPUT, ms: WRITER_MS },
+    { system: SYSTEM, body, output: OUTPUT, labels, maxOutputTokens: MOST_OUTPUT, ms: b.ms ?? WRITER_MS },
     signal,
   );
   return said === null ? null : proposalIn(said);

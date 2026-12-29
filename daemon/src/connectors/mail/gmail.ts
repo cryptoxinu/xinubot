@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
+import { pageIn } from '../shared/api-reader.ts';
 import {
   type MailClient,
   type Provider,
@@ -9,6 +10,7 @@ import {
   eachOf,
   idIn,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -178,32 +180,50 @@ export class Gmail implements MailBackend {
     const w = await this.#read(c, id);
     // Google writes the owner's own labels as ids, and whoever asks for one knows its name.
     if (!w.labels.some((l) => OWN_LABEL.test(l))) return w;
-    const names = await this.labels(c);
+    const { names } = await this.labels(c);
     return { ...w, labels: w.labels.map((l) => names.get(l) ?? l) };
   }
   async #read(c: Credentials, id: string): Promise<Whole> {
     return this.#whole(c, await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { format: 'full' }));
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
-    const [m, names] = await Promise.all([
+    const [m, { names, ids }] = await Promise.all([
       this.#client.json(c, `${ME}/messages/${idIn(id)}`, {
         ...{ format: 'metadata', metadataHeaders: HEAD_LINES },
       }),
       this.labels(c),
     ]);
+    if (namesIn(m, 'labelIds') === null)
+      throw new XinuError('outcome_unknown', 'the mail service did not show the labels');
     const { from, subject, threadId, draft, away, labels } = headOf(m);
     return {
       ...{ from, subject, threadId, draft },
       place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
-      labels: labels.flatMap((l) => names.get(l) ?? []),
+      ...(ids === null || labels.some((l) => OWN_LABEL.test(l) && !names.has(l))
+        ? { labels: null }
+        : { labels: labels.flatMap((l) => names.get(l) ?? []), labelIds: ids }),
     };
   }
-  /** The labels that the owner has made, by their ids. Those of Google itself, such as that of the bin, are not among them. */
-  async labels(c: Credentials): Promise<Map<string, string>> {
-    const all = listIn(await this.#client.json(c, `${ME}/labels`), 'labels');
-    return new Map(
-      all.filter((l) => textIn(l, 'type') === 'user').map((l) => [textIn(l, 'id'), textIn(l, 'name')]),
-    );
+  /** A partial directory can supply names for display, but only an unambiguous one can prove a change. */
+  async labels(c: Credentials): Promise<{ names: Map<string, string>; ids: Map<string, string> | null }> {
+    const { items, isWhole } = pageIn(await this.#client.json(c, `${ME}/labels`), 'labels');
+    const names = new Map<string, string>();
+    const ids = new Map<string, string>();
+    let complete = isWhole;
+    for (const item of items) {
+      const type = textIn(item, 'type');
+      if (type === 'system') continue;
+      const id = textIn(item, 'id');
+      const name = textIn(item, 'name');
+      const key = name.toLowerCase();
+      if (type !== 'user' || !id.trim() || !name.trim() || names.has(id) || ids.has(key)) {
+        complete = false;
+        continue;
+      }
+      names.set(id, name);
+      ids.set(key, id);
+    }
+    return { names, ids: complete ? ids : null };
   }
   async thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
