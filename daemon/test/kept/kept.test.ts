@@ -52,6 +52,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: `UPDATE policy_items SET value = '"allow"' WHERE key = '*/*/post.shout'`,
   },
   { letter: 'b', part: 'rivals', does: 'DELETE FROM fact_rivals' },
+  // Without it a split can give back nothing of who they were.
+  { letter: 'b', part: 'people', does: 'UPDATE entities SET own_record = NULL, join_state = NULL' },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },

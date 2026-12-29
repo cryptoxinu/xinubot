@@ -5,6 +5,7 @@ import { isOn } from '../features/switches.ts';
 import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import { isAlsoAsked } from '../policy/owners-run.ts';
 import { names, toolsOf } from '../policy/settings.ts';
 import type { Store } from '../store/index.ts';
 import { toolCall } from './call.ts';
@@ -19,13 +20,13 @@ function mayUse(store: Store, bot: string, tool: string, operation: string): boo
   const allowed = store.readTx((r) => toolsOf(r, bot));
   return allowed === null || names(allowed, tool, operation);
 }
-/** What an automation began finds only the tools that its version names. */
+/** What an automation began finds only the tools that its version names, and what the owner can ask for beside its work. */
 function isLeft(store: Store, runId: string, tool: string, operation: string): boolean {
-  const work = store.readTx((r) => {
+  return store.readTx((r) => {
     const root = findRun(r, findRun(r, runId)?.rootId ?? '');
-    return root === null ? null : automationWork(r, root);
+    const work = root === null ? null : automationWork(r, root);
+    return work === null || names(work.tools, tool, operation) || isAlsoAsked(r, runId, tool, operation);
   });
-  return work === null || names(work.tools, tool, operation);
 }
 
 /** The registry with its two own tools, the labels and the executor, on the ports of this host. In `wire` only. */

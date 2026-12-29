@@ -308,6 +308,62 @@ test('step.undo: the last step goes back with what was known of the sheet, and t
   assert.ok(x.now()['Cedar']);
 });
 
+test('step.undo: a row that the Undo leaves alone keeps what is known of its line', async (t) => {
+  const x = await sheetLab(t);
+  await x.followed(list());
+  // Birch says so here already, so the step has nothing to write into it, and Cedar is changed again after the step.
+  await x.hand('Birch', { stage: 'meeting' });
+  const stepped = {
+    ...{ Alder: line('Alder', 'contacted'), Birch: line('Birch', 'meeting') },
+    Cedar: line('Cedar', 'contacted'),
+  };
+  await x.steps(but(stepped));
+  await x.hand('Cedar', { next_step: 'Write' });
+  const answer = await undoAll(x, 'Alder');
+  assert.deepEqual([answer['change'], answer['left']], ['changed', 1]);
+  const at = (firm: string): unknown[] => [x.now()[firm]?.['stage'], x.now()[firm]?.['next_step']];
+  assert.deepEqual(
+    [at('Alder'), at('Birch'), at('Cedar')],
+    [
+      ['lead', 'Call'],
+      ['meeting', 'Call'],
+      ['contacted', 'Write'],
+    ],
+  );
+
+  // The next version says nothing new of Birch and Cedar, so what the owner has put there stays.
+  await x.hand('Birch', { stage: 'passed' });
+  await x.steps(but({ ...stepped, Elm: line('Elm', 'meeting') }));
+  assert.deepEqual(
+    [at('Elm'), at('Birch'), at('Cedar')],
+    [
+      ['meeting', 'Call'],
+      ['passed', 'Call'],
+      ['contacted', 'Write'],
+    ],
+  );
+  assert.deepEqual(x.notices('sheet_step'), []);
+});
+
+test('step.undo: the notice says what could not be taken back', async (t) => {
+  const x = await sheetLab(t);
+  await x.followed(list());
+  await x.hand('Alder', { next_step: 'Write' });
+  await x.steps(but({ Alder: line('Alder', 'lead', 'Visit'), Birch: line('Birch', 'meeting') }));
+  const [told] = x.notices('sheet_step');
+  assert.ok(told);
+  await x.hand('Birch', { next_step: 'Wait' });
+  await x.taps(told.id, 'undo');
+  const card = x.store.readTx((r) =>
+    r.prepare("SELECT state, body ->> '$.text' AS text FROM cards WHERE id = ?").get([told.id]),
+  );
+  assert.deepEqual(
+    { ...card },
+    { state: 'resolved', text: `${told.text} One row was changed since and stays as it is.` },
+  );
+  assert.deepEqual([x.now()['Alder']?.['next_step'], x.now()['Birch']?.['stage']], ['Write', 'meeting']);
+});
+
 test('step.quiet: a step speaks once when it replaced what was changed here, and else never', async (t) => {
   const x = await sheetLab(t);
   await x.followed(list());

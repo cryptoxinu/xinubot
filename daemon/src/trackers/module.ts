@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { CardRecord, Labels } from '@xinu/proto';
 import type { Actor } from '../bots/home-repo.ts';
 import { trackerBehind } from '../capture/behind.ts';
 import { ENTRY } from '../capture/mark.ts';
@@ -47,7 +47,7 @@ import { shippedTemplates } from './templates.ts';
 import { ROW_KEY, runBehindRow, trackerSource } from './trigger.ts';
 import { onWhichTrip } from './trip-rows.ts';
 import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
-import { Undo, type UndoneChange } from './undo.ts';
+import { Undo, type UndoneChange, type UndoneHearer, whatStayed } from './undo.ts';
 
 /** The rows of the trackers for the other parts of the daemon. */
 export interface Trackers {
@@ -55,6 +55,8 @@ export interface Trackers {
   writeRecord(t: Tx, w: WriteRequest): WriteResult;
   /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
+  /** The same for the notice that offers it, which goes by the name of the change. It then says what stayed. */
+  undoCard(t: Tx, card: CardRecord, deviceId: string): void;
   /** One id for all that one change writes. */
   newChange(): string;
   /** Lets a change go by the name of the card that offers its Undo. */
@@ -62,7 +64,7 @@ export interface Trackers {
   /** Those that ship and are made with their first row. */
   templates(): readonly Template[];
   /** Told in the transaction that has taken back all that one change wrote. */
-  onUndone(fn: (t: Tx, changeId: string) => void): void;
+  onUndone(fn: UndoneHearer): void;
   /** For the part that keeps trackers in step with sheets of the owner (L94), and the one that joins two rows of a payment. */
   sheet: SheetWriter;
   /** Another part of the daemon checks the rows of the trackers whose template names it. */
@@ -170,9 +172,16 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     }),
   );
 
+  const undoCard: Trackers['undoCard'] = (t, card, deviceId) => {
+    const stayed = whatStayed(undo.change(t, card.id, deviceId));
+    if (stayed !== null && card.kind === 'notice')
+      t.updateCard(card.id, { body: { ...card.body, text: `${card.body.text} ${stayed}` } });
+  };
+
   h.provide('trackers', {
     writeRecord: (t, w) => store.write(t, w),
     undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
+    undoCard,
     newChange: () => store.newChange(),
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
@@ -328,14 +337,14 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       return 'stays';
     }
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-    undo.change(t, card.id, c.deviceId);
+    undoCard(t, card, c.deviceId);
     return 'final';
   });
   onNoticeAction(
     ENTRY,
     (t, card, action, c) => {
       if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-      undo.change(t, card.id, c.deviceId);
+      undoCard(t, card, c.deviceId);
       return 'final';
     },
     { alsoSettled: true },
