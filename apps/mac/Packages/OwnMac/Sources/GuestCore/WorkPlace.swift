@@ -110,7 +110,7 @@ struct WorkPlace: Sendable {
   /// What is still free where it all lies. Nil: nobody can say.
   func free() -> Int? {
     var about = statfs()
-    guard Darwin.statfs(root, &about) == 0 else { return nil }
+    guard statfs(root, &about) == 0 else { return nil }
     return Int(clamping: about.f_bavail) * Int(about.f_bsize)
   }
 }

@@ -105,7 +105,7 @@ public enum DeskValue {
       return (byte < 16 ? "0" : "") + String(byte, radix: 16)
     }.joined()
   }
-  static func isOne(_ text: String) -> Bool {
+  public static func isOne(_ text: String) -> Bool {
     text.utf8.count == 2 * bytes
       && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
@@ -167,7 +167,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   public static let longest = 8 * 1024 * 1024
   static let mostNames = 100
   static let nameLength = 1000
-  static let mostFiles = 1000
+  public static let mostFiles = 1000
   static let fileNameLength = 1024
 
   case done
