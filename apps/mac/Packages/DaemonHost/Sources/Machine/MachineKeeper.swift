@@ -570,18 +570,21 @@ public actor MachineKeeper: NamespaceHandling {
     let (guest, info) = (place.guest, ProcessInfo.processInfo)
     let os = parts.hostOS
     let image = image.flatMap { isFresh($0.at) ? $0.os : nil }
+    // Each by itself: in one expression the compiler gives up on their types.
+    let attempt: Int? = run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil)
+    let copies: [VmHost.Copies] = (guest?.files.kept ?? []).map { .init(rawValue: $0.rawValue) }
+    let guestFits: Bool? = guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true }
+    let hostInUse: Bool? = parts.host().map { !$0.guestMayRun }
     return VmHost(
-      // Nothing sets Xinu Bot up for another person than the owner of the Mac yet.
-      role: .operator, guestSpace: guest?.space,
-      attempt: run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil),
+      // On the computer of another person nothing of a guest is answered at all, so this one is the operator's own.
+      role: .operator, guestSpace: guest?.space, attempt: attempt,
       memoryMb: Int(info.physicalMemory / (1024 * 1024)), place: place.kind,
       startDiskFree: startFree, volume: volume, diskBytes: guest?.files.diskBytes,
       liveHeld: guest?.files.held ?? 0,
-      copies: (guest?.files.kept ?? []).map { VmHost.Copies(rawValue: $0.rawValue) },
+      copies: copies,
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
       guestOs: guest?.files.runningOS,
-      guestFits: guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true },
-      shares: shares, hostInUse: parts.host().map { !$0.guestMayRun })
+      guestFits: guestFits, shares: shares, hostInUse: hostInUse)
   }
 }
 

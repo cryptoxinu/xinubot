@@ -123,7 +123,7 @@ import XinuProtocol
   }
 
   /// R-242, SEC-270: with a wrong record nothing starts, no folder is made, and nobody has to answer a window.
-  @Test func withoutItsRecordAnInstallationOfAnotherPersonDoesNotBegin() throws {
+  @Test @MainActor func withoutItsRecordAnInstallationOfAnotherPersonDoesNotBegin() throws {
     let data = URL.forTests.appending(path: UUID().uuidString)
     let storage = MemoryStorage()
     try StateBox(storage: storage).change {

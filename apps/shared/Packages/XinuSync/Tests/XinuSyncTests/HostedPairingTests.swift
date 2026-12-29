@@ -31,7 +31,8 @@ import XinuVerify
   @Test("join.invitation_only: it names one bot, and no other code passes for it")
   func anInvitationNamesOneBot() throws {
     let (id, other) = (try Self.key(), try Self.key())
-    let invited = try #require(Invitation(try #require(Self.link(id, hash: Self.hash))))
+    let link = try #require(Self.link(id, hash: Self.hash))
+    let invited = try #require(Invitation(link))
     #expect(invited.operatorName == "Robin")
     let code = { (id: String, hash: String) in
       PairingCode(.link(LinkPlace(id: id, relays: [])), daemonKeyHash: hash, code: "")
@@ -53,14 +54,19 @@ import XinuVerify
       URL(string: "xinubot://join/bm8"), URL(string: "xinubot://join"),
       URL(string: "https://join/bm8"),
     ]
-    for url in wrong { #expect(Invitation(try #require(url)) == nil, "\(String(describing: url))") }
+    for url in wrong {
+      let link = try #require(url)
+      #expect(Invitation(link) == nil, "\(link)")
+    }
   }
 
   @Test("join.wrong_window: with an invitation nobody else hears a word")
   func anotherBotHearsNothing() async throws {
     let phone = phone()
     await phone.client.start()
-    let invited = try #require(Invitation(try #require(Self.link(Self.key(), hash: Self.hash))))
+    let id = try Self.key()
+    let link = try #require(Self.link(id, hash: Self.hash))
+    let invited = try #require(Invitation(link))
     #expect(phone.client.beginPairing(.first, invitation: invited) == .begun)
     let pairing = try #require(phone.client.pairing)
     #expect(pairing.step == .notice(HostedNotice(host: "Robin")), "before the camera")

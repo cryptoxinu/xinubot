@@ -9,6 +9,14 @@ import XinuSigning
 
 /// A bot on the computer of another person (L70): the recovery key, the copy, leaving and a new version.
 @MainActor @Suite("hosted.page") struct HostedTests {
+  /// What the models under test did, in their order.
+  @MainActor private final class Seen {
+    var handed: [KeyBundle] = []
+    var log: [String] = []
+    /// What the backup says each time that it is asked.
+    var states: [String] = []
+  }
+
   @Test(
     "recovery.on_phone: the key is shown, asked for in part, and only what follows from it is handed over"
   )

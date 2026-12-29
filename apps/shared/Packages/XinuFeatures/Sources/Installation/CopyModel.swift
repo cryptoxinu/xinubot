@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// The copy that a person takes along from the computer of somebody else (R-252): the newest whole backup, sealed as it
