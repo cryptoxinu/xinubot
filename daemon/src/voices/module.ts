@@ -178,6 +178,7 @@ function build(h: Host) {
       const found = book.voices(r).voices.get(voice);
       return found !== undefined && (found.space ?? space) === space;
     },
+    neutral: (r, space) => book.voices(r).audiences.defaults[space] ?? '',
     edit,
     look: (id) => pipeline.look(id, 'people'),
   });

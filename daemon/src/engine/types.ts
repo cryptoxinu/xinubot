@@ -190,6 +190,8 @@ export const strayedIn = ({ receipt }: Pick<Action, 'receipt'>): string[] =>
   });
 
 export interface NewAction {
+  /** Its name, when another one that is made with it has to name it (`XTarget.follows`). Without it the engine gives one. */
+  id?: string;
   runId: string;
   stepId: string;
   tool: string;
@@ -345,6 +347,8 @@ export interface ActionStates {
   correct(t: Tx, id: string, r: Receipt): void;
   /** Of a mail that is being labelled: the ids of labels that had to be made for it, before the mail itself changes. */
   keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void;
+  /** Ends the time in which an approved send can be taken back. */
+  release(t: Tx, id: string): void;
 }
 
 export interface ActionPurge {

@@ -11,7 +11,8 @@ enum DraftByHand: CardPart {
 
   static func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
     guard case .draft(let draft) = card.body, AfterSend(draft, status) == nil,
-      [.open, .prepared].contains(status.draft ?? draft.state), !draft.text.isEmpty
+      [.open, .prepared].contains(status.draft ?? draft.state),
+      !draft.text.isEmpty || draft.actOnX != nil
     else { return [] }
     // With "Send" beside it, this is the other way. Without it, it is the only one.
     let style: ActionStyle = cannotSend(draft) ? .main : .plain
@@ -24,6 +25,17 @@ enum DraftByHand: CardPart {
           id: "handoff", title: title, style: style, effect: .openInMessages(rev: draft.rev),
           confirm: Addressed(draft.target).attachments.isEmpty
             ? nil : "The files of this draft do not go along. Open the text without them?")
+      ]
+    case .x:
+      // Not before the owner has looked, and not what X's page cannot hold.
+      guard draft.x?.mustLook != true else { return [] }
+      let check: LocalizedStringResource? = draft.xDestinationToReview.map { id in
+        "The post could not be checked. Reply to https://x.com/i/status/\(id)?"
+      }
+      return [
+        CardAction(
+          id: "handoff", title: "Open in X", style: style, effect: .openOnX(rev: draft.rev),
+          confirm: check)
       ]
     case .copy: return [copy(draft, style)]
     case nil, .unknown: return cannotSend(draft) ? [copy(draft, style)] : []

@@ -7,7 +7,7 @@ import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { isAmong } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
-import type { StoredDrafts } from './drafts.ts';
+import { type StoredDrafts, contextAfterEdit, contextAfterReopen } from './drafts.ts';
 import { type Editor, accountOf } from './editing.ts';
 import { byOwnersHand } from './owner-acts.ts';
 import { type Placing, chosenFor } from './placing.ts';
@@ -17,7 +17,6 @@ import { peopleOf } from './relations.ts';
 import { audiencesIn } from './resolve.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Draft, SamePerson } from './types.ts';
-import { without } from './without.ts';
 
 const MOST_TEXT = 20_000;
 
@@ -67,7 +66,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       throw new XinuError('unsupported', 'this account has no signature block');
     if (on === d.withSignature) return 'stays';
     const now = drafts.changes(t, d, 'edit');
-    const context = byOwnersHand(t, without(now.context, 'notSent', 'canSend', 'copies'));
+    const context = byOwnersHand(t, contextAfterEdit(now));
     drafts.save(t, { ...now, context, withSignature: on, rev: d.rev + 1, editedAt: o.clock.now() });
     return 'stays';
   }
@@ -167,7 +166,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       ...{
         ...next,
         // Whether it could be sent was asked before it was over, and nobody has told it since of what the owner allowed.
-        context: byOwnersHand(t, without(next.context, 'canSend', 'copies')),
+        context: byOwnersHand(t, contextAfterReopen(next)),
         state: 'open',
         actionId: null,
         cardId: o.newId('crd'),

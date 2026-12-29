@@ -38,6 +38,7 @@ import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
 import { refusalOf, waysOf } from './senders.ts';
+import { partsOf } from './series.ts';
 import { answerHeld, heldBack, heldFor, notAfterAll } from './words.ts';
 
 const EXPIRES_MS = 60 * 60_000;
@@ -522,13 +523,17 @@ export function sendIfAllowedBy(o: SendIfParts): {
       asNoted(noted);
       return said;
     };
+    // Each part is a message of its own, and what lets one go says nothing of the next.
+    if (partsOf(account.kind, target, text).length > 1)
+      return { refused: { came: not('needs_approval', 'series'), card: { notSent: heldBack('series') } } };
+    const who = { runId: by.runId, stepId: by.stepId };
     const canSend: CanSend =
       ways === null
         ? 'unsupported'
-        : await service(async () => (await ways.canSend?.(target, payload)) ?? 'ok');
+        : await service(async () => (await ways.canSend?.(target, payload, who)) ?? 'ok');
     const no = refusalOf(canSend);
     if (no !== null) return { refused: { came: not(no.code, no.message), card: { canSend } } };
-    const live = await service(async () => (await ways?.liveTarget?.(target)) ?? target);
+    const live = await service(async () => (await ways?.liveTarget?.(target, who)) ?? target);
     const block = d.withSignature
       ? await service(async () => (await targetBuilder(account.kind)?.signature?.(account)) ?? null)
       : null;

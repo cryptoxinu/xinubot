@@ -6,6 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { type Action, EffectNotApplied, type EffectSpec } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
+import { seriesOf } from '../policy/series.ts';
 import type { AccountKind, Policy } from '../policy/types.ts';
 import type { Store } from '../store/index.ts';
 import { wholeText } from '../voices/card.ts';
@@ -14,6 +15,7 @@ import { isAsStated } from '../voices/stated.ts';
 import type { Draft } from '../voices/types.ts';
 import { SEND } from './facts.ts';
 import { holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
+import { after, partsOf } from './series.ts';
 
 const TIMEOUT_MS = 60_000;
 
@@ -23,10 +25,25 @@ export const bytesIn = (text: string, d: Pick<Draft, 'withSignature' | 'context'
 
 /** What goes out is what the card shows, to the place that it shows (R-105), and all that it stated is so. Throws otherwise. */
 export function mustBeAsShown(r: Reader, drafts: Drafts, d: Draft, a: Action): void {
-  const text = drafts.textOf(r, d);
-  const isSame = sha256Hex(bytesIn(text, d)) === a.payloadBlob && sameJson(d.target, a.target);
+  const members = seriesOf(r, a.id);
+  const n = Math.max(
+    0,
+    members.findIndex((m) => m.actionId === a.id),
+  );
+  const parts = partsOf(
+    accountRow(r, d.accountId).kind,
+    d.target as unknown as SendTarget,
+    drafts.textOf(r, d),
+  );
+  const part = parts[n];
+  const before = members[n - 1];
+  const isSame =
+    part !== undefined &&
+    parts.length === Math.max(1, members.length) &&
+    sha256Hex(bytesIn(part.text, d)) === a.payloadBlob &&
+    sameJson(before === undefined ? part.target : after(part.target, before.actionId), a.target);
   if (!isSame) throw new XinuError('approval_mismatch', 'the card shows another message than was approved');
-  if (!isAsStated(r, d, wholeText(text, d), a.facts.shown))
+  if (!isAsStated(r, d, wholeText(part.text, d), a.facts.shown))
     throw new XinuError('approval_mismatch', 'what the card said of this message is not so any more');
 }
 
@@ -88,13 +105,22 @@ export function sendEffect(o: {
       if (why !== null) throw why;
       const ways = waysOf(kind);
       const target = a.target as unknown as SendTarget;
-      const refusal = refusalOf(ways === null ? 'unsupported' : ((await ways.canSend?.(target)) ?? 'ok'));
+      const by = { runId: a.runId, stepId: a.stepId };
+      const can = ways === null ? 'unsupported' : ((await ways.canSend?.(target, undefined, by)) ?? 'ok');
+      const refusal = refusalOf(can);
       if (refusal !== null) throw refusal;
-      const live = (await ways?.liveTarget?.(target)) ?? target;
+      const live = (await ways?.liveTarget?.(target, by)) ?? target;
       if (!sameJson(live, a.target))
         throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
     },
-    still: (r, a) => senderOf(preparedUnder(r, a).kind)?.mayLeave?.(r, a),
+    still(r, a) {
+      const sender = senderOf(preparedUnder(r, a).kind);
+      sender?.mayLeave?.(r, a);
+      sender?.mayGo?.(r, {
+        ...{ account: a.account ?? '', target: a.target as unknown as SendTarget, actionId: a.id },
+        ...{ intentId: a.intentId ?? '', textDigest: a.textDigest ?? '' },
+      });
+    },
     async run(a, key, signal, payload) {
       // A change after the dispatch transaction is still a known non-send until the connector takes over.
       let kind: AccountKind;
@@ -109,7 +135,9 @@ export function sendEffect(o: {
       return sender.send(a, key, o.policy().authority(a.id), signal);
     },
     async lookup(a) {
-      const found = await senderOf(kindOf(a))?.readBack?.(a);
+      const sender = senderOf(kindOf(a));
+      if ((await sender?.leftNothing?.(a)) === true) return 'not_applied';
+      const found = await sender?.readBack?.(a);
       // That a service does not show it is no proof that it did not take it.
       if (found === undefined || found === null) return 'unknown';
       // By what the service calls it the owner can open it and take it back, as if the first answer had come.

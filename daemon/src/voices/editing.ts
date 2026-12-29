@@ -6,7 +6,7 @@ import type { Tx } from '../store/index.ts';
 import { sameHandle } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import { type MetricClaims, claimsOf, figuresFor } from './claims.ts';
-import { type StoredDrafts, claimed, flagged } from './drafts.ts';
+import { type StoredDrafts, claimed, contextAfterEdit, flagged } from './drafts.ts';
 import { givenIn } from './figures.ts';
 import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
@@ -66,7 +66,7 @@ export function draftEditor(o: EditorParts): Editor {
     const language = (isOther ? languageOf(text) : null) ?? d.language;
     const known = hasList(book.voices(t).antislop, language);
     const changed: DraftContext = {
-      ...byOwnersHand(t, without(moved.context, 'notSent', 'canSend', 'copies')),
+      ...byOwnersHand(t, contextAfterEdit(moved)),
       ...{ missing, untouched: text === modelText },
       ...(typeof target['subject'] === 'string' ? { subject: target['subject'] } : {}),
     };
