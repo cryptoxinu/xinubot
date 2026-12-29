@@ -56,7 +56,8 @@ function linkOf(card: CardRecord): string {
 /** The app has only done and needs poses. Omit the picture when neither fits. */
 function faceOf(bot: BotRecord | undefined, showPicture = true): Pick<PushMessage, 'bot' | 'picture'> {
   if (bot === undefined) return {};
-  const picture = showPicture ? bot.look?.picture : undefined;
+  // A phone draws it at 38 points, and an extension has little room and time.
+  const picture = showPicture ? (bot.look?.small ?? bot.look?.picture) : undefined;
   return { bot: bot.slug, ...(picture === undefined ? {} : { picture }) };
 }
 

@@ -75,6 +75,7 @@ export function vaultOwner(
   };
   const envelopeFor = async (item: string): Promise<VaultEnvelopeAnswer> =>
     (await phone.call('GET', `/vault/items/${item}/envelope`)) as unknown as VaultEnvelopeAnswer;
+  vault.releases.approvePub = phone.approve?.publicKey ?? null;
   vault.signPubOf = (id) => (id === phone.id ? phone.sign.publicKey : undefined);
   const x: VaultOwner = {
     ...{ owner, chip },

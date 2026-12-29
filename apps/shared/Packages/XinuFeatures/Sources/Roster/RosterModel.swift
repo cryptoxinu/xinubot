@@ -160,6 +160,19 @@ public final class RosterModel {
       (Self.rank($0), $0.endsAt ?? .max, $0.id) < (Self.rank($1), $1.endsAt ?? .max, $1.id)
     }
   }
+
+  /// Never guess between two requests in a run. A card can expire before its update arrives.
+  func waitingApproval(for run: RunId, in thread: ThreadId) -> CardId? {
+    guard workspace.link.isLive else { return nil }
+    let now = workspace.now().millis
+    let waiting = content.waiting.filter {
+      $0.threadId == thread && $0.runId == run && $0.state == .open && ($0.endsAt ?? .max) > now
+    }
+    guard waiting.count == 1, let card = waiting.first, content.pendingApprovals.contains(card.id)
+    else { return nil }
+    return card.id
+  }
+
   private static let order: [CardKind] = [
     .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .draft, .reminder,
     .digest, .proposal, .mandate, .errand, .call, .grantRenewal, .find, .notice,

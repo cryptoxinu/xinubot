@@ -152,7 +152,7 @@ export function forgetOld(t: Tx, before: number, now: number): void {
   ).run([before, now]);
   t.prepare(
     `UPDATE finds AS f SET title='', why='', quote=NULL, evidence='[]', prepared='[]',
-    subject=id, clock=NULL, told_at=NULL, state='ended', labels=json_remove(labels,'$.privateSources'),
+    subject=id, clock=NULL, told_at=NULL, state='ended', labels=json_set(labels,'$.privateSources',json('[]')),
     fields=json_patch('{"acted":1}',json_object('domain',fields ->> 'domain','handle',fields ->> 'handle'))
     WHERE ${old} AND f.title <> ''`,
   ).run([before, now]);

@@ -150,10 +150,21 @@ struct Sidebar: View {
     GoPlace.found(search, in: model, hasRooms: desk.hasRooms, hasScreen: desk.hasScreen)
   }
 
+  /// Return opens the row that stands first, whatever it is.
   private func goToFirst() {
     if let bot = found.first { return open(bot) }
-    guard let place = foundPlaces.first else { return }
-    desk.go(place.spot)
+    let trackers = foundTrackers
+    if let place = foundPlaces.first {
+      desk.go(place.spot)
+    } else if let view = foundKept.first {
+      desk.go(to: .view(view.id))
+    } else if trackers.hasList {
+      desk.go(to: .surface(TrackersSurface.route()))
+    } else if let tracker = trackers.trackers.first {
+      desk.go(to: .surface(TrackerPlaces.route(tracker)))
+    } else {
+      return
+    }
     desk.isSearching = false
   }
 

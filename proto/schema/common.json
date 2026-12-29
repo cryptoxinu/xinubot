@@ -471,6 +471,11 @@
         "max": { "type": "integer", "minimum": 0 }
       }
     },
+    "NoticeState": {
+      "description": "Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own.",
+      "type": "string",
+      "enum": ["none", "pending", "signed"]
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -523,6 +528,7 @@
         "needs_app",
         "route_unavailable",
         "client_too_old",
+        "notice_pending",
         "daemon_too_old",
         "house_away",
         "house_no_answer",

@@ -604,6 +604,31 @@ public struct DraftCard: Codable, Sendable, Equatable {
   }
 }
 
+/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it.
+public struct VaultUseShown: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var kind: VaultKind
+  public var title: String
+  public var hint: VaultHint
+  public var fields: [String]
+  public var place: VaultPlace
+  public var keptFor: [VaultPlace]?
+  public var offer: VaultWord?
+
+  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, keptFor: [VaultPlace]? = nil, offer: VaultWord? = nil) {
+    self.item = item
+    self.version = version
+    self.kind = kind
+    self.title = title
+    self.hint = hint
+    self.fields = fields
+    self.place = place
+    self.keptFor = keptFor
+    self.offer = offer
+  }
+}
+
 /// digestInput is the canonical ActionContent that is hashed.
 public struct ApprovalCard: Codable, Sendable, Equatable {
   public var actionId: ActionId
@@ -625,8 +650,9 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
   public var selection: MandateOffer?
+  public var vault: VaultUseShown?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -646,6 +672,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.grant = grant
     self.covers = covers
     self.selection = selection
+    self.vault = vault
   }
 }
 
@@ -1121,7 +1148,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither.
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
 public struct ProposedRule: Codable, Sendable, Equatable {
   public var bot: Slug
   public var slug: Slug
@@ -1132,8 +1159,10 @@ public struct ProposedRule: Codable, Sendable, Equatable {
   public var changes: String
   public var overlaps: [String]
   public var isTapEnough: Bool
+  public var offer: String?
+  public var presence: Presence?
 
-  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool) {
+  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool, offer: String? = nil, presence: Presence? = nil) {
     self.bot = bot
     self.slug = slug
     self.version = version
@@ -1143,6 +1172,32 @@ public struct ProposedRule: Codable, Sendable, Equatable {
     self.changes = changes
     self.overlaps = overlaps
     self.isTapEnough = isTapEnough
+    self.offer = offer
+    self.presence = presence
+  }
+
+  public enum Presence: OpenEnum {
+    case told
+    case untold
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .untold]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "untold": self = .untold
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .untold: "untold"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -1388,9 +1443,10 @@ public enum NoticeAction: OpenEnum {
   case lookAgain
   case notThere
   case notDone
+  case readCodes
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow, .lookAgain, .notThere, .notDone, .readCodes]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1412,6 +1468,7 @@ public enum NoticeAction: OpenEnum {
     case "look_again": self = .lookAgain
     case "not_there": self = .notThere
     case "not_done": self = .notDone
+    case "read_codes": self = .readCodes
     default: self = .unknown(rawValue)
     }
   }
@@ -1436,6 +1493,7 @@ public enum NoticeAction: OpenEnum {
     case .lookAgain: "look_again"
     case .notThere: "not_there"
     case .notDone: "not_done"
+    case .readCodes: "read_codes"
     case .unknown(let value): value
     }
   }
@@ -1447,16 +1505,18 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var actions: [NoticeAction]
   public var device: NoticeDevice?
   public var raise: NoticeRaise?
+  public var codes: NoticeCodes?
   public var opens: NoticePlace?
   public var other: NoticeOther?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, codes: NoticeCodes? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
     self.raise = raise
+    self.codes = codes
     self.opens = opens
     self.other = other
     self.chips = chips
@@ -1485,9 +1545,11 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
 /// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
 public struct NoticeOther: Codable, Sendable, Equatable {
   public var label: String
+  public var about: String?
 
-  public init(label: String) {
+  public init(label: String, about: String? = nil) {
     self.label = label
+    self.about = about
   }
 }
 
@@ -1569,6 +1631,23 @@ public struct NoticeRaisePart: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed.
+public struct NoticeCodes: Codable, Sendable, Equatable {
+  public var account: AccountId
+  public var site: String
+  public var source: AccountId
+  public var sourceName: String
+  public var sender: String
+
+  public init(account: AccountId, site: String, source: AccountId, sourceName: String, sender: String) {
+    self.account = account
+    self.site = site
+    self.source = source
+    self.sourceName = sourceName
+    self.sender = sender
   }
 }
 
@@ -2020,7 +2099,7 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var parts: [PartId]
@@ -2039,14 +2118,16 @@ public struct HouseAsk: Codable, Sendable, Equatable {
   public enum Kind: OpenEnum {
     case which
     case `do`
+    case sign
     case unknown(String)
 
-    public static let known: [Self] = [.which, .`do`]
+    public static let known: [Self] = [.which, .`do`, .sign]
 
     public init(rawValue: String) {
       switch rawValue {
       case "which": self = .which
       case "do": self = .`do`
+      case "sign": self = .sign
       default: self = .unknown(rawValue)
       }
     }
@@ -2055,6 +2136,7 @@ public struct HouseAsk: Codable, Sendable, Equatable {
       switch self {
       case .which: "which"
       case .`do`: "do"
+      case .sign: "sign"
       case .unknown(let value): value
       }
     }
@@ -2074,7 +2156,7 @@ public struct HouseAskStep: Codable, Sendable, Equatable {
   }
 }
 
-/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.
 public struct HouseCard: Codable, Sendable, Equatable {
   public var line: String
   public var parts: [HouseCardPart]

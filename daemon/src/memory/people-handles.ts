@@ -16,6 +16,13 @@ export interface Entry extends Handle {
   had?: string[];
   /** It was known before any card named it, or the owner has said it. */
   said?: true;
+  /** It came when several records were one already, so it tells nothing of which of them had it. */
+  late?: true;
+  /**
+   * The owner has said that it is theirs; `who`: only who the one is that has it, so the address comes from elsewhere. `said`
+   * holds for what was known before any card as well.
+   */
+  given?: true | 'who';
 }
 /** A card whose account was forgotten. That it had let go of the address holds on, and nobody has the address for that. */
 const NOBODYS = '-';
@@ -48,12 +55,17 @@ function entryIn(entry: Json): Entry | null {
   const { kind, accountId } = entry;
   const base = typeof kind === 'string' && KINDS.includes(kind) ? { kind, value } : handleFrom(value);
   return withFrom(
-    { ...(base as Handle), ...(typeof accountId === 'string' ? { accountId } : {}) },
+    {
+      ...(base as Handle),
+      ...(typeof accountId === 'string' ? { accountId } : {}),
+      ...(entry['late'] === true ? { late: true as const } : {}),
+      ...(entry['given'] === true || entry['given'] === 'who' ? { given: entry['given'] } : {}),
+    },
     { from: refsIn(entry['from']), had: refsIn(entry['had']), isSaid: entry['said'] === true },
   );
 }
 function withFrom(
-  { kind, value, accountId }: Handle,
+  { kind, value, accountId, late, given }: Entry,
   o: { from: readonly string[]; had: readonly string[]; isSaid: boolean },
 ): Entry {
   const from = [...new Set(o.from)];
@@ -65,7 +77,15 @@ function withFrom(
     ...(had.length === 0 ? {} : { had }),
     // Where no card is named there is nothing to tell it from.
     ...(o.isSaid && from.length + had.length > 0 ? { said: true as const } : {}),
+    ...(late === undefined ? {} : { late }),
+    ...(given === undefined ? {} : { given }),
   };
+}
+export function lateOf(e: Entry, isLate: boolean): Entry {
+  if (isLate) return { ...e, late: true };
+  const own = { ...e };
+  delete own.late;
+  return own;
 }
 const detailsOf = (e: Entry): { from: string[]; had: string[]; isSaid: boolean } => ({
   ...{ from: e.from ?? [], had: e.had ?? [] },
@@ -115,14 +135,21 @@ export const letGoBy = (all: readonly Entry[], card: string, given: readonly Han
   });
 /** The owner gives this address, so it holds whatever a card says of it. */
 export const saidOf = (all: readonly Entry[], h: Handle): Entry[] =>
-  all.map((e) => (isSame(e, h) ? withFrom(e, { from: e.from ?? [], had: [], isSaid: true }) : e));
+  all.map((e) =>
+    isSame(e, h) ? { ...withFrom(e, { from: e.from ?? [], had: [], isSaid: true }), given: true } : e,
+  );
+/** The owner has said who has this address. */
+export const heldFor = (all: readonly Entry[], h: Handle): Entry[] =>
+  all.map((e) => (isSame(e, h) && e.given === undefined ? { ...e, given: 'who' as const } : e));
 /** Those of both, each address once. */
 export const joined = (into: readonly Entry[], from: readonly Entry[]): Entry[] => [
   ...into.map((e) => {
-    const same = from.filter((x) => isSame(x, e)).map(detailsOf);
-    if (same.length === 0) return e;
-    const all = [detailsOf(e), ...same];
-    return withFrom(e, {
+    const others = from.filter((x) => isSame(x, e));
+    if (others.length === 0) return e;
+    const all = [e, ...others].map(detailsOf);
+    const words = [e, ...others].flatMap((x) => x.given ?? []);
+    const [word] = words.includes(true) ? [true as const] : words;
+    return withFrom(word === undefined ? e : { ...e, given: word }, {
       ...{ from: all.flatMap((x) => x.from), had: all.flatMap((x) => x.had) },
       isSaid: all.some((x) => x.isSaid),
     });
@@ -141,6 +168,13 @@ export function forgotten(all: readonly Entry[], accounts: readonly string[]): E
     return [withFrom(e, { ...d, from, had: others.length < d.had.length ? [...others, NOBODYS] : others })];
   });
 }
+/** The address books whose cards have one of these, or had it. */
+export const accountsOf = (all: readonly Entry[]): string[] => [
+  ...new Set(
+    all.flatMap((e) => [...(e.from ?? []), ...(e.had ?? [])].filter((ref) => ref !== NOBODYS).map(bookOf)),
+  ),
+];
+const bookOf = (ref: string): string => ref.slice(0, ref.indexOf('/'));
 /** Whether a card has it or had it. Without one it is the word of whoever made the row. */
 export const isOfCard = (e: Entry): boolean => (e.from ?? e.had) !== undefined;
 /** The cards of an account that some of these came from. */

@@ -1,6 +1,6 @@
 import type { Block, View } from '@xinu/proto';
 import { sayValue } from './derive.ts';
-import { type Amount, amountOf, canonical, isMoney, tidy } from './numbers.ts';
+import { type Amount, amountOf, canonical, isMoney, sumOf, tidy } from './numbers.ts';
 import { placesIn } from './order.ts';
 import type { Report } from './report.ts';
 import { countedRows, fold, isWorked } from './rows.ts';
@@ -91,8 +91,8 @@ function isOf(
 function changes(values: number[], percent: boolean): number[] {
   const last = values.at(-1) ?? 0;
   return values.slice(0, -1).flatMap((v) => {
-    if (!percent) return [tidy(last - v)];
-    return v === 0 ? [] : [tidy(((last - v) / Math.abs(v)) * 100)];
+    if (!percent) return [sumOf([last, -v])];
+    return v === 0 ? [] : [tidy((sumOf([last, -v]) / Math.abs(v)) * 100)];
   });
 }
 function isRounded(n: number, typed: Amount, text: unknown): boolean {

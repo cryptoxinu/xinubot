@@ -9,7 +9,7 @@ import { systemsModule } from '../../src/systems/module.ts';
 import { turnOn } from '../support/choice.ts';
 import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { plainRunner } from '../support/plain-runner.ts';
+import { onPlain, plainRunner } from '../support/plain-runner.ts';
 import { beginNow } from '../support/triggers-now.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -314,6 +314,30 @@ else gives({ result: 'report', text: import.meta.dirname });`),
   assert.equal(y.cards().length, 2, 'the trial and the first one');
 });
 
+test('step.no_sandbox: a step that finds the sandbox off has not failed, and runs once it is there', async (t) => {
+  let isOff = false;
+  const shut = { ...plainRunner, available: () => Promise.resolve(!isOff) };
+  const y = await counter(t, [], byHand(COUNTS), {
+    swapSystems: (root: string) => onPlain((sandbox) => systemsModule({ dir: { root }, sandbox }), shut),
+  });
+  const { d } = y;
+  isOff = true;
+  await y.start('counter', 'count');
+  const waits =
+    "SELECT 1 FROM occurrences WHERE state = 'due' AND started_at IS NULL AND unknown_since IS NOT NULL";
+  await until('it waits', () => d.rows(waits).length === 1);
+  assert.deepEqual(y.runs(), [], 'nothing of it has run, so nothing has failed');
+  assert.equal((await y.one('counter')).system.health, 'ok');
+  isOff = false;
+  await d.waited(60_000);
+  await y.kept(1);
+  assert.deepEqual(
+    y.runs().map((r) => r['result']),
+    ['report'],
+  );
+  assert.match(y.cards().at(-1) ?? '', /Started 1 times/);
+});
+
 test('step.commit: killed before or after its end is written, a run counts once with all that it kept', async (t) => {
   for (const point of ['before_occ_answer', 'after_occ_answer'])
     await t.test(point, async (t) => {
@@ -410,7 +434,7 @@ test('purge.derived: with the talk that it was made of, a system, what it kept a
 function listener(): { module: (root: string) => DaemonModule; heard: () => OnDisowned } {
   let heard: OnDisowned | null = null;
   const module = (root: string): DaemonModule => {
-    const m = systemsModule({ dir: { root }, sandbox: plainRunner });
+    const m = onPlain((sandbox) => systemsModule({ dir: { root }, sandbox }));
     return {
       ...m,
       wire(h: Host) {

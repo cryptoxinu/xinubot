@@ -7,7 +7,7 @@ import { systemsModule } from '../../src/systems/module.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { calls } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { plainRunner } from '../support/plain-runner.ts';
+import { onPlain } from '../support/plain-runner.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { type Sample, asArgs } from './samples.ts';
@@ -43,7 +43,7 @@ export async function systemDay(
     ...{ web, ...o },
     swap: (m, root) =>
       m.name === 'systems'
-        ? (o.swapSystems?.(root) ?? systemsModule({ dir: { root }, sandbox: plainRunner }))
+        ? (o.swapSystems?.(root) ?? onPlain((sandbox) => systemsModule({ dir: { root }, sandbox })))
         : (o.swap?.(m, root) ?? m),
   });
   x = d;

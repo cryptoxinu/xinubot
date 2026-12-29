@@ -321,6 +321,8 @@ struct IdeaEditor: ViewModifier {
 /// The page of a place.
 struct PlaceView: View {
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(Client.self) private var client: Client?
+  @Environment(\.isTryOut) private var isTryOut
   let place: Place
   let workspace: Workspace
   let stage: Stage
@@ -356,7 +358,8 @@ struct PlaceView: View {
     case .activity: DoneForYouPage(roster: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper
-      RoomsPage(model: rooms, bot: keeper?.face.name) {
+      // In a try-out the phone goes on telling the real house.
+      RoomsPage(model: rooms, bot: keeper?.face.name, home: isTryOut ? nil : client?.home) {
         guard let keeper else { return }
         Task {
           do { go(.thread(try await roster.talk(with: keeper))) } catch {
