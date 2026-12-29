@@ -7014,8 +7014,8 @@ keeps it in step, with no model request.
 7. **Both ways only when he says so:** then a tracker value changed here is written into its cell, as one edit with its own
    Undo (CHANGES 1295). It goes into the version that the last step took and into no other, and only where the cell still
    holds what it held then. A new or removed row, a name, a formula and a time of day are not written, and neither is what
-   came from outside, as from a mail: the sheet is the owner's own. Nobody is there to be asked, so an edit that would need a yes
-   is not made. What could not be written is told once, stays in the tracker, and is tried again only when it or the sheet
+   came from outside, as from a mail: the sheet is the owner's own. That the owner said so is their yes to each such edit; one
+   that is blocked is not made (CHANGES 1798). What could not be written is told once, stays in the tracker, and is tried again only when it or the sheet
    is another one. A workbook in a folder waits for the check by hand of E20.
 
 **R-518. Old conversations of the earlier assistant come over as history, never as facts.** L15 left them out.
@@ -7897,7 +7897,12 @@ L42e builds and measures it; every lane holds it.
    being a program and makes no claim of its own. The question goes to the owner at once, with a field for an answer that
    is sent as written, and "Take over" beside it. Until then the bot goes on with the matter. If the other side will not
    go on without an answer, it waits for the owner. A message that would go out under a permission is held for this at the
-   one place that all of them pass (`keptFor`, `sia.who_writes`): while the question is unanswered in the thread, only the
+   one place that all of them pass (`keptFor`, `sia.who_writes`). For mail and Slack the bot looks through the last 90 days
+   for other messages from the same people, newest first. In a thread it reads back to the owner's last answer.
+   It keeps a reading for three minutes per account and correspondent and checks for new messages each time.
+   One look lasts at most 3.5 seconds and asks at most 96 times for mail over the web, 160 commands over IMAP or
+   32 times for Slack. At either limit it judges by what it has read. A failure of the service in the newest part
+   leaves the message on its card. While the question is unanswered in the thread, only the
    owner's Send sends an answer there, and the card quotes the question. The question is a card of its own, one for each
    conversation, and an urgent notice that can be answered on a locked phone once it is unlocked. What the owner types
    there is sent to who asked, in the conversation where they asked, word for word and with no signature block, after the
@@ -7913,9 +7918,11 @@ L42e builds and measures it; every lane holds it.
    long as one does; each further message, and one whose asker gets nothing from it, tells it by its own card, at any
    hour. Once the owner has answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its
    conversation is read again, and it goes once (`release`): at once after an answer through Xinu Bot, else within 5
-   minutes. One that a rule keeps, that says nothing new to what was written since, or that has waited for 24 hours stays
-   on its card, and the owner is told once (`draft_not_sent`). One that waits holds no other draft. The question is read
-   in English alone.
+   minutes. When the owner has already replied in that very thread outside the question card, the bot withdraws its
+   untouched draft and says so once. A separate message still goes. Messages waiting for room under the hourly limit
+   go in order as room returns, under the same rules and within the same 24 hours. One that another rule keeps, whose
+   thread has moved on, or that has waited for 24 hours stays on its card, and the owner is told once (`draft_not_sent`).
+   One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -8476,8 +8483,10 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 4. **What the owner need not say, code completes.** `source` is always code's. The day is today in the owner's zone, and none to
    come. A part of a name that was left out comes from the one row that fits the rest; when several fit, the bot asks
    (`which_row`). A row that had only a part of its name gets the rest and does not become two.
-5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
-   neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
+5. **The sign is what the bot has read** (CHANGES 1798): less than zero for what was paid or is owed. Code turns nothing round by a
+   list of words. Only of a sentence that a pattern reads and no model does, code says that paid, bought and spent are less than zero.
+   What the owner said earlier in the talk goes on a card when the bot gives their words, and their yes writes it. With a whole
+   sentence of the message that the run answers, a name may be another one than in it.
 6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
    it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
@@ -8561,9 +8570,9 @@ Tests: `drafts.answers_elsewhere`, `grantMaySend`.
 **R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
 link (L94, parts 1 and 2) had to settle:
 
-1. **Who may ask.** A tracker follows a sheet when the owner says so in the words of the message that the run answers, or
-   taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
-   `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
+1. **Who may ask.** A tracker follows a sheet when the owner says so in this talk, in whatever words, or taps "Keep in step"
+   under a `fill`. The bot has read what they want and gives their words with it; code looks that they wrote them (CHANGES 1798).
+   Words that were pasted, or that a bot said, count for nothing (`policy_blocked`, `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
    own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
 2. **What the first look does.** If the file is still the version that the list came from, its values are noted, so that
    what was changed here since then stays. Only a field that nobody has ever filled in a row is filled now: a list leaves

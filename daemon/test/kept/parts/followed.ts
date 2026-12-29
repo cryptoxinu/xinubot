@@ -42,7 +42,10 @@ export const followed: Part = {
   ...{ name: 'followed', letter: 'b' },
   talk: {
     [FILL]: [fills, says('They are in.')],
-    [KEEP]: [finds('tracker', 'link', { collection: 'plants' }), says('It follows the sheet now.')],
+    [KEEP]: [
+      finds('tracker', 'link', { collection: 'plants', said: KEEP }),
+      says('It follows the sheet now.'),
+    ],
     [END]: [finds('tracker', 'unlink', { collection: 'plants' }), says('It does not any more.')],
   },
   async put(w) {

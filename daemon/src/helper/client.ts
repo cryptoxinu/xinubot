@@ -31,6 +31,8 @@ const CALL_MS = 10_000;
 const OWNER_MS = 120_000;
 /** Reading the words of a large page, in three steps of the tool, on a Mac that is busy with other things. */
 const MEDIA_MS = 100_000;
+/** One piece of a recording, when the model of its language has to be loaded first. */
+const HEAR_MS = 26 * 60_000;
 const DISK_MS = 60_000;
 const COPY_MS = 2 * 60 * 60 * 1000;
 const VERIFY_MS = 10 * 60 * 1000;
@@ -43,6 +45,7 @@ const LIMITS: Partial<Record<HelperMethod, number>> = {
   ...{ 'backup.stat': DISK_MS, 'backup.list': DISK_MS, 'backup.remove': DISK_MS },
   ...{ 'backup.put': COPY_MS, 'backup.get': COPY_MS },
   ...{ 'media.convert': MEDIA_MS, 'media.page': MEDIA_MS, 'media.text': MEDIA_MS },
+  'media.hear': HEAR_MS,
   // The image is copied, opened, and its app checked file by file.
   ...{ 'system.update.verify': VERIFY_MS, 'system.update.lay': VERIFY_MS },
   ...{ 'apple.messages.send': TEXT_MS, 'apple.messages.give': TEXT_MS },

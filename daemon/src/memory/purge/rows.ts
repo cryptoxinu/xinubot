@@ -5,7 +5,7 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
-import { documentRows } from '../../documents/purge.ts';
+import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
@@ -223,7 +223,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN ${RUNS}`,
+             OR run_id IN ${RUNS} OR run_id IN ${RUNS_OF_ROWS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in

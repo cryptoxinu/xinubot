@@ -70,7 +70,7 @@ const GOES: Record<string, Record<string, string>> = {
     find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
-    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was' },
+    ...{ sheet_links: 'rel_path file_id place columns', sheet_base: 'key data was sent marks' },
   },
   'the forms on the web (L46a, their own rows in the list of L12)': {
     errands: 'address purpose for_id origin proposed_by plan record outcome reference proof',
