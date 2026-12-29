@@ -5,6 +5,7 @@ import { LOOPBACK_PORTS } from '../connections/oauth.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isOffered } from '../installation/offered.ts';
 import { RELEASED } from '../models/adapters/index.ts';
 import { Profiles } from '../models/profiles.ts';
 import { registerFacts } from '../policy/index.ts';
@@ -241,6 +242,8 @@ export function webModule(o: WebOptions): DaemonModule {
 function localEndpoint(h: Host): (entry: string) => { host: string; port: number } | null {
   const profiles = new Profiles(() => h.store, RELEASED);
   return (entry) => {
+    // A port of this computer can be of another installation, whatever the person has signed (R-249).
+    if (!isOffered(h, 'local_model')) return null;
     const signed = h.store.readTx((r) => signedItem(r, 'provider_entry', entry));
     const u = URL.parse(profiles.endpoint(entry.slice(entry.indexOf('/') + 1)) ?? '');
     if (signed === null || signed === undefined || u?.protocol !== 'http:') return null;

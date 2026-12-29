@@ -13,7 +13,7 @@ extension Place {
     case .surface(let route): route.isRealOnly
     case .thread, .bot, .botEdit, .card, .view, .inbox, .you, .mandates, .access, .rules, .rule,
       .allow, .log, .voices, .voice, .audiences, .file, .history, .suggestions, .limits, .models,
-      .memory, .people, .person, .library, .newBot:
+      .memory, .ways, .people, .person, .library, .newBot:
       false
     }
   }
@@ -23,6 +23,7 @@ extension SurfaceRoute {
   private static let realOnly: Set<String> = [
     UpdateSurface.id, OfferSurface.id, ConnectionsSurface.id, SignInsSurface.id, PutBackSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
+    HostedSurface.id, RecoverySurface.id,
   ]
   var isRealOnly: Bool { Self.realOnly.contains(surface) }
 }

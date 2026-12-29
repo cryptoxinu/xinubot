@@ -7,6 +7,7 @@ let package = Package(
   products: [.library(name: "DaemonHost", targets: ["DaemonHost"])],
   dependencies: [
     .package(path: "../HelperCore"), .package(path: "../OwnMac"),
+    .package(path: "../Installations"),
     .package(path: "../Placer"),
     .package(path: "../../../shared/Packages/XinuProtocol"),
     .package(path: "../../../shared/Packages/XinuLink"),
@@ -16,6 +17,7 @@ let package = Package(
       name: "DaemonHost",
       dependencies: [
         .product(name: "HelperCore", package: "HelperCore"),
+        .product(name: "Installations", package: "Installations"),
         .product(name: "LinkCore", package: "XinuLink"),
         .product(name: "MacCore", package: "OwnMac"),
         .product(name: "XinuProtocol", package: "XinuProtocol"),
@@ -26,6 +28,7 @@ let package = Package(
       name: "DaemonHostTests",
       dependencies: [
         "DaemonHost", .product(name: "HelperTestSupport", package: "HelperCore"),
+        .product(name: "Installations", package: "Installations"),
         .product(name: "Placer", package: "Placer"),
         .product(name: "LinkCore", package: "XinuLink"),
         .product(name: "MacCore", package: "OwnMac"),

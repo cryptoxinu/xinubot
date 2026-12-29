@@ -5,6 +5,7 @@ import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { readAction } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -13,6 +14,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
 import { type Case, type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
+import { closedWay } from './closed-way.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { takesPrivate } from './disclosure.ts';
@@ -104,6 +106,11 @@ interface Prepared {
   p: ProposedAction;
   keys: SendKeys | null;
 }
+/** `isOpen`: which one they meant is a question of its own. */
+interface AsRead {
+  p: ProposedAction;
+  isOpen?: boolean;
+}
 
 const MOST_ORDERS = 200;
 /** Acts that one order can be for: the same words, the same kind of act, the same account and the same site. */
@@ -190,8 +197,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** The question to a model has what is left of the time. Without an answer in it the act is judged as one that nobody read. */
-  async #inTime(until: number, { p, keys }: Prepared): ReturnType<StoredPolicy['#asOrdered']> {
+  async #inTime(until: number, { p, keys }: Prepared): Promise<AsRead> {
     const { clock } = this.#o;
+    // Without the lock the original reader has its own eight seconds after preparation.
+    if (!this.#o.store().readTx(isLockOn)) return this.#asOrdered(p, keys);
     const late = new Error('the order was not read in time');
     try {
       return await withDeadline(clock, until - clock.elapsed(), this.#asOrdered(p, keys), () => late);
@@ -202,10 +211,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** With what a model has read of an order, where one could answer all that asks. One reader is asked, never both. */
-  async #asOrdered(
-    p: ProposedAction,
-    keys: SendKeys | null,
-  ): Promise<{ p: ProposedAction; isOpen?: boolean }> {
+  async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<AsRead> {
     const own = await this.#ownOf(p, keys, 'where it asks');
     if (own === 'which') return { p, isOpen: true };
     if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
@@ -253,7 +259,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { clock, log, store } = this.#o;
     try {
       const late = (): Error => new XinuError('timeout', 'the order was not read in time');
-      const read = async (): Promise<Prepared & { own: Awaited<ReturnType<StoredPolicy['#ownOf']>> }> => {
+      const read = async (): Promise<Prepared & { own: OwnerRead | 'not proved' }> => {
         const prepared = await this.#prepare(copyOf(given));
         return { ...prepared, own: await this.#ownOf(prepared.p, prepared.keys, 'always') };
       };
@@ -487,7 +493,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (hard !== null) return hard;
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
-      return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
+      return d.rules.some((r) => r.ruleId === 'errand.refused')
+        ? ERRAND_REFUSAL
+        : (addressText(d) ?? closedWay(d));
     const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
     return workRefusal(said);
   }

@@ -30,6 +30,7 @@ import { HOLDS_SECRET } from './page/guard.ts';
 import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
+import { allowedAt } from './press-gate.ts';
 import { Profiles } from './profiles.ts';
 import { NO_CHROME, Running } from './running.ts';
 import { type Seen, type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
@@ -399,7 +400,7 @@ export class Browser implements BrowserService {
   #ruleOf(o: OpenTab, origin: string): SiteRule {
     const own = this.#read((r) => ownRule(r, origin));
     const given = o.runId === null ? null : (this.#rules?.(o.runId, origin) ?? null);
-    const allow = [...(own.allow ?? []), ...(given?.allow ?? [])];
+    const allow = [...allowedAt(origin, [...(own.allow ?? []), ...(given?.allow ?? [])])];
     return {
       ...(own.alwaysAsk === true || given?.alwaysAsk === true ? { alwaysAsk: true } : {}),
       ...(allow.length === 0 ? {} : { allow }),

@@ -60,12 +60,13 @@ extension Workspace {
   }
 
   /// Ends the trust in another device. `stopping`: what it began ends in the same step, so that this app may be gone
-  /// right after. Otherwise it goes on and asks (R-578).
-  public func remove(device id: DeviceId, stopping: Bool) async throws {
+  /// right after. Otherwise it goes on and asks (R-578). `lost`: what was done on it teaches the bots nothing any more.
+  public func remove(device id: DeviceId, stopping: Bool, lost: Bool = false) async throws {
+    let said = [stopping ? "stop" : nil, lost ? "lost" : nil].compactMap(\.self)
     try await now(
       Mutation(
         kind: .other, route: "POST /devices/\(id)/revoke",
-        body: stopping ? ["stop": .bool(true)] : [:]))
+        body: Dictionary(uniqueKeysWithValues: said.map { ($0, .bool(true)) })))
     try know(id)
   }
 
@@ -132,10 +133,13 @@ extension ErrorBody {
 public enum SecretName: Hashable, Sendable {
   /// The key of one sign-in at the company of a model, by the name that the Mac gave it.
   case signIn(String)
+  /// What follows from the recovery key, for an installation on the computer of another person (R-252).
+  case workingKey
 
   public var text: String {
     switch self {
     case .signIn(let name): name
+    case .workingKey: "backup.key"
     }
   }
 }

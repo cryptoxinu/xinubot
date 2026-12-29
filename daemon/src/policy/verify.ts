@@ -8,6 +8,7 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { sendIdOf } from './approvals.ts';
+import { isEnoughSaid, mustBeTyped } from './typed-answer.ts';
 import { type Case, caseOf, findAccount, sameJson } from './case.ts';
 import { type Copy, earlierCopies } from './duplicates.ts';
 import { tellGrant } from './grants.ts';
@@ -17,6 +18,7 @@ import { checkSigned } from './keys.ts';
 import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { readsStore } from './free-list.ts';
+import { checkSeries, useMember } from './series.ts';
 import { blockOf, onSheet } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
@@ -89,6 +91,7 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
   // Somebody else gets it than those it was judged for, or that the owner saw (R-163).
   const isForOthers = !sameJson(a.facts.audience ?? null, c.a.audience ?? null);
   if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now, isForOthers });
+  if (by === 'answer') return byAnswer(t, a, id, { ...o, c, copies, now, isForOthers });
   const grant = by === 'grant' && id !== '' ? id : null;
   if (grant === null && (a.authorisedBy !== 'policy' || a.decision.answer !== 'allow'))
     throw new XinuError('stale_policy', 'nothing allows this action');
@@ -114,39 +117,67 @@ function byApproval(
   id: string,
   o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number; isForOthers: boolean },
 ): void {
-  const row = t.prepare('SELECT * FROM approvals WHERE id = ? AND action_id = ?').get([id, a.id]);
+  const row = t
+    .prepare(
+      `SELECT p.*, p.action_id = ?2 AS is_own FROM approvals p WHERE p.id = ?1
+         AND (p.action_id = ?2 OR EXISTS (SELECT 1 FROM send_series s WHERE s.action_id = ?2 AND s.approval_id = p.id))`,
+    )
+    .get([id, a.id]);
   if (row === undefined || typeof row['body'] !== 'string')
     throw new XinuError('approval_mismatch', 'the action has no approval');
-  if (row['consumed_at'] !== null) throw new XinuError('approval_mismatch', 'the approval was used');
   const signed = {
     ...{ kind: 'approval', body: row['body'], keyId: String(row['key_id']) },
     signature: String(row['signature']),
   } as const;
-  const body = parseSignedBody(signed.body, ['approval']);
+  const body = parseSignedBody(signed.body, ['approval', 'approval_series']);
+  const isSeries = body.kind === 'approval_series';
+  // Of a series each member is used up by itself, and the first of them must not end it for the others.
+  if (!isSeries && row['consumed_at'] !== null)
+    throw new XinuError('approval_mismatch', 'the approval was used');
   checkSigned(t, signed, body);
-  checkFields(a, body, o.now);
+  if (isSeries) checkSeries(t, a, body, o.now);
+  else checkFields(a, body, o.now);
   if (body.decision === 'never') throw new XinuError('approval_mismatch', 'the owner refused this');
   const despite = new Set(body.despite ?? []);
   const { c, dataRoot } = o;
   if (!o.copies.every((x) => despite.has(x.id)))
     throw duplicate(o, c, judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) }));
 
-  const block = blockOf(c, { dataRoot, signed: true, sheet: onSheet(a.decision) });
-  if (block !== null) {
-    const blocked = blockedBy(block);
-    throw new RefusedNow(
-      'stale_policy',
-      'the policy now refuses this',
-      blocked.decision,
-      traceOf(o, c, blocked),
-    );
-  }
+  mustNotBeBlocked(o, c, onSheet(a.decision));
   // The owner signed for a place that others could not read, or not these others (R-269), and for these people.
   if (o.isForOthers || isWider(a.facts.store, c.a.store)) {
     const judged = judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) });
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
   }
-  use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
+  if (isSeries) useMember(t, a.id, o.now);
+  else use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
+}
+
+/** What the owner has typed on a card for these people (R-547, point 6): it needs no signature, and is good for nothing else. */
+function byAnswer(
+  t: Tx,
+  a: Action,
+  card: string,
+  o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number; isForOthers: boolean },
+): void {
+  const { c, dataRoot } = o;
+  mustBeTyped(t, a, card, c.a.payload);
+  const judged = judge(c, { dataRoot, grant: undefined });
+  if (o.copies.length > 0) throw duplicate(o, c, judged);
+  mustNotBeBlocked(o, c);
+  if (o.isForOthers || isWider(a.facts.store, c.a.store) || !isEnoughSaid(judged.decision, c.a))
+    throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
+}
+function mustNotBeBlocked(o: VerifyParts, c: Case, sheet: ReturnType<typeof onSheet> = []): void {
+  const block = blockOf(c, { dataRoot: o.dataRoot, signed: true, sheet });
+  if (block === null) return;
+  const blocked = blockedBy(block);
+  throw new RefusedNow(
+    'stale_policy',
+    'the policy now refuses this',
+    blocked.decision,
+    traceOf(o, c, blocked),
+  );
 }
 
 /** The owner is shown the change also where a grant or the mode would let the same thing go. */

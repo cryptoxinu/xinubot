@@ -179,12 +179,15 @@ final class AccessibilityUITests: DemoCase {
     try audit(
       "bots", with: "bot.poppy", bars: ["roster.you", "roster.search", "roster.new_bot"])
     open("poppy")
+    // The offer appears a minute into the work. Measure the glass and the larger letters with it in place.
+    comesToRest("composer.new_thread")
     try audit(
       "talk", with: "composer.text",
       bars: ["header.back", "thread.title", "thread.menu", "composer.add", "composer.text"],
-      over: ["composer.beside"]
+      over: ["composer.beside", "composer.new_thread"]
     ) {
       self.open("poppy")
+      self.comesToRest("composer.new_thread")
       self.comesToRest("composer.text")
     }
   }
@@ -245,7 +248,7 @@ final class AccessibilityUITests: DemoCase {
   ]
   private static let ofTheMac = [
     ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
-    ("memory", "memory.search"),
+    ("memory", "memory.search"), ("ways", "ways.area.scheduling"),
     ("mandates", "mandates.change.man_01JZ0000000000000000000001"),
   ]
 

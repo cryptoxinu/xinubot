@@ -406,15 +406,17 @@ public enum Channel: OpenEnum {
   case mail
   case slack
   case text
+  case x
   case unknown(String)
 
-  public static let known: [Self] = [.mail, .slack, .text]
+  public static let known: [Self] = [.mail, .slack, .text, .x]
 
   public init(rawValue: String) {
     switch rawValue {
     case "mail": self = .mail
     case "slack": self = .slack
     case "text": self = .text
+    case "x": self = .x
     default: self = .unknown(rawValue)
     }
   }
@@ -424,6 +426,7 @@ public enum Channel: OpenEnum {
     case .mail: "mail"
     case .slack: "slack"
     case .text: "text"
+    case .x: "x"
     case .unknown(let value): value
     }
   }
@@ -499,6 +502,34 @@ public struct ProtocolRange: Codable, Sendable, Equatable {
   }
 }
 
+/// Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own.
+public enum NoticeState: OpenEnum {
+  case none
+  case pending
+  case signed
+  case unknown(String)
+
+  public static let known: [Self] = [.none, .pending, .signed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "none": self = .none
+    case "pending": self = .pending
+    case "signed": self = .signed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .none: "none"
+    case .pending: "pending"
+    case .signed: "signed"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public enum ErrorCode: OpenEnum {
   case unauthenticated
   case deviceRevoked
@@ -549,6 +580,7 @@ public enum ErrorCode: OpenEnum {
   case needsApp
   case routeUnavailable
   case clientTooOld
+  case noticePending
   case daemonTooOld
   case houseAway
   case houseNoAnswer
@@ -563,7 +595,7 @@ public enum ErrorCode: OpenEnum {
   case staleControl
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .routeUnavailable, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice, .ownerInControl, .staleControl]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .routeUnavailable, .clientTooOld, .noticePending, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice, .ownerInControl, .staleControl]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -616,6 +648,7 @@ public enum ErrorCode: OpenEnum {
     case "needs_app": self = .needsApp
     case "route_unavailable": self = .routeUnavailable
     case "client_too_old": self = .clientTooOld
+    case "notice_pending": self = .noticePending
     case "daemon_too_old": self = .daemonTooOld
     case "house_away": self = .houseAway
     case "house_no_answer": self = .houseNoAnswer
@@ -683,6 +716,7 @@ public enum ErrorCode: OpenEnum {
     case .needsApp: "needs_app"
     case .routeUnavailable: "route_unavailable"
     case .clientTooOld: "client_too_old"
+    case .noticePending: "notice_pending"
     case .daemonTooOld: "daemon_too_old"
     case .houseAway: "house_away"
     case .houseNoAnswer: "house_no_answer"

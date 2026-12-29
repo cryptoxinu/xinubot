@@ -77,6 +77,8 @@ export function judge(
   const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
   if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
+  // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
+  if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
   // The owner sees each purchase that they order (R-711). Only a routine pays by the order that made it.
   const paysFor = c.a.pays !== undefined && asking.some(isOfPurchase);
   if (!asking.every((x) => isAnswered(c, x) || (paysFor && isOfPurchase(x)))) return alone;
@@ -167,13 +169,16 @@ function judgeAlone(
   const before = tightenersOf(c, access, null, o.mayOpenMore);
   const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  if (tight.address !== 'none' && tight.address !== 'logged')
-    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
-  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
-
   const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
+  // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
+  // before answers that, so what the model wrote into the address is asked about there.
+  const isSigned = asking.some((r) => r.ruleId === 'floor.credential_release');
+  if (tight.address !== 'none' && tight.address !== 'logged' && !isSigned)
+    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
+  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
+
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
@@ -193,13 +198,15 @@ function judgeAlone(
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const mayBeTold = tight.disclosure === 'ask' || tight.carries;
-  const told = mayBeTold && !onFloor && doubt === null && coversDisclosureTo(c);
+  // R-696: a standing permission to disclose does not include the owner's answers. Their current order still counts.
+  const ownerWords = mayBeTold && c.a.labels.privateSources.some((s) => /^memory:.*:owner$/.test(s));
+  const told = mayBeTold && !ownerWords && !onFloor && doubt === null && coversDisclosureTo(c);
   const isHeldBack =
     !told &&
     tight.disclosure !== 'ask' &&
     tight.carries &&
     !onFloor &&
-    isPromised(c, { ...start, tainted: tight.untrusted, conditions });
+    (ownerWords || isPromised(c, { ...start, tainted: tight.untrusted, conditions }));
   const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
   const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
@@ -215,7 +222,8 @@ function judgeAlone(
     movesRows(c) ||
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
-  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
+  const uncovered =
+    tight.typed === 'ask' || tight.control || doubt !== null || isEachTime || (ownerWords && need.disclosure);
   const wanted = isHome || start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -231,7 +239,7 @@ function judgeAlone(
   };
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
-    ['tight.address', false, tight.address === 'logged'],
+    ['tight.address', false, tight.address !== 'none'],
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],

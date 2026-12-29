@@ -32,6 +32,7 @@
         "out_session": { "type": "integer", "optional": true, "mark": "metadata" },
         "vouched_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "is_owners": { "type": "integer", "mark": "metadata" },
+        "lost": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -225,7 +226,7 @@
         "intent_id": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "channel": { "type": "text", "values": ["mail", "slack", "text"], "mark": "metadata" },
+        "channel": { "type": "text", "values": ["mail", "slack", "text", "x"], "mark": "metadata" },
         "account_id": { "type": "text", "mark": "metadata" },
         "target": { "type": "json", "mark": "content" },
         "text_blob": { "type": "text", "mark": "content" },
@@ -964,6 +965,8 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "card_names": { "type": "json", "mark": "content" },
+        "own_record": { "type": "json", "optional": true, "mark": "content" },
+        "join_state": { "type": "json", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "origin_before_card": {
           "type": "text",
@@ -1695,6 +1698,61 @@
       },
       "primaryKey": ["id"]
     },
+    "x_holds": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "from": { "type": "text", "values": ["action", "handoff", "browser"], "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "intent_id": { "type": "text", "mark": "metadata" },
+        "text_digest": { "type": "text", "mark": "metadata" },
+        "answers": { "type": "text", "optional": true, "mark": "metadata" },
+        "edits": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["claimed", "unresolved", "ended"], "mark": "metadata" },
+        "opened_at": { "type": "integer", "mark": "metadata" },
+        "ended": {
+          "type": "text",
+          "optional": true,
+          "values": ["posted", "refused", "there", "not_there"],
+          "mark": "metadata"
+        },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "post_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "taken_back_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "x_post_versions": {
+      "columns": {
+        "post_id": { "type": "text", "mark": "metadata" },
+        "original_id": { "type": "text", "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["post_id"]
+    },
+    "send_series": {
+      "columns": {
+        "series_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "action_id": { "type": "text", "mark": "metadata" },
+        "draft_id": { "type": "text", "mark": "metadata" },
+        "approval_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "used_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["series_id", "n"]
+    },
+    "x_looks": {
+      "columns": {
+        "who": { "type": "text", "mark": "metadata" },
+        "epoch": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["who"]
+    },
     "style_events": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1702,7 +1760,7 @@
         "run_id": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "channel": { "type": "text", "values": ["mail", "slack", "text"], "mark": "metadata" },
+        "channel": { "type": "text", "values": ["mail", "slack", "text", "x"], "mark": "metadata" },
         "kind": {
           "type": "text",
           "values": ["accepted", "edited", "rewritten", "discarded"],
@@ -2077,6 +2135,48 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["space", "kind", "class"]
+    },
+    "way_marks": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "key": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["removed", "off", "asked", "talking", "talked", "looked", "everyday", "own"],
+          "mark": "metadata"
+        },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "key", "state"]
+    },
+    "way_presses": {
+      "columns": {
+        "ref": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["undo", "takeover"], "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["ref", "kind"]
+    },
+    "way_uses": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "ways": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
+    },
+    "way_past": {
+      "columns": {
+        "account_id": { "type": "text", "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "entity_id": { "type": "text", "mark": "metadata" },
+        "took_ms": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["account_id", "ref"]
     },
     "held_firings": {
       "columns": {
@@ -2706,6 +2806,26 @@
       },
       "primaryKey": ["device_id"]
     },
+    "vault_uses": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "values": ["owner", "job_fired", "other"], "mark": "metadata" },
+        "place": { "type": "json", "mark": "content" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "under": { "type": "text", "values": ["once", "always"], "mark": "metadata" },
+        "phase": { "type": "text", "values": ["asked", "released", "sent", "over"], "mark": "metadata" },
+        "outcome": { "type": "text", "optional": true, "mark": "metadata" },
+        "held": { "type": "text", "values": ["held", "lost", "ending", "ended"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "vault_files": {
       "columns": {
         "source": { "type": "text", "mark": "metadata" },
@@ -3009,7 +3129,8 @@
         },
         "left_out": { "type": "integer", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "after_silence": { "type": "flag", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -3023,11 +3144,33 @@
       },
       "primaryKey": ["part_id", "day"]
     },
+    "house_cameras": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "picture": { "type": "flag", "mark": "metadata" },
+        "sound": { "type": "flag", "mark": "metadata" },
+        "by_device": { "type": "text", "mark": "metadata" },
+        "changed_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id"]
+    },
+    "house_habits": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "act": { "type": "text", "values": ["on", "off", "open", "closed", "warmth"], "mark": "metadata" },
+        "offered_at": { "type": "integer", "mark": "metadata" },
+        "refused_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id", "act"]
+    },
     "house_presence": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
-        "state": { "type": "text", "values": ["home", "away"], "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away", "unknown"], "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },

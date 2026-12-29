@@ -16,8 +16,9 @@ import {
   linkHooks,
   overHooks,
   sentByEngine,
+  workHooks,
 } from './registry.ts';
-import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
+import { OF_ACTIVE, actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
 import { dropWordWaits } from './word-waits.ts';
 import { type Action, LeaseLost, type Run } from './types.ts';
@@ -154,7 +155,21 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     tried(() => {
       putNotice(t, { code: 'run_broken', text: SET_ASIDE, threadId: run.threadId, runId: run.id });
     });
+  closeWork(e, t, ended);
   return ended;
+}
+/** Last of all, when the run that tells of this one is there: whether anything of the whole work goes on. */
+function closeWork(e: Engine, t: Tx, { id, rootId }: Run): void {
+  if (runsWhere(t, `${OF_ACTIVE} root_id = ?`, [rootId]).length > 0) return;
+  for (const hook of workHooks())
+    try {
+      t.savepoint(() => {
+        hook(t, rootId);
+      });
+    } catch (error) {
+      if (isElsewhere(error)) throw error;
+      e.log.error('engine.work_over', error, { run: id });
+    }
 }
 /** What is said at the end of a run, whatever ended it. No fault in it keeps the run from ending. */
 function lastWords(
@@ -216,6 +231,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   linkHooks()?.ended(t, ended);
   for (const i of leftOver(ended, news)) tellThread(e, t, ended, i);
   if (ended.stateReason !== RESTORE) tellUnheard(t, ended, inputs);
+  closeWork(e, t, ended);
   return ended;
 }
 

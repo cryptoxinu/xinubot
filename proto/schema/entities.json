@@ -102,9 +102,9 @@
     },
     "VaultChoice": { "type": "string", "enum": ["always", "ask", "never"] },
     "VaultUseEnd": {
-      "description": "`not_paid`: a purchase that was asked about and not made.",
+      "description": "`not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked.",
       "type": "string",
-      "enum": ["done", "pending", "not_paid", "failed"]
+      "enum": ["done", "pending", "not_paid", "failed", "not_known"]
     },
     "VaultUse": {
       "description": "One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's.",
@@ -437,7 +437,10 @@
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
         "archivedAt": { "description": "It is put away.", "$ref": "common.json#/$defs/Millis" },
         "pinnedAt": { "$ref": "common.json#/$defs/Millis" },
-        "asleepUntil": { "description": "It sleeps, and comes back by itself at that time.", "$ref": "common.json#/$defs/Millis" },
+        "asleepUntil": {
+          "description": "It sleeps, and comes back by itself at that time.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
@@ -462,9 +465,18 @@
           "items": { "$ref": "#/$defs/VaultChip" }
         },
         "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
-        "guest": { "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.", "$ref": "common.json#/$defs/Slug" },
-        "asked": { "description": "With guest: the message of the owner that called it, or that was asked beside the work.", "$ref": "common.json#/$defs/MessageId" },
-        "beside": { "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.", "type": "boolean" },
+        "guest": {
+          "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.",
+          "$ref": "common.json#/$defs/Slug"
+        },
+        "asked": {
+          "description": "With guest: the message of the owner that called it, or that was asked beside the work.",
+          "$ref": "common.json#/$defs/MessageId"
+        },
+        "beside": {
+          "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.",
+          "type": "boolean"
+        },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -714,7 +726,14 @@
       "properties": {
         "shape": { "type": "string" },
         "colour": { "type": "string" },
-        "picture": { "description": "Of the owner, cut to the shape.", "$ref": "common.json#/$defs/Sha256" },
+        "picture": {
+          "description": "A picture that the owner chose. It is square and is shown round. The drawn figure stands wherever it is missing or still loads.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
+        "small": {
+          "description": "The same picture, at most 256 pixels wide, for places of up to 85 points. Without it `picture` is for all of them.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
         "gone": { "description": "Of a bot that was removed: drawn greyed.", "type": "boolean" }
       }
     },
@@ -1056,7 +1075,7 @@
       }
     },
     "HouseLimits": {
-      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.",
+      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -1070,8 +1089,8 @@
         "missed": { "type": "boolean" },
         "plays": {
           "type": "array",
-          "items": { "type": "string", "enum": ["next", "radio", "together", "step"] },
-          "maxItems": 4
+          "items": { "type": "string", "enum": ["next", "radio", "together", "step", "favourite"] },
+          "maxItems": 5
         },
         "loudest": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
@@ -1118,9 +1137,29 @@
         "runs": { "type": "string", "maxLength": 40 },
         "asked": { "$ref": "#/$defs/HouseSetting" },
         "untried": {
-          "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
+          "description": "It is reached through a description, and no act was confirmed yet. Until then no bot moves it by itself; an order of the owner and a rule of theirs do.",
           "type": "boolean"
-        }
+        },
+        "ofAccount": {
+          "description": "It came with an account of its maker and leaves with it, in Connections. DELETE /house/devices/{id} is refused for it.",
+          "type": "boolean"
+        },
+        "built": {
+          "description": "It is reached by a program that a bot wrote and the owner signed. That way is slower, and nothing that needs a signature goes through it.",
+          "type": "boolean"
+        },
+        "look": { "$ref": "#/$defs/HouseLookable" }
+      }
+    },
+    "HouseLookable": {
+      "description": "Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "picture", "sound"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "picture": { "type": "boolean" },
+        "sound": { "type": "boolean" }
       }
     },
     "HouseRoom": {

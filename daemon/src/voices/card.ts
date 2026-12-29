@@ -143,7 +143,7 @@ export function cardBody(
     ...(c.samePerson === undefined ? {} : { samePerson: c.samePerson }),
     ...(c.canSend === undefined ? {} : { canSend: c.canSend }),
     ...(c.notSent === undefined ? {} : { notSent: c.notSent }),
-    ...(d.state === 'open' && c.toSign === d.rev && c.touched !== true ? { ordered: true } : {}),
+    ...(d.state === 'open' && c.toGo?.toSign === d.rev && c.touched !== true ? { ordered: true } : {}),
     ...restoredWords(d),
     ...warned(d, text, facts),
     ...sending,

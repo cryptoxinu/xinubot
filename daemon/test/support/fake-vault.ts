@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import type {
-  ErrorCode,
   OwnerBody,
   OwnerSigned,
   VaultAsk,
@@ -21,10 +20,13 @@ import type {
   VaultSealed,
   VaultSettleParams,
   VaultSettled,
+  VaultSignedScope,
   VaultWrap,
 } from '@xinu/proto';
 import { keyIdOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson, verifySignature } from '@xinu/proto/signing';
+import { VaultRefusal } from './fake-refusal.ts';
+import { FakeReleases } from './fake-release.ts';
 import { PairOfKeys, lock, sealFor, unlock } from './vault-keys.ts';
 
 /** The key of a version for one recipient, and the same as one text. */
@@ -51,14 +53,7 @@ const RANK = { never: 0, ask: 1, always: 2 } as const;
 
 const MOST_GUESSES = 20;
 
-/** Thrown for an answer that names a code. */
-export class VaultRefusal extends Error {
-  readonly code: ErrorCode;
-  constructor(message: string, code: ErrorCode = 'needs_device') {
-    super(message);
-    this.code = code;
-  }
-}
+export { VaultRefusal } from './fake-refusal.ts';
 
 const titled = (title: string | undefined): { title?: string } => (title === undefined ? {} : { title });
 
@@ -86,6 +81,7 @@ export class FakeVault {
 
   /** Xinu Host was started again: what it held in memory is gone. */
   restart(): void {
+    this.releases.restart();
     this.#undo.clear();
     this.#guesses.clear();
   }
@@ -232,6 +228,16 @@ export class FakeVault {
 
   /** The key that Xinu Host signs its word with. Its public half stands in the QR code. */
   readonly signs = newKey();
+  /** What a bot may use, and what it was given. */
+  readonly releases = new FakeReleases({
+    chosen: (item) => {
+      const { body, ...its } = this.chosen.get(item) ?? { choice: 'ask' as const };
+      return { ...its, ...(body === undefined ? {} : { scope: JSON.parse(body) as VaultSignedScope }) };
+    },
+    byHost: (e, by) => this.#open(e, by).fields,
+    byKey: (e, key) => fieldsIn(e, Buffer.from(key, 'base64url')),
+    signs: this.signs,
+  });
   /** The public half of the paper key, once one was made. */
   recoveryPub: string | null = null;
   /** The signing key of a device, as Xinu Host has it from the pairing. */

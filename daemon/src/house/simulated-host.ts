@@ -5,14 +5,17 @@ import type { Duplex } from 'node:stream';
 import type { Json } from '@xinu/proto';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import { sayKeys } from './local/authority.ts';
 import { ownFolder } from './local/folder.ts';
 import { serveSecrets } from './local/secrets.ts';
 import { sayWaysOut } from './local/ways-out.ts';
-import type { Channel, HostSide, Mark, NearSide, SecretSide } from './ports.ts';
+import type { Channel, HostSide, Mark, NearSide, SaidKeys, SecretSide } from './ports.ts';
 
 /** `house simulate` writes here where its house is, and takes it away again. */
 export const PLACE = 'simulated.json';
 const SECRETS = 'simulated-secrets.json';
+/** As often as this is looked whether the keys of the owner are others. Xinu Host says it at once and every 30 seconds. */
+const KEYS_MS = 1_000;
 /** After its channel has ended, the program tells its devices and goes. */
 const GO_MS = 6_000;
 /** The young part of the memory of V8 is 16 MB a half without this. */
@@ -56,11 +59,13 @@ function started(
 export function startProgram(o: { dir: string; hub: number; secrets: SecretSide; program?: string }): {
   channel: Channel;
   child: ChildProcess;
+  /** Says which keys of the owner are in force, as Xinu Host does. */
+  approvals: (keys: SaidKeys | null) => void;
 } {
   const program = o.program ?? programOf('xinu-house');
   const { child, channel, own } = started(program, ['--dir', o.dir, '--hub', String(o.hub)]);
   serveSecrets(own, o.secrets);
-  return { child, channel };
+  return { child, channel, approvals: (keys) => sayKeys(own, keys) };
 }
 
 /** The router of the simulated house. Nothing is there. */
@@ -98,7 +103,12 @@ const isPlace = (v: Json): v is { hub: number } =>
  * The host's side of a development installation. The network it stands in is the simulated house, while that runs; else
  * there is none. A release is built without this file (`SIMULATED:` in `module.ts`), and there the host is L92j's.
  */
-export function simulatedHost(o: { dir: string; clock: Clock; log: () => Logger }): HostSide & {
+export function simulatedHost(o: {
+  dir: string;
+  clock: Clock;
+  log: () => Logger;
+  approvals: () => SaidKeys;
+}): HostSide & {
   /** No longer looks whether a simulated house is there. */
   close: () => void;
 } {
@@ -140,8 +150,19 @@ export function simulatedHost(o: { dir: string; clock: Clock; log: () => Logger 
     },
     start() {
       if (place === null) return Promise.reject(new Error('there is no simulated house'));
-      running = startProgram({ dir, hub: place.hub, secrets: fileSecrets(join(dir, SECRETS)) });
-      return Promise.resolve(running.channel);
+      const one = startProgram({ dir, hub: place.hub, secrets: fileSecrets(join(dir, SECRETS)) });
+      running = one;
+      let said = '';
+      const say = (): void => {
+        if (running !== one) return;
+        const keys = o.approvals();
+        const now = JSON.stringify(keys);
+        if (now !== said) one.approvals(keys);
+        said = now;
+        clock.setTimer(KEYS_MS, say);
+      };
+      say();
+      return Promise.resolve(one.channel);
     },
     async stop() {
       const was = running;

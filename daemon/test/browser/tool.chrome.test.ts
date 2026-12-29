@@ -272,6 +272,17 @@ describe('the tool browser', { skip: noChrome }, () => {
         assert.match(r.later, says);
       });
   });
+  test('act.answer: an answer that comes just before the page changes counts as one', async () => {
+    const does = `fetch('/api/late',{method:'POST',body:'x'}).then(()=>setTimeout(()=>{this.textContent='Sent'},500))`;
+    x.web.set('/late', { body: `<title>Write</title><button onclick="${does}">Send</button>` });
+    x.web.set('/api/late', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      return { body: 'ok' };
+    });
+    const r = await allowed('/late', 'Send');
+    assert.deepEqual([x.web.hits('/api/late'), r.state], [1, 'confirmed']);
+    assert.match(r.told ?? '', /"outcome":"done"/);
+  });
   test('act.answer: a form that goes to another site is told as pressed, and what came of it as not known', async () => {
     const does = `this.textContent='Sent';fetch('https://docs.example.org/api',{method:'POST',mode:'no-cors',body:'x'})`;
     x.web.set('/elsewhere', { body: `<title>Write</title><button onclick="${does}">Send</button>` });

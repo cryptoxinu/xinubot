@@ -39,7 +39,11 @@ const PARTS = `(SELECT p.id FROM house_parts p WHERE p.device_id IN ${DEVICES})`
 /** Which rows of a table came from an account, or were made with what came from it. */
 const CAME: Readonly<Record<string, string>> = {
   ...{ facts: NAMES, chunks: NAMES, recall_log: NAMES, views: NAMES, style_events: NAMES, cache: NAMES },
-  ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, wiki_pages: NAMES },
+  ...{
+    entities: `${NAMES} AND ifnull(x.join_state ->> '$.origin', x.origin) <> 'owner'`,
+    tasks: NOT_THEIRS,
+    wiki_pages: NAMES,
+  },
   // A row goes with its last value. What the owner took from a proposal had come from there all the same.
   record_history: NAMES,
   records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
@@ -49,6 +53,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // The address of a request can hold what the run had read there.
+  vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
   calls: NAMES,
@@ -93,11 +99,13 @@ const CAME: Readonly<Record<string, string>> = {
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
-  ...['invited_starts', 'open_invitations', 'online_reads'],
+  ...['invited_starts', 'open_invitations', 'online_reads', 'way_past'],
   // A plan leave and its turns name a sign-in, not words; the purge ends the leave and blanks the name (`endLeavesForPurge`).
   // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
   // the waiting run falls to its chain.
   ...['plan_leaves', 'plan_turns', 'plan_waits'],
+  // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
@@ -143,13 +151,15 @@ export function cameFrom(
 
 /**
  * The digests of events and of whoever invited the owner to them, which say nothing without their calendar, and which
- * files of the account a conversation has read.
+ * files of the account a conversation has read. With them goes how fast the owner answered the mails of the account.
  */
 export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
-  for (const table of ['invited_starts', 'open_invitations', 'online_reads'])
-    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([
-      JSON.stringify(accounts),
-    ]);
+  const ids = JSON.stringify(accounts);
+  for (const table of ['invited_starts', 'open_invitations', 'online_reads', 'way_past'])
+    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([ids]);
+  t.prepare("DELETE FROM way_marks WHERE state = 'looked' AND key IN (SELECT value FROM json_each(?))").run([
+    ids,
+  ]);
 }
 
 /** Which files online these conversations have read: what they knew of them has gone with their messages. */

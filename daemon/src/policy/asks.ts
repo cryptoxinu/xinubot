@@ -21,6 +21,10 @@ export const SIGNATURE_REASONS = [
   ...(['new_site', 'ends_login'] as const),
   /** Of a message in Telegram, and of one there that tells of somebody's health or money (R-713). */
   ...(['telegram', 'health_or_money'] as const),
+  /** The text says that a program or an assistant writes it (R-547). */
+  ...(['speaks_of_itself'] as const),
+  /** What opens a way into the home, or lets something heat there (R-477). */
+  ...(['house_guarded'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;

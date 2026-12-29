@@ -164,13 +164,68 @@
         "other_draft",
         "answers_elsewhere",
         "from_outside",
-        "may_have_gone"
+        "may_have_gone",
+        "public"
       ]
     },
-    "ByHand": {
-      "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
+    "XPostState": {
+      "description": "`waits` has not gone, `going` is on its way, `unknown`: nobody knows whether it stands there.",
       "type": "string",
-      "enum": ["messages", "copy"]
+      "enum": ["waits", "going", "stands", "unknown", "refused"]
+    },
+    "XLink": {
+      "description": "A link of the text, as it is written there and where it really leads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "host"],
+      "properties": { "text": { "type": "string" }, "host": { "type": "string" } }
+    },
+    "XPostView": {
+      "description": "One post exactly as it will stand. `length` counts as X counts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "length", "limit", "links", "names", "cashtags", "state"],
+      "properties": {
+        "text": { "type": "string" },
+        "length": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/XLink" } },
+        "names": { "description": "With the \"@\".", "type": "array", "items": { "type": "string" } },
+        "cashtags": { "type": "array", "items": { "type": "string" } },
+        "state": { "$ref": "#/$defs/XPostState" },
+        "url": { "description": "Where it stands at X.", "type": "string" }
+      }
+    },
+    "XAnswered": {
+      "description": "The post that is answered or corrected, as X gave it: text from outside.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["postId", "author", "text"],
+      "properties": {
+        "postId": { "type": "string" },
+        "author": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    "DraftOnX": {
+      "description": "What a draft for X shows beside its text. `was` is the text that a correction replaces. `says`: what X would refuse or may refuse, and what holds it, in words for the owner. `priceMicro` is there from ten cents on. `mustLook`: the data are older than a restore or a way back, so nothing goes out on X until the owner has looked at the newest posts once (`POST /accounts/{id}/x-looked`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["posts", "says"],
+      "properties": {
+        "handle": { "type": "string" },
+        "posts": { "type": "array", "items": { "$ref": "#/$defs/XPostView" } },
+        "answers": { "$ref": "#/$defs/XAnswered" },
+        "was": { "$ref": "#/$defs/XAnswered" },
+        "says": { "type": "array", "items": { "type": "string" } },
+        "priceMicro": { "type": "integer", "minimum": 0 },
+        "mustLook": { "type": "boolean" }
+      }
+    },
+    "ByHand": {
+      "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `x` opens X's own page, filled in, the same way, `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
+      "type": "string",
+      "enum": ["messages", "copy", "x"]
     },
     "DraftNote": {
       "description": "One line for the owner about a flag, with the time, the bot or the figure it is about.",
@@ -179,7 +234,10 @@
       "required": ["flag", "text"],
       "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
     },
-    "DraftFactKind": { "type": "string", "enum": ["calls_everyone", "other_company", "first_post", "readers"] },
+    "DraftFactKind": {
+      "type": "string",
+      "enum": ["calls_everyone", "other_company", "first_post", "readers"]
+    },
     "DraftFact": {
       "description": "One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.",
       "type": "object",
@@ -288,12 +346,30 @@
           "type": "string"
         },
         "byHand": { "$ref": "#/$defs/ByHand" },
+        "x": { "$ref": "#/$defs/DraftOnX" },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "facts": { "type": "array", "items": { "$ref": "#/$defs/DraftFact" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
         "samePerson": { "$ref": "#/$defs/SamePerson" },
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } }
+      }
+    },
+    "VaultUseShown": {
+      "description": "What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "kind", "title", "hint", "fields", "place"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "hint": { "$ref": "entities.json#/$defs/VaultHint" },
+        "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 } },
+        "place": { "$ref": "signing.json#/$defs/VaultPlace" },
+        "keptFor": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
+        "offer": { "$ref": "signing.json#/$defs/VaultWord" }
       }
     },
     "ApprovalCard": {
@@ -339,7 +415,8 @@
           "description": "The owner ordered this in their open app, and it still needs a signature for Xinu Host. The app that is in front when the card comes signs it at once with the face that opened it, and shows it only where that fails. Later, or after a no or an undo, it is a card as any other.",
           "type": "boolean"
         },
-        "selection": { "$ref": "#/$defs/MandateOffer" }
+        "selection": { "$ref": "#/$defs/MandateOffer" },
+        "vault": { "$ref": "#/$defs/VaultUseShown" }
       }
     },
     "GrantSwitch": { "type": "string", "enum": ["tainted", "disclosure"] },
@@ -593,7 +670,7 @@
       }
     },
     "ProposedRule": {
-      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither.",
+      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named \"Do not offer again\", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bot", "slug", "name", "spans", "tested", "changes", "overlaps", "isTapEnough"],
@@ -606,7 +683,9 @@
         "tested": { "type": "string", "maxLength": 1000 },
         "changes": { "type": "string", "maxLength": 20000 },
         "overlaps": { "type": "array", "items": { "type": "string", "maxLength": 20000 }, "maxItems": 100 },
-        "isTapEnough": { "type": "boolean" }
+        "isTapEnough": { "type": "boolean" },
+        "offer": { "type": "string", "maxLength": 500 },
+        "presence": { "type": "string", "enum": ["told", "untold"] }
       }
     },
     "RuleSpan": {
@@ -729,7 +808,8 @@
         "use_now",
         "look_again",
         "not_there",
-        "not_done"
+        "not_done",
+        "read_codes"
       ]
     },
     "NoticeCard": {
@@ -742,6 +822,7 @@
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "raise": { "$ref": "#/$defs/NoticeRaise" },
+        "codes": { "$ref": "#/$defs/NoticeCodes" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
         "other": { "$ref": "#/$defs/NoticeOther" },
         "chips": {
@@ -775,7 +856,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["label"],
-      "properties": { "label": { "type": "string", "maxLength": 80 } }
+      "properties": {
+        "label": { "type": "string", "maxLength": 80 },
+        "about": {
+          "description": "What it is done to, for the server alone.",
+          "type": "string",
+          "maxLength": 64
+        }
+      }
     },
     "NoticeRaise": {
       "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing.",
@@ -801,6 +889,19 @@
         "limit": { "type": "string", "enum": ["run", "day", "month"] },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "ceilingMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NoticeCodes": {
+      "description": "What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "site", "source", "sourceName", "sender"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "site": { "type": "string", "maxLength": 512 },
+        "source": { "$ref": "common.json#/$defs/AccountId" },
+        "sourceName": { "type": "string", "maxLength": 512 },
+        "sender": { "type": "string", "maxLength": 512 }
       }
     },
     "NoticePlace": {
@@ -1013,12 +1114,12 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
       "properties": {
-        "kind": { "type": "string", "enum": ["which", "do"] },
+        "kind": { "type": "string", "enum": ["which", "do", "sign"] },
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
@@ -1037,7 +1138,7 @@
       }
     },
     "HouseCard": {
-      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["line", "parts"],
@@ -1738,7 +1839,11 @@
         "number": { "type": "string", "maxLength": 16 },
         "site": { "description": "Whose page has the number.", "type": "string", "maxLength": 300 },
         "asks": { "type": "string", "maxLength": 400 },
-        "ordered": { "description": "The owner's own words that asked for it.", "type": "string", "maxLength": 300 },
+        "ordered": {
+          "description": "The owner's own words that asked for it.",
+          "type": "string",
+          "maxLength": 300
+        },
         "sheet": { "$ref": "signing.json#/$defs/CallSheet" },
         "lookUps": { "$ref": "#/$defs/CallLookUps" },
         "changes": {
@@ -1750,10 +1855,17 @@
         "callback": { "description": "Where the code went.", "type": "string", "maxLength": 16 },
         "problem": { "type": "string", "maxLength": 300 },
         "outcome": { "$ref": "#/$defs/CallOutcome" },
-        "said": { "description": "The note: what came of it, or why nothing was dialled.", "type": "string", "maxLength": 1000 },
+        "said": {
+          "description": "The note: what came of it, or why nothing was dialled.",
+          "type": "string",
+          "maxLength": 1000
+        },
         "seconds": { "type": "integer", "minimum": 0 },
         "costMicro": { "type": "integer", "minimum": 0 },
-        "again": { "description": "Another try is offered: a new sheet, with a new signature.", "type": "boolean" },
+        "again": {
+          "description": "Another try is offered: a new sheet, with a new signature.",
+          "type": "boolean"
+        },
         "stopped": { "description": "This number is never called again.", "type": "boolean" }
       }
     },

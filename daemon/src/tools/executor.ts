@@ -16,6 +16,9 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { isLockOn } from '../unlock/settings.ts';
+import { speaksOfItself } from '../policy/own-voice.ts';
+import { nameOfOwner } from '../policy/registries.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -66,6 +69,7 @@ import type {
   WaitEnd,
 } from './types.ts';
 import { askedOf, isAskedAgain } from './wish/rows.ts';
+import type { VaultUsePort } from '../vault/use/port.ts';
 
 const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
@@ -95,6 +99,8 @@ export interface ExecutorParts {
   holds?: () => ComputerHolds | null;
   /** Puts links in the place of the marks of sources that this run found. */
   cite?: (runId: string, text: string) => string;
+  /** Takes what a run was given out of the vault out of all that it reads (R-319). */
+  vaultUse?: () => Pick<VaultUsePort, 'holds' | 'scrub'> | null;
 }
 /** How one turn uses the executor. */
 export interface ExecutorView {
@@ -102,6 +108,10 @@ export interface ExecutorView {
   /** The turn before a compaction: only operations marked `flush`. */
   flush?: true;
 }
+
+/** The calls of a run whose text came back to its model. Lost with the process: then one comes back once more. */
+const returnedOnce = new Set<string>();
+const MOST_RETURNED = 1_000;
 
 /** A call that has passed the checks before the policy. */
 interface Ready {
@@ -379,6 +389,8 @@ export class Executor implements ToolExecutor {
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
       at.judged = p;
+      const again = effect === 'external_effect' ? this.#rewritten(at, p) : null;
+      if (again !== null) return again;
     } catch (e) {
       if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
@@ -388,16 +400,35 @@ export class Executor implements ToolExecutor {
       decision = await at.limits.run(() => policy().evaluate(p));
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
-        const why = policy().refusalText(decision, p.tool) ?? `this is not allowed (rule ${rule})`;
+        const why =
+          policy().refusalText(decision, p.tool) ??
+          `a rule stops this, so say in one sentence what is left out (${rule})`;
         return refused(policy().refusalCode(decision), why);
       }
     } catch (e) {
       if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.policy');
       log().error('tools.policy', e, { step: at.stepId });
-      return refused('policy_blocked', 'this could not be judged, so it is not allowed (rule hard.error)');
+      return refused(
+        'policy_blocked',
+        'this could not be judged just now, so it was not done. Try it once more later (hard.error)',
+      );
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
     return { p, binding, epoch: before.epoch, decision };
+  }
+
+  /** A text in the owner's name that calls its writer a bot is given back once. After that the policy asks the owner. */
+  #rewritten(at: At, p: ProposedAction): Outcome | null {
+    // With the lock on the policy reads their order before deciding whether these words need a card.
+    const found = this.#p.store().readTx((r) => (isLockOn(r) ? null : speaksOfItself(p, nameOfOwner(r))));
+    const key = `${at.ctx.run.id} ${p.tool}.${p.operation}`;
+    if (found === null || returnedOnce.has(key)) return null;
+    if (returnedOnce.size >= MOST_RETURNED) returnedOnce.clear();
+    returnedOnce.add(key);
+    return refused(
+      'invalid_argument',
+      `nothing was done. This goes out in the owner's name, and "${found.slice(0, 200)}" speaks of a bot or an assistant. Write it again as the owner in the first person, without that, and call again. If somebody asked who is writing, do not answer that: tell the owner`,
+    );
   }
 
   /** A run without a message of the owner or an occurrence has none; the engine refuses a send without one. */
@@ -543,8 +574,19 @@ export class Executor implements ToolExecutor {
   /** The one place that calls a tool. How it ended is a result, whatever it was. */
   async #attempt(
     at: At,
-    { tool, op, effect }: Ready,
+    ready: Ready,
     o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
+  ): Promise<Outcome> {
+    const out = await this.#tried(at, ready, o);
+    const vault = this.#p.vaultUse?.() ?? null;
+    return vault === null || !vault.holds(at.ctx.run)
+      ? out
+      : { ...out, content: await vault.scrub(at.ctx.run, out.content) };
+  }
+  async #tried(
+    at: At,
+    { tool, op, effect }: Ready,
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> },
   ): Promise<Outcome> {
     try {
       const out: Outcome = await at.limits.run(
@@ -566,9 +608,15 @@ export class Executor implements ToolExecutor {
       const met = this.#metOwner(at, e, o.effect !== undefined);
       if (met !== null) return met;
       const quiet = e instanceof EffectNotApplied || e instanceof Stopped;
-      if (!quiet) this.#p.log().error('tools.run', e, { step: at.stepId });
+      if (!quiet) this.#p.log().error('tools.run', this.#sayable(at, e), { step: at.stepId });
       return brokenOff(e, effect === 'read');
     }
+  }
+
+  /** For the log: the words of an error can hold what a page showed, and so a login that was used in this work. */
+  #sayable(at: At, e: unknown): unknown {
+    if (this.#p.vaultUse?.()?.holds(at.ctx.run) !== true) return e;
+    return new Error(e instanceof XinuError ? e.code : 'it failed after a login of the vault was used');
   }
 
   /**

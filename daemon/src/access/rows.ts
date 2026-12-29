@@ -142,14 +142,17 @@ const ON: OnRow[] = [
   op('skills.learn', 'skill_admin.learn', 'internal_write', 'L27b'),
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
+  op('bots.picture', 'bot_admin.set_picture', 'internal_write', 'W48'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
   op('bots.design', 'bot_admin.design', 'internal_write', 'L27b'),
   op('memory.search', 'memory.search', 'read', 'L12'),
   op('memory.save', 'memory.save', 'internal_write', 'L12'),
   op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
+  op('memory.risk', 'memory.risk', 'internal_write', 'L42'),
   op('memory.chats', 'session_search.search', 'read', 'L12'),
   op('memory.chat', 'session_search.around', 'read', 'L12'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
+  op('vault.find', 'vault.find', 'read', 'L82b'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -200,6 +203,10 @@ const ON: OnRow[] = [
   op('systems.pause', 'system.pause', 'internal_write', 'L41a'),
   op('systems.rollback', 'system.rollback', 'internal_write', 'L41a'),
   op('systems.remove', 'system.remove', 'internal_write', 'L41a'),
+  op('x.mine', 'x.mine', 'read', 'L44'),
+  op('x.replies', 'x.replies', 'read', 'L44'),
+  op('x.conversation', 'x.conversation', 'read', 'L44'),
+  op('x.hand_off', 'x.hand_off', 'internal_write', 'L44'),
   op('mandate.see', 'mandate.status', 'read', 'L42c'),
   op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
@@ -208,6 +215,7 @@ const NEVER: NeverRow[] = [
   { what: 'money', rule: 'R-154' },
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
+  { what: 'vault.use', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.
@@ -257,6 +265,8 @@ const NEVER: NeverRow[] = [
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },
   { what: 'slack.delete_own', rule: 'R-154' },
+  // Others may have seen it, and nothing brings it back.
+  { what: 'x.delete_own', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

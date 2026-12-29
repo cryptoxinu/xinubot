@@ -80,3 +80,7 @@ export function clockWords(at: number, now: number, zone: string): string {
   const date = new Date(at).toLocaleDateString('en-GB', { timeZone: zone, day: 'numeric', month: 'long' });
   return `${date} at ${time}`;
 }
+
+/** "One, two and three". */
+export const listed = (all: readonly string[]): string =>
+  all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1) ?? ''}`;

@@ -37,10 +37,14 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
+  /** Something from outside whose bytes this bot has not had before. Whether the owner ordered it, no tool says (R-700). */
+  | 'install'
   | 'bulk_trash'
   | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
+  /** What opens a way into the home or lets something heat there (R-476). */
+  | 'house_guarded'
   | 'unclassified_control';
 export type Setting = 'allow' | 'always_ask' | 'block';
 
@@ -266,6 +270,15 @@ export interface ProposedAction extends StoredFacts {
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }
 
+/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+export interface Installed {
+  /** `npm`, `pip`. */
+  manager: string;
+  name: string;
+  /** The one that would come. */
+  version: string;
+}
+
 export interface Decision {
   answer: 'allow' | 'ask' | 'block';
   /** Only a signed approval of this exact action will do. */
@@ -292,15 +305,6 @@ export interface Decision {
    * closed (`asker`). They are asked which one in the chat, and on no card.
    */
   which?: Which | 'asker';
-}
-
-/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
-export interface Installed {
-  /** `npm`, `pip`. */
-  manager: string;
-  name: string;
-  /** The one that would come. */
-  version: string;
 }
 
 /** The owner's words for somebody, and everybody whom they can mean. `places`: it is about where, and not about whom. */
@@ -549,7 +553,11 @@ export interface TrustFeed {
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */
 export interface LabelStore {
-  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  /**
+   * `by`: what brought it to the run as an input, where no step of a tool stands for it. It is named among the sources also
+   * when the thread had these marks before, so that it can be told what this run has read.
+   */
+  add(t: Tx, threadId: string, l: Labels, stepId: string, by?: string): void;
   read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
   startSession(t: Tx, threadId: string, carried: Labels): void;
 }

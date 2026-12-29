@@ -34,7 +34,7 @@ export class HostMac implements MacMachine {
         ...(said.diskBytes === undefined ? {} : { length: said.diskBytes }),
       },
       ...{ hostOs: said.hostOs, imageOs: said.imageOs ?? null, guestOs: said.guestOs ?? null },
-      guestFits: said.guestFits ?? false,
+      ...{ guestFits: said.guestFits ?? false, hostInUse: said.hostInUse ?? false },
     };
   }
 
@@ -67,12 +67,16 @@ export class HostMac implements MacMachine {
 
   async status(): Promise<MachineStatus> {
     try {
-      const { attempt, stage, volumeFree, resting, inside } = await this.#helper.call('vm.status', {});
+      const { attempt, stage, volumeFree, resting, inside, hostInUse } = await this.#helper.call(
+        'vm.status',
+        {},
+      );
       return {
         ...{ attempt: attempt ?? null, stage },
         ...(volumeFree === undefined ? {} : { volumeFree }),
         ...(resting === undefined ? {} : { isResting: resting }),
         ...(inside === undefined ? {} : { inside }),
+        ...(hostInUse === true ? { hostInUse } : {}),
       };
     } catch (error) {
       if (isNotHere(error)) return { attempt: null, stage: 'off' };

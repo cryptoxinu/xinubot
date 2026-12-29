@@ -207,6 +207,15 @@ const passes: readonly (readonly [words: string, quoted: Quoted, to?: string])[]
   ['Add "Buy blue paint" to tickets', { act: 'Add', receivers: ['tickets'], content: ['Buy blue paint'] }],
 ];
 
+test('policy.ordered: a current order still counts when an earlier answer is in the notes', async (t) => {
+  const x = await lab(t);
+  const labels = { ...PRIVATE, privateSources: ['memory:work', 'memory:work:owner'] };
+  const said = truth({ act: 'Send', receivers: [ANN], content: ['Red'] });
+  assert.deepEqual(await x.answers('Send Red to ann@example.com.', x.call('Red', ANN), said, { labels }), [
+    'allow',
+  ]);
+});
+
 test('policy.ordered: a plain order goes without a card, as the owner said it', async (t) => {
   const x = await lab(t);
   for (const [words, quoted, to] of passes) {

@@ -18,7 +18,28 @@ export type { SignInFailure, SignInResult } from '../../browser/types.ts';
 /** A way to sign in without the owner's hands: the stored password (L18a), or a broker (L18b). */
 export interface SignInTier {
   tier: 1 | 2;
-  run(a: { actionId: string; leaseId: string; accountId: string }): Promise<SignInResult>;
+  /**
+   * What it would use for this call, before anything is judged: null when it has nothing for it. A way without this is
+   * asked about each time.
+   */
+  uses?(o: { runId: string; account: string | null; site: string }): SignInUse | null;
+  /** `actionId`: empty when nobody was asked. */
+  run(a: {
+    actionId: string;
+    leaseId: string;
+    accountId: string;
+    runId: string;
+    /** Where the site begins a sign-in, by what is known of it. */
+    signInUrl: string;
+    signal: AbortSignal;
+  }): Promise<SignInResult>;
+}
+export interface SignInUse {
+  /** Whether the owner approves this very act first. */
+  asks: boolean;
+  account: string | null;
+  target: JsonObject;
+  payload: string;
 }
 export interface SignInParts {
   browser: Browser;
@@ -36,6 +57,19 @@ export function signInTool(p: SignInParts): Tool {
   const held = new Map<string, { tab: OpenTab; cardId: string; site: Site }>();
   /** Runs in which a way of `tiers` sent a login that did not surely work, with the account. */
   const sent = new Set<string>();
+
+  /** The first way that has something for this call. Null: only the owner's own hand is left. */
+  const wayFor = (args: unknown, { runId }: ToolContext): { asks: boolean; use: SignInUse | null } | null => {
+    const tiers = p.tiers();
+    if (tiers.length === 0) return null;
+    const { account, site } = asked(args);
+    for (const t of tiers) {
+      if (t.uses === undefined) return { asks: true, use: null };
+      const use = t.uses({ runId, account, site });
+      if (use !== null) return { asks: use.asks, use };
+    }
+    return null;
+  };
 
   const answer = (r: SignInResult, tab: OpenTab | null, note?: string): ToolResult => {
     const said = { ...r, ...(tab === null ? {} : { tab: tab.id }), ...(note === undefined ? {} : { note }) };
@@ -105,7 +139,10 @@ export function signInTool(p: SignInParts): Tool {
       const isOut = sent.has(tried) || isSent(p.outcome({ run: runId, account }));
       for (const t of isOut ? [] : p.tiers()) {
         isBare = false;
-        const r = await t.run({ actionId: ctx.key ?? '', leaseId: tab.id, accountId: account });
+        const r = await t.run({
+          ...{ actionId: ctx.key ?? '', leaseId: tab.id, accountId: account },
+          ...{ runId, signInUrl: site.signInUrl, signal },
+        });
         if (r.ok) return { ...answer(r, tab), receipt: receipt(r.how, ctx) };
         if (isSent(r.reason)) sent.add(tried);
         if (r.reason === 'rejected') browser.refused(account);
@@ -163,10 +200,14 @@ export function signInTool(p: SignInParts): Tool {
       if (door === 'new')
         return { ...factsOf({ ...target, isNew: true }, `You sign in at ${origin} for this bot`), ...at };
     }
-    const risks = p.tiers().length === 0 ? [] : (['credential_release'] as const);
+    const way = wayFor(args, ctx);
     return {
-      ...factsOf(target, 'Sign in with what is stored for this account'),
-      ...{ account, risks: [...risks] },
+      ...factsOf(
+        way?.use?.target ?? target,
+        way?.use?.payload ?? 'Sign in with what is stored for this account',
+      ),
+      account: way?.use?.account ?? account,
+      risks: way?.asks === true ? ['credential_release'] : [],
     };
   }
 
@@ -182,7 +223,7 @@ export function signInTool(p: SignInParts): Tool {
           properties: { ...WHERE, another: { type: 'boolean' } },
           ...{ additionalProperties: false },
         },
-        effect: () => (p.tiers().length === 0 ? 'internal_write' : 'external_effect'),
+        effect: (args, ctx) => (wayFor(args, ctx)?.asks === true ? 'external_effect' : 'internal_write'),
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
       sign_out: {

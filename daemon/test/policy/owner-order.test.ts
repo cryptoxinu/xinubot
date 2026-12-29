@@ -575,7 +575,11 @@ test('policy.owner: an install, a payment and a kept login go only where code ca
     ['money', 'a sum they never said', 'Pay City Power', paid('49.90 euros'), { pays }, 'ask'],
     ['money', 'somebody else', 'Pay the water 49.90 euros', paid('49.90 euros'), { pays }, 'ask'],
     ['money', 'nobody knows what', 'Pay City Power 49.90 euros', paid('49.90 euros'), {}, 'ask'],
-    ['credential_release', 'its place', 'Check my power bill', yes(), { kept }, 'allow'],
+    ['house_guarded', 'as named', 'Open the gate', yes(), {}, 'allow'],
+    ['house_guarded', 'not named', 'Check the gate', () => 'not', {}, 'ask'],
+    ['speaks_of_itself', 'dictated', 'Say I am a bot', yes(), {}, 'allow'],
+    ['speaks_of_itself', 'not dictated', 'Say hello', () => 'not', {}, 'ask'],
+    ['credential_release', 'its place still needs a card', 'Check my power bill', yes(), { kept }, 'ask'],
     [
       ...(['credential_release', 'another place', 'Check my power bill', yes()] as const),
       ...([{ kept: { ...kept, at: 'https://power.evil.example' } }, 'ask'] as const),

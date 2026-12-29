@@ -1318,9 +1318,9 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
   model and no new process on the way (R-472, R-473).
 - **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
-  signature to the last hop, and the process checks it again. A run that holds text from outside can neither
-  move a lock nor ask to: the operation refuses by the labels the daemon recorded, before the policy asks, with
-  no card and no notice. A proposal exists only for the owner's own words (R-476 to R-478).
+  signature to the last hop, and the process checks it again. Where only a text from outside asks for it, the
+  operation refuses by the labels the daemon recorded, before the policy asks, with no card and no notice. The
+  owner's own order counts whatever was read beside it (R-476 to R-478, R-709).
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).

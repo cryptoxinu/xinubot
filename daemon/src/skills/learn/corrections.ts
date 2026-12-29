@@ -63,9 +63,18 @@ export function isAlike(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean
 /**
  * The corrections of the owner in the chats of a bot in one space since then, the oldest first: typed or spoken on a
  * phone or Mac that is theirs, right after the bot had worked. One that taught something, that a question on a card is
- * about, or that led to a change of the files is no finding any more (R-382, point 2).
+ * about, or that led to a change of the files is no finding any more (R-382, point 2). `like`: only messages in which one
+ * of these words stands, as the index knows without reading each of them.
  */
-export function correctionsOf(r: Reader, bot: string, space: string, since: number): Correction[] {
+export function correctionsOf(
+  r: Reader,
+  bot: string,
+  space: string,
+  since: number,
+  like?: ReadonlySet<string>,
+): Correction[] {
+  const words = like === undefined ? null : [...like].map((w) => `"${w}"*`).join(' OR ');
+  if (words === '') return [];
   const rows = r
     .prepare(
       `SELECT m.id, m.thread_id, m.created_at, m.blocks FROM messages m
@@ -74,9 +83,10 @@ export function correctionsOf(r: Reader, bot: string, space: string, since: numb
          AND ${THEIR_MESSAGE}
          AND EXISTS (SELECT 1 FROM messages b WHERE b.thread_id = m.thread_id AND b.role = 'bot' AND b.n < m.n)
          AND NOT EXISTS (SELECT 1 FROM home_changes c WHERE c.run_id = m.run_id AND c.actor LIKE 'owner%')
+         ${words === null ? '' : 'AND m.n IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?4)'}
        ORDER BY m.n`,
     )
-    .all([bot, space, since]);
+    .all([bot, space, since, ...(words === null ? [] : [words])]);
   const taught = r.prepare(
     "SELECT from_at, to_at FROM taught WHERE message_id = ? AND state IN ('open', 'asked', 'done')",
   );
