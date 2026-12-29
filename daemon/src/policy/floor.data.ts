@@ -33,6 +33,7 @@ export const FLOOR_CONDITIONS = {
   'floor.leaves_list':
     'This asks a mailing list to take you off, and tells it that somebody reads this mailbox.',
   'floor.while_closed': 'Part of what was asked came while your app was closed.',
+  'floor.house_guarded': 'This opens a way into your home, or switches on what heats.',
   'floor.whole_series': 'This makes, changes or deletes a whole series.',
   'floor.many_events': 'This is about more than 20 events at once.',
   'floor.no_way_back': 'This cannot be undone from here.',
@@ -48,6 +49,8 @@ export const FLOOR_CONDITIONS = {
   'floor.more_authority': 'This would let a bot do more than before.',
   'floor.money': 'This is about real money.',
   'floor.sensitive': 'This would tell another bot something sensitive that it has not been told.',
+  'floor.speaks_of_itself':
+    'This text speaks of a bot or an assistant that writes for you. Change it, or send it as it is.',
   'floor.unknown': 'A rule for this action could not be read.',
   'floor.error': 'A rule for this action could not be read.',
   'dup.unresolved': 'An earlier copy may have gone.',

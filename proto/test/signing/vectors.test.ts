@@ -31,6 +31,8 @@ const KINDS: Record<string, SignedKind[]> = {
     ...(['code_source'] as const),
     ...(['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey', 'vault_show'] as const),
     ...(['unlock', 'lock', 'pin', 'let_back', 'unlock_key'] as const),
+    ...(['house_camera', 'house_camera_sound', 'house_act', 'house_choice'] as const),
+    ...(['hosted_notice', 'retire'] as const),
   ],
 };
 

@@ -1,26 +1,15 @@
 import Foundation
 import Observation
 import UniformTypeIdentifiers
-import XinuPlatform
-import XinuSecurity
 import XinuShared
 
-/// Takes what was shared and seals it for the app. It knows the public half of one key and never talks to the Mac.
+/// Takes what was shared and seals it for the app. It knows the public half of one key, can open nothing that it sealed,
+/// and never talks to the Mac.
 @MainActor @Observable
 final class ShareSession {
-  enum Step: Equatable {
-    case reading
-    case ready
-    /// It goes into the vault. Which part of it is still asked.
-    case place
-    case saved(isForVault: Bool)
-    /// Nothing can be taken now, for this reason.
-    case failed(String)
-  }
-
-  private(set) var step = Step.reading
+  private(set) var step = ShareStep.reading
   private(set) var items: [SharedItem] = []
-  /// So many of the things could not be taken along, and why.
+  /// Why some of the things could not be taken along, each reason once, or why it cannot be kept as it is.
   private(set) var left: [String] = []
   var comment = ""
   @ObservationIgnored private var writer: ShareWriter?
@@ -34,12 +23,19 @@ final class ShareSession {
     writer = begun
     // One after the other: an extension has little memory.
     for provider in given {
-      do { try await Self.take(provider, into: begun) } catch { left.append(Self.words(error)) }
+      guard begun.items.count < ShareWriter.mostItems else {
+        // Nothing more is loaded, for it could not go along.
+        tell(Self.words(ShareError.tooMany))
+        break
+      }
+      do { try await Self.take(provider, into: begun) } catch { tell(Self.words(error)) }
       items = begun.items
     }
     step = items.isEmpty ? .failed(left.first ?? "There is nothing here to share.") : .ready
     if items.isEmpty { discard() }
   }
+
+  private func tell(_ why: String) { if !left.contains(why) { left.append(why) } }
 
   func askPlace() { if step == .ready { step = .place } }
   func back() { if step == .place { step = .ready } }
@@ -51,7 +47,14 @@ final class ShareSession {
       try writer.finish(
         comment: comment.trimmingCharacters(in: .whitespacesAndNewlines), vault: vault)
       self.writer = nil
-      step = .saved(isForVault: vault != nil)
+      step = vault == nil ? .saved : .locked
+    } catch ShareError.tooLong {
+      // What they wrote stays in the field, to be made shorter.
+      step = .ready
+      tell("This is too long. Say it with fewer words.")
+    } catch ShareError.full {
+      discard()
+      step = .failed(Self.words(ShareError.full))
     } catch {
       discard()
       step = .failed("This iPhone could not keep it. Nothing was saved.")
@@ -64,13 +67,10 @@ final class ShareSession {
   }
 
   private static func begin() throws -> ShareWriter {
-    let identities = KeychainIdentityStore(
-      service: PhoneKeychain.service, group: PhoneKeychain.shared)
-    let vault = EnclaveVault(service: PhoneKeychain.service, shared: PhoneKeychain.shared)
-    guard let folder = SharedFolder.standard, let identity = try identities.identity(),
-      identity.isBound, let key = try vault.pushKey(identity.keys)
-    else { throw ShareError.notPaired }
-    return try folder.outbox.begin(to: key.publicKey, on: identity.deviceId)
+    guard let folder = SharedFolder.standard, let address = folder.shareAddress() else {
+      throw ShareError.notPaired
+    }
+    return try folder.outbox.begin(to: address.key, on: address.device)
   }
 
   private static func words(_ error: any Error) -> String {
@@ -78,6 +78,8 @@ final class ShareSession {
     case .notPaired: "Open Xinu Bot once on this iPhone and pair it with your Mac first."
     case .full: "\(ShareOutbox.most) things wait already. Open Xinu Bot to send them first."
     case .tooLarge: "A file larger than 50 MB cannot go along."
+    case .tooMany: "Only the first \(ShareWriter.mostItems) things go along."
+    case .tooLong: "An address here is too long to go along."
     case .nothing, .unreadable, nil: "Something here could not be read."
     }
   }
@@ -92,7 +94,7 @@ final class ShareSession {
       guard let link = try await object(URL.self, of: provider), !link.isFileURL else {
         throw ShareError.nothing
       }
-      return writer.add(link)
+      return try writer.add(link)
     }
     // A name with an ending is that of a file, also where its words could be read.
     let isNamed = !((provider.suggestedName ?? "") as NSString).pathExtension.isEmpty

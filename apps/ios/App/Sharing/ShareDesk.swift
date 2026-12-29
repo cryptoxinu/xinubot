@@ -19,16 +19,32 @@ final class ShareDesk {
   private(set) var kept: [HandedOver.Kept] = []
   /// What went without being sent, or why sending did not work.
   var note: String?
+  /// What the owner should know before this one goes. The next tap on Send is the answer.
+  private(set) var asks: Set<Doubt> = []
+
+  enum Doubt: Hashable {
+    /// The first photo of all that goes to a bot.
+    case photo
+  }
+
+  /// Said once while it goes. The owner told it to go, so this asks nothing (R-547).
+  static let tells =
+    "Xinu Bot could not take out where a file you shared was made or with which camera. It goes along as it is."
 
   private let client: Client
   private let folder: SharedFolder?
   private let identities: any IdentityStore
   private let keys: any KeyVault
   private let now: @MainActor () -> Date
+  private let defaults: UserDefaults
   @ObservationIgnored private var waiting: [ShareEnvelope] = []
   @ObservationIgnored private var isLooking = false
   /// How many things of an envelope are in the vault already, after a try that ended in the middle.
   @ObservationIgnored private var done: [UUID: Int] = [:]
+  /// What the owner has decided on since the last look began. That look may have read it before.
+  @ObservationIgnored private var decided: Set<UUID> = []
+  /// Something was on its way when a look was due.
+  @ObservationIgnored private var looksAgain = false
 
   /// An extension does not live this long, so what it has not finished by then stays unfinished.
   private static let unfinished: TimeInterval = 60 * 60
@@ -36,13 +52,14 @@ final class ShareDesk {
   /// `folder` is nil in a build that has no app group.
   init(
     client: Client, folder: SharedFolder?, identities: any IdentityStore, keys: any KeyVault,
-    now: @escaping @MainActor () -> Date = { Date() }
+    now: @escaping @MainActor () -> Date = { Date() }, defaults: UserDefaults = .standard
   ) {
     self.client = client
     self.folder = folder
     self.identities = identities
     self.keys = keys
     self.now = now
+    self.defaults = defaults
   }
 
   private var workspace: Workspace? {
@@ -61,11 +78,16 @@ final class ShareDesk {
 
   /// Reads what waits. Nothing is read while the app is locked.
   func look() async {
-    guard let workspace, let outbox = folder?.outbox, !isLooking, !isSending,
-      let own = try? own()
+    if isSending {
+      looksAgain = true
+      return
+    }
+    guard let workspace, let outbox = folder?.outbox, !isLooking, let own = try? own()
     else { return }
-    isLooking = true
+    (isLooking, decided) = (true, [])
     defer { isLooking = false }
+    // From here on the share menu knows where to seal to, and no more than that.
+    try? folder?.write(ShareAddress(key: own.key.publicKey, device: own.device))
     outbox.dropUnfinished(before: now().addingTimeInterval(-Self.unfinished))
     var (found, old, lost): ([ShareEnvelope], Int, Int) = ([], 0, 0)
     for id in outbox.waiting {
@@ -92,10 +114,17 @@ final class ShareDesk {
     // It may have been locked during the reading, and then nothing of this is shown.
     guard self.workspace === workspace else { return }
     bots = known
-    let inOrder = found.sorted { $0.createdAt < $1.createdAt }
-    waiting = inOrder.filter { $0.vault == nil }
     if let gone = Self.gone(old: old, lost: lost) { note = gone }
-    shown = waiting.first
+    // What is being sent stays in front of the owner until it is known whether it went.
+    if isSending {
+      looksAgain = true
+      return
+    }
+    let still = Set(outbox.waiting).subtracting(decided)
+    let inOrder = found.filter { still.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+    waiting = inOrder.filter { $0.vault == nil }
+    // What the owner is looking at stays in front of them.
+    if !waiting.contains(where: { $0.id == shown?.id }) { (shown, asks) = (waiting.first, []) }
     for envelope in inOrder {
       guard let space = envelope.vault, self.workspace === workspace else { continue }
       await keep(envelope, in: space, workspace, outbox, own)
@@ -164,7 +193,7 @@ final class ShareDesk {
   }
 
   /// The app was locked or unpaired. Nothing of what was shared stays in sight or in memory.
-  func close() { (shown, waiting, bots, note, kept) = (nil, [], [], nil, []) }
+  func close() { (shown, waiting, bots, note, asks, kept) = (nil, [], [], nil, [], []) }
 
   /// It comes again the next time the app is opened.
   func later() {
@@ -180,11 +209,11 @@ final class ShareDesk {
     next()
   }
 
-  /// "Forget what was shared": all of it, also what is not finished.
+  /// "Delete all": everything that was shared, also what is not finished.
   func forgetAll() {
     guard let folder, !isSending else { return }
     do { try folder.outbox.clear() } catch { note = "Not all of it could be deleted. Try again." }
-    (shown, waiting) = (nil, [])
+    (shown, waiting, asks) = (nil, [], [])
   }
 
   var others: Int { max(0, waiting.count - 1) }
@@ -194,13 +223,22 @@ final class ShareDesk {
   }
 
   private func next() {
+    if let shown { decided.insert(shown.id) }
     waiting.removeAll { $0.id == shown?.id }
-    shown = waiting.first
+    (shown, asks) = (waiting.first, [])
   }
 
   /// The tap. The message is in the outbox of the talks before the envelope goes, and both have the same id, so it
-  /// becomes one message wherever the app ends.
+  /// becomes one message wherever the app ends. Where there is something to know first, this only asks, and nothing has
+  /// left the phone.
   func send(to bot: Slug, in space: Slug) async {
+    await give(to: bot, in: space)
+    guard looksAgain, !isSending else { return }
+    looksAgain = false
+    await look()
+  }
+
+  private func give(to bot: Slug, in space: Slug) async {
     guard let envelope = shown, let workspace, let folder, !isSending else { return }
     guard !envelope.isTooOld(at: now()) else {
       delete()
@@ -212,12 +250,27 @@ final class ShareDesk {
     do {
       let own = try own()
       var blocks = envelope.words
+      var doubts: Set<Doubt> = []
+      var tells = false
       for case .file(let name, let type, let path) in envelope.items {
         let data = try await Self.file(path, of: envelope.id, in: folder.outbox, own)
-        let file = try await workspace.attach(data, name: name, mediaType: type)
-        files.append(file.blob)
-        blocks.append(.attachment(file))
+        let file = try await workspace.attachShared(data, name: name, mediaType: type)
+        files.append(file.block.blob)
+        blocks.append(.attachment(file.block))
+        if file.isTelling { tells = true }
+        if file.isPicture, !defaults.bool(forKey: PhotoWarning.confirmed) { doubts.insert(.photo) }
       }
+      // It may have been locked meanwhile, and then the owner was asked nothing.
+      guard shown?.id == envelope.id else {
+        isSending = false
+        return await workspace.forget(files)
+      }
+      guard doubts.isSubset(of: asks) else {
+        (isSending, asks) = (false, doubts)
+        return await workspace.forget(files)
+      }
+      if tells { note = Self.tells }
+      if doubts.contains(.photo) { defaults.set(true, forKey: PhotoWarning.confirmed) }
       let thread =
         try await workspace.knows(message: envelope.id)
         ? nil : workspace.share(blocks, with: bot, in: space, id: envelope.id)

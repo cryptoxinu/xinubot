@@ -76,6 +76,43 @@ struct UpdateLook: Equatable {
     return resting(status, at: time)
   }
 
+  /// On the computer of another person: the owner agrees to a version, and that person puts it in place. Neither the
+  /// quiet hour nor the way back is the owner's there.
+  func hosted(by host: String, _ status: UpdateStatus?, _ ready: InstallationReady?) -> UpdateLook {
+    guard let status, !isBusy else { return self }
+    var look = self
+    (look.later, look.other, look.added) = (nil, nil, nil)
+    if status.state?.state == .trial { return look }
+    guard let offer = status.available else {
+      look.step = nil
+      return look
+    }
+    look.title = "Version \(offer.version) is available"
+    look.notes = offer.notes.isEmpty ? nil : offer.notes
+    look.text =
+      "Your bot runs \(status.current.version). Once you agree, a backup is made, and then \(host) puts the new version in place."
+    (look.tone, look.step) = (.quiet, .install(offer))
+    guard let ready, ready.version == offer.version else { return look }
+    switch ready.state {
+    case .saving:
+      look.title = "Version \(offer.version) is being prepared"
+      look.text = "A backup is made first. That takes a few minutes."
+      (look.isBusy, look.step) = (true, nil)
+    case .ready:
+      look.title = "Version \(offer.version) can come"
+      look.text = "You agreed, and the backup is made. \(host) puts it in place next."
+      (look.tone, look.step) = (.good, nil)
+    case .failed:
+      look.tone = .warn
+      look.text = [
+        "It could not be prepared.", ready.reason.map(Self.reason),
+        "Nothing has changed. You can agree once more.",
+      ].compactMap(\.self).joined(separator: " ")
+    case .unknown: break
+    }
+    return look
+  }
+
   private static func added(_ previous: UpdatePrevious, at time: Date) -> String? {
     guard let from = previous.dataFrom else { return nil }
     let since = Words.moment(Date(millis: from), now: time)

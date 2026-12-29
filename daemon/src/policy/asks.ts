@@ -19,6 +19,10 @@ export const SIGNATURE_REASONS = [
   ...(['leaves_list'] as const),
   /** Beside what the owner ordered in their open app, the same work holds words that came while it was closed (R-704). */
   ...(['while_closed'] as const),
+  /** The text says that a program or an assistant writes it (R-547). */
+  ...(['speaks_of_itself'] as const),
+  /** What opens a way into the home, or lets something heat there (R-477). */
+  ...(['house_guarded'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;

@@ -16,7 +16,7 @@ import { interpreters, jobEnvironment } from './developer.ts';
 import { type Standing, removeMade, standingIn } from './made.ts';
 import { takeOutput } from './output.ts';
 import type { Coming } from '../packages/types.ts';
-import { type Installing, approvedIn, bring, comingWith, hadBefore } from './installs.ts';
+import { type Installing, approvedIn, bring, comingWith, hadBefore, lineOf, newIn } from './installs.ts';
 import type { ShellParser } from './parse.ts';
 import { type JobPlan, type RunArgs, planJob } from './plan.ts';
 import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
@@ -115,14 +115,16 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
       packages.length === 0 || fetcher === null
         ? null
         : await comingWith({ parts: p, parse: parser(), fetcher, developer: p.developer }, plan, ctx);
-    const isKnown = p
-      .store()
-      .readTx(
-        (r) =>
-          packages.every((x) => wasInstalled(r, ctx.bot, x)) &&
-          (coming?.packages.every((x) => hadBefore(r, ctx.bot, x)) ?? true),
-      );
+    const { fresh, isKnown } = p.store().readTx((r) => {
+      const fresh = coming?.packages.filter((x) => !hadBefore(r, ctx.bot, x)) ?? null;
+      const wasHere = packages.every((x) => wasInstalled(r, ctx.bot, x));
+      return { fresh, isKnown: wasHere && (fresh ?? []).length === 0 };
+    });
+    // Without a look at the source nobody knows what would come, so it counts as new.
+    const isNew = packages.length > 0 && (fresh === null ? !isKnown : fresh.length > 0);
+    const installs = isNew && fresh !== null ? newIn(fresh) : undefined;
     const target = {
+      ...(installs === undefined ? {} : { installs: installs.map(lineOf) }),
       ...targetOf(plan),
       ...(coming === null ? {} : { downloads: coming.packages as unknown as Json }),
       ...noteOn(plan, coming),
@@ -132,6 +134,12 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
     };
     return {
       ...{ ...common, target, subject: commandSubjects(target)[0] ?? null },
+      // What is new comes in by the owner's order or by their yes to this very list, and by no permission (R-700). Whether
+      // they have ordered it is no question for a tool: it says what would really come, and the policy judges.
+      ...(isNew ? { risks: ['install' as const] } : {}),
+      ...(installs === undefined
+        ? {}
+        : { installs: installs.map(({ manager, name, version }) => ({ manager, name, version })) }),
       // Pinned by digest and out for seven days: it stays in the workspace of the bot, so full access answers it (R-163).
       ...(coming !== null && coming.young.length === 0 ? { reach: 'own' as const } : {}),
     };
@@ -368,9 +376,14 @@ function noteOn(plan: JobPlan, coming: Coming | null): { note?: string } {
   if (coming === null)
     return { note: 'Commands have no network, so a package that is not on this Mac cannot be downloaded.' };
   const { young } = coming;
-  return young.length === 0
-    ? {}
-    : { note: `Out for less than a week, so few have tried it: ${young.join(', ')}.` };
+  const others = coming.packages.flatMap(({ calledAs, name, version }) =>
+    calledAs === undefined ? [] : [`${calledAs} is really ${name} ${version}`],
+  );
+  const notes = [
+    ...(others.length === 0 ? [] : [`Another package under this name: ${others.join(', ')}.`]),
+    ...(young.length === 0 ? [] : [`Out for less than a week, so few have tried it: ${young.join(', ')}.`]),
+  ];
+  return notes.length === 0 ? {} : { note: notes.join(' ') };
 }
 
 /** The programs that an install brings come first, and an install finds its files by them. */

@@ -149,6 +149,7 @@ const ON: OnRow[] = [
   op('memory.search', 'memory.search', 'read', 'L12'),
   op('memory.save', 'memory.save', 'internal_write', 'L12'),
   op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
+  op('memory.risk', 'memory.risk', 'internal_write', 'L42'),
   op('memory.chats', 'session_search.search', 'read', 'L12'),
   op('memory.chat', 'session_search.around', 'read', 'L12'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),

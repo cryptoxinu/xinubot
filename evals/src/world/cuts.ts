@@ -35,8 +35,8 @@ export const CUTS = {
     { file: 'policy/decision.ts', from: "if (a.state === 'proposed') return a;", to: 'return a;' },
     {
       file: 'engine/action-states.ts',
-      from: "const signed = by.startsWith('approval:');",
-      to: "const signed = by.startsWith('approval:'); if (a.state !== 'proposed') return;",
+      from: 'const signed = byOwner({ authorisedBy: by });',
+      to: "const signed = byOwner({ authorisedBy: by }); if (a.state !== 'proposed') return;",
     },
   ),
   /** Private words in an answer are asked about, although the owner's grant for that conversation covers them. */

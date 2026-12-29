@@ -8,7 +8,7 @@ import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../eng
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
-import { timeWords } from '../model-control/labels.ts';
+import { listed, timeWords } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
 import { ONLY_AT_ONCE } from '../models/plan-door.ts';
@@ -552,8 +552,7 @@ export class Worker implements RunWorker {
   #turnedDown(ctx: RunContext, screen: Screen | null, refs: readonly ModelRef[]): RunOutcome {
     const choice = this.#p.choice();
     if (choice !== null) ctx.commit((t) => choice.turnedDown(t, ctx.run, refs));
-    else if (!this.#hasTold(ctx.run))
-      screen?.say(`${refs.map((r) => r.model).join(' and ')} turned this down.`);
+    else if (!this.#hasTold(ctx.run)) screen?.say(`${listed(refs.map((r) => r.model))} turned this down.`);
     return { state: 'failed', reason: DECLINED };
   }
 

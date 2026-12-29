@@ -14,14 +14,18 @@ export function inRefs(value: Value, parts: readonly PartRow[]): Value | null {
   const other = parts.find((p) => p.id === value['with']);
   return other === undefined ? null : { with: refOf(other) };
 }
-/** What a speaker tells, in the words of the house. When it does not say who plays along, that stays as it was. */
+/** Only an explicitly empty group says that a speaker is alone. Keep the rest of a partial report. */
 export function inParts(value: Value, parts: readonly PartRow[], was?: PartRow): Value {
   if (!isObject(value)) return value;
-  const others = value['with'];
-  if (Array.isArray(others))
-    return { ...value, with: parts.flatMap((p) => (others.includes(refOf(p)) ? [p.id] : [])) };
-  const before = was === undefined ? undefined : stateOf(was.state, 'media')?.value;
-  return isObject(before) && before['with'] !== undefined ? { ...value, with: before['with'] } : value;
+  const { with: others, ...rest } = value;
+  if (others !== undefined) {
+    if (!Array.isArray(others)) return rest;
+    const known = parts.flatMap((p) => (others.includes(refOf(p)) ? [p.id] : []));
+    return others.length > 0 && known.length === 0 ? rest : { ...rest, with: known };
+  }
+  if (was === undefined || value['play'] === undefined) return value;
+  const before = stateOf(was.state, 'media')?.value;
+  return isObject(before) && Array.isArray(before['with']) ? { ...value, with: before['with'] } : value;
 }
 /** The parts that play the same as this one, itself first. */
 export function groupOf(p: Pick<PartRow, 'id' | 'state'>): string[] {

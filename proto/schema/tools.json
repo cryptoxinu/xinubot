@@ -140,7 +140,8 @@
       "operations": {
         "search": { "effect": "read" },
         "save": { "effect": "internal_write" },
-        "forget_request": { "effect": "internal_write" }
+        "forget_request": { "effect": "internal_write" },
+        "risk": { "effect": "internal_write" }
       }
     },
     "find_file": {

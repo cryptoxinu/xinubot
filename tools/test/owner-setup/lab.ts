@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { Replaceable } from '../../src/owner-setup/kept.ts';
 import { KEYS, type Which } from '../../src/owner-setup/keys.ts';
@@ -55,6 +55,8 @@ export async function lab(t: TestContext) {
     looks: [] as string[],
     /** Whether they save the tick, each time they are asked for it. */
     ticks: [] as boolean[],
+    /** Whether they put a name into the app group, each time they are asked for it. At first they do. */
+    groups: [] as boolean[],
     /** The keys of the models that they paste, by company. An empty one is only Return. */
     pastes: { ...MODEL_KEYS } as Record<string, string>,
     makesApp: true,
@@ -105,6 +107,8 @@ export async function lab(t: TestContext) {
       if (q.includes('Issuer ID')) return Promise.resolve(` ${person.issuers.shift() ?? ISSUER}\n`);
       if (q.includes('when it is saved') && person.ticks.shift() === true)
         apple.tick('USERNOTIFICATIONS_TIMESENSITIVE');
+      if (q.includes('lies in the group') && person.groups.shift() !== false)
+        apple.group(basename(opened.at(-1) ?? ''));
       return Promise.resolve(q.includes('on the page?') ? (person.looks.shift() ?? '') : '');
     },
     hidden: (q) => Promise.resolve(person.pastes[q.includes('Anthropic') ? 'Anthropic' : 'OpenAI'] ?? ''),

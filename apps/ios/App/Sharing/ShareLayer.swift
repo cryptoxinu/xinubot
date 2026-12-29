@@ -50,11 +50,14 @@ struct ShareLayer: ViewModifier {
   }
 }
 
+/// What was shared, as it will stand in the talk, and below it the bots. A tap on one picks it, and the one large button
+/// says to whom it goes.
 struct ShareSheet: View {
   let envelope: ShareEnvelope
   let desk: ShareDesk
   @State private var bot: Slug?
   @State private var space: Slug?
+  @Environment(\.dynamicTypeSize) private var textSize
 
   init(envelope: ShareEnvelope, desk: ShareDesk) {
     self.envelope = envelope
@@ -70,62 +73,118 @@ struct ShareSheet: View {
 
   var body: some View {
     FittedSheet(id: "shared") {
-      VStack(alignment: .leading, spacing: Space.m) {
-        Text("Send this to a bot?").font(Letters.question).accessibilityAddTraits(.isHeader)
-        if !envelope.comment.isEmpty {
-          Text(envelope.comment).font(Letters.message).accessibilityIdentifier("shared.comment")
+      VStack(alignment: .leading, spacing: Space.page) {
+        Text("Who should get this?").font(Letters.question).accessibilityAddTraits(.isHeader)
+        SharedThings(envelope.items, comment: envelope.comment)
+        VStack(alignment: .leading, spacing: Space.m) {
+          faces
+          if let picked { spaces(of: picked) }
         }
-        ForEach(Array(envelope.items.enumerated()), id: \.offset) { SharedRow(item: $1) }
-        choices
-        if let note = desk.note {
-          Text(note).font(Letters.second).foregroundStyle(Tint.text2)
-            .accessibilityIdentifier("shared.note")
-        }
+        doubts
       }
     } foot: { _ in
       VStack(spacing: Space.s) {
-        Pill(
-          desk.isSending ? "Sending…" : "Send", size: .large, id: "shared.send"
-        ) {
+        Pill(size: .large, id: "shared.send") {
           guard let bot, let space else { return }
           Task { await desk.send(to: bot, in: space) }
+        } words: {
+          sendWords
         }
-        .disabled(bot == nil || space == nil || desk.isSending)
-        Pill("Later", .pale, size: .large, id: "shared.later") { desk.later() }
-          .disabled(desk.isSending)
-        HStack(spacing: Space.s) {
-          Pill("Delete", .pale, id: "shared.delete") { desk.delete() }
-          if desk.others > 0 {
-            Pill("Forget what was shared", .pale, id: "shared.forget") { desk.forgetAll() }
-          }
-        }
-        .disabled(desk.isSending)
+        .disabled(picked == nil || space == nil || desk.isSending)
+        words.disabled(desk.isSending)
       }
+      .padding(.top, Space.m)
     }
     .interactiveDismissDisabled(desk.isSending)
   }
 
-  /// The bot and the space are always named, also when there is only one of them.
-  @ViewBuilder private var choices: some View {
-    title("Bot")
-    ForEach(desk.bots, id: \.slug) { one in
-      AnswerRow(Text(one.name), isPicked: one.slug == bot, id: "shared.bot.\(one.slug)") {
-        bot = one.slug
-        if space.map(one.spaces.contains) != true { space = one.usualSpace }
+  /// It always names the bot, also when there is only one.
+  private var sendWords: Text {
+    if desk.isSending { return Text("Sending…") }
+    guard let picked else { return Text("Send") }
+    return desk.asks.isEmpty ? Text("Send to \(picked.name)") : Text("Send anyway")
+  }
+
+  private var words: some View {
+    let row =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: Space.xs)) : AnyLayout(HStackLayout(spacing: Space.xl))
+    return row {
+      WordButton("Later", id: "shared.later") { desk.later() }
+      if desk.others > 0 {
+        WordButton("Delete all", .danger, id: "shared.forget") { desk.forgetAll() }
       }
-    }
-    if let picked {
-      title("Space")
-      ForEach(picked.spaces, id: \.self) { one in
-        AnswerRow(Text(Words.space(one)), isPicked: one == space, id: "shared.space.\(one)") {
-          space = one
-        }
-      }
+      WordButton("Delete", .danger, id: "shared.delete") { desk.delete() }
     }
   }
 
-  private func title(_ words: LocalizedStringKey) -> some View {
-    Text(words).font(Letters.second.semibold).foregroundStyle(Tint.ink)
-      .accessibilityAddTraits(.isHeader).padding(.top, Space.s)
+  // MARK: To whom
+
+  private var faces: some View {
+    ScrollViewReader { reader in
+      ScrollView(.horizontal) {
+        HStack(alignment: .top, spacing: Space.xs) {
+          ForEach(desk.bots, id: \.slug) { one in
+            Button {
+              bot = one.slug
+              if space.map(one.spaces.contains) != true { space = one.usualSpace }
+            } label: {
+              face(one, isPicked: one.slug == bot)
+            }
+            .buttonStyle(RowStyle())
+            .accessibilityLabel(Text(verbatim: one.name))
+            .accessibilityAddTraits(one.slug == bot ? .isSelected : [])
+            .accessibilityIdentifier("shared.bot.\(one.slug)")
+          }
+        }
+      }
+      .contentMargins(.horizontal, Space.page, for: .scrollContent)
+      .scrollIndicators(.hidden)
+      .padding(.horizontal, -Space.page)
+      .onAppear { reader.scrollTo(bot) }
+    }
+    .sensoryFeedback(.selection, trigger: bot)
+    .accessibilityElement(children: .contain).accessibilityLabel("Bot")
+  }
+
+  private func face(_ one: BotRecord, isPicked: Bool) -> some View {
+    VStack(spacing: Space.s) {
+      Avatar(BotFace(one), size: Size.Avatar.sheet)
+      Text(verbatim: one.name).font(isPicked ? Letters.caption.semibold : Letters.caption)
+        .foregroundStyle(isPicked ? Tint.ink : Tint.text2).lineLimit(1)
+    }
+    .padding(.horizontal, Space.ten).padding(.vertical, Space.m)
+    .frame(minWidth: Size.tile * 2)
+    .background {
+      if isPicked { Color.clear.ground(.picked) }
+    }
+  }
+
+  /// The space is always named. Where there is only one, there is nothing to choose.
+  @ViewBuilder private func spaces(of picked: BotRecord) -> some View {
+    if picked.spaces.count > 1 {
+      WordMenu(id: "shared.space") {
+        ForEach(picked.spaces, id: \.self) { one in
+          Button(Words.space(one)) { space = one }
+        }
+      } words: {
+        ChoiceWord("In \(space.map(Words.space) ?? "")")
+      }
+    } else if let space {
+      Text("In \(Words.space(space))").font(Letters.act.medium).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("shared.space")
+    }
+  }
+
+  // MARK: What to know first
+
+  @ViewBuilder private var doubts: some View {
+    if desk.asks.contains(.photo) { line(Text(PhotoWarning.words), id: "shared.photo") }
+    if let note = desk.note { line(Text(note), id: "shared.note") }
+  }
+
+  private func line(_ words: Text, id: String) -> some View {
+    words.font(Letters.second).foregroundStyle(Tint.text2)
+      .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
   }
 }

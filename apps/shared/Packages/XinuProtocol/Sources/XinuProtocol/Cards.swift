@@ -1145,7 +1145,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither.
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does.
 public struct ProposedRule: Codable, Sendable, Equatable {
   public var bot: Slug
   public var slug: Slug
@@ -1156,8 +1156,10 @@ public struct ProposedRule: Codable, Sendable, Equatable {
   public var changes: String
   public var overlaps: [String]
   public var isTapEnough: Bool
+  public var offer: String?
+  public var presence: Presence?
 
-  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool) {
+  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool, offer: String? = nil, presence: Presence? = nil) {
     self.bot = bot
     self.slug = slug
     self.version = version
@@ -1167,6 +1169,32 @@ public struct ProposedRule: Codable, Sendable, Equatable {
     self.changes = changes
     self.overlaps = overlaps
     self.isTapEnough = isTapEnough
+    self.offer = offer
+    self.presence = presence
+  }
+
+  public enum Presence: OpenEnum {
+    case told
+    case untold
+    case unknown(String)
+
+    public static let known: [Self] = [.told, .untold]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "told": self = .told
+      case "untold": self = .untold
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .told: "told"
+      case .untold: "untold"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -1514,9 +1542,11 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
 /// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
 public struct NoticeOther: Codable, Sendable, Equatable {
   public var label: String
+  public var about: String?
 
-  public init(label: String) {
+  public init(label: String, about: String? = nil) {
     self.label = label
+    self.about = about
   }
 }
 
@@ -2081,7 +2111,7 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var parts: [PartId]
@@ -2100,14 +2130,16 @@ public struct HouseAsk: Codable, Sendable, Equatable {
   public enum Kind: OpenEnum {
     case which
     case `do`
+    case sign
     case unknown(String)
 
-    public static let known: [Self] = [.which, .`do`]
+    public static let known: [Self] = [.which, .`do`, .sign]
 
     public init(rawValue: String) {
       switch rawValue {
       case "which": self = .which
       case "do": self = .`do`
+      case "sign": self = .sign
       default: self = .unknown(rawValue)
       }
     }
@@ -2116,6 +2148,7 @@ public struct HouseAsk: Codable, Sendable, Equatable {
       switch self {
       case .which: "which"
       case .`do`: "do"
+      case .sign: "sign"
       case .unknown(let value): value
       }
     }
@@ -2135,7 +2168,7 @@ public struct HouseAskStep: Codable, Sendable, Equatable {
   }
 }
 
-/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.
 public struct HouseCard: Codable, Sendable, Equatable {
   public var line: String
   public var parts: [HouseCardPart]

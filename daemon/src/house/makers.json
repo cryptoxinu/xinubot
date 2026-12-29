@@ -42,7 +42,7 @@
         "says": "The Hue bridge passes its lamps on over Matter.",
         "steps": ["In the Hue app, switch Matter on for the bridge. The app shows a code."]
       },
-      { "by": "driver" }
+      { "by": "near", "says": "I can also speak with the bridge itself, once you have pressed its button." }
     ]
   },
   {
@@ -50,8 +50,31 @@
     "names": ["shelly"],
     "signs": ["shelly"],
     "checked": "2026-12-24",
-    "routes": [{ "by": "driver" }, { "by": "matter", "some": "The newer Shelly devices speak Matter." }],
-    "said": "I cannot speak with the others yet."
+    "routes": [
+      {
+        "by": "near",
+        "says": "I speak with Shelly devices from the second generation on over your home network, with no account and no key."
+      },
+      { "by": "matter", "some": "The newer Shelly devices speak Matter." }
+    ],
+    "said": "I cannot speak with those of the first generation."
+  },
+  {
+    "name": "Home Assistant",
+    "names": ["home assistant", "homeassistant"],
+    "signs": ["home_assistant"],
+    "checked": "2026-12-28",
+    "routes": [
+      {
+        "by": "near",
+        "says": "I speak with your Home Assistant over your home network, with a token that you make there as an administrator. Its locks, doors, garages and alarms stay there."
+      },
+      {
+        "by": "account",
+        "service": "house_maker.hass_away",
+        "says": "I can reach a Home Assistant that has an address on the internet, such as one of Nabu Casa, with a token that you make there as an administrator. Its locks, doors, garages and alarms stay there."
+      }
+    ]
   },
   {
     "name": "WLED",
@@ -193,12 +216,15 @@
   {
     "name": "SmartThings",
     "names": ["samsung smartthings", "smartthings", "smart things"],
-    "checked": "2026-12-24",
+    "checked": "2026-12-28",
     "routes": [
       { "by": "matter", "some": "SmartThings shares those of its devices that speak Matter." },
-      { "by": "cloud" }
-    ],
-    "said": "For the others SmartThings has a sign-in, and I have not learnt that yet."
+      {
+        "by": "account",
+        "service": "house_maker.smartthings",
+        "says": "SmartThings lets other apps in with a token from your account, and ends each one after a day. Then I ask you for a new one."
+      }
+    ]
   },
   {
     "name": "Lutron",
@@ -266,5 +292,14 @@
         ]
       }
     ]
+  },
+  {
+    "name": "Spotify",
+    "names": ["spotify"],
+    "checked": "2026-12-28",
+    "routes": [],
+    "refuses": true,
+    "said": "Spotify does not allow an assistant to control it, so I can’t. Start your music in the Spotify app.",
+    "instead": "What does work is a Sonos speaker: there I can pause what plays, skip, set the volume, and start a playlist by its name once you have saved it as a favourite in the Sonos app."
   }
 ]

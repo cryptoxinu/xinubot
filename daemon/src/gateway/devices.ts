@@ -211,6 +211,12 @@ export class Devices implements DeviceService {
     return rows.filter((row) => this.approvalKey(r, toDevice(row)) !== null).length;
   }
 
+  /** Every other device that is let in now. */
+  enrolledBeside(r: Reader, deviceId: string): string[] {
+    const rows = r.prepare("SELECT id FROM devices WHERE state = 'enrolled' AND id <> ?").all([deviceId]);
+    return rows.map((row) => String(row['id']));
+  }
+
   /** Whether an approval key id is in the table or in the ledger. Such an id never comes back (R-111). */
   keyIsSpent(r: Reader, deviceId: string, keyId: string): boolean {
     const row = r.prepare('SELECT 1 FROM approval_keys WHERE key_id = ?').get([keyId]);

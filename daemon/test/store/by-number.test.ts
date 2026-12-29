@@ -80,6 +80,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/house/helped.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/house/media/talk.ts': {
+    'created_at >=': 'how long ago something at home was spoken of; which came last says the number',
+  },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
   },
@@ -110,6 +113,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >':
       'since a "Not now", which has a time alone; a wrong one asks once more or later, and allows nothing',
     'run.createdAt <= last': 'as above',
+  },
+  'daemon/src/policy/same-yes.ts': {
+    'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
   },
   'daemon/src/restore/transaction.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',

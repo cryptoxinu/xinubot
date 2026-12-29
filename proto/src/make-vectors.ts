@@ -327,6 +327,22 @@ good(
 );
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
+  'owner, what the one who runs the computer could do',
+  'OwnerBody',
+  owner('hosted_notice', {
+    version: 1,
+    textDigest: '3b'.repeat(32),
+    daemonKeyHash: '5c'.repeat(32),
+    host: '7d'.repeat(32),
+  }),
+);
+good(
+  'owner, leaves with a copy',
+  'OwnerBody',
+  owner('retire', { choice: 'copy', set: '20270115T030000Z-e1-s12' }),
+);
+good('owner, leaves and gives the data up', 'OwnerBody', owner('retire', { choice: 'discard' }));
+good(
   'owner, a relay of its own',
   'OwnerBody',
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
@@ -405,6 +421,39 @@ good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
+);
+good(
+  'owner, a door that is unlocked once',
+  'OwnerBody',
+  owner('house_act', {
+    ...{ part: id('prt'), name: 'Haustür, “front”', ability: 'lock', value: 'unlocked' },
+    ...{ at: NOW, expiresAt: NOW + 30_000 },
+  }),
+);
+good(
+  'owner, a garage door that is opened once',
+  'OwnerBody',
+  owner('house_act', { part: id('prt'), name: 'Garage', ability: 'cover', value: 100, at: NOW }),
+);
+good(
+  'owner, a lock that a routine may open',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Haustür', choice: 'always' }),
+);
+good(
+  'owner, wider limits of the heating',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Heizung', min: 150, max: 260 }),
+);
+good(
+  'owner, the picture of a camera',
+  'OwnerBody',
+  owner('house_camera', { part: id('prt'), name: 'Tür, porch', on: true }),
+);
+good(
+  'owner, the sound of a camera taken back',
+  'OwnerBody',
+  owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
 );
 good(
   'owner, folder',

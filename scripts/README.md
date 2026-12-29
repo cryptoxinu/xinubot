@@ -8,6 +8,9 @@ about two hours. The folder has to be outside every repository. `pnpm evals:gate
 --live <folder>` then prints pass or fail, and only that goes into `PROGRESS.md`. It wants a run of `pnpm evals` and one
 on the host at the same commit, and the files that `live.yml` has left.
 
+`drill.sh` leads through the drills of `docs/operations/drills.md` and keeps the record. `drill.sh list` names them. It does
+nothing to Xinu Bot itself: a person does each step and says what they saw.
+
 The time of a start is taken from outside: it includes the client's own start, so the real one is a little shorter.
 
 Building Xinu Host, for a job of GitHub. Neither publishes anything.

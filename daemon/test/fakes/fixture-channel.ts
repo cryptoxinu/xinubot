@@ -5,7 +5,14 @@ import { registerRepliedTo, registerSubjectRule } from '../../src/policy/registr
 import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
 import { type HeldFile, type Sender, bytesOf, filesOf, registerSender } from '../../src/outbound/senders.ts';
-import { registerPeopleSource, registerTargetBuilder, registerThreadSource } from '../../src/voices/ports.ts';
+import {
+  type ThreadSource,
+  type Waiting,
+  registerPeopleSource,
+  registerTargetBuilder,
+  registerThreadSource,
+} from '../../src/voices/ports.ts';
+import { unanswered } from '../../src/voices/unanswered.ts';
 import type { Account, Attachment, Excerpt, Recipient, ThreadRef } from '../../src/voices/types.ts';
 import { Counting } from '../support/counting.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -63,9 +70,11 @@ export class FixtureChannel {
   /** A conversation, and the ref that a read of it would have given. */
   thread(kind: Kind, space: string, t: FixtureThread): ThreadRef {
     this.threads.set(t.conversation, t);
-    const at = { account: accountId(kind, space) };
+    return this.#refOf(kind, accountId(kind, space), t, t.messages.at(-1)?.id ?? '');
+  }
+  #refOf(kind: Kind, account: string, t: FixtureThread, last: string): ThreadRef {
+    const at = { account };
     const channel = KINDS[kind];
-    const last = t.messages.at(-1)?.id ?? '';
     if (channel === 'mail') return { channel, ...at, threadId: t.conversation, messageId: last };
     return channel === 'slack'
       ? { channel, ...at, conversation: t.conversation }
@@ -97,6 +106,7 @@ export class FixtureChannel {
         ...(t.people.length === 0 ? {} : { people: t.people }),
         newest: { id: newest.id, own: newest.from === null, at: newest.at, text: newest.text },
         newestIncomingId: t.messages.findLast((m) => m.from !== null)?.id ?? null,
+        unanswered: unanswered(t.messages, (m) => m.from === null).map((m) => m.text),
       };
     });
   }
@@ -104,6 +114,24 @@ export class FixtureChannel {
     this.asked.push('ownLast');
     return Promise.resolve(to.length === 1 ? (this.own.get(to[0] ?? '') ?? []).slice(0, 2) : []);
   }
+  /** What waits for the owner in every conversation with these people, or in the one that is named as the recipient. */
+  waiting(kind: Kind, account: Account, to: string[]): Promise<Waiting[]> {
+    return this.#asks('waiting').then(() => {
+      if (this.down) throw new Error('the fixture cannot be read');
+      const theirs = [...this.threads.values()].filter(
+        (t) => to.includes(t.conversation) || t.people.some((p) => to.includes(p)),
+      );
+      return theirs.flatMap((t) =>
+        unanswered(t.messages, (m) => m.from === null).map((m) => ({
+          text: m.text,
+          thread: this.#refOf(kind, account.id, t, m.id),
+          ...(m.from === null ? {} : { from: m.from }),
+        })),
+      );
+    });
+  }
+  /** What it has registered to read by, for a test of a channel that can do less. */
+  readonly sources = new Map<string, ThreadSource>();
   build(
     kind: Kind,
     account: Account,
@@ -143,10 +171,13 @@ export class FixtureChannel {
     return fakeModule('fixture-channel', {
       wire: () => {
         for (const kind of kinds) {
-          registerThreadSource(kind, {
+          const source: ThreadSource = {
             excerpt: (ref, most) => this.excerpt(ref, most),
             ownLast: (account, to) => this.ownLast(account, to),
-          });
+            waiting: (account, to) => this.waiting(kind, account, to),
+          };
+          this.sources.set(kind, source);
+          registerThreadSource(kind, source);
           registerTargetBuilder(kind, {
             channel: KINDS[kind],
             build: (account, to, subject, thread, files) =>

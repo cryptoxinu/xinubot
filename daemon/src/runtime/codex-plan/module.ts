@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -76,7 +77,12 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       // so the two never disagree and a queued message cannot flap the wait.
       const queuedOwnerOn = (account: string, exceptRunId: string): boolean =>
         h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId));
-      planLeaves = new PlanLeaves({ store: () => h.store, clock, queuedBusy: queuedOwnerOn });
+      planLeaves = new PlanLeaves({
+        store: () => h.store,
+        clock,
+        queuedBusy: queuedOwnerOn,
+        isHosted: () => isHosted(h),
+      });
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),

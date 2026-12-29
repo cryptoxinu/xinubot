@@ -53,14 +53,23 @@ export class HostPieces implements BigPieces {
   readonly #signs = new MemorySigns();
   readonly #looks = new RoomLooks();
   #memory: HostMemory | null = null;
-  #level: MemoryLevel = 'calm';
+  /** From what this Mac says of its memory. */
+  #own: MemoryLevel = 'calm';
+  /** From the one who watches a host of several installations (R-246). */
+  #given: MemoryLevel = 'calm';
 
   constructor(e: Engine) {
     this.#e = e;
   }
 
   get level(): MemoryLevel {
-    return this.#level;
+    return RANK[this.#given] > RANK[this.#own] ? this.#given : this.#own;
+  }
+  /** An installation of another person gives way first, whatever this Mac would still have for itself. */
+  give(level: MemoryLevel): void {
+    const before = this.level;
+    this.#given = level;
+    if (RANK[this.level] > RANK[before]) this.#giveUp(before);
   }
   get quietMs(): number {
     return this.#signs.quietMs(this.#e.clock.elapsed());
@@ -134,7 +143,7 @@ export class HostPieces implements BigPieces {
       if (isLarge) busy('its free memory is not known');
       return;
     }
-    if (this.#level !== 'calm' || this.#memory.pressure !== 1) busy('its memory is short');
+    if (this.level !== 'calm' || this.#memory.pressure !== 1) busy('its memory is short');
     const now = this.#e.clock.elapsed();
     // No per-guest resident count is available. Reserve the full limit even after compression or exit.
     const coming = others.reduce((n, h) => n + (h.isKept || now - h.since < SETTLES_MS ? h.bytes : 0), 0);
@@ -147,14 +156,15 @@ export class HostPieces implements BigPieces {
     const mine = [...this.#held].reduce((n, h) => n + (h.piece === 'machine' ? h.bytes : 0), 0);
     this.#looks.saw(this.#e.clock.elapsed(), memory === undefined ? null : memory.freeBytes + mine);
     if (memory === undefined) return this.#signs.interrupted();
-    const before = this.#level;
-    this.#level = this.#signs.level(this.#e.clock.elapsed(), memory);
-    if (this.#level === before) return;
+    const before = this.level;
+    const own = this.#own;
+    this.#own = this.#signs.level(this.#e.clock.elapsed(), memory);
+    if (this.#own === own) return;
     this.#e.log.info('engine.memory', {
-      level: this.#level,
+      level: this.#own,
       freeMb: Math.round(memory.freeBytes / 1024 ** 2),
     });
-    if (RANK[this.#level] > RANK[before]) this.#giveUp(before);
+    if (RANK[this.level] > RANK[before]) this.#giveUp(before);
     this.#tell();
   }
 
@@ -170,7 +180,7 @@ export class HostPieces implements BigPieces {
 
   /** Each part is told once at each level that concerns it, the first to go first. One that fails holds up no other. */
   #giveUp(before: MemoryLevel): void {
-    const level = this.#level;
+    const { level } = this;
     for (const piece of ORDER) {
       if (RANK[level] < RANK[GOES_AT[piece]] || (piece !== 'machine' && RANK[before] >= RANK[GOES_AT[piece]]))
         continue;
@@ -189,8 +199,8 @@ export class HostPieces implements BigPieces {
     const e = this.#e;
     try {
       e.store.tx((t) => {
-        e.health.report(t, 'host_memory', this.#level === 'calm' ? 'ok' : 'degraded', WORDS[this.#level]);
-        if (this.#level !== 'short') return;
+        e.health.report(t, 'host_memory', this.#own === 'calm' ? 'ok' : 'degraded', WORDS[this.#own]);
+        if (this.#own !== 'short') return;
         const today = Math.floor(e.clock.now() / DAY_MS);
         const row = t.prepare('SELECT value FROM meta WHERE key = ?').get([DAYS_KEY]);
         const known = row === undefined ? [] : (JSON.parse(String(row['value'])) as number[]);
