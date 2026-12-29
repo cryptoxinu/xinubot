@@ -4,6 +4,7 @@ import type { Run, RunContext } from '../engine/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isHosted } from '../installation/payer.ts';
 import { idMaker } from '../ids.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { planDoors } from '../models/plan-door.ts';
@@ -81,7 +82,7 @@ export function modelControlModule(): DaemonModule {
       const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
       // R-637: the one place that decides whether a leave covers a run. The gates and the resolver only ask it; its
       // `look` reads through the caller's own reader and writes nothing.
-      const planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      const planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
       const leaveCovers = (r: Reader, run: { id: string; attended: boolean }): boolean =>
         planLeaves.look(r, run);
       const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts, leaveCovers });
@@ -104,7 +105,8 @@ export function modelControlModule(): DaemonModule {
           h.store.readTx((r: Reader) =>
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
-        answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
+        answered: (ctx, a) =>
+          noteStandIn(ctx, { clock, control: maybeControl, facts, store: () => h.store }, a),
         answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
         otherMaker: (r, where, o) =>
@@ -129,6 +131,7 @@ export function modelControlModule(): DaemonModule {
         connections: () => h.port('connections'),
         audit: () => h.optional('audit'),
         isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        isHosted: () => isHosted(h),
       });
       h.provide('keyDoor', signIns.openFor);
       mountPickerRoutes({

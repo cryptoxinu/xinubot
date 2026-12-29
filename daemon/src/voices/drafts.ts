@@ -19,6 +19,9 @@ export const KEEPS_FOR = 7 * 86_400_000;
 /** The owner has had a hand in it on its card, so what it says is theirs: no bot is told of it, and only they send it. */
 export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): boolean =>
   context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
+/** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
+export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
+  c.toGo !== undefined && (c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -357,7 +360,7 @@ export class StoredDrafts implements Drafts {
     return { d, body };
   }
   #updateGroup(t: Tx, before: Draft, next: Draft): Draft {
-    const moved = !isDeepStrictEqual(groupOf(before), groupOf(next));
+    const moved = !isDeepStrictEqual(groupOf(before), groupOf(next)) || isHeld(before) !== isHeld(next);
     // Both queries exclude this draft. Its old peers lose it and its new peers see it in this transaction.
     if (moved && isAlive(before.state)) this.#relate(t, before, false);
     // Superseding a proposal reopens its draft without changing the group. Do not recurse on that save.
@@ -387,13 +390,18 @@ export class StoredDrafts implements Drafts {
       },
     });
   }
-  /** Two drafts for one conversation know of each other, and one alone knows of none. */
+  /**
+   * Two drafts for one conversation know of each other, and one alone knows of none. One that is held stands in the way of no
+   * other: each was to go. Nor does the owner's own answer keep the ones that wait for it.
+   */
   #relate(t: Tx, d: Draft, include = isAlive(d.state)): Draft {
     const peers = this.others(t, d);
     const group = include ? [d, ...peers] : peers;
     let mine = d;
     for (const one of group) {
-      const other = group.find((o) => o.id !== one.id);
+      const other = group.find(
+        (o) => o.id !== one.id && !isHeld(o) && !(isHeld(one) && o.context.ownAnswer !== undefined),
+      );
       const text =
         other === undefined
           ? undefined

@@ -36,8 +36,13 @@ test('daemon.starters: each new skill is offered at the wish that means it, and 
   assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
   for (const [i, [name, [wish, step]]] of Object.entries(WISHES).entries()) {
     assert.equal(await d.ask(await d.thread(), wish), 'succeeded', d.lines.slice(-8).join(''));
-    const [asked = '', loaded = ''] = d.script.seen.slice(2 * i).map(textOf);
-    assert.match(asked, new RegExp(`Perhaps meant: [^.]*\\b${name}\\b`), name);
+    const [, loaded = ''] = d.script.seen.slice(2 * i).map(textOf);
+    assert.ok(d.server.calls()[2 * i]?.body.includes(`${name}: `), `${name} has its line in the index`);
+    const found = await d.host.port('skills').find('primary', 'personal', wish);
+    assert.ok(
+      found.some((f) => f.name === name),
+      name,
+    );
     assert.ok(loaded.includes(`builtin:${name}`), name);
     assert.match(loaded, step, name);
   }

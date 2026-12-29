@@ -18,6 +18,7 @@ import { habitWords } from './habits.ts';
 import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
 import { type LintInput, hasList, lint, profileOf } from './lint.ts';
+import { OF_ITSELF } from './lint-rules.ts';
 import { mend } from './mend.ts';
 import { addressedAs, closingOf, mirrorOf, openingOf } from './mirror.ts';
 import { wordsOf } from './normalise.ts';
@@ -189,7 +190,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ corrected: corrected(lessons, voice.features, learnt), thread: excerpt?.text ?? null },
   } satisfies Request);
   const prefix = prefixOf(voice, exemplars);
-  const chain = await p.chain('write_out', { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space });
+  const scope = { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space };
+  const chain = await p.chain('write_out', scope);
   const parts: WriterParts = { ...p, budget: q.quiet === true ? () => p.budget().quiet() : p.budget };
   // Accepting an example says that it shows how the owner writes, and not that any provider may read it.
   const labels = [
@@ -211,6 +213,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       ...(excerpt === null ? {} : { thread: excerpt.text }),
       ...(excerpt === null || excerpt.newest.own ? {} : { answers: excerpt.newest.text }),
       names: [...recipients.map((r) => r.name ?? ''), first ?? '', owner ?? ''],
+      ...(owner === null ? {} : { owner }),
     },
   };
   const finish = (w: Written) => {
@@ -228,6 +231,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
   const base = {
     ...{ runId: q.runId, threadId: q.threadId, key: q.key, chain, policy },
+    ...{ behind: () => p.chain('talk', scope), order: ask.brief },
     ...{ prefix, request, withSubject, length, kept, until },
     calls: { left: q.isAskedAgain === true ? MOST_CALLS + 1 : MOST_CALLS, mayRepeat: true },
   };
@@ -269,6 +273,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     if (!last.checked.passed) last = { ...last, ...mend(last.given) };
   }
   const { checked, text, missing, model } = last;
+  // Whether the voice is the owner's, no slip of this kind says. Once it is out of the text, that counts as written well.
+  const slipped = drafted.checked.failures.every((f) => f.rule === OF_ITSELF) && revised && checked.passed;
   const { brief, points, verbatim, thread = '', answers = '' } = input.sources;
   const line = last.subject ?? (excerpt === null ? ask.subject : undefined);
   const written = { text, ...(line === undefined ? {} : { subject: line }) };
@@ -281,7 +287,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ text, missing, figures, language, hasList: isKnown, voice, model },
     ...(last.subject === undefined ? {} : { subject: last.subject }),
     lint: {
-      ...{ ...checked, firstPass: isClean, revised, modelTextBlob: sha256Hex(text) },
+      ...{ ...checked, firstPass: isClean || slipped, revised, modelTextBlob: sha256Hex(text) },
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
@@ -290,8 +296,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
 }
 
 const hasEnds = (f: Features): boolean => [...f.greeting, ...f.signOff].some((form) => form !== '');
-/** What nobody said, or what another message said. No fault of style weighs as much. */
-const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12']);
+/** What nobody said, what another message said, and whoever speaks as somebody else. No fault of style weighs as much. */
+const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12', OF_ITSELF]);
 /** Whether a revision made it worse than it was. */
 function isWorse(now: Pick<LintReport, 'failures'>, before: Pick<LintReport, 'failures'>): boolean {
   const untrue = (l: typeof now): number => l.failures.filter((f) => UNTRUE.has(f.rule)).length;

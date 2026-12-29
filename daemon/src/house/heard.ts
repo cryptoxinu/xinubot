@@ -5,6 +5,8 @@ import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { KINDS } from './describe/check.ts';
+import { isNearOrigin, originOf } from './describe/near.ts';
+import { codedFor } from './makers/index.ts';
 import { HEARD_AS } from './makers/sonos/index.ts';
 import { readHouse } from './rows.ts';
 import { says } from './words.ts';
@@ -18,6 +20,15 @@ const MOST_SEEN = 2_000;
 const HUBS: ReadonlySet<string> = new Set(['hue', 'home_assistant', 'lutron']);
 
 const isSpeaker = (c: Candidate): boolean => c.key.startsWith(HEARD_AS);
+
+export const isNotMine = (r: Reader, key: string): boolean =>
+  r.prepare('SELECT 1 AS n FROM house_seen WHERE key = ? AND not_mine = 1').get([key]) !== undefined;
+
+export const excludedSpeakers = (r: Reader): string[] =>
+  r
+    .prepare('SELECT key FROM house_seen WHERE not_mine = 1')
+    .all([])
+    .flatMap(({ key }) => (String(key).startsWith(HEARD_AS) ? [String(key).slice(HEARD_AS.length)] : []));
 
 /** What is at home and not ours: held in memory, as it was heard. Only what must outlast a start has a row. */
 export class HeardThings {
@@ -37,10 +48,17 @@ export class HeardThings {
     if (isSpeaker(c) && !this.#isNearOpen) return false;
     const before = this.#things.get(c.key);
     if (isGone || c.known) return this.#things.delete(c.key);
-    this.#things.set(c.key, c);
+    const known = this.#ofOurs(c);
+    this.#things.set(c.key, known);
     this.#waiting.get(c.key)?.();
     this.#note(t, c.key);
-    return JSON.stringify(before) !== JSON.stringify(c);
+    return JSON.stringify(before) !== JSON.stringify(known);
+  }
+  /** Code of ours speaks to it, so the owner can add it with a tap. */
+  #ofOurs(c: Candidate): Candidate {
+    const maker = codedFor(c.key);
+    if (maker === undefined || !this.#isNearOpen || !isNearOrigin(originOf(c.key))) return c;
+    return { ...c, way: 'nothing', maker: maker.d.name };
   }
 
   #note(t: Tx, key: string): void {
@@ -70,10 +88,9 @@ export class HeardThings {
   /** Why no connector of a bot may be for the thing with this key, for that bot. Null: it may. */
   whyNoConnector(r: Reader, key: string): string | null {
     const c = this.#things.get(key);
-    if (c?.way !== 'none')
+    if (c === undefined || (c.way !== 'none' && codedFor(key) === undefined))
       return 'nothing at home that waits for a way says this of itself now: take the key from the list of what is heard';
-    if (r.prepare('SELECT 1 AS n FROM house_seen WHERE key = ? AND not_mine = 1').get([key]) !== undefined)
-      return 'the owner has said that this thing is not theirs';
+    if (isNotMine(r, key)) return 'the owner has said that this thing is not theirs';
     if (c.isBridge === true || HUBS.has(c.driver))
       return 'this is a hub: it passes on what it is told to other things, and a connector is for one thing alone';
     if (c.kind !== undefined && !KINDS.includes(c.kind))
@@ -89,13 +106,17 @@ export class HeardThings {
     return had;
   }
 
-  /** The ids of the speakers that are heard now. */
-  get speakers(): string[] {
-    return [...this.#things.values()].filter(isSpeaker).map((c) => c.key.slice(HEARD_AS.length));
+  /** The ids of the speakers that are heard now, and of those that are not the owner's, heard or not. */
+  speakers(r: Reader): { heard: string[]; notMine: string[] } {
+    const refOf = (key: string): string => key.slice(HEARD_AS.length);
+    return {
+      heard: [...this.#things.values()].filter(isSpeaker).map((c) => refOf(c.key)),
+      notMine: excludedSpeakers(r),
+    };
   }
 
-  /** `hasSpeakers`: the speakers of the home came by themselves with the first of them. */
-  list(r: Reader, hasSpeakers = false): HouseCandidate[] {
+  /** `added`: what stands in the house already. `hasSpeakers`: the speakers of the home came with the first of them. */
+  list(r: Reader, hasSpeakers = false, added: ReadonlySet<string> = new Set()): HouseCandidate[] {
     const rows = new Map(
       r
         .prepare('SELECT key, is_new, not_mine FROM house_seen')
@@ -103,7 +124,9 @@ export class HeardThings {
         .map((row) => [String(row['key']), row]),
     );
     return [...this.#things.values()]
-      .filter((c) => rows.get(c.key)?.['not_mine'] !== 1 && !(hasSpeakers && isSpeaker(c)))
+      .filter(
+        (c) => rows.get(c.key)?.['not_mine'] !== 1 && !(hasSpeakers && isSpeaker(c)) && !added.has(c.key),
+      )
       .map((c) => ({
         ...{ key: c.key, driver: c.driver, sign: c.sign, shown: c.shown, way: c.way, says: says(c) },
         isNew: rows.get(c.key)?.['is_new'] === 1,

@@ -74,7 +74,7 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of [
     ...['Xinu Host', 'xinu-docs', 'xinu-guest', 'xinu-link', 'xinu-media', 'xinu-place', 'xinu-stop'],
-    'xinu-vm',
+    ...['xinu-vm', 'xinu-install', 'xinu-warden'],
   ])
     program(join(app, 'Contents/MacOS', name));
 

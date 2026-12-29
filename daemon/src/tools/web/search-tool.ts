@@ -145,7 +145,10 @@ export function searchTool(p: SearchParts): Tool {
       }
       refuseLocalOnly(p.store(), p.labels(), ctx);
       if (await p.searches.deniedIn(ctx.runId, wordsOf(args.query), ctx.stepId))
-        throw new XinuError('policy_blocked', 'this question was refused before, so it is not asked again');
+        throw new XinuError(
+          'policy_blocked',
+          'the owner said no to this question, so it is not asked again. Go on with what you have',
+        );
       const { sent, x } = await leaving(op, args, ctx);
       const places = p.listed(ctx.space, op === 'x_search' ? 'x' : 'web');
       const names = places.map((s) => s.name).join(', ');
