@@ -85,7 +85,7 @@ private let older = "20261223T033000Z-e7-s1100"
   ) async -> ErrorCode? {
     do {
       let params = try jsonValue(
-        BackupPlaceBackParams(authority: authority, without: without, session: named ?? session))
+        BackupPlaceBackParams(authority: authority, session: named ?? session, without: without))
       _ = try await space.handle(.backupPlaceBack, params)
       return nil
     } catch { return (error as? HelperFailure)?.code ?? .toolFailed }
@@ -212,7 +212,7 @@ private let older = "20261223T033000Z-e7-s1100"
     let there = OwnersCopy()
     there.connect(own.parts)
     let params = BackupPlaceBackParams(
-      authority: try word(), without: [], session: session)
+      authority: try word(), session: session, without: [])
     await #expect(throws: HelperFailure.self) { try await there.begin(params) }
   }
 
