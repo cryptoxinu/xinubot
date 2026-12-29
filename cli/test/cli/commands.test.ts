@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -575,4 +584,18 @@ test('cli.commands: stop runs the command of Xinu Host and tells how it ended', 
 
 test('cli.commands: a text cannot steer the terminal', () => {
   assert.equal(plain('a\u001b]0;title\u0007b\u202ec\td\ne\r'), 'a]0;titlebc\td\ne');
+});
+
+test('cli.lock: the lock of the apps is switched off without a daemon that answers', async (t) => {
+  const data = mkdtempSync(join(tmpdir(), 'xinu-data-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const xinu = new Xinu(t, { data });
+  const never = await xinu.run(['lock', 'off']);
+  assert.equal(never.exit, 1);
+  assert.match(never.err, /has never run in this account/);
+  mkdirSync(join(data, 'run'));
+  const { exit, json } = await xinu.run(['lock', 'off', '--json']);
+  assert.equal(exit, 0);
+  assert.deepEqual(json, [{ lock: 'off' }]);
+  assert.equal(statSync(join(data, 'run', 'lock-off')).mode & 0o777, 0o600);
 });

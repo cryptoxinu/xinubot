@@ -97,25 +97,69 @@ struct ConversationChoices: Equatable {
 
   /// Under what counts now, so that no row moves away under the finger that has just changed it.
   func places(now access: Access, named words: String) -> [Place] {
-    let wanted = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let id = Self.linked(words) {
+      return places.filter { $0.given == access && $0.id == id }
+    }
+    let wanted = Self.wanted(words)
     let id = wanted.uppercased()
     var matches = places.filter { place in
       place.given == access && (place.id == id || place.titleMatches(wanted))
     }
     // Keep the exact room above the row limit without reordering the other matches or the edits.
-    if !id.isEmpty, let index = matches.firstIndex(where: { $0.id == id }), index > 0 {
+    if !wanted.isEmpty,
+      let index = matches.firstIndex(where: { $0.id == id })
+        ?? matches.firstIndex(where: { $0.isCalled(wanted) }), index > 0
+    {
       let exact = matches.remove(at: index)
       matches.insert(exact, at: 0)
     }
     return matches
   }
 
-  func lookupID(for words: String) -> String? {
-    let id = words.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-    guard incomplete, id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil,
-      !places.contains(where: { $0.id == id })
+  /// What to ask Slack for while these words stand in the field: a name, or the conversation of a link. Nil: all of it is
+  /// here already, or one letter says too little.
+  func search(for words: String) -> String? {
+    let wanted = Self.wanted(words)
+    guard incomplete, wanted.count > 1, !places.contains(where: { $0.id == wanted }) else {
+      return nil
+    }
+    return String(wanted.prefix(Self.longestName))
+  }
+  /// Whether nothing else can come for these words: the list is whole, or Slack has answered them.
+  func isAnswered(_ words: String, by searched: String?) -> Bool {
+    !incomplete || (searched != nil && searched == search(for: words))
+  }
+  /// The longest name of a channel.
+  private static let longestName = 80
+
+  /// People are often typed with an "@", which stands in no name here.
+  private static func wanted(_ words: String) -> String {
+    if let id = linked(words) { return id }
+    let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    return typed.hasPrefix("@") ? String(typed.dropFirst()) : typed
+  }
+  /// The conversation that a link of Slack leads to, as "Copy link" gives it or as it stands in the browser.
+  static func linked(_ words: String) -> String? {
+    let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let link = URLComponents(string: typed.contains("://") ? typed : "https://\(typed)")
     else { return nil }
+    let parts = link.path.split(separator: "/").map(String.init)
+    let host = link.host?.lowercased() ?? ""
+    let id: String? =
+      switch (link.scheme?.lowercased(), parts.first) {
+      case ("slack"?, _): link.queryItems?.first { $0.name == "id" }?.value
+      case ("https"?, "archives"?) where host.hasSuffix(".slack.com") && parts.count > 1: parts[1]
+      case ("https"?, "client"?) where host == "app.slack.com" && parts.count > 2: parts[2]
+      default: nil
+      }
+    guard let id, id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil else { return nil }
     return id
+  }
+
+  /// What Slack found besides. What stands here stays as it is, with what the owner has changed of it.
+  mutating func add(_ found: [Place]) {
+    let known = Set(places.map(\.id))
+    places += found.filter { !known.contains($0.id) }
   }
 
   mutating func choose(_ access: Access, in id: String) {
@@ -131,6 +175,11 @@ struct ConversationChoices: Equatable {
 extension ConversationChoices.Place {
   fileprivate var isDirect: Bool { kind == "dm" || kind == "group_dm" }
 
+  fileprivate func isCalled(_ wanted: String) -> Bool {
+    [wanted, "#\(wanted)"].contains {
+      $0.compare(title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+  }
   fileprivate func titleMatches(_ wanted: String) -> Bool {
     wanted.isEmpty
       || title.range(
@@ -139,12 +188,20 @@ extension ConversationChoices.Place {
 }
 
 extension ConnectionWords {
-  static func conversations(_ s: String) -> String { "Conversations in \(s)" }
+  /// Short, so that no word of it breaks at the largest type.
+  static func conversations(_ s: String) -> String { "Your bots in \(s)" }
   static let whatConversations =
-    "Your bots read these unless you close them. They post only where you let them."
+    "They read every conversation unless you close it, and post only where you let them."
   static let conversationsCount = "What you change here counts once you have signed it."
   static let noConversations = "You are in no conversation there yet."
   static let noSuchConversation = "No conversation has this name."
+  static let noConversationThere =
+    "This link leads to no conversation that you are in. It may be from another Slack workspace."
+  static let notAllSearched =
+    "You are in more than can be searched. If yours is missing, paste its link from Slack."
+  static let notAllConversations =
+    "You are in more than fit here. Type a name, or paste a link from Slack."
+  static let searching = "Searching Slack…"
   static let tooManyConversations =
     "That is more than \(ConversationChoices.mostAtOnce) at a time. Sign some of them first."
   static func moreConversations(_ count: Int) -> String {

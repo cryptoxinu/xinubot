@@ -5,6 +5,7 @@ import { forAnswer } from '../tools/cards/ask-owner.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
+import { cardOf } from '../tools/outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { answeringOf } from './answering.ts';
 import { flagsOf } from './card.ts';
@@ -97,6 +98,8 @@ const ON_CARD =
 /** Whatever stands there by now is the owner's, and no bot is told of it. */
 const THEIRS =
   'The owner has had a hand in this draft on its card, so what it says is theirs. Do not write it again unless they ask.';
+const GOES =
+  'It goes out by itself in a few seconds, unless the owner takes it back on its card. Do not send it again, and do not say yet that it has gone.';
 const ASKED_WHO =
   'It has not gone out. They ask whether a person or a program writes to them. The owner has that question on a card and answers it themself: say nothing about it to anybody. Once they have, this text goes by itself: do not write it again. Go on with everything else now.';
 /** Nobody of those who get it is to be answered, so there is no such card. */
@@ -106,12 +109,16 @@ const TAKEN_OVER =
   'It has not gone out. The owner writes to these people themself for now, so this text waits on its card. Go on with everything else.';
 const WAITS_ALONE =
   'It has not gone out. It waits for the owner on its card, which says why: do not write it again, and do not tell them of it. End this work.';
-const questionFor = (name: string): string => `Which "${name}" do you mean?`;
+const questionFor = ({ asked, options }: Ambiguous): QuestionCard => ({
+  ...{ prompt: `Which "${asked}" do you mean?`, options: options.map((x) => x.label), allowFreeText: false },
+});
+/** What was asked, with every answer that there was to choose from. */
+const wholeOf = (prompt: unknown, options: unknown): string => JSON.stringify([prompt, options]);
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
   /** Whether this run answers a conversation on the owner's standing word (R-731). */
   const isAnswer = (runId: string): boolean => o.store().readTx((r) => answeringOf(r, runId)) !== null;
-  /** What the owner has already said in this run of a name that means more than one. */
+  /** What the owner has already said in this run, by the whole question: the same name can mean others by now. */
   const saidOf = (runId: string): Map<string, { answer: string; isTap: boolean }> =>
     new Map(
       o
@@ -119,14 +126,18 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         .readTx((r) =>
           r
             .prepare(
-              `SELECT c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer,
+              `SELECT c.body, c.body ->> 'answer' AS answer,
                  d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
                FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'
                WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' ORDER BY c.rowid`,
             )
             .all([runId]),
         )
-        .map((c) => [String(c['prompt']), { answer: String(c['answer']), isTap: c['is_tap'] === 1 }]),
+        .map((c) => [c, JSON.parse(String(c['body'])) as Partial<QuestionCard>] as const)
+        .map(([c, { prompt, options }]) => [
+          wholeOf(prompt, options),
+          { answer: String(c['answer']), isTap: c['is_tap'] === 1 },
+        ]),
     );
 
   async function draft(given: DraftArgs, ctx: ToolContext): Promise<ToolResult> {
@@ -147,7 +158,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       } catch (e) {
         if (e instanceof NoWay) return { content: [], origin: 'system', isError: true, notYet: e.row };
         if (!(e instanceof Ambiguous) || e.options.length > MOST_OPTIONS) throw e;
-        const chosen = saidOf(ctx.runId).get(questionFor(e.asked));
+        const { prompt, options } = questionFor(e);
+        const chosen = saidOf(ctx.runId).get(wholeOf(prompt, options));
         const one = e.options.find((x) => x.label === chosen?.answer);
         if (one === undefined) return ask(e, ctx);
         // A bot can have a command line in its hand.
@@ -184,18 +196,16 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     }
   }
   function ask(e: Ambiguous, ctx: ToolContext): ToolResult {
-    const body: QuestionCard = {
-      ...{ prompt: questionFor(e.asked), options: e.options.map((x) => x.label), allowFreeText: false },
-    };
-    const cardId = ctx.cards.create('question', body as unknown as Json);
+    const cardId = ctx.cards.create('question', questionFor(e) as unknown as Json);
     return {
       ...{ origin: 'system', content: facts({ status: 'waiting', code: 'ambiguous_target', cardId }) },
-      wait: forAnswer(ctx),
+      wait: forAnswer(ctx, cardId),
     };
   }
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
   function afterSend(made: Made, came: SentOrNot, ctx: ToolContext): ToolResult {
     if ('sent' in came) return told(made, came, 'It has gone out. Do not send it again.');
+    if ('goesAt' in came) return told(made, undefined, GOES);
     const { id, state } = made.draft;
     // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
     const isOver =
@@ -294,10 +304,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       if (by === 'answer') return draft(checkedArgs(args), ctx);
       o.store().tx((t) => {
         const open = t
-          .prepare(
-            "SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1",
-          )
-          .get([ctx.runId]);
+          .prepare("SELECT id FROM cards WHERE id = ? AND state = 'open'")
+          .get([cardOf(wait) ?? '']);
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
       });

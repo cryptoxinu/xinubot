@@ -104,6 +104,7 @@ export const strictest = (said: ContextPolicy, spaces: readonly string[]): Conte
   spaces: [...new Set([...said.spaces, ...spaces])],
   dataClass: said.dataClass === 'public' ? 'personal' : said.dataClass,
   private: true,
+  health: said.health,
 });
 
 const failed = (e: unknown): ModelEvent => {

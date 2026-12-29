@@ -26,12 +26,17 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     callerId?: string,
   ): Extract<OwnerBody, { kind: K }> {
     const body = this.verify(t, s, kinds, callerId);
+    this.spend(t, s, body);
+    return body;
+  }
+
+  /** It counts no second time. In the transaction of what it was signed for. */
+  spend(t: Tx, s: OwnerSigned, body: OwnerBody): void {
     const now = this.#clock.now();
     const kept = Object.entries(readMeta<Record<string, number>>(t, 'owner_nonces', {})).filter(
       ([, until]) => until >= now,
     );
     writeMeta(t, 'owner_nonces', { ...Object.fromEntries(kept), [nonceOf(s, body)]: body.expiresAt }, now);
-    return body;
   }
 
   /** The same without spending the nonce: for a route that has slow work to do before its transaction. */
@@ -57,10 +62,15 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     }
     // One device lets in another as before: that one is asked about too, and goes with it.
     if (body.kind !== 'device') requireTheirs(t, { id: String(row['id']), kind: row['kind'] as DeviceKind });
-    if (row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
+    if (body.kind !== 'unlock' && row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
       throw new XinuError('policy_blocked', 'approving on the Mac that runs Xinu Host is switched off');
     }
-    if (body.deviceId !== row['id']) {
+    this.#requireNow(t, s, body, String(row['id']));
+    return body;
+  }
+
+  #requireNow(t: Pick<Tx, 'prepare'>, s: OwnerSigned, body: OwnerBody, deviceId: string): void {
+    if (body.deviceId !== deviceId) {
       throw new XinuError('approval_mismatch', 'the body was signed for another device');
     }
     if (body.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'signed before a restore');
@@ -68,7 +78,6 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     if (nonceOf(s, body) in readMeta<Record<string, number>>(t, 'owner_nonces', {})) {
       throw new XinuError('conflict', 'this signature was used before');
     }
-    return body;
   }
 }
 

@@ -57,6 +57,18 @@ function keptOf(r: Reader, account: string, conversation: string): Kept[] {
 /** Who read it when somebody last looked. Null: nobody has. */
 export const lastSeen = (r: Reader, account: string, conversation: string): Seen | null =>
   keptOf(r, account, conversation).at(-1)?.seen ?? null;
+/** The channels and groups that somebody has looked at, so also each for which a post was ever written. */
+export const namesSeen = (r: Reader, account: string): { handle: string; name: string }[] =>
+  r
+    .prepare('SELECT stream, position FROM cursors WHERE account_id = ? AND stream GLOB ? ORDER BY stream')
+    .all([account, streamOf('*')])
+    .flatMap((row) => {
+      const seen = (JSON.parse(String(row['position'])) as Kept[]).at(-1)?.seen;
+      // Whoever is at the other end of a private talk has chosen their name there themself.
+      return seen === undefined || seen.kind === 'dm'
+        ? []
+        : [{ handle: String(row['stream']).slice(streamOf('').length), name: seen.place }];
+    });
 const seenOf = (a: Account, { of, audience: { members, outsiders, organisations } }: Readers): Seen => ({
   ...{ place: of.kind.endsWith('dm') ? of.name : `#${of.name}`, kind: of.kind },
   others: members.filter((m) => m !== configOf(a).ownerUserId).length,

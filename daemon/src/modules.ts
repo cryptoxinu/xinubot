@@ -39,6 +39,7 @@ import { moreConnections } from './connectors/more/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
+import { healthDaysModule } from './health-days/module.ts';
 import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
@@ -67,6 +68,8 @@ import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
+import { triesModule } from './tries/module.ts';
+import { unlockModule } from './unlock/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
 import { secondOpinionModule } from './second-opinion/module.ts';
@@ -312,6 +315,12 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // "Who tried" is there while paused, too, and without the lock.
+    { module: triesModule(), whenPaused: true },
+    // The owner opens their app, and what they order in it is theirs, also while paused.
+    { module: unlockModule({ dir: o.dir }), whenPaused: true },
+    // The owner's own four numbers a day (L25e). Off and the days themselves need no run, so they count while paused too.
+    ...(o.waits === undefined ? [{ module: healthDaysModule(), whenPaused: true as const }] : []),
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },
