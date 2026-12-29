@@ -1,6 +1,6 @@
 import { putNotice } from '../engine/health.ts';
 import { entriesIn } from '../memory/people-handles.ts';
-import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Digest, RowPlace } from '../memory/purge/rows.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { handleOf } from './case.ts';
 import { markOf } from './standing-marks.ts';
@@ -57,18 +57,20 @@ export function forgetInOrders(t: Tx, refs: readonly string[]): void {
   );
 }
 
+// The people may have changed between the preview of a purge and its confirmation.
+export const orderKey = (row: Row, digest: Digest): string =>
+  digest(
+    ['bot', 'automation', 'own_id', 'digest', 'tool', 'operation', 'account', 'only_this', 'message_id']
+      .map((c) => String(row[c]))
+      .join('\n'),
+  );
+
 /** Named by itself, or by the account that it acts with. */
 export const orderRows: readonly RowPlace[] = [
   {
     ...{ name: 'standing_orders.people standing_orders.only_this', table: 'standing_orders' },
     ...{ kind: 'permission', ids: 'sto:' },
-    // Without the people, as they can have changed by the time that it goes.
-    key: (row, digest) =>
-      digest(
-        ['bot', 'automation', 'own_id', 'digest', 'tool', 'operation', 'account', 'only_this', 'message_id']
-          .map((c) => String(row[c]))
-          .join('\n'),
-      ),
+    key: orderKey,
     ...{ at: 'x.created_at', title: "'What a routine may do without a question'" },
     remove: (t, _, __, rows) => {
       end(t, rows);

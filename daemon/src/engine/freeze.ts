@@ -1,7 +1,7 @@
 import type { ActionContent, JsonObject, SendTarget } from '@xinu/proto';
 import { actionDigest, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { specOf } from './registry.ts';
@@ -66,7 +66,7 @@ export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const run = readRun(t, a.runId);
   // A sheet signed directly has no order from the reader. Keep the link for duplicate checks alone.
   const asked =
-    own === undefined && isLockOn(t)
+    own === undefined && requiresProof(t)
       ? t
           .prepare(
             "SELECT id FROM messages WHERE role = 'owner' AND run_id IN (?, ?) ORDER BY n DESC LIMIT 1",

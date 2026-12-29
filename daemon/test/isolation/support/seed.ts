@@ -75,6 +75,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   systems: { ...SYSTEM, state: 'removed', removed_at: 8e15 },
   system_versions: { ...SYSTEM, version: 1 },
   system_runs: { created_at: 8e15 },
+  system_pages: { ...SYSTEM },
+  system_marks: { per: 1 },
 };
 /** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house or a book. */
 const UNMARKED = [

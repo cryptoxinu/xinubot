@@ -16,9 +16,8 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
-import { hasClosedRequest } from '../policy/closed-app.ts';
+import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
 import { sameJson } from '../policy/case.ts';
-import { isLockOn } from '../unlock/settings.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
@@ -302,7 +301,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     });
     if (seen === null) return {};
     const { own } = seen;
-    if (own.proved !== true && o.store().readTx(isLockOn))
+    if (own.proved !== true && o.store().readTx(requiresProof))
       return { card: { notSent: answerHeld('Your app was closed. Send it from its card.') } };
     if (own.epoch !== seen.noted.epoch)
       return { card: { notSent: answerHeld('It may have gone already, before your data was put back.') } };

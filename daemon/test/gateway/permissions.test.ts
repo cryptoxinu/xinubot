@@ -131,7 +131,14 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 32);
+  // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
+  assert.equal(own.length, 31);
+  assert.deepEqual(
+    ALL.filter(({ route }) => route.approvalKey !== undefined && !own.some((x) => x.route === route))
+      .map(({ id }) => id)
+      .sort(),
+    ['POST /actions/{id}/decision', 'POST /mandates/confirm'],
+  );
   let op = 0;
   for (const { id, route, path } of own) {
     const byName = ['POST /devices/enrol', 'POST /lock/pin'];

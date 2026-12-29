@@ -25,6 +25,7 @@ import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
 import {
   type ClosedAnswer,
+  type ReadBefore,
   answerClosed,
   forgetBody,
   readAgain,
@@ -82,7 +83,7 @@ export interface Tx {
    * Gives a message of the owner to a run once more, and says which. Null: its thread is archived. `starts: false`: the
    * next run reads it, and none begins now.
    */
-  readAgain(id: string, o?: { starts: boolean }): string | null;
+  readAgain(id: string, o?: { starts: boolean; why?: ReadBefore }): string | null;
   /** The owner's answer to words that came while their app was closed. Of any other message the mark stays as it is. */
   answerClosed(id: string, proof: ClosedAnswer): void;
   /** Takes content out of the stored events that hold this text, or of all, and gives their numbers. `threads`: of these alone. */
@@ -90,6 +91,7 @@ export interface Tx {
     holding: string | null,
     change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
     threads?: readonly string[],
+    within?: readonly [number, number],
   ): number[];
   /** Changes what the owner has typed and not sent in these threads. */
   rewriteUnsent(threads: readonly string[], change: (value: Json, threadId: string) => Json): void;

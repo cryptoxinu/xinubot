@@ -26,6 +26,8 @@ const WORDS = new Set([
 const YES_OR_NO = 'whether the one owner did it, or something else did';
 const KEYS = 'the key of the one owner, and no name of anybody';
 const JUDGED: Readonly<Record<string, string>> = {
+  'table owner_pin': 'the verifier and retry limits for the one owner’s PIN',
+  'table owner_attempts': 'what tried to act for the one owner and what came of it',
   'table owner_state': 'what the one owner has read and folded',
   'column devices.is_owners': YES_OR_NO,
   'column devices.last_owner_act_at': 'when the one owner last did something there',
@@ -47,6 +49,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'type ComputerTake.owner': YES_OR_NO,
   'type TrackerPage.ownerOnly': YES_OR_NO,
   'type ModelSignIn.userCode': 'the code that a vendor shows',
+  'type PinRequest.owner': 'what the one owner signed to change the PIN',
   'type EnrolRequest.owner': 'what the one owner has signed',
   'type DeviceEnrolParams.owner': 'what the one owner has signed',
   'type PairCompleteAnswer.hosted': 'a word about this computer, not about a row',

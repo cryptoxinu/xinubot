@@ -1,7 +1,8 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
-import { WHILE_CLOSED, hasWeight, isWhileClosed } from './closed-app.ts';
+import { WHILE_CLOSED, isWhileClosed } from './closed-app.ts';
+import { hasWeight } from './free-list.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -185,13 +186,15 @@ function judgeAlone(
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const mayBeTold = tight.disclosure === 'ask' || tight.carries;
-  const told = mayBeTold && !onFloor && doubt === null && coversDisclosureTo(c);
+  // R-696: a standing permission to disclose does not include the owner's answers. Their current order still counts.
+  const ownerWords = mayBeTold && c.a.labels.privateSources.some((s) => /^memory:.*:owner$/.test(s));
+  const told = mayBeTold && !ownerWords && !onFloor && doubt === null && coversDisclosureTo(c);
   const isHeldBack =
     !told &&
     tight.disclosure !== 'ask' &&
     tight.carries &&
     !onFloor &&
-    isPromised(c, { ...start, tainted: tight.untrusted, conditions });
+    (ownerWords || isPromised(c, { ...start, tainted: tight.untrusted, conditions }));
   const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
   const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
@@ -207,7 +210,8 @@ function judgeAlone(
     movesRows(c) ||
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
-  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
+  const uncovered =
+    tight.typed === 'ask' || tight.control || doubt !== null || isEachTime || (ownerWords && need.disclosure);
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);

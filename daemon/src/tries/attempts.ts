@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Attempt, RequestWay } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { Visibility } from '../gateway/private.ts';
 import { XinuError } from '../errors.ts';
 import { digests } from '../memory/tombstones.ts';
 import type { Host } from '../host.ts';
@@ -119,10 +120,12 @@ export class Attempts implements OwnerAttempts {
     return blocked;
   }
 
-  list(r: Reader): Attempt[] {
+  list(r: Reader, deviceId: string): Attempt[] {
+    const seen = new Visibility(r, deviceId);
     return r
       .prepare(`SELECT * FROM (${NEWEST}) WHERE nth <= ${MOST_SHOWN} ORDER BY at DESC, created_at DESC`)
       .all()
+      .filter((row) => typeof row['message_id'] !== 'string' || seen.messageWork(row['message_id']))
       .map((row) => this.#shown(r, row));
   }
 

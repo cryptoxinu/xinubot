@@ -16,7 +16,7 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { speaksOfItself } from '../policy/own-voice.ts';
 import { nameOfOwner } from '../policy/registries.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
@@ -420,7 +420,9 @@ export class Executor implements ToolExecutor {
   /** A text in the owner's name that calls its writer a bot is given back once. After that the policy asks the owner. */
   #rewritten(at: At, p: ProposedAction): Outcome | null {
     // With the lock on the policy reads their order before deciding whether these words need a card.
-    const found = this.#p.store().readTx((r) => (isLockOn(r) ? null : speaksOfItself(p, nameOfOwner(r))));
+    const found = this.#p
+      .store()
+      .readTx((r) => (requiresProof(r) ? null : speaksOfItself(p, nameOfOwner(r))));
     const key = `${at.ctx.run.id} ${p.tool}.${p.operation}`;
     if (found === null || returnedOnce.has(key)) return null;
     if (returnedOnce.size >= MOST_RETURNED) returnedOnce.clear();

@@ -85,6 +85,16 @@
         "doubtful": {
           "type": "boolean",
           "description": "The password stood in words without quotes, so it may end sooner, or behind the words that were taken. A field `longer` holds the longer reading when there are two."
+        },
+        "edge": {
+          "type": "string",
+          "enum": ["sign", "words"],
+          "description": "There are two readings of the value, and by what the longer one is more: signs at its end, or words or signs around it."
+        },
+        "reads": {
+          "type": "string",
+          "enum": ["shorter", "longer"],
+          "description": "Which of the two the owner said is right. Then nothing is in doubt any more, and the other one is not tried."
         }
       }
     },
@@ -1075,7 +1085,7 @@
       }
     },
     "HouseLimits": {
-      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.",
+      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -1137,7 +1147,7 @@
         "runs": { "type": "string", "maxLength": 40 },
         "asked": { "$ref": "#/$defs/HouseSetting" },
         "untried": {
-          "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
+          "description": "It is reached through a description, and no act was confirmed yet. Until then no bot moves it by itself; an order of the owner and a rule of theirs do.",
           "type": "boolean"
         },
         "ofAccount": {

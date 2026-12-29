@@ -3,7 +3,8 @@ import { type Token, bare, endsClause, hasDigit, tokens, wordSet } from './text.
 
 /*
  * The number of a parcel, an order, a claim. Many people know it and it opens nothing, so it is no secret whatever the
- * reader says of it, unless a word for a secret stands with it. So is the number of a customer (R-551).
+ * reader says of it, unless a word for a secret stands with it. So is the number of a customer (R-551), of a machine, a
+ * member, a patient or a pupil: a number of a thing is no secret by itself.
  */
 
 interface Place {
@@ -43,7 +44,7 @@ export function isPublicNumber(said: string): boolean {
 /** A thing that has a number of its own. Whatever number stands in one clause with it and no secret is that. */
 const THING = wordSet(
   'order orders ordered parcel parcels package packages tracking track trackingnumber shipment shipping delivery reference ref quote quotation',
-  'application claim invoice receipt ticket case booking reservation confirmation return refund complaint',
+  'application claim invoice receipt ticket case booking reservation confirmation return refund complaint serial',
   'bestellung bestellnummer bestellnr auftrag auftragsnummer sendung sendungsnummer paket paketnummer lieferung rechnung',
   'rechnungsnummer angebot angebotsnummer antrag antragsnummer aktenzeichen vorgangsnummer schadennummer buchung ticketnummer',
   'referenz referenznummer retoure',
@@ -51,6 +52,13 @@ const THING = wordSet(
   'commande colis envoi suivi référence facture devis demande réservation livraison dossier',
   'ordine pacco spedizione riferimento fattura preventivo prenotazione encomenda fatura bestelling pakket zending',
 );
+/** These are a thing with a number only where the word for the number stands right behind: "part number", "patient id". */
+const HAS_A_NUMBER = wordSet(
+  'patient student pupil employee staff part model product item article sku meter',
+);
+/** So is the number of a member, unless a bot is to use it: "use my frequent flyer number". */
+const OF_A_MEMBER = wordSet('member membership loyalty rewards flyer library');
+const FOR_USE = /^(?:use|using|enter|type)$/;
 /** Who brings a parcel, or sells what is in it. A shop that has members is none of them: "costco 111…" is a card. */
 const SENDER = wordSet(
   'dhl ups usps fedex hermes evri dpd gls tnt yodel postnl postnord bpost correos seur inpost colissimo chronopost parcelforce auspost ontrac',
@@ -119,7 +127,12 @@ function isOfAThing(before: readonly Token[], after: readonly Token[]): boolean 
   const lead = clauseBefore(before);
   const words = lead.map((t) => bare(t.text));
   // "Order number for the wifi box": it says itself what it is, whatever follows.
-  const own = words.findLastIndex((w, i) => THING.has(w) && OF_A_THING.test(words[i + 1] ?? ''));
+  const isForUse = words.some((w) => FOR_USE.test(w));
+  const own = words.findLastIndex(
+    (w, i) =>
+      (THING.has(w) || HAS_A_NUMBER.has(w) || (OF_A_MEMBER.has(w) && !isForUse)) &&
+      OF_A_THING.test(words[i + 1] ?? ''),
+  );
   if (own >= 0) return true;
   const end = after.findIndex(endsClause);
   const next = after.slice(0, end < 0 ? 8 : Math.min(end + 1, 8)).map((t) => bare(t.text));

@@ -14,13 +14,14 @@ import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
-import { systemRows } from '../../systems/purge.ts';
+import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
 import { orderRows } from '../../policy/standing-purge.ts';
 import { removePeople } from '../people.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
+import type { RefStart } from './starts.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
 
 export type Digest = (text: string) => string;
@@ -31,8 +32,8 @@ export interface RowPlace {
   name: string;
   table: string;
   kind: string;
-  /** How its refs begin. */
-  ids: string;
+  /** How its refs begin. `shown.ts` says of each start which device may hear of it. */
+  ids: RefStart;
   /** The rest of the ref: an expression, or for what is content itself a digest of it. */
   key: string | ((row: Row, digest: Digest) => string);
   at: string;
@@ -274,7 +275,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'view_revs.body view_revs.change', table: 'view_revs', kind: 'view', ids: 'vwr:' },
     ...{ key: "x.view_id || ':' || x.rev", at: 'x.created_at' },
-    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}`,
+    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}
+             UNION ${PAGES_SHOWN}`,
     within: (row) => filesOf(JSON.parse(String(row['body'])) as View),
     remove: "DELETE FROM view_revs WHERE view_id || ':' || rev = :key",
   },

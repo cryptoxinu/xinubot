@@ -6,6 +6,7 @@ import {
   audienceOfThreads,
   isSameAudience,
   keepAutomationAudience,
+  mayHear,
   markPriorRuns,
 } from '../engine/automation-visibility.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
@@ -49,6 +50,7 @@ import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
   type Authority,
+  DEVICE_REMOVED,
   type Given,
   type Stored,
   announce,
@@ -257,7 +259,7 @@ export class Versions implements Automations, AutomationDigests {
       throw new XinuError('not_found', 'there is no such bot at work', { bot });
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
-    this.#checkStart(r, a, bot);
+    this.#checkStart(r, a, bot, from);
     const own = toolsOf(r, bot);
     const hasMore = this.#hasMore(r, from);
     const isTheirs = (x: string): boolean =>
@@ -290,7 +292,12 @@ export class Versions implements Automations, AutomationDigests {
       refuse(`nobody gave the address ${strange} here. Read the page first, or ask for the link`, 'reads');
   }
   /** These can change without changing the approved digest, even while a sheet waits or a job is off. */
-  #startProblem(r: Reader, a: Automation, bot: string): [message: string, field: string] | null {
+  #startProblem(
+    r: Reader,
+    a: Automation,
+    bot: string,
+    { threadId }: Pick<Asked, 'threadId'> = {},
+  ): [message: string, field: string] | null {
     const problem = templateProblem(r, bot, a, this.#tools);
     if (problem === 'receipt_access')
       return ['this bot needs access to mail and permission to save receipts in this space', 'tools'];
@@ -298,13 +305,21 @@ export class Versions implements Automations, AutomationDigests {
       return ['this bot needs access to the required tools and accounts in this space', 'tools'];
     if (a.brief !== true) return null;
     if (primaryOf(r) !== bot) return ['the morning card is the primary bot’s', 'brief'];
+    const own = findAutomation(r, { bot, slug: a.slug });
+    const there =
+      threadId === undefined && own !== null ? audienceOf(r, own) : audienceOfThreads(r, [threadId ?? null]);
+    // One of another talk is not named here, and one whose device is gone never comes again.
     const other = automationsWhere(r, 'enabled = 1').find(
-      (s) => !(s.bot === bot && s.slug === a.slug) && inForce(this.#p, r, s)?.brief === true,
+      (s) =>
+        !(s.bot === bot && s.slug === a.slug) &&
+        isSameAudience(there, audienceOf(r, s)) &&
+        !s.holds.some((h) => h.cause === DEVICE_REMOVED) &&
+        inForce(this.#p, r, s)?.brief === true,
     );
     return other === undefined ? null : [`${nameOf(other)} is the morning card already`, 'brief'];
   }
-  #checkStart(r: Reader, a: Automation, bot: string): void {
-    const problem = this.#startProblem(r, a, bot);
+  #checkStart(r: Reader, a: Automation, bot: string, from: Pick<Asked, 'threadId'> = {}): void {
+    const problem = this.#startProblem(r, a, bot, from);
     if (problem !== null) refuse(...problem);
   }
 
@@ -365,6 +380,18 @@ export class Versions implements Automations, AutomationDigests {
     patchStored(t, id, { originThread: threadId, ...(isTheirs ? {} : { threadId: null }) });
   }
 
+  /** A talk writes over nothing that it may not know of. Whoever makes something new looks for a free place first. */
+  #requireHeard(r: Reader, id: AutomationId, { threadId, isDraft, offer }: Asked): void {
+    // The owner changes a sheet that waits there already, or the daemon offers its own work, in which no talk is named.
+    const isOpen = isDraft === true || offer !== undefined;
+    const s = threadId === undefined || isOpen ? null : findAutomation(r, id);
+    if (s === null || threadId === undefined) return;
+    const [there, its] = [audienceOfThreads(r, [threadId]), audienceOf(r, s)];
+    // Two that are nobody's: its own talk is gone, and code changes it as that talk had.
+    if (there !== its && !mayHear(there, its))
+      throw new XinuError('conflict', 'this short name cannot be used', { field: 'slug' });
+  }
+
   /** A new one that a bot thought of itself (rule 61). */
   readonly #counts = (s: Stored | null, from: Asked): boolean =>
     from.by === 'bot' && (from.provenance ?? 'bot') === 'bot' && (s?.approvedVersion ?? null) === null;
@@ -373,6 +400,7 @@ export class Versions implements Automations, AutomationDigests {
     const a = this.#own(given, from);
     this.check(t, a, from);
     const id = { bot: from.bot, slug: a.slug };
+    this.#requireHeard(t, id, from);
     if (this.free(t, a, from)) return { ...this.put(t, a, from, { by: 'free' }), free: true };
     const s = findAutomation(t, id) ?? this.#newRow(t, a, from);
     const version = s.version + 1;

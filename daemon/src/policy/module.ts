@@ -106,15 +106,19 @@ export function policyModule(o: {
         h.optional('taskRules')?.payOwed(t);
         for (const run of endedRuns(t)) p.grants.endRun(t, run);
         p.changes.dropOlder(t);
+        p.mandates.firstLook(t);
         p.mandates.settleChoices(t);
         // An acknowledged summary whose requests a crash held back.
         release(t, (t, id) => p.approvals.requestIn(t, id));
       });
       h.store.onCommit((events) => p.saw(events));
     },
-    async work() {
+    async work(h) {
       const p = built();
       p.upkeep();
+      // A sheet is drawn only for a bot that is there. The bots begin after this module, and not earlier for its sake.
+      const isLooking = h.store.readTx((r) => p.mandates.isLooking(r));
+      if (isLooking && h.optional('botList') !== null) void h.settled(['bots']).then(p.upkeep);
       await p.whenBroken(p.auditLog.verify());
       // One that hangs would use up the whole time that this module has to start, and leave the policy off.
       void p.attachHost();
@@ -254,7 +258,7 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
-    ...{ clock, log, audit, auditLog, authority, changes, grants, states },
+    ...{ clock, log, audit, auditLog, authority, changes, grants, mandates, states },
     signals: () => h.port('signals'),
     async confirmed() {
       await hostRules.heard();

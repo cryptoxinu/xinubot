@@ -60,7 +60,7 @@ const CAME: Readonly<Record<string, string>> = {
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // The code of a system can hold what its bot had read, and so can what its steps kept.
-  ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES },
+  ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES, system_pages: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   // So can the words that a bot had a picture made with.
@@ -92,7 +92,7 @@ const CAME: Readonly<Record<string, string>> = {
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
-  ...['invited_starts', 'open_invitations', 'online_reads'],
+  ...['invited_starts', 'open_invitations', 'online_reads', 'way_past'],
   // A plan leave and its turns name a sign-in, not words; the purge ends the leave and blanks the name (`endLeavesForPurge`).
   // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
   // the waiting run falls to its chain.
@@ -144,13 +144,15 @@ export function cameFrom(
 
 /**
  * The digests of events and of whoever invited the owner to them, which say nothing without their calendar, and which
- * files of the account a conversation has read.
+ * files of the account a conversation has read. With them goes how fast the owner answered the mails of the account.
  */
 export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
-  for (const table of ['invited_starts', 'open_invitations', 'online_reads'])
-    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([
-      JSON.stringify(accounts),
-    ]);
+  const ids = JSON.stringify(accounts);
+  for (const table of ['invited_starts', 'open_invitations', 'online_reads', 'way_past'])
+    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([ids]);
+  t.prepare("DELETE FROM way_marks WHERE state = 'looked' AND key IN (SELECT value FROM json_each(?))").run([
+    ids,
+  ]);
 }
 
 /** Which files online these conversations have read: what they knew of them has gone with their messages. */

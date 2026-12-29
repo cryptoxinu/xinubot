@@ -1,18 +1,30 @@
 import { ABOUT_A_VALUE } from '../../redact/patterns.ts';
-import { LINK, SAID_OF_IT, STILL, UNIT, cueOf } from '../cues.ts';
-import { givenBehind, goesOn } from '../doubt.ts';
-import { isClockOrSize } from '../locks.ts';
-import { givesNext } from '../next-sentence.ts';
-import { isOtherFigure, isPlainThing } from '../ordinary.ts';
+import {
+  BEFORE_A_TIME,
+  LINK,
+  OTHER_AFTER,
+  OTHER_BEFORE,
+  SAID_OF_IT,
+  STILL,
+  UNIT,
+  cueOf,
+  isPasswordWord,
+} from '../cues.ts';
+import { goesOn } from '../doubt.ts';
+import { OF_A_PRICE, isClockOrSize, isTimeLike } from '../locks.ts';
+import { opensNothing } from '../opens-nothing.ts';
+import { isOrdinary, isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
 import { isNumberOfAThing } from '../reference.ts';
-import { ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
-import { type Token, bare, endsClause, hasDigit, isAddress, span, tokens } from '../text.ts';
+import { givenForSite, isWhereToSignIn } from '../site.ts';
+import { NAMES_A_SERVICE, ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
+import { type Token, bare, endsClause, hasDigit, isAddress, isWrittenAsName, span, tokens } from '../text.ts';
 import { mayBeOfAList } from '../word-list.ts';
 
 /*
- * What is held back from the cloud model while nobody has read the message: the parts of it that could be a value. The
- * rest goes on, so the turn does not wait. What the reader then finds to be none comes back into the message.
+ * What is held back from the cloud model while nobody has read the message: only a part with a clear sign of a secret.
+ * Everything else goes on as it was written, a doubtful part as well, so that a reader that is slow or fails is in nobody's
+ * way. What the reader then finds is taken out later, and what it finds to be none comes back into the message.
  */
 
 interface Place {
@@ -20,8 +32,8 @@ interface Place {
   end: number;
 }
 
-/** While the reader still reads, when nobody will read, and what the reader is asked about place by place. */
-type How = 'late' | 'unread' | 'ask';
+/** What stays back while nobody has read it, and what the reader is asked about place by place. */
+type How = 'hold' | 'ask';
 
 interface About {
   isKnown?: boolean;
@@ -45,16 +57,21 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     isClockOrSize(said) ||
     isPhone(text, list, t) ||
     /^[~<>]?[$€£]/.test(t.text) ||
-    (hasDigit(t.text) && UNIT.test(next)) ||
+    (hasDigit(t.text) && UNIT.test(next) && !/[,;)]$/.test(t.text)) ||
     (/^\d{1,3}$/.test(said) && OF_A_VALUE.test(next)) ||
-    (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
+    (how !== 'ask' && ((/\p{L}/u.test(said) && isPlainThing(said)) || isTimeOrPrice(list, i))) ||
     isPriceOrTown(said, list, i) ||
     isYear(said, list[i - 1]) ||
-    (hasDigit(t.text) && isNumberOfAThing(text, t, list))
+    // Without the comma behind it, which is no part of the number.
+    (hasDigit(t.text) && [isNumberOfAThing, opensNothing].some((is) => is(text, span(list, i, i))))
   );
 }
-/** "What can somebody open with my MacBook": written so by who makes it. Behind an "is" it can be a value all the same. */
-const isDevice = (t: Token): boolean => /^(?:i(?:phone|pad|pod|mac)|macbook|airpods?)$/.test(bare(t.text));
+/** "The gate closes at 1830", "a new lock for under 150": when it is, and what it may cost. */
+function isTimeOrPrice(list: readonly Token[], i: number): boolean {
+  const [t, before] = [list[i]!, bare(list[i - 1]?.text ?? '')];
+  if (BEFORE_A_TIME.test(before) && isTimeLike(t.text.replace(/[.,;:!?)]+$/, ''))) return true;
+  return OF_A_PRICE.test(before) && /^\d{2,5}[.,;:!?)]*$/.test(t.text);
+}
 /** "Give me a password with 20 characters" */
 const OF_A_VALUE =
   /^(?:characters?|chars?|digits?|letters?|symbols?|zeichen|ziffern|stellen|buchstaben|car[aá]cteres|caractères|cifras?|dígitos?|letras?|chiffres?|lettres?|caratteri|cifre|lettere|tekens|cijfers)$/;
@@ -94,15 +111,32 @@ const REST =
   /^(?:u[hm]+m?|h?mm+|er|well|oh|ok|okay|right|yes|yeah|like|sorry|äh|ähm|also|pues|euh|after|that|next|it|ends?|ending|starts?|begins?|in|with|plus|the|rest|last|first|second|other|part|half|ones?|two|endet|auf|hinten|der|die|das|termina|empieza|en|el|la|lo|finit|par|le)$/;
 /** "Just say magnolia at the desk", "sag einfach Magnolie". */
 const TOLD = /^(?:say|says|sag|sagt|sagen|decir|decid|dis|dites|dire|dica|zeg)$/;
+/** "The printer says paper jam" tells what somebody or something said, and gives nobody a word to say. */
+const REPORTS = /^(?:says|sagt|dit|dice|zegt)$/;
 /** What leads on to the value behind either: "is still", "lautet immer noch", "sag einfach". */
 const isOnTheWay = (word: string): boolean =>
   !WHERE.test(word) && [LINK, TOLD, STILL, JUST].some((r) => r.test(word));
 const JUST = /^(?:just|simply|einfach|nur|bloß|simplement|juste|solo|gewoon)$/;
 
+/** "The word is", "our safe word is": a word that somebody has to say or type. */
+const A_WORD =
+  /(?<!\p{L})(?:the word|(?:pass|safe|magic|secret|code)[ -]?(?:word|phrase)|losungswort|codewort|palabra (?:clave|secreta|mágica)|mot secret)(?!\p{L})/iu;
+/** "My hulu one is", "Kim's netflix one is": the one for that, and what else has one than a login? */
+const ONE_FOR_IT = /(?<!\p{L})(?:my|our|your|his|her|their|\p{L}+['’]s) (?:\S+ ){1,3}one(?: \S+){0,4}$/iu;
+/**
+ * Whether these words name a secret that can be a plain word. "My laptop is dead", "the wifi key is upstairs" say something
+ * of a thing: such a word is in doubt, and a doubt alone holds nothing back. "The word game was fun": what was is told,
+ * unless it is a password.
+ */
+function saysSecretWord(said: string, link: string): boolean {
+  if (tokens(said).some((t) => isPasswordWord(bare(t.text)))) return true;
+  return link !== 'was' && (A_WORD.test(said) || (ONE_FOR_IT.test(said) && NAMES_A_SERVICE.test(said)));
+}
+
 /**
  * "My hulu one is marigold and lunch was great": the words behind an "is" that a sentence has for the name of a secret,
- * when nothing in them looks like a value. `late`: behind each of them, as the words come back with the answer. Else
- * behind the last, "netflix is still on dads mail, the word is pumpernickel", and no remark.
+ * when nothing in them looks like a value. `hold`: one word behind the last of them, and only one that people do not say
+ * all day, "netflix is still on dads mail, the word is pumpernickel".
  */
 function behindName(
   text: string,
@@ -113,7 +147,6 @@ function behindName(
 ): Token[] {
   if (list[to]!.text.endsWith('?')) return [];
   const starts: number[] = [];
-  const sites: Token[] = [];
   // "And then 4 left": the rest of what the message before began.
   if (follows) {
     let first = from;
@@ -121,83 +154,57 @@ function behindName(
     starts.push(first);
   }
   let begin = from;
-  let namesSite = false;
   for (let i = from; i < to; i++) {
     const word = bare(list[i]!.text);
     // In a story the name of what it opens stands sentences before: "the account was locked, emil had set it to dinosaur".
     const said = text.slice(how === 'ask' ? 0 : list[begin]!.start, list[i]!.end);
     const isLink = i > from && LINK.test(word) && (isKnown || isNamed(said));
-    if (isLink || (TOLD.test(word) && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
+    const isTold = TOLD.test(word) && (how === 'ask' || !REPORTS.test(word));
+    const sentence = text.slice(list[from]!.start, list[i]!.end);
+    if (isLink || (isTold && isNamed(sentence))) {
       let next = i + 1;
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
-      if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
-        namesSite = true;
-        if (!isBareSite(list[next]!)) sites.push(span(list, next, next));
-        next++;
-      } else starts.push(next);
+      const isSaid = isLink ? saysSecretWord(said, word) : namesLock(list, from, i);
+      if (how === 'ask' || (isSaid && !isWhereToSignIn(sentence, list[next]!))) starts.push(next);
       begin = Math.min(next, to);
       i = next - 1;
     } else if (BREAKS.test(word) || /[,;]$/.test(list[i]!.text)) begin = i + 1 <= to ? i + 1 : begin;
   }
-  // "Hulu marigold": nothing links the two.
-  const cue = list.findLastIndex((t, i) => i >= from && i < to && cueOf(bare(t.text)) !== undefined);
-  if (starts.length === 0 && !namesSite && cue >= 0 && how === 'late') starts.push(cue + 1);
   if (how === 'ask') return starts.flatMap((i, n) => clauses(text, list, i, (starts[n + 1] ?? to + 1) - 1));
-  const open = starts.filter((i) => !isOpen(text, list, i, how));
-  const last = how === 'late' ? open : open.filter((i) => !isRemark(list, i)).slice(-1);
-  return [...sites, ...last.map((i) => span(list, i, Math.min(to, i + MOST_WORDS - 1)))];
+  return starts
+    .filter((i) => i <= to && !isOpen(text, list, i, how) && !isRemark(list, i) && !isOrdinary(list[i]!.text))
+    .slice(-1)
+    .map((i) => span(list, i, i));
 }
-
+/** "It is safe to travel", "stay safe": how somebody is, and nothing that has a door. */
+const isSafeAndSound = (last: string, next: string): boolean =>
+  /^(?:is|are|was|be|been|it|it's|it’s|feel|feels|stay|keep|get|got|home|not|so|very|perfectly|totally|completely|arrived?)$/.test(
+    last,
+  ) || /^(?:to|travels?|trip|journey|flight|and|for|enough|side|bet|space|place|distance)$/.test(next);
+/** "The key points", "my key contact": what matters most. A key that opens something has none of these behind it. */
+const OF_A_KEY =
+  /^(?:is|was|are|for|to|of|in|on|at|from|with|under|behind|still|now|has|and|code|codes|number|safe|box|pad|id|card)$/;
 /**
- * "Sign in to https://shop.example.com": the site itself, and no value. Without it no bot knows where to sign in. An
- * address with a path, a question or a name in it may hold one, so it waits. What comes behind either is looked at by
- * itself (`givenBehind`).
+ * A word for something that lets somebody in, and not for another thing of that name: an area code, a door price. The number
+ * of an account or a paper is known to others, and code takes the forms of those itself.
  */
-const isWhereToSignIn = (before: string, t: Token): boolean =>
-  /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) && SITE.test(t.text);
-const SITE = /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?[.,:;!?]?$/i;
-/** "After you sign in to … turn off all newsletters": the site ends the first clause, and an order can follow. */
-const IN_A_CLAUSE =
-  /^(?:after|as soon as|before|if|now that|once|when|whenever|while) (?:i|we|you)(?!\p{L})/iu;
-const isBareSite = (t: Token): boolean => /^(?:https?:\/\/)?[^/?#]+\/?[.,:;!?]?$/i.test(t.text);
-/**
- * What stands behind such a site and may be the login for it, also in a question: "can you sign in to … with …?" Nobody
- * can say which of these words is the value, so all of them wait, however ordinary they are.
- */
-function behindSite(
-  text: string,
-  list: readonly Token[],
-  { from, to }: { from: number; to: number },
-): Token[] {
-  for (let i = from + 1; i <= to; i++) {
-    const before = text.slice(list[from]!.start, list[i - 1]!.end);
-    if (!isWhereToSignIn(before, list[i]!)) continue;
-    if (i === to) return below(text, list, to + 1);
-    const at = givenBehind(list, i + 1, to, IN_A_CLAUSE.test(before) || undefined);
-    if (at !== null) return each(list, at, to);
-  }
-  return [];
-}
-/** Each word by itself, without the address of a person. */
-const each = (list: readonly Token[], from: number, to: number): Token[] =>
-  list.slice(from, to + 1).flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, from + n, from + n)]));
-/** A name and a password on the lines below the site, up to the first line that says something. */
-const MOST_LINES = 3;
-function below(text: string, list: readonly Token[], first: number): Token[] {
-  const out: Token[] = [];
-  const isNewLine = (i: number): boolean => text.slice(list[i - 1]!.end, list[i]!.start).includes('\n');
-  for (let [from, lines] = [first, 0]; from < list.length && lines < MOST_LINES; lines++) {
-    if (!isNewLine(from)) break;
-    let to = from;
-    while (to + 1 < list.length && !isNewLine(to + 1)) to++;
-    const isTooLong = to - from >= MOST_WORDS || (to > from && list[to]!.text.endsWith('?'));
-    const at = isTooLong ? null : givenBehind(list, from, to, true);
-    if (at === null) break;
-    out.push(...each(list, at, to));
-    from = to + 1;
-  }
-  return out;
-}
+const namesLock = (list: readonly Token[], from: number, to: number): boolean =>
+  list.some((t, i) => {
+    if (i < from || i > to) return false;
+    const cue = cueOf(bare(t.text));
+    const [last, next] = [list[i - 1], list[i + 1]].map((x) => bare(x?.text ?? ''));
+    const word = bare(t.text);
+    const isAlone = i === list.length - 1 || /[.,;:!?=]$/.test(t.text);
+    if (word === 'question' && !/^(?:security|secret|recovery)$/.test(last ?? '')) return false;
+    if (word === 'safe' && isSafeAndSound(last ?? '', isAlone ? '' : (next ?? ''))) return false;
+    if (word === 'key' && !isAlone && !OF_A_KEY.test(next ?? '') && !hasDigit(next ?? '')) return false;
+    return (
+      cue !== undefined &&
+      !/^(?:identity|bank|membership)$/.test(cue.kind) &&
+      !OTHER_BEFORE.has(last ?? '') &&
+      !OTHER_AFTER.has(next ?? '')
+    );
+  });
 
 const GOES_ON = [BREAKS, REST, LINK, STILL, JUST];
 
@@ -226,10 +233,10 @@ function clauses(text: string, list: readonly Token[], from: number, to: number)
 }
 
 /**
- * The places to hold back. `late`: the reader will still answer, so whatever could be a value waits for it. `unread`:
- * nobody will, so only what stands in one sentence with the name of a secret stays back, and the owner may undo it at any
- * time. `ask`: what the reader is asked about, place by place; `isKnown`: there is a secret in this message, `follows`: there
- * was one just before.
+ * The places to hold back. `hold`: what has a clear sign of a secret, a made-up word or a number in one sentence with the
+ * word for a lock or a password, what is given for a sign-in, and the words of a wallet. The owner may undo it at any time.
+ * `ask`: what the reader is asked about, place by place; `isKnown`: there is a secret in this message, `follows`: there was
+ * one just before.
  */
 export function held(text: string, taken: readonly Place[], how: How, about: About = {}): Place[] {
   const said = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
@@ -244,39 +251,34 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
   );
   const list = tokens(blank);
   const out: Place[] = [];
-  // What the sentence before a value names is asked about, but held only while somebody will say what it is.
-  const given = how === 'late' ? givesNext(blank, list) : [];
   for (const { from, to } of sentences(blank, list)) {
     const sentence = blank.slice(list[from]!.start, list[to]!.end);
-    const names = isNamed(sentence);
-    if (how !== 'ask') out.push(...behindSite(blank, list, { from, to }).filter(isFree));
-    if (how === 'unread' && !names) continue;
+    if (how === 'hold') out.push(...givenForSite(blank, list, { from, to }).filter(isFree));
     const before = out.length;
-    for (let i = from; i <= to; i++) {
+    const isClear = how === 'ask' || namesLock(list, from, to);
+    for (let i = from; isClear && i <= to; i++) {
       if (!isValueLike(list, i) && !(isInWords(list[i]) && i > from && isInWords(list[i - 1]))) continue;
-      if (how !== 'ask' && isDevice(list[i]!)) continue;
+      // "McKinsey", "iPhone". Behind the word for a password code takes such a one by itself.
+      if (how !== 'ask' && !isInWords(list[i]) && isWrittenAsName(list[i]!.text)) continue;
       const place = span(list, i, i);
       if (place.end > place.start && isFree(place) && !isOpen(blank, list, i, how)) out.push(place);
     }
     const single = ONE_BY_ONE.exec(sentence);
-    if (single !== null) {
+    if (isClear && single !== null) {
       const start = list[from]!.start + single.index;
       out.push({ start, end: start + single[0].length });
     }
-    if (
-      how === 'ask'
-        ? about.isKnown !== true && about.follows !== true && !isNamed(blank)
-        : !names || out.length > before
-    ) {
-      const at = given.find((g) => from < g.from && g.to === to);
-      if (at !== undefined && out.length === before && !isRemark(list, at.from))
-        out.push(...[span(list, at.from, Math.min(to, at.from + MOST_WORDS - 1))].filter(isFree));
-      continue;
-    }
+    const isAbout = about.isKnown === true || about.follows === true || isNamed(blank);
+    // "The licence plate is": a word that else names a secret, and here another thing.
+    const isOther =
+      !isClear &&
+      !NAMES_A_SERVICE.test(sentence) &&
+      list.slice(from, to + 1).some((t) => cueOf(bare(t.text)) !== undefined);
+    if (how === 'ask' ? !isAbout : !isNamed(sentence) || isOther || out.length > before) continue;
     out.push(...behindName(blank, list, { from, to }, how, about).filter(isFree));
   }
   if (how === 'ask' && about.isKnown === true) out.push(...inAList(blank, list));
-  if (how === 'late') out.push(...mayBeOfAList(blank).filter(isFree));
+  if (how === 'hold') out.push(...mayBeOfAList(blank).filter(isFree));
   return together(blank, out.filter(isFree));
 }
 
