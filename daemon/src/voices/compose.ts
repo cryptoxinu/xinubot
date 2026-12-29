@@ -4,6 +4,7 @@ import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { Unlogged, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import { PLACEHOLDERS } from '../redact/patterns.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -281,7 +282,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ text, missing, figures, language, hasList: isKnown, voice, model },
     ...(last.subject === undefined ? {} : { subject: last.subject }),
     lint: {
-      ...{ ...checked, firstPass: isClean, revised, modelTextBlob: sha256Hex(text) },
+      ...{ ...checked, firstPass: isClean && !hasHole(written), revised, modelTextBlob: sha256Hex(text) },
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
@@ -289,6 +290,9 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
 }
 
+/** Where a code or a password was taken out, the owner looks at what is left before it goes to anybody. */
+const hasHole = (w: { text: string; subject?: string }): boolean =>
+  `${w.subject ?? ''}\n${w.text}`.search(PLACEHOLDERS) !== -1;
 const hasEnds = (f: Features): boolean => [...f.greeting, ...f.signOff].some((form) => form !== '');
 /** What nobody said, or what another message said. No fault of style weighs as much. */
 const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12']);

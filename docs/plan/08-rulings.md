@@ -10741,7 +10741,8 @@ one that a routine or the program began.
     bot has added. By their order it goes. Where nobody can say, it is one question. What they did not order waits on its
     card, and their own "Send" is the yes.
 12. Codes, keys and sign-in links, whole digests, and what an approval says or its id never go there, whoever orders it: the
-    card has "Copy text" for them.
+    card has "Copy text" for them. A text from which a code or a password was taken out goes nowhere by itself, by no
+    channel: it has a hole, so it waits on its card.
 
 *Tests:* `test/policy/their-messages.test.ts`, `test/browser/order-of-sites.test.ts`, `test/errands/ordered.test.ts`,
 `test/telegram/ordered.test.ts`, `test/telegram/app-only.test.ts`.
