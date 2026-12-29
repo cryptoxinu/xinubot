@@ -76,7 +76,8 @@ export function signedInAs(
     const isOther = before !== null && !isSame && !(wasThere && before.email === undefined);
     if (isOther) lapseBilling(t, profile, now);
     signedInAgain(t, profile);
-    if (!wasThere) noteSignIn(t, profile, now);
+    // Another account has another bill, also when it came in at the program itself.
+    if (!wasThere || isOther) noteSignIn(t, profile, now);
     forgetRefusals(t, profile);
     closeSignInCards(t, profile);
     rememberAccount(t, profile, who, now, isOther ? null : before);

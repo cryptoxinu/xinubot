@@ -168,6 +168,10 @@ public struct Warden: Sendable {
     seen.memoryMB = account.processes.reduce(0) { $0 + $1.memoryMB }
     seen.peakMB = max(seen.peakMB, seen.memoryMB)
     seen.stops.removeAll { $0 <= now - Figures.stopWindowMs }
+    // The clock was set back: what lies ahead of it now was never.
+    if let used = seen.usedAt, used > now { seen.usedAt = nil }
+    if let over = seen.overSince, over > now { seen.overSince = nil }
+    if let rests = seen.restsUntil, rests > now + Figures.calmMs { seen.restsUntil = nil }
     let cpu = account.processes.filter(\.isOfInstallation).reduce(0) { $0 + $1.cpuMs }
     let took = cpu - seen.cpuMs
     seen.cpuMs = cpu
@@ -205,9 +209,10 @@ public struct Warden: Sendable {
   /// What every account of the host may read. It names nobody.
   public func notice(_ look: WardenLook) -> HostNotice {
     let inUse = file.installations.contains { seen in
-      seen.usedAt.map { look.at - $0 < Figures.calmMs } ?? false
+      seen.usedAt.map { $0 <= look.at && look.at - $0 < Figures.calmMs } ?? false
     }
-    let peak = look.accounts.map(\.record.limits.peakMB).max()
+    // Nothing is kept for one that is switched off: it cannot begin before the operator starts it, which asks for room then.
+    let peak = look.accounts.filter { $0.record.off == nil }.map(\.record.limits.peakMB).max()
     let needed = (peak.map(Figures.reserveMB) ?? 0) + Self.guestMB
     return HostNotice(
       at: look.at, level: file.level, shortDays: file.redDays,
@@ -318,7 +323,8 @@ public struct WardenRound {
 
   /// All that this account runs, and not the session that keeps it signed in: asked first, ended three seconds later, and
   /// once more, as what is ended may have begun something in the meantime. macOS starts services of its own for whoever is
-  /// signed in, so what counts at the end is that nothing of the installation is left. `andSession`: at a removal. The app that
+  /// signed in, and for a while after, so what counts at the end is that nothing of the installation is left, and at a removal
+  /// (`andSession`) no session either. The app that
   /// launchd starts in the place of the ended one reads that it rests, and is left alone.
   static func stop(
     _ record: HostedRecord, _ system: any HostSystem, andSession: Bool = false,
@@ -334,6 +340,9 @@ public struct WardenRound {
     let others = {
       try running().filter { andSession || !$0.isHelper || asked.contains($0.pid) }
     }
+    let isLeft = {
+      try others().contains { $0.isOfInstallation || (andSession && $0.isSession) }
+    }
     system.end(first.map(\.pid), of: record.uid, force: false)
     wait(Figures.afterAskingMs)
     for _ in 0..<5 {
@@ -341,9 +350,9 @@ public struct WardenRound {
       if left.isEmpty { return }
       system.end(left.map(\.pid), of: record.uid, force: true)
       wait(500)
-      if !andSession, try !others().contains(where: \.isOfInstallation) { return }
+      if try !isLeft() { return }
     }
-    guard try others().isEmpty else {
+    guard try !isLeft() else {
       throw ActFault("programs of \(record.account) go on running")
     }
   }

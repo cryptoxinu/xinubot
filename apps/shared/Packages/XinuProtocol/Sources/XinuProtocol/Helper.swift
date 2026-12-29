@@ -1189,7 +1189,7 @@ public struct HostedRetire: Codable, Sendable, Equatable {
   }
 }
 
-/// What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for.
+/// What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for. ended: it is being removed, and no connection to a service is left.
 public struct InstallationReport: Codable, Sendable, Equatable {
   public var installId: String
   public var daemonKeyHash: String
@@ -1199,8 +1199,9 @@ public struct InstallationReport: Codable, Sendable, Equatable {
   public var ready: String?
   public var retire: HostedRetire?
   public var restoredFrom: String?
+  public var ended: Bool?
 
-  public init(installId: String, daemonKeyHash: String, fresh: Bool, actsWritten: Int, carriedAt: Millis? = nil, ready: String? = nil, retire: HostedRetire? = nil, restoredFrom: String? = nil) {
+  public init(installId: String, daemonKeyHash: String, fresh: Bool, actsWritten: Int, carriedAt: Millis? = nil, ready: String? = nil, retire: HostedRetire? = nil, restoredFrom: String? = nil, ended: Bool? = nil) {
     self.installId = installId
     self.daemonKeyHash = daemonKeyHash
     self.fresh = fresh
@@ -1209,6 +1210,7 @@ public struct InstallationReport: Codable, Sendable, Equatable {
     self.ready = ready
     self.retire = retire
     self.restoredFrom = restoredFrom
+    self.ended = ended
   }
 }
 

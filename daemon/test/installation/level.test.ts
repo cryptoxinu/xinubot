@@ -74,11 +74,25 @@ test('heavy.waiter_goes_on: who waits gets the lock at the end of a slice, and g
 test('heavy.own_never_held_up: a hosted one that never lets go of the lock costs the own one a slice, and no more', async () => {
   const [lock, clock] = [new HostLock(), new FakeClock()];
   lock.holder = 'hosted';
-  const own = watched(twoAt(lock, clock).own.take());
+  const turns = twoAt(lock, clock).own;
+  const own = watched(turns.take());
   await clock.advance(MINUTE);
   assert.equal(own.now, 'waits');
   await clock.advance(1.5 * MINUTE);
   assert.equal(typeof own.now, 'function');
+
+  const next = watched(turns.take());
+  await clock.advance(1);
+  assert.equal(typeof next.now, 'function', 'it is not waited for a second time');
+  // It has let go, so whoever has the lock after that is waited for again.
+  lock.holder = null;
+  (await turns.take())?.();
+  for (const one of [own, next]) if (typeof one.now === 'function') one.now();
+  await clock.advance(1);
+  lock.holder = 'hosted';
+  const later = watched(turns.take());
+  await clock.advance(MINUTE);
+  assert.equal(later.now, 'waits');
 });
 
 test('level.unreadable_is_red: a Xinu Host that says no level counts as the worst', async () => {

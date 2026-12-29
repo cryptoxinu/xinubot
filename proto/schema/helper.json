@@ -683,7 +683,7 @@
       }
     },
     "InstallationReport": {
-      "description": "What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for.",
+      "description": "What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for. ended: it is being removed, and no connection to a service is left.",
       "type": "object",
       "additionalProperties": false,
       "required": ["installId", "daemonKeyHash", "fresh", "actsWritten"],
@@ -695,7 +695,8 @@
         "carriedAt": { "$ref": "common.json#/$defs/Millis" },
         "ready": { "type": "string", "maxLength": 64 },
         "retire": { "$ref": "#/$defs/HostedRetire" },
-        "restoredFrom": { "type": "string", "maxLength": 64 }
+        "restoredFrom": { "type": "string", "maxLength": 64 },
+        "ended": { "type": "boolean" }
       }
     },
     "UpdateAgreeParams": {

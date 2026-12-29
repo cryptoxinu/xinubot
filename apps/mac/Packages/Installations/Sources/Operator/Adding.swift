@@ -209,7 +209,7 @@ extension Command {
     try files.createDirectory(
       atPath: paths.releases(generation), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o755])
-    try bring(ownApp, build.version, generation)
+    try bring(ownApp, build, generation)
     try pointCurrent(generation, to: build.version)
 
     for one in [paths.drop(generation), paths.statusFolder(generation)] {

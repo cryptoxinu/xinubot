@@ -179,6 +179,14 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     let second = try #require(try shared.status())
     #expect(second.ready == .init(version: "1.1.0", digest: digest))
     #expect(second.state == .retiring && second.retire?.choice == .discard)
+    // Once every service was told, that is the last word of one that is being removed.
+    said.ended = true
+    one.report(said)
+    try one.write(here, at: now + 2)
+    #expect(try shared.status()?.state == .stopped)
+    said.ended = nil
+    one.report(said)
+    try one.write(here, at: now + 2)
     // The same again is written only when it is about to look old.
     try one.write(here, at: now + 3)
     #expect(try shared.status()?.at == now + 2)

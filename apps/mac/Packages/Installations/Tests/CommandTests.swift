@@ -405,3 +405,40 @@ func staysReadable() throws {
   }
   #expect(one.run("list") == 0)
 }
+
+@Test(
+  "status.pipe: a pipe or a link in the place of the status file is no file, and nobody waits for it"
+)
+func statusPipe() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try host.hosted()
+  try host.says(1) { _ in }
+  let path = host.paths.status(1)
+  let read = { SeenStatus(path: path, now: host.clock) }
+  #expect(read()?.state == .running)
+  let kept = "\(path).kept"
+  try FileManager.default.moveItem(atPath: path, toPath: kept)
+  try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: kept)
+  #expect(read() == nil)
+  try FileManager.default.removeItem(atPath: path)
+  #expect(mkfifo(path, 0o644) == 0)
+  #expect(read() == nil)
+  #expect(Operator(host).run("list") == 0)
+}
+
+@Test("acts.failed: an act that failed is not told, and holds up none that comes after it")
+func failedActs() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try host.hosted()
+  let next = InstallationStatus.Ready(version: "1.1.0", digest: String(repeating: "b", count: 64))
+  host.builds["/next/Xinu Host.app"] = next
+  try host.says(1) { $0.ready = next }
+  let one = Operator(host)
+  host.fails = "copy"
+  #expect(one.run("place", "1", "/next/Xinu Host.app") == 1)
+  #expect(one.run("stop", "1") == 0)
+  let told = ActsReader(host.paths, generation: 1).after(0)
+  #expect(told.map(\.kind) == ["stopped"] && told.allSatisfy { $0.appliedAt != nil })
+}

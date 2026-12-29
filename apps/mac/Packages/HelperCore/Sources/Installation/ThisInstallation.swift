@@ -172,8 +172,13 @@ public final class ThisInstallation: Sendable {
   }
 
   private func status(_ here: Here, _ said: InstallationReport?, at: Int) -> InstallationStatus {
+    let state =
+      if here.state != .running { here.state } else if said?.ended == true {
+        // It is being removed, and every service was told: the operator's command waits for this word.
+        InstallationState.stopped
+      } else if said?.retire != nil { InstallationState.retiring } else { here.state }
     var status = InstallationStatus(
-      at: at, state: said?.retire != nil && here.state == .running ? .retiring : here.state,
+      at: at, state: state,
       appVersion: here.version, installId: said?.installId, daemonKeyHash: here.daemonKeyHash,
       linkId: here.linkId, startedAt: here.startedAt, actsWritten: said?.actsWritten ?? 0)
     status.carriedAt = said?.carriedAt

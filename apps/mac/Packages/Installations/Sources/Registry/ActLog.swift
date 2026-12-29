@@ -73,6 +73,8 @@ public struct ActsReader: Sendable {
   public func after(_ n: Int) -> [Line] {
     ActLog.lines(path).enumerated().compactMap { index, line in
       guard index + 1 > n, let kind = Self.said[line.kind] else { return nil }
+      // One that failed changed nothing, and would hold up all that come after it. A removal goes on in a second run.
+      guard line.failedAt == nil || line.kind == .remove else { return nil }
       return Line(n: index + 1, kind: kind, askedAt: line.askedAt, appliedAt: line.appliedAt)
     }
   }

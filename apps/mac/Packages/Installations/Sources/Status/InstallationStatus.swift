@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+  import Darwin
+#else
+  import Glibc
+#endif
+
 /// What a hosted installation tells the operator, and all of it (R-247). It is written by its own helper.
 public struct InstallationStatus: Codable, Sendable, Equatable {
   public struct Ready: Codable, Sendable, Equatable {
@@ -104,13 +110,21 @@ public struct SeenStatus: Sendable, Equatable {
 
   /// Nil when there is no file, or one that is no file of ours: a link, a pipe, or too large.
   public init?(path: String, now: Int) {
-    guard
-      let facts = try? FileManager.default.attributesOfItem(atPath: path),
-      facts[.type] as? FileAttributeType == .typeRegular,
-      let size = facts[.size] as? Int, size <= Self.mostBytes,
-      let bytes = FileManager.default.contents(atPath: path)
-    else { return nil }
+    guard let bytes = Self.read(path) else { return nil }
     self.init(bytes: bytes, now: now)
+  }
+
+  /// Opened first and looked at then, as its account can put another thing in its place at any moment. It never waits: a pipe
+  /// that nobody writes to would hold up the operator's command for good.
+  private static func read(_ path: String) -> Data? {
+    let file = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    guard file >= 0 else { return nil }
+    let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+    var facts = stat()
+    guard fstat(file, &facts) == 0, facts.st_mode & S_IFMT == S_IFREG,
+      let bytes = try? handle.read(upToCount: mostBytes + 1), bytes.count <= mostBytes
+    else { return nil }
+    return bytes
   }
 
   public init(bytes: Data, now: Int) {

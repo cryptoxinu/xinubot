@@ -64,6 +64,13 @@ test('runtime.own_signin: whoever signs in at a plan is asked anew, and one who 
   d.later(10);
   signedInAs(parts, ACCOUNT, { email: 'kim@example.com', wasThere: false });
   assert.equal(counts(), false);
+  // Another account can also come in at the program itself, without a sign-in here.
+  const later = { paidBy: { [ACCOUNT]: { by: 'self', account: null, at: clock.now() + 1 } } };
+  const stillCounts = (): boolean => d.store.readTx((r) => isPaidFor(r, later, ACCOUNT));
+  assert.equal(stillCounts(), true);
+  d.later(10);
+  signedInAs(parts, ACCOUNT, { email: 'sam@example.com', wasThere: true });
+  assert.equal(stillCounts(), false);
 });
 
 test('ST-177: the plan of a company whose terms bar it is not offered, and no word of the person opens it', async (t) => {

@@ -462,7 +462,10 @@ public final class Command {
       "  memory now \(seen.map { String($0.memoryMB) } ?? "?") MB, at its peak \(seen.map { String($0.peakMB) } ?? "?") of \(record.limits.peakMB) MB, stops in the last day \(seen.map { String($0.stops.count) } ?? "?")"
     )
     talk.say("  last copy left this Mac \(status?.carriedAt.map(Self.time) ?? "?")")
-    if let journal = Journal.read(paths, n), journal.step == .placed {
+    let journal = Journal.read(paths, n)
+    if journal?.isBack == true, journal?.isSettled != true {
+      talk.say("  a way back was begun and is not finished. Run `place --back \(n)` again")
+    } else if journal?.step == .placed {
       talk.say("  a new version was put in place and has not said that it runs")
     }
   }

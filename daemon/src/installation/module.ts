@@ -9,7 +9,7 @@ import type { DataDir } from '../store/datadir.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { refusedInHosted } from './offered.ts';
 import { NOTICE, acceptNotice } from './notice.ts';
-import { acceptReady, interrupted, makeReady } from './ready.ts';
+import { acceptReady, interrupted, makeReady, wentBack } from './ready.ts';
 import { Relay } from './relay.ts';
 import { LEAVES, acceptRetire, retireIn } from './retire.ts';
 import { InstallationService } from './service.ts';
@@ -65,7 +65,10 @@ export function installationModule(o: {
       if (place.hosted()) o.link().client.withhold(refusedInHosted);
       if (o.rescues === true || !place.hosted()) return;
       relay.clear();
-      h.store.tx((t) => interrupted(t, h.clock.now()));
+      h.store.tx((t) => {
+        interrupted(t, h.clock.now());
+        wentBack(t, place.record()?.back, h.clock.now());
+      });
     },
     work() {
       if (o.rescues !== true) place.begin();

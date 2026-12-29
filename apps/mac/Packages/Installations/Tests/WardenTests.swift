@@ -251,3 +251,30 @@ func profile() {
   #expect(HostedProfile.refuses(deviceKind: "mac", hostInstalled: true, hasApprovalKey: true))
   #expect(!HostedProfile.refuses(deviceKind: "phone", hostInstalled: false, hasApprovalKey: true))
 }
+
+@Test("notice.off_keeps_nothing: one that is switched off takes no room from the operator's own")
+func offKeepsNothing() {
+  var clock = Clock()
+  clock.room.freeMB = 9_500
+  _ = clock.run(seconds: 10)
+  #expect(!clock.warden.notice(clock.look).guestMayRun)
+  clock.record?.off = .init(at: clock.at, why: .operator)
+  _ = clock.run(seconds: 5)
+  #expect(clock.warden.notice(clock.look).guestMayRun)
+}
+
+@Test("notice.clock_set_back: a use that lies ahead of the clock is none")
+func clockSetBack() {
+  var clock = Clock()
+  clock.room.freeMB = 16_500
+  _ = clock.run(seconds: 10)
+  clock.cpuMs = 3000
+  _ = clock.run(seconds: 5)
+  #expect(clock.warden.notice(clock.look).inUse)
+  clock.at -= 3_600_000
+  let notice = clock.warden.notice(clock.look)
+  #expect(!notice.inUse && notice.guestMayRun)
+  _ = clock.run(seconds: 5)
+  clock.at += 3_600_000
+  #expect(!clock.warden.notice(clock.look).inUse)
+}

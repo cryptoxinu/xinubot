@@ -42,6 +42,8 @@ final class FakeHost: HostSystem {
   /// Runs when an app is started for an account.
   var onStart: (HostAccount) -> Void = { _ in }
   var isStubborn = false
+  /// macOS starts services of its own again for an account whose programs are ended.
+  var restartsServices = false
 
   init() throws {
     base = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -192,6 +194,10 @@ final class FakeHost: HostSystem {
       jobs.remove(uid)
     }
     if hadApp, jobs.contains(uid) { launch(uid) }
+    if restartsServices {
+      lastPid += 1
+      running[uid, default: []].append(.init(pid: lastPid, memoryMB: 5, cpuMs: 0))
+    }
   }
   func startSession(_ account: HostAccount, job: String) throws {
     try doing("startSession", account.name)

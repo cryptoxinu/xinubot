@@ -73,3 +73,20 @@ func offline() throws {
   #expect(one.text.contains("connections at services: it was not running"))
   #expect(one.text.contains("the operator typed that the data is given up"))
 }
+
+@Test("remove.system_restarts: what macOS starts again by itself for that account holds nothing up")
+func systemRestarts() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let own = host.own
+  let record = try host.hosted()
+  host.restartsServices = true
+  let one = Operator(host)
+  one.answers = [
+    record.account, String(record.volumeUUID.prefix(8)), "1", Command.discardWords, "yes",
+  ]
+  #expect(one.run("remove", "--discard", "1") == 0, "\(one.text)")
+  // Its app was not brought back in between by launchd.
+  #expect(host.launched == [] && host.all.count == 2 && host.disks.count == 1)
+  #expect(host.own == own && host.touchedOwn == [])
+}

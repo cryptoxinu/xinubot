@@ -169,6 +169,19 @@ test('acts.once: each act of the operator is one row of the record and one notic
   );
 });
 
+test('removing.ends_accounts: while it is removed every account goes, and only then the operator hears that it is over', async (t) => {
+  const d = await wholeDaemon(t, [], { hosted: { operatorName: HOST } });
+  const accounts = (): number => d.rows('SELECT id FROM accounts').length;
+  await until('the report', () => d.mac.report !== null);
+  assert.ok(accounts() > 0);
+  assert.equal(d.mac.report?.ended, undefined);
+  d.mac.operatorActs = [{ n: 1, kind: 'removing', askedAt: 1000 }];
+  await d.mac.call('daemon.installation_changed', {});
+  await until('all accounts are gone', () => accounts() === 0);
+  await d.mac.call('daemon.installation_changed', {});
+  await until('the last word', () => d.mac.report?.ended === true);
+});
+
 test('hosted.unsupported: what a computer of another person does not give is not even asked for', async (t) => {
   const d = await wholeDaemon(t, [], { hosted: { operatorName: HOST } });
   const helper = d.host.port('helper');

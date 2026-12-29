@@ -144,3 +144,114 @@ func powerCut() throws {
     #expect(one.text.contains("has not said that it runs") == (step != "copy"), "\(one.text)")
   }
 }
+
+@Test(
+  "place.same_version: another build of a version that lies there takes its place, and is the one agreed to"
+)
+func sameVersion() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try withOwner(host)
+  try host.says(1) { $0.ready = next }
+  let one = Operator(host)
+  // Copied, and broken off before it was put in place.
+  host.fails = "endSessionJob"
+  #expect(one.run("place", "1", "/next/Xinu Host.app") == 1)
+  let lies = "\(host.paths.releases(1))/1.1.0/Xinu Host.app"
+  #expect(try host.check(build: lies) == next)
+
+  let other = InstallationStatus.Ready(version: "1.1.0", digest: String(repeating: "c", count: 64))
+  host.builds["/other/Xinu Host.app"] = other
+  try host.says(1) { $0.ready = other }
+  one.run("place", "1", "/other/Xinu Host.app")
+  #expect(try host.check(build: lies) == other)
+}
+
+@Test("place.back_resumes: broken off after each write, a second way back ends the same move")
+func backResumes() throws {
+  enum Cut: CaseIterable { case begun, stopped, turned, noted, cleared }
+  for cut in Cut.allCases {
+    let host = try FakeHost()
+    defer { host.clean() }
+    let record = try withOwner(host)
+    try host.says(1) { $0.ready = next }
+    let one = Operator(host)
+    one.run("place", "1", "/next/Xinu Host.app")
+    let failed = try #require(Journal.read(host.paths, 1))
+    var off = try #require(host.record(1))
+    #expect(off.off?.at == failed.offAt && off.off != nil)
+
+    // What lies there when the power went right after that write.
+    var journal = Journal(
+      op: "x", from: "1.1.0", to: "1.0.0", step: .ready, ranBefore: true, at: host.clock)
+    journal.offAt = failed.offAt
+    journal.isBack = true
+    if cut != .begun { journal.step = .stopped }
+    if cut == .noted || cut == .cleared { journal.step = .back }
+    try journal.write(host.paths, 1)
+    let current = "\(host.paths.releases(1))/current"
+    if cut != .begun, cut != .stopped {
+      try FileManager.default.removeItem(atPath: current)
+      try FileManager.default.createSymbolicLink(
+        atPath: current, withDestinationPath: "1.0.0")
+      // Whoever starts it now by hand gets its own data all the same.
+      #expect(
+        Journal.atStart(Journal.read(host.paths, 1), version: "1.0.0")
+          == .putSnapshotBack(from: "1.1.0", at: journal.at))
+    }
+    if cut == .cleared {
+      off.off = nil
+      try Registry(host.paths).write(off, host)
+    }
+
+    one.run("list")
+    #expect(one.text.contains("a way back was begun"))
+    #expect(one.run("place", "--back", "1") == 0 && one.text == "back", "\(cut): \(one.text)")
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: current) == "1.0.0")
+    let ended = try #require(Journal.read(host.paths, 1))
+    #expect(ended.to == "1.0.0" && ended.step == .back && ended.at == journal.at)
+    #expect(host.record(1)?.off == nil && host.launched.last == "1.0.0")
+    #expect(host.running[record.uid]?.contains { $0.isOfInstallation && !$0.isHelper } == true)
+    #expect(one.run("place", "--back", "1") == 1, "\(cut): there is nothing more to go back to")
+  }
+}
+
+@Test("place.newest_record: what was written to the record while it waited stays")
+func newestRecord() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try withOwner(host)
+  try host.says(1) { $0.ready = next }
+  let one = Operator(host)
+  one.waits = { _ in
+    // The warden switches it off in the meantime.
+    guard host.launched.last == "1.1.0", var record = host.record(1), record.off == nil else {
+      return
+    }
+    record.off = .init(at: host.clock, why: .warden)
+    try? Registry(host.paths).write(record, host)
+  }
+  one.run("place", "1", "/next/Xinu Host.app")
+  #expect(host.record(1)?.off?.why == .warden)
+  one.waits = { _ in }
+  #expect(one.run("place", "--back", "1") == 0 && one.text.contains("start 1"), "\(one.text)")
+  #expect(host.record(1)?.off?.why == .warden)
+}
+
+@Test(
+  "place.job_put_back: a change that fails after the app was taken out of the session brings it back"
+)
+func jobPutBack() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try withOwner(host)
+  try host.says(1) { $0.ready = next }
+  let one = Operator(host)
+  // The link cannot be made while a folder stands in its place.
+  let blocked = "\(host.paths.releases(1))/current"
+  try FileManager.default.removeItem(atPath: blocked)
+  try FileManager.default.createDirectory(atPath: blocked, withIntermediateDirectories: false)
+  #expect(one.run("place", "1", "/next/Xinu Host.app") == 1)
+  #expect(host.did.last { $0.hasPrefix("startSession") } == "startSession \(record.account)")
+  #expect(host.running[record.uid]?.contains(where: \.isHelper) == true)
+}

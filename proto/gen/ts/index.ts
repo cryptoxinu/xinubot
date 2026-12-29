@@ -8113,7 +8113,7 @@ export interface HostedRetire {
   set?: string;
 }
 
-/** What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for. */
+/** What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for. ended: it is being removed, and no connection to a service is left. */
 export interface InstallationReport {
   installId: string;
   daemonKeyHash: string;
@@ -8123,6 +8123,7 @@ export interface InstallationReport {
   ready?: string;
   retire?: HostedRetire;
   restoredFrom?: string;
+  ended?: boolean;
 }
 
 /** The owner's word for a build that the operator puts in place (R-254). Xinu Host checks it and keeps the version and the digest. */

@@ -82,7 +82,11 @@ export interface ClaudePlanOptions {
    * are required, or a different account answered (LN-4). Default: hold the sign-in at the L04 breaker, so the next
    * turn's resolver passes the plan over and the bot falls to its next model with L40's line.
    */
-  reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
+  reportBillingLapsed?: (
+    p: { provider: string; profile: string },
+    why: string,
+    by: 'vendor' | 'sign_in',
+  ) => void;
   /** Fetches one pinned tarball's bytes; default is the guarded egress. Injected by the install test. */
   fetchTarball?: FetchTarball;
   /** The platform the pins are chosen for; default this Mac. Injected by the install test. */
@@ -143,7 +147,9 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       logins = signIns;
       const reportLimit = o.reportLimit ?? ((p, resetsAt) => holds.limit(p, resetsAt));
       const reportSignInLost = o.reportSignInLost ?? ((p, why) => holds.signInLost(p, why));
-      const reportBillingLapsed = o.reportBillingLapsed ?? ((p) => holds.billingLapsed(p));
+      const reportBillingLapsed =
+        o.reportBillingLapsed ??
+        ((p, _why, by) => (by === 'sign_in' ? holds.accountChanged(p) : holds.billingLapsed(p)));
       const admit: AdmitDeps = {
         subscriptionProvider,
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),

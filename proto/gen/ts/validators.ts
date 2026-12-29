@@ -157957,7 +157957,7 @@ return errors === 0;
 }
 
 const checkInstallationReport = validate3738;
-const schema1334 = {"type":"object","additionalProperties":false,"required":["installId","daemonKeyHash","fresh","actsWritten"],"properties":{"installId":{"type":"string","maxLength":64},"daemonKeyHash":{"type":"string","maxLength":64},"fresh":{"type":"boolean"},"actsWritten":{"type":"integer","minimum":0,"maximum":9007199254740991},"carriedAt":{"$ref":"#/$defs/Millis"},"ready":{"type":"string","maxLength":64},"retire":{"$ref":"#/$defs/HostedRetire"},"restoredFrom":{"type":"string","maxLength":64}}};
+const schema1334 = {"type":"object","additionalProperties":false,"required":["installId","daemonKeyHash","fresh","actsWritten"],"properties":{"installId":{"type":"string","maxLength":64},"daemonKeyHash":{"type":"string","maxLength":64},"fresh":{"type":"boolean"},"actsWritten":{"type":"integer","minimum":0,"maximum":9007199254740991},"carriedAt":{"$ref":"#/$defs/Millis"},"ready":{"type":"string","maxLength":64},"retire":{"$ref":"#/$defs/HostedRetire"},"restoredFrom":{"type":"string","maxLength":64},"ended":{"type":"boolean"}}};
 
 function validate3738(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -157972,7 +157972,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "installId") || (key0 === "daemonKeyHash")) || (key0 === "fresh")) || (key0 === "actsWritten")) || (key0 === "carriedAt")) || (key0 === "ready")) || (key0 === "retire")) || (key0 === "restoredFrom"))){
+if(!(func2.call(schema1334.properties, key0))){
 validate3738.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -158124,6 +158124,19 @@ var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.ended !== undefined){
+const _errs16 = errors;
+if(typeof data.ended !== "boolean"){
+validate3738.errors = [{instancePath:instancePath+"/ended",schemaPath:"#/properties/ended/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

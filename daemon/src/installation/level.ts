@@ -41,6 +41,8 @@ export class HeavyTurns {
   readonly #clock: Clock;
   readonly #level: () => HostLevel;
   readonly #isOwn: () => boolean;
+  /** Whoever has the lock kept it for longer than a slice. Nobody waits for that one again. */
+  #isStuck = false;
   /** How many here work under the one hold. */
   #users = 0;
   #slice: { cancel(): void } | null = null;
@@ -83,10 +85,15 @@ export class HeavyTurns {
     for (;;) {
       const state = await this.#ask(true);
       if (state !== 'taken') {
+        this.#isStuck = false;
         if (state === 'held') this.#slice = this.#clock.setTimer(SLICE_MS, () => this.#next());
         return true;
       }
-      if (this.#clock.elapsed() >= until) return isOwn || this.#level() === 'green';
+      if (isOwn && (this.#isStuck || this.#clock.elapsed() >= until)) {
+        this.#isStuck = true;
+        return true;
+      }
+      if (this.#clock.elapsed() >= until) return this.#level() === 'green';
       await new Promise<void>((resolve) => void this.#clock.setTimer(AGAIN_MS, resolve));
     }
   }

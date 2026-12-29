@@ -8,6 +8,7 @@ import { daemonKeyHash } from '../gateway/identity.ts';
 import type { Host } from '../host.ts';
 import type { Tx } from '../store/index.ts';
 import { actsIn, actsSeen, noteActs } from './acts.ts';
+import { endAccounts, hasEnded } from './ending.ts';
 import type { HostedClosed, HostedSeen, HostLevel, Installation, Joined, NoticeState } from './index.ts';
 import { BUSY, FOR_PARTS, HeavyTurns, isWorse, readLevel } from './level.ts';
 import { type Here, NOTICE, beforeNotice, noticeIn } from './notice.ts';
@@ -19,6 +20,8 @@ import { retireIn } from './retire.ts';
 type Report = HelperParams['system.installation_report'];
 /** How often a hosted installation looks by itself. Xinu Host says each change at once; this is for one that was lost. */
 const LOOK_MS = 60_000;
+/** While it is being removed the operator waits for its last word. */
+const LAST_LOOK_MS = 2000;
 const HAS_KEY = 'recovery_key_at';
 
 /** Before Xinu Host has been asked whose computer this is, nothing here answers: it would answer for the owner's own. */
@@ -33,6 +36,8 @@ export class InstallationService implements Installation {
   #lastReport = '';
   #timer: { cancel(): void } | null = null;
   #isOver = false;
+  /** What the operator's list says now, and never what a copy of the store says: that could be of another computer. */
+  #isLeaving = false;
   /** One look after the other. */
   #work: Promise<unknown> = Promise.resolve();
   #beside: Promise<unknown> = Promise.resolve();
@@ -145,7 +150,8 @@ export class InstallationService implements Installation {
       .catch((e: unknown) => this.#h.log.error('installation.look', e))
       .finally(() => {
         this.#timer?.cancel();
-        if (!this.#isOver) this.#timer = this.#h.clock.setTimer(LOOK_MS, () => this.look());
+        if (!this.#isOver)
+          this.#timer = this.#h.clock.setTimer(this.#isLeaving ? LAST_LOOK_MS : LOOK_MS, () => this.look());
       });
   }
   /** When the looks that were asked for are over, and what works beside them. */
@@ -168,6 +174,7 @@ export class InstallationService implements Installation {
     if (this.#isOver) return;
     await this.#readLevel();
     await this.#readActs();
+    if (this.#isLeaving) this.#end();
     await this.report();
   }
 
@@ -185,10 +192,17 @@ export class InstallationService implements Installation {
     });
   }
 
+  #end(): void {
+    const connections = this.#h.optional('connections');
+    if (connections !== undefined) this.#h.store.tx((t) => endAccounts(t, connections));
+  }
+
   async #readActs(): Promise<void> {
     const { store, clock } = this.#h;
-    const after = store.readTx((r) => actsSeen(r));
+    // The last one once more: after a start it says whether this is being removed.
+    const after = Math.max(0, store.readTx((r) => actsSeen(r)) - 1);
     const { acts } = await this.#h.port('helper').call('system.operator_acts', { after });
+    this.#isLeaving = acts.at(-1)?.kind === 'removing';
     if (acts.length === 0) return;
     store.tx((t) => {
       const tells = this.notice(t) === 'signed';
@@ -218,6 +232,7 @@ export class InstallationService implements Installation {
       ...(ready?.state === 'ready' ? { ready: ready.digest } : {}),
       ...(retire === null ? {} : { retire }),
       ...(from === null ? {} : { restoredFrom: from }),
+      ...(this.#isLeaving && hasEnded(t) ? { ended: true } : {}),
     };
   }
 

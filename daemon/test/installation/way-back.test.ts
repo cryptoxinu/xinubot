@@ -96,6 +96,11 @@ test('place.back: without another schema nothing is lost, and it waits all the s
   await until('the way back has ended', () => new UpdateFiles(root).back() === null);
   assert.equal(paused(back), '1');
   assert.deepEqual(asidesIn(root), []);
+  assert.equal(
+    back.store.readTx((r) => readyIn(r)),
+    null,
+    'the operator cannot place it again on the old word',
+  );
 });
 
 test('place.back: an earlier way back says nothing of a build that was agreed to since', async (t) => {

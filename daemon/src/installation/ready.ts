@@ -15,6 +15,7 @@ const AWAY_MS = 30 * 60_000;
 /** What became of the build that the owner agreed to last (R-254). */
 interface Ready extends NonNullable<InstallationView['ready']> {
   digest: string;
+  at?: number;
 }
 type Release = Extract<OwnerBody, { kind: 'release' }>;
 
@@ -22,7 +23,8 @@ export function readyIn(r: Reader): Ready | null {
   const text = metaOf(r, KEY);
   return text === null ? null : (JSON.parse(text) as Ready);
 }
-const put = (t: Tx, ready: Ready, now: number): void => putMeta(t, KEY, JSON.stringify(ready), now);
+const put = (t: Tx, ready: Ready, now: number): void =>
+  putMeta(t, KEY, JSON.stringify({ ...ready, at: now }), now);
 
 /** In the transaction that spends the signature. */
 export function acceptReady(t: Tx, said: Release, now: number): void {
@@ -35,6 +37,13 @@ export function acceptReady(t: Tx, said: Release, now: number): void {
 export function interrupted(t: Tx, now: number): void {
   const ready = readyIn(t);
   if (ready?.state === 'saving') put(t, { ...ready, state: 'failed', reason: 'interrupted' }, now);
+}
+
+/** The operator went back from this build. Whoever wants it again agrees again, as what was saved for it is used up. */
+export function wentBack(t: Tx, back: { from: string; at: number } | undefined, now: number): void {
+  const ready = readyIn(t);
+  if (back === undefined || ready?.version !== back.from || (ready.at ?? 0) > back.at) return;
+  putMeta(t, KEY, null, now);
 }
 
 /**

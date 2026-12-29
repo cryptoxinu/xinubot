@@ -4,6 +4,7 @@ import Foundation
 /// app of the operator, or of another number.
 extension Command {
   static let appName = "Xinu Host.app"
+  static let buildNote = "build.json"
   static let healthyWithinMs = 3 * 60 * 1000
 
   func current(_ generation: Int) -> String { "\(paths.releases(generation))/current" }
@@ -13,21 +14,29 @@ extension Command {
     return to.flatMap(SeenStatus.version)
   }
 
-  /// Beside the older ones, whole or not at all.
-  func bring(_ build: String, _ version: String, _ generation: Int) throws {
+  /// Beside the older ones, whole or not at all, with a note of which build it is: two builds can bear one version.
+  func bring(_ build: String, _ made: InstallationStatus.Ready, _ generation: Int) throws {
+    let version = made.version
     let folder = "\(paths.releases(generation))/\(version)"
     let files = FileManager.default
-    if files.fileExists(atPath: "\(folder)/\(Self.appName)") { return }
+    let lies = files.contents(atPath: "\(folder)/\(Self.buildNote)")
+      .flatMap { try? JSONDecoder().decode(InstallationStatus.Ready.self, from: $0) }
+    if lies == made, (try? system.check(build: "\(folder)/\(Self.appName)"))?.version == version {
+      return
+    }
     let fresh = "\(paths.releases(generation))/.new-\(version)"
     try? files.removeItem(atPath: fresh)
     try files.createDirectory(
       atPath: fresh, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
     try system.copy(build: build, to: "\(fresh)/\(Self.appName)")
     // The copy and not what it was made from: that could have been changed in between.
-    guard try system.check(build: "\(fresh)/\(Self.appName)").version == version else {
+    guard try system.check(build: "\(fresh)/\(Self.appName)").version == version,
+      try system.check(build: build) == made
+    else {
       try? files.removeItem(atPath: fresh)
       throw ActFault("the build changed while it was copied. Nothing was put in place")
     }
+    try RootFile.write(json(made), to: "\(fresh)/\(Self.buildNote)", mode: 0o644)
     try? files.removeItem(atPath: folder)
     try files.moveItem(atPath: fresh, toPath: folder)
   }
@@ -64,39 +73,55 @@ extension Command {
         op: UUID().uuidString.lowercased(), from: from, to: made.version, step: .ready,
         ranBefore: runs, at: system.now())
       try journal.write(paths, generation)
-      try bring(build, made.version, generation)
+      try bring(build, made, generation)
       try turn(bound, &journal, to: made.version, step: .placed)
       talk.say(try settle(bound, &journal))
     }
   }
 
-  /// Back to the version before, which nothing does by itself.
+  /// Back to the version before, which nothing does by itself. One that was broken off is finished by the next, and never turned
+  /// round.
   func placeBack(_ generation: Int) throws {
     let bound = try bound(generation)
-    guard let last = Journal.read(paths, generation), let before = last.from, last.step != .back,
+    guard let last = Journal.read(paths, generation), let move = Self.wayBack(last, system.now()),
       FileManager.default.fileExists(
-        atPath: "\(paths.releases(generation))/\(before)/\(Self.appName)")
+        atPath: "\(paths.releases(generation))/\(move.to)/\(Self.appName)")
     else { throw ActFault("there is no version before this one. Nothing was changed") }
     try logged(.placeBack, generation) {
-      var journal = Journal(
-        op: UUID().uuidString.lowercased(), from: last.to, to: before, step: .ready,
-        ranBefore: last.ranBefore, at: system.now())
-      var record = bound.record
-      let isOffByPlace = last.offAt != nil && record.off?.at == last.offAt
-      try turn(bound, &journal, to: before, step: .back)
-      if journal.ranBefore, isOffByPlace {
+      var journal = move
+      try journal.write(paths, generation)
+      try turn(bound, &journal, to: move.to, step: .back)
+      var record = try record(generation)
+      if journal.ranBefore, let off = record.off, off.at == journal.offAt {
         record.off = nil
         try registry.write(record, system)
       }
+      let isSignedIn = try system.isSignedIn(bound.account.uid)
+      if record.off == nil, isSignedIn {
+        try system.startSession(bound.account, job: Self.signInJob(bound.account))
+      }
+      journal.isSettled = true
+      try journal.write(paths, generation)
       if record.off != nil {
         talk.say("back. It is stopped, and `xinu-install start \(generation)` starts it")
-      } else if try !system.isSignedIn(bound.account.uid) {
+      } else if !isSignedIn {
         talk.say("back. It starts when you sign in to \(bound.account.name) at this Mac")
       } else {
-        try system.startSession(bound.account, job: Self.signInJob(bound.account))
         talk.say("back")
       }
     }
+  }
+
+  /// The move from what the last one left. Nil: there is nothing to go back to.
+  private static func wayBack(_ last: Journal, _ now: Int) -> Journal? {
+    if last.isBack == true { return last.isSettled == true ? nil : last }
+    guard let before = last.from, last.step != .back else { return nil }
+    var journal = Journal(
+      op: UUID().uuidString.lowercased(), from: last.to, to: before, step: .ready,
+      ranBefore: last.ranBefore, at: now)
+    journal.offAt = last.offAt
+    journal.isBack = true
+    return journal
   }
 
   private func turn(
@@ -105,16 +130,29 @@ extension Command {
     throws
   {
     let generation = bound.record.generation
-    // Its job first: launchd would start the build of before once more.
-    try system.endSessionJob(bound.account)
-    try WardenRound.stop(bound.record, system, talk.wait)
-    journal.step = .stopped
-    journal.at = system.now()
-    try journal.write(paths, generation)
-    try pointCurrent(generation, to: version)
-    journal.step = step
-    journal.at = system.now()
-    try journal.write(paths, generation)
+    func reached(_ step: Journal.Step) throws {
+      journal.step = step
+      if journal.isBack != true { journal.at = system.now() }
+      try journal.write(paths, generation)
+    }
+    do {
+      // Its job first: launchd would start the build of before once more.
+      try system.endSessionJob(bound.account)
+      try WardenRound.stop(bound.record, system, talk.wait)
+      try reached(.stopped)
+      try pointCurrent(generation, to: version)
+      try reached(step)
+    } catch {
+      // Without its job nothing would start it again before the next sign-in.
+      if bound.record.off == nil, (try? system.isSignedIn(bound.account.uid)) == true {
+        do {
+          try system.startSession(bound.account, job: Self.signInJob(bound.account))
+        } catch {
+          talk.say("It does not run now. `xinu-install start \(generation)` starts it")
+        }
+      }
+      throw error
+    }
   }
 
   /// `healthy` once it says by itself that it runs, in this version and since now. One that does not is stopped and stays so:
@@ -135,12 +173,15 @@ extension Command {
       }
       talk.wait(2000)
     }
-    var record = bound.record
-    let at = system.now()
-    journal.offAt = at
-    try journal.write(paths, generation)
-    record.off = .init(at: at, why: .operator)
-    try registry.write(record, system)
+    // As it is now: minutes have passed, and the warden may have written to it. Its own `off` stays its own.
+    var record = try record(generation)
+    if record.off == nil {
+      let at = system.now()
+      journal.offAt = at
+      try journal.write(paths, generation)
+      record.off = .init(at: at, why: .operator)
+      try registry.write(record, system)
+    }
     try WardenRound.stop(record, system, talk.wait)
     return
       "needs_operator: version \(journal.to) did not say that it runs, so it was stopped. `place --back \(generation)` brings the one before"

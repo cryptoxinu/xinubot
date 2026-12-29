@@ -128,6 +128,7 @@ extension Command {
         return
       }
       let since = system.now()
+      talk.say("It ends its connections at the services now. That can take up to 15 minutes")
       while system.now() - since < Self.servicesMs {
         if let now = status(record), let at = now.at, at >= since, now.state == .stopped { return }
         talk.wait(5000)
@@ -138,7 +139,11 @@ extension Command {
       var stopped = record
       stopped.off = .init(at: system.now(), why: .operator)
       try registry.write(stopped, system)
-      if account != nil { try WardenRound.stop(record, system, andSession: true, talk.wait) }
+      if let account {
+        // So that launchd does not bring the app back. Whatever it answers, what still runs is looked at next.
+        try? system.endSessionJob(account)
+        try WardenRound.stop(record, system, andSession: true, talk.wait)
+      }
     case .deleted: try delete(&removal, account)
     case .marked:
       try registry.retire(n, at: system.now())
