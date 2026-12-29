@@ -252,6 +252,21 @@
         "save": { "effect": "by_zone" }
       }
     },
+    "document": {
+      "load": "deferred",
+      "lane": "L51a",
+      "labels": ["per_result"],
+      "operations": {
+        "start": { "effect": "internal_write" },
+        "write": { "effect": "internal_write" },
+        "set_field": { "effect": "internal_write" },
+        "render": { "effect": "read" },
+        "versions": { "effect": "read" },
+        "compare": { "effect": "read" },
+        "restore": { "effect": "internal_write" },
+        "deliver": { "effect": "by_zone" }
+      }
+    },
     "look": {
       "load": "deferred",
       "lane": "L48b",

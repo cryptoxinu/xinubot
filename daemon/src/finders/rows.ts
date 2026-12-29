@@ -76,11 +76,33 @@ export function insertFind(t: Tx, c: Candidate, o: { id: string; now: number }):
 }
 
 export type Change = Partial<
-  Pick<Find, 'stage' | 'worth' | 'title' | 'why' | 'fields' | 'prepared' | 'clock' | 'showsAt' | 'endsAt'> &
+  Pick<
+    Find,
+    | 'labels'
+    | 'from'
+    | 'stage'
+    | 'worth'
+    | 'title'
+    | 'why'
+    | 'fields'
+    | 'prepared'
+    | 'clock'
+    | 'showsAt'
+    | 'endsAt'
+  > &
     Pick<Find, 'cardId' | 'toldAt' | 'overAt' | 'state'>
 >;
 const COLUMN: Readonly<Record<keyof Change, string>> = {
-  ...{ stage: 'stage', worth: 'worth', title: 'title', why: 'why', fields: 'fields', prepared: 'prepared' },
+  ...{
+    labels: 'labels',
+    from: 'evidence',
+    stage: 'stage',
+    worth: 'worth',
+    title: 'title',
+    why: 'why',
+    fields: 'fields',
+    prepared: 'prepared',
+  },
   ...{ clock: 'clock', showsAt: 'shows_at', endsAt: 'ends_at', cardId: 'card_id', toldAt: 'told_at' },
   ...{ overAt: 'over_at', state: 'state' },
 };
@@ -89,7 +111,8 @@ export function changeFind(t: Tx, id: string, change: Change): void {
   if (names.length === 0) return;
   const values = names.map((n) => {
     const v = change[n];
-    if (n === 'fields' || n === 'prepared') return JSON.stringify(cleaned(t, v));
+    if (n === 'labels') return JSON.stringify(v);
+    if (n === 'fields' || n === 'prepared' || n === 'from') return JSON.stringify(cleaned(t, v));
     return (n === 'title' || n === 'why' ? cleaned(t, v) : (v ?? null)) as string | number | null;
   });
   t.prepare(`UPDATE finds SET ${names.map((n) => `${COLUMN[n]} = ?`).join(', ')} WHERE id = ?`).run([

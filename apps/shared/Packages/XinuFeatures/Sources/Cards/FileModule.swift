@@ -86,7 +86,8 @@ struct ShownFile: Sendable, Equatable {
 
   init(_ card: FileCard) {
     self.init(name: card.name, blob: card.blob)
-    note = card.preview
+    // What code says of it, that it is only a draft, comes before what the bot says.
+    note = card.note ?? card.preview
     isLost = card.lost == true
   }
   init(_ block: AttachmentBlock) {

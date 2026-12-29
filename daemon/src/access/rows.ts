@@ -1,3 +1,4 @@
+import { ANSWERS } from '../answering/open.ts';
 import { CALLS } from '../calls/open.ts';
 import { MAC_HANDS } from '../desk/hands-open.ts';
 import { FORMS } from '../errands/open.ts';
@@ -58,6 +59,16 @@ export const LENT_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
 };
 const { on: LENT_ROWS, never: LENT_NEVER } = LENT.open ? LENT_MANIFEST : { on: [], never: [] };
 const { on: HANDS_ROWS, never: HANDS_NEVER } = MAC_HANDS.open ? HANDS_MANIFEST : { on: [], never: [] };
+/** Of conversations that a bot goes on answering. What goes out there goes by the sheet that the owner signs (R-731). */
+export const ANSWER_MANIFEST: Pick<Manifest, 'on'> = {
+  on: [
+    op('answers.start', 'keep_answering.start', 'internal_write', 'L42d'),
+    op('answers.status', 'keep_answering.status', 'read', 'L42d'),
+    op('answers.stop', 'keep_answering.stop', 'internal_write', 'L42d'),
+    op('answers.done', 'keep_answering.done', 'internal_write', 'L42d'),
+  ],
+};
+const ANSWER_ROWS = ANSWERS.open ? ANSWER_MANIFEST.on : [];
 const CALL_ROWS = CALLS.open ? CALL_MANIFEST.on : [];
 const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: [], never: [] };
 
@@ -109,6 +120,16 @@ const ON: OnRow[] = [
   op('filejobs.status', 'file_job.status', 'read', 'L50a'),
   op('filejobs.cancel', 'file_job.cancel', 'internal_write', 'L50a'),
   op('filejobs.save', 'file_job.save', 'by_call', 'L50a'),
+  op('compose.start', 'document.start', 'internal_write', 'L51a'),
+  op('compose.write', 'document.write', 'internal_write', 'L51a'),
+  op('compose.set_field', 'document.set_field', 'internal_write', 'L51a'),
+  op('compose.render', 'document.render', 'read', 'L51a'),
+  op('compose.versions', 'document.versions', 'read', 'L51a'),
+  op('compose.compare', 'document.compare', 'read', 'L51a'),
+  op('compose.restore', 'document.restore', 'internal_write', 'L51a'),
+  op('compose.deliver', 'document.deliver', 'by_call', 'L51a'),
+  op('compose.propose_template', 'document.propose_template', 'internal_write', 'L51a'),
+  op('compose.returned', 'document.returned', 'internal_write', 'L51b'),
   op('files.write', 'files_write.write', 'by_call', 'L07'),
   op('files.edit', 'files_write.edit', 'by_call', 'L07'),
   op('files.move', 'files_write.move', 'by_call', 'L07'),
@@ -212,6 +233,7 @@ const ON: OnRow[] = [
   ...CALL_ROWS,
   ...HANDS_ROWS,
   ...LENT_ROWS,
+  ...ANSWER_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
   op('trackers.unlink', 'tracker.unlink', 'internal_write', 'L94'),
   op('house.find', 'house.find', 'read', 'L92a'),
@@ -265,6 +287,8 @@ const NEVER: NeverRow[] = [
   { what: 'vm', rule: 'R-222' },
   // The worker for files. It has no switch, needs no right and opens no app: what a bot may ask of it are its tools.
   { what: 'docs', rule: 'R-192' },
+  // Only the owner can choose a folder on the Mac and sign for it in this space.
+  { what: 'files', rule: 'R-723' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
   // The house has rows of its own above. This is the program behind them, which only the owner's house starts.

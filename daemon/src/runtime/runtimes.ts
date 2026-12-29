@@ -1,3 +1,4 @@
+import type { NoticeTurn } from './noticing.ts';
 import type { Run } from '../engine/types.ts';
 import type { ModelRef, PlanRuntime } from '../models/types.ts';
 import { Registry } from '../registry.ts';
@@ -18,6 +19,7 @@ export function registerRuntime(lane: Run['lane'], make: MakeRuntime): void {
 export interface PlanLane {
   /** A new instance for one run, which this model of the plan is to answer. */
   make(ref: ModelRef): AgentRuntime;
+  notice?(ref: ModelRef, turn: NoticeTurn): Promise<string | null>;
   /** Its program is installed, whole and loaded. */
   ready(): boolean;
   /** The owner has signed that this sign-in bills the plan alone, and nothing since has shown otherwise. */

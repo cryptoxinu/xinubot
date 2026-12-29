@@ -1,6 +1,7 @@
 import { metaOf, newInstallId, putMeta } from '../backup/claim.ts';
 import { tellOnce } from '../backup/health.ts';
 import { noteTold } from '../backup/known.ts';
+import { endPlanLeavesIn } from '../runtime/plan-leaves.ts';
 import { endForRestore } from '../export/rows.ts';
 import { nextDue } from '../engine/jobs.ts';
 import { EXPECTED_BACK, HELD_BY } from '../engine/rows.ts';
@@ -60,6 +61,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     endLostReplies(t);
     closeCards(t);
     endForRestore(t, at);
+    endPlanLeavesIn(t, { by: 'owner', now: at });
     restoreVault(t, j.kind, at);
     // What an automation has saved for its next look is no place in a stream of somebody else.
     t.prepare("DELETE FROM cursors WHERE account_id NOT LIKE 'aut:%'").run();
@@ -131,7 +133,8 @@ function closeCards(t: Tx): void {
   const open = t
     .prepare(
       `SELECT id, kind FROM cards WHERE state = 'open'
-         AND kind IN ('approval', 'question', 'screen_help', 'draft', 'sign_in', 'challenge', 'files', 'secret_form')
+         AND kind IN ('approval', 'question', 'screen_help', 'redact_review', 'file_handoff', 'draft', 'sign_in',
+           'challenge', 'files', 'secret_form')
        ORDER BY id`,
     )
     .all();

@@ -41,7 +41,7 @@ final class OwnerWindow: OwnerPrompts {
   }
 
   /// False when the owner cancelled or failed; the reason does not matter to the caller.
-  private nonisolated static func authenticate(_ reason: String) async throws -> Bool {
+  nonisolated static func authenticate(_ reason: String) async throws -> Bool {
     // It may be ended from any thread.
     nonisolated(unsafe) let context = LAContext()
     return try await withTaskCancellationHandler {

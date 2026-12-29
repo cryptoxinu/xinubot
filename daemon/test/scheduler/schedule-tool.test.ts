@@ -156,6 +156,24 @@ test('remind.one_place: who keeps their reminders with Apple has them there, and
   assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
 });
 
+test('remind.apple_wait: a place condition stays with the scheduler even with an Apple default', async (t) => {
+  const { x, thread, back } = await lab(
+    t,
+    [
+      schedule('remind', { text: 'Pack the bag', wait: { place: 'home', on: 'leave' } }),
+      says('I set a reminder.'),
+    ],
+    { tools: [fakeTool('reminders', { create: {} })] },
+  );
+  x.store.tx((tx) => {
+    signed(tx, { kind: 'thing_setting', key: 'reminders.store', value: 'apple', at: 0 });
+  });
+  assert.equal(await x.ask(thread, 'Remind me to pack the bag when I leave home.'), 'succeeded', logOf(x));
+  assert.doesNotMatch(back(), /reminders\.create/);
+  assert.equal(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length, 1);
+  x.script.check();
+});
+
 const pageTool = () =>
   fakeTool('page', {
     read: {

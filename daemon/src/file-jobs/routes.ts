@@ -1,9 +1,11 @@
 import { XinuError } from '../errors.ts';
+import type { HelperResults } from '@xinu/proto';
 import type { Unsupported } from '../tools/types.ts';
-import { LATER } from './options.ts';
-import type { JobKind, LaterKind } from './types.ts';
+import { REDACT_CHECKS } from './checks/redact.ts';
+import type { JobKind } from './types.ts';
 
-export type HostState = 'unlocked' | 'locked';
+/** `away`: nobody is signed in, or the screen is locked and another account is at it. No job was ever tried then. */
+export type HostState = 'unlocked' | 'locked' | 'away';
 export type AppName = 'acrobat' | 'office';
 interface Way {
   /** The versions of macOS on which the row did its fixture jobs ten times in ten (E10), by their first number. */
@@ -25,32 +27,44 @@ export interface AppRow {
   nearest: string;
 }
 
+/** What holds for a kind that says nothing else. Behind the lock it is closed. */
+const EVERY = { versions: ['27'], states: ['unlocked'] as HostState[], maxPages: 500 };
 /**
- * Whether the fixture jobs passed on the host itself while its screen was locked (`spikes/E10/locked.sh`). Until then
- * a job asks for the Mac to be unlocked. This is the one line to turn after the run.
+ * For a kind whose own fixture jobs passed ten times in ten on the host itself while its screen was locked
+ * (`spike-results/E10.md`, "What the locked run opens"). One that is not in that table does not get this.
  */
-const LOCKED_IS_PROVEN = false;
-const STATES: HostState[] = LOCKED_IS_PROVEN ? ['unlocked', 'locked'] : ['unlocked'];
-const EVERY = { versions: ['27'], states: STATES, maxPages: 500 };
+const LOCKED_IS_PROVEN = { states: ['unlocked', 'locked'] as HostState[] };
 
 /** The checks that the frame itself makes of every result. */
 export const SAME_BYTES = 'the checked bytes';
 export const ROUTES: readonly RouteRow[] = [
   {
-    ...{ kind: 'pdf.pages', route: 'library', on: true, ...EVERY, maxSeconds: 600 },
+    ...{ kind: 'pdf.pages', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 600 },
     checks: ['only these pages', 'page count', 'words', 'pictures'],
   },
   {
-    ...{ kind: 'pdf.ocr', route: 'library', on: true, ...EVERY, maxSeconds: 900 },
+    ...{ kind: 'pdf.ocr', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 900 },
     checks: ['only words added', 'page count', 'words that were there', 'pictures', 'every page has words'],
   },
   {
-    ...{ kind: 'pdf.to_images', route: 'library', on: true, ...EVERY, maxSeconds: 180 },
+    ...{ kind: 'pdf.to_images', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 180 },
     checks: ['count', 'size'],
   },
   {
-    ...{ kind: 'pdf.compare', route: 'library', on: true, ...EVERY, maxSeconds: 600 },
+    ...{ kind: 'pdf.compare', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 600 },
     checks: ['every page read', 'every page drawn'],
+  },
+  {
+    ...{ kind: 'pdf.redact', route: 'library', on: true, ...EVERY, maxPages: 100, maxSeconds: 900 },
+    checks: [...REDACT_CHECKS],
+  },
+  {
+    ...{ kind: 'pdf.to_word', route: 'library', on: true, ...EVERY, maxSeconds: 180 },
+    checks: ['it opens', 'every number in its order'],
+  },
+  {
+    ...{ kind: 'pdf.to_workbook', route: 'library', on: true, ...EVERY, maxSeconds: 180 },
+    checks: ['it opens', 'every number in its order'],
   },
 ];
 export const APPS: readonly AppRow[] = [
@@ -66,24 +80,12 @@ export const APPS: readonly AppRow[] = [
   },
 ];
 
-const WHAT: Readonly<Record<LaterKind, { what: string; nearest: string }>> = {
-  'pdf.redact': {
-    what: 'Xinu Bot cannot black out parts of a PDF yet. Nothing was changed.',
-    nearest: 'It can make a PDF without the pages that nobody may see.',
-  },
-  'pdf.to_word': {
-    what: 'Xinu Bot cannot turn a PDF into a Word file yet.',
-    nearest: 'It can read the PDF and write a new document.',
-  },
-  'pdf.to_workbook': {
-    what: 'Xinu Bot cannot turn a PDF into a workbook yet.',
-    nearest: 'It can read the tables of the PDF and make a new workbook.',
-  },
-};
+/** Of a kind that is not done in the state that the Mac is in: it waits for the owner to unlock it. */
 export const UNLOCK = 'unlock';
+/** What is said of a job that waits for that. It needs no second word. */
+export const ONCE_UNLOCKED = 'once_unlocked';
 /** All that the tool says of what it cannot do (R-339), out of the tables above. */
 export const NOT_YET: Readonly<Record<string, Unsupported>> = {
-  ...Object.fromEntries(LATER.map((k) => [k, { kind: 'not_built', ...WHAT[k], lane: 'L50b' } as const])),
   ...Object.fromEntries(
     APPS.map((a) => [a.app, { kind: 'not_allowed', what: `${a.why}.`, nearest: a.nearest } as const]),
   ),
@@ -92,12 +94,18 @@ export const NOT_YET: Readonly<Record<string, Unsupported>> = {
       on || why === undefined ? [] : [[kind, { kind: 'not_allowed', what: why } as const]],
     ),
   ),
-  [UNLOCK]: {
+  [ONCE_UNLOCKED]: {
     kind: 'needs_you',
-    what: 'Unlock the Mac that Xinu Bot runs on, and ask again. Work on files has not been tried with its screen locked yet, so it is not done then.',
-    nearest: 'It can read the file and tell you what is in it.',
+    what: 'The Mac that Xinu Bot runs on is locked. The work goes on by itself once it is unlocked, and what comes of it is shown here. Nobody has to ask again.',
   },
 };
+
+/** The state of the Mac as the table knows it. What nobody has measured is never taken for the lock. */
+export function stateOf(s: HelperResults['system.session_state']): HostState {
+  if (!s.loggedIn) return 'away';
+  if (!s.locked) return 'unlocked';
+  return s.onConsole ? 'locked' : 'away';
+}
 
 export type Chosen = { row: RouteRow } | { notYet: string };
 /** Which row does a job, by the table alone (rule 1). No word of a model has a part in it. */

@@ -182,7 +182,8 @@ test('github.options: with everyones checks a colleague on a branch counts, and 
 
 test('github.event: on the default branch only what somebody inside has caused counts, and an unknown event is outside', () => {
   const events = [
-    ...['push', 'schedule', 'merge_group', 'workflow_dispatch', 'pull_request'],
+    ...['push', 'schedule', 'merge_group', 'workflow_dispatch', 'release', 'repository_dispatch'],
+    'pull_request',
     ...[
       'pull_request_target',
       'issue_comment',
@@ -200,12 +201,13 @@ test('github.event: on the default branch only what somebody inside has caused c
     const answer = { [repo]: { failure: page(...runs) } };
     return idsOf(githubLook({ ...watch, ...more }, baseline(), answer, start + 100).firings);
   };
-  assert.deepEqual(firingsOf(events.map(by(9, 'main'))), [1, 2, 3, 4]);
-  assert.deepEqual(firingsOf(events.map(by(null, 'main'))), [1, 2, 3, 4]);
+  assert.deepEqual(firingsOf(events.map(by(9, 'main'))), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(firingsOf(events.map(by(null, 'main'))), [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(firingsOf(events.map(by(9, 'feature'))), []);
   // Those of everybody inside are not those of everybody.
-  assert.deepEqual(firingsOf(events.map(by(9, 'main')), { everyonesChecks: true }), [1, 2, 3, 4, 5]);
-  assert.deepEqual(firingsOf(events.map(by(9, 'feature')), { everyonesChecks: true }), [1, 2, 3, 4, 5]);
+  const inside = [1, 2, 3, 4, 5, 6, 7];
+  assert.deepEqual(firingsOf(events.map(by(9, 'main')), { everyonesChecks: true }), inside);
+  assert.deepEqual(firingsOf(events.map(by(9, 'feature')), { everyonesChecks: true }), inside);
   assert.equal(firingsOf(events.map(by(7, 'feature'))).length, events.length);
 });
 

@@ -14,7 +14,12 @@ export type FloorRule = (a: ProposedAction) => readonly Ask[];
 /** Reads who has access to the place that a target names. */
 export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
 /** What is found out of a folder before the owner is shown its sheet: who else may have it. */
-export type FolderPlace = (path: string) => Promise<{
+export type FolderPlace = (
+  path: string,
+  choice?: string,
+  verified?: (id: string) => void,
+) => Promise<{
+  hostChoice?: string;
   place: 'own' | 'copied' | 'shared' | 'unknown';
   copiedBy?: string;
 }>;

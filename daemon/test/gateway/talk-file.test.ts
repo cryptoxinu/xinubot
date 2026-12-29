@@ -66,8 +66,12 @@ test('file.words: a talk is a Markdown file with who said what, and its pictures
     },
     'bot',
   );
+  const place = { page: 1, area: { left: 0.1, top: 0.1, right: 0.2, bottom: 0.2 }, by: 'text' as const };
+  const review = { jobId: 'fjb_01JZ0000000000000000000001', name: 'MARK-REVIEW.pdf', digest: '0'.repeat(64) };
+  const looked = { ...review, pages: [{ page: 1, picture: sha256Hex(bytes) }], places: [place] };
+  shows(d, thread, { kind: 'redact_review', body: looked }, 'bot');
   const { name, text } = await saved(d, thread);
-  assert.doesNotMatch(text, /MARK-SCREEN|cmp_scripted_work/);
+  assert.doesNotMatch(text, /MARK-SCREEN|MARK-REVIEW|cmp_scripted_work/);
   assert.equal(name, 'The island boats tents.md');
   assert.deepEqual(headings(text), [
     '# The island: boats / tents',

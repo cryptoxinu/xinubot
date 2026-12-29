@@ -634,7 +634,11 @@ export class Updates {
   async #still(): Promise<void> {
     const { clock } = this.#h;
     // The pause cancels a run. One that is almost done may say its last word first.
-    await this.#none("SELECT count(*) AS n FROM runs WHERE state = 'running'", LAST_WORD_MS);
+    await this.#none(
+      `SELECT EXISTS (SELECT 1 FROM runs WHERE state = 'running')
+          OR EXISTS (SELECT 1 FROM file_jobs WHERE ended_at IS NULL AND state = 'running') AS n`,
+      LAST_WORD_MS,
+    );
     FAULT: await faultAt('before_update_paused');
     await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
     await this.#none("SELECT count(*) AS n FROM actions WHERE state = 'dispatched'", DISPATCH_MS);

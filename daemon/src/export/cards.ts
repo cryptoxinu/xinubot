@@ -95,6 +95,13 @@ function said(card: CardRecord): CardWords {
       return { title: card.body.title, lines: [card.body.why, ...(card.body.lines ?? [])] };
     case 'screen_help':
       return { title: 'Help on the computer', lines: some(card.body.question) };
+    // Not the file and not the places: what had to go is in neither.
+    case 'redact_review':
+      return { title: 'Blacking out a file', lines: [] };
+    case 'file_handoff':
+      return { title: 'A file to work on', lines: some(card.body.name, card.body.wanted) };
+    case 'document':
+      return { title: 'Document', lines: some(`${card.body.title}, version ${card.body.version}`) };
     case 'files':
       return { title: 'File search', lines: some(card.body.request) };
     case 'errand':

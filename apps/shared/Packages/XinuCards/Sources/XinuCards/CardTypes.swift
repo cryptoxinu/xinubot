@@ -249,6 +249,8 @@ public enum SigningRequest: Sendable {
   case owner(OwnerBody)
   /// All that was read from one account, which `name` names as the owner saw it. Its id would say nothing to them.
   case purge(OwnerPurge, of: String)
+  /// Work that the owner did not just begin may use one of their plans, which `of` names as they saw it.
+  case planLeave(OwnerPlanLeave, of: String)
   /// The Mac whose code was scanned.
   case device(OfferCode)
   /// Sheets of what a bot may do alone.

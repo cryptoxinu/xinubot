@@ -14,6 +14,9 @@ export interface Amount {
 }
 /** What code has read out of the source, each in a field of its own (R-443). Close tests and choices work on these. */
 export interface Fields {
+  groups?: string[];
+  shop?: string;
+  repairs?: Repair[];
   /** The person or the sender, as the owner reads it. */
   who?: string;
   /** The switch alone put it away. */
@@ -65,6 +68,10 @@ export interface Fields {
   lines?: string[];
   /** The events that it is about. */
   events?: string[];
+  repeat?: { text: string; every: string; at: string };
+  record?: string;
+  replyAccount?: string;
+  proposal?: { start: number; end: number };
 }
 
 /** One thing that a finder saw. `key` and `alike` stay here: what is stored are digests of them. */
@@ -91,7 +98,13 @@ export interface Candidate {
   isAgain?: true;
 }
 
+export type Repair = { line: number; label: string } & (
+  | { act: 'draft'; account: string; threadId: string; messageId: string }
+  | { act: 'hold'; slot: { start: number; end: number } }
+  | { act: 'remind'; text: string }
+);
 export interface Prepared extends NoticedPrepared {
+  line?: number;
   /** Of a reminder. */
   slug?: string;
   bot?: string;
@@ -100,6 +113,7 @@ export interface Prepared extends NoticedPrepared {
     state: 'wanted' | 'held' | 'leaving' | 'gone';
     key: string;
     until: number;
+    slot?: { start: number; end: number };
     accountId?: string;
     id?: string;
   };

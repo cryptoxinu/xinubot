@@ -24,6 +24,10 @@ const WORTH: Readonly<Record<NoticedKind, readonly [found: number, soon: number,
   expiry: [50, 70, 80],
   conflict: [45, 70, 85],
   // The sheet lies there from the morning on. A quarter of an hour before, it is a card.
+  change: [30, 30, 30],
+  repeat: [30, 30, 30],
+  prepare: [35, 35, 35],
+  travel: [20, 65, 65],
   meeting: [20, 45, 45],
 };
 const CLOSE_BIRTHDAY = 60;
@@ -53,7 +57,15 @@ export function stageOf(f: Pick<Find, 'kind' | 'clock' | 'showsAt'>, now: number
   if (clock === null) return 'found';
   const [soon, due] = {
     ...{ promise: [DAY, 0], bill: [3 * DAY, 0], renewal: [DAY, DAY], delivery: [0, 0], birthday: [0, 0] },
-    ...{ expiry: [7 * DAY, 0], conflict: [DAY, 2 * HOUR], meeting: [HOUR / 4, 0] },
+    ...{
+      expiry: [7 * DAY, 0],
+      conflict: [DAY, 2 * HOUR],
+      meeting: [HOUR / 4, 0],
+      travel: [0, 0],
+      repeat: [0, 0],
+      prepare: [0, 0],
+      change: [0, 0],
+    },
   }[kind] as [number, number];
   return now >= clock - due ? 'due' : now >= clock - soon ? 'soon' : 'found';
 }
@@ -139,7 +151,7 @@ const acted = (r: Reader, f: Find): boolean => {
  * take it too. Nothing about the original bill, conversation or device is needed to recognise the sender.
  */
 export function forgetOld(t: Tx, before: number, now: number): void {
-  const old = `f.over_at < ?1 AND f.state <> 'not_right'
+  const old = `f.over_at < ?1 AND f.state <> 'not_right' AND f.kind <> 'repeat'
     AND (f.fields ->> 'pausedFrom' IS NULL OR f.ends_at <= ?2)`;
   if (
     t.prepare(`SELECT 1 FROM finds f WHERE ${old} AND f.title <> '' LIMIT 1`).get([before, now]) === undefined

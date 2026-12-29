@@ -204,6 +204,7 @@ export async function wholeDaemon(
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     /** The services that the build knows, in the place of its own list. */
     directory?: unknown;
+    googlePicked?: true;
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
@@ -213,6 +214,8 @@ export async function wholeDaemon(
     helpers?: true;
     /** A bot may work in one of them. */
     lent?: true;
+    /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
+    answersAlone?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
     /** A phone line that is not real. Without one no bot can call. */
@@ -416,13 +419,14 @@ export async function wholeDaemon(
             address,
             hookPort: 0,
             importer: o.importer === true,
-            connections: { directory: o.directory },
+            connections: { directory: o.directory, ...(o.googlePicked && { googlePicked: true }) },
             ...(web === undefined ? {} : { web }),
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.helpers === undefined ? {} : { helpers: o.helpers }),
           ...(o.lent === undefined ? {} : { lent: o.lent }),
+          ...(o.answersAlone === undefined ? {} : { answers: o.answersAlone }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),

@@ -41,6 +41,27 @@ test('parts.ports: a part requires ports of core parts alone, wants those of the
   );
 });
 
+for (const missing of ['core-tools', 'documents'])
+  test(`parts.compose: without ${missing} the daemon starts and the document tool names the missing part`, async (t) => {
+    const d = await wholeDaemon(t, [], { missing });
+    assert.equal(await d.host.need('compose'), 'ready');
+    const tool = d.host
+      .port('toolRegistry')
+      .all()
+      .find((x) => x.name === 'document');
+    assert.ok(tool);
+    const ctx = { space: 'personal' } as ToolContext;
+    const args =
+      missing === 'core-tools'
+        ? { kind: 'letter', title: 'Letter' }
+        : { kind: 'form', title: 'Form', file: 'form.pdf' };
+    await assert.rejects(tool.run('start', args, ctx), {
+      code: 'unsupported',
+      message: missing === 'core-tools' ? /file access/ : /document editor/,
+    });
+    assert.deepEqual(d.rows('SELECT id FROM documents'), []);
+  });
+
 for (const missing of ['core-tools', 'web'])
   test(`parts.transcripts: without ${missing} the tool still starts and says which source is unavailable`, async (t) => {
     const d = await wholeDaemon(t, [], { missing });

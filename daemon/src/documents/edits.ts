@@ -1,3 +1,4 @@
+import { XinuError } from '../errors.ts';
 import { wrong } from './limits.ts';
 import type { Condition } from './query/conditions.ts';
 import type { CellValue, TableRef } from './types.ts';
@@ -65,6 +66,34 @@ export const valuesOf = (c: LocalChange): CellValue[] =>
     : c.op === 'append'
       ? c.rows.flatMap((r) => Object.values(r))
       : [];
+
+/** Whether a value is a text that a spreadsheet would take for a formula. */
+export const beginsAsFormula = (v: unknown): boolean => typeof v === 'string' && v.startsWith('=');
+/**
+ * A value as a bot gives it. A text that begins like a formula has ' before it, as somebody types it in a spreadsheet; one
+ * without it is a formula, and never becomes a text in silence. `says`: what to do for a formula.
+ */
+export function typedValue<T>(v: T, says: string): T | string {
+  if (beginsAsFormula(v))
+    throw new XinuError(
+      'invalid_argument',
+      `"${String(v).slice(0, 80)}" is a formula. ${says}. For a text that begins so, put ' before it`,
+    );
+  return typeof v === 'string' && v.startsWith("'=") ? v.slice(1) : v;
+}
+const NO_FORMULA =
+  'None can be written into a sheet that is there yet: a formula of the rows above goes on by itself, and a new file can hold others (`create`)';
+/** The changes as they go into the file. */
+export const typedChanges = (changes: readonly CellChange[]): CellChange[] =>
+  changes.map((c): CellChange => {
+    if (c.op === 'set')
+      return { ...c, cells: c.cells.map((x) => ({ ...x, value: typedValue(x.value, NO_FORMULA) })) };
+    if (c.op !== 'append') return c;
+    const rows = c.rows.map((r) =>
+      Object.fromEntries(Object.entries(r).map(([name, v]) => [name, typedValue(v, NO_FORMULA)])),
+    );
+    return { ...c, rows };
+  });
 
 /** Cells that one edit may name (L45, "Interfaces"). */
 export const MOST_CELLS = 2_000;

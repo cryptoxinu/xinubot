@@ -125,17 +125,41 @@ test('leaks.kept: what is packed in another way is read, and what nobody can rea
   }
 
   // A PDF as our writer leaves it: words, a line that is none, and packed streams.
-  const pdf = (stream: Buffer): Buffer =>
+  const pdf = (...streams: Buffer[]): Buffer =>
     Buffer.concat([
       ...[Buffer.from('%PDF-1.7\n%'), Buffer.from([0x81, 0x81, 0x81, 0x81])],
-      ...[Buffer.from('\n\n4 0 obj\n<< /Length 9 >>\nstream\n'), stream],
-      Buffer.from('\nendstream\nendobj\n%%EOF'),
+      ...streams.flatMap((stream) => [
+        ...[Buffer.from('\n\n4 0 obj\n<< /Length 9 >>\nstream\n'), stream],
+        Buffer.from('\nendstream\nendobj'),
+      ]),
+      Buffer.from('\n%%EOF'),
     ]);
   const draws = (what: string | Buffer): Buffer => pdf(deflateSync(what));
   assert.deepEqual(found({ 'data/blobs/d': draws('BT (one) Tj ET') }), []);
   assert.deepEqual(found({ 'data/blobs/d': draws(`BT (${PRIVATE_ADDRESS}) Tj ET`) }), ['email data/blobs/d']);
   for (const what of [draws(Buffer.from([0, 7, 200])), pdf(Buffer.from([0x81, 0x82, 0x83]))])
     assert.deepEqual(found({ 'data/blobs/d': what }), ['opaque-file data/blobs/d']);
+
+  // With letters of its own it draws by codes, and says beside them what each stands for.
+  const hex = (n: number): string => n.toString(16).padStart(4, '0');
+  const drawnWith = (known: string, word: string): Buffer => {
+    const codes = [...word].map((c) => hex([...known].indexOf(c) + 1)).join('');
+    const list = [...known].map((c, i) => `<${hex(i + 1)}> <${hex(c.charCodeAt(0))}>`).join('\n');
+    const range = '1 begincodespacerange\n<0000><ffff>\nendcodespacerange';
+    return pdf(
+      ...[deflateSync(Buffer.from([0, 1, 0, 0, 0, 7, 200])), deflateSync(`BT <${codes}> Tj ET`)],
+      deflateSync(`begincmap\n${range}\n${known.length} beginbfchar\n${list}\nendbfchar\nendcmap`),
+    );
+  };
+  assert.deepEqual(found({ 'data/blobs/d': drawnWith('eno', 'one') }), []);
+  const known = [...new Set(PRIVATE_ADDRESS)].join('');
+  assert.deepEqual(found({ 'data/blobs/d': drawnWith(known, PRIVATE_ADDRESS) }), ['email data/blobs/d']);
+  assert.deepEqual(found({ 'data/blobs/d': drawnWith('no', 'one') }), ['opaque-file data/blobs/d']);
+  const plainly = Buffer.from(PRIVATE_ADDRESS).toString('hex');
+  assert.deepEqual(found({ 'data/blobs/d': draws(`BT <${plainly}> Tj ET`) }), ['email data/blobs/d']);
+  const title = Buffer.from(`\ufeff${PRIVATE_ADDRESS}`, 'utf16le').swap16().toString('hex');
+  const titled = Buffer.concat([draws('BT (one) Tj ET'), Buffer.from(`\n<< /Title <${title}> >>`)]);
+  assert.deepEqual(found({ 'data/blobs/d': titled }), ['email data/blobs/d']);
 
   // Of any size, and also when a zip holds it, or is cut.
   const small = brotliCompressSync(Buffer.from(`Write to ${PRIVATE_ADDRESS}\n`.repeat(40)));

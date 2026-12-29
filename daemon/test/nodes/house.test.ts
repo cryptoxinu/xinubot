@@ -299,7 +299,9 @@ test('daemon.house_node: an away lock tap waits and an unlock tap only asks on r
   await laptop.goes();
   await until('away again', () => placeOf(d) === 'away');
   const reply = await tap('unlocked');
-  assert.match(String((reply['outcomes'] as JsonObject[])[0]?.['words']), /ask for your signature/);
+  const words = (reply['outcomes'] as JsonObject[])[0]?.['words'];
+  assert.ok(typeof words === 'string');
+  assert.match(words, /ask for your signature/);
   await laptop.comes();
   await until('fresh request', () => cards(d).at(-1)?.body.ask?.kind === 'sign', 40_000);
   assert.equal(door.is('doorLock')['lockState'], 1);

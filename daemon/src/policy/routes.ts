@@ -240,12 +240,17 @@ async function placeIn(o: RouteParts, items: readonly Json[]): Promise<FoundPlac
     return undefined;
   const { kind, path } = item;
   if (kind !== 'folder' || typeof path !== 'string' || !path.startsWith('/')) return undefined;
+  let selected: string | undefined;
   try {
-    const found = Promise.try(() => look(path));
+    const found = Promise.try(() =>
+      look(path, typeof item['hostChoice'] === 'string' ? item['hostChoice'] : undefined, (id) => {
+        selected = id;
+      }),
+    );
     return await withDeadline(o.clock, PLACE_MS, found, () => new XinuError('timeout', 'no answer'));
   } catch (e) {
     o.log.error('policy.folder_place', e, {});
-    return { place: 'unknown' };
+    return { place: 'unknown', ...(selected && { hostChoice: selected }) };
   }
 }
 
@@ -401,7 +406,7 @@ function policyOf(
   const folders = r
     .prepare(
       `SELECT id AS folderId, space, label, path, access FROM folders
-       WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY label, id`,
+       WHERE revoked_at IS NULL ORDER BY label, id`,
     )
     .all()
     .map((f): Json => ({
