@@ -490,8 +490,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
            telegram_messages.attachment`.replace(/\s+/g, ' '),
     ...{ table: 'telegram_messages', kind: 'message', ids: 'tgm:', key: 'x.seq', at: 'x.at' },
     says: 'x.text',
-    remove: `UPDATE telegram_messages SET sender = '', chat_title = '', text = '', attachment = NULL
-             WHERE seq = :key`,
+    remove: `UPDATE telegram_messages SET sender = '', chat_title = '', text = '', attachment = NULL,
+               purged = 1 WHERE seq = :key`,
   },
   {
     ...{ name: 'folders.label folders.path folders.body', table: 'folders', kind: 'permission' },

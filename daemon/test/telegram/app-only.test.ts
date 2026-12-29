@@ -52,7 +52,12 @@ const STAYS = {
   'money that is kept': ['I have 41,300 dollars at Harbor Credit.'],
   'health that is only said': [
     ...['I was diagnosed with asthma last week.', 'My blood pressure is 150 over 95.', 'I am HIV positive.'],
-    ...['She put me on 20 mg of it.', 'The biopsy came back.', 'Ich bin schwanger.', 'Estoy embarazada.'],
+    ...[
+      'She put me on 20 mg of it.',
+      'I have news. The biopsy came back.',
+      'Ich bin schwanger.',
+      'Estoy embarazada.',
+    ],
   ],
   'money that is only said': [
     ...[
@@ -79,6 +84,10 @@ const GOES = [
     'Did you test the new lamp?',
     'What a healthy salad!',
   ],
+  // An amount, a topic or a number of that form is of nobody's health or money by itself.
+  ...['Can you bring 200 ml of cream?', 'I drank 200 ml of it.', 'We need 250 ml of milk and 3 eggs.'],
+  ...['Add 20 mg of saffron.', 'The test results of the build are green.', 'I make 12 cakes a day.'],
+  ...['The order is AB12 3456 7890 1234 5678.', 'The film is about cancer.'],
   ...['The bank of the river is lovely.', 'Your half is 24 dollars.', 'Shall we make 12 cakes?'],
 ];
 test('tg.app_only: health, money, whole digests and what an approval says stay in the app, and ordinary words go', (t) => {

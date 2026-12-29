@@ -15,7 +15,7 @@ import { setAccessManifest } from '../../../src/policy/registries.ts';
 import { emptyRegistries } from '../../../src/registry.ts';
 import type { AutomationId } from '../../../src/scheduler/automation.ts';
 import type { Tx } from '../../../src/store/index.ts';
-import { automation } from '../../support/automations.ts';
+import { automation, every } from '../../support/automations.ts';
 import { manifests } from '../../support/full-access.ts';
 import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
 import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
@@ -397,6 +397,7 @@ test('house.presence: the last of us leaves only when nobody is unknown, and the
 for (const [how, stop] of [
   ['switched off', (l, x, id) => l.lab.versions.disable(x, id)],
   ['held', (l, x, id) => void l.b.port('holds').add(x, id, 'owner')],
+  ['removed', (l, x, id) => l.lab.versions.remove(x, id, { bot: 'primary', by: 'owner', labels: NO_LABELS })],
 ] as [string, (l: RulesLab, x: Tx, id: AutomationId) => void][])
   test(`house.trouble: a rule that is ${how} between two tries asks no more, and what may stand open is told`, async (t) => {
     const l = await lab(t);
@@ -412,6 +413,44 @@ for (const [how, stop] of [
     assert.equal(l.acts().length, 1, 'no further try');
     assert.equal(l.notices().filter((n) => n.code === 'house_not_safe').length, 1);
   });
+
+const LOCKS: HouseRule['do'] = [{ part: prt(DOOR), ability: 'lock', value: 'locked' }];
+const unsafe = (l: RulesLab): string[] =>
+  l
+    .notices()
+    .filter((n) => n.code === 'house_not_safe')
+    .map((n) => n.text);
+const ASKED = /[Ff]ront door.*“Night” asked for it\./;
+
+test('house.trouble: when everything is paused between two tries, what may stand open is told at once, and nothing is locked an hour later', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', { when: MOTION, do: LOCKS });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1);
+  await l.b.port('engine').pause('owner');
+  await l.passes(1_000);
+  assert.equal(unsafe(l).length, 1);
+  assert.match(unsafe(l).join(), ASKED);
+  await l.passes(HOUR, 10 * MINUTE);
+  await l.b.port('engine').resume('owner');
+  await l.passes(2 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, unsafe(l).length], [1, 1]);
+});
+
+test('house.trouble: a rule of the clock that a crash cut off, and that is too late afterwards, tells what may stand open', async (t) => {
+  const l = await lab(t);
+  const slug = await l.on('Night', { when: null, do: LOCKS }, every('0 23 * * *'));
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  const due = l.lab.stored(slug).nextDueAt ?? 0;
+  await l.passes(due - l.b.clock.now() - 1_000, 10 * MINUTE);
+  await l.passes(2_000);
+  assert.equal(l.acts().length, 1);
+  await l.dies(13 * HOUR);
+  await l.passes(2 * MINUTE, 1_000);
+  assert.deepEqual([l.acts().length, unsafe(l).length], [1, 1]);
+  assert.match(unsafe(l).join(), ASKED);
+});
 
 test('house.trouble: a scene that a rule has set starts the rules that wait for it once, also when a restart cuts the rule off', async (t) => {
   const l = await lab(t);

@@ -77,7 +77,9 @@ import XinuSync
 
   // MARK: One page
 
-  @Test(.enabled(if: Size.target == Size.touch), arguments: LookSizes.all)
+  @Test(
+    .enabled(if: Size.target == Size.touch, "a page of the phone; runs on GitHub's Mac"),
+    arguments: LookSizes.all)
   func theBots(size: DynamicTypeSize) async throws {
     try await at {
       let scene = try await Scene(.scene("mac.work"))
@@ -178,7 +180,9 @@ import XinuSync
 
   // MARK: The first minutes
 
-  @Test(.enabled(if: Size.target == Size.touch), arguments: LookSizes.all)
+  @Test(
+    .enabled(if: Size.target == Size.touch, "a page of the phone; runs on GitHub's Mac"),
+    arguments: LookSizes.all)
   func thePairing(size: DynamicTypeSize) async throws {
     try await at {
       let demo = try await Demo(.unpaired, pace: .milliseconds(1))

@@ -67,8 +67,11 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed' | 'held' | 'disabled';
-  /** It says what is not safe now because of what was done already, so the owner hears it also when it was stopped meanwhile. */
+  over?: 'missed' | 'held' | 'disabled' | 'removed';
+  /**
+   * It says what is not safe now because of what was done already. So the owner hears it whatever has become of the
+   * automation or of what started it meanwhile.
+   */
   toldIfStopped?: true;
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
@@ -99,6 +102,8 @@ export interface JobParts {
   mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
+  /** Of a firing that had begun and does not go on: what is not safe because of that. Null: nothing. */
+  cutOff?(r: Reader, o: Occurrence): Pick<JobOutput, 'result' | 'card' | 'cards' | 'labels'> | null;
   /** In the transaction that ends the firing, with its card if it has one. */
   ended?(t: Tx, o: Occurrence, params: JsonObject, cardId: string | null): void;
   /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */
@@ -180,13 +185,7 @@ export interface TriggerParts {
     when: 'start' | 'delivery',
   ): StillTrue;
   /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
-  confirm?(
-    id: AutomationId,
-    a: Automation,
-    keys: readonly string[],
-    signal: AbortSignal,
-    onGone?: (key: string) => void,
-  ): Promise<StillTrue>;
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
   /** Whether whoever watches for these firings is here at all. Without it they are. */
   away?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): Away;
   /** What these firings are of, for the owner: a line each, made of what they have signed. */
@@ -277,12 +276,11 @@ export async function confirm(
   a: Automation,
   keys: readonly string[],
   signal: AbortSignal,
-  onGone?: (key: string) => void,
 ): Promise<StillTrue & { isGone: boolean }> {
   const parts = triggers.get(a.trigger.kind);
   const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
   if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
-  const now = await parts.confirm(id, a, fired, signal, onGone);
+  const now = await parts.confirm(id, a, fired, signal);
   const still = { ...now, keys: [...own, ...now.keys] };
   return { ...still, isGone: isNothing(still) };
 }

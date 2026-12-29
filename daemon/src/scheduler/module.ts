@@ -141,7 +141,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       const versions = new Versions(p, {
         ...{ proposals: () => h.port('proposals'), holds, tools, offersRefused: o.offersRefused ?? {} },
       });
-      const outcomes = new Outcomes(p, { holds, versions });
+      const outcomes = new Outcomes(p, { holds, versions, tools });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
       const alarms = new AlarmDesk(p, () => h.optional('reminderRows'));
       h.provide('alarms', alarms);
