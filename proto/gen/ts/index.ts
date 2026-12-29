@@ -115,6 +115,16 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DocId = string;
+
+/** A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left. */
+export interface PageArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export type FindId = string;
 
 export type NoticedId = string;
@@ -724,6 +734,34 @@ export interface OwnerSiteFill {
   keep: boolean;
 }
 
+/** All of the owner's own work in the background. */
+export interface PlanLeaveAll {
+  kind: "all";
+}
+
+/** One routine. */
+export interface PlanLeaveRoutine {
+  kind: "automation";
+  bot: string;
+  slug: string;
+}
+
+/** What may use a plan unasked (R-637, point 3). */
+export type PlanLeaveWork = PlanLeaveAll | PlanLeaveRoutine;
+
+/** Work that the owner did not just begin may use this plan, with so many turns a day (R-637). It replaces the one for the same plan and the same work. */
+export interface OwnerPlanLeave {
+  v: 1;
+  kind: "plan_leave";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  work: PlanLeaveWork;
+  turnsPerDay: number;
+}
+
 /** Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492). */
 export interface OwnerCodeSource {
   v: 1;
@@ -1246,7 +1284,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerHealthKinds | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerHealthKinds | OwnerPlanLeave | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -3004,6 +3042,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** A document that a bot composes (L51) has a new version or another state. */
+export interface DocumentChanged {
+  docId: DocId;
+  version: number;
+  state: "draft" | "finished" | "delivered";
+}
+
 /** Something the bot noticed changed. Ids and codes, and no text. */
 export interface FindChanged {
   findId: NoticedId;
@@ -3159,7 +3204,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "find";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "redact_review" | "file_handoff" | "document" | "find";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -3199,6 +3244,7 @@ export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cros
 export interface RecipientName {
   handle: string;
   name?: string;
+  kind?: "to" | "cc" | "bcc";
 }
 
 /** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
@@ -3376,6 +3422,7 @@ export interface FileCard {
   blob: Sha256;
   name: string;
   preview?: string;
+  note?: string;
   lost?: boolean;
 }
 
@@ -3816,6 +3863,76 @@ export interface ScreenHelpCard {
   computer: ComputerId;
   question: string;
   at?: LeaseId;
+}
+
+export interface RedactPage {
+  page: number;
+  picture: Sha256;
+}
+
+/** by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place. */
+export interface RedactPlace {
+  page: number;
+  area: PageArea;
+  by: "text" | "picture" | "owner";
+}
+
+/** Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it. */
+export interface RedactReviewCard {
+  jobId: FileJobId;
+  name: string;
+  digest: Sha256;
+  pages: RedactPage[];
+  places: RedactPlace[];
+  look?: number[];
+  answer?: "all";
+}
+
+/** A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made. */
+export interface FileHandoffCard {
+  jobId: FileJobId;
+  blob: Sha256;
+  name: string;
+  wanted: string;
+  why?: string;
+  app?: "acrobat" | "office";
+  opens: boolean;
+  returned?: ReturnedFile;
+  checked?: "passed" | "failed" | "none";
+  failed?: string[];
+}
+
+export interface ReturnedFile {
+  blob: Sha256;
+  name: string;
+}
+
+export interface DocumentFinding {
+  check: string;
+  page?: number;
+  detail: string;
+}
+
+/** A value that code took from its source. from: the source in words. */
+export interface DocumentField {
+  name: string;
+  value: string;
+  from: string;
+}
+
+/** One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed. */
+export interface DocumentCard {
+  docId: DocId;
+  version: number;
+  title: string;
+  finished: boolean;
+  digest?: Sha256;
+  format?: "pdf" | "docx" | "pptx";
+  note?: string;
+  comparedWith?: number;
+  pages: Sha256[];
+  findings: DocumentFinding[];
+  fields: DocumentField[];
 }
 
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
@@ -7813,7 +7930,6 @@ export interface ModelAllowRequest {
   trainsNot?: boolean;
   trainsNotIn?: Slug[];
   noExtraUse?: boolean;
-  planTurns?: number;
   payer?: SignInPayer;
 }
 
@@ -7850,7 +7966,6 @@ export interface ModelSignIn {
   trainsNot?: boolean;
   onlyPublic?: string[];
   noExtraUse?: boolean;
-  planTurns?: number;
   payer?: SignInPayer;
   payerAsk?: boolean;
   address?: string;
@@ -7864,6 +7979,54 @@ export interface ModelDoor {
   name: string;
   asks: ("key" | "address" | "name" | "plan")[];
   address?: string;
+}
+
+/** Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing. */
+export interface ModelLeave {
+  work: PlanLeaveWork;
+  name?: string;
+  turnsPerDay: number;
+  usedToday: number;
+}
+
+/** A model that can take over for this scope now. A paid key is named as such. */
+export interface ModelLeaveFallback {
+  work: PlanLeaveWork;
+  next: string;
+}
+
+/** A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now. */
+export interface ModelLeavePlan {
+  account: AccountId;
+  label: string;
+  says: string;
+  next?: string;
+  fallbacks?: ModelLeaveFallback[];
+  not?: string;
+  leaves: ModelLeave[];
+}
+
+/** A routine that can be allowed by itself. */
+export interface ModelLeaveRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+}
+
+/** `suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again. */
+export interface ModelLeavesAnswer {
+  plans: ModelLeavePlan[];
+  routines: ModelLeaveRoutine[];
+  suggested: number;
+  newDayAt: Millis;
+}
+
+/** Fewer turns than were signed, or with 0 none any more: that needs no signature. */
+export interface ModelLeaveLessRequest {
+  clientOpId: ClientOpId;
+  account: AccountId;
+  work: PlanLeaveWork;
+  turnsPerDay: number;
 }
 
 export interface ModelDoorsAnswer {
@@ -8405,10 +8568,53 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+export interface FolderFilesQuery {
+  space?: Slug;
+  q?: string;
+  folderId?: FolderId;
+  file?: string;
+  version?: string;
+  offset?: number;
+}
+
+export interface FolderMatch {
+  folderId: FolderId;
+  label: string;
+  file: string;
+  size: number;
+  modifiedAt: Millis;
+  version: string;
+}
+
+export interface FolderFilesPage {
+  files: FolderMatch[];
+  choices?: FolderInfo[];
+  chunk?: string;
+  sha256?: Sha256;
+}
+
+export interface SentItem {
+  id: string;
+  space: Slug;
+  bot: Slug;
+  threadId: ThreadId;
+  cardId?: CardId;
+  what: string;
+  recipient: string;
+  at: Millis;
+  authority: string;
+  result: string;
+  receipt?: string;
+  undoUntil?: Millis;
+}
+
 export interface ErrandsQuery {
   space?: Slug;
   before?: Millis;
   beforeId?: ErrandId;
+  sent?: "all";
+  cursor?: string;
+  q?: string;
   limit?: number;
 }
 
@@ -8433,6 +8639,7 @@ export interface ErrandEntry {
 
 export interface ErrandsAnswer {
   errands: ErrandEntry[];
+  sent?: SentItem[];
   more: boolean;
 }
 
@@ -8821,16 +9028,17 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
-/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone. */
 export interface DocsStartParams {
   jobId: FileJobId;
   step: string;
-  op: "render" | "read" | "ocr" | "print";
+  op: "render" | "read" | "ocr" | "print" | "rebuild";
   files: string[];
   pages?: DocsPage[];
   dpi?: number;
   edge?: number;
   form?: "raw" | "png";
+  places?: boolean;
   languages?: string[];
 }
 
@@ -8838,6 +9046,7 @@ export interface DocsPage {
   file: number;
   page: number;
   turn?: number;
+  areas?: PageArea[];
 }
 
 export interface DocsJobParams {
@@ -9474,6 +9683,8 @@ export interface FileStat {
   kind: string;
   size: number;
   modifiedAt: Millis;
+  version?: string;
+  mode?: number;
   sha256?: Sha256;
 }
 
@@ -9481,6 +9692,7 @@ export interface FileStat {
 export interface FileListParams {
   place?: Place;
   depth?: number;
+  offset?: number;
   limit?: number;
 }
 
@@ -10442,6 +10654,7 @@ export type EventFrame =
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
+  | (EventFields & { type: "document.changed"; payload: DocumentChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "find.changed"; payload: FindChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -10495,6 +10708,9 @@ export type CardRecord =
   | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
   | (CardFields & { kind: "call"; body: CallCard })
+  | (CardFields & { kind: "redact_review"; body: RedactReviewCard })
+  | (CardFields & { kind: "file_handoff"; body: FileHandoffCard })
+  | (CardFields & { kind: "document"; body: DocumentCard })
   | (CardFields & { kind: "find"; body: FindCard });
 
 /** The events that are stored in `events`. */
@@ -10539,6 +10755,7 @@ export interface EventPayloads {
   "automation.changed": AutomationChanged;
   "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
+  "document.changed": DocumentChanged;
   "record.changed": RecordChanged;
   "find.changed": FindChanged;
   "view.changed": ViewChanged;
@@ -10571,7 +10788,7 @@ export interface LiveEventPayloads {
   "notes.asked": NotesAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","document.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","notice_pending","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -10651,6 +10868,7 @@ export const ROUTES = {
   "POST /mandates/confirm": {"method":"POST","path":"/mandates/confirm","auth":"device","approvalKey":["mandate","grant"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /mandates/{id}/shrink": {"method":"POST","path":"/mandates/{id}/shrink","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /mandates/{id}/stop": {"method":"POST","path":"/mandates/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /folders": {"method":"GET","path":"/folders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /folders/{id}/close": {"method":"POST","path":"/folders/{id}/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -10767,6 +10985,9 @@ export const ROUTES = {
   "GET /models/picker": {"method":"GET","path":"/models/picker","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/automatic": {"method":"POST","path":"/models/automatic","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/allow": {"method":"POST","path":"/models/allow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/leaves": {"method":"GET","path":"/models/leaves","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /models/leaves": {"method":"PUT","path":"/models/leaves","auth":"device","approvalKey":["plan_leave"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /models/leaves/less": {"method":"POST","path":"/models/leaves/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /models/doors": {"method":"GET","path":"/models/doors","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/doors/{id}": {"method":"POST","path":"/models/doors/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/sign-ins/{id}": {"method":"POST","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

@@ -309,7 +309,6 @@
             state.signIns[at].spaces = (before + asked.spaces.filter { !before.contains($0) })
               .filter { asked.without?.contains($0) != true }
             if !asked.spaces.isEmpty { Self.confirm(&state.signIns[at], asked, had: before) }
-            if let turns = asked.planTurns { state.signIns[at].planTurns = turns }
             if asked.noExtraUse == true { state.signIns[at].noExtraUse = true }
             Self.show(&state, state.signIns[at])
           }
@@ -354,7 +353,6 @@
         state: isPlan ? .signedOut : .needsKey,
         text: isPlan ? "Nobody is signed in" : "Waits for its key", spaces: [])
       if isPlan {
-        made.planTurns = 0
         made.trainingAsk = "Training on my content is off in that account"
         made.trainingWhere = "In the app of the company: Settings, then Data controls."
         made.extraUseAsk =
@@ -411,7 +409,6 @@
         (signIn.state, signIn.text) = (.waiting, "Waits for you to sign in")
         // What was said of the account before is not said of the one that comes.
         (signIn.trainsNot, signIn.noExtraUse) = (nil, nil)
-        signIn.planTurns = 0
         signIn.verificationUrl = "https://signin.example.com/device"
         if signIn.vendor == "openai" {
           signIn.userCode = "WXYZ-1234"
@@ -435,6 +432,26 @@
     }
 
     // MARK: What there is
+
+    /// What work in the background may use of the one plan.
+    public static func leaves(now: Date) -> ModelLeavesAnswer {
+      let newDay = Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
+      return ModelLeavesAnswer(
+        plans: [
+          ModelLeavePlan(
+            account: "acc_openai", label: "ChatGPT plan",
+            says:
+              "OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account.",
+            fallbacks: [
+              ModelLeaveFallback(work: .all(PlanLeaveAll()), next: "Haiku 5.5 with a paid key")
+            ],
+            leaves: [ModelLeave(work: .all(PlanLeaveAll()), turnsPerDay: 20, usedToday: 6)])
+        ],
+        routines: [
+          ModelLeaveRoutine(bot: "mara", slug: "morning-brief", name: "Morning brief"),
+          ModelLeaveRoutine(bot: "poppy", slug: "watch-prices", name: "Watch prices"),
+        ], suggested: 20, newDayAt: newDay.millis)
+    }
 
     public static let doors = [
       ModelDoor(id: "claude-plan", name: "Claude", asks: [.plan]),

@@ -131,6 +131,8 @@ export class ToolDoor {
         const args = objectOf(params['arguments'] ?? {});
         if (typeof name !== 'string' || args === null)
           return refused(-32602, 'one tool and one object of arguments');
+        if (typeof id !== 'string' && typeof id !== 'number')
+          return refused(-32600, 'a request id is required');
         if (!this.#active) return refused(-32600, 'there is no turn');
         const request = this.#calls.run(id, name, args, () => this.#use(name, args));
         if (request === null) return refused(-32600, 'this request does not belong to this turn');

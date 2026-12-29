@@ -5,12 +5,11 @@ import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { readRun } from '../../../src/engine/rows.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
-import { rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
 import type { Pins } from '../../../src/runtime/claude-plan/install.ts';
 import { codexPlanModule } from '../../../src/runtime/codex-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { asksCheckpoint, checkpoint } from '../../support/checkpoints.ts';
-import { type Lab, NEXT, SECOND, act, lab, send, signIn } from '../../support/codex-lab.ts';
+import { type Lab, NEXT, SECOND, act, asClaudePlan, lab, send, signIn } from '../../support/codex-lab.ts';
 import { signed, until } from '../../support/engine-start.ts';
 import { type FakeCodexOptions, type Play, limitsAt } from '../../support/fake-codex.ts';
 import { textOf } from '../../support/loop-lab.ts';
@@ -117,22 +116,6 @@ test('codex.whole: a plan at its limit that only this talk was given says so on 
   assert.equal(d.codex.starts.length, starts, 'the plan is not asked');
 });
 
-/** Makes the sign-in of `other` one at a Claude plan, at which the owner has signed in and for whose bill they signed. */
-function asClaudePlan(d: Lab): void {
-  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'other'");
-  const models = [{ id: 'second', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
-  const provider = { slug: 'other', kind: 'plan_login', runtime: 'claude', models };
-  const id = String(row?.['id']);
-  const [entry] = d.rows("SELECT value, created_at FROM policy_items WHERE key = 'personal/other'");
-  const billing = { plan: true, overage: false, account: id };
-  const value = { ...(JSON.parse(String(entry?.['value'])) as JsonObject), billing };
-  const at = Number(entry?.['created_at']);
-  d.store.tx((tx) => {
-    signed(tx, { kind: 'provider_entry', key: 'personal/other', value, at, version: 2 });
-    rememberAccount(tx, id, { email: 'owner@example.test', organization: 'Acme' }, 0);
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), id]);
-  });
-}
 const choose = (d: Lab, id: string, ...refs: JsonObject[]): Promise<JsonObject> =>
   d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice: fixed(...refs) });
 
@@ -596,4 +579,14 @@ test('codex.whole: the door says where the sign-in stands, and signing out ends 
   assert.equal((await act(d, d.account, 'sign_out')).state, 'signed_out');
   assert.equal(door.signIn(d.account).step, 'signed_out');
   assert.match((await send(d, 'Hello')).said, /From your next model/);
+});
+
+test('codex.first_empty: a missing first list keeps the built-in choices and tells Health', async (t) => {
+  const d = await lab(t, { models: [] });
+  const r = await signIn(d);
+  assert.equal(r.state, 'works', JSON.stringify(r));
+  assert.match(JSON.stringify(await d.phone.call('GET', '/health')), /built-in list/);
+  const answer = await send(d, 'Is the program answering?');
+  assert.equal(answer.state, 'succeeded');
+  assert.ok(d.codex.heard.includes('Is the program answering?'));
 });

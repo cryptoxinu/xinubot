@@ -14,7 +14,6 @@ import { Catalogue } from './catalogue.ts';
 import { Chain } from './chain.ts';
 import { FallbackClient } from './client.ts';
 import { control } from './control.ts';
-import { applyPlanWork, planWords } from './plan-work.ts';
 import { calledInEntry, checkEntry, entryWords, noteKey } from './entry.ts';
 import { Covering } from './every-model.ts';
 import { Health, modelFaults } from './health.ts';
@@ -90,15 +89,8 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const wires = o.wires ?? RELEASED;
       const profiles = new Profiles(store, wires, list);
       onPolicyChange('provider_entry', {
-        check: (t, item) => {
-          checkEntry(item.value);
-          planWords(t, item, profiles, isHosted(h));
-        },
-        words: (r, item) => [
-          ...entryWords(r, item, { profiles, list }),
-          ...planWords(r, item, profiles, isHosted(h)),
-        ],
-        after: (t, items, _device, before) => applyPlanWork(t, items, before, clock.now()),
+        check: (_, { value }) => checkEntry(value),
+        words: (r, item) => entryWords(r, item, { profiles, list }),
         called: (_, key) => calledInEntry(key, { profiles, list }),
       });
       const breakers = new Breakers(store, clock);

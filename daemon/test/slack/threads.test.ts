@@ -113,6 +113,11 @@ test('slack.long_thread: a draft of an answer has the first message, the one it 
   assert.ok(e.text.includes(`[${1500 - shown.length} messages are left out here]`));
   assert.ok(e.text.length <= TOKENS * 3 + 200, `${e.text.length}`);
   assert.equal(e.newest.id, replies.at(-1)?.ts, 'the newest is the newest that stands in Slack');
+  // An answer goes into the same thread, whichever message was named.
+  assert.deepEqual(e.answer, {
+    ref: ref(replies.at(-1)?.ts ?? ''),
+    people: [{ handle: 'C0TEAM', kind: 'to' }],
+  });
   assert.equal(e.unanswered.length, 1501, 'the question check reads past the gap in the excerpt');
 
   // One in the middle, which neither the first page nor the newest have.

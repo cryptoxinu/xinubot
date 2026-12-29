@@ -146,18 +146,13 @@ export function judgeBy(h: Host, call: WriterParts, finds: Finds): Judge {
       ratio: (p, m) => b.ratio(p, m),
     };
   };
-  // The owner's scheduled look, never a job fired by a sender. Mail is untrusted data only. This
-  // accounting row is born ended, with no engine turn, tools or conversation of its own.
+  /** What is spent belongs to a run. This one never worked, and is over as it is made: nobody's (R-491). */
   const runOf = new Map<string, OneCall>();
   const parts: WriterParts = {
     ...call,
     budget: () => ({ ...beside(), quiet: beside }),
     // Nobody waits for it, so a sign-in on the owner's own plan is asked only where they have signed for that.
-    chain: async (of) => {
-      const scope = { ...of, id: runOf.get(of.space)?.runId ?? '' };
-      const pick = h.optional('pickModels');
-      return pick === null ? call.chain(scope) : (await pick('background', scope)).chain;
-    },
+    chain: (of) => call.chain({ ...of, id: runOf.get(of.space)?.runId ?? '' }),
   };
   const run = (space: string): OneCall | null => {
     const known = runOf.get(space);
@@ -171,9 +166,9 @@ export function judgeBy(h: Host, call: WriterParts, finds: Finds): Judge {
       if (threadId === null) return null;
       const [runId, bot] = [idMaker(h.clock)('run'), primaryOf(t)];
       t.prepare(
-        `INSERT INTO runs (id, root_id, thread_id, bot, space, source, origin, mode, attended, state, model, lane, budget_micro,
+        `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
            spent_micro, generation, created_at, ended_at)
-         VALUES (?1, ?1, ?2, ?3, ?4, 'automation', 'owner', 'ask', 0, 'succeeded', '', 'native', 0, 0, 0, ?5, ?5)`,
+         VALUES (?1, ?1, ?2, ?3, ?4, 'automation', 'ask', 0, 'succeeded', '', 'native', 0, 0, 0, ?5, ?5)`,
       ).run([runId, threadId, bot, space, h.clock.now()]);
       const made = { runId, bot, space, threadId };
       runOf.set(space, made);
@@ -188,16 +183,30 @@ export function judgeBy(h: Host, call: WriterParts, finds: Finds): Judge {
       ...{ spaces: [space], private: true, untrusted: true, privateSources: [] },
     };
     try {
-      const answer = await askOnce(
-        parts,
-        of,
-        {
-          plan: (ref) => h.optional('modelControl')?.runtimeOf(ref) ?? null,
-          ...{ system: SYSTEM, body: askedAs(items), output: OUTPUT, labels },
-          ...{ maxOutputTokens: MOST_OUTPUT, ms: JUDGE_MS },
-        },
+      const body = askedAs(items);
+      const planned = await h.optional('noticeOnPlan')?.({
+        threadId: of.threadId,
+        bot: of.bot,
+        space,
         signal,
-      );
+        system: SYSTEM,
+        body,
+        ms: JUDGE_MS,
+      });
+      const answer =
+        planned !== undefined
+          ? planned
+          : signal.aborted
+            ? null
+            : await askOnce(
+                parts,
+                of,
+                {
+                  ...{ system: SYSTEM, body, output: OUTPUT, labels },
+                  ...{ maxOutputTokens: MOST_OUTPUT, ms: JUDGE_MS },
+                },
+                signal,
+              );
       return answer === null ? nobody : verdictsIn(answer, items);
     } catch (e) {
       // What is sure is told without it, and the rest is asked again later.

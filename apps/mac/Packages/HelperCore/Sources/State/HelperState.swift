@@ -67,6 +67,7 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// By key id. A record is never removed once the key was active, so no id comes back.
   public var keys: [String: ApprovalKey] = [:]
   public var switches: Set<String> = []
+  var chosenFolders: [ChosenFolders.Choice]?
   /// By `UsedApproval` name: key id and nonce.
   public var used: [String: UsedApproval] = [:]
   public var grantUses: [String: Int] = [:]

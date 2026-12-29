@@ -147,6 +147,10 @@ struct PhoneShell: View {
       stage.pageSurface = nil
       stage.open(nil)
       showsYou = false
+      if route.surface == Stage.folderSurface {
+        go(.folder)
+        return
+      }
       if path.last != .surface(route) { go(.surface(route)) }
     }
     .onChange(of: stage.rule) { _, rule in

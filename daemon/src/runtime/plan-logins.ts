@@ -46,7 +46,10 @@ export interface PlanLoginParts {
 
 /** For whoever still wants to work with a sign-in that is gone. Its form hands the message on to the next model. */
 export const signedOut = (): XinuError =>
-  new XinuError('provider_quota', 'you signed out of this plan, so it stopped here', { ownText: true });
+  new XinuError('provider_auth', 'You signed out of this plan, so the work stopped here.', {
+    ownText: true,
+    reason: 'plan_signed_out',
+  });
 
 /** Since when a sign-in is on its way out. The note goes with the last of what is kept of it. */
 const leavingKey = (account: string): string => `${LEAVING}${account}`;

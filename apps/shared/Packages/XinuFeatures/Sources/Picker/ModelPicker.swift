@@ -12,6 +12,7 @@ protocol PickerHost: AnyObject, Sendable {
   var canApprove: Bool { get }
   func modelPicker(_ query: ModelPickerQuery) async throws -> ModelPickerAnswer
   func modelDoors() async throws -> ModelDoorsAnswer
+  func modelLeaves() async throws -> ModelLeavesAnswer
   func policy() async throws -> PolicyNow
   func botNames() async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue
@@ -366,7 +367,6 @@ struct ModelAllow {
   /// The same where it is so for some of the spaces only.
   var trainsNotIn: [Slug]?
   var noExtraUse = false
-  var planTurns: Int?
   /// Who pays for it, where the bots are on the computer of another person (R-248).
   var payer: SignInPayer?
 
@@ -380,7 +380,6 @@ struct ModelAllow {
     if automatic { body["automatic"] = .bool(true) }
     if let trainsNot { body["trainsNot"] = .bool(trainsNot) }
     if let trainsNotIn { body["trainsNotIn"] = .array(trainsNotIn.map(JSONValue.string)) }
-    if let planTurns { body["planTurns"] = .integer(Int64(planTurns)) }
     if noExtraUse { body["noExtraUse"] = .bool(true) }
     if let payer { body["payer"] = .string(payer.rawValue) }
     return body

@@ -1,6 +1,6 @@
 import type { ErrorBody, Needs } from '@xinu/proto';
 import type { RunContext } from '../engine/types.ts';
-import type { AttemptGate, ContextPolicy, ModelRef, Skipped, TokenUsage } from '../models/types.ts';
+import type { ModelRef, Skipped, TokenUsage } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolExecutor } from '../tools/types.ts';
@@ -73,22 +73,7 @@ export type RuntimeEvent =
  * One instance for each session. `send` yields the events of one turn and ends with `done`, except that a `waiting`
  * ends it too. `interrupt` makes a turn under way end with `interrupted`. It throws only `LegEnded`, which it passes on.
  */
-export interface QuietRequest {
-  runId: string;
-  threadId: string;
-  ref: ModelRef;
-  policy: ContextPolicy;
-  system: string;
-  body: string;
-  signal: AbortSignal;
-  budget: AttemptGate;
-  stepId: string;
-  available: () => boolean;
-}
-
 export interface AgentRuntime {
-  /** One background question, no tools or history, on a signed leave. */
-  quiet?(q: QuietRequest): Promise<string | null>;
   start(spec: SessionSpec): Promise<SessionHandle>;
   send(input: TurnInput): AsyncIterable<RuntimeEvent>;
   /** What the owner sent while a turn is under way. The next request of the turn carries it. */

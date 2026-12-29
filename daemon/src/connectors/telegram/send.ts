@@ -31,8 +31,13 @@ const isText = (t: SendTarget): t is TextTarget => t.channel === 'text';
 const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
 /** What a grant could name. The floor asks for each message all the same (rule 7). */
-export const telegramSubjects = (target: JsonObject): Subject[] =>
-  sendSubjects(target as unknown as SendTarget);
+export function telegramSubjects(target: JsonObject): Subject[] {
+  const to = target as unknown as SendTarget;
+  const subjects = sendSubjects(to);
+  if (isText(to) && to.participants.length === 1 && to.participants[0] === to.chat)
+    subjects.push({ kind: 'conversation', account: to.account, conversation: to.chat });
+  return subjects;
+}
 export const telegramFacts =
   (p: Pick<SendParts, 'store'>) =>
   (target: SendTarget): Promise<SendFacts> =>

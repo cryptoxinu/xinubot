@@ -5,7 +5,8 @@ import { endQuestions } from '../../gateway/asked.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
-import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './for-answer.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -25,21 +26,6 @@ export interface QuestionPort {
   /** Reads the answer for what was missing, and says what is known now. */
   answered(ctx: ToolContext, answer: string): Promise<TaskAnswer | null>;
 }
-/** For a run that began by itself: the next one of its kind asks again, and must not find this one still waiting. */
-const UNATTENDED_MS = 24 * 60 * 60_000;
-const NO_END = Number.MAX_SAFE_INTEGER;
-/**
- * The wait of a run for the answer to its question on that card. What the owner has asked for waits until they answer, write something
- * else or stop it: no time takes a question from them, however long they were away.
- */
-export const forAnswer = (
-  ctx: Pick<ToolContext, 'clock' | 'attended'>,
-  card: string,
-): ToolWait & { needs: 'question' } => ({
-  needs: 'question',
-  card,
-  expiresAt: ctx.attended ? NO_END : ctx.clock.now() + UNATTENDED_MS,
-});
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
@@ -52,7 +38,7 @@ export function askOwnerTool(o: {
   return {
     name: 'ask_owner',
     description:
-      'Ask once and wait. Answers grant no approval. List needs in missing. Use screen_help for help on your computer.',
+      'Ask once and wait. Answers grant no approval. List needs in missing. For computer help use screen_help.',
     load: 'always',
     operations: {
       ask: {
@@ -164,6 +150,8 @@ export function closeQuestions(t: Tx): void {
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
+           OR c.kind IN ('redact_review', 'file_handoff') AND NOT EXISTS (
+             SELECT 1 FROM file_jobs j WHERE j.id = c.body ->> '$.jobId' AND j.ended_at IS NULL)
            OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
          AND c.state = 'open' AND r.ended_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)

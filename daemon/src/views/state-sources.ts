@@ -7,6 +7,7 @@ import { dayStart } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
+import { visibleInHealth } from '../runtime/antigravity-plan/open.ts';
 import type { Host } from '../host.ts';
 import { type Row, THREAD_OF_PROPOSAL, cardRecord, cardWaits } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -343,9 +344,12 @@ const STATES: Readonly<Record<string, string>> = {
 
 function readHealth(_: JsonObject, { host, space }: SourceContext): Promise<Read | null> {
   return Promise.try(() => {
-    const own = host.optional('healthParts')?.components() ?? [];
+    const own = (host.optional('healthParts')?.components() ?? []).filter((c) =>
+      visibleInHealth(c.component),
+    );
     const modules = host
       .health()
+      .filter((m) => visibleInHealth(m.module))
       .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module));
     const trouble = host.optional('pushStatus')?.trouble() ?? null;
     const rows = host.store.readTx((r) => [
@@ -390,6 +394,8 @@ function healthRow(component: string, name: string, state: string, part: Part, d
 const KINDS: Readonly<Record<string, string>> = {
   question: 'Questions',
   screen_help: 'Help at a screen',
+  redact_review: 'Places to black out',
+  file_handoff: 'Files to take over',
   draft: 'Drafts',
   approval: 'Approvals',
   challenge: 'Checks at a site',

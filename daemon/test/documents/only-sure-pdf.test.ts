@@ -70,7 +70,7 @@ test('signs.pdf: no text that reads as a signature comes into a field of a form 
   for (const text of [`/s/ ${NAME}`, `All is well. /s/ ${NAME}`, `Digitally signed by ${NAME}`]) {
     await refuses(
       fill(old, { q1: text }),
-      /reads as a signature, which only the owner fills in/,
+      /reads as a signature, which goes in when the owner tells you to sign/,
       'needs_app',
     );
     // The checker, with a writer that lets it through.

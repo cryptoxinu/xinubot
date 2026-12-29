@@ -1,3 +1,4 @@
+import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
 import assert from 'node:assert/strict';
 import {
   existsSync,
@@ -489,7 +490,7 @@ test('codex.sign_out: a start that is under way ends too, once, and makes no fol
   const slow = held();
   x.codex.o.before = (m) => (m === 'start' ? slow.until : undefined);
   const late = x.codex.starts.length;
-  const talk = assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
+  const talk = assert.rejects(x.signs.start(start()), { code: 'provider_auth' });
   const out = x.plans.signOut(ACCOUNT);
   delete x.codex.o.before;
   slow.go();
@@ -503,7 +504,7 @@ test('codex.sign_out: a start that is under way ends too, once, and makes no fol
   await decided(x);
   x.codex.o.before = (m) => (m === 'account/logout' ? stuck.until : undefined);
   const again = x.plans.signOut(ACCOUNT);
-  await assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
+  await assert.rejects(x.signs.start(start()), { code: 'provider_auth' });
   stuck.go();
   await again;
 });
@@ -585,7 +586,7 @@ test('codex.sign_out: when OpenAI did not hear of it nothing uses the login, and
     await assert.rejects(x.plans.signOut(ACCOUNT), { code: 'provider_error' });
     assert.equal(count(x, 'account/logout'), n);
     assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out', isLeaving: true });
-    await assert.rejects(x.signs.start(start()), { code: 'provider_quota' });
+    await assert.rejects(x.signs.start(start()), { code: 'provider_auth' });
     // The login is what it takes to end the login, and the program had taken its own away.
     assert.deepEqual(readdirSync(join(x.logins, ACCOUNT)), ['auth.leaving']);
   }
@@ -641,4 +642,18 @@ test('codex.restore: a login that lies there still after a restore is ended at a
   assert.deepEqual(readdirSync(x.logins), [], 'whatever OpenAI has heard, as nobody waits for it');
   await x.signs.sweep();
   assert.equal(count(x, 'account/logout'), 1);
+});
+
+test('codex.restore_grant: with no login files only the same owner keeps the grant', async (t) => {
+  for (const email of ['other@example.test', 'owner@example.test']) {
+    const x = lab(t, { account: null });
+    x.store.tx((t) => rememberAccount(t, ACCOUNT, { email, organization: 'Personal' }, 0));
+    const leaves = new PlanLeaves({ store: () => x.store, clock: x.clock, isHosted: () => false });
+    leaves.grant({ account: ACCOUNT, work: 'all', turnsPerDay: 20 });
+    x.store.tx((tx) => tx.prepare("UPDATE accounts SET state='needs_sign_in'").run([]));
+    await x.signs.begin(ACCOUNT);
+    await decided(x);
+    const live = x.store.readTx((r) => r.prepare('SELECT id FROM plan_leaves WHERE ended_at IS NULL').all());
+    assert.equal(live.length, email === 'owner@example.test' ? 1 : 0, email);
+  }
 });

@@ -74,7 +74,7 @@ test('plan_leave_notice.vendor: a vendor refusal ends the leave and tells the ow
   const cards = stoppedCards(s);
   assert.equal(cards.length, 1);
   assert.equal(cards[0]?.code, 'plan_leave_stopped:acc_a');
-  assert.match(cards[0]?.text ?? '', /stopped.*sign a new leave/i);
+  assert.match(cards[0]?.text ?? '', /stopped.*allow it again/i);
   assert.deepEqual(leaveOf(s, 'acc_a'), { by: 'vendor', ended: true });
   // The same cause again finds the leave already ended, so no second card goes up.
   pl.end('acc_a', 'vendor');
@@ -142,7 +142,7 @@ test('plan_leave_notice.sign_in_card: an open sign-in card carries the sentence,
   pl.end(acc, 'vendor');
   // No separate plan_leave_stopped notice: the sign-in card the owner already has carries the sentence instead.
   assert.equal(stoppedCards(s).length, 0);
-  assert.match(signInReason(s, acc) ?? '', /stopped too.*sign a new leave/i);
+  assert.match(signInReason(s, acc) ?? '', /stopped too.*allow it again/i);
   // A second end on the same account does not append the sentence twice.
   const before = signInReason(s, acc);
   pl.grant({ account: acc, work: 'primary/shop', turnsPerDay: 5 });

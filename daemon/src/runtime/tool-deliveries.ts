@@ -9,7 +9,6 @@ export class ToolDeliveries<T> {
     this.#open = true;
   }
 
-  readonly #past = new Set<string | number>();
   readonly #now = new Map<
     string | number,
     { request: { name: string; args: JsonObject }; outcome: Promise<T> }
@@ -17,18 +16,16 @@ export class ToolDeliveries<T> {
 
   end(): void {
     this.#open = false;
-    for (const id of this.#now.keys()) this.#past.add(id);
     this.#now.clear();
   }
 
   run(id: unknown, name: string, args: JsonObject, execute: () => Promise<T>): Promise<T> | null {
     if (!this.#open) return null;
-    if (typeof id !== 'string' && typeof id !== 'number') return null;
-    if (this.#past.has(id)) return null;
+    if (typeof id !== 'string' && typeof id !== 'number') return execute();
     const request = { name, args };
     const seen = this.#now.get(id);
     if (seen !== undefined) return isDeepStrictEqual(seen.request, request) ? seen.outcome : null;
-    if (this.#past.size + this.#now.size >= 4096) return null;
+    if (this.#now.size >= 4096) return null;
     const outcome = execute();
     this.#now.set(id, { request: structuredClone(request), outcome });
     return outcome;

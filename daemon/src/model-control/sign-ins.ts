@@ -1,4 +1,3 @@
-import { currentLeave } from '../models/plan-work.ts';
 import type { ModelDoor, ModelDoorRequest, ModelSignIn, ModelSignInRequest } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import { changeRow, insertRow } from '../connections/rows.ts';
@@ -189,7 +188,6 @@ export class SignIns {
       ...(trainsNot ? { trainsNot } : {}),
       ...(onlyPublic.length === 0 ? {} : { onlyPublic }),
       ...(isPlanOnly ? { noExtraUse: true } : {}),
-      ...(x.runtime !== null && !this.#o.isHosted() ? { planTurns: currentLeave(r, x.id).turns } : {}),
       ...this.#paid(r, x),
       ...(address === undefined ? {} : { address }),
       usedBy: this.#usedBy(r, x),
@@ -273,7 +271,7 @@ export class SignIns {
         return { state: 'waiting', text, ...given(s, 'verificationUrl', 'userCode', 'takesCode') };
       }
       case 'signed_in': {
-        if (door.runtime !== 'claude' && door.models(id).length === 0)
+        if (door.runtime === 'antigravity' && door.models(id).length === 0)
           return { state: 'failed', text: 'Signed in. The plan models are not available now.' };
         const who = given(s, 'plan', 'email');
         const room = door.room(id);

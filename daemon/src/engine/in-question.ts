@@ -26,7 +26,8 @@ const WORDS = `WITH strange (id, out_run, out_session) AS MATERIALIZED (
     SELECT m.thread_id, m.run_id, m.created_at, d.out_run, d.out_session FROM strange d CROSS JOIN messages m ON m.device_id = d.id
       WHERE m.role = 'owner'
     UNION ALL SELECT c.thread_id, c.run_id, c.resolved_at, d.out_run, d.out_session FROM strange d
-      CROSS JOIN cards c ON c.resolved_by = d.id WHERE c.kind IN ('question', 'secret_form', 'draft'))
+      CROSS JOIN cards c ON c.resolved_by = d.id
+      WHERE c.kind IN ('question', 'secret_form', 'redact_review', 'file_handoff', 'draft'))
   SELECT w.*, r.root_id AS root FROM said w LEFT JOIN runs r ON r.id = w.run`;
 
 /**

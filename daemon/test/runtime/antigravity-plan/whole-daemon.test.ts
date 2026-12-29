@@ -12,7 +12,7 @@ import { Finds } from '../../../src/finders/book.ts';
 import { judgeBy } from '../../../src/finders/judge.ts';
 import { callParts } from '../../../src/tasks/teach/call-parts.ts';
 import { keptRows } from '../../../src/runtime/plan-kept.ts';
-import { sign } from '../../support/two-models.ts';
+import type { JsonObject, ModelLeavesAnswer } from '@xinu/proto';
 import { readRun } from '../../../src/engine/rows.ts';
 import { NOT_HERE } from '../../../src/installation/payer.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
@@ -187,7 +187,14 @@ test('antigravity.whole: a Google plan brought to a hosted installation stays un
   assert.ok(!(await doors(d)).doors.some((door) => door.id === 'antigravity-plan'));
   await assert.rejects(act(d, account, 'start'), { code: 'unsupported', message: new RegExp(NOT_HERE) });
   await assert.rejects(
-    d.phone.change('POST', '/models/allow', { profile: account, spaces: ['personal'], planTurns: 3 }),
+    d.phone.change('PUT', '/models/leaves', {
+      authority: d.phone.own({
+        kind: 'plan_leave',
+        account,
+        work: { kind: 'all' },
+        turnsPerDay: 3,
+      }) as unknown as JsonObject,
+    }),
   );
   assert.equal(fetched(), 0);
 });
@@ -275,19 +282,6 @@ test('antigravity.whole: a lost sign-in shows one card, and the picker says so',
   assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in' AND state = 'open'").length, 1);
 });
 
-/** Lets time go by in the steps of a computer that is awake, until the run rests. */
-async function untilRests(d: Lab, run: string, most: number): Promise<number> {
-  const STEP = 5_000;
-  let passed = 0;
-  const isOver = () =>
-    !['queued', 'running'].includes(String(d.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state']));
-  while (!isOver() && passed < most) {
-    await d.waited(STEP);
-    passed += STEP;
-    await new Promise((go) => setTimeout(go, 5));
-  }
-  return passed;
-}
 const saidIn = (d: Lab, run: string): string =>
   d
     .rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run)
@@ -305,8 +299,9 @@ test('antigravity.whole: a program that hangs, or that keeps its limit to itself
       const d = await ready(t, o);
       const run = wordOf((await d.phone.send(await d.thread(), SECRET))['runId']);
       await until('the plan has the message', () => heard(d, SECRET));
-      const passed = await untilRests(d, run, 10 * MINUTE);
-      assert.ok(passed <= most, `${passed / 1000} seconds: ${why(d)}`);
+      // Stop the simulated clock at the deadline. The next model's HTTP round trip
+      // can take real time on a busy runner but cannot give the program extra time.
+      for (let passed = 0; passed < most; passed += 5_000) await d.waited(5_000);
       answeredByNext(d, { run, state: await d.settled(run), said: saidIn(d, run) });
     });
 });
@@ -471,14 +466,24 @@ test('antigravity.leave: one signed grant covers tool-free noticing and can be t
   const d = await ready(t, {
     plays: [(a) => a.answer(JSON.stringify({ items: [{ n: 1, is: 'owner_promises', line: 0 }] }))],
   });
-  const choose = async (planTurns: number) =>
-    d.phone.change('POST', '/models/allow', { profile: d.account, spaces: ['personal'], planTurns });
-  await choose(2);
-  assert.equal((await stateOf(d)).planTurns, 0);
-  const policy = JSON.stringify(await d.phone.call('GET', '/policy'));
-  assert.match(policy, /may suspend Antigravity access/);
-  await sign(d);
-  assert.equal((await stateOf(d)).planTurns, 2);
+  const account = d.account;
+  const work = { kind: 'all' };
+  const page = async () =>
+    ((await d.phone.call('GET', '/models/leaves')) as unknown as ModelLeavesAnswer).plans.find(
+      (x) => x.account === account,
+    );
+  const first = await page();
+  assert.ok(first);
+  assert.deepEqual(first.leaves, []);
+  assert.equal(first.says.split('may suspend Antigravity access').length, 2);
+  const authority = d.phone.own({
+    kind: 'plan_leave',
+    account,
+    turnsPerDay: 20,
+    work,
+  }) as unknown as JsonObject;
+  await d.phone.change('PUT', '/models/leaves', { authority });
+  assert.equal((await page())?.leaves[0]?.turnsPerDay, 20);
   const judge = judgeBy(d.host, callParts(d.host, 'background'), new Finds(d.host));
   const answer = await judge(
     'personal',
@@ -490,8 +495,9 @@ test('antigravity.leave: one signed grant covers tool-free noticing and can be t
   const used = () =>
     d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", d.account).length;
   assert.equal(used(), 1);
-  await choose(0);
-  await sign(d);
-  assert.equal((await stateOf(d)).planTurns, 0);
+  for (const turnsPerDay of [5, 0]) {
+    await d.phone.change('POST', '/models/leaves/less', { account, work, turnsPerDay });
+    assert.equal((await page())?.leaves[0]?.turnsPerDay ?? 0, turnsPerDay);
+  }
   assert.equal(used(), 1);
 });

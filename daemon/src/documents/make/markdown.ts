@@ -15,6 +15,8 @@ export type Block =
   | { is: 'quote'; pieces: Piece[] }
   | { is: 'code'; lines: string[] }
   | { is: 'rule' }
+  /** One of the pictures that came with the text, from 1. `width`: in hundredths of the line, 0 as it fits. */
+  | { is: 'picture'; n: number; width: number }
   | { is: 'page' };
 
 const LINK = /!?\[([^\]]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)/g;
@@ -146,6 +148,12 @@ export function blocksOf(markdown: string): Block[] {
       blocks.push({ is: 'page' });
       continue;
     }
+    const picture = /^\\picture (\d{1,2}) (\d{1,3})$/.exec(line);
+    if (picture !== null) {
+      close();
+      blocks.push({ is: 'picture', n: Number(picture[1]), width: Number(picture[2]) });
+      continue;
+    }
     if (/^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line)) {
       close();
       blocks.push({ is: 'rule' });
@@ -224,7 +232,7 @@ export const textOf = (pieces: readonly Piece[]): string => pieces.map((p) => p.
 /** Every text of the blocks, for the check of the file that is made of them. */
 export const textsOf = (blocks: readonly Block[]): string[] =>
   blocks.flatMap((b) => {
-    if (b.is === 'rule' || b.is === 'page') return [];
+    if (b.is === 'rule' || b.is === 'page' || b.is === 'picture') return [];
     if (b.is === 'code') return b.lines;
     if (b.is === 'table') return [b.header, ...b.rows].flat().map(textOf);
     return [textOf(b.pieces)];

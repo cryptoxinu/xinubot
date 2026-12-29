@@ -1,72 +1,41 @@
-import type { Day } from '../../memory/dates.ts';
 import { FORWARDED } from '../../memory/pass/own-words.ts';
+import { meant } from '../teach/words.ts';
+import { labelOf } from './labels.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { amountsIn } from '../teach/checks.ts';
-import { pricesIn } from './values.ts';
-
-/*
- * What an answer only tells of, and does not ask for: what something was, what somebody else offers, what is too little,
- * and what is refused. None of it settles a question.
- */
-
-const PAST =
-  "\\b(?:last (?:time|year|month|week|summer|winter|spring|autumn)|used to|back then|in the past|paid|spent|charged)\\b|(?:\\bnot|n't)(?: be)? (?:enough|sufficient)\\b|\\btoo (?:much|little|low|high|expensive|cheap)\\b";
-const TOLD = new RegExp(
-  '(?<!\\b(?:can|may|might|could|should|must|would|will|to) )\\bcosts?\\b|\\b(?:was|were)\\b(?! (?:thinking|hoping|planning|going))' +
-    '|\\b(?:our|their|his|her|the best|the lowest) (?:(?:best|lowest|usual|normal|regular) )?(?:rate|offer|quote|price|fare)s?\\b',
-  'iu',
-);
-const ONLY_PAST = new RegExp(PAST, 'iu');
-/** "It costs at most 200 EUR for me": still what the owner wants. */
-const WANTED = /\b(?:budget|max(?:imum)?|at most|up to|no more than|limit|cap|now)\b/iu;
-const straight = (words: string): string => words.replaceAll('’', "'");
-function isTold(words: string): boolean {
-  const clause = straight(words);
-  return ONLY_PAST.test(clause) || (TOLD.test(clause) && !WANTED.test(clause));
+export const ownWords = (input: TaskInput, all: readonly TaskInput[]): string[] =>
+  [...meant(input.name)].filter((w) => !all.some((i) => i !== input && meant(i.name).has(w)));
+export function namedBudgets(words: string, budgets: readonly TaskInput[]): TaskInput[] {
+  const heard = meant(words);
+  return budgets.filter((i) => labelOf(i).test(words) || ownWords(i, budgets).some((w) => heard.has(w)));
 }
-
+/** A single price is evidence only for the field named with it, or the only field still missing. */
+export function priceFor(
+  words: string,
+  budgets: readonly TaskInput[],
+  name: string,
+  missing: readonly string[],
+): boolean {
+  const named = namedBudgets(words, budgets);
+  return named.length === 0
+    ? missing.length === 1 && missing[0] === name
+    : named.length === 1 && named[0]?.name === name;
+}
+const straight = (words: string): string => words.replaceAll('’', "'");
 const OF_OTHERS = /^[ \t]*.{0,80}\b(?:wrote|writes|said|says):[ \t]*$/imu;
 /** The owner's own words in an answer: nothing that is quoted, and nothing from where the words of somebody else begin. */
 export function ownPart(answer: string): string {
   const others = [FORWARDED, OF_OTHERS].map((form) => form.exec(answer)?.index ?? answer.length);
-  return answer
-    .slice(0, Math.min(...others))
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('>'))
-    .join('\n');
+  return (
+    answer
+      .slice(0, Math.min(...others))
+      // A short quote can give a complete price. Keep the words on both sides and leave apostrophes alone.
+      .replace(/"[^"]*"|[“„][^”„“]*[”“]|«[^»]*»|‘[^’]*’|(?<![\p{L}\p{N}])'.*?'(?![\p{L}\p{N}])/gu, ' ')
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('>'))
+      .join('\n')
+  );
 }
 
-const blank = (text: string, start: number, end: number): string =>
-  text.slice(0, start) + ' '.repeat(end - start) + text.slice(end);
-function withoutFigures(clause: string): string {
-  const figures = [...clause.matchAll(/\d+(?:[.,]\d+)*/gu)].filter((m) => m[0].length > 2);
-  const spans = [
-    ...amountsIn(clause).filter((a) => a.currency !== undefined),
-    ...figures.map((m) => ({ start: m.index, end: m.index + m[0].length })),
-  ];
-  return spans.reduce((text, { start, end }) => blank(text, start, end), clause);
-}
-/** The answer with spaces for each price that it only tells of. Every other word stays in its place. */
-export function withoutTold(answer: string, today: Day): string {
-  // Once a sentence tells of a price, the next one in it does too: "the flight was 220 EUR, the hotel 180".
-  let tells = false;
-  return answer
-    .split(/((?:[.!?;](?=\s|$)|,(?!\d)|\n|\s(?=but\b))\s*)/iu)
-    .map((part, n, all) => {
-      if (n % 2 === 1) {
-        if (!/^[,\s]*$/u.test(part) || part.includes('\n')) tells = false;
-        return part;
-      }
-      // A question answers nothing already.
-      if (all[n + 1]?.startsWith('?') || pricesIn(part, today, false).size === 0) return part;
-      tells = isTold(part) || (tells && !WANTED.test(part));
-      return tells ? withoutFigures(part) : part;
-    })
-    .join('');
-}
-
-const NO_PAIR =
-  /[?？]|(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
 /**
  * "Hotel 180 EUR, flight 320 EUR": the words that settle each budget, where every price stands beside the own word of
  * another one. Null: one of them could be meant for two.
@@ -77,7 +46,6 @@ export function pairedPrices(
   isAbout: (input: TaskInput, words: string) => boolean,
   prices: (words: string) => ReadonlySet<number>,
 ): Map<string, string> | null {
-  if (NO_PAIR.test(straight(answer))) return null;
   const pairs = new Map<string, string>();
   for (const part of answer.split(/,(?!\d)|;|\n|[.!](?=\s|$)|\s(?:and|plus|&)\s/iu)) {
     const { size } = prices(part);

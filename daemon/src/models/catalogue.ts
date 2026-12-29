@@ -51,8 +51,8 @@ type Offered = ConfiguredModel & Pick<ModelInfo, 'assumed' | 'notInPlan'>;
 /** What the owner's settings name; for a plan what its program says, once it has said something. */
 function configured(p: Profile, list: VendorList): Offered[] {
   const said = p.kind === 'plan_login' ? (planDoors.get(p.runtime)?.models(p.profile) ?? []) : [];
-  // Claude publishes a fixed list. A program that lists models must vouch for each one itself.
-  if (said.length === 0) return p.kind === 'plan_login' && p.runtime !== 'claude' ? [] : p.models;
+  // Google must name its models. ChatGPT can start with the built-in list while the first refresh is pending.
+  if (said.length === 0) return p.kind === 'plan_login' && p.runtime === 'antigravity' ? [] : p.models;
   return said.map(({ id, efforts, takesImages, contextTokens, maxOutputTokens, notInPlan }) => {
     const known = p.models.find((m) => m.id === id);
     const [context, output] = [

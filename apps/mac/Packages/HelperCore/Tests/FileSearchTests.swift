@@ -26,11 +26,34 @@ private final class FakeIndex: Sendable {
           return asked.count
         }
         return self.says(n, question)
-      }, below: { [below] in below[$0] ?? [] },
+      }, below: { [below] folder, _ in .init(folders: below[folder] ?? []) },
       later: { millis, work in
         DispatchQueue.global().asyncAfter(
           deadline: .now() + .milliseconds(millis), execute: work)
       })
+  }
+}
+
+/// An index with more folders than it tells of. `knows`: those of which it says so only when it is asked for them.
+private final class CutIndex: Sendable {
+  /// The folders that were asked for by themselves.
+  let asked = Mutex<[String]>([])
+  private let below: [String: [String]]
+  private let knows: Set<String>
+  init(below: [String: [String]], knows: Set<String>) { (self.below, self.knows) = (below, knows) }
+  var search: FileSearch {
+    FileSearch(
+      ask: { question, place, _, _ in
+        if question == FileSearch.Questions.folders {
+          return .init(rows: [row("Known", "public.folder")], isCut: true)
+        }
+        guard question == FileSearch.Questions.anything, place != folder else {
+          return .init(rows: [row("Lease.txt", "public.plain-text")])
+        }
+        self.asked.withLock { $0.append(place) }
+        return .init(rows: self.knows.contains(place) ? [row("a.txt")] : [])
+      }, below: { [below] folder, _ in .init(folders: below[folder] ?? []) },
+      later: { _, _ in })
   }
 }
 
@@ -165,13 +188,42 @@ private let isAnything = FileSearch.Questions.anything
     let found = try index.search.find(params(["lease"]))
     #expect(found.covered && !found.truncated)
     #expect(found.uncovered == ["\(folder)/Apart", "\(folder)/Known/Deep"])
+  }
 
-    // More folders than are looked at: nobody knows of all of them, and it is said so.
-    let many = FakeIndex(below: below) { _, q in
-      .init(rows: [row("Lease.pdf")], isCut: q == FileSearch.Questions.folders)
+  @Test("a list of folders that the index has cut ends no search for those that it does not know")
+  func cutParts() throws {
+    let below = [
+      folder: ["\(folder)/Known", "\(folder)/Old", "\(folder)/Apart"],
+      "\(folder)/Old": ["\(folder)/Old/Deep"],
+    ]
+    let index = CutIndex(below: below, knows: ["\(folder)/Old"])
+    let found = try index.search.find(params(["lease"]))
+    // Known was in the list, and Old is known when it is asked for by itself.
+    #expect(found.uncovered == ["\(folder)/Apart", "\(folder)/Old/Deep"])
+    #expect(!found.truncated)
+    #expect(!index.asked.withLock { $0 }.contains("\(folder)/Known"))
+  }
+
+  @Test("the folders of a wide place are read one after the other, and not after the time is over")
+  func wide() throws {
+    let place = URL.forTests.appending(path: "file-wide-\(UUID().uuidString)")
+    let files = FileManager.default
+    try files.createDirectory(at: place, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: place) }
+    for n in 0..<300 { try Data().write(to: place.appending(path: "Letter \(n).txt")) }
+    for name in ["Apart", ".hidden", "node_modules", "Old.app", "Marked"] {
+      try files.createDirectory(
+        at: place.appending(path: name), withIntermediateDirectories: false)
     }
-    let some = try many.search.find(params(["lease"]))
-    #expect(some.uncovered == nil && some.truncated)
+    var marked = place.appending(path: "Marked")
+    var hidden = URLResourceValues()
+    hidden.isHidden = true
+    try marked.setResourceValues(hidden)
+    let path = place.path(percentEncoded: false)
+    let all = FileSearch.folders(in: path, until: .now + .seconds(60))
+    #expect(all.folders == ["\(path)/Apart"] && !all.isCut)
+    let late = FileSearch.folders(in: path, until: .now)
+    #expect(late.folders.isEmpty && late.isCut)
   }
 
   @Test("where nothing was found, it is told what has no text")

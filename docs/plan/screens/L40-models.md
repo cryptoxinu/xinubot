@@ -86,6 +86,18 @@ A row for each sign-in: the name that the owner gave it, what is left in words, 
 
 The limits in money, the pace and the cost by day come below it from `GET /usage`, as the phone lane has them (L09a, row 31).
 
+### 4. Your plans, for work in the background
+
+A card for each plan that is signed in (R-718). Without a leave it says "Answers only when you write" and has one button,
+"Let routines use it". With one it shows for each share its name, a bar and "6 of 20 used today", then "Change" and "Stop",
+and who can take over for that share now. A paid key is named. With no known fallback the page says when the share renews.
+
+- Call: `GET /models/leaves`. The part is not there while no plan is signed in, and in a try-out.
+- "Let routines use it", "Allow more work" and "Change" open the sheet: what it is for, and 5, 20 or 60 times a day. What the
+  company says of such use stands there once, in `says`.
+- More than there was goes on to the sheet of the signature (`PUT /models/leaves`). Less is sent at once, and "Stop" is less
+  with 0 (`POST /models/leaves/less`).
+
 ## The picker
 
 A sheet of half the height. Its title is a question: "Which model should this talk use?" Below it are the models, one row

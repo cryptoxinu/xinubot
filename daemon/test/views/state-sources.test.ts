@@ -306,6 +306,7 @@ test('sources.own_space: health says how the parts are, and nothing of an accoun
     detail: `${title} needs you to sign in again. Open Connections.`,
   });
   rows.push(
+    { component: 'antigravity-plan', state: 'ready', title: 'Google plan' },
     { component: 'disk', state: 'low', detail: 'The disk is nearly full.' },
     { component: 'up', title: 'Always on', state: 'ok', detail: 'It has run since Monday.' },
     { component: 'backup', state: 'ok' },
@@ -316,6 +317,7 @@ test('sources.own_space: health says how the parts are, and nothing of an accoun
   );
   const in_ = async (space: string) => {
     const read = await reads('health', x.chat({ bot: space === 'work' ? 'ada' : 'pip', space }));
+    assert.doesNotMatch(JSON.stringify(read), /Google plan|antigravity-plan/);
     assert.doesNotMatch(JSON.stringify(read), /quokkatown|home-key|nobody_knows|Old mail/);
     return new Map(read.rows.map(({ values }) => [values['part'], values]));
   };

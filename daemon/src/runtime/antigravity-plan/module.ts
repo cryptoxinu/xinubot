@@ -30,7 +30,6 @@ import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
-import type { AgentRuntime } from '../types.ts';
 import bundled from './antigravity-pins.json' with { type: 'json' };
 import { programName } from './models.ts';
 import { ANTIGRAVITY } from './open.ts';
@@ -169,7 +168,7 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
       const trains = signedTrains(store);
       const program = { start: signs.start, clock, log: h.log, version: pins.programVersion };
 
-      const make = (ref: ModelRef): AgentRuntime => {
+      const make = (ref: ModelRef): ClaudePlanRuntime => {
         const reader = new PictureReader({
           ...{ clock, log: () => h.log, contexts, labels: h.port('labels') },
           redactor: () => h.port('redactor'),
@@ -253,6 +252,7 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
       );
       registerPlanLane('antigravity', {
         make,
+        notice: (ref, turn) => make(ref).notice(ref, turn),
         ready: () => isReady,
         billingSafe: (account) => billing(account).planOnly,
         planLimited: (profile) => {
@@ -282,6 +282,8 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
         models: (account) => signs.models(account),
         // It says nothing of what is left before the limit is met.
         room: () => null,
+        unasked:
+          'Google allows this through its own program, but may suspend Antigravity access if it finds a breach.',
         training: {
           ask: '"Enable Telemetry" is off for my Google account in Antigravity',
           where:

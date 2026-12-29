@@ -70,7 +70,7 @@ interface Sdk {
     name: string,
     description: string,
     shape: ZodRawShape,
-    handler: (args: JsonObject, extra: { requestId?: unknown }) => Promise<SdkToolResult>,
+    handler: (args: JsonObject, extra?: { requestId?: unknown }) => Promise<SdkToolResult>,
     extras: { annotations: { readOnlyHint: boolean; destructiveHint: boolean } },
   ): SdkToolDef;
   createSdkMcpServer(o: {
@@ -157,7 +157,12 @@ function buildServer(
       (args, extra) =>
         calls.run(extra?.requestId, t.name, args, () => t.handler(args)) ??
         Promise.resolve({
-          content: [{ type: 'text' as const, text: 'The call has no current request id.' }],
+          content: [
+            {
+              type: 'text' as const,
+              text: 'The call is outside this turn or conflicts with another request.',
+            },
+          ],
           isError: true,
         }),
       {

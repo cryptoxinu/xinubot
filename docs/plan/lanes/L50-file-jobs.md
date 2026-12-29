@@ -110,7 +110,7 @@ interface JobResult { jobId: string /* fjb_ */;
   checks: { name: string; ok: boolean | null; detail?: string }[];                // null: could not run
   report?: JsonObject; notes?: string[]; code?: ErrorCode; why?: string }
 interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: boolean; why?: string;
-  versions: string[]; states: ('unlocked' | 'locked')[]; maxSeconds: number; maxPages: number; check: string }
+  versions: string[]; states: ('unlocked' | 'locked')[] /* 'locked' only for a kind that E10 names */; maxSeconds: number; maxPages: number; check: string }
 ```
 
 **Helper operations** (typed in `proto/`; none takes script text; all run in a worker without network).
@@ -136,7 +136,7 @@ the file, what is wanted, "Open in {app}", "Give back the file".
 
 **Module** (R-101): `file-jobs`, not core. Requires `effects` (L03), `toolRegistry` (L05), `policy` (L06),
 `workspace` and `folders` (L07), the helper client (L08) and `documents` (L45). Its `work` marks jobs that a crash
-left as `unknown` and removes their folders.
+left: what was cut off begins anew (rule 22a), and the folders of the others go.
 
 ## Behaviour
 
@@ -163,8 +163,9 @@ left as `unknown` and removes their folders.
 11. **Stop** (`cancel`, the run's Stop, the system's pause): within 2 seconds no further helper call is made and
     nothing is given out. The state is `stopping` until `docs.cancel` has answered, then `cancelled`. If the helper
     does not answer in 30 seconds the state is `unknown` and the owner is told once.
-12. Code never starts a job again by itself. A job left by a crash is `unknown` if rule 8 may have begun, otherwise
-    `failed`.
+12. A job that a crash has cut off begins anew by rule 22a, also when rule 8 had begun: its files and their cards are
+    written together with its end, so nothing is there twice. A file that the owner gave back is `unknown` if rule 8 may
+    have begun, and otherwise it waits to be looked at again.
 13. With no job queued or running: no worker, no timer, no poll.
 14. Audit entries hold job id, kind, route, state and the names of failed checks, and no file name or text.
 
@@ -203,7 +204,12 @@ left as `unknown` and removes their folders.
 21. `pdf.redact` first finds the places: each text target on every page, in the text and, by recognition, in the
     page pictures, with names in their usual written forms. It stops in `review` and raises `redact_review`.
 22. Only "These are all" continues, and it binds the list by its digest (`reviewed`). "One is missing" lets the
-    owner mark an area on a page; then the list is shown again.
+    owner mark an area on a page, and a tap on a marked place takes it off when it was marked wrongly; then the list is shown
+    again. What was taken off is not looked for in the new file.
+22a. **A job goes to its own end.** When its run ends, or the daemon begins anew, it goes on, and what was cut off
+    is made from the start, at most three times. Its file or its question is shown in the conversation with a notice
+    (`file_job_ready`, `file_job_ended`), which says what is missing where there is no file. Only the owner's Stop ends it.
+    While the Mac is locked, a kind that is not measured there waits and begins by itself; a yes of the owner has no end.
 23. The helper draws every page at 300 dots an inch, paints each area in one colour in the picture, and `rebuild`
     makes a new PDF from the painted pictures. With `searchable`, text is recognised in the painted pictures.
 24. Checks, on the candidate's bytes: the file parses with a second parser and holds only page and picture objects
