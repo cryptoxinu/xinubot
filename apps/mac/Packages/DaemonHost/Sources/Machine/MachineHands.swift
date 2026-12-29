@@ -11,7 +11,13 @@ extension MachineKeeper {
     switch method {
     case .vmSight:
       let p = try fromJSON(VmBot.self, params)
-      guard case .sight(let sight) = try await ask(.bot(gen: p.gen, ask: .sight), p.attempt) else {
+      let request: BotAsk
+      if let target = p.confirm, let number = target.sight {
+        request = .confirm(sight: number, ref: target.ref)
+      } else {
+        request = .sight
+      }
+      guard case .sight(let sight) = try await ask(.bot(gen: p.gen, ask: request), p.attempt) else {
         throw strange
       }
       return try jsonValue(VmSight(sight))
@@ -26,10 +32,14 @@ extension MachineKeeper {
       return .object(["ok": .bool(true)])
     case .vmAct:
       let p = try fromJSON(VmActParams.self, params)
-      let act = BotAct(
+      var act = BotAct(
         target: try p.target.map(BotAct.Target.init), doing: try .init(p.act),
         sight: p.target?.sight)
+      act.toRef = p.act.toRef
+      let latest = parts.clock.millis() + 8000
+      act.until = min(latest, p.act.until ?? latest)
       switch try await ask(.bot(gen: p.gen, ask: .act(act)), p.attempt) {
+      case .written(let count): return try jsonValue(VmAimed(typed: count, window: ""))
       case .aimed(let aim): return try jsonValue(VmAimed(aim))
       case .done: return try jsonValue(VmAimed(window: ""))
       default: throw strange
@@ -96,7 +106,8 @@ extension VmSight {
   public init(_ sight: InsideSight) {
     self.init(
       number: sight.number, app: sight.app.map(VmProgram.init), window: sight.window,
-      elements: sight.elements.map(VmElement.init), cut: sight.isCut)
+      elements: sight.elements.map(VmElement.init), picture: sight.picture?.base64EncodedString(),
+      cut: sight.isCut)
   }
 }
 

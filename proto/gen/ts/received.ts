@@ -8498,6 +8498,7 @@ export interface VmApps {
 /** What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict. */
 export interface VmBot {
   attempt: number;
+  confirm?: VmTarget;
   gen: number;
 }
 
@@ -8532,6 +8533,7 @@ export interface VmSight {
   app?: VmProgram;
   window: string;
   elements: VmElement[];
+  picture?: string;
   cut: boolean;
 }
 
@@ -8559,6 +8561,8 @@ export interface VmDoing {
   count?: number;
   dx?: number;
   dy?: number;
+  toRef?: number;
+  until?: number;
   toX?: number;
   toY?: number;
   text?: string;
@@ -8577,6 +8581,7 @@ export interface VmActParams {
 /** What the step went to, as it stood right before. */
 export interface VmAimed {
   element?: VmElement;
+  typed?: number;
   window: string;
 }
 

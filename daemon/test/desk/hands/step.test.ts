@@ -53,8 +53,12 @@ test('hands.step: only what could do something at once is looked at more closely
 });
 
 test('hands.type: a line break never sends, and paragraphs press Return between them', () => {
-  assert.deepEqual(acts({ step: 'type', text: 'a\nb' }), [{ kind: 'text', text: 'a\nb' }]);
-  assert.equal(presses({ step: 'type', text: 'a\nb' }), true);
+  assert.deepEqual(acts({ step: 'type', text: 'a\nb' }), [
+    { kind: 'text', text: 'a' },
+    { kind: 'keys', keys: ['ShiftLeft', 'Enter'] },
+    { kind: 'text', text: 'b' },
+  ]);
+  assert.equal(presses({ step: 'type', text: 'a\nb' }), false);
   assert.deepEqual(acts({ step: 'type', text: 'a\n\nb', paragraphs: true, replace: true }), [
     { kind: 'text', text: 'a', replace: true },
     { kind: 'keys', keys: ['Enter'] },
@@ -92,7 +96,7 @@ test('hands.effects: a field, a shortcut and both ends of a drag are checked', (
   assert.throws(() => acts({ step: 'keys', ref: '7.1', keys: 'cmd+s' }), { code: 'stale_reference' });
   assert.equal(presses({ step: 'keys', keys: 'delete' }), true);
   assert.equal(presses({ step: 'drag', ref: '7.1', toRef: '7.3' }), true);
-  assert.equal(presses({ step: 'type', ref: '7.2', text: 'hello' }), true);
+  assert.equal(presses({ step: 'type', ref: '7.2', text: 'hello' }), false);
   assert.equal(stepOf(WINDOW, { step: 'click', x: 20, y: 15 }).target?.sight, 7);
 });
 

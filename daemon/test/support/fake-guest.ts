@@ -249,6 +249,18 @@ export class FakeGuest implements Helper {
         this.ownerApps = false;
         return ok;
       case 'vm.sight': {
+        const { confirm }: HelperParams['vm.sight'] = p;
+        if (confirm !== undefined) {
+          const { app, window, things } = this.front;
+          return {
+            number: this.#looks,
+            app,
+            window,
+            elements: things.filter((e) => e.role !== 'text'),
+            picture: jpeg('preview'),
+            cut: false,
+          } as unknown as Json;
+        }
         this.#looks += 1;
         this.front.things = this.front.things.map((e, i) => ({ ...e, ref: i + 1 }));
         const { app, window, things } = this.front;

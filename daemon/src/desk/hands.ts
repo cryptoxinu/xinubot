@@ -1,4 +1,4 @@
-import type { Labels, VmActParams, VmAimed, VmProgram } from '@xinu/proto';
+import type { Labels, VmActParams, VmAimed, VmProgram, VmTarget, VmSight } from '@xinu/proto';
 import { pause } from '../clock.ts';
 import type { Computers } from '../computers/index.ts';
 import type { ComputerInfo, Viewer } from '../computers/types.ts';
@@ -9,7 +9,7 @@ import type { GuestFiles } from './files.ts';
 import { type GuestNode, SCREEN_SIZE } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
 import { type MacSource, macId } from './source.ts';
-import { type Seen, digestOf, saysLittle, viewOf } from './sight.ts';
+import { type Seen, digestOf, saysLittle } from './sight.ts';
 import { Progress } from './stuck.ts';
 
 /** From an answer of Xinu Host to a desktop (`ready` within 180 seconds). */
@@ -54,7 +54,7 @@ export interface HandsParts {
   clock: Clock;
   life: () => Pick<MacLife, 'hold'>;
   source: () => Pick<MacSource, 'list' | 'attempt' | 'worked' | 'start' | 'subscribe'>;
-  node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act'>;
+  node: Pick<GuestNode, 'sight' | 'programs' | 'launch' | 'act' | 'releaseAll'>;
   computers: () => Computers | null;
   leases: () => ResourceLeases;
   files?: Pick<GuestFiles, 'list'>;
@@ -160,7 +160,11 @@ export class Hands {
 
   /** The run holds the Mac, and it is awake. */
   async ready(who: Caller): Promise<void> {
-    await this.#enter(who);
+    const { work, gate } = await this.#enter(who);
+    if (work.seen !== null && work.seen.gen !== gate.state().gen) {
+      work.seen = null;
+      work.progress.fresh();
+    }
   }
 
   async see(who: Caller, o: { picture?: boolean } = {}): Promise<Shown> {
@@ -184,20 +188,38 @@ export class Hands {
     await this.#settle(who);
     return this.#look(work, who, false);
   }
-  /** Nothing is done when it throws `conflict` or `stale_control`: the thing is another one, or the owner had the Mac. */
-  async act(who: Caller, step: BotStep, expected?: Seen): Promise<VmAimed> {
+  /** Full values are read only for the form containing the control the owner will approve. */
+  async confirmation(who: Caller, target: VmTarget): Promise<VmSight> {
+    const { work, gate, attempt } = await this.#enter(who);
+    if (!work.seen || gate.state().gen !== work.seen.gen)
+      throw new XinuError('stale_control', 'the owner has had the Mac');
+    const { gen } = work.seen;
+    const { value } = await gate.agentObserve(() => this.#p.node.sight(attempt(), gen, target));
+    if (value.elements.some((e) => e.states.includes('secret') && e.states.includes('focused'))) {
+      this.forget(who.runId);
+      throw new XinuError('policy_blocked', 'only the owner may use this field');
+    }
+    return value;
+  }
+
+  /** The host resolves the target and sends input in one operation. */
+  async act(who: Caller, step: BotStep): Promise<VmAimed> {
     const { work, gate, attempt } = await this.#enter(who);
     if (work.seen === null) throw new XinuError('stale_reference', 'look first with `see`');
     const { gen } = work.seen;
-    let checked = step;
-    if (expected !== undefined) {
-      if (gate.state().gen !== gen) throw new XinuError('stale_control', 'the owner has had the Mac');
-      const { value } = await gate.agentObserve(() => this.#p.node.sight(attempt(), gen));
-      if (viewOf(value) !== viewOf(expected.sight) || expected.gen !== gen || work !== this.#work)
-        throw new XinuError('conflict', 'the window has changed');
-      if (step.target !== undefined) checked = { ...step, target: { ...step.target, sight: value.number } };
+    const number = attempt();
+    const stop = (): void => {
+      this.forget(who.runId);
+      if (gate.state().gen === gen && work === this.#work)
+        void this.#p.node.releaseAll(number).catch(() => this.forget(who.runId));
+    };
+    who.signal.throwIfAborted();
+    who.signal.addEventListener('abort', stop, { once: true });
+    try {
+      return await gate.agentAct(gen, () => this.#p.node.act(number, gen, step));
+    } finally {
+      who.signal.removeEventListener('abort', stop);
     }
-    return gate.agentAct(gen, () => this.#p.node.act(attempt(), gen, checked));
   }
 
   forget(runId: string): void {

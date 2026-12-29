@@ -27,6 +27,7 @@ public protocol DeskSystem: Sendable {
   func canType() -> Bool
   func type(_ letter: Character)
   func sight() throws(DeskFault) -> InsideSight
+  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight
   func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim
   func under(x: Double, y: Double) throws(DeskFault) -> InsideAim
   func programs() -> [InsideProgram]
@@ -150,6 +151,21 @@ public final class DeskHelper: Sendable {
       guard theirs.isEmpty || system.quit(theirs) else { throw .conflict }
       return .done
     case .type(let text): return try type(text, end)
+    case .confirm(let sight, let ref):
+      return .sight(try system.confirmation(sight: sight, ref: ref))
+    case .write(let text, let until):
+      guard system.canType(), text.utf16.count <= 512,
+        !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+      else { throw .invalid }
+      var count = 0
+      for letter in text {
+        guard Self.isOpen(end), Int(Date.now.timeIntervalSince1970 * 1000) < until,
+          !system.isSecret()
+        else { break }
+        system.type(letter)
+        count += 1
+      }
+      return .written(count)
     case .files: return .files(try folder.list())
     case .open(let name):
       guard pass.reading == nil, pass.laying == nil else { throw .invalid }

@@ -179,7 +179,7 @@ export function macModule(o: {
         h.extend('toolRegistry', (r) =>
           r.register(
             computerTool({
-              ...{ hands, files, reads },
+              ...{ hands, files, reads, store },
               ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
             }),
           ),

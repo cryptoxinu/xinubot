@@ -3934,10 +3934,12 @@ public struct VmApps: Codable, Sendable, Equatable {
 /// What a bot asks of its Mac. gen: the number of the control that it has seen. While the owner has this Mac, or has had it since, it is a conflict.
 public struct VmBot: Codable, Sendable, Equatable {
   public var attempt: Int
+  public var confirm: VmTarget?
   public var gen: Int
 
-  public init(attempt: Int, gen: Int) {
+  public init(attempt: Int, confirm: VmTarget? = nil, gen: Int) {
     self.attempt = attempt
+    self.confirm = confirm
     self.gen = gen
   }
 }
@@ -3996,13 +3998,15 @@ public struct VmSight: Codable, Sendable, Equatable {
   public var app: VmProgram?
   public var window: String
   public var elements: [VmElement]
+  public var picture: String?
   public var cut: Bool
 
-  public init(number: Int, app: VmProgram? = nil, window: String, elements: [VmElement], cut: Bool) {
+  public init(number: Int, app: VmProgram? = nil, window: String, elements: [VmElement], picture: String? = nil, cut: Bool) {
     self.number = number
     self.app = app
     self.window = window
     self.elements = elements
+    self.picture = picture
     self.cut = cut
   }
 }
@@ -4046,18 +4050,22 @@ public struct VmDoing: Codable, Sendable, Equatable {
   public var count: Int?
   public var dx: Double?
   public var dy: Double?
+  public var toRef: Int?
+  public var until: Int?
   public var toX: Double?
   public var toY: Double?
   public var text: String?
   public var replace: Bool?
   public var keys: [String]?
 
-  public init(kind: Kind, button: Button? = nil, count: Int? = nil, dx: Double? = nil, dy: Double? = nil, toX: Double? = nil, toY: Double? = nil, text: String? = nil, replace: Bool? = nil, keys: [String]? = nil) {
+  public init(kind: Kind, button: Button? = nil, count: Int? = nil, dx: Double? = nil, dy: Double? = nil, toRef: Int? = nil, until: Int? = nil, toX: Double? = nil, toY: Double? = nil, text: String? = nil, replace: Bool? = nil, keys: [String]? = nil) {
     self.kind = kind
     self.button = button
     self.count = count
     self.dx = dx
     self.dy = dy
+    self.toRef = toRef
+    self.until = until
     self.toX = toX
     self.toY = toY
     self.text = text
@@ -4144,10 +4152,12 @@ public struct VmActParams: Codable, Sendable, Equatable {
 /// What the step went to, as it stood right before.
 public struct VmAimed: Codable, Sendable, Equatable {
   public var element: VmElement?
+  public var typed: Int?
   public var window: String
 
-  public init(element: VmElement? = nil, window: String) {
+  public init(element: VmElement? = nil, typed: Int? = nil, window: String) {
     self.element = element
+    self.typed = typed
     self.window = window
   }
 }

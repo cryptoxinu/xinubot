@@ -11,8 +11,6 @@ export type Weight = (typeof WEIGHTS)[number];
 
 /** Whoever waits for the step waits for this too. */
 const MOST_MS = 6_000;
-/** A model that is busy for a moment is no reason to ask the owner. */
-const TRIES = 2;
 const MOST_OUTPUT = 80;
 const MOST_AROUND = 2_000;
 /** Answers that are remembered while the daemon runs. */
@@ -75,15 +73,13 @@ export function pressReader(p: WriterParts): ReadPress {
       ...{ system: SYSTEM, body, output: OUTPUT, labels, stepId },
       ...{ maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
     };
-    for (let tries = 0; tries < TRIES && !signal.aborted; tries++) {
-      const answer = await inTime(p, of, order, signal);
-      const weight = answer === null ? undefined : weightIn(answer);
-      if (weight === undefined) continue;
+    const answer = await inTime(p, of, order, signal);
+    const weight = answer === null ? undefined : weightIn(answer);
+    if (weight !== undefined) {
       if (known.size >= KEPT) known.clear();
       known.set(key, weight);
-      return weight;
     }
-    return undefined;
+    return weight;
   };
 }
 

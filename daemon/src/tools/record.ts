@@ -117,9 +117,16 @@ export class StepRecords {
   }
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
-  pend(at: At): void {
+  pend(at: At, inputStarted = false): void {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
-    at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
+    at.ctx.commit((t) =>
+      this.replace(
+        t,
+        at,
+        { ...this.of(at), ...lateOf(at), ...(inputStarted ? { inputStarted: true as const } : {}) },
+        labels,
+      ),
+    );
   }
   replace(t: Tx, at: Pick<At, 'stepId'>, value: StoredCall, labels: Labels): void {
     this.#swap(t, at, jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels }));

@@ -624,6 +624,36 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(lab.screen?.steps.last == .button(.left, isDown: false, ScreenPoint(x: 330, y: 50)))
   }
 
+  @Test func tabDoesNotAuthorizeTheNextField() async {
+    let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
+    var field = button("Body", [.focused, .editable])
+    field.role = "text area"
+    let seen = InsideSight(number: 1, app: app, window: "Letter", elements: [field], isCut: false)
+    let tabbed = Kept(false)
+    lab.machine.inside = { [field] ask in
+      switch ask {
+      case .sight: return .sight(seen)
+      case .front: return .front(app: "Notes", isSecret: false)
+      case .aim:
+        var now = field
+        if tabbed.value { now.states = [.editable] }
+        return .aimed(InsideAim(element: now, app: "Notes", window: "Letter"))
+      default: return nil
+      }
+    }
+    _ = await lab.ask(.bot(gen: 0, ask: .sight))
+    let key = BotAct(target: nil, doing: .keys(["Tab"]))
+    let result = Kept<DeskAnswer?>(nil)
+    lab.desk.take(.bot(gen: 0, ask: .act(key))) { result.value = $0 }
+    await lab.inTime { result.value != nil }
+    #expect(result.value == .done)
+    tabbed.value = true
+    let before = lab.screen?.steps
+    let rest = BotAct(target: nil, doing: .text("wrong field", replaces: false))
+    #expect(await lab.ask(.bot(gen: 0, ask: .act(rest))) == .refused(.conflict))
+    #expect(lab.screen?.steps == before)
+  }
+
   @Test func aShortcutChecksFocusAndTypingCannotClickAButton() async {
     let save = button("Save")
     lab.machine.inside = { _ in .aimed(InsideAim(element: save, app: "Notes", window: "Letter")) }

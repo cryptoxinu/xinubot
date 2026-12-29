@@ -68,6 +68,7 @@ public struct InsideSight: Codable, Equatable, Sendable {
   public var elements: [InsideElement]
   /// There was more than fits.
   public var isCut: Bool
+  public var picture: Data?
 
   public init(
     number: Int, app: InsideProgram?, window: String, elements: [InsideElement], isCut: Bool
@@ -129,6 +130,8 @@ public struct BotAct: Codable, Equatable, Sendable {
   public var target: Target?
   public var doing: Doing
   public var sight: Int?
+  public var toRef: Int?
+  public var until: Int?
 
   public init(target: Target?, doing: Doing, sight: Int? = nil) {
     self.sight = sight
@@ -140,6 +143,7 @@ public struct BotAct: Codable, Equatable, Sendable {
 /// What a bot asks of its Mac. All of it ends when the owner takes that Mac.
 public enum BotAsk: Codable, Equatable, Sendable {
   case sight
+  case confirm(sight: Int, ref: Int?)
   case programs
   case launch(id: String)
   case act(BotAct)

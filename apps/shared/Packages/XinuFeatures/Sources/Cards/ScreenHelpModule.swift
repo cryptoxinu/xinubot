@@ -17,7 +17,8 @@ public enum ScreenHelpModule: CardModule {
     guard status.state == .open else { return [] }
     return [
       CardAction(
-        id: "open", title: "Open the computer", symbol: "display", style: .main,
+        id: "open", title: model.computer.hasPrefix("cmp_mac_") ? "Take over" : "Open the computer",
+        symbol: "display", style: .main,
         effect: .open(
           surface: ComputerSurface.id, ComputerSurface.parameters(model.computer, at: model.at)))
     ]

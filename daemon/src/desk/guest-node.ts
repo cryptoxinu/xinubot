@@ -11,6 +11,7 @@ import type {
   VmLook,
   VmProgram,
   VmSight,
+  VmTarget,
 } from '@xinu/proto';
 import { plainLine } from '../computers/status.ts';
 import type { FrameMeta } from '../computers/types.ts';
@@ -143,8 +144,8 @@ export class GuestNode {
 
   // -- The hands of a bot. `gen`: the control under which it has looked. Xinu Host refuses an older one (R-681).
 
-  sight(attempt: number, gen: number): Promise<VmSight> {
-    return this.#call('vm.sight', { attempt, gen });
+  sight(attempt: number, gen: number, confirm?: VmTarget): Promise<VmSight> {
+    return this.#call('vm.sight', { attempt, gen, ...(confirm === undefined ? {} : { confirm }) });
   }
   async programs(attempt: number, gen: number): Promise<VmProgram[]> {
     return (await this.#call('vm.programs', { attempt, gen })).programs;

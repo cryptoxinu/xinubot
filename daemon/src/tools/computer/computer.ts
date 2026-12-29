@@ -1,23 +1,25 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { Readable } from 'node:stream';
-import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels, VmSight } from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import type { GuestFiles } from '../../desk/files.ts';
 import { type Hands, type Caller, type Shown, isGuarded, labelsOfMac } from '../../desk/hands.ts';
 import type { ReadPress, Weight } from '../../desk/presses.ts';
-import { type Point, type Seen, outlineOf, under, viewOf } from '../../desk/sight.ts';
+import { type Point, outlineOf, under, viewOf } from '../../desk/sight.ts';
 import { macId } from '../../desk/source.ts';
 import type { Advice } from '../../desk/stuck.ts';
 import type { DesktopCommit } from '../../engine/types.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
+import { askForHelp, afterHelp } from '../cards/screen-help.ts';
+import type { Store } from '../../store/index.ts';
 import { readWhole } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { ACT, type ActArgs, type Step, stepOf } from './step.ts';
+import { ACT, type ActArgs, type Outside, type Step, stepOf } from './step.ts';
 
 export const COMPUTER_TOOL = 'computer';
 /** The Mac may have to start first, and another task of the same bot may have it for a minute. */
@@ -26,9 +28,11 @@ const MOST_CHARS = 16_000;
 const MOST_PICTURE = 2 * 1024 ** 2;
 const MOST_UPLOAD = 50 * 1024 ** 2;
 const WAIT_MS = 1_000;
+const INPUT_MS = 8_000;
 
 export interface ComputerToolParts {
   hands: Hands;
+  store: () => Store;
   /** Without them the tool moves no files. */
   files?: GuestFiles;
   /** Which computer it is, and how a card calls it. Without it, the bot's own Mac in the space of the run. */
@@ -120,36 +124,55 @@ export function computerTool(p: ComputerToolParts): Tool {
 
   // -- What the owner is asked about
 
-  const mustHaveSeen = (runId: string): Seen => {
-    const seen = hands.seen(runId);
-    if (seen === null) throw new XinuError('stale_reference', 'look first with `see`');
-    return seen;
-  };
-  /** A short prefix of a message cannot identify the approved text. */
-  const isInWindow = ({ sight }: Seen, text: string): boolean => {
-    return sight.elements.some((e) => e.label === text || e.value === text);
-  };
-  const commitOf = (seen: Seen, step: Step, args: ActArgs, space: string): Commit => {
-    const { app, window } = seen.sight;
+  const formOf = (who: Caller, step: Step, sight: number): Promise<VmSight> =>
+    hands.confirmation(
+      who,
+      step.target ?? (step.element === null ? { sight } : { sight, ref: step.element.ref }),
+    );
+
+  const commitOf = (form: VmSight, step: Step, args: ActArgs, space: string, weight?: Weight): Commit => {
+    const { app, window } = form;
     const program = app?.id ?? '';
-    const {
-      kind,
-      what,
-      to = [],
-      account,
-      attachments = [],
-      text,
-    } = args.outside ?? {
-      ...{ kind: 'agree' as const, what: `use ${app?.name ?? program}` },
+    const details: Outside = args.outside ?? {
+      kind: weight ?? 'agree',
+      what:
+        weight === undefined ? 'Check this action before it goes ahead' : `This step ${WEIGHT_WORDS[weight]}`,
     };
+    const { kind, what, to = [], account, attachments = [], text } = details;
+    const values = form.elements
+      .filter((e) => !e.states.includes('secret'))
+      .flatMap((e) => [e.value, ...(e.states.includes('editable') ? [] : [e.label])])
+      .filter(Boolean);
+    const missing: string[] = [];
+    if (
+      kind === 'send' ||
+      args.outside === undefined ||
+      account !== undefined ||
+      to.length ||
+      text !== undefined ||
+      attachments.length
+    ) {
+      if (!account || !values.includes(account)) missing.push('the account');
+      if (!to.length || to.some((x) => !values.includes(x))) missing.push('the recipients');
+      if (text === undefined || !values.includes(text) || form.cut) missing.push('the full contents');
+      if (args.outside?.attachments === undefined || form.cut || attachments.some((x) => !values.includes(x)))
+        missing.push('the files');
+    }
     const target: Commit['target'] = {
-      view: viewOf(seen.sight),
+      view: viewOf(form),
+      kind,
+      ...(missing.length > 0 && form.picture !== undefined ? { screenPicture: form.picture } : {}),
       ...(account === undefined ? {} : { from: account }),
       ...{ app: program, nodeId: idOf(space), recipients: to },
       ...(text === undefined ? {} : { text }),
       ...{ attachments, deletes: kind === 'delete' ? [what] : [], control: step.words.slice(0, 500) },
     };
     const lines = [
+      ...(missing.length
+        ? [
+            `I could not read ${missing.join(', ')}. ${form.picture ? 'Check the picture before approving.' : 'No picture is available.'}`,
+          ]
+        : []),
       `In ${app?.name ?? program}, ${JSON.stringify(window)}: ${what}`,
       `The step: ${step.words}`,
       ...(account === undefined ? [] : [`From: ${account}`]),
@@ -159,7 +182,7 @@ export function computerTool(p: ComputerToolParts): Tool {
       ...(kind === 'send'
         ? [
             'In the window:',
-            ...seen.sight.elements
+            ...form.elements
               .filter(
                 (e) =>
                   !e.states.includes('secret') &&
@@ -214,37 +237,51 @@ export function computerTool(p: ComputerToolParts): Tool {
     }
     const program = seen.sight.app?.id ?? '';
     if (args.step === 'type' && step.element?.states.includes('secret')) return undone(ctx, SECRET);
+    if (hands.isInVain(ctx.runId, step.words))
+      return undone(ctx, 'this step changed nothing twice: take another way');
     if (ctx.approved !== undefined) {
-      const { payload, target } = commitOf(seen, step, args, ctx.space);
-      const details = [target.from, ...target.recipients, target.text, ...target.attachments];
-      if (
-        target.view !== ctx.approved.target['view'] ||
-        !Buffer.from(payload).equals(ctx.approved.payload) ||
-        (args.outside?.kind === 'send' &&
-          (seen.sight.cut || details.some((x) => x !== undefined && !isInWindow(seen, x))))
-      ) {
-        return changed();
+      const signed = ctx.approved.target;
+      try {
+        const form = await formOf(who, step, seen.sight.number);
+        if (
+          viewOf(form) !== signed['view'] ||
+          signed['control'] !== step.words.slice(0, 500) ||
+          signed['app'] !== program
+        )
+          return changed();
+      } catch (e) {
+        if (e instanceof XinuError && LOOK_AGAIN.has(e.code)) return changed();
+        throw e;
       }
-    } else {
-      const why = await stops(step, seen, ctx);
-      if (why !== null) return undone(ctx, why);
     }
+    const until = ctx.clock.now() + INPUT_MS;
+    let written = 0;
     let done = 0;
     try {
       for (const one of step.acts) {
         requireGoing(ctx);
         // Only the first of them goes to the field. After it the keyboard is there.
         const target = done === 0 && step.target !== undefined ? { target: step.target } : {};
-        await hands.act(who, { ...target, act: one }, done === 0 ? seen : undefined);
+        if (ctx.clock.now() >= until) throw new XinuError('timeout', 'typing took too long');
+        const answer = await hands.act(who, { ...target, act: { ...one, until } });
+        if (one.kind === 'text') {
+          const count = Array.from(new Intl.Segmenter().segment(one.text ?? '')).length;
+          written += answer.typed ?? count;
+          if (answer.typed !== undefined && answer.typed !== count)
+            throw new XinuError('outcome_unknown', 'typing stopped');
+        }
         done += 1;
       }
     } catch (e) {
-      if (!(e instanceof XinuError)) throw e;
-      if (done > 0 || e.code === 'outcome_unknown' || e.code === 'timeout') {
+      if (!(e instanceof XinuError)) {
+        hands.forget(ctx.runId);
+        throw e;
+      }
+      if (done > 0 || e.code === 'outcome_unknown' || e.code === 'timeout' || e.code === 'node_offline') {
         hands.forget(ctx.runId);
         throw new XinuError(
           'outcome_unknown',
-          'It is not known how much went through. Look again with `see` before trying again.',
+          `The result is not known. ${args.step === 'type' ? `${written} characters confirmed. ` : ''}Look again with see before trying again.`,
         );
       }
       if (!LOOK_AGAIN.has(e.code)) throw e;
@@ -253,11 +290,21 @@ export function computerTool(p: ComputerToolParts): Tool {
     }
     if (ctx.approved !== undefined) hands.allow(ctx.runId, program);
     const after = await seenAfter(() => hands.after(who, step.words));
-    if (after === null)
+    if (after === null) {
+      hands.forget(ctx.runId);
       return begun(ctx, 'it is done, and nobody could look what came of it: look with `see`');
+    }
     const { shown, advice } = after;
-    if (advice === 'ask_owner')
-      ctx.progress('The window on my Mac has stopped changing. I may need your help.');
+    if (advice === 'ask_owner') {
+      const question = 'The window on my Mac has stopped changing. Take over to finish this step.';
+      ctx.progress(question);
+      const help = askForHelp(
+        { place: { placeOf: () => ({ computer: idOf(ctx.space) }) } },
+        { question },
+        ctx,
+      );
+      return { ...help, labels: labelsOf(ctx.space) };
+    }
     const note = advice === 'refuse' ? null : ADVICE[advice];
     const facts = {
       done: true,
@@ -286,26 +333,6 @@ export function computerTool(p: ComputerToolParts): Tool {
       ? {}
       : { receipt: { level: 'submitted' as const, ref: { seen: false }, at: ctx.clock.now() } }),
   });
-
-  /** Why this step is not taken as it stands, or null. */
-  async function stops(step: Step, seen: Seen, ctx: ToolContext): Promise<string | null> {
-    if (hands.isInVain(ctx.runId, step.words))
-      return 'this very step has changed nothing twice: take another way, or look with `picture`';
-    if (!step.isPress) return null;
-    const { runId, bot, space, threadId, stepId } = ctx;
-    const weight = await p.reads(
-      {
-        ...{ of: { runId, bot, space, threadId }, stepId, labels: labelsOf(space) },
-        ...{ sight: seen.sight, element: step.element, does: step.words },
-      },
-      ctx.signal,
-    );
-    if (weight === null) return null;
-    // Without a reader only the owner can say so: one sheet, and no refusal.
-    if (weight === undefined)
-      return 'nobody could check what this step sets off. Make it again with `outside`, with the `kind` that is nearest and in `what` what the step does; the owner is asked once';
-    return `this step ${WEIGHT_WORDS[weight]}. Make it again with \`outside\`: its \`kind\` (${weight}), \`what\` in a few words, and \`to\` and \`text\` where there are any`;
-  }
 
   // -- Files
 
@@ -382,6 +409,7 @@ export function computerTool(p: ComputerToolParts): Tool {
       },
       act: {
         schema: ACT,
+        recordInput: true,
         ...long,
         effect: (args, ctx) => {
           const program = hands.seen(ctx.runId)?.sight.app?.id ?? '';
@@ -403,7 +431,26 @@ export function computerTool(p: ComputerToolParts): Tool {
         act: WORDS[String((args as Partial<ActArgs>).step)] ?? 'Using a program',
       })[op] ?? 'Using its Mac',
 
-    facts(op, args, ctx) {
+    async beforeFacts(op, args, ctx) {
+      if (op !== 'act' || (args as ActArgs).step === 'wait') return null;
+      const seen = hands.seen(ctx.runId);
+      if (seen !== null) {
+        try {
+          stepOf(seen, args as ActArgs);
+          return null;
+        } catch (e) {
+          if (!(e instanceof XinuError) || e.code !== 'stale_reference') throw e;
+        }
+      }
+      const fresh = await shows(ctx, await hands.see(whoOf(ctx)), {
+        facts: { done: false, why: 'Here is the window now. Choose the next step from this look.' },
+      });
+      return { ...fresh, isError: true, applied: false };
+    },
+    resume(_op, _args, ctx, end) {
+      return Promise.resolve({ ...afterHelp(p.store(), ctx, end), labels: labelsOf(ctx.space) });
+    },
+    async facts(op, args, ctx) {
       const own: ActionFacts = {
         ...{ subject: null, risks: [], machine: idOf(ctx.space), account: null, target: {} },
         payload: new TextEncoder().encode(op),
@@ -416,11 +463,29 @@ export function computerTool(p: ComputerToolParts): Tool {
       if (op !== 'act') return Promise.resolve(own);
       const given = args as ActArgs;
       if (given.step === 'wait') return Promise.resolve(own);
-      return Promise.try(() => {
-        const seen = mustHaveSeen(ctx.runId);
-        const isOwn = given.outside === undefined && !hands.asksFor(ctx.runId, seen.sight.app?.id ?? '');
-        return isOwn ? own : factsOf(commitOf(seen, stepOf(seen, given), given, ctx.space), ctx.space);
-      });
+      const seen = hands.seen(ctx.runId);
+      if (seen === null) throw new XinuError('stale_reference', 'look again');
+      const step = stepOf(seen, given);
+      if (hands.isInVain(ctx.runId, step.words)) return own;
+      let weight: Weight | null | undefined;
+      if (given.outside === undefined && !hands.asksFor(ctx.runId, seen.sight.app?.id ?? '')) {
+        if (!step.isPress) return own;
+        const { runId, bot, space, threadId, stepId } = ctx;
+        weight = await p.reads(
+          {
+            of: { runId, bot, space, threadId },
+            stepId,
+            labels: labelsOf(space),
+            sight: seen.sight,
+            element: step.element,
+            does: step.words,
+          },
+          ctx.signal,
+        );
+        if (weight === null) return own;
+      }
+      const form = await formOf(whoOf(ctx), step, seen.sight.number);
+      return factsOf(commitOf(form, step, given, ctx.space, weight), ctx.space);
     },
 
     async run(op, args, ctx) {
@@ -467,7 +532,7 @@ export function computerTool(p: ComputerToolParts): Tool {
 
 interface Commit {
   program: string;
-  target: DesktopCommit & { view?: string; from?: string };
+  target: DesktopCommit & { view?: string; from?: string; kind?: Weight; screenPicture?: string };
   payload: Uint8Array;
 }
 

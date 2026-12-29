@@ -56,23 +56,17 @@ export function digestOf(s: VmSight, picture: Uint8Array | null): string {
   return hash.digest('hex');
 }
 
-/** Bind a decision to all the controls, values, positions and states. Only the look number changes on a reread. */
+/** Form values are stable when a control moves or an unrelated clock ticks. */
 export function viewOf(s: VmSight): string {
-  const elements = s.elements.map((e) => [
-    e.ref,
+  const contents = s.elements.map((e) => [
     e.role,
     e.label,
     e.value,
-    e.states,
-    e.depth,
-    e.x,
-    e.y,
-    e.width,
-    e.height,
+    e.states.includes('checked'),
+    e.states.includes('selected'),
   ]);
-  const app = [s.app?.id, s.app?.name, s.app?.running];
   return createHash('sha256')
-    .update(JSON.stringify([app, s.window, elements, s.cut]))
+    .update(JSON.stringify([s.app?.id, s.window, contents, s.cut]))
     .digest('hex');
 }
 

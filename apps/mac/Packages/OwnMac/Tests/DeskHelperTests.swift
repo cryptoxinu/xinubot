@@ -28,6 +28,7 @@ private final class FakeDesk: DeskSystem {
   func canType() -> Bool { true }
   func type(_ letter: Character) { state.withLock { $0.typed.append(letter) } }
   func sight() throws(DeskFault) -> InsideSight { throw .permission }
+  func confirmation(sight: Int, ref: Int?) throws(DeskFault) -> InsideSight { throw .permission }
   func aim(sight: Int, ref: Int) throws(DeskFault) -> InsideAim { throw .notFound }
   func under(x: Double, y: Double) throws(DeskFault) -> InsideAim {
     InsideAim(element: nil, app: "Notes", window: "Letter")
@@ -76,6 +77,32 @@ private let shown = String(repeating: "5e", count: 32)
     folder.prepare()
     helper = DeskHelper(system: system, folder: folder)
   }
+  @Test func scrolledDocumentShowsOnlyVisibleRange() {
+    defer { clear() }
+    let lower = "The lower paragraph" as NSString
+    let whole = (String(repeating: "Top ", count: 4000) + (lower as String)) as NSString
+    #expect(
+      AXNode.fieldValue(full: false, visible: { lower }, whole: { whole }) as? NSString == lower)
+    #expect(AXNode.fieldValue(full: false, visible: { nil }, whole: { whole }) == nil)
+    #expect(
+      AXNode.fieldValue(full: true, visible: { lower }, whole: { whole }) as? NSString == whole)
+  }
+
+  @Test func aCancelledWriteCanStillReportItsCount() async throws {
+    defer { clear() }
+    helper.take(shown)
+    let caller = Caller(helper)
+    _ = try #require(await caller.line())
+    let ask = InsideAsk.write(
+      text: String(repeating: "e", count: 512),
+      until: Int(Date.now.timeIntervalSince1970 * 1000) + 4000)
+    _ = Wire.send(try JSONEncoder().encode(ask) + [10], to: caller.end)
+    shutdown(caller.end, SHUT_WR)
+    let line = try #require(await caller.line())
+    let answer = try JSONDecoder().decode(InsideSays.self, from: line)
+    #expect(answer == .written(system.state.withLock { $0.typed.count }))
+  }
+
   @Test func anExpiredTextReportsZeroAndTypesNothing() async throws {
     defer { clear() }
     helper.take(shown)

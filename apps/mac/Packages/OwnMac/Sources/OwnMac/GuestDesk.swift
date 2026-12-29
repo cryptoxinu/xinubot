@@ -70,7 +70,10 @@ import MacCore
   private var value: String?
 
   private var hands = Hands()
-  private var sight: InsideSight?
+  private var imageAtLook: CGImage?
+  private var sight: InsideSight? {
+    didSet { if sight == nil { imageAtLook = nil } }
+  }
   private var keyboard: InsideElement?
   private var inputs = 0
   private var typing: Task<Void, Never>?
@@ -410,7 +413,7 @@ import MacCore
     cuts += 1
     let steps = hands.release()
     for step in steps { screen?.take(step) }
-    typingLine?.close(.conflict)
+    typingLine?.stopTyping()
     typingLine = nil
   }
 
@@ -442,6 +445,7 @@ import MacCore
     guard !isFrozen, gen >= self.gen else { return .refused(.conflict) }
     let turn = turns
     let answer = await work()
+    if case .says(.written) = answer { return answer }
     return !isFrozen && gen >= self.gen && turn == turns ? answer : .refused(.conflict)
   }
 
@@ -451,9 +455,26 @@ import MacCore
       let answer = await inside(.sight)
       if case .says(.sight(let now)) = answer {
         sight = now
+        imageAtLook =
+          now.elements.contains { $0.states.contains(.secret) && $0.states.contains(.focused) }
+          ? nil : open()?.draw()
         keyboard = now.elements.first { $0.states.contains(.focused) }
       }
       return answer
+    case .confirm(let number, let ref):
+      guard sight?.number == number else { return .refused(.conflict) }
+      let answer = await inside(.confirm(sight: number, ref: ref))
+      guard case .says(.sight(var form)) = answer else { return answer }
+      form.picture = nil
+      if await inFront().isSecret == false, let image = open()?.draw() {
+        for quality in Self.qualities {
+          if let data = Jpeg.pack(image, longest: 1024, quality: quality), data.count <= 300_000 {
+            form.picture = data
+            break
+          }
+        }
+      }
+      return .says(.sight(form))
     case .programs: return await inside(.programs)
     case .launch(let id):
       sight = nil
@@ -463,25 +484,58 @@ import MacCore
     }
   }
 
-  private func under(_ x: Double, _ y: Double) async -> InsideAim? {
+  private func under(_ x: Double, _ y: Double, by until: Int) async -> InsideAim? {
     guard let sight, let app = sight.app,
-      case .says(.aimed(let now)) = await inside(.under(x: x, y: y)),
+      case .says(.aimed(let now)) = await inside(.under(x: x, y: y), by: until),
       now.app == app.name, now.window == sight.window
     else { return nil }
     let expected = sight.elements.filter {
       x >= $0.x && y >= $0.y && x <= $0.x + $0.width && y <= $0.y + $0.height
     }.min { $0.width * $0.height < $1.width * $1.height }
-    guard let expected, var hit = now.element else { return nil }
-    hit.depth = expected.depth
-    guard hit == expected else { return nil }
-    return InsideAim(element: expected, app: now.app, window: now.window)
+    if let expected {
+      guard let hit = now.element, hit.role == expected.role, hit.label == expected.label,
+        hit.ref == expected.ref
+          || (hit.x == expected.x && hit.y == expected.y && hit.width == expected.width
+            && hit.height == expected.height)
+      else { return nil }
+    } else {
+      guard now.element == nil, let before = patch(imageAtLook, x, y),
+        before == patch(open()?.draw(), x, y)
+      else { return nil }
+    }
+    return now
   }
 
-  private func focused(_ expected: InsideElement, typing: Bool) async -> Bool {
+  private func patch(_ image: CGImage?, _ x: Double, _ y: Double) -> Data? {
+    guard let image else { return nil }
+    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    let area = CGRect(x: x.rounded() - 10, y: y.rounded() - 10, width: 21, height: 21).intersection(
+      bounds)
+    guard !area.isEmpty, let part = image.cropping(to: area) else { return nil }
+    return Jpeg.pack(part, longest: 21, quality: 0.8)
+  }
+
+  private func write(_ text: String, until: Int, unless cut: Int) async -> DeskAnswer {
+    guard clock.millis() < until, let line = await connect(until: until) else {
+      return .refused(.timeout)
+    }
+    defer { line.close(.conflict) }
+    guard cuts == cut else { return .refused(.conflict) }
+    typingLine = line
+    defer { if typingLine === line { typingLine = nil } }
+    inputs += 1
+    // Leave time for the guest to return the count over this same connection.
+    return Self.answer(
+      await line.ask(.write(text: text, until: until - 100), within: seconds(until: until)))
+  }
+
+  private func focused(_ expected: InsideElement, typing: Bool, by until: Int) async -> Bool {
     guard let sight,
-      case .says(.aimed(let now)) = await inside(.aim(sight: sight.number, ref: expected.ref)),
+      case .says(.aimed(let now)) = await inside(
+        .aim(sight: sight.number, ref: expected.ref), by: until),
       now.app == sight.app?.name, now.window == sight.window,
-      let item = now.element, item.label == expected.label, item.role == expected.role,
+      let item = now.element, item.ref == expected.ref, item.label == expected.label,
+      item.role == expected.role,
       item.states.contains(.focused), !item.states.contains(.secret),
       !item.states.contains(.disabled)
     else { return false }
@@ -493,13 +547,18 @@ import MacCore
     guard cut == cuts else { return .refused(.conflict) }
     guard open() != nil else { return .refused(.unsupported) }
     if let number = act.sight, number != sight?.number { return .refused(.conflict) }
+    let until = act.until ?? (clock.millis() + Int(Self.insideWithin * 1000))
+    guard clock.millis() < until else { return .refused(.timeout) }
+    var resolved = act
     var aim: InsideAim?
     switch act.target {
     case .element(let named):
-      let answer = await inside(.aim(sight: named.sight, ref: named.ref))
+      let answer = await inside(.aim(sight: named.sight, ref: named.ref), by: until)
       guard cut == cuts else { return .refused(.conflict) }
       guard case .says(.aimed(let found)) = answer else { return answer }
-      guard let now = found.element, now.role == named.role, now.label == named.label else {
+      guard let now = found.element, now.ref == named.ref, now.role == named.role,
+        now.label == named.label
+      else {
         return .refused(.conflict)
       }
       if let sight {
@@ -508,24 +567,27 @@ import MacCore
         else {
           return .refused(.conflict)
         }
-        switch act.doing {
-        case .keys: break
-        default:
-          guard let point = act.place(as: found, on: Self.size),
-            let hit = await under(point.x, point.y), hit.element?.ref == named.ref
-          else { return .refused(.conflict) }
-        }
       }
       aim = found
     case .point(let x, let y):
-      guard let found = await under(x, y) else { return .refused(.conflict) }
+      guard let found = await under(x, y, by: until) else { return .refused(.conflict) }
       aim = found
     case nil: break
     }
     let field = aim?.element ?? keyboard
     switch act.doing {
     case .drag(let x, let y):
-      guard await under(x, y) != nil else { return .refused(.conflict) }
+      if let ref = act.toRef {
+        guard let sight, let expected = sight.elements.first(where: { $0.ref == ref }),
+          case .says(.aimed(let end)) = await inside(.aim(sight: sight.number, ref: ref), by: until),
+          end.app == sight.app?.name, end.window == sight.window,
+          let item = end.element, item.ref == ref, item.role == expected.role,
+          item.label == expected.label
+        else { return .refused(.conflict) }
+        resolved.doing = .drag(toX: item.x + item.width / 2, toY: item.y + item.height / 2)
+      } else if await under(x, y, by: until) == nil {
+        return .refused(.conflict)
+      }
     case .text:
       if field?.states.contains(.secret) == true { return .refused(.secret) }
       if aim == nil, await inFront().isSecret == true { return .refused(.secret) }
@@ -533,11 +595,19 @@ import MacCore
         return .refused(.conflict)
       }
     case .keys:
-      guard let field, await focused(field, typing: false) else { return .refused(.conflict) }
+      guard let field else { return .refused(.conflict) }
+      if aim == nil {
+        guard await focused(field, typing: false, by: until) else { return .refused(.conflict) }
+      } else {
+        guard field.states.contains(.focused), !field.states.contains(.secret),
+          !field.states.contains(.disabled)
+        else { return .refused(.conflict) }
+        keyboard = field
+      }
     default: break
     }
     let touches: [Touch]
-    do { touches = try act.touches(at: act.place(as: aim, on: Self.size)) } catch {
+    do { touches = try resolved.touches(at: act.place(as: aim, on: Self.size)) } catch {
       return .refused(error)
     }
     for (index, touch) in touches.enumerated() {
@@ -550,12 +620,19 @@ import MacCore
         default: check = false
         }
         if check {
-          guard let field, await focused(field, typing: true), cut == cuts else {
+          guard let field, await focused(field, typing: true, by: until), cut == cuts else {
             if cut == cuts { release() }
             return .refused(.conflict)
           }
           keyboard = field
         }
+      }
+      guard clock.millis() < until else {
+        release()
+        return .refused(.timeout)
+      }
+      if case .text(let text) = touch, act.until != nil {
+        return await write(text, until: until, unless: cut)
       }
       let answer = await play(touch, unless: cut)
       guard answer == .done else {
@@ -568,8 +645,10 @@ import MacCore
 
   // MARK: What only a program inside can do
 
-  private func inside(_ ask: InsideAsk) async -> DeskAnswer {
-    let (turn, until) = (turns, clock.millis() + Int(Self.insideWithin * 1000))
+  private func inside(_ ask: InsideAsk, by deadline: Int? = nil) async -> DeskAnswer {
+    let turn = turns
+    let until = deadline ?? (clock.millis() + Int(Self.insideWithin * 1000))
+    guard clock.millis() < until else { return .refused(.timeout) }
     let line = await connect(until: until)
     defer { line?.close(.conflict) }
     guard turn == turns else { return .refused(.conflict) }

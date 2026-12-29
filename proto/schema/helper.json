@@ -2351,6 +2351,7 @@
       "required": ["attempt", "gen"],
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
+        "confirm": { "$ref": "#/$defs/VmTarget" },
         "gen": { "type": "integer", "minimum": 0 }
       }
     },
@@ -2401,6 +2402,7 @@
         "app": { "$ref": "#/$defs/VmProgram" },
         "window": { "type": "string", "maxLength": 1000 },
         "elements": { "type": "array", "items": { "$ref": "#/$defs/VmElement" }, "maxItems": 300 },
+        "picture": { "type": "string", "maxLength": 400000 },
         "cut": { "type": "boolean" }
       }
     },
@@ -2439,6 +2441,8 @@
         "count": { "type": "integer", "minimum": 1, "maximum": 3 },
         "dx": { "type": "number" },
         "dy": { "type": "number" },
+        "toRef": { "type": "integer", "minimum": 0 },
+        "until": { "type": "integer", "minimum": 0 },
         "toX": { "type": "number" },
         "toY": { "type": "number" },
         "text": { "type": "string", "maxLength": 4000 },
@@ -2465,6 +2469,7 @@
       "required": ["window"],
       "properties": {
         "element": { "$ref": "#/$defs/VmElement" },
+        "typed": { "type": "integer", "minimum": 0 },
         "window": { "type": "string", "maxLength": 1000 }
       }
     },

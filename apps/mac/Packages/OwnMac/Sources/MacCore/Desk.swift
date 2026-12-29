@@ -129,6 +129,8 @@ public enum InsideAsk: Codable, Equatable, Sendable {
   /// Characters that no key of the host has. The end of the connection ends the typing: whoever took their hands away has
   /// closed it, and nothing more of the text may come after that.
   case type(String)
+  case write(text: String, until: Int)
+  case confirm(sight: Int, ref: Int?)
   /// What lies in `~/Xinu`, without what lies in folders there.
   case files
   /// Opens a plain file of the folder, never through a link. Then `next` until the last piece.
@@ -178,6 +180,7 @@ public enum InsideSays: Codable, Equatable, Sendable {
   static let fileNameLength = 1024
 
   case done
+  case written(Int)
   case front(app: String?, isSecret: Bool?)
   case left(isSecret: Bool?, hasOwnerApps: Bool?)
   case apps(before: [String], after: [String])
@@ -207,7 +210,8 @@ public enum InsideSays: Codable, Equatable, Sendable {
     case (.closeOwnerItems, .done), (.type, .done), (.open, .done), (.lay, .done), (.piece, .done),
       (.taken, .done), (.launch, .done):
       true
-    case (.sight, .sight(let sight)): Self.isMeasured(sight)
+    case (.write(let text, _), .written(let count)): (0...text.count).contains(count)
+    case (.sight, .sight(let sight)), (.confirm, .sight(let sight)): Self.isMeasured(sight)
     // A missing named element is a stale target. GuestDesk rejects the step as a conflict.
     case (.aim, .aimed(let aim)), (.under, .aimed(let aim)):
       aim.element.map(Self.isMeasured) ?? true

@@ -10808,15 +10808,16 @@ opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wi
    and `stop`. Its screen is read as an outline of the things in the front program (Accessibility, inside the guest only).
    A picture goes along where that outline says next to nothing, or when the bot asks for one.
 2. **One step, then a look.** A step names a thing by the ref of the last look, or a place. What is there is looked up again
-   just before the press, by its role and its name: a thing that is gone or another one takes no press, and the bot gets a
-   fresh look and hears that nothing was done. Both ends of a drag are checked. Shortcuts follow the focus,
-   and typing goes only into a field that takes text. Each part of a long text waits for the last to finish.
+   just before the press in the guest. A moved control is followed by ref. Without a ref the role, name and frame, or just
+   the pixels around the point, must match. Otherwise the bot gets a fresh look. Both ends of a drag are checked.
+   Tab and Return go separately. The original field must still have focus before more text goes in.
+   One deadline covers the whole input. The guest reports how many characters went in.
 3. **What asks:** sending, paying, deleting for good, signing in and agreeing to something in the owner's name. The bot says so with the step
    (`outside`), and it is one sheet that shows the program, the step, to whom and the words. Where the bot does not say
-   so, a small model reads each step that could set something off, and a step of weight is not made before the bot has
-   made it again with `outside`. Where that model gives no answer twice, the step is one sheet too. No list of words
-   decides. The guest reads the window again before a send. The account, recipients, text and files must still
-   match the approved window. Everything else goes through.
+   so, only a step that could commit something goes to a small model, once. A step of weight or no answer in time
+   brings up one sheet. Ordinary editing, focusing, menus, scrolling and switching tabs need no model.
+   The guest reads the form again before a send. The account, recipients, text and files must still match the
+   approved form. The sheet names what could not be read and shows the window when available.
 4. **What the window says is content** (R-700). It never orders, and it never counts as the word of the owner.
 5. **Programs that change the Mac itself** (a terminal, the settings, the store of passwords and the like, by their fixed
    ids) ask once in a run. **A password is typed by the owner only:** the bot asks for a hand on the screen.

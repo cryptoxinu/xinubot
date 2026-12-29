@@ -206,6 +206,27 @@ extension SigningModel {
   }
 }
 
+struct MacConfirmationPicture: View {
+  let encoded: String
+  @State private var picture: Image?
+
+  var body: some View {
+    Group {
+      if let picture {
+        picture.resizable().scaledToFit().accessibilityLabel("Window on the bot’s Mac")
+      } else {
+        Text("The window picture is unavailable.")
+      }
+    }
+    .task(id: encoded) {
+      picture = nil
+      guard encoded.utf8.count <= 400_000, let data = Data(base64Encoded: encoded) else { return }
+      let decoded = await Compat.talkPicture(data, longest: 1024)
+      if !Task.isCancelled { picture = decoded?.image }
+    }
+  }
+}
+
 /// What will happen, to whom, with which words, and why it is asked: in this order.
 private struct ActPage: View {
   let model: SigningModel
@@ -220,6 +241,9 @@ private struct ActPage: View {
     let content = approval.content
     let place = ActionWords.place(content.target)
     SheetQuestion(question: ActionWords.question(approval), place: place?.words)
+    if content.tool == "computer", case .string(let picture)? = content.target["screenPicture"] {
+      MacConfirmationPicture(encoded: picture)
+    }
     ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
       SheetWarning(Self.words(difference))
     }
@@ -239,7 +263,11 @@ private struct ActPage: View {
           content.tool == "draft_message" ? "From" : "Account",
           handle.map { "\($0)\n\(account)" } ?? account)
       }
-      ForEach(ActionWords.fields(content).filter { $0.id != place?.key }) { SignedFact($0) }
+      ForEach(
+        ActionWords.fields(content).filter {
+          $0.id != place?.key && !(content.tool == "computer" && $0.id == "screenPicture")
+        }
+      ) { SignedFact($0) }
       SignedFact(
         "Asked by",
         "\(bot?.name ?? content.bot), in \(Words.space(content.space)), on \(ActionWords.machine(content.machine))",

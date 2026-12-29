@@ -108,6 +108,20 @@ const MOVES: ReadonlySet<string> = new Set([
   ],
 ]);
 const MOST_KEYS = 5;
+const LOCAL = new Set([
+  'field',
+  'text area',
+  'search field',
+  'password field',
+  'menu button',
+  'menu',
+  'menu bar item',
+  'pop-up',
+  'tab',
+  'scroll bar',
+  'splitter',
+]);
+const EDIT_KEYS = new Set(['KeyA', 'KeyC', 'KeyF', 'KeyS', 'KeyV', 'KeyX', 'KeyZ']);
 
 /** `cmd+shift+s` as the web names those keys. */
 export function keysIn(text: string): string[] {
@@ -148,7 +162,9 @@ function placeOf(
   }
   if (o.x === undefined || o.y === undefined) return null;
   const at = { x: o.x, y: o.y };
-  return { target: { ...at, sight: seen.sight.number }, element: under(seen.sight, at), at };
+  const element = under(seen.sight, at);
+  const found = element === null ? {} : { ref: element.ref, role: element.role, label: element.label };
+  return { target: { ...at, sight: seen.sight.number, ...found }, element, at };
 }
 
 const named = (e: VmElement | null, target: VmTarget | undefined): string => {
@@ -173,11 +189,15 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
     case 'double_click': {
       needsPlace();
       const count = args.step === 'click' ? 1 : 2;
-      return step([{ kind: 'click', count }], `${count === 1 ? 'press' : 'press twice'}${at}`, true);
+      return step(
+        [{ kind: 'click', count }],
+        `${count === 1 ? 'press' : 'press twice'}${at}`,
+        !LOCAL.has(element?.role ?? ''),
+      );
     }
     case 'right_click':
       needsPlace();
-      return step([{ kind: 'click', button: 'right' }], `open the menu of${at}`, true);
+      return step([{ kind: 'click', button: 'right' }], `open the menu of${at}`, false);
     case 'hover':
       needsPlace();
       return step([{ kind: 'hover' }], `point at${at}`, false);
@@ -192,7 +212,12 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
       needsPlace();
       const to = placeOf(seen, { ref: args.toRef, x: args.toX, y: args.toY });
       if (to === null) throw invalid('`drag` needs `toRef`, or `toX` and `toY`');
-      const act: VmDoing = { kind: 'drag', toX: to.at.x, toY: to.at.y };
+      const act: VmDoing = {
+        kind: 'drag',
+        toX: to.at.x,
+        toY: to.at.y,
+        ...(to.target.ref === undefined ? {} : { toRef: to.target.ref }),
+      };
       return step([act], `drag${at} to${named(to.element, to.target)}`, true);
     }
     case 'keys': {
@@ -200,7 +225,19 @@ export function stepOf(seen: Seen, args: ActArgs): Step {
         throw new XinuError('stale_reference', 'the keyboard is elsewhere: look again');
       const keys = keysIn(args.keys ?? '');
       const isMove = keys.every((k) => MOVES.has(k) || k === 'ShiftLeft');
-      return step([{ kind: 'keys', keys }], `press the keys ${args.keys ?? ''}${at}`, !isMove);
+      const switchesTab =
+        keys.at(-1) === 'Tab' ||
+        (keys.length === 2 && keys[0] === 'MetaLeft' && /^Digit[1-9]$/.test(keys[1] ?? ''));
+      const edit =
+        keys.length === 2 &&
+        keys[0] === 'MetaLeft' &&
+        EDIT_KEYS.has(keys[1] ?? '') &&
+        element?.states.includes('editable');
+      return step(
+        [{ kind: 'keys', keys }],
+        `press the keys ${args.keys ?? ''}${at}`,
+        !isMove && !edit && !switchesTab,
+      );
     }
     case 'type': {
       if (args.text === undefined || args.text === '') throw invalid('`type` needs `text`');
@@ -223,23 +260,28 @@ function typed(
   at: string,
 ): Step {
   const words = `type ${JSON.stringify(text)}${at}${paragraphs ? ' with Return between paragraphs' : ''}`;
-  const lines = paragraphs === true ? text.split(/\r\n|\r|\n/) : [text];
-  if (lines.length > MOST_PARAGRAPHS) throw invalid(`at most ${MOST_PARAGRAPHS} paragraphs at once`);
   const acts: VmDoing[] = [];
-  for (const [i, line] of lines.entries()) {
-    if (i > 0) acts.push({ kind: 'keys', keys: ['Enter'] });
-    let part = '';
-    const flush = (): void => {
-      if (part !== '')
-        acts.push({ kind: 'text', text: part, ...(acts.length === 0 && replace ? { replace } : {}) });
-      part = '';
-    };
-    for (const { segment: letter } of new Intl.Segmenter().segment(line)) {
-      if (letter.length > 512) throw invalid('a single character is too long to type');
-      if (part.length + letter.length > 512) flush();
-      part += letter;
+  let part = '';
+  const flush = (): void => {
+    if (part !== '')
+      acts.push({ kind: 'text', text: part, ...(acts.length === 0 && replace ? { replace } : {}) });
+    part = '';
+  };
+  let breaks = 0;
+  for (const { segment: letter } of new Intl.Segmenter().segment(text)) {
+    if (letter.length > 512) throw invalid('a single character is too long to type');
+    if (letter === '\t' || /^[\r\n]+$/.test(letter)) {
+      if (++breaks >= MOST_PARAGRAPHS) throw invalid('too many breaks at once');
+      flush();
+      acts.push({
+        kind: 'keys',
+        keys: letter === '\t' ? ['Tab'] : paragraphs ? ['Enter'] : ['ShiftLeft', 'Enter'],
+      });
+      continue;
     }
-    flush();
+    if (part.length + letter.length > 512) flush();
+    part += letter;
   }
-  return step(acts, words, true);
+  flush();
+  return step(acts, words, paragraphs === true && /[\r\n]/.test(text));
 }

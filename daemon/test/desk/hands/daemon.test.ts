@@ -59,6 +59,7 @@ async function lab(
       const step = seen.blocks.map((b) => /<step>\n([^]*)\n<\/step>/.exec(b.text ?? '')?.[1]).find(Boolean);
       if (step !== undefined) {
         read.push(step);
+        if (o.weight === 'slow') return { events: [{ stall_ms: 15000 }, { text: '{"does":"nothing"}' }] };
         return says(JSON.stringify({ does: step.startsWith('type ') ? 'nothing' : (o.weight ?? 'nothing') }));
       }
       if (seen.tools.length === 0) return says('{}');
@@ -131,7 +132,6 @@ test("hands.order: an order in a program of the bot's Mac runs through, and only
     [
       () => mac('open', { program: MAIL.id }),
       act('type', 'Message', { text: TEXT, replace: true }),
-      act('click', 'Send'),
       act('click', 'Send', { outside: sends }),
       () => says('It is sent.'),
     ],
@@ -145,12 +145,9 @@ test("hands.order: an order in a program of the bot's Mac runs through, and only
   );
   await reachesDesktop(x);
   assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
-  // Opening and typing asked nothing. The press was read, and has not been made without the word of the owner.
+  // Local edits and a declared send need no model question.
   assert.deepEqual(guest.steps, ['open Post', `text Message ${TEXT}`]);
-  assert.deepEqual(read, [
-    `type "${TEXT}" text area "Message": text area "Message"`,
-    'press button "Send": button "Send"',
-  ]);
+  assert.deepEqual(read, []);
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval'");
   for (const words of ['Send the message to Ilse Brandt', TEXT, 'New message'])
     assert.ok(String(card?.['body']).includes(words), words);
@@ -230,20 +227,19 @@ test('hands.guarded: a program that changes the Mac itself asks once in a task, 
 });
 
 test('hands.unread: a press that nobody could check is not made on the word of the bot, and the owner is asked once', async (t) => {
-  const outside = { kind: 'send', what: 'Send the message to Ilse Brandt' };
-  const x = await lab(
-    t,
-    [() => mac('see'), act('click', 'Send'), act('click', 'Send', { outside }), () => says('It is sent.')],
-    { weight: 'dance' },
-  );
+  const x = await lab(t, [() => mac('see'), act('click', 'Send'), () => says('It is sent.')], {
+    weight: 'slow',
+  });
   const { d, guest, read } = x;
   writes(guest);
   const { runId } = await d.phone.send(await d.thread(), 'Send what stands in Post on your Mac.');
   await reachesDesktop(x);
+  await until(() => read.length > 0, 'the reader started');
+  await d.waited(6100);
   assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
   assert.deepEqual(guest.steps, []);
-  assert.ok(read.length > 0, 'it was asked');
-  assert.match(lastAnswer(d), /nobody could check/);
+  assert.equal(read.length, 1);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 1);
   await d.approve();
   assert.equal(await d.settled(runId as string), 'succeeded');
   assert.deepEqual(guest.steps, ['click Send']);
@@ -451,7 +447,7 @@ test('hands.help: the owner hears what stopped when the window never changes', a
 
 test('hands.pending: a step is durable before input and unrelated counters cannot stop a local edit', async (t) => {
   const x = await lab(t, [() => mac('see'), act('type', 'Message', { text: TEXT }), () => says('Written.')], {
-    weight: 'dance',
+    weight: 'slow',
   });
   const { d, guest, read } = x;
   writes(guest);

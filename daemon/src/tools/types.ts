@@ -53,6 +53,8 @@ export interface Operation {
   holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
+  /** A local step with real input cannot be repeated after losing its answer. */
+  recordInput?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
   notYet?: string;
 }
@@ -84,6 +86,8 @@ export interface Tool {
   /** The vendor's own form of this tool, for the providers that have one. */
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
+  /** A lost view needs a new look before facts can name anything on it. */
+  beforeFacts?(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult | null>;
   /** Acquire a resource before dispatch, while a temporary shortage can still park the call safely. */
   ready?(op: string, ctx: ToolContext): Promise<void>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
