@@ -319,7 +319,10 @@ export class House {
     this.looks.endAll('away');
     this.#soon?.cancel();
     this.#late?.cancel();
-    this.#o.store().tx((t) => this.acts.dropAll(t));
+    this.#o.store().tx((t) => {
+      this.acts.dropAll(t);
+      standsIn(t, 'unknown', this.#o.clock.now());
+    });
     await Promise.all([this.keeper.end(), this.#nears?.end()]);
   };
 

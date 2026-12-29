@@ -28,8 +28,15 @@ export interface NetworkNotes {
   hadPassing?: true;
   /** What is not their home, the last one first. */
   no?: string[];
-  /** The network that is no home, and since when the server is on it. `isTold`: the chat has asked about it. */
-  on?: { mark: string; since: number; pausedAt?: number; offlineMs?: number; isTold?: true };
+  /** The reminder counts connected time across visits to the same network. The host dates the current link. */
+  on?: {
+    mark: string;
+    since: number;
+    resumedAt?: number;
+    pausedAt?: number;
+    offlineMs?: number;
+    isTold?: true;
+  };
 }
 
 const notesOf = (r: Reader): NetworkNotes => hostState(r, 'networks') ?? {};
@@ -88,8 +95,13 @@ export function standsIn(t: Tx, seen: Seen, now: number): void {
   if (passing === seen.mark || lastingOf(t).includes(seen.mark)) return put(t, { ...rest, ...stays }, now);
   if (seen.mark !== on?.mark) return put(t, { ...rest, on: { mark: seen.mark, since: now } }, now);
   const { pausedAt, ...active } = on;
-  const offlineMs = (on.offlineMs ?? 0) + Math.max(0, now - (pausedAt ?? now));
-  put(t, { ...rest, on: { ...active, offlineMs } }, now);
+  // The link can come back before the daemon. If it never broke, the time away still counts.
+  // After an abrupt exit without a pause, only the last confirmed stretch before it is uncertain.
+  const last = on.resumedAt ?? on.since;
+  const back = Math.min(now, seen.since);
+  const gap = Math.max(0, back - (pausedAt ?? last));
+  const offlineMs = (on.offlineMs ?? 0) + gap;
+  put(t, { ...rest, on: { ...active, resumedAt: Math.max(last, back), offlineMs } }, now);
 }
 
 /** What the app asks about the network. Null: it is home, or there is none. */
@@ -97,11 +109,10 @@ export function networkOf(r: Reader, seen: Seen): HouseNetwork | null {
   if (seen === null || seen === 'unknown') return null;
   const { mark, link } = seen;
   if (marksOf(r).includes(mark)) return null;
-  const { no = [], on } = notesOf(r);
+  const { no = [] } = notesOf(r);
   return {
     ...{ mark, link },
-    // The connection may be older than the day on which it was first asked for, and it can break and come back.
-    since: on?.mark === mark ? Math.min(on.since, seen.since) : seen.since,
+    since: seen.since,
     asks: no.includes(mark) ? 'no' : hasHome(r) ? 'changed' : 'first',
     ...(seen.passing === true ? { passing: true } : {}),
   };

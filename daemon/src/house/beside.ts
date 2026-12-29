@@ -16,6 +16,9 @@ export const fromOutside = (sources: Sources): Sources =>
 export const isOfHouse = (sources: Sources): boolean =>
   sources.some((s) => s.label === 'untrusted') && !fromOutside(sources).some((s) => MARKS.has(s.label));
 
+/** Only a result that brought a still carries this source. A question can carry an untrusted device name too. */
+export const CAMERA_SOURCE = 'house.camera';
+
 const page = 'a page';
 const message = 'a message';
 const file = 'a file';
@@ -34,9 +37,10 @@ export function besideWords(r: Reader, runId: string, sources: Sources): string[
     .prepare(
       `SELECT 1 FROM runs o JOIN steps s ON s.run_id = o.id
        WHERE o.thread_id = (SELECT thread_id FROM runs WHERE id = ?) AND s.kind = 'tool'
-       AND s.tool = 'house' AND s.operation = 'look' AND s.labels ->> '$.untrusted' = 1 LIMIT 1`,
+       AND s.tool = 'house' AND s.operation = 'look'
+       AND EXISTS (SELECT 1 FROM json_each(s.labels, '$.privateSources') WHERE value = ?) LIMIT 1`,
     )
-    .get([runId]);
+    .get([runId, CAMERA_SOURCE]);
   const all = fromOutside(sources)
     .filter((s) => MARKS.has(s.label))
     .map((s) => BRINGS[s.tool.split(/[.:]/)[0] ?? ''] ?? 'something from outside');

@@ -331,6 +331,7 @@ export interface CameraOrder {
   labels: Labels;
   part: string;
   name: string;
+  cameras: { part: string; name: string; room?: string; on: boolean }[];
   question: string;
   keep: boolean;
 }

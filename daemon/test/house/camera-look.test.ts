@@ -307,7 +307,12 @@ test('house.look_text: a clarification alone does not name a camera on a later c
   h.switches(true);
   const { runId } = h.wrote('What about that?');
   const { result } = await h.calls('look', LOOKS, { runId });
-  h.readsWith(runId, 'house', 'look', result.labels);
+  assert.equal(result.labels?.untrusted, false);
+  // A question recorded before this change could be marked untrusted by the camera's name.
+  h.readsWith(runId, 'house', 'look', {
+    ...(result.labels ?? assert.fail('missing labels')),
+    untrusted: true,
+  });
   const next = h.wrote('What is new?');
   await h.calls('act', UNLOCK, { runId: next.runId, reads: 'web_fetch' });
   assert.match(h.last().body.line, /a page/);

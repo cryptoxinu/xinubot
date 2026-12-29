@@ -83,7 +83,7 @@ export async function readLook(
     let said: Said[];
     if (routine) {
       const task = approvedTask(r, run);
-      if (task === null || !holds(task.text, a.name)) return null;
+      if (task === null) return null;
       said = [task];
     } else {
       const locked = isLockOn(r);
@@ -109,7 +109,7 @@ export async function readLook(
       tool: 'house',
       operation: 'look',
       text: a.question,
-      target: { part: a.part, camera: a.name, keep: a.keep, routine },
+      target: { part: a.part, camera: a.name, cameras: a.cameras, keep: a.keep, routine },
     };
   });
   if (question === null) return NOT;

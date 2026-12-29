@@ -67,6 +67,7 @@ export async function chatHouse(
   };
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
+    log: parts.log,
     eyes,
     judgeLook: (act) => readLook(h.store, h.clock.now(), reader, act),
   });

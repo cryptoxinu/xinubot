@@ -5,6 +5,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
 import { outsideName } from '../policy/outside-name.ts';
 import { requiresProof } from '../policy/closed-app.ts';
 import { worksByMode } from '../policy/access.ts';
@@ -18,6 +19,7 @@ import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
 import {
+  CAMERA_SOURCE,
   besideWords,
   firstLookQuestion,
   fromOutside,
@@ -130,6 +132,7 @@ export interface HouseToolParts {
   /** What marks a talk, and what in it came from outside. */
   labels: () => Pick<LabelStore, 'read'>;
   describing: Describing;
+  log: () => Logger;
   judgeLook: OwnerOrder['look'];
   /** Null: nothing here can look at a picture. */
   eyes: () => Pick<Pictures, 'glimpse'> | null;
@@ -385,9 +388,31 @@ export function houseTool(p: HouseToolParts): Tool {
     if (row.look === undefined) throw no('this thing has no picture to show');
     if (!row.look.picture) throw no(isDark(row.name));
     const { runId, stepId, threadId, bot, space, signal } = ctx;
-    const labels = labelsOf([row], true);
-    const all = read((r) => joinLabels(labelsAround(r, p.labels(), runId).labels, labels));
-    const order = await p.judgeLook({ runId, stepId, labels: all, part, name: row.name, question, keep });
+    const { cameras, around, all } = read((r) => {
+      const parts = readParts(r).filter((x) => x.look !== undefined);
+      const rooms = readRoomRows(r).filter((room) => parts.some((x) => x.room === room.id));
+      const cameras = parts.map((x) => {
+        const room = rooms.find((item) => item.id === x.room)?.name;
+        return {
+          part: x.id,
+          name: x.name,
+          on: x.look?.picture === true,
+          ...(room === undefined ? {} : { room }),
+        };
+      });
+      const around = labelsAround(r, p.labels(), runId).labels;
+      return { cameras, around, all: joinLabels(around, labelsOf(parts, true, { rooms })) };
+    });
+    const order = await p.judgeLook({
+      runId,
+      stepId,
+      labels: all,
+      part,
+      name: row.name,
+      cameras,
+      question,
+      keep,
+    });
     requireGoing(ctx);
     if (order.answer === 'not') {
       if (keep) throw no(KEEP_UNASKED);
@@ -396,12 +421,17 @@ export function houseTool(p: HouseToolParts): Tool {
     if (order.answer === 'nobody could say') {
       // Their answer comes as a new message, with the same device and session checks as the first.
       const name = outsideName(row.name);
-      const text = keep
-        ? `Should I look through “${name}” now and save the picture in this chat?`
-        : `Should I look through “${name}” now without saving a picture?`;
+      const text =
+        cameras.length > 1
+          ? keep
+            ? 'Which camera should I look through, and should I save the picture in this chat?'
+            : 'Which camera should I look through?'
+          : keep
+            ? `Should I look through “${name}” now and save the picture in this chat?`
+            : `Should I look through “${name}” now without saving a picture?`;
       return ctx.commit((t) => {
         const result = {
-          ...answer({ asked: true, note: 'Wait for their answer. No picture was taken.' }, labels),
+          ...answer({ asked: true, note: 'Wait for their answer. No picture was taken.' }, labelsOf([])),
           ends: true as const,
         };
         if (!firstLookQuestion(t, runId, ctx.clock.now())) return result;
@@ -428,15 +458,33 @@ export function houseTool(p: HouseToolParts): Tool {
     }
     const unchanged = (r: Reader): void => {
       const current = readPart(r, part);
-      if (current?.look?.picture !== true || current.look.rev !== row.look?.rev || current.name !== row.name)
+      if (
+        current?.look?.picture !== true ||
+        current.look.rev !== row.look?.rev ||
+        current.name !== row.name ||
+        current.room !== row.room
+      )
         throw no('this camera was changed meanwhile');
     };
     read(unchanged);
     const jpeg = await house.still(part, signal);
     requireGoing(ctx);
-    const seen =
-      (await p.eyes()?.glimpse(jpeg, { runId, stepId, threadId, bot, space, signal, question, labels })) ??
-      NO_SIGHT;
+    const labels = labelsOf([row], true);
+    labels.privateSources.push(CAMERA_SOURCE);
+    let seen: Awaited<ReturnType<Pictures['glimpse']>>;
+    try {
+      seen =
+        (await p.eyes()?.glimpse(jpeg, { runId, stepId, threadId, bot, space, signal, question, labels })) ??
+        NO_SIGHT;
+    } catch (error) {
+      requireGoing(ctx);
+      if (!keep) throw error;
+      p.log().info('house.picture_unread', {
+        step: stepId,
+        error: error instanceof XinuError ? error.code : 'unknown',
+      });
+      seen = { none: 'I could not look at the picture.' };
+    }
     const said = 'none' in seen ? { notLookedAt: seen.none } : { text: seen.text, readBy: seen.by };
     if (!keep)
       return {
@@ -447,10 +495,11 @@ export function houseTool(p: HouseToolParts): Tool {
     requireGoing(ctx);
     return ctx.commit((t) => {
       unchanged(t);
-      const about = { mediaType: 'image/jpeg', origin: 'untrusted' as const, labels: all };
+      const kept = joinLabels(around, labels);
+      const about = { mediaType: 'image/jpeg', origin: 'untrusted' as const, labels: kept };
       const blob = ctx.blobs.putIn(t, jpeg, about).sha256;
       const name = `${row.name.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'Camera'}.jpg`;
-      t.putCard({ kind: 'file', createdBy: 'bot', threadId, runId, labels: all, body: { blob, name } });
+      t.putCard({ kind: 'file', createdBy: 'bot', threadId, runId, labels: kept, body: { blob, name } });
       return {
         ...answer({ camera: row.name, ...said, blob, kept: 'The picture is in the chat.' }, labels),
         origin: 'untrusted',

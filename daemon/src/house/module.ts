@@ -181,7 +181,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   h.extend('toolRegistry', (r) =>
     r.register(
       houseTool({
-        ...{ house, talk, store, describing, labels: () => h.port('labels') },
+        ...{ house, talk, store, log, describing, labels: () => h.port('labels') },
         eyes: () => h.optional('pictures'),
         judgeLook: (act) => h.port('ownerOrder').look(act),
         rules: () => h.optional('houseRules'),
