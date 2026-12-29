@@ -50,6 +50,7 @@ const WORDS = {
   vault_catch: 'password pin card number secret code save store hide safe vault credential',
   weather: 'weather rain umbrella sun sunny snow cold warm hot wind temperature forecast degrees jacket',
   wish: 'missing feature cannot unsupported wish asked',
+  x: 'twitter tweet post reply mention thread',
 } as const;
 
 export const plainWordsOf = (tool: string): string =>
