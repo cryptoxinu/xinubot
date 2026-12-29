@@ -31,11 +31,13 @@ public final class RoomsModel {
     /// Somebody touched the tile of a thing that has been silent for a while.
     case isSilent
     case refused(String?)
+    /// It was done, and more came of it: another room was turned down, or one could not be checked.
+    case done(String)
   }
 
   /// Which later speaker reports can belong to the same unsuccessful act.
   private enum MediaNote: Equatable {
-    case failed, refusedVolume
+    case failed, refusedVolume, done
   }
 
   public struct Room: Identifiable, Equatable, Sendable {
@@ -370,7 +372,9 @@ public final class RoomsModel {
         && (part.volume ?? .max) < (before.volume ?? .min)
         && part.sound["play"] == before.sound["play"]
       let changed = part.state.map(\.value) != before.state.map(\.value)
-      if part.reach != before.reach || (changed && !lowered) {
+      // That it plays now is what was asked for, and what else came of that is still to be read.
+      let isExpected = lowered || notes[new.id]?.media == .done
+      if part.reach != before.reach || (changed && !isExpected) {
         say(nil, of: new.id)
       }
       if let was = before.asked, part.asked == nil, asked[new.id]?.isSent != false {
@@ -587,12 +591,19 @@ public final class RoomsModel {
   private func finish(
     _ id: PartId, _ ask: Asked, _ outcome: HouseActOutcome?, words: String?
   ) {
-    guard asked[id] == ask else { return }
     let words = outcome?.words ?? words
+    guard asked[id] == ask else {
+      // The speaker can say that it plays before the answer is here. What else came of it is said all the same.
+      if isFollowed, asked[id] == nil, outcome?.result == .confirmed, let words, !words.isEmpty {
+        say(.done(words), of: id, media: .done)
+      }
+      return
+    }
     switch outcome?.result.rawValue {
     case "confirmed":
       end(id)
       told.confirm(ask.setting, of: id, at: outcome?.at ?? asOf)
+      if let words, !words.isEmpty { say(.done(words), of: id, media: .done) }
       show()
     case "sent":
       // It moves, and the stream tells when it is there. That word can be here already, before this answer.

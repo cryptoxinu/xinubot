@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import type { HouseFrame, HouseLookAnswer, HousePart, JsonObject } from '@xinu/proto';
 import { FakeHass } from '../../../fakes/house/index.ts';
 import { dataDir } from '../../src/store/datadir.ts';
-import { finds, says } from '../kept/talk.ts';
+import { finds, says, uses } from '../kept/talk.ts';
 import { imagesIn } from '../pictures/support/whole.ts';
 import { aJpeg } from '../support/a-jpeg.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -148,20 +148,40 @@ test('daemon.house_stills_routine: a routine looks through the camera that its o
   await l.signs('house_camera', true);
   await d.host.need('scheduler');
   const routines = automationApp(d.phone);
-  const runs = async (slug: string, prompt: string, ...played: Turn[]): Promise<void> => {
+  const runs = async (slug: string, prompt: string, ...played: Turn[]): Promise<string> => {
     turns.splice(0, turns.length, ...played);
-    await routines.on(automation({ slug, prompt, why: WHY, tools: ['house'] }));
-    await routines.run(slug);
+    const at = d.host.clock.now() + 5_000;
+    await routines.on(
+      automation({ slug, prompt, why: WHY, tools: ['house'], trigger: { kind: 'once', at } }),
+    );
+    await d.waited(5_000);
     const run = () => d.rows('SELECT id FROM runs WHERE automation = ?', slug)[0]?.['id'];
     await until(`${slug} has a run`, () => run() !== undefined);
-    assert.equal(await d.settled(String(run())), 'succeeded', d.lines.slice(-12).join(''));
+    const state = await d.settled(String(run()));
     assert.deepEqual(turns, [], l.told().slice(-900));
+    return state;
   };
-  await runs('news', 'Tell me what is new.', looks(), says('I did not look.'));
+  // A routine that sends no card has nothing for the owner to read.
+  const news = await runs('news', 'Tell me what is new.', looks(), says('I did not look.'));
+  assert.equal(news, 'nothing_to_do', d.lines.slice(-12).join(''));
   assert.match(l.told(), /the task of this routine names no camera/);
   assert.deepEqual(ha.looks, []);
-  await runs('parcels', 'Look at the Yard camera for a parcel.', looks(), says(SEEN), says('One is there.'));
+  assert.deepEqual(cards(d, 'text'), []);
+  const parcels = await runs(
+    'parcels',
+    'Look at the Yard camera for a parcel.',
+    looks(),
+    says(SEEN),
+    uses('send_card', { op: 'text', markdown: SEEN }),
+    says('Done.'),
+  );
+  assert.equal(parcels, 'succeeded', d.lines.slice(-12).join(''));
   assert.deepEqual(ha.looks, ['camera.yard']);
+  assert.deepEqual(d.script.seen.flatMap(imagesIn), [l.picture.bare.toString('base64')]);
+  assert.deepEqual(
+    cards(d, 'text').map((c) => c.body['markdown']),
+    [SEEN],
+  );
   isNowhere(l);
 });
 

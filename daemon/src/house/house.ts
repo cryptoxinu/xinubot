@@ -34,7 +34,6 @@ import {
   HOME_SPACE,
   HOUSE_MAKER,
   type MakerAct,
-  type MakerDone,
   configOf,
   driverOf,
   makerAccounts,
@@ -69,7 +68,7 @@ import { Looks, type LooksOptions } from './looks.ts';
 import { type Ability, type Value, dangersIn, isAct, isOfNow, isOn, isWatched, loudestOf } from './model.ts';
 import type { Coded } from './makers/coded.ts';
 import { codedFor, isSpoken, makerNamed } from './makers/index.ts';
-import { HEARD_AS, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
+import { HEARD_AS, type Known, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
 import { ByNear } from './near-way.ts';
 import { type Home, Nears } from './nears.ts';
 import { inParts, inRefs } from './plays-with.ts';
@@ -532,7 +531,7 @@ export class House {
     return this.accounts;
   }
   /** Speakers name each other: here by the ids of the house, and there by those of their maker. */
-  async #throughMaker(via: NonNullable<PartRow['via']>, m: MakerAct): Promise<MakerDone> {
+  async #throughMaker(via: NonNullable<PartRow['via']>, m: MakerAct) {
     const all = (): PartRow[] =>
       this.#o.store().readTx((r) => readParts(r).filter((p) => p.via?.account === via.account));
     const value = inRefs(m.value, all());
@@ -541,7 +540,12 @@ export class House {
     const parts = all();
     // A group shown while it is being changed is the wish itself, not evidence of its outcome.
     const was = this.acts.isGrouping(m.part) ? undefined : parts.find((p) => p.id === m.part);
-    return { ...done, also: done.also.map((s) => ({ ...s, value: inParts(s.value, parts, was) })) };
+    const lowered = ('lowered' in done ? (done.lowered ?? []) : []).flatMap(({ ref, from, to }) => {
+      const part = parts.find((p) => p.via?.ref === ref)?.id;
+      return part === undefined ? [] : [{ part, from, to }];
+    });
+    const also = done.also.map((s) => ({ ...s, value: inParts(s.value, parts, was) }));
+    return { ...done, also, lowered };
   }
   /** One that is new, or that was away: nobody has to say so, and its tile is right again. */
   #heardSpeaker(r: Reader, key: string): void {
@@ -827,9 +831,9 @@ export class House {
 
   // What is done.
 
-  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number, request?: object): Started {
+  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number): Started {
     const { reach } = this.keeper;
-    return this.acts.start(t, targets, { cause, reach, request, ...(tTap === undefined ? {} : { tTap }) });
+    return this.acts.start(t, targets, { cause, reach, ...(tTap === undefined ? {} : { tTap }) });
   }
   /** Waits until each is confirmed or given up, or for `ms`: what is under way then is `sent`. */
   async ended(s: Started, ms?: number): Promise<HouseActOutcome[]> {
@@ -1279,9 +1283,9 @@ const speakersAccount = (r: Reader): Account | null =>
   allRows(r).find(
     (a) => a.connection?.service === serviceOf(SONOS) && a.state !== 'removing' && !isUnfinished(a),
   ) ?? null;
-const speakerOf = (p: PartRow): { ref: string; name: string; loudest: number }[] =>
+const speakerOf = (p: PartRow): (Known & { loudest: number; part: string })[] =>
   p.via !== undefined && p.driver === driverOf(SONOS)
-    ? [{ ref: p.via.ref, name: p.name, loudest: loudestOf(p.limits) }]
+    ? [{ ref: p.via.ref, name: p.name, loudest: loudestOf(p.limits), part: p.id }]
     : [];
 /** Reached by the program in the home, and not through the account of its maker. */
 const isHome = (p: PartRow): boolean => p.via === undefined;

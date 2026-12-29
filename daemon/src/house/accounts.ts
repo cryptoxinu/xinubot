@@ -49,8 +49,9 @@ import type { AskPlayer } from './makers/sonos/player.ts';
 import { forgetPlace } from './near-places.ts';
 import type { Home } from './nears.ts';
 import { loudestOf } from './model.ts';
+import { levelOf } from './ordered.ts';
 import type { PartRow, Via } from './rows.ts';
-import { byNight } from './volume.ts';
+import { byNight, volumeIn } from './volume.ts';
 import {
   ADD_BY_TAP,
   ANOTHER_SPEAKER,
@@ -118,7 +119,7 @@ export interface AccountsOptions {
   /** What runs the program of a bot. Null: nothing here does. */
   code: () => CodeRunner | null;
   /** The speakers of the house that code of ours speaks to, how loud each may be, and what is known of the others. */
-  speakers: (r: Reader) => Omit<Sought, 'known'> & { known: (Known & { loudest: number })[] };
+  speakers: (r: Reader) => Omit<Sought, 'known'> & { known: (Known & { loudest: number; part: string })[] };
 }
 
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
@@ -150,12 +151,19 @@ export interface NearQuestion extends ServiceAsk {
     called?: string;
   };
 }
-/** `most`: of a volume, what it may not go above. `isNight`: what plays along is held down by night as well. */
+/**
+ * `most`: of a volume, what it may not go above; without it the owner has named this one. `isNight`: what plays along is
+ * held down by night as well. `isOrdered`: the owner ordered it, so nothing that plays along holds it back. `isRule`: a
+ * rule that they have set does it, so one that plays along and is silent does not either.
+ */
 export type MakerAct = Requests['act']['params'] & {
   most?: number;
+  isOrdered?: true;
+  isRule?: true;
   isNight?: true;
   request?: object;
   requireGroup?: string | null;
+  onlyAt?: number;
 };
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = (Done | SonosDone) & { at: number; words?: string };
@@ -701,6 +709,8 @@ export class Accounts {
     const { ability, value, quiet = false } = m;
     // One time for all of it, from the tap on. Fetching the key is a part of it.
     const until = clock.elapsed() + m.deadlineMs;
+    // Those that take no look at who asked get one number. What the owner names themselves has no limit.
+    const most = m.most ?? (m.isOrdered === true ? 100 : loudestOf({}));
     const act = (): Promise<SonosDone> => {
       const home = this.#homeFor(d);
       if (isSpoken(d)) {
@@ -708,12 +718,18 @@ export class Accounts {
         const known = speakers();
         // One that plays along and is not in the house has the limit that each has at first.
         const allowed = (of: string, rooms = known): Allowed => {
-          const { name, loudest } = rooms.find((k) => k.ref === of) ?? {
-            name: ANOTHER_SPEAKER,
-            loudest: loudestOf({}),
+          const { name, loudest, part } = rooms.find((k) => k.ref === of) ?? {
+            ...{ name: ANOTHER_SPEAKER, loudest: loudestOf({}), part: null },
           };
-          const most = m.isNight === true ? byNight(loudest) : loudest;
-          return { name, most: of === ref && m.most !== undefined ? Math.min(m.most, most) : most };
+          if (m.isOrdered === true) {
+            const level = part === null ? 0 : this.#o.store().readTx((r) => levelOf(r, part));
+            const own = Math.max(loudest, level);
+            if (m.most !== undefined || of !== ref) return { name, most: own };
+            // A number is what they want to hear. How loud one on mute stands they may not know.
+            return { name, most: 100, onMute: volumeIn(value) === undefined ? own : 100 };
+          }
+          const own = m.isNight === true ? byNight(loudest) : loudest;
+          return { name, most: of === ref && m.most !== undefined ? Math.min(m.most, own) : own };
         };
         return connections().use(account, HOME_SPACE, (_c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
@@ -721,12 +737,18 @@ export class Accounts {
               ref,
               value,
               allowed,
-              withinLimits: (volumes) => {
+              withinLimits: (volumes, isUnmuted) => {
                 const current = speakers();
-                return [...volumes].every(([room, volume]) => volume <= allowed(room, current).most);
+                return [...volumes].every(([room, volume]) => {
+                  const { most, onMute = most } = allowed(room, current);
+                  return volume <= (isUnmuted ? onMute : most);
+                });
               },
               ...(m.requireGroup === undefined ? {} : { requireGroup: m.requireGroup }),
+              ...(m.onlyAt === undefined ? {} : { onlyAt: m.onlyAt }),
               request: m.request,
+              ...(m.isOrdered === undefined ? {} : { isOrdered: m.isOrdered }),
+              ...(m.isRule === undefined ? {} : { isRule: m.isRule }),
             }),
           ),
         );
@@ -736,8 +758,7 @@ export class Accounts {
         return connections().use(account, HOME_SPACE, (c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
             coded.act(this.#asker(d, { c, signal: s }, until, home), {
-              ...{ ref, ability, value, quiet },
-              most: m.most ?? loudestOf({}),
+              ...{ ref, ability, value, quiet, most },
             }),
           ),
         );
@@ -747,7 +768,7 @@ export class Accounts {
             doneBy(
               d,
               this.#hands(d, c, s, until, home),
-              { ref, ability, value, quiet, most: m.most ?? loudestOf({}) },
+              { ref, ability, value, quiet, most },
               this.#o.store().readTx((r) => othersOf(r, account, ref)),
             ),
           ),

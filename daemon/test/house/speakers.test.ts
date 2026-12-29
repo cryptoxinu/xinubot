@@ -8,6 +8,7 @@ import { insertRow } from '../../src/connections/rows.ts';
 import type { Connections } from '../../src/connections/service.ts';
 import type { XinuError } from '../../src/errors.ts';
 import { driverOf } from '../../src/house/accounts.ts';
+import type { Cause } from '../../src/house/acts.ts';
 import { adoptFrom } from '../../src/house/adopting.ts';
 import { SONOS } from '../../src/house/makers/sonos/index.ts';
 import { asTold, isTold } from '../../src/house/model.ts';
@@ -20,6 +21,7 @@ import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { fakeHouse } from './support/fake-house.ts';
 import { nearHere } from './support/near-here.ts';
+import { call, says } from './support/own.ts';
 import { act, now, view, withHouse } from './support/with-daemon.ts';
 
 /** What finds the speakers may have to start anew first, and on a busy machine that takes its time. */
@@ -73,6 +75,14 @@ async function speakersAtHome(t: TestContext, names: readonly string[], near: Ne
         tTap: Date.now(),
       });
       return said.outcomes[0];
+    },
+    /** "Undo" on the newest card. */
+    async undoes() {
+      const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
+      await d.phone.change('POST', `/cards/${String(card?.['id'])}/answer`, {
+        answer: { action: 'undo' },
+        until: d.host.clock.now() + 60_000,
+      });
     },
     /** The app looks at this one, as when its tile is opened. */
     looks: (s: FakeSpeaker) => d.phone.change('POST', '/house/read', { part: part(s).id }),
@@ -133,7 +143,7 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
   assert.equal(d.server.calls().length, 0);
 });
 
-test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder than the owner allows', async (t) => {
+test('daemon.house_speakers: a tile plays, skips and parts a room, and the hand of the owner goes above the limit', async (t) => {
   const h = await speakersAtHome(t, ['Kitchen', 'Living room']);
   const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
   h.sonos.joins(living, kitchen);
@@ -149,11 +159,13 @@ test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder 
   assert.deepEqual([living.lead, kitchen.play], [living.ref, 'PLAYING']);
   await until('the tiles are apart', () => h.all.every((s) => h.media(s).with?.length === 0));
 
-  await h.taps(kitchen, { volume: 90 });
-  assert.equal(kitchen.volume, 50);
-  await h.d.phone.change('PATCH', `/house/parts/${h.part(kitchen).id}`, { loudest: 30 });
-  await h.taps(kitchen, { volume: 90 });
+  await h.taps(kitchen, { step: 3 });
   assert.equal(kitchen.volume, 30);
+  await h.d.phone.change('PATCH', `/house/parts/${h.part(kitchen).id}`, { loudest: 30 });
+  await h.taps(kitchen, { step: 3 });
+  assert.equal(kitchen.volume, 45, '"louder" is theirs too, and the limit is for what begins by itself');
+  await h.taps(kitchen, { volume: 90 });
+  assert.equal(kitchen.volume, 90, 'and a number that they name counts as it is');
   await h.looks(kitchen);
   assert.equal(h.part(kitchen).limits.loudest, 30, 'a look at the speakers does not forget it');
   // Two at once: the later one counts.
@@ -172,14 +184,17 @@ test('daemon.house_speakers: what plays along keeps to its own limit, each tap c
   for (const value of ['playing', 'radio']) {
     Object.assign(kitchen, { play: 'STOPPED', volume: 80 });
     bath.volume = 90;
-    assert.equal((await h.taps(kitchen, value))?.result, 'confirmed', value);
+    const done = await h.taps(kitchen, value);
+    assert.equal(done?.result, 'confirmed', value);
+    assert.match(done.words ?? '', /Kitchen speaker turned down to 50\./);
+    assert.match(done.words ?? '', /Bath speaker turned down to 20\./);
     assert.deepEqual([kitchen.play, kitchen.volume, bath.volume], ['PLAYING', 50, 20], value);
   }
   Object.assign(kitchen, { play: 'STOPPED' });
   Object.assign(bath, { volume: 90, lies: true });
-  const refused = await h.taps(kitchen, 'playing');
-  assert.deepEqual([refused?.result, kitchen.play], ['refused', 'STOPPED']);
-  assert.match(refused?.words ?? '', /^Bath speaker is too loud .* I started nothing\.$/);
+  const started = await h.taps(kitchen, 'playing');
+  assert.deepEqual([started?.result, kitchen.play], ['confirmed', 'PLAYING']);
+  assert.equal(started?.words, 'Bath speaker did not get quieter.');
 
   h.sonos.parts(bath);
   h.sonos.parts(kitchen);
@@ -189,8 +204,170 @@ test('daemon.house_speakers: what plays along keeps to its own limit, each tap c
   assert.deepEqual([both.map((o) => o?.result), kitchen.at], [['confirmed', 'confirmed'], 2]);
 
   Object.assign(bath, { volume: 90, muted: true, lies: false });
-  assert.equal((await h.taps(bath, { step: 1 }))?.result, 'confirmed');
-  assert.deepEqual([bath.volume, bath.muted], [20, false]);
+  const back = await h.taps(bath, { step: 1 });
+  assert.deepEqual([back?.result, bath.volume, bath.muted], ['confirmed', 20, false]);
+  assert.equal(back?.words, 'Bath speaker was on mute, so it came back at 20. “Louder” goes above that.');
+  await h.taps(bath, { step: 1 });
+  assert.equal(bath.volume, 23);
+});
+
+for (const by of ['a bot on the order of the owner', 'a rule of theirs'])
+  test(`daemon.house_speakers: ${by} is the first to use speakers that nobody has tried, and a bot by itself is not`, async (t) => {
+    const h = await speakersAtHome(t, ['Kitchen']);
+    const [kitchen] = h.all as [FakeSpeaker];
+    await h.adds();
+    assert.equal(h.part(kitchen).untried, true);
+    const { id } = h.part(kitchen);
+    const house = h.d.host.port('house');
+    const starts = async (cause: Cause) => {
+      const targets = [{ part: id, ability: 'media' as const, value: 'playing' }];
+      return (await house.ended(h.d.store.tx((x) => house.start(x, targets, cause))))[0];
+    };
+    const alone = await starts('bot:gone');
+    assert.deepEqual([alone?.result, kitchen.play], ['refused', 'STOPPED']);
+    assert.match(alone?.words ?? '', /^Nobody has tried Kitchen speaker yet\./);
+
+    if (by === 'a rule of theirs') assert.equal((await starts('rule:evening'))?.result, 'confirmed');
+    else {
+      const args = { parts: [id], ability: 'media', value: 'playing' };
+      h.d.script.add(
+        call('tool_call', { op: 'call', name: 'house', operation: 'act', args }),
+        says('It plays.'),
+      );
+      const state = await h.d.ask(await h.d.thread(), 'Could you try the Kitchen speaker for me?');
+      assert.equal(state, 'succeeded', h.d.lines.slice(-5).join(''));
+      await until('the card says that and no more', () => h.lines().at(-1) === 'Kitchen speaker: playing.');
+    }
+    assert.deepEqual([kitchen.play, h.part(kitchen).untried], ['PLAYING', undefined]);
+  });
+
+test('daemon.house_speakers: a room that does not answer holds nothing back that the owner or a rule of theirs starts, and holds a bot back that acts by itself', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
+  const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.joins(bath, kitchen);
+  await h.adds();
+  // The owner tries the account before a rule may use it.
+  assert.equal((await h.taps(kitchen, 'playing'))?.result, 'confirmed');
+  bath.isSilent = true;
+  const note = "I couldn't check how loud Bath speaker is.";
+  const thread = await h.d.thread();
+  const stops = (): void => void (kitchen.play = 'PAUSED_PLAYBACK');
+
+  stops();
+  assert.equal(await h.d.ask(thread, 'Play the music in the kitchen'), 'succeeded');
+  await until('it plays', () => kitchen.play === 'PLAYING');
+  await until('the card says so', () => h.lines().at(-1)?.includes(note) === true);
+  assert.match(h.lines().at(-1) ?? '', /^Kitchen speaker: playing\./);
+
+  stops();
+  const tapped = await h.taps(kitchen, 'playing');
+  assert.deepEqual([tapped?.result, tapped?.words, kitchen.play], ['confirmed', note, 'PLAYING']);
+
+  stops();
+  const targets = [{ part: h.part(kitchen).id, ability: 'media' as const, value: 'playing' }];
+  const house = h.d.host.port('house');
+  const starts = async (cause: Cause) =>
+    (await house.ended(h.d.store.tx((x) => house.start(x, targets, cause))))[0];
+  const ruled = await starts('rule:evening');
+  assert.deepEqual([ruled?.result, ruled?.words, kitchen.play], ['confirmed', note, 'PLAYING']);
+
+  stops();
+  const alone = await starts('bot:gone');
+  assert.deepEqual([alone?.result, kitchen.play], ['refused', 'PAUSED_PLAYBACK']);
+  assert.match(alone?.words ?? '', /Bath speaker .* So I started nothing\.$/);
+
+  // One that is there and stays loud holds a rule back too.
+  Object.assign(bath, { isSilent: false, volume: 90, lies: true });
+  const loud = await starts('rule:night');
+  assert.deepEqual([loud?.result, kitchen.play], ['refused', 'PAUSED_PLAYBACK']);
+});
+
+test('daemon.house_speakers: a room that a play turned down is named, and "Undo" turns it up again once the music is still', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
+  const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.joins(bath, kitchen);
+  bath.volume = 80;
+  await h.adds();
+  const thread = await h.d.thread();
+  assert.equal(await h.d.ask(thread, 'Play the music in the kitchen'), 'succeeded');
+  await until(
+    'the card names it',
+    () => h.lines().at(-1)?.includes('Bath speaker turned down to 50.') === true,
+  );
+  assert.deepEqual([kitchen.play, bath.volume], ['PLAYING', 50]);
+
+  let playedAt: string | undefined;
+  const answer = h.sonos.answer.bind(h.sonos);
+  h.sonos.answer = (ref, action, body) => {
+    if (ref === bath.ref && action === 'SetVolume') playedAt = kitchen.play;
+    return answer(ref, action, body);
+  };
+  await h.undoes();
+  await until('it is as loud as it was', () => bath.volume === 80);
+  assert.equal(playedAt, 'PAUSED_PLAYBACK', 'it did not get loud while the music went on');
+  await until('the card says so', () => /^Set back/.test(h.lines().at(-1) ?? ''));
+});
+
+for (const [how, moves] of [
+  ['plays with another room by then', 'group'],
+  ['was set to something else since', 'volume'],
+  ['was set back to the lowered level by the owner', 'same'],
+  ['leaves the group while the music stops', 'late'],
+  ['was turned by hand since, which nothing here has heard', 'hand'],
+] as const)
+  test(`daemon.house_speakers: "Undo" leaves the volume of a room that ${how}, and says so`, async (t) => {
+    const h = await speakersAtHome(t, ['Kitchen', 'Bath', 'Living room']);
+    const [kitchen, bath, living] = h.all as [FakeSpeaker, FakeSpeaker, FakeSpeaker];
+    h.sonos.joins(bath, kitchen);
+    bath.volume = 80;
+    await h.adds();
+    assert.equal(await h.d.ask(await h.d.thread(), 'Play the music in the kitchen'), 'succeeded');
+    await until('the card names it', () => h.lines().at(-1)?.includes('turned down to 50.') === true);
+    living.play = 'PLAYING';
+    if (moves === 'group') {
+      h.sonos.joins(bath, living);
+      await h.looks(bath);
+      await until('the tile says so', () => h.media(bath).with?.[0] === h.part(living).id);
+    } else if (moves === 'volume' || moves === 'same') {
+      assert.equal((await h.taps(bath, { volume: 40 }))?.result, 'confirmed');
+      // The level alone cannot tell Undo that the owner chose it after the room was turned down.
+      if (moves === 'same') assert.equal((await h.taps(bath, { volume: 50 }))?.result, 'confirmed');
+    } else if (moves === 'hand') bath.volume = 30;
+    else {
+      const answer = h.sonos.answer.bind(h.sonos);
+      h.sonos.answer = (ref, action, body) => {
+        const said = answer(ref, action, body);
+        if (action === 'Pause') h.sonos.joins(bath, living);
+        return said;
+      };
+    }
+    await h.undoes();
+    await until('the music is still', () => kitchen.play === 'PAUSED_PLAYBACK');
+    const line = 'Set back as it was. Bath speaker keeps the volume that it has now.';
+    await until('Undo has finished', () => h.lines().at(-1)?.startsWith('Set back') === true);
+    assert.equal(bath.volume, moves === 'volume' ? 40 : moves === 'hand' ? 30 : 50);
+    assert.equal(h.lines().at(-1), line);
+  });
+
+test('daemon.house_speakers: the level that the owner has set stays when they only start the music, and "louder" goes up from it', async (t) => {
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
+  const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.joins(bath, kitchen);
+  await h.adds();
+  const thread = await h.d.thread();
+  assert.equal(await h.d.ask(thread, 'Set the volume in the kitchen to 80'), 'succeeded');
+  await until('it is so loud', () => kitchen.volume === 80);
+  await until('the card says the number', () => h.lines().at(-1) === 'Kitchen speaker: volume 80.');
+  assert.equal((await h.taps(bath, { volume: 70 }))?.result, 'confirmed');
+  const played = await h.taps(kitchen, 'playing');
+  assert.deepEqual([played?.result, played?.words], ['confirmed', undefined]);
+  assert.deepEqual([kitchen.play, kitchen.volume, bath.volume], ['PLAYING', 80, 70]);
+  assert.equal(await h.d.ask(thread, 'a bit quieter'), 'succeeded');
+  await until('the kitchen alone is quieter', () => kitchen.volume === 68);
+  assert.equal(await h.d.ask(thread, 'a bit louder'), 'succeeded');
+  await until('it is louder, above the limit too', () => kitchen.volume === 78);
+  await until('the card says no more than that', () => h.lines().at(-1) === 'Kitchen speaker: volume 78.');
+  assert.equal(bath.volume, 70);
 });
 
 test('daemon.house_speakers: two taps at once add them once, and one that is not theirs stays out with its household', async (t) => {

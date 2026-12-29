@@ -212,9 +212,11 @@ import XinuVerify
     model.choice = .task
     #expect(model.covering == [.tainted])
     let shown = try #require(model.grant)
+    let outside =
+      "It also works after the bot has read outside text, such as email or a web page."
     #expect(
       GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: true).contains {
-        $0.value.hasPrefix("It also works after the bot has read outside text")
+        $0.name == "Text from outside" && $0.value == outside
       }, "the page says what it lets in")
     model.end(of: model.reading, isVisible: true)
     await model.sign()

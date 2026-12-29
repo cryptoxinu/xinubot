@@ -142,7 +142,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const [bots = [], own = []] = [ownLast.filter(isOurs), ownLast.filter((t) => !isOurs(t))];
   const isFirst = shape.opens ? excerpt === null : q.ownLast.length === 0 && excerpt?.newest.own !== true;
   // No form of a card fits a language that nobody has written it for.
-  const opensThread = isFirst && isKnown;
+  const opensThread = isFirst && isKnown && shape.ends;
   const audience = q.resolved.each.find((e) => e.voice === voice.slug)?.audience ?? null;
   const exemplars = pickExemplars(voice, task, audience, language);
   const mirror = isFirst ? null : lessons.mirror(mirrorOf(ownLast));
@@ -182,7 +182,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
               opens: openingOf(ownLast[0] ?? '')?.text ?? '',
               closes: closingOf(ownLast[0] ?? '')?.text ?? '',
             }
-        : isFirst && hasEnds(taught.features)
+        : isFirst && shape.ends && hasEnds(taught.features)
           ? 'in_language'
           : 'as_examples',
     owner,

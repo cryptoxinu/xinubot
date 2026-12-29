@@ -69,7 +69,6 @@ const CUES: readonly [RegExp, Cue][] = [
   [/^(?:customer)$/, { ...cue('membership', 'number', 'number'), linked: true }],
   [/^(?:insurance|tax|id)$/, IDENTITY],
   [/^(?:key|keys|token|tokens|secret)$/, cue('key', 'key', 'key')],
-  [/^(?:serial)$/, cue('licence', 'key', 'key')],
   [/^passphrase$/, cue('login', 'password', 'phrase')],
   [/^phrase$/, cue('recovery', 'codes', 'phrase')],
   [/^(?:wifi|wi-fi|wify|wlan|hotspot)$/, cue('wifi', 'password', 'key')],
@@ -111,6 +110,8 @@ export const OTHER_AFTER = wordSet(
   'plate review sale renewal reset manager page field base drop fee price cost charge clock width height size house',
   'menu meal deal company guy man technician bill installer opener appointment service hotline policy policies rule rules requirement requirements generator hint field screen prompt strength length protection managers',
   'photo photos renewals office control hotline line search richtlinie regeln manager-app',
+  // "The garage said", "my maiden aunt"
+  'said told asked wrote aunt aunts voyage flight speech',
   'deadline form limit distance model brand battery batteries promo promocional postal fiscal fiscale sconto descuento barre barras',
 );
 /** "Código de error", "code for the discount": a word between the name and its number that makes it another thing. */
@@ -136,6 +137,8 @@ export const OTHER_BEFORE = wordSet(
   'employee meeting order ticket case user tracking booking student transaction reference product model device session',
   'call event invoice area zip post postal error exit status country promo discount coupon voucher dress qr bar source',
   'flight confirmation part po ral pantone',
+  // "The boarding pass for LH1834"
+  'boarding ski bus season',
 );
 /** Where a value of words ends: here something else begins. */
 const ENDS = wordSet(

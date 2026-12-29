@@ -2,6 +2,7 @@ import { duplexPair } from 'node:stream';
 import type { TestContext } from 'node:test';
 import type { DeviceId, HouseKind, HouseLinkId, HouseNow, HouseState, PartId } from '@xinu/proto';
 import type { Candidate, Described, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
+import type { Cause } from '../../../src/house/acts.ts';
 import { House, type HouseOptions } from '../../../src/house/house.ts';
 import { Authorities } from '../../../src/house/local/authority.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
@@ -400,11 +401,7 @@ export async function fakeHouse(
         .readTx((r) => r.prepare("SELECT body FROM cards WHERE kind = 'house' ORDER BY id").all([]))
         .map((c) => (JSON.parse(String(c['body'])) as { line: string }).line),
     log_: () => store.readTx((r) => r.prepare('SELECT * FROM house_log ORDER BY id').all([])),
-    act: (
-      n: number,
-      ability: Ability,
-      value: Value,
-      cause: `you:${string}` | `bot:${string}` = 'you:dev_1',
-    ) => store.tx((x) => house.start(x, [{ part: prt(n), ability, value }], cause, clock.now() - 20)),
+    act: (n: number, ability: Ability, value: Value, cause: Cause = 'you:dev_1') =>
+      store.tx((x) => house.start(x, [{ part: prt(n), ability, value }], cause, clock.now() - 20)),
   };
 }

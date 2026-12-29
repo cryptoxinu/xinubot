@@ -199,6 +199,10 @@ const ON: OnRow[] = [
   op('systems.pause', 'system.pause', 'internal_write', 'L41a'),
   op('systems.rollback', 'system.rollback', 'internal_write', 'L41a'),
   op('systems.remove', 'system.remove', 'internal_write', 'L41a'),
+  op('x.mine', 'x.mine', 'read', 'L44'),
+  op('x.replies', 'x.replies', 'read', 'L44'),
+  op('x.conversation', 'x.conversation', 'read', 'L44'),
+  op('x.hand_off', 'x.hand_off', 'internal_write', 'L44'),
   op('mandate.see', 'mandate.status', 'read', 'L42c'),
   op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
@@ -256,6 +260,8 @@ const NEVER: NeverRow[] = [
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },
   { what: 'slack.delete_own', rule: 'R-154' },
+  // Others may have seen it, and nothing brings it back.
+  { what: 'x.delete_own', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];
