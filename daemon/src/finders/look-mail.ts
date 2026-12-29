@@ -34,7 +34,7 @@ import {
   provenHouse,
 } from './kinds/mail.ts';
 import { type Looked, type Later, againAt, keepLook, lookedAt } from './looked.ts';
-import { findsWhere, openOf } from './rows.ts';
+import { IS_OPEN, OPEN, findsWhere, openOf, readFind } from './rows.ts';
 import type { Candidate, Find } from './types.ts';
 import { dayWords } from './words.ts';
 import { without } from '../voices/without.ts';
@@ -218,14 +218,8 @@ export class MailLook {
 
   /** Null: it was moved or deleted since, or it is a draft or spam. */
   async #read(mail: MailConnector, a: Account, id: string): Promise<Read | null> {
-    let w: Whole;
-    try {
-      w = await mail.at(a, (b, c) => b.message(c, id));
-    } catch (e) {
-      if (e instanceof XinuError && e.code === 'not_found') return null;
-      throw e;
-    }
-    if (w.draft || w.spam) return null;
+    const w = await optionalMail(mail.at(a, (b, c) => b.message(c, id)));
+    if (w === null || w.draft || w.spam) return null;
     const r = this.#readOf(mail, a, w);
     const house = provenHouse(r);
     // Whether they have written before counts only for what a stranger could make up.
@@ -293,7 +287,10 @@ export class MailLook {
           for (const f of openOf(t, a.space, kind))
             if (f.state === 'found' && f.accountId === a.id && f.fields.messageId === s.r.w.id)
               this.#p.finds.drop(t, f);
-        for (const c of made) this.#offer(t, c);
+        for (const c of made) {
+          const late = s.isLate && !isOfPeople(c.kind);
+          this.#offer(t, late ? { ...c, fields: { ...c.fields, needsSince: true } } : c);
+        }
       });
       const { id } = s.r.w;
       const again = !isOpen
@@ -302,37 +299,46 @@ export class MailLook {
           ? { id, tries: s.tries, at: now }
           : againAt(id, s.tries + 1, now);
       if (again !== null) later.push(again);
-      if (s.isLate && made.some((c) => !isOfPeople(c.kind))) await this.#since(mail, a, s.r);
     }
     const { first, ...rest } = looked;
-    // It is over once each of them had its turn, and not only when a model has judged them all.
-    const isFirstOver = first !== undefined && looked.pending.length === 0 && !later.some((l) => l.at <= now);
-    if (first === undefined || isFirstOver) await this.#check(mail, a);
+    // Save the position before asking for any other mail. A first look still holds back the individual cards.
+    const progress = first === undefined ? undefined : { ...first, read: first.read + g.read };
     this.#p.store().tx((t) => {
-      // What this look has read is read again when it is on once more.
-      if (!this.#p.isOn()) throw new WasStopped();
-      const going =
-        first === undefined || isFirstOver ? {} : { first: { ...first, read: first.read + g.read } };
-      keepLook(t, a.id, { ...rest, ...going, later }, now);
-      if (isFirstOver)
-        putFirstCard(t, this.#p.finds, {
-          ...{ a, read: first.read + g.read, now: this.#p.clock.now() },
-          isPart: first.isCut === true || later.length > 0,
-        });
+      if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
+      keepLook(t, a.id, { ...rest, ...(progress === undefined ? {} : { first: progress }), later }, now);
+    });
+    if (progress !== undefined && (rest.pending.length > 0 || later.some((l) => l.at <= now))) return;
+    await this.#check(mail, a);
+    if (progress === undefined) return;
+    this.#p.store().tx((t) => {
+      if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
+      keepLook(t, a.id, { ...rest, later }, now);
+      putFirstCard(t, this.#p.finds, {
+        ...{ a, read: progress.read, now: this.#p.clock.now() },
+        isPart: progress.isCut === true || later.length > 0,
+      });
     });
   }
-  /** It is only now a find, and what came from there since then was read before it was one. */
-  async #since(mail: MailConnector, a: Account, r: Read): Promise<void> {
-    const house = provenHouse(r);
-    if (house === null) return;
+  /** What came from there since then was read before this was a find. */
+  async #since(mail: MailConnector, a: Account, f: Find): Promise<void> {
+    const { domain, askedAt } = f.fields;
+    if (domain === undefined || askedAt === undefined) return;
     const heads = await mail.at(a, (b, c) =>
-      b.search(c, { from: house, after: dayOf(r.w.date, 'UTC').name }, 20),
+      b.search(c, { from: domain, after: dayOf(askedAt, 'UTC').name }, 20),
     );
-    const newer = heads.filter((h) => h.date > r.w.date && !h.sent).slice(0, MOST_SINCE);
+    const newer = heads.filter((h) => h.date > askedAt && !h.sent).slice(0, MOST_SINCE);
     for (const h of newer) {
-      const w = await mail.at(a, (b, c) => b.message(c, h.id));
-      this.#p.store().tx((t) => this.#closes(t, this.#readOf(mail, a, w), new Map()));
+      const w = await optionalMail(mail.at(a, (b, c) => b.message(c, h.id)));
+      if (w === null) continue;
+      this.#p.store().tx((t) => {
+        if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
+        this.#closes(t, this.#readOf(mail, a, w), new Map());
+      });
     }
+    this.#p.store().tx((t) => {
+      const current = this.#current(t, a, f);
+      if (current !== null) this.#p.finds.mark(t, current, { needsSince: false, failedAt: 0 });
+    });
   }
 
   /** Of one conversation one question waits, on either side: a new one of the owner takes the place of the last. */
@@ -403,38 +409,63 @@ export class MailLook {
       .readTx((r) =>
         findsWhere(
           r,
-          `account_id = ? AND kind IN ('waits_for_you', 'no_answer', 'promise')
-             AND state IN ('found', 'told', 'yes') AND shows_at <= ? ORDER BY shows_at, id`,
+          `account_id = ? AND ${IS_OPEN} AND ((kind IN ('waits_for_you', 'no_answer', 'promise')
+             AND shows_at <= ?) OR fields ->> 'needsSince' = 1)
+             ORDER BY ifnull(fields ->> 'failedAt', 0), shows_at, id`,
           [a.id, now + HOUR],
         ),
       )
       .filter((f) => now - (f.fields.checkedAt ?? 0) >= CHECK_MS)
       .slice(0, MOST_CHECKS);
     for (const f of due) {
-      if (f.kind === 'promise') {
-        await this.#checkPromise(mail, a, f, now);
-        continue;
+      if (!this.#p.isOn()) throw new WasStopped();
+      try {
+        if (f.fields.needsSince) await this.#since(mail, a, f);
+        else if (f.kind === 'promise') await this.#checkPromise(mail, a, f, now);
+        else await this.#checkAnswer(mail, a, f, now);
+      } catch (e) {
+        if (e instanceof WasStopped || needsOwner(e)) throw e;
+        const gone = e instanceof XinuError && e.code === 'not_found';
+        if (!gone) this.#p.log().error('finders.mail_check', e, { account: a.id });
+        store().tx((t) => {
+          const current = this.#current(t, a, f);
+          if (current === null) return;
+          if (gone) finds.drop(t, current);
+          else finds.mark(t, current, { failedAt: now });
+        });
       }
-      const { handle = '', askedAt = 0, threadId = '' } = f.fields;
-      const answer = await mail.at(a, async (b, c) => {
-        const thread = await b.thread(c, threadId, 30);
-        const isIt = (h: Head): boolean =>
-          h.date > askedAt && !h.automatic && (f.kind === 'waits_for_you' ? h.sent : !h.sent);
-        const inside = thread.find(isIt);
-        if (inside !== undefined) return inside;
-        const heads =
-          f.kind === 'waits_for_you'
-            ? await b.sentTo(c, handle, askedAt, 5)
-            : [await b.newestFrom(c, handle, askedAt)];
-        return heads.find((h) => h !== null && h.date > askedAt && !h.automatic) ?? null;
-      });
-      store().tx((t) => {
-        if (answer === null) finds.mark(t, f, { checkedAt: now });
-        else if (f.kind === 'waits_for_you')
-          finds.close(t, f, 'You have written to them since.', { answeredMs: answer.date - askedAt });
-        else finds.close(t, f, `${f.fields.who ?? 'Somebody'} has written since.`);
-      });
     }
+  }
+  // The owner may have switched off, dismissed it or prepared something during a request.
+  #current(t: Tx, a: Account, f: Find): Find | null {
+    if (!this.#p.isOn() || !isThere(t, a.id)) throw new WasStopped();
+    const current = readFind(t, f.id);
+    return current !== null && OPEN.includes(current.state) ? current : null;
+  }
+
+  async #checkAnswer(mail: MailConnector, a: Account, f: Find, now: number): Promise<void> {
+    const { store, finds } = this.#p;
+    const { handle = '', askedAt = 0, threadId = '' } = f.fields;
+    const answer = await mail.at(a, async (b, c) => {
+      const thread = await b.thread(c, threadId, 30);
+      const isIt = (h: Head): boolean =>
+        h.date > askedAt && !h.automatic && (f.kind === 'waits_for_you' ? h.sent : !h.sent);
+      const inside = thread.find(isIt);
+      if (inside !== undefined) return inside;
+      const heads =
+        f.kind === 'waits_for_you'
+          ? await b.sentTo(c, handle, askedAt, 5)
+          : [await b.newestFrom(c, handle, askedAt)];
+      return heads.find((h) => h !== null && h.date > askedAt && !h.automatic) ?? null;
+    });
+    store().tx((t) => {
+      const current = this.#current(t, a, f);
+      if (current === null) return;
+      if (answer === null) finds.mark(t, current, { checkedAt: now, failedAt: 0 });
+      else if (f.kind === 'waits_for_you')
+        finds.close(t, current, 'You have written to them since.', { answeredMs: answer.date - askedAt });
+      else finds.close(t, current, `${f.fields.who ?? 'Somebody'} has written since.`);
+    });
   }
   async #checkPromise(mail: MailConnector, a: Account, f: Find, now: number): Promise<void> {
     const { handle = '', handles = [handle], askedAt = 0, checkedAt = 0, threadId = '' } = f.fields;
@@ -445,18 +476,33 @@ export class MailLook {
       for (const h of handles) heads.push(...(await b.sentTo(c, h, since, 5)));
       const others = new Set(heads.map((h) => h.id).filter((id) => !inside.some((w) => w.id === id)));
       const all = [...inside];
-      for (const id of others) all.push(await b.message(c, id));
+      for (const id of others) {
+        const w = await optionalMail(b.message(c, id));
+        if (w !== null) all.push(w);
+      }
       return all.filter((w) => w.date > since && !w.draft).sort((x, y) => x.date - y.date);
     });
     const { store, finds } = this.#p;
     const reads = mails.map((w) => this.#readOf(mail, a, w));
     store().tx((t) => {
-      finds.mark(t, f, { checkedAt: now });
+      const current = this.#current(t, a, f);
+      if (current === null) return;
+      finds.mark(t, current, { checkedAt: now, failedAt: 0 });
       for (const r of reads) {
         const [open] = findsWhere(t, "id = ? AND state IN ('found', 'told', 'yes')", [f.id]);
         if (open === undefined || this.#keeps(t, r, open, undefined)) return;
       }
     });
+  }
+}
+
+// A later mail may itself have gone away. Only a missing conversation ends the find.
+async function optionalMail(read: Promise<Whole>): Promise<Whole | null> {
+  try {
+    return await read;
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'not_found') return null;
+    throw e;
   }
 }
 

@@ -17,6 +17,11 @@ import type {
 export const OPEN: readonly NoticedState[] = ['found', 'told', 'yes'];
 export const IS_OPEN = "state IN ('found', 'told', 'yes')";
 
+export const isReady = ({ kind, fields }: Pick<Find, 'kind' | 'fields'>): boolean =>
+  fields.needsSince !== true &&
+  !fields.failedAt &&
+  (!['promise', 'waits_for_you', 'no_answer'].includes(kind) || fields.checkedAt !== undefined);
+
 /** Neither says what it is of. The class is as long as that of a piece of work, so "less" finds both by it. */
 export const subjectOf = (c: Pick<Candidate, 'kind' | 'key'>): string =>
   sha256Hex(`find:${c.kind}:${c.key}`).slice(0, 32);

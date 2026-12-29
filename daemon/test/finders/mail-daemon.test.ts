@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FindCard, FindStateAnswer, FindsAnswer, Today } from '@xinu/proto';
+import { Finds } from '../../src/finders/book.ts';
+import { MailLook } from '../../src/finders/look-mail.ts';
+import { lookedAt } from '../../src/finders/looked.ts';
 import { setNoticing } from '../../src/finders/noticing.ts';
 import { mailDaemon } from '../support/mail-daemon.ts';
 import { until, untilTold } from '../support/model-lab.ts';
@@ -295,4 +298,73 @@ test('finders.one_bad_mail: a mail that cannot be read holds up no other, and is
   assert.deepEqual(titles(), ['Pay €620.00']);
   await look(HOUR + 16 * MINUTE);
   await until('it is found too', () => titles().length === 2);
+});
+
+test('finders.one_bad_thread: finish the look once and tell only what was checked', async (t) => {
+  const x = await mailDaemon(t, []);
+  const { d } = x;
+  assert.equal(await d.host.need('finders'), 'ready');
+  const { mail } = await x.connect('google', sam);
+  const box = x.mails.box(sam);
+  const now = d.host.clock.now();
+  for (const [n, id] of ['gone', 'later', 'good'].entries())
+    box.sent({
+      id,
+      subject: id,
+      at: now - (10 - n) * DAY,
+      to: [`${id}@firm.example`],
+      text: id === 'gone' ? "I'll send you the plan tomorrow." : 'Could you send the plan?',
+    });
+  for (const [id, status] of [
+    ['gone', 404],
+    ['later', 400],
+  ] as const)
+    x.mails.refuse(
+      { status, type: 'application/json', body: JSON.stringify({ error: { code: status } }) },
+      { when: new RegExp(`/threads/${id}$`) },
+    );
+  const judged: string[] = [];
+  const look = new MailLook({
+    clock: d.host.clock,
+    store: () => d.store,
+    log: () => d.host.log,
+    finds: new Finds(d.host),
+    mail: () => d.host.port('mail').connector,
+    isOn: () => true,
+    judge: (_, items) =>
+      Promise.resolve(
+        items.map(({ subject }) => {
+          judged.push(subject);
+          return {
+            kinds: [{ is: subject === 'gone' ? ('promise' as const) : ('no_answer' as const), line: null }],
+          };
+        }),
+      ),
+  });
+  await look.run();
+  const states = () =>
+    d
+      .rows("SELECT fields ->> 'messageId' AS mail, state FROM finds ORDER BY mail")
+      .map((r) => [r['mail'], r['state']]);
+  assert.deepEqual(states(), [
+    ['gone', 'ended'],
+    ['good', 'told'],
+    ['later', 'found'],
+  ]);
+  const kept = d.store.readTx((r) => lookedAt(r, mail));
+  assert.ok(kept !== null && kept.first === undefined);
+  assert.deepEqual(kept.pending, []);
+  const [card] = d.rows(
+    "SELECT body FROM cards WHERE kind='digest' AND body ->> 'title' = 'What I found in your mail'",
+  );
+  assert.match(String(card?.['body']), /good@firm/);
+  assert.doesNotMatch(String(card?.['body']), /later@firm|gone@firm/);
+  await look.run();
+  assert.deepEqual(judged.sort(), ['gone', 'good', 'later']);
+  assert.equal(
+    d.rows(
+      "SELECT 1 FROM finds WHERE fields ->> 'messageId' = 'later' AND fields ->> 'checkedAt' IS NOT NULL",
+    ).length,
+    1,
+  );
 });

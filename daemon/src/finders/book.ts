@@ -19,6 +19,7 @@ import {
   changeFind,
   findsWhere,
   insertFind,
+  isReady,
   lastOf,
   note,
   readFind,
@@ -529,6 +530,4 @@ function nextMoment(now: number, zone: string): number {
   const evening = clockAt(today, 18, zone);
   return evening - now > 3 * HOUR ? evening : clockAt(plusDays(today, 1), MORNING, zone);
 }
-/** Whether it was looked for an answer elsewhere, or for the thing that was promised, where that would make it wrong. */
-export const isReady = (f: Pick<Find, 'kind' | 'fields'>): boolean =>
-  !OF_PEOPLE.has(f.kind) || f.fields.checkedAt !== undefined;
+export { isReady } from './rows.ts';

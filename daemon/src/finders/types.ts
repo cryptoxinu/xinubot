@@ -37,6 +37,10 @@ export interface Fields {
   answeredMs?: number;
   /** When it was last looked for an answer outside of that conversation. Until then nobody is told of it. */
   checkedAt?: number;
+  /** A later look retries just this check, behind those that have not been tried yet. */
+  failedAt?: number;
+  /** The mail became a find late. Check for a receipt or a cancellation before telling it. */
+  needsSince?: boolean;
   /** Code saw that it is done: by what. */
   closedBy?: string;
   /** Something came since that may have settled it. It makes no sound any more, and says so. */

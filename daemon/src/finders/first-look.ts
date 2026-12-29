@@ -4,7 +4,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Finds } from './book.ts';
-import { IS_OPEN, findsWhere } from './rows.ts';
+import { IS_OPEN, findsWhere, isReady } from './rows.ts';
 import type { Find } from './types.ts';
 import { FIND } from './words.ts';
 
@@ -42,7 +42,9 @@ export function putFirstCard(
 ): void {
   const all = findsWhere(t, `account_id = ? AND ${IS_OPEN} ORDER BY ifnull(clock, ends_at), id`, [o.a.id]);
   // Those that wait for an answer are looked at first, and the rest of them waits until its day.
-  const ready = all.filter((f) => f.showsAt <= o.now && f.state === 'found');
+  const due = all.filter((f) => f.showsAt <= o.now && f.state === 'found');
+  const ready = due.filter(isReady);
+  const isPart = o.isPart || ready.length < due.length;
   if (ready.length === 0) return;
   const threadId = finds.talkOf(t, o.a.space);
   if (threadId === null) return;
@@ -56,8 +58,8 @@ export function putFirstCard(
       leftOut: Math.max(0, ready.length - NEAREST),
       items: [
         {
-          ...{ id: 'counts', title: `${o.isPart ? 'At least ' : ''}${countsOf(ready)}` },
-          summary: `I looked through ${o.read} mails, once${o.isPart ? ', and could not check all of them' : ''}. What I found stands in Today. From now on I tell you only what is new.`,
+          ...{ id: 'counts', title: `${isPart ? 'At least ' : ''}${countsOf(ready)}` },
+          summary: `I looked through ${o.read} mails, once${isPart ? ', and could not check all of them' : ''}. What I found stands in Today. From now on I tell you only what is new.`,
           ...{ source: { kind: FIND, ref: 'counts' }, asksOwner: false, actions: [] },
         },
         ...ready.slice(0, NEAREST).map((f) => itemOf(f)),
