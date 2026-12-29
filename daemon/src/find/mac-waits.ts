@@ -1,6 +1,5 @@
 import type { FilesCard, LookedPlace } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { registerSystemJob } from '../engine/module.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
@@ -50,10 +49,27 @@ function available(t: Tx, space: string, now: number): boolean {
   return Number(row?.['n']) < MAX_WAITING;
 }
 
-function expire(t: Tx, now: number): void {
-  t.prepare(
-    "UPDATE find_picks SET candidates=json_remove(candidates,'$.later') WHERE candidates ->> '$.later.until' <= ?",
-  ).run([now]);
+function end(t: Tx, s: Search, id?: string): void {
+  const later = s.candidates.later;
+  if (!later) return;
+  keep(
+    t,
+    s,
+    later.devices.filter((d) => id !== undefined && d.id !== id),
+  );
+  if (!s.cardId || s.picked || !later.devices.some((d) => d.waiting && (!id || d.id === id))) return;
+  const row = t.prepare("SELECT body FROM cards WHERE id=? AND state='open'").get([s.cardId]);
+  if (!row) return;
+  const card = JSON.parse(String(row['body'])) as FilesCard;
+  const looked = card.looked.map((p) => {
+    if (!p.mac || (id && p.mac !== id) || !p.waiting) return p;
+    return { label: p.label, found: 0, state: id ? ('no_permission' as const) : ('offline' as const) };
+  });
+  const problem = id
+    ? 'Folder access changed on this Mac. I stopped waiting for it.'
+    : 'A week has passed. Ask me again to start a new search.';
+  const body = { ...card, looked, problem };
+  t.updateCard(s.cardId, { body, fallback: inWords(body, ownerZone(t)) });
 }
 
 export class MacWaits {
@@ -62,6 +78,7 @@ export class MacWaits {
   readonly #finder: Finder;
   readonly #stop = new AbortController();
   readonly #asking = new Set<string>();
+  #timer: { cancel(): void } | undefined;
 
   constructor(h: Host, picks: Picks, finder: Finder) {
     this.#h = h;
@@ -70,9 +87,6 @@ export class MacWaits {
   }
 
   wire(): void {
-    registerSystemJob('find.expire', 'daily@04:37', () =>
-      Promise.try(() => this.#h.store.tx((t) => expire(t, this.#h.clock.now()))),
-    );
     onFurtherChange(this.#h, (id) => this.back(id));
     this.#h.extend('macFileLine', (line) => line.onBack((id) => this.back(id)));
     this.#h.extend('devices', (d) =>
@@ -106,13 +120,30 @@ export class MacWaits {
   #forget(t: Tx, id: string): void {
     for (const key of pending(t, id)) {
       const row = this.#picks.byId(t, key);
-      if (row?.candidates.later)
-        keep(
-          t,
-          row,
-          row.candidates.later.devices.filter((d) => d.id !== id),
-        );
+      if (row) end(t, row, id);
     }
+  }
+
+  /** One deadline for the earliest retained query. No periodic work on an idle host. */
+  schedule(): void {
+    if (this.#timer || this.#stop.signal.aborted) return;
+    const h = this.#h;
+    const now = h.clock.now();
+    const due = h.store.readTx(
+      (r) => r.prepare("SELECT MIN(candidates ->> '$.later.until') AS due FROM find_picks").get()?.['due'],
+    );
+    if (typeof due !== 'number') return;
+    this.#timer = h.clock.setTimer(Math.max(0, due - now), () => {
+      this.#timer = undefined;
+      if (this.#stop.signal.aborted) return;
+      h.store.tx((t) => {
+        for (const key of pending(t)) {
+          const row = this.#picks.byId(t, key);
+          if (row?.candidates.later && row.candidates.later.until <= h.clock.now()) end(t, row);
+        }
+      });
+      this.schedule();
+    });
   }
 
   /** One invitation per week, only if no place found a good match. */
@@ -144,7 +175,6 @@ export class MacWaits {
         t.prepare('UPDATE devices SET file_offer_at=? WHERE id=?').run([now, id]);
       }
     }
-    expire(t, now);
     const mayWait = empty && available(t, a.space, now);
     const devices = places.flatMap(({ mac, state }) => {
       if (
@@ -159,6 +189,7 @@ export class MacWaits {
       if (waiting) openOf(t).afterCommit.push(() => this.back(mac.id));
       return [{ id: mac.id, selection: mac.selection, waiting }];
     });
+    if (devices.length) openOf(t).afterCommit.push(() => this.schedule());
     return devices.length ? { ...shown, later: { query, until: now + WEEK, devices } } : shown;
   }
 
@@ -234,7 +265,7 @@ export class MacWaits {
     const d = later?.devices.find((x) => x.id === id);
     if (!s || !d?.waiting || !later || s.picked || s.isNo || !s.cardId) return;
     if (later.until <= h.clock.now()) {
-      h.store.tx((t) => keep(t, s, []));
+      h.store.tx((t) => end(t, s));
       return;
     }
     if (!h.store.readTx((r) => r.prepare("SELECT 1 FROM cards WHERE id=? AND state='open'").get([s.cardId])))
@@ -286,13 +317,18 @@ export class MacWaits {
           ? before.problem === undefined
             ? {}
             : { problem: before.problem }
-          : { problem: 'I looked again on your Mac and found no match there.' }),
+          : {
+              problem:
+                'I looked again on your Mac and found no match there. You can give me another name or place.',
+            }),
       });
+      if (before.waits) body.waits = true;
       t.updateCard(row.cardId, { body, labels, fallback: inWords(body, ownerZone(t)) });
     });
   }
 
   stop(): void {
+    this.#timer?.cancel();
     this.#stop.abort();
   }
 }

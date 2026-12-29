@@ -94,6 +94,7 @@ export function findModule(): DaemonModule {
     work() {
       // Once, for a tap whose file was on its way when the daemon ended.
       hands?.resume();
+      waiting?.schedule();
       return Promise.resolve();
     },
     stop: () => {

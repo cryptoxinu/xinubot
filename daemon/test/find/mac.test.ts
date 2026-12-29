@@ -133,6 +133,11 @@ test('find.mac.switch: another space is invisible and switching off cancels queu
   assert.ok(card().body.looked.some((p) => p.waiting));
   await setting(x, false);
   assert.equal(
+    card().body.looked.some((p) => p.waiting),
+    false,
+  );
+  assert.match(card().body.problem ?? '', /access/);
+  assert.equal(
     x.d.rows("SELECT id FROM find_picks WHERE json_extract(candidates,'$.later') IS NOT NULL").length,
     0,
   );
@@ -147,10 +152,40 @@ test('find.mac.expired: after a week the stored search is dropped before asking 
   x.d.setClock(7 * 24 * 60 * 60_000 + 1);
   await opened(x.d, x.mac.device);
   assert.equal(
+    card().body.looked.some((p) => p.waiting),
+    false,
+  );
+  assert.match(card().body.problem ?? '', /week/);
+  assert.equal(
     x.d.rows("SELECT id FROM find_picks WHERE json_extract(candidates,'$.later') IS NOT NULL").length,
     0,
   );
   assert.equal(x.mac.device.frames('files.request').length, 0);
+});
+
+test('find.mac.empty: coming back without a match updates the same card without a model call', async (t) => {
+  const x = await notesDesk(t);
+  await setting(x);
+  await offline(x);
+  const card = await find(x);
+  const before = card().id;
+  const calls = x.d.script.seen.length;
+  const m = x.mac.device;
+  await opened(x.d, m);
+  await until(() => m.frames('files.request').length === 1, 'asked once');
+  const q = m.frames('files.request')[0]?.frame['payload'] as unknown as MacFileRequest;
+  await m.call('POST', '/files/answers', { askId: q.askId, matches: [] });
+  await until(
+    () => card().body.looked.some((p) => p.mac === m.id && p.state === 'searched'),
+    'answer on card',
+  );
+  assert.equal(card().id, before);
+  assert.match(card().body.problem ?? '', /no match/);
+  assert.equal(
+    card().body.looked.some((p) => p.waiting),
+    false,
+  );
+  assert.equal(x.d.script.seen.length, calls);
 });
 
 test('find.mac.limit: only five searches in a space wait at once and the owner can stop one', async (t) => {
