@@ -231,6 +231,32 @@ import XinuVerify
     #expect(await it.demo.daemon.lock?.denied == [all[1].id])
   }
 
+  @Test func closingOneWindowLeavesThePinInTheOther() async throws {
+    let it = try await scene { $0.pin = "482913" }
+    let first = ThreadModel(Samples().thread, workspace: it.workspace)
+    let second = ThreadModel(first.id, workspace: it.workspace)
+    first.pin.appear()
+    second.pin.appear()
+    defer { second.pin.disappear() }
+    await first.composer.load()
+    first.composer.text = "Book the boat"
+    it.answer(.cancel)
+    #expect(await first.submit() == nil)
+    first.pin.disappear()
+    #expect(second.composer.text == "Book the boat" && second.composer.wasNotOpened)
+    let opening = Task { await second.openWithPin() }
+    defer { opening.cancel() }
+    try await eventually("the remaining window asks for the PIN") { second.pin.question != nil }
+    let question = try #require(second.pin.question)
+    #expect(first.pin.question == nil)
+    await question.type("482913")
+    try #require(question.last == .open)
+    #expect(await opening.value)
+    #expect(await second.submit() == first.id)
+    try await eventually("one message") { await it.messages() == 1 }
+    #expect(first.composer.text.isEmpty && second.pin.question == nil)
+  }
+
   @Test(arguments: [true, false])
   func aCancelledNewThreadKeepsItsDestinationAndFile(usePin: Bool) async throws {
     let it = try await scene(.talks) { $0.pin = "482913" }
@@ -257,14 +283,16 @@ import XinuVerify
       await it.demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" } == false)
     #expect(model.composer.blocks() == blocks)
     let asked = it.faces()
-    let pin = model.composer.pin
+    let pin = model.pin
     pin.appear()
     defer { pin.disappear() }
     if usePin {
-      let opening = Task { await model.composer.openWithPin() }
+      let opening = Task { await model.openWithPin() }
+      defer { opening.cancel() }
       try await eventually("the PIN is offered") { pin.question != nil }
       let question = try #require(pin.question)
       await question.type("482913")
+      try #require(question.last == .open)
       #expect(await opening.value)
     }
     let other = try #require(await model.submit(withoutOpening: !usePin))

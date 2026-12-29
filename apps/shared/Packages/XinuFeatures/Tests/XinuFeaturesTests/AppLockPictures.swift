@@ -138,8 +138,8 @@ import XinuSync
 
   @Test(arguments: LookSizes.all) func wordsThatWereNotSent(size: DynamicTypeSize) async throws {
     let it = try await opened { $0.pin = "482913" }
-    let composer = ComposerState.of(Samples().thread, in: it.workspace)
-    let line = NotOpenedLine(composer: composer) { _ in }.padding(Space.page)
+    let model = ThreadModel(Samples().thread, workspace: it.workspace)
+    let line = NotOpenedLine(model: model) { _ in }.padding(Space.page)
     let problems = LookPicture.check(line, LookSizes.name("lock-not-sent", size), size: size)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }

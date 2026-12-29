@@ -33,7 +33,7 @@ public struct QuickAskView: View {
           quick: quick, draft: draft, isUnderDrop: isUnderDrop, retry: { send(withoutOpening: $0) }
         )
         .modifier(PhotoWarningLayer(model: draft) { send($0) })
-        .modifier(PinLayer(draft.composer.pin))
+        .modifier(PinLayer(draft.pin))
         .id(draft.id)
       }
       if let answer = quick.answer {
@@ -42,7 +42,7 @@ public struct QuickAskView: View {
           model: answer, roster: quick.roster, stage: quick.stage, showMain: showMain,
           openTalk: open
         )
-        .modifier(PinLayer(answer.composer.pin))
+        .modifier(PinLayer(answer.pin))
         .id(answer.id)
       }
     }
@@ -196,7 +196,7 @@ private struct QuickField: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("quick.problem")
       }
-      if composer.wasNotOpened { NotOpenedLine(composer: composer, send: retry) }
+      if composer.wasNotOpened { NotOpenedLine(model: draft, send: retry) }
       if composer.lost > 0 {
         Composer.lost(composer.lost).font(Letters.small).foregroundStyle(Tint.text2)
       }
@@ -302,7 +302,7 @@ private struct QuickAnswer: View {
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
         isLive: model.workspace.link.isLive, shares: model.workspace.shares,
-        open: { Task { await model.composer.openAgain() } },
+        open: { Task { await model.openAgain() } },
         takeBack: {
           Task {
             await model.composer.takeBack(item)

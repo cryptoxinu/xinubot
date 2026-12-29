@@ -26,7 +26,7 @@ extension ThreadModel {
     -> Bool
   {
     guard maySendPhotos(newThread: false, confirming: warning) else { return false }
-    return await composer.send(checked: withoutOpening)
+    return await composer.send(checked: withoutOpening, pin: pin)
   }
 
   func maySendPhotos(newThread: Bool, confirming warning: PhotoWarning?) -> Bool {

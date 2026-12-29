@@ -65,7 +65,7 @@ final class VoiceField: TurnSink {
     guard !composer.isLocked else { return false }
     let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken))]
     // The words are in their place in the store, and come into the field when this is not opened.
-    guard await composer.isOpen(for: blocks) else { return false }
+    guard await composer.isOpen(for: blocks, pin: model.pin) else { return false }
     let (id, place, isBeside) = (model.id, place, composer.isBeside)
     let isKept = await withCheckedContinuation { answer in
       composer.afterSaving { workspace in

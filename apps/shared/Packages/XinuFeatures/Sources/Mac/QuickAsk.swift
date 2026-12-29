@@ -174,7 +174,9 @@ public final class QuickAsk {
     do {
       let talk = try await talk(for: question, with: bot.bot, in: space)
       // What was changed since the key was not meant by it. The next Return sends it to the same talk.
-      guard composer.typed == meant, await composer.send(to: talk, checked: withoutOpening) else {
+      guard composer.typed == meant,
+        await composer.send(to: talk, checked: withoutOpening, pin: draft.pin)
+      else {
         return nil
       }
       answer = ThreadModel(talk, workspace: workspace, catalog: stage.catalog)

@@ -50,6 +50,8 @@ public final class ThreadModel {
 
   /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
   let composer: ComposerState
+  /// Each window presents and dismisses its own PIN, even when the draft is shared.
+  let pin = PinPresenter()
   /// Only the screen that asked presents the warning. The answer is shared across talks on this device.
   var photoWarning: PhotoWarning?
   @ObservationIgnored var photoDefaults = UserDefaults.standard
@@ -395,6 +397,17 @@ public final class ThreadModel {
     return Date(timeIntervalSince1970: Double(run.startedAt) / 1000 + Self.longRun)
   }
 
+  func openWithPin() async -> Bool {
+    let before = composer.edits
+    let opened = await workspace.openWithPin(on: pin)
+    return opened && before == composer.edits && composer.wasNotOpened
+  }
+
+  /// For a message that waits in this talk already.
+  func openAgain() async {
+    await workspace.openAgain(pin: pin)
+  }
+
   /// Both recovery buttons and Return follow the destination of the interrupted tap.
   func submit(
     newThread: Bool = false, confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false
@@ -421,7 +434,7 @@ public final class ThreadModel {
     let (task, beside) = (composer.about, composer.isBeside)
     // Before there is a new talk, which would stay behind empty.
     if !withoutOpening, meant != nil, let blocks = composer.blocks(),
-      await !composer.isOpen(for: blocks, newThread: true)
+      await !composer.isOpen(for: blocks, pin: pin, newThread: true)
     {
       return nil
     }

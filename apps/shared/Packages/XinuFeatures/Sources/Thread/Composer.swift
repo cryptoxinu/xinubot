@@ -52,7 +52,7 @@ struct Composer: View {
           .accessibilityIdentifier("composer.problem")
       }
       if composer.wasNotOpened {
-        NotOpenedLine(composer: composer) { submit(newThread: false, withoutOpening: $0) }
+        NotOpenedLine(model: model) { submit(newThread: false, withoutOpening: $0) }
       }
       if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
       if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
@@ -107,7 +107,6 @@ struct Composer: View {
         submit(newThread: warning.newThread, confirming: warning)
       }
     )
-    .modifier(PinLayer(composer.pin))
     .task(id: model.offersNewThreadFrom) {
       isLongRun = false
       guard let from = model.offersNewThreadFrom else { return }

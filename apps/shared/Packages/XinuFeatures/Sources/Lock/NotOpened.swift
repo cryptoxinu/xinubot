@@ -6,7 +6,7 @@ import XinuSync
 /// The owner put the question for their face away. The words are still in the field, and these are the ways on. "Send"
 /// itself asks once more.
 struct NotOpenedLine: View {
-  let composer: ComposerState
+  let model: ThreadModel
   let send: (_ withoutOpening: Bool) -> Void
 
   static let words = "Not sent yet. Send it again to show that it is you."
@@ -18,7 +18,7 @@ struct NotOpenedLine: View {
       HStack(spacing: Space.l) {
         if hasPin {
           WordButton("Use your PIN", .ink, id: "composer.pin") {
-            Task { if await composer.openWithPin() { send(false) } }
+            Task { if await model.openWithPin() { send(false) } }
           }
         }
         WordButton("Send without it", .ink, id: "composer.unproved") {
@@ -31,7 +31,7 @@ struct NotOpenedLine: View {
   }
 
   private var hasPin: Bool {
-    guard let known = composer.workspace.lock?.known else { return false }
-    return known.hasPin && !known.pinRests && composer.workspace.link.isLive
+    guard let known = model.workspace.lock?.known else { return false }
+    return known.hasPin && !known.pinRests && model.workspace.link.isLive
   }
 }

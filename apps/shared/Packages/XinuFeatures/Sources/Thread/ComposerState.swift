@@ -32,7 +32,6 @@ final class ComposerState {
   private var interrupted: (edits: Int, newThread: Bool)?
   var wasNotOpened: Bool { interrupted?.edits == edits }
   var retriesInNewThread: Bool { wasNotOpened && interrupted?.newThread == true }
-  let pin = PinPresenter()
   /// The next message is a question beside the work of the talk. What works there does not read it and goes on.
   var isBeside = false {
     didSet {
@@ -316,7 +315,8 @@ final class ComposerState {
   // MARK: The open app
 
   /// Whether the message may leave now. It asks for the face or the finger only where there is a lock that has closed.
-  func isOpen(for blocks: [MessageBlock], newThread: Bool = false) async -> Bool {
+  func isOpen(for blocks: [MessageBlock], pin: PinPresenter?, newThread: Bool = false) async -> Bool
+  {
     let before = edits
     do { try await workspace.ready(for: blocks, pin: pin) } catch {
       interrupted = (before, newThread)
@@ -325,20 +325,11 @@ final class ComposerState {
     return true
   }
 
-  func openWithPin() async -> Bool {
-    let before = edits
-    let opened = await workspace.openWithPin(on: pin)
-    return opened && before == edits && wasNotOpened
-  }
-
-  /// For a message that waits in this talk already.
-  func openAgain() async {
-    await workspace.openAgain(pin: pin)
-  }
-
   /// A new talk checks before it is made. "Send without it" also passes that check, for this tap alone.
   @discardableResult
-  func send(to thread: ThreadId? = nil, checked: Bool = false) async -> Bool {
+  func send(to thread: ThreadId? = nil, checked: Bool = false, pin: PinPresenter? = nil) async
+    -> Bool
+  {
     let (seen, task, beside) = (typed, about, isBeside)
     await hydrate()
     // Words or files from before came into the field just now. The owner has not seen them with these.
@@ -347,7 +338,7 @@ final class ComposerState {
       return false
     }
     // Before the field is emptied: the words of somebody who does not want to be looked at now stay where they are.
-    if !checked, await !isOpen(for: blocks) { return false }
+    if !checked, await !isOpen(for: blocks, pin: pin) { return false }
     // A second tap waited for the same look, and the first one has sent it.
     guard typed == seen, about == task, isBeside == beside else { return false }
     interrupted = nil
