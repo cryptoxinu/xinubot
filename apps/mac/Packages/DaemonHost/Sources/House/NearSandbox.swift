@@ -1,25 +1,24 @@
 import Foundation
 
 /// Where `xinu-near` runs (`docs/plan/lanes/L92-near-seam.md`). It reads its own file, writes none, starts nothing and
-/// listens nowhere. The profile names one TCP port over IPv4. The program checks the device address before connecting
-/// and checks the peer address again before sending the request.
+/// listens nowhere. It receives one connected socket for each question from Xinu Host.
 enum NearSandbox {
   static func plan(node: String, script: String, port: Int, data: URL) -> LaunchPlan {
     let (node, script) = (SandboxText.real(node), SandboxText.real(script))
     return LaunchPlan(
       near: [node] + LaunchPlan.runtimeOptions + [script, "--port", String(port)],
-      profile: profile(program: node, script: script, port: port), data: data)
+      profile: profile(program: node, script: script), data: data)
   }
 
-  static func profile(program: String, script: String, port: Int) -> String {
+  static func profile(program: String, script: String) -> String {
     let given = [
       "@PROGRAM@": SandboxText.quoted(SandboxText.real(program)),
-      "@SCRIPT@": SandboxText.quoted(SandboxText.real(script)), "@PORT@": String(port),
+      "@SCRIPT@": SandboxText.quoted(SandboxText.real(script)),
     ]
     return given.reduce(rules) { text, one in text.replacing(one.key, with: one.value) }
   }
 
-  /// The host fills in the two paths and the device port before launch.
+  /// The host fills in the two paths before launch.
   static let rules = """
     (version 1)
     (deny default)
@@ -45,8 +44,5 @@ enum NearSandbox {
     (allow file-read-metadata (literal "/etc") (literal "/var") (literal "/tmp"))
     (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow system-socket)
-    ; The exception names the same port as the permission. All other ports are closed by default.
-    (allow network-outbound (remote tcp4 "*:@PORT@"))
-    (deny network-outbound (remote tcp4 "localhost:@PORT@") (remote tcp6 "localhost:@PORT@"))
     """
 }

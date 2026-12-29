@@ -52,7 +52,10 @@ public final class LineChannel: Sendable {
   /// Ends the channel once everything that was sent before has gone out.
   public func closeAfterWrites(_ why: End) { writer.async { self.close(why) } }
 
-  public func send(_ line: Data) {
+  public func send(_ line: Data) { send(line, passing: nil) }
+
+  /// The descriptor travels with the first byte, in order with every other line on this socket.
+  public func send(_ line: Data, passing file: FileHandle?) {
     let isTooMuch = queued.withLock { bytes in
       bytes += line.count
       return bytes > Self.maxQueued
@@ -63,11 +66,43 @@ public final class LineChannel: Sendable {
       guard ended == nil else { return }
       var rest = line
       rest.append(10)
+      var first = true
       while !rest.isEmpty {
-        let sent = rest.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
+        let sent: Int
+        if first, let file {
+          sent = pass(file, with: rest)
+        } else {
+          sent = rest.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
+        }
         if sent < 0 && errno == EINTR { continue }
         guard sent > 0 else { return close(.exit) }
+        first = false
         rest.removeFirst(sent)
+      }
+    }
+  }
+
+  private func pass(_ file: FileHandle, with bytes: Data) -> Int {
+    // Darwin aligns both the header and each descriptor to four bytes (CMSG_SPACE).
+    let offset = MemoryLayout<cmsghdr>.stride
+    let size = offset + MemoryLayout<Int32>.stride
+    return withUnsafeTemporaryAllocation(
+      byteCount: size, alignment: MemoryLayout<cmsghdr>.alignment
+    ) { control in
+      let header = cmsghdr(cmsg_len: socklen_t(size), cmsg_level: SOL_SOCKET, cmsg_type: SCM_RIGHTS)
+      control.storeBytes(of: header, as: cmsghdr.self)
+      control.storeBytes(of: file.fileDescriptor, toByteOffset: offset, as: Int32.self)
+      return bytes.withUnsafeBytes { buffer in
+        var vector = iovec(
+          iov_base: UnsafeMutableRawPointer(mutating: buffer.baseAddress), iov_len: buffer.count)
+        return withUnsafeMutablePointer(to: &vector) { pointer in
+          var message = msghdr()
+          message.msg_iov = pointer
+          message.msg_iovlen = 1
+          message.msg_control = control.baseAddress
+          message.msg_controllen = socklen_t(size)
+          return Darwin.sendmsg(descriptor, &message, 0)
+        }
       }
     }
   }

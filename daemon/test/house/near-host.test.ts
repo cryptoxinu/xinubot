@@ -15,7 +15,6 @@ import { HOUSE, houseHost } from '../../src/helper/house-host.ts';
 import { nearDoor, nearHost } from '../../src/helper/near-host.ts';
 import { houseCard } from '../../src/house/cards.ts';
 import { keepOwn, ownDescription } from '../../src/house/describe/own.ts';
-import { sayWaysOut } from '../../src/house/local/ways-out.ts';
 import { houseModule } from '../../src/house/module.ts';
 import { askOnce, noteGoes } from '../../src/house/near-places.ts';
 import { type Aim, type Asked, Nears } from '../../src/house/nears.ts';
@@ -33,6 +32,8 @@ const AT = { mark: HOME, turn: 0 };
 /** Does for `xinu-near` what Xinu Host does, with the same descriptors, and starts the program that ships. No sandbox. */
 class XinuHost {
   readonly running = new Map<number, ChildProcess>();
+  readonly attempts: number[] = [];
+  readonly finished: number[] = [];
   readonly started: { slot: number; port: number }[] = [];
   /** The door at which it says the word, in place of the one of the slot. */
   door = (slot: number): string => nearDoor(slot);
@@ -45,6 +46,16 @@ class XinuHost {
     this.client = {
       call: async <M extends HelperMethod>(m: M, p: HelperParams[M]) => {
         if (m === 'near.start') await this.#start(p as HelperParams['near.start']);
+        else if (m === 'near.connect') {
+          const { slot, id, address } = p as HelperParams['near.connect'];
+          this.attempts.push(id);
+          const child = this.running.get(slot) ?? assert.fail('no child');
+          const port = this.started.findLast((s) => s.slot === slot)?.port ?? assert.fail('no port');
+          const connected = createConnection(port, address);
+          await once(connected, 'connect');
+          child.send({ id }, connected);
+          return { state: 'connected' } as HelperResults[M];
+        } else if (m === 'near.finish') this.finished.push((p as HelperParams['near.finish']).id);
         else if (m === 'near.stop') await this.#stop((p as HelperParams['near.stop']).slot);
         else throw new XinuError('unsupported', `${m} is not here`);
         return { ok: true } as HelperResults[M];
@@ -63,10 +74,10 @@ class XinuHost {
     await new Promise<void>((resolve) => socket.write(`${word}\n`, () => resolve()));
     const main = join(import.meta.dirname, '../../src/house/near/main.ts');
     const child = spawn(process.execPath, [main, '--port', String(port), '--simulated'], {
-      ...{ stdio: ['ignore', 'ignore', 'ignore', socket, 'pipe'], env: {} },
+      ...{ stdio: ['ignore', 'ignore', 'ignore', socket, 'ipc'], env: {} },
     });
     socket.destroy();
-    sayWaysOut(child.stdio[4] as unknown as Duplex, ['127.0.0.254']);
+    child.send({ waysOut: ['127.0.0.254'] });
     this.running.set(slot, child);
     this.started.push({ slot, port });
   }
@@ -103,6 +114,40 @@ const ASKED: Asked = {
 };
 const aim = (port: number): Aim => ({ port, home: AT, until: Infinity, last: () => 'go' });
 const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
+
+test('house.near.host: each read and write gets its own connection in the same warm program', async (t) => {
+  const { xinu, nears } = made(t);
+  const port = await thing(t, 'one');
+  const check = {
+    question: ASKED,
+    accept: (a: unknown) => {
+      assert.ok(a);
+    },
+  };
+  for (const checks of [[check], []]) {
+    const start = systemClock.elapsed();
+    const a = await nears.ask('a', { ...aim(port), checks }, ASKED);
+    assert.ok(a !== 'again' && 'status' in a && a.status === 200);
+    if (checks.length === 0)
+      t.diagnostic(`Warm request over local IPC took ${Math.ceil(systemClock.elapsed() - start)} ms`);
+  }
+  assert.equal(xinu.started.length, 1);
+  assert.deepEqual(xinu.attempts, [1, 2, 3]);
+  assert.deepEqual(xinu.finished, xinu.attempts);
+});
+
+test('house.near.host: the daemon checks the address before connecting and again before handing over a key', async (t) => {
+  const { xinu, nears } = made(t);
+  const port = await thing(t, 'one');
+  assert.equal(await nears.ask('a', { ...aim(port), fresh: () => 'again' }, ASKED), 'again');
+  assert.equal(xinu.attempts.length, 0);
+  assert.equal(await nears.ask('a', { ...aim(port), last: () => 'again' }, ASKED), 'again');
+  assert.deepEqual(xinu.finished, [2]);
+  const answer = await nears.ask('a', aim(port), ASKED);
+  assert.ok(answer !== 'again' && 'status' in answer && answer.status === 200);
+  assert.deepEqual(xinu.finished, [2, 3]);
+  assert.equal(xinu.started.length, 1);
+});
 
 test('house.near.host: each thing gets a program of its own over a way in of its own, and none stays open', async (t) => {
   const { run, xinu, nears } = made(t);
