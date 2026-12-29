@@ -1,6 +1,8 @@
+import assert from 'node:assert/strict';
 import { isDeepStrictEqual as same } from 'node:util';
 import type { ErrandCard, JsonObject } from '../../../proto/gen/ts/index.ts';
 import { calls, then } from '../../../daemon/test/documents/support/talk.ts';
+import type { ErrandDay } from '../../../daemon/test/errands/support/day.ts';
 import { FREE, HOST, SITE, THANKS } from '../../../daemon/test/errands/support/forms.ts';
 import { mandateApp } from '../../../daemon/test/support/mandate-app.ts';
 import type { WholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
@@ -38,36 +40,57 @@ function form(id: string, purpose: string, fields: Field[], guarantee = false): 
   let current: WholeDaemon | undefined;
   const evidence: string[] = [];
   // Refs belong to the last snapshot. Only the scripted model reads them here.
-  const act = (op: string, argumentsOf: (text: string) => JsonObject = () => ({})) =>
-    then((text) =>
+  const act = (op: string, argumentsOf: () => JsonObject = () => ({})) =>
+    then(() =>
       calls('errand', {
         op,
         errandId: String(current?.rows('SELECT id FROM errands ORDER BY id DESC')[0]?.['id']),
-        ...argumentsOf(text),
+        ...argumentsOf(),
       }),
     );
-  const snapshot = (text: string) => [...text.matchAll(/"snapshotId":"([^"]+)"/g)].at(-1)?.[1] ?? '';
-  const ref = (text: string, name: string) =>
-    text
-      .split('\n')
-      .filter((line) => line.includes(name))
-      .at(-1)
-      ?.match(/\[ref=(e\d+)\]/)?.[1] ?? '';
+  // The page map contains the control refs. A listbox option appears only in the
+  // separate outline, after typing, and belongs to the newer snapshot.
+  const page = () => {
+    const d = current ?? assert.fail();
+    const [step] = d.rows(
+      "SELECT result_blob FROM steps WHERE tool='errand' AND result_blob IS NOT NULL ORDER BY id DESC",
+    );
+    const raw = d.host.port('blobs').readNow(String(step?.['result_blob'])) ?? assert.fail();
+    const { result } = JSON.parse(new TextDecoder().decode(raw)) as {
+      result: { content: { text: string }[] };
+    };
+    const shown = JSON.parse(result.content[0]?.text ?? '') as ReturnType<ErrandDay['page']> & {
+      snapshotId?: string;
+    };
+    return { ...shown, outline: result.content[1]?.text ?? '' };
+  };
   const first = [open(address, purpose), act('ask')];
-  const field = (text: string) => [...text.matchAll(/"id":"([^"]+)","label":"Friday"/g)].at(-1)?.[1] ?? '';
+  let field = '';
   const choose = booking
     ? [
-        act('operate', (text) => ({ field: field(text), snapshotId: snapshot(text), gesture: 'type_line' })),
-        act('operate', (text) => ({
-          field: field(text),
-          snapshotId: snapshot(text),
-          gesture: 'click',
-          ref: ref(text, fields[0]?.value ?? ''),
-        })),
+        act('operate', () => {
+          const { map } = page();
+          field = map.fields.find((f) => f.label === 'Friday')?.id ?? assert.fail();
+          return { field, snapshotId: map.snapshotId, gesture: 'type_line' };
+        }),
+        act('operate', () => {
+          const { outline, snapshotId } = page();
+          const line = outline
+            .split('\n')
+            .find((s) => s.includes('option') && s.includes(fields[0]?.value ?? ''));
+          const ref = line?.match(/\[ref=(e\d+)\]/)?.[1] ?? assert.fail();
+          return { field, snapshotId: snapshotId ?? assert.fail(), gesture: 'click', ref };
+        }),
         act('fill'),
       ]
     : [];
-  const send = act('submit', (text) => ({ snapshotId: snapshot(text), ref: ref(text, label) }));
+  const send = act('submit', () => {
+    const { map } = page();
+    return {
+      snapshotId: map.snapshotId,
+      ref: map.controls.find((c) => c.label.includes(label))?.ref ?? assert.fail(),
+    };
+  });
   return {
     id,
     waitingFor,
@@ -119,8 +142,8 @@ function form(id: string, purpose: string, fields: Field[], guarantee = false): 
         id === 'K39'
           ? JSON.stringify([
               d.lines,
-              d.rows('SELECT * FROM facts_fts'),
-              d.rows('SELECT * FROM chunks_fts'),
+              d.rows('SELECT * FROM facts'),
+              d.rows('SELECT * FROM chunks'),
               d.rows('SELECT * FROM recall_fts'),
               d.rows('SELECT * FROM messages_fts'),
               d.rows('SELECT * FROM records'),

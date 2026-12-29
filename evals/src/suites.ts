@@ -98,6 +98,7 @@ export const SUITES: Readonly<Record<string, readonly string[]>> = {
   protocol: ['daemon/test/gateway/reconnect.test.ts', 'daemon/test/gateway/stream.test.ts'],
   sync: ['evals/test/sync/*.test.ts'],
   tasks: ['evals/test/tasks/*.test.ts'],
+  month: ['evals/test/month/*.test.ts'],
   runner: ['evals/test/runner/*.test.ts'],
   taught: [
     'evals/test/journey-s26/*.test.ts',

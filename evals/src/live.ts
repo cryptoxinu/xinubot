@@ -16,6 +16,7 @@ import { jobs, plain } from '../live/told/play.ts';
 import { LABELLED } from '../told/form.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
+import { k40 } from './tasks/errands.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { budgetOf } from './tasks/budgets.ts';
 import { MANIFEST, TASKS } from './tasks/manifest.ts';
@@ -68,7 +69,10 @@ export function traceLoad(): Load {
  * has such a check, and before that it reads the labelled answers.
  */
 export function tasksLoad(full = false): Load {
-  const tasks = Object.values(TASKS).map((make) => make(drawFrom(1), '/'));
+  // Price the completed booking, which takes more steps than the stop at a guarantee.
+  const tasks = Object.entries(TASKS).map(([id, make]) =>
+    id === 'K40' ? k40(drawFrom(1)) : make(drawFrom(1), '/'),
+  );
   // A lesson is one request of the bot and one of the writer. A task that is asked for twice has both runs in its trace.
   const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
   // Until each neighbouring lane joins, allow every tool step in its budget plus the final answer.

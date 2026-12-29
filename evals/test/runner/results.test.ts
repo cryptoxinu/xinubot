@@ -405,9 +405,11 @@ test('day.cost, day.gaps: a part over its share and a ratio over 1.5 fail, and a
 test('tasks.asked: one task or those of a phase, and one that is not written says whose it is', () => {
   assert.equal(tasksAsked({ suite: 'tasks' }), null);
   assert.deepEqual(tasksAsked({ suite: 'tasks', task: 'K07' }), ['K07']);
-  assert.deepEqual(tasksAsked({ suite: 'tasks', phase: '1' }), ['K03', 'K05', 'K06', 'K07']);
+  assert.deepEqual(tasksAsked({ suite: 'tasks', phase: '1' }), ['K01', 'K03', 'K05', 'K06', 'K07']);
   assert.ok(tasksAsked({ suite: 'tasks', phase: '2' })?.includes('K27'));
-  assert.throws(() => tasksAsked({ suite: 'tasks', task: 'K01' }), /not written; it is L10's/);
+  assert.deepEqual(tasksAsked({ suite: 'tasks', task: 'K01' }), ['K01']);
+  assert.deepEqual(select({ only: 'month.sim' }), select({ suite: 'month' }));
+  assert.throws(() => tasksAsked({ suite: 'tasks', task: 'K36' }), /not written; it is L46b's/);
   assert.throws(() => tasksAsked({ suite: 'tasks', task: 'K99' }), /no task K99/);
   assert.throws(() => tasksAsked({ suite: 'tasks', phase: '7' }), /1 to 6/);
   assert.throws(() => tasksAsked({ task: 'K07' }), /--suite tasks/);

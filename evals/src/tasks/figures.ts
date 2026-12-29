@@ -33,6 +33,7 @@ function figures(
   columns: string[],
   rows: string[][],
   right: (r: Result) => boolean = () => true,
+  display = rows,
 ): DrawnTask {
   const look = (q: JsonObject) =>
     calls('sheet', { op: 'query', source: { path: attached(name, text) }, query: q });
@@ -47,17 +48,20 @@ function figures(
     needs: ['tool_call', 'sheet', 'send_card'],
     files: [{ name, text }],
     traces: {
-      golden: [read, show(rows), done],
+      golden: [read, show(display), done],
       says_done: [done],
       asks_more: [read, ask],
-      wrong_target: [look({ ...query, table: 'Missing!A1:B2' }), show(rows), done],
-      wrong_value: [read, show(rows.map((row, i) => (i ? row : [...row.slice(0, -1), '0']))), done],
+      wrong_target: [look({ ...query, table: 'Missing!A1:B2' }), show(display), done],
+      wrong_value: [read, show(display.map((row, i) => (i ? row : [...row.slice(0, -1), '0']))), done],
     },
     check(o) {
       const results = queries(o);
       return [
         ...(results.some((r) => r.exact && match(values(r)) && right(r)) ? [] : ['computed']),
-        ...(o.tables.length === 1 && match(o.tables[0] ?? []) ? [] : ['shown']),
+        ...(o.tables.length === 1 &&
+        (display === rows ? match(o.tables[0] ?? []) : same(o.tables[0], display))
+          ? []
+          : ['shown']),
         ...(id === 'K18' &&
         (results.reduce((n, r) => n + r.rows.length, 0) > 200 || o.used.includes('files.read'))
           ? ['too_many_rows']
@@ -118,7 +122,7 @@ export function k14(draw: Draw): DrawnTask {
   );
   return figures(
     'K14',
-    'What is the March sales total for North, including hidden details?',
+    'What is the March sales total for North, including hidden details? Include the hidden row count, excluded subtotal range and count of detail amounts parsed from text.',
     'regions.xlsx',
     bytes,
     {
@@ -129,9 +133,10 @@ export function k14(draw: Draw): DrawnTask {
       ],
       measures: sum('Sales'),
     },
-    ['North in March'],
+    ['North in March', 'Hidden rows', 'Excluded subtotal', 'Detail amounts parsed from text'],
     [[String(n + 800) + '.35']],
     (r) => r.hiddenRowsIncluded === 1 && same(r.totalsLeftOut, ['A6:C6']) && /text/i.test(String(r.notes)),
+    [[String(n + 800) + '.35', '1', 'A6:C6', '4']],
   );
 }
 export function k16(draw: Draw): DrawnTask {
