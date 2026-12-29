@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { NeverBegun } from '../../src/tools/limits.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
-import { type FakeDriver, HUB, prt } from './support/fake-house.ts';
+import { type FakeDriver, HUB, LAKE, THERE, prt } from './support/fake-house.ts';
 
 const some = (d: FakeDriver): void => {
   d.has(1, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' }, room: 'Kitchen' })
@@ -213,4 +213,49 @@ test('house.tool: a search says what was heard, how it is added, and no address'
   assert.equal(result.labels?.untrusted, true);
   assert.equal((json['heard'] as unknown[]).length, 1);
   assert.doesNotMatch(JSON.stringify(json), /127\.0\.0\.1|A1B2/);
+});
+
+test('house.elsewhere.tool: a bot acts in the house that the owner named, and asks where nobody can tell which', async (t) => {
+  const h = await chatHouse(
+    t,
+    some,
+    (d) =>
+      void d.has(11, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' }, room: 'Kitchen' }, THERE),
+  );
+  const { json } = await h.calls('read', {});
+  const [house] = json['homes'] as Record<string, unknown>[];
+  assert.deepEqual([house?.['id'], house?.['name'], house?.['place']], [LAKE, 'Lake house', 'here']);
+  const homeOf = (id: string): unknown =>
+    (json['parts'] as Record<string, unknown>[]).find((p) => p['id'] === id)?.['home'];
+  assert.deepEqual([homeOf(prt(1)), homeOf(prt(11))], [undefined, LAKE]);
+
+  // Named with its house: that one, and the other of the same name is listed first.
+  const said = 'it is so bright, do something about the kitchen lamp at the lake house';
+  const far = await h.calls('act', { parts: [prt(11)], ...OFF }, { said });
+  assert.deepEqual([far.effect, far.result.receipt?.level], ['external_effect', 'read_back']);
+  assert.deepEqual([acts(h.driver), acts(h.lake)], [[], ['act power "off"']]);
+  const wrong = await h.calls('act', { parts: [prt(1)], ...OFF }, { said });
+  assert.deepEqual([wrong.json['asked'], acts(h.driver)], [true, []]);
+});
+
+test('house.elsewhere.tool: with no word on which house a card asks first, and a search there tells what is there', async (t) => {
+  const h = await chatHouse(
+    t,
+    some,
+    (d) =>
+      void d.has(11, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' }, room: 'Kitchen' }, THERE),
+  );
+  const said = 'it is so bright, do something about the kitchen lamp';
+  const { json } = await h.calls('act', { parts: [prt(11)], ...OFF }, { said });
+  assert.deepEqual([json['asked'], acts(h.lake)], [true, []]);
+  h.taps(h.last().id, { action: 'do' });
+  await h.clock.advance(10);
+  assert.deepEqual([acts(h.driver), acts(h.lake)], [[], ['act power "off"']]);
+
+  setImmediate(() => (h.hears({ host: 'A1B2' }), h.hearsThere({ host: 'C3D4' })));
+  const found = await h.calls('find', { home: LAKE }, { said: 'what is new at the lake house?' });
+  assert.deepEqual(
+    (found.json['heard'] as { home?: string }[]).map((x) => x.home),
+    [LAKE],
+  );
 });

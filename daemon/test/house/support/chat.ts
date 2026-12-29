@@ -26,8 +26,12 @@ export interface Shown {
 }
 
 /** The house in a chat of the owner's: what he writes, what a bot calls, and the cards that come of it. */
-export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
-  const h = await fakeHouse(t, { has });
+export async function chatHouse(
+  t: TestContext,
+  has: (d: FakeDriver) => void,
+  there?: (d: FakeDriver) => void,
+) {
+  const h = await fakeHouse(t, { has, ...(there === undefined ? {} : { there }) });
   const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
   const talk = new HouseTalk(parts);
   /** What this talk has read, as the engine keeps it. */

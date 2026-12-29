@@ -16,7 +16,7 @@ import {
 import { NOTHING_PLAYS } from '../../src/house/words.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
-import { type FakeDriver, prt } from './support/fake-house.ts';
+import { type FakeDriver, THERE, prt } from './support/fake-house.ts';
 
 const PLAYS: NonNullable<HouseLimits['plays']> = ['next', 'radio', 'together', 'step'];
 const [KITCHEN, LIVING, BATH] = [1, 2, 3].map(prt);
@@ -33,8 +33,12 @@ const threeRooms = (d: FakeDriver): void => {
 };
 
 /** The house in a talk, in which code reads what is said of music before anything else does. */
-async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRooms) {
-  const h = await chatHouse(t, has);
+async function musicHouse(
+  t: TestContext,
+  has: (d: FakeDriver) => void = threeRooms,
+  there?: (d: FakeDriver) => void,
+) {
+  const h = await chatHouse(t, has, there);
   const media = new MediaTalk({ house: h.house, talk: h.talk, clock: h.clock });
   /** What was asked of which speaker, in order. */
   const did: [string, Value][] = [];
@@ -260,4 +264,31 @@ test('house.media.undo: "Undo" of a volume leaves what plays, and that of a paus
     [KITCHEN, 'paused'],
     [KITCHEN, 'playing'],
   ]);
+});
+
+test('house.elsewhere.media: music is of the speakers of the house that was named, and then of the one last spoken of', async (t) => {
+  const at = (n: number, room: string) => (d: FakeDriver) =>
+    d.has(
+      n,
+      {
+        ...{ name: `${room} speaker`, kind: 'speaker' as const, room, limits: { plays: [...PLAYS] } },
+        told: { media: { play: 'playing', volume: 20, with: [] } },
+      },
+      THERE,
+    );
+  const h = await musicHouse(t, threeRooms, (d) => void at(11, 'Kitchen')(d));
+  const there: string[] = [];
+  const act = h.lake.act.bind(h.lake);
+  h.lake.act = (part, ability, value, o) => {
+    there.push(`${part} ${JSON.stringify(value)}`);
+    return act(part, ability, value, o);
+  };
+  assert.equal(await h.hears('pause the kitchen at the lake house'), true);
+  assert.deepEqual([h.did, there], [[], [`${prt(11)} "paused"`]]);
+  assert.equal(await h.hears('play the radio in the kitchen'), true);
+  assert.deepEqual([h.did, there.at(-1)], [[], `${prt(11)} "radio"`]);
+  // A room that is in one house alone is that one, whatever was spoken of before.
+  assert.equal(await h.hears('play the radio in the bath'), true);
+  assert.deepEqual(h.did, [[BATH, 'radio']]);
+  assert.equal(there.length, 2);
 });
