@@ -438,9 +438,51 @@ test('hands.help: the owner hears what stopped when the window never changes', a
   );
   const { runId } = await d.phone.send(await d.thread(), 'Tick the boxes on your Mac.');
   await reachesDesktop(x);
-  await d.settled(String(runId));
+  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  const help = d.rows("SELECT body FROM cards WHERE kind = 'screen_help' AND state='open'");
+  assert.equal(help.length, 1);
+  assert.match(String(help[0]?.['body']), /Take over/);
   assert.match(
     JSON.stringify(d.rows("SELECT payload FROM events WHERE type = 'step.progress'")),
     /window on my Mac has stopped changing/,
   );
+});
+
+test('hands.pending: a step is durable before input and unrelated counters cannot stop a local edit', async (t) => {
+  const x = await lab(t, [() => mac('see'), act('type', 'Message', { text: TEXT }), () => says('Written.')], {
+    weight: 'dance',
+  });
+  const { d, guest, read } = x;
+  writes(guest);
+  let pending = false;
+  guest.does = () => {
+    pending =
+      d.rows(
+        "SELECT id FROM steps WHERE tool = 'computer' AND status = 'started' AND result_blob IS NOT NULL",
+      ).length > 0;
+  };
+  const { runId } = await d.phone.send(await d.thread(), 'Type a note on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.deepEqual(read, []);
+  assert.equal(pending, true);
+});
+
+test('hands.review: unread details come with the picture and a changing counter does not cancel a send', async (t) => {
+  const outside = { kind: 'send', what: 'Send the draft' };
+  const x = await lab(t, [() => mac('see'), act('click', 'Send', { outside }), () => says('Sent.')]);
+  const { d, guest } = x;
+  writes(guest);
+  guest.front.things.push(thing('text', 'Counter', { value: '1' }));
+  const { runId } = await d.phone.send(await d.thread(), 'Send that draft.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  const [card] = d.rows("SELECT body FROM cards WHERE kind='approval'");
+  const body = String(card?.['body']);
+  assert.match(body, /could not read/i);
+  assert.match(body, /screenPicture/);
+  guest.front.things = guest.front.things.map((e) => (e.label === 'Counter' ? { ...e, value: '2' } : e));
+  await d.approve();
+  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.deepEqual(guest.steps, ['click Send']);
 });

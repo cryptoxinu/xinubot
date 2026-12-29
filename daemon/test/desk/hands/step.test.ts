@@ -104,3 +104,33 @@ test('hands.batches: long text is confirmed in pieces without repeating replace'
   assert.deepEqual(parts.filter((x) => x.replace).length, 1);
   assert.ok(parts.every((x) => (x.text?.length ?? 0) <= 512));
 });
+
+test('hands.quick: local edits, focus and menus need no reader even when it is slow', () => {
+  for (const a of [
+    { step: 'click', ref: '7.2' },
+    { step: 'right_click', ref: '7.1' },
+    { step: 'type', ref: '7.2', text: 'ordinary' },
+    { step: 'keys', keys: 'cmd+s' },
+  ] as const)
+    assert.equal(presses(a), false);
+  for (const role of ['menu button', 'pop-up', 'tab']) {
+    const look = seen(thing(role, 'Go'));
+    assert.equal(stepOf(look, { step: 'click', ref: '7.1' }).isPress, false);
+  }
+});
+
+test('hands.split: Tab and Return each have their own focus check', () => {
+  assert.deepEqual(acts({ step: 'type', text: 'one\ttwo\r\nthree' }), [
+    { kind: 'text', text: 'one' },
+    { kind: 'keys', keys: ['Tab'] },
+    { kind: 'text', text: 'two' },
+    { kind: 'keys', keys: ['ShiftLeft', 'Enter'] },
+    { kind: 'text', text: 'three' },
+  ]);
+});
+
+test('hands.drop: the drop control is identified even if another one moves into its place', () => {
+  const [drag] = acts({ step: 'drag', ref: '7.1', toRef: '7.3' });
+  assert.equal(Reflect.get(drag!, 'toRef'), 3);
+  assert.equal(stepOf(WINDOW, { step: 'click', x: 20, y: 15 }).target?.ref, 1);
+});

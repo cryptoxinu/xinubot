@@ -584,6 +584,46 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(lab.screen?.steps.isEmpty != false)
   }
 
+  @Test func pictureOnlyClickChecksTheLocalPixels() async {
+    let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
+    let seen = InsideSight(number: 1, app: app, window: "Letter", elements: [], isCut: false)
+    lab.machine.inside = {
+      switch $0 {
+      case .sight: return .sight(seen)
+      case .under: return .aimed(InsideAim(element: nil, app: "Notes", window: "Letter"))
+      default: return nil
+      }
+    }
+    _ = await lab.show()
+    _ = await lab.ask(.bot(gen: 0, ask: .sight))
+    let act = BotAct(target: .point(x: 100, y: 100), doing: .click(.left, count: 1), sight: 1)
+    for same in [true, false] {
+      if !same { lab.screen?.change() }
+      let answer = Kept<DeskAnswer?>(nil)
+      lab.desk.take(.bot(gen: 0, ask: .act(act))) { answer.value = $0 }
+      await lab.inTime { answer.value != nil }
+      #expect((answer.value == .refused(.conflict)) == !same)
+    }
+    #expect(lab.screen?.steps.count == 3)
+  }
+
+  @Test func aMovedReferenceIsPressedWhereItIsNow() async {
+    let app = InsideProgram(id: "example.notes", name: "Notes", isRunning: true)
+    let seen = InsideSight(
+      number: 1, app: app, window: "Letter", elements: [button("Save")], isCut: false)
+    var moved = button("Save")
+    moved.x += 200
+    lab.machine.inside = { [moved] ask in
+      if case .sight = ask { return .sight(seen) }
+      return .aimed(InsideAim(element: moved, app: "Notes", window: "Letter"))
+    }
+    _ = await lab.ask(.bot(gen: 0, ask: .sight))
+    let answer = Kept<DeskAnswer?>(nil)
+    lab.desk.take(.bot(gen: 0, ask: .act(press("Save")))) { answer.value = $0 }
+    await lab.inTime { answer.value != nil }
+    #expect(lab.screen?.steps.last == .button(.left, isDown: false, ScreenPoint(x: 330, y: 50)))
+  }
+
   @Test func aShortcutChecksFocusAndTypingCannotClickAButton() async {
     let save = button("Save")
     lab.machine.inside = { _ in .aimed(InsideAim(element: save, app: "Notes", window: "Letter")) }
