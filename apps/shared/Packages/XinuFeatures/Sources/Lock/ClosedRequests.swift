@@ -49,6 +49,7 @@ final class ClosedRequestsModel {
   private(set) var acts: [ActionId: Act] = [:]
   private(set) var problem: String?
   private(set) var busy: String?
+  let pin = PinPresenter()
   /// What the owner called theirs on this page, with the talk in which it goes on.
   private(set) var goesOn: [(request: ClosedRequest, thread: ThreadId)] = []
 
@@ -80,7 +81,7 @@ final class ClosedRequestsModel {
     // What the owner has read, whatever comes in while they are looked at.
     let read = request.actions.map { acts[$0] }
     do {
-      let thread = try await workspace.claim(request)
+      let thread = try await workspace.claim(request, pin: pin)
       requests?.removeAll { $0.id == request.id }
       goesOn.append((request, thread))
       await sign(read, in: thread)
@@ -171,7 +172,7 @@ struct ClosedRequestsPage: View {
     }
     .refreshable { await model.load() }
     .rereads(workspace, model.stage) { await model.load() }
-    .modifier(PinLayer(lock: workspace.lock, isMine: model.busy != nil))
+    .modifier(PinLayer(model.pin))
   }
 
   private var empty: some View {

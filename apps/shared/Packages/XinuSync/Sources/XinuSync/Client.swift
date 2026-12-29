@@ -820,7 +820,7 @@ public final class Client {
     lock.touched()
     guard lock.isOn, !lock.isOpen, !lock.hasAsked, !locks.trustsDevice else { return }
     lock.hasAsked = true
-    Task { await workspace.openLock(reason: "Open Xinu Bot", usesPin: false) }
+    Task { await workspace.openLock(reason: "Open Xinu Bot") }
   }
 
   // MARK: Pairing

@@ -22,9 +22,11 @@ extension PhotoWarning {
 }
 
 extension ThreadModel {
-  func sendMessage(confirming warning: PhotoWarning? = nil) async -> Bool {
+  func sendMessage(confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false) async
+    -> Bool
+  {
     guard maySendPhotos(newThread: false, confirming: warning) else { return false }
-    return await composer.send()
+    return await composer.send(checked: withoutOpening)
   }
 
   func maySendPhotos(newThread: Bool, confirming warning: PhotoWarning?) -> Bool {

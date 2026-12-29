@@ -395,11 +395,23 @@ public final class ThreadModel {
     return Date(timeIntervalSince1970: Double(run.startedAt) / 1000 + Self.longRun)
   }
 
+  /// Both recovery buttons and Return follow the destination of the interrupted tap.
+  func submit(
+    newThread: Bool = false, confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false
+  ) async -> ThreadId? {
+    if newThread || composer.retriesInNewThread {
+      return await askInNewThread(confirming: warning, withoutOpening: withoutOpening)
+    }
+    return await sendMessage(confirming: warning, withoutOpening: withoutOpening) ? id : nil
+  }
+
   @ObservationIgnored private var isAsking = false
 
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
-  func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
+  func askInNewThread(confirming warning: PhotoWarning? = nil, withoutOpening: Bool = false) async
+    -> ThreadId?
+  {
     guard !isAsking, !composer.isLocked, let thread = content.thread,
       maySendPhotos(newThread: true, confirming: warning)
     else { return nil }
@@ -408,7 +420,9 @@ public final class ThreadModel {
     let meant = composer.canSend ? composer.typed : nil
     let (task, beside) = (composer.about, composer.isBeside)
     // Before there is a new talk, which would stay behind empty.
-    if meant != nil, let blocks = composer.blocks(), await !composer.isOpen(for: blocks) {
+    if !withoutOpening, meant != nil, let blocks = composer.blocks(),
+      await !composer.isOpen(for: blocks, newThread: true)
+    {
       return nil
     }
     do {
@@ -417,7 +431,7 @@ public final class ThreadModel {
         composer.isBeside == beside
       {
         // Where it could not be sent it is in the field again, and so is the reason.
-        guard await composer.send(to: new.id) else { return nil }
+        guard await composer.send(to: new.id, checked: true) else { return nil }
       }
       return new.id
     } catch {

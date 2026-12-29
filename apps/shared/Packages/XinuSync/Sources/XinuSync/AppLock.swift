@@ -28,8 +28,8 @@ public final class AppLock {
   public var isOn: Bool { known?.isOn == true }
   /// What the owner orders now is proved.
   public private(set) var isOpen = false
-  /// The app asks for the PIN, over whatever is on the screen.
-  public private(set) var pinQuestion: PinQuestion?
+  /// Closing the app dismisses the question on whichever screen asked.
+  @ObservationIgnored private(set) weak var pinQuestion: PinQuestion?
 
   /// The daemon did not take the last opening. Asking again would lead to the same, so nothing more is asked until the app
   /// is closed and opened.
@@ -197,14 +197,41 @@ public final class AppLock {
   // MARK: The PIN
 
   /// Asks for the PIN in the place of the face. False: the owner put the question away.
-  func askPin(_ check: @escaping @MainActor (String) async -> PinTry) async -> Bool {
-    pinQuestion?.answer(nil)
-    return await withCheckedContinuation { done in
-      pinQuestion = PinQuestion(check: check) { [weak self] question, isOpen in
-        if self?.pinQuestion === question { self?.pinQuestion = nil }
-        done.resume(returning: isOpen)
+  func askPin(on screen: PinPresenter, _ check: @escaping @MainActor (String) async -> PinTry) async
+    -> Bool
+  {
+    guard screen.isVisible, !Task.isCancelled else { return false }
+    pinQuestion?.putAway()
+    let question = PinQuestion(check: check)
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { done in
+        question.done = { [weak self] question, isOpen in
+          if self?.pinQuestion === question { self?.pinQuestion = nil }
+          if screen.question === question { screen.question = nil }
+          done.resume(returning: isOpen)
+        }
+        pinQuestion = question
+        screen.question = question
       }
+    } onCancel: {
+      Task { @MainActor in question.putAway() }
     }
+  }
+}
+
+/// Only a screen that is showing can ask for a PIN. If it goes away, the caller gets a cancellation.
+@MainActor @Observable
+public final class PinPresenter {
+  public fileprivate(set) var question: PinQuestion?
+  private(set) var isVisible = false
+
+  public init() {}
+
+  public func appear() { isVisible = true }
+
+  public func disappear() {
+    isVisible = false
+    question?.putAway()
   }
 }
 
@@ -227,7 +254,7 @@ public final class PinQuestion: Identifiable {
   public private(set) var last: PinTry?
   public private(set) var isChecking = false
   @ObservationIgnored private let check: @MainActor (String) async -> PinTry
-  @ObservationIgnored private var done: (@MainActor (PinQuestion, Bool) -> Void)?
+  @ObservationIgnored fileprivate var done: (@MainActor (PinQuestion, Bool) -> Void)?
 
   public init(
     check: @escaping @MainActor (String) async -> PinTry,

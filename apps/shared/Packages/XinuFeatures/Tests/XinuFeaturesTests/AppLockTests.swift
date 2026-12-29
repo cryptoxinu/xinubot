@@ -72,8 +72,7 @@ import XinuVerify
     it.answer(.cancel)
     #expect(await composer.send() == false && composer.wasNotOpened)
     let asked = it.faces()
-    composer.goesUnproved = true
-    #expect(await composer.send())
+    #expect(await composer.send(checked: true))
     #expect(composer.text.isEmpty && !composer.wasNotOpened && it.faces() == asked)
     try await eventually("it went without a proof") { await it.messages() == 1 }
 
@@ -232,8 +231,9 @@ import XinuVerify
     #expect(await it.demo.daemon.lock?.denied == [all[1].id])
   }
 
-  @Test func noEmptyTalkIsLeftWhereTheFaceWasNotShown() async throws {
-    let it = try await scene(.talks)
+  @Test(arguments: [true, false])
+  func aCancelledNewThreadKeepsItsDestinationAndFile(usePin: Bool) async throws {
+    let it = try await scene(.talks) { $0.pin = "482913" }
     var rosters = it.workspace.store.observeRoster().makeAsyncIterator()
     var talk: ThreadId?
     while talk == nil, let now = await rosters.next() {
@@ -243,13 +243,37 @@ import XinuVerify
     let model = ThreadModel(id, workspace: it.workspace)
     let task = Task { await model.follow() }
     defer { task.cancel() }
-    try await eventually("loaded") { model.isLoaded }
+    try await eventually("loaded") { model.isLoaded && model.content.thread != nil }
+    await model.composer.hydrate()
     model.composer.text = "Book the boat"
+    let file = try await it.workspace.attach(
+      Data("map".utf8), name: "map.txt", mediaType: "text/plain")
+    try await model.composer.add(file)
+    let blocks = try #require(model.composer.blocks())
     it.answer(.cancel)
     #expect(await model.askInNewThread() == nil)
     #expect(model.composer.text == "Book the boat" && model.composer.wasNotOpened)
     #expect(
       await it.demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" } == false)
+    #expect(model.composer.blocks() == blocks)
+    let asked = it.faces()
+    let pin = model.composer.pin
+    pin.appear()
+    defer { pin.disappear() }
+    if usePin {
+      let opening = Task { await model.composer.openWithPin() }
+      try await eventually("the PIN is offered") { pin.question != nil }
+      let question = try #require(pin.question)
+      await question.type("482913")
+      #expect(await opening.value)
+    }
+    let other = try #require(await model.submit(withoutOpening: !usePin))
+    #expect(other != id && it.faces() == asked)
+    try await eventually("the file and words went to the new talk only") {
+      await it.demo.daemon.messages.contains { $0.threadId == other && $0.blocks == blocks }
+    }
+    #expect(await it.demo.daemon.messages.filter { $0.blocks == blocks }.count == 1)
+    #expect(model.composer.typed.isEmpty && !model.composer.wasNotOpened)
   }
 
   // MARK: Ordered
@@ -445,6 +469,13 @@ import XinuVerify
       }
       #expect(id == surface && Catalog(registrations).hasSurface(id))
     }
+  }
+
+  @Test func aLongAttemptCanBeReadToTheLastWord() {
+    let words = "One\nTwo\nThree\nFour\nFive\nSix\nSeven"
+    let short = AddedHyphens.look(at: AttemptWords(words: words), width: 300)
+    let full = AddedHyphens.look(at: AttemptWords(words: words, isWhole: true), width: 300)
+    #expect(short.cut == 1 && full.texts > 0 && full.cut == 0)
   }
 
   @Test func everyWayAndEveryKindHasWords() {

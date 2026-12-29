@@ -7,7 +7,7 @@ import XinuSync
 /// itself asks once more.
 struct NotOpenedLine: View {
   let composer: ComposerState
-  let send: () -> Void
+  let send: (_ withoutOpening: Bool) -> Void
 
   static let words = "Not sent yet. Send it again to show that it is you."
 
@@ -18,12 +18,11 @@ struct NotOpenedLine: View {
       HStack(spacing: Space.l) {
         if hasPin {
           WordButton("Use your PIN", .ink, id: "composer.pin") {
-            Task { if await composer.openWithPin() { send() } }
+            Task { if await composer.openWithPin() { send(false) } }
           }
         }
         WordButton("Send without it", .ink, id: "composer.unproved") {
-          composer.goesUnproved = true
-          send()
+          send(true)
         }
         .accessibilityHint(Text("Your bot then asks you before it does anything important"))
       }

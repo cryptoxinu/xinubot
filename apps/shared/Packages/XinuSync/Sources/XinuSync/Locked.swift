@@ -12,6 +12,25 @@ public enum PinProof: Sendable, Equatable {
   case recoveryKey(String)
 }
 
+/// A tap changes one setting. Read the other two from the daemon when signing.
+public enum LockChange: Sendable {
+  case enabled(Bool)
+  case idle(Int)
+  case pauseRoutines(Bool)
+
+  func applying(to current: LockAnswer) -> OwnerLock {
+    var next = OwnerLock(
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", isOn: current.isOn,
+      idleMinutes: current.idleMinutes, pausesStanding: current.pausesStanding)
+    switch self {
+    case .enabled(let on): next.isOn = on
+    case .idle(let minutes): next.idleMinutes = minutes
+    case .pauseRoutines(let pause): next.pausesStanding = pause
+    }
+    return next
+  }
+}
+
 /// The lock, where it meets the daemon and the outbox (R-703). Without one, or with one that is switched off, nothing here
 /// does anything.
 extension Workspace {
@@ -21,20 +40,27 @@ extension Workspace {
   public func readLock() async throws -> LockAnswer {
     do {
       let said: LockAnswer = try await read("/lock")
-      hear(KnownLock(said))
+      await hear(KnownLock(said))
       return said
     } catch DaemonError.refused(let body)
       where [.unsupported, .notFound, .invalidArgument].contains(body.code)
     {
-      hear(nil)
+      await hear(nil)
       throw DaemonError.refused(body)
     }
   }
 
-  private func hear(_ known: KnownLock?) {
-    guard let lock, lock.known != known else { return }
-    lock.heard(known)
-    try? change { $0.lock = known }
+  private func hear(_ known: KnownLock?) async {
+    guard let lock else { return }
+    if lock.known != known {
+      lock.heard(known)
+      try? change { $0.lock = known }
+    }
+    // Also after a restart between saving the preference and releasing the first message of a talk.
+    if !lock.isOn, (try? await store.outbox().contains(where: \.waitsForOwner)) == true {
+      try? await store.ownerIsHere()
+      Task { await engine.flush() }
+    }
   }
 
   /// On every connection.
@@ -50,10 +76,12 @@ extension Workspace {
 
   /// Before the owner's words leave the field. It asks for the face or the finger when the app has closed meanwhile, and
   /// throws only when the owner puts that question away: then the words stay where they are.
-  public func ready(for blocks: [MessageBlock]) async throws {
+  public func ready(for blocks: [MessageBlock], pin: PinPresenter? = nil) async throws {
     guard let lock, lock.isOn, !lock.isOpen, !lock.isRefused, !isTryOut, !Self.isStop(blocks)
     else { return }
-    if await openLock(reason: "Send this") == .cancelled { throw WorkspaceError.notOpened }
+    if await openLock(reason: "Send this", pin: pin) == .cancelled {
+      throw WorkspaceError.notOpened
+    }
   }
 
   /// A word that ends something never waits for a face.
@@ -66,7 +94,7 @@ extension Workspace {
   /// `asks`: false where nobody is in front of the app. Then only a look that is still there can open it.
   @discardableResult
   func openLock(
-    reason: String, asks: Bool = true, usesPin: Bool = true
+    reason: String, asks: Bool = true, pin: PinPresenter? = nil
   ) async -> AppLock.Opened {
     guard let lock, lock.isOn, !isTryOut else { return .impossible }
     if lock.isOpen { return .yes }
@@ -82,10 +110,10 @@ extension Workspace {
       isAskingOwner = false
     }
     if said == .notRecognised { Task { await lookAtLock() } }
-    if [.impossible, .notRecognised].contains(said), asks, usesPin, link.isLive,
+    if [.impossible, .notRecognised].contains(said), asks, let pin, pin.isVisible, link.isLive,
       let known = lock.known, known.hasPin, !known.pinRests
     {
-      let isOpen = await lock.askPin { [weak self] in await self?.tryPin($0) ?? .failed }
+      let isOpen = await lock.askPin(on: pin) { [weak self] in await self?.tryPin($0) ?? .failed }
       said = isOpen ? .yes : .cancelled
     }
     if said == .yes { await lockOpened() }
@@ -93,9 +121,9 @@ extension Workspace {
   }
 
   /// "Use your PIN", where the owner has put the question for the face away.
-  public func openWithPin() async -> Bool {
+  public func openWithPin(on pin: PinPresenter) async -> Bool {
     guard let lock, lock.isOn, !lock.isOpen else { return lock?.isOpen == true }
-    guard await lock.askPin({ [weak self] in await self?.tryPin($0) ?? .failed }) else {
+    guard await lock.askPin(on: pin, { [weak self] in await self?.tryPin($0) ?? .failed }) else {
       return false
     }
     await lockOpened()
@@ -103,10 +131,13 @@ extension Workspace {
   }
 
   /// The app came to the front again, or the owner tapped on what waits.
-  public func openAgain() async { await openLock(reason: "Open Xinu Bot") }
+  public func openAgain(pin: PinPresenter? = nil) async {
+    await openLock(reason: "Open Xinu Bot", pin: pin)
+  }
 
   func tryPin(_ pin: String) async -> PinTry {
     guard let lock, link.isLive else { return .noLink }
+    let question = lock.pinQuestion
     let key = SessionKey()
     do {
       let answer = try await now(
@@ -119,12 +150,14 @@ extension Workspace {
       guard let said: UnlockAnswer = Lenient.decode(answer) else { return .failed }
       switch said.state {
       case .open:
+        // Closing the sheet while the daemon answered must not reopen the app.
+        if let question, lock.pinQuestion !== question { return .failed }
         lock.opened(byPin: key)
         return .open
       case .wrongPin: return .wrong(left: said.left)
       case .wait: return .wait(until: said.waitUntil.map(Date.init(millis:)))
       case .rests:
-        rests()
+        await rests()
         return .rests
       case .unknown: return .failed
       }
@@ -133,10 +166,10 @@ extension Workspace {
     }
   }
 
-  private func rests() {
+  private func rests() async {
     guard var known = lock?.known else { return }
     known.pinRests = true
-    hear(known)
+    await hear(known)
   }
 
   /// The daemon hears of the opening before anything that was ordered in it, and what waited for the owner goes now.
@@ -202,7 +235,7 @@ extension Workspace {
       }
       // The PIN is only asked for where the owner taps: over another sheet the question would not be seen.
       let isOpen =
-        await openLock(reason: "Send what you wrote", asks: isAttended, usesPin: false) == .yes
+        await openLock(reason: "Send what you wrote", asks: isAttended) == .yes
       // It may have been open all the while, under another session than the one of the message.
       if isOpen { await lockOpened() }
     case .refused(let session, let hasNoLock):
@@ -244,17 +277,17 @@ extension Workspace {
   }
 
   /// "It was me", over the very words that the owner read. Gives the talk in which it goes on.
-  public func claim(_ request: ClosedRequest) async throws -> ThreadId {
-    do { return try await claimOnce(request) } catch DaemonError.refused(let body)
+  public func claim(_ request: ClosedRequest, pin: PinPresenter? = nil) async throws -> ThreadId {
+    do { return try await claimOnce(request, pin: pin) } catch DaemonError.refused(let body)
       where body.isAppClosed || body.code == .badSignature
     {
       lock?.forget(session: nil)
-      return try await claimOnce(request)
+      return try await claimOnce(request, pin: pin)
     }
   }
 
-  private func claimOnce(_ request: ClosedRequest) async throws -> ThreadId {
-    switch await openLock(reason: "Say that this was you") {
+  private func claimOnce(_ request: ClosedRequest, pin: PinPresenter?) async throws -> ThreadId {
+    switch await openLock(reason: "Say that this was you", pin: pin) {
     case .yes: break
     case .cancelled: throw WorkspaceError.notOpened
     case .impossible, .notRecognised: throw WorkspaceError.cannotApprove
@@ -287,14 +320,13 @@ extension Workspace {
 
   /// Always with a new look at the face.
   @discardableResult
-  public func setLock(
-    isOn: Bool, idleMinutes: Int, pausesStanding: Bool, reason: String
-  ) async throws -> LockAnswer {
-    let signed = try await sign(
-      .lock(
-        OwnerLock(
-          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", isOn: isOn, idleMinutes: idleMinutes,
-          pausesStanding: pausesStanding)), reason: reason)
+  public func setLock(_ change: LockChange, reason: String) async throws -> LockAnswer {
+    let next = change.applying(to: try await readLock())
+    let signed = try await sign(.lock(next), reason: reason)
+    // The owner may take time to answer. Never submit stale companion settings after the look.
+    guard change.applying(to: try await readLock()) == next else {
+      throw WorkspaceError.askedNoLonger
+    }
     try await now(
       Mutation(kind: .other, route: "POST /lock/settings", body: ["authority": try json(signed)]))
     return try await readLock()
@@ -316,7 +348,7 @@ extension Workspace {
     if let pin { body["pin"] = .string(pin) }
     let answer = try await now(Mutation(kind: .other, route: "POST /lock/pin", body: body))
     guard let said: PinAnswer = Lenient.decode(answer) else { throw DaemonError.unreadable }
-    if said.state == .rests { rests() } else { _ = try? await readLock() }
+    if said.state == .rests { await rests() } else { _ = try? await readLock() }
     return said
   }
 }

@@ -45,6 +45,7 @@ struct PinSheet: View {
         .frame(minHeight: Size.touch)
     }
     .onAppear { isTyping = true }
+    .onDisappear { question.putAway() }
     .onChange(of: scenePhase) { if scenePhase == .background { pin = "" } }
     .onChange(of: problem) { _, words in
       if let words { AccessibilityNotification.Announcement(words).post() }
@@ -66,17 +67,21 @@ struct PinSheet: View {
 }
 
 /// Over the screen on which the owner did something that needs the open app, and over no other.
-struct PinLayer: ViewModifier {
-  let lock: AppLock?
-  let isMine: Bool
+public struct PinLayer: ViewModifier {
+  private let presenter: PinPresenter
 
-  func body(content: Content) -> some View {
-    content.sheet(item: question) { PinSheet(question: $0).sheetLook() }
+  public init(_ presenter: PinPresenter) { self.presenter = presenter }
+
+  public func body(content: Content) -> some View {
+    content
+      .onAppear { presenter.appear() }
+      .onDisappear { presenter.disappear() }
+      .sheet(item: question) { PinSheet(question: $0).sheetLook() }
   }
 
   private var question: Binding<PinQuestion?> {
     Binding(
-      get: { isMine ? lock?.pinQuestion : nil },
-      set: { if $0 == nil { lock?.pinQuestion?.putAway() } })
+      get: { presenter.question },
+      set: { if $0 == nil { presenter.question?.putAway() } })
   }
 }

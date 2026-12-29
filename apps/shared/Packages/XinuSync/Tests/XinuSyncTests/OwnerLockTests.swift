@@ -420,6 +420,30 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
+  @Test(arguments: [true, false]) func disablingOrRemovingTheLockReleasesTheWholeTalk(removed: Bool)
+    async throws
+  {
+    let device = try await phone()
+    device.vault.state.withLock { $0.looksEndAtOnce = true }
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    await daemon.turn { $0.lock?.sessions = [:] }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    try await order("one", workspace)
+    try await eventually("the first waits") {
+      try await workspace.store.outbox().map(\.waitsForOwner) == [true]
+    }
+    try await workspace.say("two")
+    await daemon.turn {
+      if removed { $0.lock = nil } else { $0.lock?.isOn = false }
+    }
+    await workspace.lookAtLock()
+    try await arrives(["one", "two"], workspace)
+    #expect(!device.client.lock.isOn)
+    #expect(await proofs.isEmpty)
+    await workspace.close()
+  }
+
   /// Siri has nobody's face. The words go with the way by which they came.
   @Test func siriNeverAsks() async throws {
     let device = try await phone()
@@ -509,16 +533,40 @@ private let route = "/threads/\(thread)/messages"
     let device = try await phone(Self.withPin) { $0.pin = "482913" }
     device.vault.state.withLock { $0.approval = [:] }
     let workspace = try await device.open()
-    let sending = Task { try await order("one", workspace) }
-    try await eventually("asked for the PIN") { device.client.lock.pinQuestion != nil }
-    let question = try #require(device.client.lock.pinQuestion)
+    let pin = PinPresenter()
+    pin.appear()
+    defer { pin.disappear() }
+    let sending = Task {
+      try await workspace.ready(for: [.text(TextBlock(text: "one", inputKind: .typed))], pin: pin)
+      try await workspace.say("one")
+    }
+    try await eventually("asked for the PIN") { pin.question != nil }
+    let question = try #require(pin.question)
     await question.type("111222")
     #expect(question.last == .wrong(left: 9))
     await question.type("482913")
     try await sending.value
     try await arrives(["one"], workspace)
-    #expect(device.client.lock.pinQuestion == nil)
+    #expect(pin.question == nil)
     #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  @Test func aMissingOrDismissedScreenNeverHoldsThePinOpen() async throws {
+    let device = try await phone(Self.withPin) { $0.pin = "482913" }
+    device.vault.state.withLock { $0.approval = [:] }
+    let workspace = try await device.open()
+    let pin = PinPresenter()
+    let words = [MessageBlock.text(TextBlock(text: "one", inputKind: .typed))]
+    let unattended = Task { try await workspace.ready(for: words, pin: pin) }
+    try await unattended.value
+    #expect(pin.question == nil)
+    pin.appear()
+    let sending = Task { try await workspace.ready(for: words, pin: pin) }
+    try await eventually("asked on this screen") { pin.question != nil }
+    pin.disappear()
+    await #expect(throws: WorkspaceError.notOpened) { try await sending.value }
+    #expect(pin.question == nil && !device.client.lock.isOpen)
     await workspace.close()
   }
 
@@ -578,11 +626,36 @@ private let route = "/threads/\(thread)/messages"
 
   // MARK: Settings, requests, and who tried
 
+  @Test func changingIdleTimeKeepsTheOtherPhonesLatestSettings() async throws {
+    let device = try await phone(on) { $0.pausesStanding = true }
+    let workspace = try await device.open()
+    let page = try await workspace.readLock()
+    #expect(page.pausesStanding)
+    await daemon.turn { $0.lock?.pausesStanding = false }
+    let result = try await workspace.setLock(.idle(30), reason: "Change the lock")
+    #expect(result.isOn && result.idleMinutes == 30 && !result.pausesStanding)
+    await workspace.close()
+  }
+
+  @Test func changingAnotherSettingDuringTheLookDoesNotOverwriteIt() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    device.vault.state.withLock { [daemon] state in
+      state.whileAsked = { await daemon.turn { $0.lock?.pausesStanding = true } }
+    }
+    await #expect(throws: WorkspaceError.askedNoLonger) {
+      try await workspace.setLock(.idle(30), reason: "Change the lock")
+    }
+    #expect(await daemon.lock?.pausesStanding == true)
+    #expect(await daemon.seen.allSatisfy { $0.path != "/lock/settings" })
+    await workspace.close()
+  }
+
   @Test func switchedOffItIsGoneAtOnce() async throws {
     let device = try await phone()
     let workspace = try await device.open()
     let said = try await workspace.setLock(
-      isOn: false, idleMinutes: 15, pausesStanding: false, reason: "Turn it off")
+      .enabled(false), reason: "Turn it off")
     #expect(!said.isOn && !device.client.lock.isOpen && !device.client.lock.isOn)
     try await order("one", workspace)
     try await arrives(["one"], workspace)

@@ -29,10 +29,12 @@ public struct QuickAskView: View {
       aim
       if let choosing = quick.choosing { choices(choosing) }
       if let draft = quick.draft {
-        QuickField(quick: quick, draft: draft, isUnderDrop: isUnderDrop, send: { send() })
-          .modifier(PhotoWarningLayer(model: draft) { send($0) })
-          .modifier(PinLayer(lock: quick.workspace.lock, isMine: draft.composer.isOpening))
-          .id(draft.id)
+        QuickField(
+          quick: quick, draft: draft, isUnderDrop: isUnderDrop, retry: { send(withoutOpening: $0) }
+        )
+        .modifier(PhotoWarningLayer(model: draft) { send($0) })
+        .modifier(PinLayer(draft.composer.pin))
+        .id(draft.id)
       }
       if let answer = quick.answer {
         Hairline()
@@ -40,6 +42,7 @@ public struct QuickAskView: View {
           model: answer, roster: quick.roster, stage: quick.stage, showMain: showMain,
           openTalk: open
         )
+        .modifier(PinLayer(answer.composer.pin))
         .id(answer.id)
       }
     }
@@ -163,8 +166,12 @@ public struct QuickAskView: View {
 
   // MARK: Acting
 
-  private func send(_ warning: PhotoWarning? = nil) {
-    Task { if let words = await quick.send(confirming: warning) { saidHere?(words) } }
+  private func send(_ warning: PhotoWarning? = nil, withoutOpening: Bool = false) {
+    Task {
+      if let words = await quick.send(confirming: warning, withoutOpening: withoutOpening) {
+        saidHere?(words)
+      }
+    }
   }
 
   private func open(_ talk: ThreadId) {
@@ -179,7 +186,8 @@ private struct QuickField: View {
   let quick: QuickAsk
   let draft: ThreadModel
   let isUnderDrop: Bool
-  let send: () -> Void
+  let retry: (Bool) -> Void
+  private func send() { retry(false) }
 
   var body: some View {
     @Bindable var composer = draft.composer
@@ -188,7 +196,7 @@ private struct QuickField: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("quick.problem")
       }
-      if composer.wasNotOpened { NotOpenedLine(composer: composer, send: send) }
+      if composer.wasNotOpened { NotOpenedLine(composer: composer, send: retry) }
       if composer.lost > 0 {
         Composer.lost(composer.lost).font(Letters.small).foregroundStyle(Tint.text2)
       }

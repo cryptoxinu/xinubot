@@ -21,6 +21,28 @@ enum AttemptsSurface: Surface {
   }
 }
 
+/// Short requests need no extra button. The full text stays beside the person who sent it.
+struct AttemptWords: View {
+  let words: String
+  @State var isWhole = false
+  @State private var isCut = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Text(MarkedText.attributed("“\(words)”")).exactly().font(Letters.second)
+        .lineLimit(isWhole ? nil : 4).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true)
+        .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
+          let cut = layouts.contains { $0.layout.isTruncated }
+          Color.clear.onChange(of: cut, initial: true) { isCut = cut }
+        }
+      if isCut || isWhole {
+        WordButton(isWhole ? "Show less" : "Show all", id: "attempts.words") { isWhole.toggle() }
+      }
+    }
+  }
+}
+
 struct AttemptsPage: View {
   let workspace: Workspace
   let stage: Stage
@@ -91,8 +113,7 @@ struct AttemptsPage: View {
           .foregroundStyle(Tint.ink)
         Text(verbatim: when(attempt)).font(Letters.second).foregroundStyle(Tint.text2)
         if let asked = attempt.asked, !asked.isEmpty {
-          Text(MarkedText.attributed("“\(asked)”")).exactly().font(Letters.second).lineLimit(4)
-            .foregroundStyle(Tint.text2)
+          AttemptWords(words: asked)
         }
         if !attempt.done.isEmpty {
           Text(MarkedText.attributed(attempt.done)).exactly().font(Letters.second)

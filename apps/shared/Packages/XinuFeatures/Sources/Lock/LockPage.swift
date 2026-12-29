@@ -47,7 +47,7 @@ struct LockPage: View {
         Pill(
           lock.isOn ? "Turn the lock off" : "Turn the lock on", lock.isOn ? .pale : .main,
           size: .large, id: "app_lock.switch"
-        ) { set(isOn: !lock.isOn) }
+        ) { set(.enabled(!lock.isOn)) }
         .disabled(!canChange)
       }
     }
@@ -91,7 +91,7 @@ struct LockPage: View {
         .disabled(!canChange)
       }
       // It moves once the owner has signed, and stays where it is until then.
-      Toggle(isOn: Binding(get: { lock.pausesStanding }, set: { set(pauses: $0) })) {
+      Toggle(isOn: Binding(get: { lock.pausesStanding }, set: { set(.pauseRoutines($0)) })) {
         VStack(alignment: .leading, spacing: Space.hair) {
           Text("Pause routines while it is closed").font(Letters.message.medium)
           Text("Reminders and alarms still ring.").font(Letters.second)
@@ -105,7 +105,7 @@ struct LockPage: View {
   }
 
   private func idle(_ lock: LockAnswer) -> Binding<Int> {
-    Binding(get: { lock.idleMinutes }, set: { set(idle: $0) })
+    Binding(get: { lock.idleMinutes }, set: { set(.idle($0)) })
   }
 
   private func pages(_ lock: LockAnswer) -> some View {
@@ -191,20 +191,24 @@ struct LockPage: View {
     } catch is CancellationError {} catch { problem = Words.problem(error) }
   }
 
-  private func set(isOn: Bool? = nil, idle: Int? = nil, pauses: Bool? = nil) {
-    guard let lock, canChange else { return }
+  private func set(_ change: LockChange) {
+    guard lock != nil, canChange else { return }
     isBusy = true
-    let reason =
-      isOn == true ? "Turn the lock on" : isOn == false ? "Turn the lock off" : "Change the lock"
+    let reason: String
+    switch change {
+    case .enabled(let on): reason = on ? "Turn the lock on" : "Turn the lock off"
+    case .idle, .pauseRoutines: reason = "Change the lock"
+    }
     Task {
       defer { isBusy = false }
       do {
-        self.lock = try await workspace.setLock(
-          isOn: isOn ?? lock.isOn, idleMinutes: idle ?? lock.idleMinutes,
-          pausesStanding: pauses ?? lock.pausesStanding, reason: reason)
+        self.lock = try await workspace.setLock(change, reason: reason)
         problem = nil
       } catch WorkspaceError.notSigned {
         // A closed Face ID changes nothing.
+      } catch WorkspaceError.askedNoLonger {
+        await read()
+        problem = "The settings changed on another device. Check them and try again."
       } catch { problem = Words.problem(error) }
     }
   }
