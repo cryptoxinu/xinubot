@@ -1,5 +1,5 @@
 import type { CardRecord, Json, JsonObject, MessageBlock, MessageRecord } from '@xinu/proto';
-import { showsFileOf } from '../engine/automation-visibility.ts';
+import { audienceOfRun, showsAutomationLimit, showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
@@ -166,9 +166,33 @@ export class Visibility {
     return this.vault(item) && showsStandIn(this.#r, source, item, (id) => this.thread(id));
   }
 
+  /** By all that a run is for: also one in a shared talk that a private one had asked for. */
+  run(id: string): boolean {
+    const its = audienceOfRun(this.#r, id);
+    return typeof its === 'object' ? its.device === this.#deviceId : this.shows('runId', id);
+  }
+
+  /** One term of a mandate, or what was allowed for one task. */
+  grant(id: string): boolean {
+    const row = this.#r.prepare('SELECT mandate_id, run_id FROM grants WHERE id = ?').get([id]);
+    const [mandate, run] = [row?.['mandate_id'], row?.['run_id']];
+    return (
+      (typeof mandate !== 'string' || this.mandate(mandate)) && (typeof run !== 'string' || this.run(run))
+    );
+  }
+
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
+  }
+
+  /** The limit of an automation or of a mandate, by the scope in which it is told: that names it, and in no talk. */
+  #limit(scope: string): boolean {
+    const [, bot, slug] = /^automation:([^/:]+)\/([^/:]+):/.exec(scope) ?? [];
+    if (bot !== undefined && slug !== undefined)
+      return showsAutomationLimit(this.#r, bot, slug, this.#deviceId);
+    const mandate = /(?:^|:)(mnd_[^:]+)/.exec(scope)?.[1];
+    return mandate === undefined || this.mandate(mandate);
   }
 
   /**
@@ -195,6 +219,8 @@ export class Visibility {
     if (thread !== null && !this.thread(thread)) return false;
     const mandate = idIn(o, 'mandateId');
     if (mandate !== null && !this.mandate(mandate)) return false;
+    const grant = idIn(o, 'grantId');
+    if (grant !== null && !this.grant(grant)) return false;
     if (REFS.some((ref) => idIn(o, ref) !== null && !this.shows(ref, idIn(o, ref) ?? ''))) return false;
     return ROWS.every((name) => {
       const row = o[name];
@@ -223,7 +249,9 @@ export class Visibility {
       if (!showsVaultEvent(this.#r, e.seq, (id) => this.thread(id))) return false;
     }
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
-    return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
+    if (this.all) return true;
+    if (e.type.startsWith('budget.') && !this.#limit(idIn(e.payload, 'scope') ?? '')) return false;
+    return (e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload);
   }
 
   /** The keys of owner state that name a thread: `read:` and `unsent:`. */
