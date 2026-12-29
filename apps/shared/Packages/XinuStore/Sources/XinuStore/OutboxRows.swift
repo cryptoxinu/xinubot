@@ -313,11 +313,15 @@ extension Store {
   /// The Mac wants the owner's face before it takes this message. What stood in it of an opening that is over goes out.
   public func waitForOwner(_ id: String) async throws {
     try await db.write { db in
-      guard let item = try XinuStore.outbox(db, where: "client_op_id = ?", [id]).first else { return }
+      let found = try XinuStore.outbox(db, where: "client_op_id = ?", [id]).first
+      guard let item = found else { return }
       var body = item.mutation.body
       body.removeValue(forKey: "session")
       try db.execute(
-        sql: "UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?) WHERE client_op_id = ?",
+        sql: """
+          UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?)
+          WHERE client_op_id = ?
+          """,
         arguments: [ErrorCode.needsApproval.rawValue, encoded(body), id])
     }
   }
