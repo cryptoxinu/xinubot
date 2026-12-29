@@ -115,6 +115,8 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DeskProjectId = string;
+
 export type DeskJobId = string;
 
 export type FindId = string;

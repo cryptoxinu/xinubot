@@ -12,7 +12,7 @@ enum PlugInWords {
   static let notYet = "Not yet: programs run only once Xinu Bot has a closed-off place for them."
   /// A program of a skill. Newer daemons run it in the bot's own Mac and say nothing against it.
   static func program(_ one: ExtensionScript) -> String {
-    one.unsupported == nil ? "Runs in the bot’s own Mac alone, once its skill is on." : notYet
+    one.unsupported == nil ? "Runs in the bot’s own Mac alone, once you turn on what uses it." : notYet
   }
 
   // MARK: How one is

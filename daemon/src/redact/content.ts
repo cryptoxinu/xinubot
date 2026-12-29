@@ -107,6 +107,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['accounts', 'folders'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
+  // Of a form that signs a coding agent in: the company at whose page that is.
+  'once',
   // Of a call to a business: its ids, and the name of a time zone.
   ...['accountId', 'actionId', 'zone'],
 ]);

@@ -256,6 +256,8 @@ public typealias DocEditId = String
 
 public typealias FileJobId = String
 
+public typealias DeskProjectId = String
+
 public typealias DeskJobId = String
 
 public typealias FindId = String

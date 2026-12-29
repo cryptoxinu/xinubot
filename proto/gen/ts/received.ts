@@ -117,6 +117,8 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DeskProjectId = string;
+
 export type DeskJobId = string;
 
 export type FindId = string;
@@ -8787,6 +8789,7 @@ export interface ReceivedTypes {
   "ExportState": ExportState;
   "DocEditId": DocEditId;
   "FileJobId": FileJobId;
+  "DeskProjectId": DeskProjectId;
   "DeskJobId": DeskJobId;
   "FindId": FindId;
   "RoomId": RoomId;

@@ -46,6 +46,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ExportState": ExportState.self,
   "DocEditId": DocEditId.self,
   "FileJobId": FileJobId.self,
+  "DeskProjectId": DeskProjectId.self,
   "DeskJobId": DeskJobId.self,
   "FindId": FindId.self,
   "RoomId": RoomId.self,
