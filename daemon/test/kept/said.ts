@@ -17,6 +17,8 @@ const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault 
 export const UNASKED: Readonly<Record<string, string>> = {
   'GET /entities/{id}/parts': 'nobody in the kept installation has two addresses yet',
   'GET /pair/status': 'only for a device that is not paired yet',
+  'GET /secrets/once/{id}':
+    'only while a coding agent waits for its sign-in in the own Mac of the bots, which is off',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
   'GET /vault/items/{id}/words': NO_VAULT_KEY,
   'GET /vault/locks': NO_VAULT_KEY,
