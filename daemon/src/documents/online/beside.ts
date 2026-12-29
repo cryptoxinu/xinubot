@@ -54,6 +54,8 @@ export interface Copied {
   isUnseen: boolean;
   /** Not all of it is as it was to be. */
   isPart?: boolean;
+  /** The places that were seen to hold what was written. */
+  there?: readonly string[];
   /** What alone of a new file was held against what was sent, where its bytes are others. */
   compared?: Compared;
 }

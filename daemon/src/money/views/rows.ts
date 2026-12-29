@@ -21,25 +21,17 @@ const MONEY_TRACKERS: readonly string[] = [ACCOUNTS, HOLDINGS, LOTS, TRANSACTION
 const OLD_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-/** Paid is less than zero, and got is more. */
-const PAID =
-  /(?<!\p{L})(?:(?:paid|pays?)(?! me)|spent|spend|bought|buy|costs?|bezahlt|ausgegeben|gekauft|gekostet|überwiesen)(?!\p{L})/iu;
-/** "Was paid", "bezahlt bekommen": somebody else has paid. Whom, only the owner's own "I" proves. */
+/** Of a sentence that no model has read (L91c): paid is less than zero, unless somebody else has paid. */
+const PAID = /(?<!\p{L})(?:paid|spent|bought|bezahlt|ausgegeben|gekauft)(?!\p{L})/iu;
 const WAS_PAID =
-  /(?<!\p{L})(?:(?:was|were|been|being|be|am|are|is|get|gets|got|getting|[iI]['’]m|we['’]re)(?:\s+(?:just|also|already|only|finally))?\s+paid|bezahlt\s+(?:bekommen|bekam|gekriegt|worden)|(?:wurde|wurden|werde|werden|bekam|bekomme|bekommen|kriege|kriegte)\s[^.!?]*bezahlt)(?!\p{L})/iu;
-const I_WAS_PAID =
-  /(?<!\p{L})(?:(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:was|were|been|am|are|get|got)(?:\s+(?:just|also|already|only|finally))?\s+paid|(?:i['’]m|we['’]re)\s+paid|(?:ich|wir)\s[^.!?]*bezahlt\s+(?:bekommen|gekriegt)|(?:ich\s+(?:wurde|werde|bekam|bekomme)|wir\s+(?:wurden|werden|bekamen|bekommen))\s[^.!?]*bezahlt)(?!\p{L})/iu;
-const GOT =
-  /(?<!\p{L})(?:refund(?:ed)?|received?|earned|salary|(?:paid|pays?) me|erhalten|erstattet|gehalt|verdient)(?!\p{L})/iu;
-const OWED =
-  /[-−]\s?[€$£¥]?\s?\d|(?<!\p{L})(?:minus|overdrawn|overdraft|owes?|debt|in the red|überzogen|schulden?)(?!\p{L})/iu;
+  /(?<!\p{L})(?:was|were|been|being|be|am|are|is|gets?|got|getting|['’]m|['’]re)\s+(?:\p{L}+\s+)?paid(?!\p{L})/iu;
 
 const refused = (reason: string, message: string, field?: string): XinuError =>
   new XinuError('policy_blocked', message, { reason, ...(field === undefined ? {} : { field }) });
 const unsaid = (field: string): XinuError =>
   refused(
     'not_said',
-    `${field} does not stand in the message of the owner. Leave it out, or ask them to say it: nothing that was worked out or read elsewhere is written here`,
+    `${field} does not stand in the message of the owner. When they said it earlier in this talk, or in other words, give said: their whole sentence, exactly as they wrote it. Then they are asked on a card. Else leave it out: nothing that was worked out or read elsewhere is written here`,
     field,
   );
 
@@ -197,6 +189,9 @@ export class MoneyRows implements Keeper {
     if (message === null || message.words.trim() === '')
       throw refused('not_said', 'only what the owner says themselves is written here, or a file they give');
     const words = new SaidWords(message.words);
+    // They have told the bot to write it. A name may then be another one than in their words, and no figure.
+    const isNamed = (name: string): boolean => w.order !== undefined || words.names(name);
+    const isUnread = w.said !== undefined && w.runId === undefined;
     const { source, ...values } = w.values;
     void source;
     const rows = liveRows(r, c).map((x) => x.data);
@@ -205,7 +200,7 @@ export class MoneyRows implements Keeper {
         ? { key: w.key, row: w.now, more: {} }
         : c.slug === TRANSACTIONS
           ? transactionMeant(rows, w.key, values)
-          : this.#named(r, c, { ...w.key, ...only(values, c.schema.key) }, words);
+          : this.#named(r, c, { ...w.key, ...only(values, c.schema.key) }, isNamed);
     const { key, row, more } = found;
     const rest = { ...without(values, Object.keys(key)), ...more };
 
@@ -214,7 +209,7 @@ export class MoneyRows implements Keeper {
     for (const [field, v] of Object.entries(rest)) {
       out[field] = v;
       if (isEmpty(v) || same(v, row?.[field])) continue;
-      out[field] = this.#checked(r, c, { field, v, words, today });
+      out[field] = this.#checked(r, c, { field, v, words, today, isNamed, isUnread });
     }
     if (c.slug !== TRANSACTIONS) {
       const isDated = !isEmpty(out['as_of']);
@@ -226,7 +221,7 @@ export class MoneyRows implements Keeper {
     if (row !== null) return { key, values: this.#with(c, out, { source: 'owner' }) };
     if (isEmpty(out['amount'])) refuse('amount', 'has to be there: what was paid, less than zero, or got');
     const { account } = key;
-    if (!isEmpty(account) && !words.names(textOf(account))) throw unsaid('account');
+    if (!isEmpty(account) && !isNamed(textOf(account))) throw unsaid('account');
     // The day that code adds is no part of the mark, and the same payment written again after midnight keeps its own.
     const ref = refOf('said', message.id, { ...out, ...key });
     const isThere = rows.some((x) => sameKey(x['ref'], ref));
@@ -234,9 +229,9 @@ export class MoneyRows implements Keeper {
     return { key: { ...key, ref }, values: this.#with(c, { ...out, ...date }, { source: 'owner' }) };
   }
 
-  #named(r: Reader, c: Collection, given: Values, words: SaidWords): Found {
+  #named(r: Reader, c: Collection, given: Values, isNamed: (name: string) => boolean): Found {
     const rows = liveRows(r, c).map((x) => x.data);
-    const meant = rowMeant(rows, c.schema.key, given, (name) => words.names(name));
+    const meant = rowMeant(rows, c.schema.key, given, isNamed);
     if ('unsaid' in meant) throw unsaid(meant.unsaid);
     if ('several' in meant)
       throw refused(
@@ -248,20 +243,31 @@ export class MoneyRows implements Keeper {
     return meant;
   }
 
-  #checked(r: Reader, c: Collection, o: { field: string; v: Json; words: SaidWords; today: string }): Json {
-    const { field, v, words, today } = o;
+  #checked(
+    r: Reader,
+    c: Collection,
+    o: {
+      field: string;
+      v: Json;
+      words: SaidWords;
+      today: string;
+      isNamed: (name: string) => boolean;
+      isUnread: boolean;
+    },
+  ): Json {
+    const { field, v, words, today, isNamed, isUnread } = o;
     switch (c.schema.fields.find((f) => f.name === field)?.type) {
       case 'number':
         if (Number(v) < 0) refuse(field, 'is not less than zero');
         if (!words.number(v)) throw unsaid(field);
         return v;
       case 'money':
-        return this.#amount(r, c, { field, v: v as Money, words });
+        return this.#amount(r, c, { field, v: v as Money, words, isUnread });
       case 'date':
         if (textOf(v) > today) refuse(field, 'is a day that has come');
         return v;
       case 'text':
-        if (!words.names(textOf(v))) throw unsaid(field);
+        if (!isNamed(textOf(v))) throw unsaid(field);
         return v;
       case 'datetime':
       case 'person':
@@ -272,8 +278,12 @@ export class MoneyRows implements Keeper {
     }
   }
 
-  #amount(r: Reader, c: Collection, o: { field: string; v: Money; words: SaidWords }): Json {
-    const { field, v, words } = o;
+  #amount(
+    r: Reader,
+    c: Collection,
+    o: { field: string; v: Money; words: SaidWords; isUnread: boolean },
+  ): Json {
+    const { field, v, words, isUnread } = o;
     if (!words.amount(v)) throw unsaid(field);
     const how = words.currency(v.currency);
     if (how === 'another') throw unsaid(`the currency of ${field}`);
@@ -281,16 +291,9 @@ export class MoneyRows implements Keeper {
       throw refused('which_currency', 'the owner named no currency. Ask which one it is', field);
     const size = Math.abs(v.minor);
     if (field === 'cost') return { ...v, minor: size };
-    if (field !== 'amount') {
-      if (v.minor < 0 && !words.has(OWED)) refuse(field, 'is less than zero only when the owner says so');
-      return v;
-    }
-    // Where the words do not prove which way it went, the sign is the one that was given: code never guesses it.
-    const [isPaid, isGot] = [
-      words.has(PAID) && !words.has(WAS_PAID),
-      words.has(GOT) || words.has(I_WAS_PAID),
-    ];
-    return isPaid === isGot ? v : { ...v, minor: isPaid ? -size : size };
+    // Which way it went the model has read, and says it by the sign.
+    const isPaid = isUnread && field === 'amount' && words.has(PAID) && !words.has(WAS_PAID);
+    return isPaid ? { ...v, minor: -size } : v;
   }
 }
 
