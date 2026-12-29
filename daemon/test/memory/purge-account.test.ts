@@ -142,6 +142,28 @@ test('purge.account: a leave of the sign-in ends, its held turns are settled, an
   });
 });
 
+test('purge.account: how fast the owner answered its mails is forgotten at once, and that of another one stays', async (t) => {
+  const x = await memoryStart(t);
+  for (const account of [ACCOUNT, OTHER])
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO way_past (account_id, ref, space, entity_id, took_ms, created_at)
+         VALUES (?, 'r', 'work', 'ent_1', 1, 0)`,
+      ).run([account]);
+      tx.prepare("INSERT INTO way_marks (space, key, state, created_at) VALUES ('work', ?, 'looked', 0)").run(
+        [account],
+      );
+    });
+  await forgetAll(x);
+  for (const [account, left] of [
+    [ACCOUNT, 0],
+    [OTHER, 1],
+  ] as const) {
+    assert.equal(x.count('SELECT count(*) FROM way_past WHERE account_id = ?', account), left);
+    assert.equal(x.count('SELECT count(*) FROM way_marks WHERE key = ?', account), left);
+  }
+});
+
 test('purge.account: the waits of a purged sign-in go whole, and a run’s stamp of it is blanked (R-637 point 5)', async (t) => {
   const x = await memoryStart(t);
   // A run waiting for a plan sign-in to come free (needs_owner, plan_busy), in its own talk, with its wait row and the

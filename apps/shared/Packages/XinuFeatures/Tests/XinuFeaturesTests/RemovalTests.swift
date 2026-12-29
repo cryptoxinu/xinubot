@@ -62,6 +62,7 @@ import XinuSync
     #expect(await asked(demo) == ["revoke"], "one request takes both")
     #expect(try await !isThere(demo))
     #expect(await demo.daemon.settings.work[Self.old] == nil)
+    #expect(await demo.daemon.settings.lost == [Self.old], "what was done on it teaches no bot")
   }
 
   /// The words beside the tick say what the button does with it, and never the opposite.
@@ -137,6 +138,7 @@ import XinuSync
     #expect(model.isOver)
     #expect(await asked(demo) == ["revoke"])
     #expect(await demo.daemon.settings.work[Self.old] == Self.work)
+    #expect(await demo.daemon.settings.lost.isEmpty, "what was done on it still counts")
   }
 
   /// Whoever holds it may have begun something since the page was opened, so the choice is there without a list too.
