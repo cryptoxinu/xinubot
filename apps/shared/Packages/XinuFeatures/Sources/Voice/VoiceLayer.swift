@@ -57,6 +57,7 @@ private struct VoiceEar: View {
   }
 
   private var isLiveTalk: Bool { voice.live?.isOn == true }
+  private var isTalking: Bool { voice.talk.state.isHearing || voice.talk.state.isSpeaking }
 
   var body: some View {
     Color.clear.accessibilityHidden(true).allowsHitTesting(false)
@@ -70,6 +71,7 @@ private struct VoiceEar: View {
       .onDisappear {
         voice.close(model)
         if voice.live?.isOn != true { tell(false) }
+        if !isTalking { EarSign.shared.isTalking = false }
       }
       .task { await voice.talk.follow() }
       .task { await voice.live?.follow() }
@@ -81,8 +83,9 @@ private struct VoiceEar: View {
       }
       .staysOpen(
         model.workspace,
-        while: voice.talk.state.isHearing || voice.talk.state.isSpeaking || isLiveTalk
+        while: isTalking || isLiveTalk
       )
+      .onChange(of: isTalking) { _, isOn in EarSign.shared.isTalking = isOn }
       .onChange(of: isLiveTalk) { _, isOn in tell(isOn) }
   }
 

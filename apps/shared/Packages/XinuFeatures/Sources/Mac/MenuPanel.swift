@@ -14,13 +14,16 @@ public struct MenuActs {
   let close: () -> Void
   /// Nil where this app takes no notes of a meeting.
   let meetings: MeetingDesk?
+  /// Nil where this app listens for no name.
+  let wake: WakeDesk?
 
   public init(
     showMain: @escaping () -> Void, ask: @escaping () -> Void, quit: @escaping () -> Void,
-    close: @escaping () -> Void, meetings: MeetingDesk? = nil
+    close: @escaping () -> Void, meetings: MeetingDesk? = nil,
+    wake: WakeDesk? = nil
   ) {
     (self.showMain, self.ask, self.quit, self.close) = (showMain, ask, quit, close)
-    self.meetings = meetings
+    (self.meetings, self.wake) = (meetings, wake)
   }
 }
 
@@ -38,7 +41,7 @@ public struct MenuPanel: View {
     case login(Bool)
     case need(CardId)
     case bot(Slug)
-    case ask, meeting, pause, pauseNow, main, settings, quit
+    case ask, meeting, wake, pause, pauseNow, main, settings, quit
   }
 
   public init(around: MacAround, acts: MenuActs) { (self.around, self.acts) = (around, acts) }
@@ -57,6 +60,8 @@ public struct MenuPanel: View {
         // Behind the lock it can be ended all the same.
         meeting
       }
+      // Whoever sees the sign can end it here, behind the lock too.
+      if isListening { row(.wake, "Stop listening for names", "ear") }
       row(.main, "Open Xinu Bot", "macwindow")
       if around.open != nil { row(.settings, "Settings", "slider.horizontal.3") }
       row(.quit, "Quit", "power")
@@ -161,6 +166,7 @@ public struct MenuPanel: View {
   }
 
   private var isTakingNotes: Bool { acts.meetings?.now != nil }
+  private var isListening: Bool { acts.wake?.isOn == true }
 
   @ViewBuilder private var meeting: some View {
     if let desk = acts.meetings {
@@ -218,6 +224,7 @@ public struct MenuPanel: View {
     } else if isTakingNotes {
       all.append(.meeting)
     }
+    if isListening { all.append(.wake) }
     all.append(.main)
     if around.open != nil { all.append(.settings) }
     return all + [.quit]
@@ -258,6 +265,9 @@ public struct MenuPanel: View {
     case .meeting:
       acts.close()
       acts.meetings?.startOrEnd(in: nil)
+    case .wake:
+      acts.wake?.set(all: false)
+      at = nil
     case .pause: (asksPause, at) = (true, .pauseNow)
     case .pauseNow: pauseNow()
     case .main: leave {}

@@ -222,6 +222,27 @@ struct LiveBench {
     #expect(bench.live.note == nil && bench.live.isOn)
   }
 
+  @Test func wordsFromBeforeItBeganGoFirst() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    bench.live.begin(with: bench.field, saying: "when does the boat go") { LiveBench.own($0) }
+    try await eventually("they are sent") { bench.field.sent == ["when does the boat go"] }
+    try await eventually("it waits for the answer") { bench.live.state == .thinking }
+    try await bench.asks("And the train?")
+    #expect(bench.field.sent.count == 2)
+  }
+
+  @Test func wordsFromBeforeItBeganAreNotLostWithTheMicrophone() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    bench.input.failsToStart()
+    bench.live.begin(with: bench.field, saying: "when does the boat go") { LiveBench.own($0) }
+    try await eventually("they stand in the field") {
+      bench.field.text == "when does the boat go"
+    }
+    #expect(bench.field.sent.isEmpty && !bench.live.isOn)
+  }
+
   @Test func aCallTakesTheSoundAndLosesNoWord() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }

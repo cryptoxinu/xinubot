@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuSpeech
 import XinuStore
 import XinuSync
 
@@ -15,6 +16,8 @@ public final class MacAround {
   public private(set) var open: OpenAround?
   /// The last number that was known. It may stand in the menu bar behind the lock, and says nothing but itself.
   public private(set) var needsCount = 0
+  /// How the bots are called, for whoever listens for a name on this Mac. They stay while the app has closed itself.
+  public private(set) var names: [WakeName] = []
   /// The pairing is over, or there never was one.
   public private(set) var isUnpaired = false
 
@@ -38,14 +41,21 @@ public final class MacAround {
       let new = OpenAround(workspace: workspace, stage: desk.sharedStage(for: workspace))
       open = new
       following = Task { [weak self] in
-        await new.follow { [weak self] in self?.needsCount = $0 }
+        await new.follow { [weak self] in self?.take($0) }
       }
     case .rest: rest()
     case .forget:
       rest()
-      (needsCount, arrivals, isUnpaired) = (0, [], true)
+      (needsCount, arrivals, names, isUnpaired) = (0, [], [], true)
       desk.forget()
     }
+  }
+
+  private func take(_ roster: RosterModel) {
+    needsCount = roster.needsCount
+    // One that the owner has hidden is not called.
+    let new = (roster.pinned + roster.others).map { WakeName(bot: $0.id, name: $0.face.name) }
+    if roster.isKnown, names != new { names = new }
   }
 
   private func rest() {
@@ -64,6 +74,26 @@ public final class MacAround {
     }
     return open != nil
   }
+
+  /// The owner called a bot by its name. Opens its talk, where a live talk begins with what they said. False: the app
+  /// stayed locked, or there is no talk and none could be made.
+  public func talk(with call: WakeCall) async -> Bool {
+    _ = await unlock()
+    // The window comes to the front at this moment, and the list is read anew after a lock.
+    for _ in 0..<Self.looks where open?.roster.isLoaded != true {
+      guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return false }
+      turn(to: WindowSession(client))
+    }
+    guard let roster = open?.roster, let entry = roster.entry(call.bot),
+      let talk = try? await roster.talk(with: entry)
+    else { return false }
+    desk.go(.thread(talk))
+    // Something is being signed, and that goes first.
+    guard desk.openTalk == talk else { return false }
+    TalkCommand.shared.startLive(in: talk, saying: call.words)
+    return true
+  }
+  private static let looks = 50
 
   /// Puts the quick question in front, with what another app handed over. False: the app stayed locked.
   public func ask(with arrival: QuickArrival? = nil) async -> Bool {
@@ -95,12 +125,12 @@ public final class OpenAround {
   }
 
   /// Everything comes from the store when it changes. Nothing here asks at intervals.
-  func follow(count: @escaping @MainActor (Int) -> Void) async {
+  func follow(told: @escaping @MainActor (RosterModel) -> Void) async {
     await withTaskGroup { group in
       group.addTask {
         for await content in self.workspace.store.observeRoster() {
           await self.roster.take(content)
-          await count(self.roster.needsCount)
+          await told(self.roster)
         }
       }
       group.addTask {

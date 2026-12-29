@@ -66,6 +66,7 @@ final class MenuBar: NSObject {
     case nil: "bubble.left.fill"
     case .live: "waveform"
     case .meeting: "record.circle"
+    case .called: "ear.badge.waveform"
     case .wake: "ear"
     }
   }
@@ -73,6 +74,7 @@ final class MenuBar: NSObject {
     switch ear {
     case .live: String(localized: "A live talk is on")
     case .meeting: String(localized: "Taking notes of a meeting")
+    case .called: String(localized: "A bot was called")
     case .wake: String(localized: "Listening for a name")
     }
   }

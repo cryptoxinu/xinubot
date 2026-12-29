@@ -159,7 +159,7 @@ public struct SystemMeetingWriter: MeetingWriter {
     for rest in try converter.flush() { input.yield(rest) }
   }
 
-  private static func buffer(_ samples: [Int16], as form: AVAudioFormat) -> AVAudioPCMBuffer? {
+  static func buffer(_ samples: [Int16], as form: AVAudioFormat) -> AVAudioPCMBuffer? {
     let count = AVAudioFrameCount(samples.count)
     guard count > 0, let sound = AVAudioPCMBuffer(pcmFormat: form, frameCapacity: count),
       let room = sound.int16ChannelData?[0]
@@ -172,18 +172,4 @@ public struct SystemMeetingWriter: MeetingWriter {
 
 extension CMTime {
   fileprivate var millis: Int { isNumeric ? max(0, Int((seconds * 1000).rounded())) : 0 }
-}
-
-extension VoiceLevel {
-  /// Whether somebody spoke anywhere in this piece.
-  fileprivate mutating func wasOn(_ samples: [Int16]) -> Bool {
-    let step = SoundPiece.rate / 20
-    var wasOn = isOn
-    for start in stride(from: 0, to: samples.count, by: step) {
-      let part = samples[start..<min(start + step, samples.count)]
-      _ = take(part.map { Float($0) / Float(Int16.max) }, rate: Double(SoundPiece.rate))
-      wasOn = wasOn || isOn
-    }
-    return wasOn
-  }
 }

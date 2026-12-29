@@ -130,6 +130,8 @@ public final class LiveTalk {
   /// How long ago the owner said their last word.
   @ObservationIgnored private var sinceWord: (() -> Duration)?
   @ObservationIgnored private var isLive = true
+  /// Said before this began, right after the name of the bot. They go as soon as somebody listens for the answer.
+  @ObservationIgnored private var first = ""
   /// The owner has sent something and has heard nothing of the answer yet.
   @ObservationIgnored private var isAwaited = false
   @ObservationIgnored private var breaks = 0
@@ -153,10 +155,15 @@ public final class LiveTalk {
 
   // MARK: Beginning and ending
 
-  /// `speaks` gives a sentence of the app the voice of the bot.
-  public func begin(with sink: any TurnSink, speaks: @escaping (String) -> SpokenText?) {
-    guard !isHearing, state != .opening, !audio.isInCall, !audio.isShut else { return }
-    (self.sink, self.speaks, note) = (sink, speaks, nil)
+  /// `speaks` gives a sentence of the app the voice of the bot. `words` were said before this began.
+  public func begin(
+    with sink: any TurnSink, saying words: String = "", speaks: @escaping (String) -> SpokenText?
+  ) {
+    guard !isHearing, state != .opening, !audio.isInCall, !audio.isShut else {
+      if !words.isEmpty { sink.write(words) }
+      return
+    }
+    (self.sink, self.speaks, note, first) = (sink, speaks, nil, words)
     open()
   }
 
@@ -255,6 +262,11 @@ public final class LiveTalk {
       works.append(Task { for await isOn in self.input.voice { self.take(voice: isOn, session) } })
       state = .listening
       rest()
+      if !first.isEmpty {
+        let words = first
+        first = ""
+        works.append(Task { await self.deliver(words) })
+      }
       if !isLive {
         note = .noConnection
         sayOwn(lines.noConnection)
@@ -282,6 +294,10 @@ public final class LiveTalk {
   private func close(_ state: State) {
     let wasOpen = self.state == .opening || isHearing
     session += 1
+    if !first.isEmpty {
+      sink?.write(first)
+      (first, note) = ("", .inField)
+    }
     wish.end()
     silenceReply()
     for work in works + waits { work.cancel() }

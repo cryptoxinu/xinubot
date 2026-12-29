@@ -23,8 +23,8 @@
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
     let place: String?
     /// "computer", "computer.full", "comparison", "sign", "search", "sidebar" or "held.Big lamp", a thing of the rooms,
-    /// with commas between them. Alone: "offer", the code of this Mac, or "digits-here", the number that Xinu Host on
-    /// it shows too, or "tryout", the copy of the bots.
+    /// or "meeting" and "wake", the two that listen, with commas between them. Alone: "offer", the code of this Mac, or
+    /// "digits-here", the number that Xinu Host on it shows too, or "tryout", the copy of the bots.
     let layers: [Substring]
     /// The microphone hears these words. Without them there is no button to talk.
     let hears: String?
@@ -57,6 +57,7 @@
     @State private var demo: Demo?
     @State private var windows = KeptWindows(defaults: nil)
     @State private var meetings: MeetingDesk?
+    @State private var wake: WakeDesk?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -74,6 +75,7 @@
         .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.talkGear, demo.gear(hearing: start.hears))
         .environment(\.meetingDesk, meetings)
+        .environment(\.wakeDesk, wake)
         .overlay(alignment: .top) {
           if start.showsFacts { DemoFacts(demo, looksForSound: start.hears != nil) }
         }
@@ -83,7 +85,7 @@
         Tint.canvas.task {
           demo = try? await Demo(
             start.scenario, trouble: start.trouble, biometry: .touchID, pace: start.pace)
-          meetings = demo?.meetings()
+          (meetings, wake) = (demo?.meetings(), demo?.wake())
         }
       }
     }
@@ -104,6 +106,7 @@
         await meetings?.start(with: demo.client)
         try? await meetings?.begin(title: "The kitchen, with the carpenter")
       }
+      if start.layers.contains("wake") { wake?.set(all: true) }
       for layer in start.layers where !pairs && !tries { desk.show(layer: String(layer)) }
       await start.picture?.take()
       await follow()

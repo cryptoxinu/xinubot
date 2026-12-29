@@ -40,6 +40,7 @@ struct TalkingPage: View {
   let bot: Slug
   let name: String
   let close: () -> Void
+  @Environment(\.wakeDesk) private var wake
 
   var body: some View {
     AskSheet(alignment: .leading) {
@@ -50,6 +51,7 @@ struct TalkingPage: View {
         sending
         listening
         sounding
+        calling
       }
       .font(Letters.lead.medium).foregroundStyle(Tint.ink)
       // One step larger, and "headphones" no longer fits into its pill: it would be broken before its last letter.
@@ -62,6 +64,15 @@ struct TalkingPage: View {
       if voice.live != nil {
         Text(verbatim: TalkWords.aboutLive).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
+      }
+      if let wake {
+        WakeTrouble(desk: wake)
+        Text(verbatim: WakeWords.about).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      } else if Compat.isPhone {
+        Text(verbatim: WakeWords.onPhone).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("talking.siri")
       }
       if voice.talk.note == .noVoice {
         Text(TalkWords.note(.noVoice)).font(Letters.small).foregroundStyle(Tint.text2)
@@ -148,6 +159,19 @@ struct TalkingPage: View {
           voice.talk.sampling == own.id ? "Stop" : "Hear it", .pale, size: .small,
           id: "talking.hear"
         ) { voice.sample(own, as: name) }
+      }
+    }
+  }
+
+  /// Off until the owner switches it on, for this bot and this Mac.
+  @ViewBuilder private var calling: some View {
+    if !bot.isEmpty, let wake {
+      let isOn = wake.has(bot)
+      Sentence {
+        Text("When I say “\(name)”")
+        InlinePill(WakeWords.does(isOn), id: "talking.wake") {
+          Button(WakeWords.does(!isOn)) { wake.set(bot, !isOn) }
+        }
       }
     }
   }

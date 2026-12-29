@@ -9,7 +9,7 @@ public actor SystemSpeechInput: SpeechInput {
   enum Problem: Error { case noMicrophone, noModel, notStarted, notWanted, unfinished }
 
   /// The newer model where the device and the language have it, else the one of the keyboard, which is on the device too.
-  private enum Listener {
+  enum Listener {
     case speech(SpeechTranscriber)
     case dictation(DictationTranscriber)
 

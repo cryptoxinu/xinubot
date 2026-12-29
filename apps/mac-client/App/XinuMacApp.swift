@@ -82,6 +82,7 @@ private struct MacRoot: View {
       .environment(\.saidHere, { [presence] in presence.said($0) })
       .environment(\.talkGear, .mac)
       .environment(\.meetingDesk, presence.meetings)
+      .environment(\.wakeDesk, presence.wake)
       .onAppear {
         presence.mainWindow { [openWindow] in openWindow(id: "main") }
         presence.kept.start(client: client, desk: desk) { [presence] in presence.showMain() }

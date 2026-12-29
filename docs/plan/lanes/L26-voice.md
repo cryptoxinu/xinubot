@@ -65,7 +65,7 @@ The brief is right as it stands in rules 1 to 38. Rule 39 is new: the settings h
 |---|---|
 | Composer, outbox, card drawing, signing; the capture matcher; the redactor | L09a; L12; L01 |
 | Quick capture and the share extension | L25c |
-| Hands-free conversation, a wake word, listening in the background or by a global shortcut; a spoken voice for each bot | not built; only the seams below |
+| Hands-free conversation and a spoken voice for each bot; notes of a meeting; a wake word on the Mac | built later on the seams below: CHANGES 1927, 1930 and 1931 |
 | The Mac's windows, menus, key table and quick panel | L35a, L35b. They show the button and the command registered here |
 | Speech-to-speech models, provider speech services, any audio upload | not built; audio stays on the device |
 | Calls, CallKit, Push to Talk framework, CarPlay, Watch | not planned |

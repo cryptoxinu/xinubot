@@ -27,7 +27,7 @@ public struct TalkValues: Codable, Sendable, Equatable {
   public init() {}
 
   /// These settings lie open on the device, so no name that the owner gave to a bot or to their headphones is in them.
-  private static func mark(_ name: String) -> String {
+  public static func mark(_ name: String) -> String {
     String(VoiceChoice.number(of: name), radix: 16)
   }
 

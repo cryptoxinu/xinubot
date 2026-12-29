@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import XinuProtocol
 
 /// "Start or Stop Talking" from the menu of the Mac, and "Start Talking" from the system. A locked app hears it once the
 /// owner has opened it.
@@ -14,6 +15,10 @@ public final class TalkCommand {
     let onlyStarts: Bool
     /// A live talk, and not one message.
     var isLive = false
+    /// Only for this talk. Nil: for the one on the screen.
+    var thread: ThreadId?
+    /// Said already, right after the name of the bot.
+    var words = ""
   }
 
   private(set) var wish: Wish?
@@ -28,13 +33,18 @@ public final class TalkCommand {
   public func startLive(at now: Date = Date()) {
     wish = Wish(at: now, onlyStarts: true, isLive: true)
   }
+  /// The owner called the bot of this talk by its name, and may have said more.
+  public func startLive(in thread: ThreadId, saying words: String, at now: Date = Date()) {
+    wish = Wish(at: now, onlyStarts: true, isLive: true, thread: thread, words: words)
+  }
   public func startOrStopLive(at now: Date = Date()) {
     wish = Wish(at: now, onlyStarts: false, isLive: true)
   }
   public func startOrStop(at now: Date = Date()) { wish = Wish(at: now, onlyStarts: false) }
 
-  /// Gives it once, to the talk that is on the screen.
-  func take(at now: Date = Date()) -> Wish? {
+  /// Gives it once, to the talk that is on the screen. One that is for another talk waits for that.
+  func take(in thread: ThreadId? = nil, at now: Date = Date()) -> Wish? {
+    if let meant = wish?.thread, meant != thread { return nil }
     defer { wish = nil }
     guard let wish,
       now.timeIntervalSince(wish.at) < (wish.onlyStarts ? Self.holds : Self.holdsMenu)

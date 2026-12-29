@@ -16,11 +16,15 @@
     private var sound: AsyncStream<SoundChunk>.Continuation?
     private var wants: Set<HeardBy> = []
     private var watching: [Task<Void, Never>] = []
+    /// It listens all day for a name. Then it is no reason for the Mac to stay awake, and headphones that the owner wears
+    /// go on sounding well: with their own microphone in use they would sound like a telephone.
+    private let isInBackground: Bool
 
-    public init() {}
+    public init(isInBackground: Bool = false) { self.isInBackground = isInBackground }
 
     public func start(_ sources: Set<HeardBy>) async throws -> AsyncStream<SoundChunk> {
       await stop()
+      if isInBackground { SoundDevices.letMacSleep(true) }
       let (sounds, sound) = AsyncStream<SoundChunk>.makeStream()
       (self.sound, wants) = (sound, sources)
       do { try listen() } catch {
@@ -35,6 +39,7 @@
     public func stop() async {
       silence()
       tap = nil
+      if isInBackground, sound != nil { SoundDevices.letMacSleep(false) }
       sound?.finish()
       (sound, wants) = (nil, [])
     }
@@ -42,6 +47,10 @@
     private func listen() throws {
       guard let sound else { return }
       let engine = AVAudioEngine()
+      if isInBackground, let own = SoundDevices.instead() {
+        // Without that it is the usual microphone.
+        try? engine.inputNode.auAudioUnit.setDeviceID(own)
+      }
       let format = engine.inputNode.outputFormat(forBus: 0)
       guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem.noMicrophone }
       let (pieces, piece) = AsyncStream<(AVReadOnlyAudioPCMBuffer, Date)>.makeStream()
@@ -103,6 +112,66 @@
       engine?.inputNode.removeTap(onBus: 0)
       engine?.stop()
       engine = nil
+    }
+  }
+
+  /// What the Mac says of its microphones.
+  enum SoundDevices {
+    private static let system = AudioObjectID(kAudioObjectSystemObject)
+
+    /// Whether the Mac may fall asleep while this app hears the microphone. It holds for the whole app.
+    static func letMacSleep(_ may: Bool) {
+      var address = address(kAudioHardwarePropertySleepingIsAllowed)
+      var value: UInt32 = may ? 1 : 0
+      AudioObjectSetPropertyData(
+        system, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+    }
+
+    /// The microphone in the Mac itself while the usual one is that of headphones over Bluetooth. Nil: the usual one.
+    static func instead() -> AudioObjectID? {
+      guard let usual = number(kAudioHardwarePropertyDefaultInputDevice, of: system),
+        let way = number(kAudioDevicePropertyTransportType, of: usual),
+        [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(way)
+      else { return nil }
+      return devices().first {
+        number(kAudioDevicePropertyTransportType, of: $0) == kAudioDeviceTransportTypeBuiltIn
+          && hasInput($0)
+      }
+    }
+
+    private static func address(
+      _ what: AudioObjectPropertySelector,
+      _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> AudioObjectPropertyAddress {
+      AudioObjectPropertyAddress(
+        mSelector: what, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    private static func number(
+      _ what: AudioObjectPropertySelector, of object: AudioObjectID
+    ) -> UInt32? {
+      var address = address(what)
+      var value: UInt32 = 0
+      var size = UInt32(MemoryLayout<UInt32>.size)
+      let status = AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value)
+      return status == noErr ? value : nil
+    }
+
+    private static func devices() -> [AudioObjectID] {
+      var address = address(kAudioHardwarePropertyDevices)
+      var size: UInt32 = 0
+      guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0
+      else { return [] }
+      var all = [AudioObjectID](
+        repeating: kAudioObjectUnknown, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+      let status = AudioObjectGetPropertyData(system, &address, 0, nil, &size, &all)
+      return status == noErr ? all : []
+    }
+
+    private static func hasInput(_ device: AudioObjectID) -> Bool {
+      var address = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)
+      var size: UInt32 = 0
+      return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
     }
   }
 

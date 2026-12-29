@@ -105,13 +105,14 @@ final class Voice {
   /// One tap opens it, and one ends it.
   func toggleLive() { if live?.isOn == true { live?.end() } else { beginLive() } }
 
-  private func beginLive() {
+  private func beginLive(saying words: String = "") {
     guard let field, let live, !live.isOn, !talk.isInCall, !field.model.composer.isLocked else {
+      if !words.isEmpty { field?.write(words) }
       return
     }
     (held, told, asksToRead) = ([], nil, false)
     live.link(isLive: field.model.workspace.link.isLive)
-    live.begin(with: field) { [weak self] words in
+    live.begin(with: field, saying: words) { [weak self] words in
       guard let self else { return nil }
       let own = self.voice(of: self.field?.model.content.thread?.bot)
       return self.spoken(words, of: Self.own, by: own)
@@ -129,7 +130,8 @@ final class Voice {
   }
 
   func follow(_ command: TalkCommand, at now: Date = Date()) {
-    guard field != nil, let wish = command.take(at: now) else { return }
+    guard let field, let wish = command.take(in: field.model.id, at: now) else { return }
+    if !wish.words.isEmpty { return beginLive(saying: wish.words) }
     if wish.isLive {
       if !wish.onlyStarts || live?.isOn != true { toggleLive() }
       return

@@ -18,6 +18,7 @@ public struct AppView: View {
   /// Out of a try-out the owner comes back to the page that led there.
   @State private var wasInTryOut = false
   @Environment(\.meetingDesk) private var meetings
+  @Environment(\.wakeDesk) private var wake
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -66,6 +67,7 @@ public struct AppView: View {
         guard isUnpaired else { return }
         desk.forget()
         TalkSettings.forget()
+        wake?.forget()
         Task { await meetings?.wipe() }
       }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
