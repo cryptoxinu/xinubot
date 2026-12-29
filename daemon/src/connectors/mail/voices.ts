@@ -34,10 +34,6 @@ export interface VoiceParts {
 }
 
 const MOST_IN_THREAD = 50;
-/** Of one person, for what still waits for an answer: so many of their newest mails, in so many talks. */
-const MOST_LATELY = 20;
-const MOST_TALKS = 8;
-const LATELY_MS = 30 * 24 * 60 * 60_000;
 /** Fewer than any language has on average, so that the text never takes more than it was given. */
 const CHARS_A_TOKEN = 3;
 /** What "answer" is called in the subjects of the mail programs of other countries. */
@@ -67,6 +63,16 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     if (newest === undefined) throw new XinuError('not_found', 'there is no such mail in this account');
     const textOf = (w: Whole): string => p.mail.message(a, w).text;
     const isOwn = (w: Whole): boolean => w.sent;
+    const asQuestion = (w: Whole): Excerpt['unanswered'][number] => ({
+      id: w.id,
+      text: textOf(w),
+      ...writerOf(a, w),
+    });
+    let questions = unanswered(all, isOwn).map(asQuestion);
+    if (questions.length === MOST_IN_THREAD) {
+      const older = await p.mail.at(a, (b, c) => waitingIn(b, c, ref.threadId, asQuestion, all[0]?.id));
+      questions = older.concat(questions);
+    }
     return {
       text: within(
         all.map((w) => `${headLine(p, a, w)}\n${textOf(w)}`),
@@ -86,7 +92,7 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         ),
       ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
-      unanswered: unanswered(all, isOwn).map((w) => ({ id: w.id, text: textOf(w), ...writerOf(a, w) })),
+      unanswered: questions,
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
@@ -103,37 +109,64 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
       throw e;
     }
   },
-  async waiting(account: VoiceAccount, to: string[]): Promise<Waiting[]> {
+  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<Waiting[]> {
     const a = rowOf(p, account.id);
     const own = ownOf(a);
-    const all = [...new Set(to.map((h) => parseHandle('email', h)?.value ?? h))].filter(
-      (h) => !own.includes(h),
+    const people = new Set(
+      to.map((h) => parseHandle('email', h)?.value ?? h).filter((h) => !own.includes(h)),
     );
-    const since = p.clock.now() - LATELY_MS;
-    const found = await p.mail.at(a, async (b, c) => {
-      const out: Whole[] = [];
-      for (const from of all) out.push(...(await waitingFrom(b, c, from, since)));
-      return out;
+    const theirs = (h: Head): boolean =>
+      !h.sent && !h.draft && !h.away && h.from !== null && people.has(h.from.handle.value);
+    return p.mail.at(a, async (b, c) => {
+      // The named thread was read with its writers in excerpt. A conversation shared by several people is read once.
+      const seen = new Set<string>();
+      if (thread?.threadId !== undefined && thread.account === a.id) seen.add(thread.threadId);
+      type Timed = { at: number; message: Waiting };
+      const found: Timed[] = [];
+      for (const from of people) {
+        for await (const h of b.fromHeads(c, from)) {
+          if (!theirs(h) || seen.has(h.threadId)) continue;
+          seen.add(h.threadId);
+          const messages = await waitingIn<Timed | null>(b, c, h.threadId, (w) => {
+            if (!theirs(w) || w.from === null) return null;
+            return {
+              at: w.date,
+              message: {
+                text: p.mail.message(a, w).text,
+                thread: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
+                from: w.from.handle.value,
+              },
+            };
+          });
+          for (const m of messages) if (m !== null) found.push(m);
+        }
+      }
+      return found.sort((x, y) => x.at - y.at).map((m) => m.message);
     });
-    return found.map((w) => ({
-      text: p.mail.message(a, w).text,
-      thread: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
-      ...(w.from === null ? {} : { from: w.from.handle.value }),
-    }));
   },
 });
-/**
- * What one address wrote lately that has no answer of the owner in its thread. How a mail names its sender is enough here:
- * what is found keeps a draft back and lets nothing go.
- */
-async function waitingFrom(b: MailBackend, c: Credentials, from: string, since: number): Promise<Whole[]> {
-  const after = new Date(since).toISOString().slice(0, 'YYYY-MM-DD'.length);
-  const heads = await b.search(c, { from, after }, MOST_LATELY);
-  const isTheirs = (h: Head): boolean => !h.sent && !h.away && h.from?.handle.value === from;
-  const found: Whole[] = [];
-  for (const id of [...new Set(heads.filter(isTheirs).map((h) => h.threadId))].slice(0, MOST_TALKS))
-    found.push(...unanswered(await b.thread(c, id, MOST_IN_THREAD), (w) => w.sent).filter(isTheirs));
-  return found.sort((x, y) => x.date - y.date);
+
+/** Read back to the owner's last reply. Only the masked words, never the raw bodies, survive each page. */
+async function waitingIn<T>(
+  b: MailBackend,
+  c: Credentials,
+  id: string,
+  read: (w: Whole) => T,
+  before?: string,
+): Promise<T[]> {
+  const pages: T[][] = [];
+  const seen = new Set<string>();
+  for (;;) {
+    const page = await b.thread(c, id, MOST_IN_THREAD, before);
+    const waiting = unanswered(page, (w) => w.sent);
+    pages.push(waiting.map(read));
+    const first = waiting[0];
+    if (first === undefined || waiting.length < MOST_IN_THREAD) break;
+    if (seen.has(first.id)) throw new XinuError('provider_error', 'The same page of mail came back twice.');
+    seen.add(first.id);
+    before = first.id;
+  }
+  return pages.reverse().flat();
 }
 /** Of a mail that names no address of somebody else nobody knows who wrote it. */
 function writerOf(a: Account, { from, replyTo }: Whole): { from?: string[] } {

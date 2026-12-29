@@ -22,6 +22,7 @@ import {
   valuesOf,
 } from '../headers.ts';
 import { listOf } from '../leave.ts';
+import { threadPage } from '../thread-page.ts';
 import type {
   Body,
   Changes,
@@ -313,6 +314,10 @@ export class Imap implements MailBackend {
     // The server knows no other address of the owner, and says none.
     return this.#at(c, () => Promise.resolve({ address, own: [address] }));
   }
+  async *fromHeads(c: Credentials, from: string): AsyncGenerator<Head> {
+    // IMAP names all matches in SEARCH. #heads fetches their headers in pieces, without asking for snippets.
+    yield* await this.#at(c, (s, boxes) => this.#matching(s, boxes, { from }, Number.MAX_SAFE_INTEGER));
+  }
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#at(c, async (s, boxes) => this.#withSnippets(s, await this.#matching(s, boxes, q, limit)));
   }
@@ -440,7 +445,7 @@ export class Imap implements MailBackend {
     if (f === undefined) throw noMail();
     return { box, f, validity: at.validity };
   }
-  thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+  thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     if (id.startsWith('m.')) return this.message(c, id.slice(2)).then((w) => [w]);
     const root = /^r\.([\w-]{1,1500})$/.exec(id)?.[1];
     if (root === undefined || `<${from64(root)}>`.replace(MESSAGE_ID, '') !== '')
@@ -453,12 +458,13 @@ export class Imap implements MailBackend {
     ];
     return this.#at(c, async (s, boxes) => {
       const all: Head[] = [];
-      for (const box of readBoxes(boxes)) all.push(...(await this.#found(s, box, criteria, LOOKED_AT)));
+      for (const box of readBoxes(boxes))
+        all.push(...(await this.#found(s, box, criteria, Number.MAX_SAFE_INTEGER)));
       // A server finds a part of an id as well, and a mail can name this one and belong to another thread.
       const own = once(newest(all.filter((h) => h.threadId === id && !h.draft && !h.away)));
       if (own.length === 0) throw noMail();
       const out: Whole[] = [];
-      for (const h of own.slice(0, limit).toReversed()) {
+      for (const h of threadPage(own.toReversed(), limit, before)) {
         const m = await orGone(this.#whole(s, boxes, placeIn(h.id)));
         if (m !== null) out.push(m);
       }

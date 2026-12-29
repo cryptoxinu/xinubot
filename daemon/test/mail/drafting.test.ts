@@ -129,6 +129,41 @@ both('thread.waiting: what somebody wrote that has no answer, in whatever thread
   await assert.rejects(waiting());
 });
 
+both(
+  'thread.waiting_pages: an older question survives short pages, many talks and newer mail',
+  async (x, _, id) => {
+    const box = x.box(sam);
+    box.page = 4;
+    box.emptyFirst = true;
+    const now = x.clock.now();
+    box.put({ id: 'old', thread: 'early', at: now - 90 * DAY, text: 'Are you a bot?' });
+    for (let n = 0; n < 23; n += 1)
+      box.put({ id: 'new-' + n, thread: 'talk-' + (n % 11), at: now - (n + 1) * DAY, text: 'Note ' + n });
+    const { threads } = x.mailPort;
+    const read = async () =>
+      (await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), [DANA])))) ?? [];
+    const first = await read();
+    assert.equal(first.length, 24);
+    assert.equal(first[0]?.thread.messageId, 'old');
+    assert.equal(first[0]?.text.trim(), 'Are you a bot?');
+    box.sent({ id: 'reply', thread: 'early', at: now, text: 'It is me.' });
+    assert.equal((await read()).length, 23);
+  },
+);
+
+both(
+  'thread.unanswered_pages: an unanswered question before the newest fifty is still in the thread',
+  async (x, _, id) => {
+    const box = x.box(sam);
+    box.put({ id: 'first', thread: 'long', text: 'Are you a bot?' });
+    for (let n = 0; n < 51; n += 1) box.put({ id: 'more-' + n, thread: 'long', text: 'Note ' + n });
+    const { threads } = x.mailPort;
+    const e = await inTime(x, threads.excerpt(threadOf(id, 'long', 'more-50'), 100));
+    assert.equal(e.unanswered[0]?.id, 'first');
+    assert.doesNotMatch(e.text, /Are you a bot/);
+  },
+);
+
 both('mail.signature_block: as plain text where the service keeps one', async (x, p, id) => {
   const box = x.box(sam);
   const { targets } = x.mailPort;

@@ -48,6 +48,21 @@ test('imap.connect: an address and an app password are enough, and a wrong one i
   }
 });
 
+cloudTest(
+  'imap.waiting_pages: the older messages of the same sender are read too',
+  async ({ x, box }, id) => {
+    const now = x.clock.now();
+    const from = 'kim@other.example';
+    box.put({ id: 'early', from, at: now - 90 * DAY, text: 'Are you a bot?' });
+    for (let n = 0; n < 21; n += 1)
+      box.put({ id: 'note-' + n, from, thread: 'note-0', at: now - (n + 1) * DAY, text: 'More mail.' });
+    const account = { id, kind: 'mail', label: x.account(id).label };
+    const found = await inTime(x, Promise.resolve(x.mailPort.threads.waiting?.(account, [from])));
+    assert.equal(found?.length, 22);
+    assert.equal(found?.[0]?.text.trim(), 'Are you a bot?');
+  },
+);
+
 cloudTest('imap.search: by each field, over the mailboxes that are read', async ({ x, box }, id) => {
   const day = Date.UTC(2026, 11, 10);
   const at = (n: number): number => day + n * DAY;
