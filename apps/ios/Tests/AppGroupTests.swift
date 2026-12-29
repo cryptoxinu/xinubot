@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import XinuPlatform
 import XinuProtocol
+import XinuRooms
 import XinuSecurity
 
 @testable import XinuDemo
@@ -107,6 +108,51 @@ import XinuSecurity
     await desk.write(from: workspace)
     await desk.write(from: workspace)
     #expect(home.drawn == ["needs.you"])
+  }
+
+  // MARK: The house
+
+  /// It is there with its first widget or control, and says nothing of a door: it can be read on a locked phone.
+  @Test func theFileOfTheHouseSaysNothingOfADoor() async throws {
+    defer { clean() }
+    let (demo, workspace) = try await opened()
+    let home = Home()
+    let desk = desk(demo, home)
+    let house = SampleHouse.arranged()
+    await desk.write(house.view, trouble: nil)
+    #expect(files().isEmpty, "nothing before there is something to show it")
+    home.kinds = ["house.part"]
+    await desk.write(house.view, trouble: nil)
+    #expect(files() == ["house.json"])
+    let shown = try #require(desk.shownHouse)
+    let door = try #require(shown.parts.first { $0.name == "Front door" })
+    #expect(door.line == "Look in Rooms" && door.act == .locks && door.state == .off)
+    let bytes = try Data(contentsOf: root.appending(path: "house.json"))
+    #expect(!String(decoding: bytes, as: UTF8.self).localizedCaseInsensitiveContains("locked"))
+    #expect(shown.parts.first { $0.name == "Big lamp" }?.isOn == true)
+    #expect(shown.scenes.map(\.name) == ["Evening", "Good night"])
+    #expect(home.drawn.contains("house.part") && home.drawn.contains("rooms.small"))
+
+    // A tap that found no way says so beside what was known, which gets no younger by it.
+    await desk.write(nil, trouble: "No way to the server.")
+    #expect(desk.shownHouse?.said(at: start)?.words == "No way to the server.")
+    #expect(desk.shownHouse?.said(at: start.addingTimeInterval(61)) == nil)
+    #expect(desk.shownHouse?.parts == shown.parts)
+    // On a control it stands only when it is about the thing of that control.
+    let lamp = try #require(shown.parts.first { $0.name == "Big lamp" })
+    await desk.write(nil, trouble: "Big lamp did not answer.", of: lamp.id)
+    #expect(desk.shownHouse?.said(of: lamp.id, at: start)?.words == "Big lamp did not answer.")
+    #expect(desk.shownHouse?.said(of: door.id, at: start) == nil)
+    #expect(desk.shownHouse?.said(at: start)?.words == "Big lamp did not answer.")
+    home.kinds = []
+    await desk.write(from: workspace)
+    #expect(files().isEmpty)
+  }
+
+  @Test func theHouseIsOldAfterAQuarterOfAnHour() {
+    let house = Dated(ShownHouse(parts: [], scenes: []), asOf: start)
+    #expect(!house.isOld(at: start.addingTimeInterval(14 * 60)))
+    #expect(house.isOld(at: start.addingTimeInterval(16 * 60)))
   }
 
   // MARK: Rule 47

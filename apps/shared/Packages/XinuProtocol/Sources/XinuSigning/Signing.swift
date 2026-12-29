@@ -170,6 +170,10 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case release, rollback, restart, device, mandate, takeover, export, call
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
+  case houseAct = "house_act"
+  case houseChoice = "house_choice"
+  case houseCamera = "house_camera"
+  case houseCameraSound = "house_camera_sound"
   case vaultSetup = "vault_setup"
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"

@@ -284,7 +284,7 @@ struct WorkspaceView: View {
       await roster.setUp.read(from: workspace)
     }
     .onChange(of: destination, initial: true) { follow(destination) }
-    .modifier(HouseLayer(rooms: rooms, scanner: scanner))
+    .modifier(HouseLayer(rooms: rooms, scanner: scanner, stage: stage))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
@@ -330,6 +330,8 @@ struct WorkspaceView: View {
     stage.surface = nil
     stage.open(nil)
     (rooms.opened, rooms.showsConnected, rooms.isAdding) = (nil, false, false)
+    rooms.arranging.isOpen = false
+    rooms.showsHome = false
     switch link {
     case .thread(let id): jump = .thread(id)
     case .card(let id, let thread):
@@ -345,6 +347,10 @@ struct WorkspaceView: View {
       }
     case .device, .phone: jump = .device
     case .mac: jump = .mac
+    case .rooms: jump = .rooms
+    case .part(let id):
+      jump = .rooms
+      rooms.open(id)
     case .computer(let id): jump = .surface(ComputerSurface.route(id))
     }
   }
@@ -354,6 +360,8 @@ struct WorkspaceView: View {
 struct HouseLayer: ViewModifier {
   @Bindable var rooms: RoomsModel
   let scanner: CodeScanner
+  let stage: Stage
+  @Environment(Client.self) private var client: Client?
 
   private struct Held: Identifiable { let id: PartId }
   private struct Adding: Identifiable { let id = 0 }
@@ -362,18 +370,29 @@ struct HouseLayer: ViewModifier {
     content
       .sheet(item: held) { RoomsPartSheet(model: rooms, id: $0.id).sheetLook() }
       .sheet(isPresented: $rooms.showsConnected) { RoomsConnected(model: rooms).sheetLook() }
+      .sheet(isPresented: Bindable(rooms.arranging).isOpen) {
+        RoomsArrange(model: rooms).sheetLook()
+      }
+      .sheet(isPresented: $rooms.showsHome) {
+        if let home = client?.home { RoomsHome(desk: home).sheetLook() }
+      }
       .cover(item: adding) { _ in
         RoomsAdd(rooms: rooms, camera: Compat.isPhone ? scanner.view : nil) {
           rooms.isAdding = false
         }
         .tint(Tint.ink)
       }
+      .onAppear {
+        rooms.signs = { [stage] body in
+          Task { await stage.perform(.sign(.owner(body)), card: nil) }
+        }
+      }
   }
 
   private var held: Binding<Held?> {
     Binding(
-      // The window of the Mac shows it under its tile.
-      get: { Compat.isPhone ? rooms.opened.map(Held.init) : nil },
+      // The window of the Mac shows it under its tile. On the phone it makes room for a signature and comes back after it.
+      get: { Compat.isPhone && stage.signing == nil ? rooms.opened.map(Held.init) : nil },
       set: { rooms.opened = $0?.id })
   }
 

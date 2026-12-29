@@ -11,7 +11,10 @@ export const EMPTY: Readonly<Record<string, string>> = {
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',
+  house_cameras:
+    'only once the owner has switched on the picture of a camera, which no driver that ships has',
   house_presence: 'only once a phone of the owner says whether it is at home',
+  house_habits: 'only once the owner has done the same by hand on three days in a row',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',
   device_deeds: 'only until the owner has said whose a new device is',

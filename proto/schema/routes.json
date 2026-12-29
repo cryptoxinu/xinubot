@@ -957,7 +957,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "at"],
-      "properties": { "type": { "const": "ping" }, "at": { "$ref": "common.json#/$defs/Millis" } }
+      "properties": {
+        "type": { "const": "ping" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "lookScreen": { "description": "Issued on entering the foreground. Valid only for that uninterrupted foreground session on this stream.", "type": "string", "maxLength": 64 }
+      }
     },
     "NoticeShow": {
       "description": "One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it.",
@@ -3632,6 +3636,10 @@
         },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
+        "proposal": {
+          "description": "The proposal of the version that waits, when only the signature on that starts it: it opens something at home, and `POST /automations/enable` does not take it.",
+          "$ref": "common.json#/$defs/ProposalId"
+        },
         "waiting": {
           "description": "A version that waits for a signature.",
           "$ref": "#/$defs/AutomationSheet"
@@ -6080,6 +6088,18 @@
       },
       "x-exactlyOne": ["part", "group"]
     },
+    "HouseSignedActRequest": {
+      "description": "One act of the class guarded, as house_act names it. card: the card that asked for it, which then says what came of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "authority"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "card": { "$ref": "common.json#/$defs/CardId" },
+        "tTap": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "HouseActOutcome": {
       "description": "confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.",
       "type": "object",
@@ -6193,8 +6213,24 @@
           "minimum": 0,
           "maximum": 100
         },
+        "choice": {
+          "description": "What bots and rules may do with it: only narrower than it was. The other way is POST /house/parts/{id}/choice.",
+          "type": "string",
+          "enum": ["ask", "never"]
+        },
+        "limits": { "$ref": "#/$defs/HouseTargetLimits" },
         "leaveAlone": { "type": "boolean" },
         "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HouseTargetLimits": {
+      "description": "Of a thermostat: between which targets, in tenths of a degree, it is set without a signature. Here only narrower than they were.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "integer", "minimum": 50, "maximum": 400 },
+        "max": { "type": "integer", "minimum": 50, "maximum": 400 }
       }
     },
     "HouseRoomPatch": {
@@ -6222,13 +6258,13 @@
       }
     },
     "HousePresenceRequest": {
-      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.",
+      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "state", "at"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["home", "away"] },
+        "state": { "type": "string", "enum": ["home", "away", "unknown"] },
         "at": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -6243,6 +6279,32 @@
         "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
+    },
+    "HouseLookRequest": {
+      "description": "One tap of the owner on a camera. requestId is good for one look. partRev: the rev that its tile was drawn with. view: the open view on this device. at: the time of the tap by the clock of the daemon, as the app knows it from the pings of the stream; after 10 seconds it is stale.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "part", "partRev", "view", "at"],
+      "properties": {
+        "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$", "maxLength": 64, "examples": ["4f6b0d1e-6c1a-4d0e-9a57-2f6f3c1f7a10"] },
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "partRev": { "type": "integer", "minimum": 0 },
+        "view": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "lookScreen": { "description": "From the foreground ping at the tap. An absent or superseded value makes the tap stale.", "type": "string", "maxLength": 64 }
+      }
+    },
+    "HouseLookAnswer": {
+      "description": "id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old or no longer on its original screen. replayed: this request was used already.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "refused": { "type": "string", "enum": ["conflict", "stale", "replayed"] }
+      },
+      "x-exactlyOne": ["id", "refused"]
     },
     "HouseRuleTry": {
       "description": "Try it now: the first acts of a rule once. version: as in HouseRulePatch.",
@@ -7657,6 +7719,13 @@
       "request": { "$ref": "#/$defs/HouseActRequest" },
       "response": { "$ref": "#/$defs/HouseActAnswer" }
     },
+    "POST /house/act/signed": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_act"],
+      "request": { "$ref": "#/$defs/HouseSignedActRequest" },
+      "response": { "$ref": "#/$defs/HouseActAnswer" }
+    },
     "POST /house/read": {
       "auth": "device",
       "mutation": true,
@@ -7687,6 +7756,29 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HouseSceneRequest" },
       "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/look": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/HouseLookRequest" },
+      "response": { "$ref": "#/$defs/HouseLookAnswer" }
+    },
+    "POST /house/look/{id}/open": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "x-json": true }
+    },
+    "DELETE /house/look/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "x-json": true }
+    },
+    "POST /house/parts/{id}/camera": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_camera", "house_camera_sound"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
     },
     "POST /house/presence": {
       "auth": "device",
@@ -7720,6 +7812,13 @@
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "x-json": true }
     },
+    "POST /house/parts/{id}/choice": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_choice"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
     "PATCH /house/parts/{id}": {
       "auth": "device",
       "mutation": true,
@@ -7736,6 +7835,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/HouseGroupPatch" },
+      "response": { "x-json": true }
+    },
+    "DELETE /house/groups/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
     "PATCH /house/candidates/{id}": {

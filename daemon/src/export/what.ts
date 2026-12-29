@@ -63,7 +63,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('permissions', 'about the devices and folders of this installation'),
   ),
   ...all(
-    ['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+    [
+      ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups'],
+      ...['house_names', 'house_habits'],
+    ],
     out('permissions', 'how the things of the house are set up here'),
   ),
   ...all(
@@ -121,7 +124,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
+    ['contacts_sent', 'host_state', 'house_cameras', 'house_seen', 'house_state', 'house_presence', 'pushes'],
     out(null, 'the state of this installation'),
   ),
   ...all(

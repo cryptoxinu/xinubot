@@ -80,6 +80,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/house/helped.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/house/media/talk.ts': {
+    'created_at >=': 'how long ago something at home was spoken of; which came last says the number',
+  },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
   },

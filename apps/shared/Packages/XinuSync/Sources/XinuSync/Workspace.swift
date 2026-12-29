@@ -1386,6 +1386,9 @@ public final class Workspace {
     case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
+    case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
@@ -1413,6 +1416,8 @@ public final class Workspace {
     case .vaultDevice: ("POST /vault/device", [:])
     case .vaultRekey: ("POST /vault/rekey", [:])
     case .vaultShow: ("POST /vault/show", [:])
+    // `open` signs it at the tap and sends it at once, and no sheet offers it.
+    case .houseAct: throw GateError.notOffered
     // It goes with its terms (`confirm`).
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.

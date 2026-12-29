@@ -25,6 +25,8 @@ export type MetaKey =
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`
+  /** The sheet of a rule that opens something, as the owner has signed it: `<bot>/<slug>` (R-709). */
+  | `house_rule:${string}`
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`

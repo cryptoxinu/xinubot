@@ -171,6 +171,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/pair': 'refused',
   'DELETE /house/devices/{id}': 'refused',
   'POST /house/scenes': 'refused',
+  // What a camera sees is for the owner's eyes. That a view has closed is said by whoever had it open.
+  'POST /house/look': 'refused',
+  'POST /house/look/{id}/open': 'refused',
+  'DELETE /house/look/{id}': 'own',
+  'POST /house/act/signed': 'refused',
+  'POST /house/parts/{id}/choice': 'refused',
+  'POST /house/parts/{id}/camera': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',
   'PATCH /house/rules/{bot}/{slug}': 'refused',
@@ -180,6 +187,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/parts/{id}': 'refused',
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
+  'DELETE /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
   // The way to this Mac for every device, and what it costs. How it stands can be read.
   'PUT /link/choice': 'refused',

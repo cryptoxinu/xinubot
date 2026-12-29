@@ -47,6 +47,7 @@ import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
+import { HABITS_REFUSED } from './house/rules/refusal.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
 import { systemsModule } from './systems/module.ts';
@@ -335,7 +336,7 @@ export const modules = (o: {
           // starts nothing.
           { module: macModule({ folder: o.dir.root }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
-          { module: schedulerModule({ dir: o.dir }) },
+          { module: schedulerModule({ dir: o.dir, offersRefused: HABITS_REFUSED }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
           // What the owner says that his home does by itself (L92b).
           { module: houseRulesModule() },

@@ -2618,9 +2618,10 @@ public struct HouseLimits: Codable, Sendable, Equatable {
     case radio
     case together
     case step
+    case favourite
     case unknown(String)
 
-    public static let known: [Self] = [.next, .radio, .together, .step]
+    public static let known: [Self] = [.next, .radio, .together, .step, .favourite]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2628,6 +2629,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case "radio": self = .radio
       case "together": self = .together
       case "step": self = .step
+      case "favourite": self = .favourite
       default: self = .unknown(rawValue)
       }
     }
@@ -2638,6 +2640,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case .radio: "radio"
       case .together: "together"
       case .step: "step"
+      case .favourite: "favourite"
       case .unknown(let value): value
       }
     }
@@ -2666,8 +2669,11 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var runs: String?
   public var asked: HouseSetting?
   public var untried: Bool?
+  public var ofAccount: Bool?
+  public var built: Bool?
+  public var look: HouseLookable?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, ofAccount: Bool? = nil, built: Bool? = nil, look: HouseLookable? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -2688,6 +2694,9 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.runs = runs
     self.asked = asked
     self.untried = untried
+    self.ofAccount = ofAccount
+    self.built = built
+    self.look = look
   }
 
   public enum NameBy: OpenEnum {
@@ -2739,6 +2748,19 @@ public struct HousePart: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.
+public struct HouseLookable: Codable, Sendable, Equatable {
+  public var rev: Int
+  public var picture: Bool
+  public var sound: Bool
+
+  public init(rev: Int, picture: Bool, sound: Bool) {
+    self.rev = rev
+    self.picture = picture
+    self.sound = sound
   }
 }
 

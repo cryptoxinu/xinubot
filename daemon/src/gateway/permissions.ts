@@ -273,6 +273,12 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /house/pair': 'write',
   'DELETE /house/devices/{id}': 'write',
   'POST /house/scenes': 'write',
+  'POST /house/look': 'write',
+  'POST /house/look/{id}/open': 'write',
+  'DELETE /house/look/{id}': 'write',
+  'POST /house/act/signed': 'key',
+  'POST /house/parts/{id}/choice': 'key',
+  'POST /house/parts/{id}/camera': 'key',
   'POST /house/presence': 'write',
   'PATCH /house/rules/{bot}/{slug}': 'write',
   'POST /house/rules/{bot}/{slug}/try': 'write',
@@ -281,6 +287,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'PATCH /house/parts/{id}': 'write',
   'PATCH /house/rooms/{id}': 'write',
   'PATCH /house/groups/{id}': 'write',
+  'DELETE /house/groups/{id}': 'write',
   'PATCH /house/candidates/{id}': 'write',
 };
 

@@ -78,7 +78,7 @@ const SIGN_INS = [
 /** Where GitHub is asked, and where it keeps the logs of its runners. */
 const GITHUB_HOSTS = ['api.github.com', 'sample.blob.core.windows.net'];
 /** The makers of things whose accounts the house can use. */
-const MAKERS = ['api.lifx.com'];
+const MAKERS = ['api.lifx.com', 'api.smartthings.com'];
 /** Where the bots of Telegram are asked (`fake-telegram`). */
 const CHATS = ['api.telegram.org'];
 /** The public services that ask for no account (`lookup-answers`). */
