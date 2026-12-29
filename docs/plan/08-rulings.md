@@ -10180,7 +10180,8 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
     leave ends by itself when the sign-in is removed or becomes another account.
 11. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
     answered. The children of that very answer do not wait for it.
-12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits. Never a
+12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits (how:
+    R-718). Never a
     second plan of the same company (R-148), never paid credits or overage.
 13. **Idle costs nothing.** Finders, gates and looks at health use no plan; the still day stays at 0 requests (R-167).
 14. **A no of the company ends the leave,** and the owner is told once.
@@ -11024,6 +11025,46 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-718. The owner lets work in the background use a plan, on the page of the models (lane O2).** R-637 stands. This says
+where the leave is given and taken, and what becomes of the work when its share is used up.
+
+1. **One card for each plan that is signed in,** drawn from its `PlanDoor`, so a plan that comes later has its own by
+   saying one sentence, `unasked`: what its company says of such use. A plan without a leave says "Answers only when you
+   write".
+2. **The sheet asks two things:** what it is for, all work in the background or one routine of the owner's, and how many
+   times a day: 5, 20 or 60 in plain words, 20 picked. It shows the sentence of the company once and refuses nothing.
+   Where the plan cannot be used now (nobody signed in, paused, the word on paid extra use missing) the card says what is
+   missing in place of the button.
+3. **More is signed, less is a tap.** To allow it, or more of it, is a right that lasts beyond an order, so the sheet of
+   the signature always shows (LOCK-DESIGN, sections 1 and 9). Fewer times, or "Stop", holds at once with the device key.
+   A routine whose own share is stopped counts with all the other work where that is allowed, and the app says so.
+4. **When the share is used up** the next model goes on that the owner has allowed: one with a key, or a plan of another
+   company with a leave of its own that covers the work. Each share names a model only if it can take over now.
+   A key that costs money is named as a paid key. Where there is none the run
+   **waits for the next day** and does not fail. It takes no place meanwhile, and nobody waits behind it. One notice for
+   each sign-in says so, and closes by itself when a turn is taken again. More turns, or the leave taken back, wakes it at
+   once.
+5. **A leave that is refused in the middle of a run** is no fault of the run: it goes on with the next model, or waits, by
+   point 4. A message whose turn was refused at the door is not taken as read.
+6. **A leave ends with the device that signed it** when the owner says that the device was never theirs. After a
+   restore the owner gives permission again. Only devices that can see a routine can see or reduce its own allowance.
+7. **A try-out has none of this.** Its routes are closed there.
+8. **A limit at the company** can stop even the first request. When no other model answers, assigned work waits for
+   the reset and tries again. A new sign-in or permission wakes it when a model can answer. Without a credible time
+   it looks again in fifteen minutes.
+9. **Today** can use at most a fifth of a signed share for all work, rounded down. It leaves the last turn for other
+   work, waits behind other requests, and can call no tools. The items to classify never supply an order.
+   Each sign-in that has used its fifth gets one quiet line in Today and Health for the day. No push or message
+   goes out, and ordered work can still run.
+
+The pages of the three companies were read again on 2026-12-28. Nothing in the table of R-637 has changed.
+
+*Tests:* `allowance.signed`, `allowance.codex`, `allowance.next_model`, `allowance.waits`, `allowance.next_day`,
+`allowance.less`, `allowance.taken_back`, `allowance.one`, `allowance.replaced`, `allowance.not_mine`,
+`allowance.no_plan`, `allowance.private`, `allowance.atomic`, `allowance.quota`, `allowance.wake`,
+`allowance.scope`, `allowance.quota_wake`, `allowance.reauth`, `allowance.mail`,
+`allowance.today` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
 
 **R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
 
