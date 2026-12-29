@@ -150,8 +150,7 @@ test('lifecycle.solved: what the owner solved stays for the run until it has loo
   const x = await lab(t);
   const o = await x.lease(false);
   let isSolved = false;
-  const snapshot = () =>
-    Promise.resolve(isSolved ? {} : { challenge: { kind: 'wall', solved: false } });
+  const snapshot = () => Promise.resolve(isSolved ? {} : { challenge: { kind: 'wall', solved: false } });
   Object.assign(o.page ?? {}, { snapshot, isUnsolved: () => Promise.resolve(!isSolved) });
   const { cardId } = await x.browser.byOwner(o);
   isSolved = true;

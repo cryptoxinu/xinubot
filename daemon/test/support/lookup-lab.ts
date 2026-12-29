@@ -231,7 +231,9 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
       store.tx((tx) => {
         const [row] = taskRunsOf(tx, runId);
         const look = row?.look ?? { used: {}, over: [] };
-        writeNote(tx, row ?? assert.fail('no such run'), { look: { ...look, view: look.view ?? newId('crd') } });
+        writeNote(tx, row ?? assert.fail('no such run'), {
+          look: { ...look, view: look.view ?? newId('crd') },
+        });
         const text = mendedFor(tx, () => view, runId, words);
         const thread = tx.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id'];
         tx.putMessage({

@@ -307,7 +307,9 @@ export const openLines = (c: Comparison): string[] => {
 };
 /** Places that nobody was signed in at: what they show is no price of the owner's own account. */
 export function guestText({ groups, task }: Comparison): string[] {
-  const read = groups.flatMap((g) => g.rows.flatMap((r) => (r.offer.account === null ? [r.offer.source] : [])));
+  const read = groups.flatMap((g) =>
+    g.rows.flatMap((r) => (r.offer.account === null ? [r.offer.source] : [])),
+  );
   const names = [...new Set(read)].map((id) => labelOf(task, id));
   return names.length === 0 ? [] : [`Prices for everyone, not signed in: ${names.join(', ')}.`];
 }

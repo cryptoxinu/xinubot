@@ -157,9 +157,18 @@ test('wait.paths', async (t) => {
     await t.test(`the first of several cards that is ${state}, of whichever kind`, async (t) => {
       const x = await engineStart(t);
       const w = await atWork(x);
-      const about = { threadId: w.run.threadId, runId: w.run.id, createdBy: 'engine', labels: NO_LABELS } as const;
+      const about = {
+        threadId: w.run.threadId,
+        runId: w.run.id,
+        createdBy: 'engine',
+        labels: NO_LABELS,
+      } as const;
       const [signIn = '', check = ''] = x.tx((tx) => [
-        tx.putCard({ ...about, kind: 'sign_in', body: { accountId: `acc_${'1'.repeat(26)}`, reason: 'expired' } }),
+        tx.putCard({
+          ...about,
+          kind: 'sign_in',
+          body: { accountId: `acc_${'1'.repeat(26)}`, reason: 'expired' },
+        }),
         tx.putCard({
           ...{ ...about, kind: 'challenge' },
           body: { leaseId: `lse_${'1'.repeat(26)}`, site: 'rondo.example', reason: 'check', pinnedUntil: 9 },

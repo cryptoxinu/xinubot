@@ -100,7 +100,9 @@ function signedIn(t: Pick<Tx, 'prepare'>, account: string): ResumedBy | null {
 function anyOf(t: Pick<Tx, 'prepare'>, cards: string): ResumedBy | null {
   const all = JSON.stringify(cards.split(' '));
   const open = t
-    .prepare("SELECT count(*) AS n FROM cards WHERE state = 'open' AND id IN (SELECT value FROM json_each(?))")
+    .prepare(
+      "SELECT count(*) AS n FROM cards WHERE state = 'open' AND id IN (SELECT value FROM json_each(?))",
+    )
     .get([all]);
   return Number(open?.['n']) < cards.split(' ').length ? 'answer' : null;
 }

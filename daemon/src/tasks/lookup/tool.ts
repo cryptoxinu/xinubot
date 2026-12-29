@@ -396,7 +396,9 @@ export function lookupTool(p: LookupParts): Tool {
     const { challenges } = browser();
     const end = challenges.endOf(waits.cardId);
     if (end !== null) return end === 'solved' ? 'solved' : 'over';
-    const card = p.store().readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([waits.cardId]));
+    const card = p
+      .store()
+      .readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([waits.cardId]));
     return challenges.isWaiting(tab.id) && card?.['state'] === 'open' ? 'open' : 'over';
   }
   /** The place whose card was settled, and one that was solved before one that is over. */
@@ -515,7 +517,9 @@ export function lookupTool(p: LookupParts): Tool {
       if (!again && stillAnswer(rows, row.look?.used[s.id] ?? [], row, whose))
         return result(NONE, {
           ...{ source: s.label, rows: rows.length, seen: seenTime(first.seenAt) },
-          ...{ note: 'These rows still answer the question, so nothing was opened. Go on with the other places.' },
+          ...{
+            note: 'These rows still answer the question, so nothing was opened. Go on with the other places.',
+          },
           ...(whose.note === undefined ? {} : { prices: whose.note }),
         });
       // They are not known any more: when this look fails, no price of before stands in its place.
@@ -552,7 +556,11 @@ export function lookupTool(p: LookupParts): Tool {
       if (page.refusal !== undefined || page.challenge !== undefined) return await shown(w, tab, page, ctx);
       if ((await b.form(b.tabs.view(tab))).signIn === 'form') {
         if (signIn !== undefined)
-          throw ended(w, 'sign_in', `It shows nothing to whoever is not signed in. ${whose.note ?? ''}`.trim());
+          throw ended(
+            w,
+            'sign_in',
+            `It shows nothing to whoever is not signed in. ${whose.note ?? ''}`.trim(),
+          );
         desk.end(w, 'sign_in');
         throw new XinuError(
           'needs_sign_in',
@@ -760,7 +768,10 @@ export function lookupTool(p: LookupParts): Tool {
               description:
                 'True when the words of the owner say that they sign in there or want what their own account gets. False when they say not to sign in. Left out when they say neither',
             },
-            again: { type: 'boolean', description: 'They want it looked up anew, also what was read already' },
+            again: {
+              type: 'boolean',
+              description: 'They want it looked up anew, also what was read already',
+            },
           },
           ['source'],
         ),

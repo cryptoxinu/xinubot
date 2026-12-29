@@ -324,8 +324,7 @@ test('worth-of-a-point: a sum, its currency, a number of points and their progra
         ...offersIn(outlineOf([['Total 150 USD']], TAXES), a),
       ],
       {
-        worthOf: (source, unit) =>
-          worth?.source === source && worth.unit === unit ? worth.worth : null,
+        worthOf: (source, unit) => (worth?.source === source && worth.unit === unit ? worth.worth : null),
       },
     );
   assert.match(

@@ -61,7 +61,10 @@ export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At
         : read !== undefined && read.n > 0
           ? {
               state: 'done',
-              note: `Done · ${counted(read)}${code}${read.isGuest ? ', prices for everyone' : ''}`.slice(0, 80),
+              note: `Done · ${counted(read)}${code}${read.isGuest ? ', prices for everyone' : ''}`.slice(
+                0,
+                80,
+              ),
             }
           : why !== undefined
             ? ofEnd(why, links.get(s.id))
