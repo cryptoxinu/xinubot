@@ -94,7 +94,12 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
         fields: names.map((name) => ({ name, secret: isSecretField(kind, name) })),
         ...(o.labels(ctx.threadId).untrusted ? { outside: true } : {}),
       };
-      const no = notAsked(o.store(), ctx, { kind: 'secret_form', words: why, another });
+      const no = notAsked(o.store(), ctx, {
+        kind: 'secret_form',
+        words: why,
+        body: body as unknown as Json,
+        another,
+      });
       if (no !== null) return Promise.resolve(no);
       const cardId = ctx.cards.create('secret_form', (t) => {
         checkForms(t, ctx.runId);

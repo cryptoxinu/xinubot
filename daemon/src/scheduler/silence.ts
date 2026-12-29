@@ -1,5 +1,6 @@
 import { countingTime } from '../engine/periods.ts';
-import { type Reader, findRun, meta } from '../engine/rows.ts';
+import { type Reader, meta } from '../engine/rows.ts';
+import { beganAll } from '../engine/links.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Run } from '../engine/types.ts';
@@ -36,9 +37,7 @@ function limitOf(r: Reader, run: Run): number {
 }
 
 /** Whether the owner's own order stands behind it: a message of theirs, or a routine that they have put in force. */
-function isOrdered(r: Reader, run: Run): boolean {
-  const root = run.rootId === run.id ? run : findRun(r, run.rootId);
-  if (root === null) return false;
+function isOrdered(r: Reader, root: Run): boolean {
   if (root.automation === undefined) return isFromOwner(r, root);
   const by = findAutomation(r, { bot: root.bot, slug: root.automation })?.authority?.by;
   return by === 'signed' || by === 'full_access';
@@ -47,8 +46,12 @@ function isOrdered(r: Reader, run: Run): boolean {
 /** Whether a run that nobody attends may have an effect outside now (rule 31 of L19). */
 export function mayAct(r: Reader, run: Run, now: number): boolean {
   const last = lastSign(r);
-  if (last !== null && run.mandate === undefined && isOrdered(r, run)) return true;
-  return last !== null && countingTime(r, now) - last <= limitOf(r, run);
+  if (last === null) return false;
+  const root = beganAll(r, run);
+  const away = countingTime(r, now) - last;
+  if (root.mandate !== undefined && away > limitOf(r, root)) return false;
+  if (run.mandate !== undefined) return away <= limitOf(r, run);
+  return root.mandate !== undefined || isOrdered(r, root) || away <= limitOf(r, run);
 }
 
 export const CODE = 'silence_limit';

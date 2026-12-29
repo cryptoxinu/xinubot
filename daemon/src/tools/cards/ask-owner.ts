@@ -77,18 +77,19 @@ export function askOwnerTool(o: {
         return Promise.try(() => askForHelp({ place: o.computers?.() ?? null }, { question }, ctx));
       }
       const { prompt: asked, options, allowFreeText: free = true, missing, another } = args as AskArgs;
-      const no = notAsked(o.store(), ctx, { kind: 'question', words: asked, another });
-      if (no !== null) return Promise.resolve(no);
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
       if (!allowFreeText && options === undefined)
         throw new XinuError('invalid_argument', 'without options the owner needs allowFreeText to answer');
-      const cardId = ctx.cards.create('question', {
+      const body = {
         ...{ prompt, allowFreeText },
         ...(options === undefined ? {} : { options }),
         ...(missing === undefined ? {} : { missing: missing as unknown as Json }),
-      });
+      };
+      const no = notAsked(o.store(), ctx, { kind: 'question', words: prompt, body, another });
+      if (no !== null) return Promise.resolve(no);
+      const cardId = ctx.cards.create('question', body);
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
         wait: FOR_ANSWER,

@@ -1,5 +1,7 @@
-import type { Labels } from '@xinu/proto';
+import type { Json, Labels } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import { beganAll } from '../../engine/links.ts';
+import { automationWork } from '../../engine/registry.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -18,17 +20,23 @@ interface Asked {
   kind: 'question' | 'secret_form' | 'screen_help';
   /** What the card would say. */
   words: string;
+  /** The choices or form are part of the question. */
+  body?: Json;
   /** The run has read what is open, and this is about something else. */
   another?: boolean | undefined;
 }
 const WORDS = { question: 'prompt', secret_form: 'why', screen_help: 'question' } as const;
 /** What earlier times of the same routine have asked in this way and is still open, whoever of its helpers has asked it. */
-function openAsks(r: Reader, runId: string, kind: Asked['kind']): { words: string; labels: Labels }[] {
+function openAsks(
+  r: Reader,
+  runId: string,
+  kind: Asked['kind'],
+): { words: string; body: Json; labels: Labels }[] {
   const began = beganAll(r, readRun(r, runId));
-  if (began.automation === undefined) return [];
+  if (began.automation === undefined || automationWork(r, began)?.isEvent === true) return [];
   return r
     .prepare(
-      `SELECT c.run_id AS id, c.body ->> ? AS words, c.labels FROM cards c JOIN runs r ON r.id = c.run_id
+      `SELECT c.run_id AS id, c.body ->> ? AS words, c.body, c.labels FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE c.state = 'open' AND c.kind = ? AND r.state = 'needs_owner' AND r.needs = 'question' ORDER BY c.rowid`,
     )
     .all([`$.${WORDS[kind]}`, kind])
@@ -36,7 +44,11 @@ function openAsks(r: Reader, runId: string, kind: Asked['kind']): { words: strin
       const other = beganAll(r, readRun(r, String(id)));
       return other.id !== began.id && other.bot === began.bot && other.automation === began.automation;
     })
-    .map((c) => ({ words: String(c['words']), labels: JSON.parse(String(c['labels'])) as Labels }));
+    .map((c) => ({
+      words: String(c['words']),
+      body: JSON.parse(String(c['body'])) as Json,
+      labels: JSON.parse(String(c['labels'])) as Labels,
+    }));
 }
 const REST = 'Do now all that needs no answer, and say in your result what is left.';
 const SAME = `An earlier run of this automation has asked exactly this, and the owner has not answered yet. It is not asked twice. ${REST}`;
@@ -50,7 +62,9 @@ const MOST_SHOWN = 10;
 export const notAsked = (store: Store, ctx: Pick<ToolContext, 'runId'>, q: Asked): ToolResult | null =>
   store.readTx((r) => {
     const open = openAsks(r, ctx.runId, q.kind);
-    const same = open.find((x) => x.words === q.words);
+    const same = open.find(
+      (x) => x.words === q.words && (q.body === undefined || canonicalJson(x.body) === canonicalJson(q.body)),
+    );
     if (same === undefined && (open.length === 0 || q.another === true)) return null;
     if (same !== undefined) return { origin: 'system', content: facts({ status: 'not_asked', note: SAME }) };
     const shown = open.slice(-MOST_SHOWN);

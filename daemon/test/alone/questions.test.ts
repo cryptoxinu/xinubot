@@ -40,9 +40,17 @@ function desk(x: Alone) {
   const rests = async (state: string, begin: () => unknown): Promise<string> => {
     const { length } = runs();
     await begin();
-    await until(`it is ${state}`, () => runs()[length]?.['state'] === state, 60_000).catch(() =>
-      assert.fail(x.why()),
-    );
+    await until(
+      `it is ${state}`,
+      () => {
+        const now = runs()[length]?.['state'];
+        return (
+          now === state || (now !== undefined && !['queued', 'running', 'needs_owner'].includes(String(now)))
+        );
+      },
+      60_000,
+    ).catch(() => assert.fail(x.why()));
+    assert.equal(runs()[length]?.['state'], state, x.why());
     return String(runs()[length]?.['id']);
   };
   return {
@@ -136,9 +144,11 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
     t,
     (seen) => {
       const last = result(seen);
-      if (!last) return asks(`What for ${++n}?`);
+      if (!last) {
+        const options = ++n % 2 === 0 ? ['Savings', 'Everyday'] : ['Home', 'Work'];
+        return asks('Which account?', { options, another: true });
+      }
       if (/status\W+answered/.test(last)) return show(/For \d+/.exec(last)?.[0] ?? 'Hm.');
-      if (last.includes('not_asked')) return asks(`What for ${n}?`, { another: true });
       return says('Done.');
     },
     { rules: () => registerTriggerSource('registered:places', new Feed()) },
@@ -165,7 +175,7 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
   const whole = `has ${MANY} questions for you`;
   await until('one line counts them', () => at.lines('automation_questions').join().includes(whole));
   await at.sent();
-  assert.deepEqual(await at.pushed('question'), ['What for 1?']);
+  assert.deepEqual(await at.pushed('question'), ['Which account?']);
   assert.equal((await at.pushed('notice', 'for you')).length, 1);
   assert.equal(at.lines('automation_questions').length, 1);
 
@@ -189,6 +199,87 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
   );
   await later.sent();
   assert.equal((await later.pushed('notice', 'for you')).length, 1, 'and that makes no sound');
+});
+
+test('alone.choices: identical words can ask the owner to choose from different accounts', async (t) => {
+  let next = 0;
+  const x = await alone(t, (seen) => {
+    if (result(seen)) return says('Done.');
+    const options = next++ === 0 ? ['Home', 'Work'] : ['Savings', 'Everyday'];
+    return asks('Which account?', { options, another: true });
+  });
+  await automationApp(x.d.phone).on(shop());
+  const at = desk(x);
+  await at.comes('needs_owner');
+  await x.due('shop');
+  await x.reaches(
+    'both runs rest',
+    () => at.runs().filter((r) => !['queued', 'running'].includes(String(r['state']))).length === 2,
+  );
+  assert.deepEqual(
+    at.open('question').map((c) => (JSON.parse(String(c['body'])) as { options: string[] }).options),
+    [
+      ['Home', 'Work'],
+      ['Savings', 'Everyday'],
+    ],
+  );
+});
+
+test('alone.forms: the same reason for a different secret still needs its own answer', async (t) => {
+  let next = 0;
+  const x = await alone(t, (seen) => {
+    if (result(seen)) return says('Done.');
+    const fields = next++ === 0 ? ['password'] : ['user', 'password'];
+    const args = { kind: 'login', fields, why: 'Which account?', another: true };
+    return calls({ name: 'tool_call', args: { op: 'call', name: 'ask_secret', operation: 'ask', args } });
+  });
+  await automationApp(x.d.phone).on(shop());
+  const at = desk(x);
+  await at.comes('needs_owner');
+  await at.comes('needs_owner');
+  assert.equal(at.open('secret_form').length, 2);
+});
+
+test('alone.tapped: the version on an old tap identifies the work at upgrade', async (t) => {
+  const x = await alone(t, (seen) => (result(seen) ? says('Done.') : asks('Which account?')));
+  const app = automationApp(x.d.phone);
+  await app.on(shop());
+  await app.run('shop');
+  await until('the question waits', () => desk(x).runs()[0]?.['state'] === 'needs_owner');
+  const work = () =>
+    x.d.rows("SELECT begun_as FROM occurrences WHERE automation = 'shop' AND tapped IS NOT NULL")[0]?.[
+      'begun_as'
+    ];
+  const first = work();
+  assert.equal(typeof first, 'string');
+  x.d.store.tx((tx) =>
+    tx.prepare("UPDATE occurrences SET begun_as = NULL WHERE automation = 'shop'").run([]),
+  );
+  await x.restarts(1000);
+  assert.equal(work(), first);
+});
+
+test('alone.upgrade: a question with no saved work survives a restart but ends on removal', async (t) => {
+  const x = await alone(t, (seen) => (result(seen) ? says('Done.') : asks('Which account?')));
+  await automationApp(x.d.phone).on(shop());
+  const first = await desk(x).comes('needs_owner');
+  x.d.store.tx((tx) => tx.prepare('UPDATE occurrences SET begun_as = NULL WHERE run_id = ?').run([first]));
+  await x.restarts(1000);
+  const { d } = x;
+  await d.phone.pair(d.host.port('pairing').begin().qr);
+  await d.phone.resume();
+  const at = desk(x);
+  assert.equal(x.run(first).state, 'needs_owner');
+  d.store.tx((tx) =>
+    at.versions().remove(tx, ID, { bot: 'primary', by: 'owner', deviceId: d.phone.id, labels: NO_LABELS }),
+  );
+  await until('the old question ends', () => x.run(first).state === 'cancelled').catch(() =>
+    assert.fail(x.why()),
+  );
+  assert.equal(at.open('question').length, 0);
+  await automationApp(d.phone).on(shop());
+  const fresh = await at.comes('needs_owner');
+  assert.equal(at.open('question')[0]?.['run_id'], fresh);
 });
 
 test('alone.outdated: a question ends with the work it was asked for, one line says so, and another time of it changes nothing', async (t) => {

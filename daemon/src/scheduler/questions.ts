@@ -9,7 +9,7 @@ import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { digestFor } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
-import { workOf } from './tag.ts';
+import { tappedOf, workOf } from './tag.ts';
 
 // What the runs of a routine ask the owner. A question lasts until they answer it, so many may stand side by side: they are
 // told of as one, and they end with the work that they were asked for (R-707).
@@ -47,6 +47,25 @@ export interface Outdated {
 }
 const isAsSigned = (r: Reader, s: Stored, a: Automation): boolean =>
   s.authority !== null && digestFor(r, s.bot, a, s.authority.by) === s.approvedDigest;
+
+/** Before 0276 only a tap recorded the version. Keep at least the identity of the routine across a removal and recreation. */
+export function recoverAsks(p: Parts, t: Tx): void {
+  const firing = t.prepare(
+    `SELECT o.id, o.tapped, o.tapped ->> '$[0]' AS own FROM runs x JOIN occurrences o ON o.id = x.occurrence_id
+     WHERE x.id = ? AND o.begun_as IS NULL`,
+  );
+  for (const { id, root } of asking(t)) {
+    const old = firing.get([root]);
+    if (old === undefined) continue;
+    const s = findAutomation(t, id);
+    const a = s === null || old['tapped'] !== tappedOf(s) ? null : inForce(p, t, s);
+    const work =
+      s !== null && a !== null && isAsSigned(t, s, a)
+        ? workOf(s, a)
+        : `routine:${String(old['own'] ?? s?.ownId ?? 'removed')}`;
+    t.prepare('UPDATE occurrences SET begun_as = ? WHERE id = ?').run([work, String(old['id'])]);
+  }
+}
 /** What was asked for a version that does other work, or for a routine that is gone, one entry for each routine. */
 export function outdatedAsks(p: Parts, r: Reader): Outdated[] {
   const begunAs = r.prepare(
@@ -62,7 +81,8 @@ export function outdatedAsks(p: Parts, r: Reader): Outdated[] {
     const now = s === null || a === null ? null : workOf(s, a);
     const runs = all.filter((x) => {
       const work = begunAs.get([x.root])?.['work'];
-      return typeof work === 'string' && work !== now;
+      if (s === null) return true;
+      return typeof work === 'string' && work !== now && work !== `routine:${s.ownId}`;
     });
     if (runs.length === 0) return [];
     return [{ id: first.id, name: a?.name ?? null, runs: runs.map((x) => x.runId) }];

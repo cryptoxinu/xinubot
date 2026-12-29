@@ -5,6 +5,7 @@ import { unattendedGate } from '../../src/policy/registries.ts';
 import { readRun } from '../../src/engine/rows.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
+import { putBot } from '../support/put-bot.ts';
 import { DAY, HOUR, MINUTE, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
 
 // A routine that the owner has set up goes on until they say otherwise (R-707).
@@ -174,11 +175,34 @@ test('goes_on.silence: what the owner put in force acts however long they are aw
   assert.ok(seen.length > 5 && seen.every(Boolean), JSON.stringify(seen));
   await rest();
   assert.deepEqual(lab.notices('silence_limit'), []);
+  lab.b.tx((tx) =>
+    putBot(lab.b, tx, {
+      slug: 'ada',
+      spaces: ['work'],
+      soul: 'Ada compares offers.\n',
+      at: lab.b.clock.now(),
+    }),
+  );
+  const threadId = lab.b.thread('work', 'ada');
+  const helper = lab.b.tx((tx) => {
+    const linkedId = lab.b.port('linkedRuns').begin(tx, {
+      ...{ link: 'handoff', from: last, stepId: 'stp_other', threadId, bot: 'ada' },
+      ...{ space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
+    });
+    const run = readRun(tx, linkedId);
+    assert.equal(run.rootId, linkedId);
+    assert.equal(unattendedGate()?.(run, tx, 'handed'), true);
+    return linkedId;
+  });
   lab.b.tx((x) =>
     x.prepare(`UPDATE automations SET authority = '{"by":"free"}' WHERE slug = 'shop'`).run([]),
   );
   assert.equal(
     lab.b.read((r) => unattendedGate()?.(readRun(r, last), r, 'act')),
+    false,
+  );
+  assert.equal(
+    lab.b.read((r) => unattendedGate()?.(readRun(r, helper), r, 'handed')),
     false,
   );
 });

@@ -82,11 +82,23 @@ test('alarm.named_only: whatever words the owner uses, an alarm is what the bot 
   assert.deepEqual(await kinds(), []);
 });
 
+test('alarm.read_only: asking what a page says leaves its alarm unset', async (t) => {
+  const { x, ask, alarms } = await lab(
+    t,
+    [remind('Take the pills'), says('It is set.'), readsPage(), remind('Renew your pass'), says('Done.')],
+    { tools: [page()] },
+  );
+  await ask('Remind me in 20 minutes to take the pills. Use a real alarm.');
+  await ask('What does the page say?');
+  assert.deepEqual(await alarms(), ['Take the pills']);
+  await x.stop();
+});
+
 test('alarm.ordered: in work that the owner’s message began it is set, whatever was read on the way', async (t) => {
   const { x, ask, back, alarms } = await lab(
     t,
     [
-      ...[readsPage(), remind('Renew your pass'), says('It is set.')],
+      ...[readsPage(), remind('Renew your pass', { alarmWords: 'wake me in time' }), says('It is set.')],
       ...[readsPage(), schedule('alarm_kind', { kind: 'pass', on: true }), says('No.')],
     ],
     { tools: [page()] },
