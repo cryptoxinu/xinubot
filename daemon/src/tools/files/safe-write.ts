@@ -52,7 +52,7 @@ export function requireUnchanged(
 export async function replaceFile(
   real: string,
   data: Uint8Array,
-  o: { old: string | null; folders?: boolean },
+  o: { old: string | null; folders?: boolean; carry?: OwnWrite['carry'] },
 ): Promise<void> {
   const folder = dirname(real);
   if (o.folders === true)
@@ -69,6 +69,7 @@ export async function replaceFile(
     } finally {
       await file.close();
     }
+    if (before !== null) await o.carry?.(real, temporary);
     FAULT: await faultAt('file_after_temp');
     const now = await present(real);
     if ((now?.sha256 ?? null) !== o.old)
@@ -112,6 +113,8 @@ export interface OwnWrite {
   pause?: () => Promise<void>;
   /** Throws when it is over by now. It is asked right before the step, and then nothing has changed. */
   mayGo?: () => void;
+  /** What the old file bears beside its bytes goes to the new one before that stands in its place. */
+  carry?: (from: string, to: string) => Promise<void>;
 }
 
 /**
@@ -142,6 +145,7 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
     } finally {
       await file.close();
     }
+    if (before !== null) await o.carry?.(real, part);
     // Under the name of the temporary file there is never half of one, so what is there is ours or was displaced.
     await rename(part, temporary);
     FAULT: await faultAt('file_after_temp');

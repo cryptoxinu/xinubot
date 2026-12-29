@@ -44,7 +44,7 @@ import {
   touchesNow,
   touchesSame,
 } from './kept-places.ts';
-import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
+import { type OwnWrite, type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { digestOf } from './tree.ts';
 
@@ -127,6 +127,8 @@ export interface KeeperParts {
   guard: Pick<PathGuard, 'resolve'>;
   toTrash: ToTrash;
   publish: Publish;
+  /** What a file bears beside its bytes goes along to the one that replaces it. */
+  carry?: OwnWrite['carry'];
   /** Where copies of what went to the Trash lie. No bot can reach it. */
   folder: string;
   /** For tests. */
@@ -226,7 +228,8 @@ export class KeptFiles {
       (r) => r.movedTo === path && isThing(path, r.thingId),
     );
     try {
-      await replaceOwn(path, next, { ...o, publish: this.#p.publish });
+      const { publish, carry } = this.#p;
+      await replaceOwn(path, next, { ...o, publish, ...(carry && { carry }) });
     } catch (e) {
       const savedAs = e instanceof XinuError ? e.details?.['savedAs'] : undefined;
       if (typeof savedAs === 'string') this.#p.store().tx((t) => void sayBoth(t, o.row, savedAs));

@@ -295,6 +295,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /lock/requests/{id}': 'write',
   'GET /lock/attempts': 'read',
   'POST /lock/attempts/{id}/block': 'write',
+  'POST /lock/attempts/{id}/known': 'write',
   'POST /devices/{id}/drop-approval': 'less',
   'GET /link': 'read',
   'PUT /link/choice': 'write',

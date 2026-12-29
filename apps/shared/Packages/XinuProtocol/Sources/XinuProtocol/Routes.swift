@@ -2615,6 +2615,7 @@ public struct PinAnswer: Codable, Sendable, Equatable {
 
 /// `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.
 public struct LockAnswer: Codable, Sendable, Equatable {
+  public var rev: Int
   public var isOn: Bool
   public var idleMinutes: Int
   public var pausesStanding: Bool
@@ -2624,7 +2625,8 @@ public struct LockAnswer: Codable, Sendable, Equatable {
   public var harmless: [String]
   public var goesOn: [String]
 
-  public init(isOn: Bool, idleMinutes: Int, pausesStanding: Bool, hasPin: Bool, pinRests: Bool, waitUntil: Millis? = nil, harmless: [String], goesOn: [String]) {
+  public init(rev: Int, isOn: Bool, idleMinutes: Int, pausesStanding: Bool, hasPin: Bool, pinRests: Bool, waitUntil: Millis? = nil, harmless: [String], goesOn: [String]) {
+    self.rev = rev
     self.isOn = isOn
     self.idleMinutes = idleMinutes
     self.pausesStanding = pausesStanding
@@ -2760,17 +2762,21 @@ public struct Attempt: Codable, Sendable, Equatable {
   public enum Next: OpenEnum {
     case block
     case unblock
+    case iKnowThem
+    case iDoNotKnowThem
     case revoke
     case changePin
     case stop
     case unknown(String)
 
-    public static let known: [Self] = [.block, .unblock, .revoke, .changePin, .stop]
+    public static let known: [Self] = [.block, .unblock, .iKnowThem, .iDoNotKnowThem, .revoke, .changePin, .stop]
 
     public init(rawValue: String) {
       switch rawValue {
       case "block": self = .block
       case "unblock": self = .unblock
+      case "i_know_them": self = .iKnowThem
+      case "i_do_not_know_them": self = .iDoNotKnowThem
       case "revoke": self = .revoke
       case "change_pin": self = .changePin
       case "stop": self = .stop
@@ -2782,6 +2788,8 @@ public struct Attempt: Codable, Sendable, Equatable {
       switch self {
       case .block: "block"
       case .unblock: "unblock"
+      case .iKnowThem: "i_know_them"
+      case .iDoNotKnowThem: "i_do_not_know_them"
       case .revoke: "revoke"
       case .changePin: "change_pin"
       case .stop: "stop"
@@ -2806,6 +2814,17 @@ public struct BlockRequest: Codable, Sendable, Equatable {
   public init(clientOpId: ClientOpId, blocked: Bool) {
     self.clientOpId = clientOpId
     self.blocked = blocked
+  }
+}
+
+/// Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702).
+public struct KnownRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var known: Bool
+
+  public init(clientOpId: ClientOpId, known: Bool) {
+    self.clientOpId = clientOpId
+    self.known = known
   }
 }
 
@@ -6108,15 +6127,17 @@ public struct EntityPartsQuery: Codable, Sendable, Equatable {
 public struct EntityPart: Codable, Sendable, Equatable {
   public var entityId: EntityId?
   public var name: String
+  public var formerName: String?
   public var audience: Nullable<Slug>
   public var audienceConfirmed: Bool
   public var voicePin: Nullable<Slug>
   public var handles: [EntityHandle]
   public var isUnsure: Bool?
 
-  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
+  public init(entityId: EntityId? = nil, name: String, formerName: String? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
     self.entityId = entityId
     self.name = name
+    self.formerName = formerName
     self.audience = audience
     self.audienceConfirmed = audienceConfirmed
     self.voicePin = voicePin
@@ -6178,11 +6199,13 @@ public struct EntitySplitRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var handles: [String]
   public var seen: EntitiesSeen?
+  public var useFormerName: String?
 
-  public init(clientOpId: ClientOpId, handles: [String], seen: EntitiesSeen? = nil) {
+  public init(clientOpId: ClientOpId, handles: [String], seen: EntitiesSeen? = nil, useFormerName: String? = nil) {
     self.clientOpId = clientOpId
     self.handles = handles
     self.seen = seen
+    self.useFormerName = useFormerName
   }
 }
 
@@ -14291,6 +14314,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/lock/requests/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/lock/attempts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/lock/attempts/{id}/block", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/lock/attempts/{id}/known", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/health-days", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/health-days", auth: .device, approvalKey: nil, mutation: true, transient: false),

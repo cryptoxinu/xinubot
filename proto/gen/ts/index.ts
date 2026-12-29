@@ -1156,7 +1156,7 @@ export interface OwnerUnlock {
   sessionPub: string;
 }
 
-/** How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open. */
+/** How the lock of the apps works. `rev` is the revision shown when the owner made the change. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open. */
 export interface OwnerLock {
   v: 1;
   kind: "lock";
@@ -1164,6 +1164,7 @@ export interface OwnerLock {
   epoch: number;
   deviceId: string;
   nonce: string;
+  rev: number;
   isOn: boolean;
   idleMinutes: number;
   pausesStanding: boolean;
@@ -3589,7 +3590,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "read_codes";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "i_know_them" | "read_codes";
 
 export interface NoticeCard {
   code: string;
@@ -5099,6 +5100,7 @@ export interface PinAnswer {
 
 /** `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
+  rev: number;
   isOn: boolean;
   idleMinutes: number;
   pausesStanding: boolean;
@@ -5147,7 +5149,7 @@ export interface Attempt {
   deviceId?: DeviceId;
   done: string;
   count: number;
-  next: ("block" | "unblock" | "revoke" | "change_pin" | "stop")[];
+  next: ("block" | "unblock" | "i_know_them" | "i_do_not_know_them" | "revoke" | "change_pin" | "stop")[];
 }
 
 export interface AttemptsAnswer {
@@ -5157,6 +5159,12 @@ export interface AttemptsAnswer {
 export interface BlockRequest {
   clientOpId: ClientOpId;
   blocked: boolean;
+}
+
+/** Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702). */
+export interface KnownRequest {
+  clientOpId: ClientOpId;
+  known: boolean;
 }
 
 /** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
@@ -6313,6 +6321,7 @@ export interface EntityPartsQuery {
 export interface EntityPart {
   entityId?: EntityId;
   name: string;
+  formerName?: string;
   audience: Slug | null;
   audienceConfirmed: boolean;
   voicePin: Slug | null;
@@ -6337,6 +6346,7 @@ export interface EntitySplitRequest {
   clientOpId: ClientOpId;
   handles: string[];
   seen?: EntitiesSeen;
+  useFormerName?: string;
 }
 
 export interface EntityVoiceRequest {
@@ -10773,6 +10783,7 @@ export const ROUTES = {
   "POST /lock/requests/{id}": {"method":"POST","path":"/lock/requests/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /lock/attempts": {"method":"GET","path":"/lock/attempts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /lock/attempts/{id}/block": {"method":"POST","path":"/lock/attempts/{id}/block","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /lock/attempts/{id}/known": {"method":"POST","path":"/lock/attempts/{id}/known","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /health-days": {"method":"GET","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /health-days": {"method":"POST","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

@@ -16,6 +16,9 @@ public struct Mutation: Codable, Sendable, Equatable {
     case message, answer, decision, denial, cancel, seen, other
     /// A standing permission is taken back.
     case revoke
+    /// The owner opened the app with their face (R-703). It goes before what they ordered after it, which counts only
+    /// once the daemon knows of it.
+    case opening
 
     /// What ends something. It never waits behind the rest.
     public static let urgent: Set<Kind> = [.cancel, .denial, .revoke]
@@ -94,6 +97,23 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
   }
 
+  /// The opening of the app in which the owner wrote this message or answer.
+  public var session: String? {
+    if case .object(let proof)? = mutation.body["session"], case .string(let id)? = proof["id"] {
+      id
+    } else {
+      nil
+    }
+  }
+  /// Of an opening: its session, as the owner signed it.
+  public var opens: String? {
+    guard case .object(let signed)? = mutation.body["opened"],
+      case .string(let text)? = signed["body"],
+      let said = try? decoded(JSONObject.self, text), case .string(let id)? = said["sessionId"]
+    else { return nil }
+    return id
+  }
+
   /// The blocks of a message that waits.
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.
@@ -111,7 +131,7 @@ public enum OutboxLimits {
   /// Stop and Deny have as much room again, which nothing else can fill, and leave before everything else.
   public static let urgent = 50
   public static let age: Millis = 48 * 60 * 60 * 1000
-  /// A message with files is tried for a day (R-182), as long as the daemon knows them.
+  /// An ordinary message with files is tried for a day (R-182). An order can bring its files again.
   public static let ageWithFiles: Millis = 24 * 60 * 60 * 1000
 }
 
@@ -141,11 +161,12 @@ extension Store {
             """, arguments: [mutation.kind.rawValue, mutation.route])
       }
       try dropRefused(before: mutation, db)
+      if mutation.kind == .opening { return try put(opening: mutation, id: id, at: now, db) }
       let waiting = try Int.fetchOne(
         db,
         sql: """
           SELECT count(*) FROM outbox
-          WHERE state IN ('queued', 'sending', 'held') AND \(urgent) = ?
+          WHERE state IN ('queued', 'sending', 'held') AND \(urgent) = ? AND kind != 'opening'
           """, arguments: [isUrgent])!
       guard waiting < (isUrgent ? OutboxLimits.urgent : OutboxLimits.items) else {
         throw OutboxError.full
@@ -161,6 +182,37 @@ extension Store {
       }
       let names = try mutation.files.flatMap { [$0] + (try partners(of: $0, db)) }
       db.afterNextTransaction { [files] _ in names.forEach(files.settle) }
+    }
+  }
+
+  /// One row for each opening of which an order still waits, and the newest one. So they never fill the list, and an app
+  /// that is opened a hundred times without a connection says it once.
+  private func put(opening: Mutation, id: UUID, at now: Millis, _ db: Database) throws {
+    let named = Set(
+      try XinuStore.outbox(
+        db, where: "kind IN ('message', 'answer') AND state IN ('queued', 'sending', 'held')"
+      ).compactMap(\.session))
+    for old in try XinuStore.outbox(db, where: "kind = 'opening'")
+    where old.state != .sending && !named.contains(old.opens ?? "") {
+      try db.execute(sql: "DELETE FROM outbox WHERE client_op_id = ?", arguments: [old.id])
+    }
+    try put(opening, id: id, at: now, db)
+  }
+
+  /// The daemon does not take this opening. It goes, and with it the proofs that were made in it: what the owner
+  /// ordered goes on without one, as it did before there was a lock.
+  public func drop(opening id: String) async throws {
+    try await db.write { db in
+      guard
+        let opening = try XinuStore.outbox(db, where: "client_op_id = ? AND kind = 'opening'", [id])
+          .first
+      else { return }
+      for item in try XinuStore.outbox(
+        db, where: "kind IN ('message', 'answer') AND state IN ('queued', 'sending')")
+      where item.session != nil && item.session == opening.opens {
+        try prove(item, nil, db)
+      }
+      try db.execute(sql: "DELETE FROM outbox WHERE client_op_id = ?", arguments: [id])
     }
   }
 
@@ -188,15 +240,17 @@ extension Store {
     }
     if namesRevision { body[revisionKey] = .null }
     let hasFiles = mutation.kind == .message && !mutation.files.isEmpty
-    let end = hasFiles ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
+    let keepsOrder =
+      (mutation.kind == .message || mutation.kind == .answer) && body["session"] != nil
+    let end = hasFiles && !keepsOrder ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
     try db.execute(
       sql: """
-        INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
-        VALUES (?, ?, ?, sealed(?), sealed(?), 'queued', ?, ?, ?, ?)
+        INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id, keeps_order)
+        VALUES (?, ?, ?, sealed(?), sealed(?), 'queued', ?, ?, ?, ?, ?)
         """,
       arguments: [
         id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
-        try encoded(body), now, end, mutation.threadId, mutation.cardId,
+        try encoded(body), now, end, mutation.threadId, mutation.cardId, keepsOrder,
       ])
   }
 
@@ -231,7 +285,7 @@ extension Store {
         sql: """
           SELECT \(outboxColumns) FROM outbox WHERE state IN ('queued', 'sending')
             AND (epoch = ? OR kind = 'revoke') \(filter)
-          ORDER BY \(urgent) DESC, n
+          ORDER BY \(urgent) DESC, kind = 'opening' DESC, n
           """, arguments: [epoch])
       var held: Set<ThreadId?> = []
       var next: OutboxItem?
@@ -319,20 +373,59 @@ extension Store {
       body.removeValue(forKey: "session")
       try db.execute(
         sql: """
-          UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?)
-          WHERE client_op_id = ?
+          UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?), keeps_order = 1
+          WHERE client_op_id = ? AND kind = 'message' AND state IN ('queued', 'sending')
           """,
         arguments: [ErrorCode.needsApproval.rawValue, encoded(body), id])
     }
   }
 
-  /// The owner has opened the app: what waited for that goes now, oldest first.
-  public func ownerIsHere() async throws {
+  /// The owner has opened the app: what waited for that goes now, oldest first. `proof` is made with the key of this
+  /// opening, over the words that wait. Nil: it goes without one. `only`: of all that waits just this one.
+  /// Renew old proofs only before a first try. After a lost answer the same bytes must travel again.
+  public func ownerIsHere(
+    only id: String? = nil, renewingBefore cutoff: Millis? = nil,
+    proving proof: @escaping @Sendable (OutboxItem) throws -> JSONValue? = { _ in nil }
+  ) async throws {
     try await db.write { db in
-      try db.execute(
-        sql: "UPDATE outbox SET last_error = NULL WHERE state = 'queued' AND last_error = ?",
-        arguments: [ErrorCode.needsApproval.rawValue])
+      for item in try XinuStore.outbox(db, where: "state = 'queued' AND keeps_order = 1")
+      where id == nil || item.id == id {
+        if !item.waitsForOwner {
+          guard let cutoff, case .object(let session)? = item.mutation.body["session"],
+            case .integer(let at)? = session["at"], at < Int64(cutoff)
+          else { continue }
+        }
+        try prove(item, proof(item), db)
+      }
     }
+  }
+
+  /// It goes without a proof from here on, and without a word of its way, which an older daemon does not know either.
+  /// False when it had neither.
+  public func unprove(_ id: String) async throws -> Bool {
+    try await db.write { db in
+      guard
+        let item = try XinuStore.outbox(
+          db, where: "client_op_id = ? AND kind IN ('message', 'answer')", [id]
+        )
+        .first,
+        item.mutation.body["session"] != nil || item.mutation.body["way"] != nil
+      else { return false }
+      try prove(item, nil, namesWay: false, db)
+      return true
+    }
+  }
+
+  private func prove(
+    _ item: OutboxItem, _ proof: JSONValue?, namesWay: Bool = true, _ db: Database
+  ) throws {
+    var body = item.mutation.body
+    body["session"] = proof
+    if !namesWay { body["way"] = nil }
+    try db.execute(
+      sql:
+        "UPDATE outbox SET state = 'queued', last_error = NULL, body = sealed(?) WHERE client_op_id = ?",
+      arguments: [encoded(body), item.id])
   }
 
   /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
@@ -365,6 +458,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE kind = 'decision' AND state IN ('queued', 'sending', 'held');
+          DELETE FROM outbox WHERE kind = 'opening';
           UPDATE outbox SET state = 'held' WHERE state = 'sending' AND kind != 'revoke';
           UPDATE link SET needs_snapshot = 1;
           """)
@@ -416,7 +510,10 @@ extension Store {
   }
 
   public func discard(_ id: String) async throws {
-    try await db.write { try removeWaiting(where: "client_op_id = ?", [id], $0) }
+    try await db.write {
+      try removeWaiting(
+        where: "client_op_id = ? AND state NOT IN ('sending', 'accepted')", [id], $0)
+    }
   }
 
   /// Takes a message back that no try has begun to send, and puts it into the composer in the same step, before what is
