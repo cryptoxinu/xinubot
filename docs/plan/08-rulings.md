@@ -8422,6 +8422,10 @@ or a link at that name does not count: it says nothing about the file, so the co
 6. **Honest about age.** A forecast is fresh for 30 minutes. When the service is silent the last one counts for 6 hours, and
    the answer says how old it is. For a place of the owner's phone there is no last one (R-589, point 5).
 7. **Units** follow the owner's word, which is kept with the switch, else the time zone of the phone.
+8. **Exchange rates: the daily list of the European Central Bank** (CHANGES 2176, 28 December 2026). Free, without a key, and
+   to be used by anybody who names the source. It is asked only when the owner wants one sum over several currencies, with a
+   switch of its own, `Daily exchange rate`. Everybody gets the same file, so no amount, no currency and no name leaves. The
+   answer names the day of the rates; without them the sums stay per currency.
 
 Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
 `lookups.live_set`.

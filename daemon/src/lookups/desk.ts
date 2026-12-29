@@ -28,6 +28,8 @@ export interface Question<T extends Json> extends Asker {
   freshMs: number;
   /** So old it may be when the service does not answer. Whoever shows it says how old it is. */
   keepMs: number;
+  /** The answer is no JSON: `read` gets its text. */
+  isText?: true;
   /** Takes out of the answer what is needed, and throws at one that is not what it should be. */
   read(answer: unknown): T;
 }
@@ -110,7 +112,7 @@ export class LookupDesk {
     }
     let value: T;
     try {
-      value = q.read(JSON.parse(text));
+      value = q.read(q.isText === true ? text : JSON.parse(text));
     } catch {
       breaker.report(name, 'server');
       throw new XinuError('tool_failed', `the answer of ${asks} cannot be read`);

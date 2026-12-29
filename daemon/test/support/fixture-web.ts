@@ -82,7 +82,10 @@ const MAKERS = ['api.lifx.com', 'api.smartthings.com'];
 /** Where the bots of Telegram are asked (`fake-telegram`). */
 const CHATS = ['api.telegram.org'];
 /** The public services that ask for no account (`lookup-answers`). */
-const OPEN_SERVICES = ['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'];
+const OPEN_SERVICES = [
+  ...['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'],
+  'www.ecb.europa.eu',
+];
 
 let made: { key: string; cert: string } | null = null;
 /** One certificate for all names of a test process, and for this Mac. Its key is gone with the process. */

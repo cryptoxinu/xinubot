@@ -8,6 +8,7 @@ import { LookupDesk } from './desk.ts';
 import type { LookupParts } from './parts.ts';
 import { PlaceFinder } from './places/finder.ts';
 import { PLACES_TOOL, placesTool, websitesIn } from './places/tool.ts';
+import { ratesPort } from './rates.ts';
 import { type Service, openDescriptors } from './services.ts';
 import { forecastPort } from './weather/forecast.ts';
 import { WEATHER_TOOL, weatherTool } from './weather/tool.ts';
@@ -15,7 +16,7 @@ import { WEATHER_TOOL, weatherTool } from './weather/tool.ts';
 /** The public search of OpenStreetMap asks for at most one question a second. */
 const GAPS = { places: 1100 };
 
-/** The weather, and places with their opening hours: public services that ask for no account (R-590). */
+/** The weather, places with their opening hours, and the exchange rates of the day: public services that ask for no account (R-590). */
 export function lookupsModule(): DaemonModule {
   return {
     name: 'lookups',
@@ -35,6 +36,7 @@ export function lookupsModule(): DaemonModule {
       });
       const forecast = forecastPort(desk, () => isOn('weather'));
       h.provide('forecast', forecast);
+      h.provide('dayRates', ratesPort({ store, services, desk }));
       const parts: LookupParts = {
         ...{ store, services },
         labels: () => h.port('labels'),
