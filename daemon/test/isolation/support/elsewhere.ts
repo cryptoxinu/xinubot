@@ -31,6 +31,7 @@ export const PROVEN: Readonly<Record<string, readonly Proof[]>> = {
     { file: 'daemon/test/backup/destination.test.ts', names: ['claim.two_hosts', 'a folder of another key'] },
     { file: 'daemon/test/restore/refusals.test.ts', names: ['a folder with data', 'another key'] },
     { file: 'daemon/test/restore/crash.test.ts', names: ['restore.crash_matrix'] },
+    { file: 'daemon/test/restore/crash-after.test.ts', names: ['restore.crash_matrix'] },
     { file: 'daemon/test/restore/purge-daemon.test.ts', names: ['restore.purged'] },
   ],
   'ST-163': [{ file: `${MAC}/WardenTests.swift`, names: ['warden.disk'] }],

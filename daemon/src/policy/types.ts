@@ -430,7 +430,11 @@ export interface TrustFeed {
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */
 export interface LabelStore {
-  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  /**
+   * `by`: what brought it to the run as an input, where no step of a tool stands for it. It is named among the sources also
+   * when the thread had these marks before, so that it can be told what this run has read.
+   */
+  add(t: Tx, threadId: string, l: Labels, stepId: string, by?: string): void;
   read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
   startSession(t: Tx, threadId: string, carried: Labels): void;
 }

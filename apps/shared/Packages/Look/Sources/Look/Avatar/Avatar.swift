@@ -22,6 +22,8 @@ public struct Avatar: View {
 
   /// The size below which a bot that only breathes holds still.
   private static let breathes: CGFloat = 72
+  /// The small copy of a picture has 256 pixels a side: enough up to here on a screen with three pixels a point.
+  private static let small: CGFloat = 85
   /// It grows with the text, and no further than this.
   public static let mostGrowth: CGFloat = 1.5
 
@@ -40,14 +42,17 @@ public struct Avatar: View {
   }
 
   /// A verified draft is ready in the first frame, even if the same digest failed to load earlier.
-  var pictureToLoad: String? { preview == nil ? look.picture : nil }
+  var pictureToLoad: String? {
+    guard preview == nil else { return nil }
+    return side <= Self.small ? look.smallest : look.picture
+  }
 
   public var body: some View {
     let holds = holdStill || reduceMotion
     let moves =
       (state.movesEverywhere || ((isHead || base >= Self.breathes) && state != .asleep))
       && isSeen && phase != .background && !holds && !savesPower
-    let picture = preview ?? (loaded?.digest == look.picture ? loaded?.image : nil)
+    let picture = preview ?? (isStanding ? loaded?.image : nil)
     MovingFigure(look: look, picture: picture, state: state, moves: moves, holds: holds)
       .frame(width: side, height: side)
       .accessibilityHidden(true)
@@ -58,8 +63,12 @@ public struct Avatar: View {
           return
         }
         guard loaded?.digest != digest else { return }
-        loaded = nil
-        let image = await pictures?.load(digest)
+        // The other size of the same picture stays until this one is there.
+        if !isStanding { loaded = nil }
+        var image = await pictures?.load(digest)
+        if image == nil, let whole = look.picture, whole != digest, !Task.isCancelled {
+          image = await pictures?.load(whole)
+        }
         guard !Task.isCancelled else { return }
         loaded = image.map { (digest, $0) }
         missing?.wrappedValue = image == nil
@@ -70,6 +79,11 @@ public struct Avatar: View {
         NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
           .receive(on: RunLoop.main)
       ) { _ in savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
+  }
+
+  private var isStanding: Bool {
+    guard let loaded, look.picture != nil else { return false }
+    return loaded.digest == look.picture || loaded.digest == look.small
   }
 
   private var side: CGFloat { min(grown, base * Self.mostGrowth) }
@@ -141,6 +155,9 @@ private struct MovingFigure: View {
   let holds: Bool
   @State private var stance = Stance()
 
+  /// The ring around a picture has four like quarters, so every bot with a picture turns by one of them.
+  private var step: Double? { picture == nil ? look.shape.step : 90 }
+
   /// After this the movement of a finished run is over, and the clock can stop.
   private static let finished = 0.7
   /// Breathing is slow, so half of the frames show the same.
@@ -156,11 +173,11 @@ private struct MovingFigure: View {
     ) { context in
       AvatarFigure(
         look: look, isAsleep: state == .asleep,
-        pose: stance.pose(state, at: context.date, step: look.shape.step, moves: moves),
+        pose: stance.pose(state, at: context.date, step: step, moves: moves),
         picture: picture)
     }
     .onChange(of: state) { old, _ in
-      stance.turns(from: old, at: Date(), step: look.shape.step, moves: moves, holds: holds)
+      stance.turns(from: old, at: Date(), step: step, moves: moves, holds: holds)
     }
     .onAppear { if moves { stance.began = Date() } }
     .onChange(of: moves) { _, moves in if moves, !stance.isChanging { stance.began = Date() } }
@@ -179,6 +196,8 @@ public struct AvatarFigure: View {
   private let isAsleep: Bool
   private let pose: Pose
   private let picture: Image?
+  /// Grey alone would not tell a picture that has no colours from one of a bot that is awake.
+  private static let asleep = 0.55
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
 
@@ -199,11 +218,19 @@ public struct AvatarFigure: View {
       let unit = min(place.size.width, place.size.height) / AvatarShape.box
       ZStack {
         if let picture {
-          // Turn only the frame. A face stays upright even when its shape turns by whole steps.
+          // Only the ring turns. A face stays upright.
+          let disc = PictureDisc(pose: pose)
+          let side = PictureDisc.radius(pose) * 2 * unit
           picture.resizable().scaledToFill()
+            .frame(width: side, height: side)
             .frame(width: place.size.width, height: place.size.height)
             .grayscale(isAsleep ? 1 : 0)
-            .mask { BodyShape(shape: shape).rotationEffect(.degrees(pose.turn)) }
+            .clipShape(disc)
+            .overlay { disc.stroke(Tint.hairline, lineWidth: 1) }
+            .opacity(isAsleep ? Self.asleep : 1)
+            .scaleEffect(pose.growth)
+          PictureRing(pose: pose)
+            .fill(contrast == .increased ? Tint.ink : look.colour.body)
             .scaleEffect(pose.growth)
         } else {
           BodyShape(shape: shape)
@@ -229,6 +256,74 @@ private struct BodyShape: Shape {
     shape.path.applying(
       CGAffineTransform(
         scaleX: rect.width / AvatarShape.box, y: rect.height / AvatarShape.box))
+  }
+}
+
+/// The owner's picture stands in a circle, and makes room for the ring that says what the bot does.
+private struct PictureDisc: Shape {
+  let pose: Pose
+
+  /// Of the ring with the room inside it. All lengths are in the box of 100.
+  static let outer: CGFloat = 45
+  private static let room: CGFloat = 10
+
+  static func radius(_ pose: Pose) -> CGFloat { outer - room * pose.ring }
+
+  func path(in rect: CGRect) -> Path {
+    let disc = Path(circle: Self.radius(pose))
+    return (pose.dot > 0 ? disc.subtracting(PictureRing.dot(pose, wider: PictureRing.space)) : disc)
+      .applying(.box(rect))
+  }
+}
+
+/// Whole when the bot has something for the owner, in four pieces while it works or waits.
+private struct PictureRing: Shape {
+  let pose: Pose
+
+  private static let width: CGFloat = 6
+  static let space: CGFloat = 3
+
+  /// Up and to the right, where a phone puts what is new.
+  static func dot(_ pose: Pose, wider: CGFloat = 0) -> Path {
+    let away = (PictureDisc.outer - width / 2) / 2.squareRoot()
+    return Path(circle: 10 * pose.dot + wider, at: CGPoint(x: 50 + away, y: 50 - away))
+  }
+
+  func path(in rect: CGRect) -> Path {
+    guard pose.ring > 0 else { return Path() }
+    let line = Self.width * pose.ring
+    var arcs = Path()
+    for quarter in 0..<4 {
+      let start = Double(quarter) * 90 + pose.turn + pose.gap / 2
+      let from = Angle.degrees(start)
+      arcs.move(
+        to: CGPoint(
+          x: 50 + (PictureDisc.outer - line / 2) * cos(from.radians),
+          y: 50 + (PictureDisc.outer - line / 2) * sin(from.radians)))
+      arcs.addArc(
+        center: CGPoint(x: 50, y: 50), radius: PictureDisc.outer - line / 2, startAngle: from,
+        endAngle: .degrees(start + 90 - pose.gap), clockwise: false)
+    }
+    var path = arcs.strokedPath(StrokeStyle(lineWidth: line, lineCap: .round))
+    if pose.dot > 0 {
+      path = path.subtracting(Self.dot(pose, wider: Self.space)).union(Self.dot(pose))
+    }
+    return path.applying(.box(rect))
+  }
+}
+
+extension Path {
+  fileprivate init(circle radius: CGFloat, at centre: CGPoint = CGPoint(x: 50, y: 50)) {
+    self.init(
+      ellipseIn: CGRect(
+        x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius))
+  }
+}
+
+extension CGAffineTransform {
+  /// From the box of 100 into the place where it is drawn.
+  fileprivate static func box(_ rect: CGRect) -> CGAffineTransform {
+    CGAffineTransform(scaleX: rect.width / AvatarShape.box, y: rect.height / AvatarShape.box)
   }
 }
 
