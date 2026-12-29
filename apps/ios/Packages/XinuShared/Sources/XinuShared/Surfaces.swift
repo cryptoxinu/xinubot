@@ -26,7 +26,7 @@ public enum WidgetSurface: String, CaseIterable, Sendable {
   }
 }
 
-/// A bot as a widget draws it, without its picture.
+/// A bot as a widget draws it. The picture itself lies beside the files (`SharedFolder.picture`).
 public struct ShownBot: Codable, Sendable, Equatable {
   public let slug: Slug
   public let name: String
@@ -39,7 +39,9 @@ public struct ShownBot: Codable, Sendable, Equatable {
   public init(_ bot: BotRecord) { self.init(slug: bot.slug, name: bot.name, look: bot.look) }
 
   public var face: BotFace {
-    BotFace(slug: slug, name: name, shape: look?.shape, colour: look?.colour)
+    BotFace(
+      slug: slug, name: name, shape: look?.shape, colour: look?.colour,
+      picture: look?.gone == true ? nil : look?.picture, small: look?.small)
   }
 }
 
@@ -138,6 +140,45 @@ extension SharedFolder {
   public func remove(_ surface: WidgetSurface) throws {
     guard written.contains(surface) else { return }
     try FileManager.default.removeItem(at: file(surface))
+  }
+}
+
+/// The pictures of the bots that a widget shows, small and each once. They are as locked as the files.
+extension SharedFolder {
+  private var pictures: URL { root.appending(path: "bot-pictures") }
+
+  private func file(of picture: Sha256) -> URL? {
+    guard picture.wholeMatch(of: /[a-f0-9]{64}/) != nil else { return nil }
+    return pictures.appending(path: "\(picture).jpg")
+  }
+
+  /// Nil when the app laid none there, and while the phone is locked. The widget then shows the drawn face.
+  public func picture(_ digest: Sha256) -> Data? {
+    file(of: digest).flatMap { try? Data(contentsOf: $0) }
+  }
+
+  public func holds(_ picture: Sha256) -> Bool {
+    file(of: picture).map {
+      FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
+    } ?? false
+  }
+
+  public func keep(_ picture: Data, as digest: Sha256) throws {
+    guard let file = file(of: digest) else { return }
+    try FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+    try picture.write(to: file, options: [.atomic, .completeFileProtection])
+    try file.keptFromBackup()
+  }
+
+  /// One that no widget shows any more goes at once.
+  public func keepOnly(_ wanted: Set<Sha256>) throws {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: pictures.path(percentEncoded: false)) else { return }
+    guard !wanted.isEmpty else { return try manager.removeItem(at: pictures) }
+    for file in try manager.contentsOfDirectory(at: pictures, includingPropertiesForKeys: nil)
+    where !wanted.contains(file.deletingPathExtension().lastPathComponent) {
+      try manager.removeItem(at: file)
+    }
   }
 }
 

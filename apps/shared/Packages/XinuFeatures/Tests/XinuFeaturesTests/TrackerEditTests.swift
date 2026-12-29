@@ -239,6 +239,11 @@ import XinuSync
     #expect(money("1,234.50 EUR", english) == .value(TrackerRows.money(123_450, "EUR")))
     #expect(money("1.234,50 eur", german) == .value(TrackerRows.money(123_450, "EUR")))
     #expect(money("-3", english, was: "USD") == .value(TrackerRows.money(-300, "USD")))
+    // One way of writing it, in the table and on the page of a row.
+    let shownThere = TrackerWords.value(TrackerRows.money(-123_450, "EUR"), amount)
+    #expect(shownThere == TrackerMoney(minor: -123_450, currency: "EUR").written())
+    #expect(TrackerMoney(minor: 123_450, currency: "EUR").written(english) == "€1,234.50")
+    #expect(TrackerMoney(minor: 1_500, currency: "JPY").written(english) == "¥1,500")
     for wrong in ["12", "12.345 EUR", "1.5 JPY", "EUR 1 USD", "12,34 EUR", "many EUR"] {
       guard case .problem = money(wrong, english) else {
         Issue.record("\(wrong) was taken")

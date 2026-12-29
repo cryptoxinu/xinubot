@@ -126,7 +126,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   return {
     ...h,
-    ...{ talk, tool, rules, opens, fresh, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    ...{ talk, tool, rules, opens, fresh, wrote, readsWith, cards, last, ctxOf, effectOf, thread: THREAD },
     /** The owner writes. True: code has answered, and no model is asked. */
     says(words: string, o: { at?: ReturnType<typeof wrote>; space?: string } = {}): boolean {
       const { at = wrote(words) } = o;

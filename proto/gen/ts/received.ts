@@ -1256,6 +1256,7 @@ export interface BotLook {
   shape: string;
   colour: string;
   picture?: Sha256;
+  small?: Sha256;
   gone?: boolean;
 }
 
@@ -4590,6 +4591,7 @@ export interface ProposalResolveRequest {
   scope?: string;
   confirmReplace?: boolean;
   drop?: string[];
+  records?: RecordId[];
   authority?: OwnerSigned;
 }
 
@@ -4769,13 +4771,13 @@ export interface EntitiesQuery {
   into?: EntityId;
 }
 
-/** Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none. */
+/** Where the name or an address of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. One of which nobody wrote it down has none. */
 export type EntityNameSource = "owner" | "address_book" | "bot" | "message" | "unknown";
 
-/** The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. */
+/** The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. both_given: the owner gave each of the two its name, so they are asked which one stands, and name is that of into. */
 export interface EntityJoined {
   name: string;
-  because: "address" | "source" | "first" | "unknown";
+  because: "address" | "source" | "first" | "both_given" | "unknown";
 }
 
 export interface EntityPerson {
@@ -4789,6 +4791,13 @@ export interface EntityPerson {
   handles: EntityHandle[];
   state: string;
   joined?: EntityJoined;
+  withoutAddress?: EntityBare[];
+}
+
+/** Somebody of whom no address is known, only the name. */
+export interface EntityBare {
+  entityId: EntityId;
+  name: string;
 }
 
 /** An organisation or a place. It has a name and nothing to join, to split or to write to. */
@@ -4818,6 +4827,8 @@ export interface EntityHandle {
   kind: string;
   value: string;
   accountId?: string;
+  from?: EntityNameSource;
+  old?: boolean;
 }
 
 export interface EntityPartsQuery {
@@ -4832,6 +4843,7 @@ export interface EntityPart {
   audienceConfirmed: boolean;
   voicePin: Slug | null;
   handles: EntityHandle[];
+  isUnsure?: boolean;
 }
 
 /** What a split of these addresses would make, word for word. Nothing is changed. */
@@ -4844,6 +4856,7 @@ export interface EntityMergeRequest {
   clientOpId: ClientOpId;
   from: EntityId;
   seen?: EntitiesSeen;
+  name?: "into" | "from" | "unknown";
 }
 
 export interface EntitySplitRequest {
@@ -4925,6 +4938,7 @@ export interface RecordWritten {
   id: RecordId;
   rev: number;
   change: "added" | "changed" | "unchanged" | "removed" | "unknown";
+  left?: number;
 }
 
 /** was and now: the two values in words. */
@@ -7061,7 +7075,7 @@ export interface DocsCancelled {
   ended: boolean;
 }
 
-/** photo: keep a bot photo in one frame and omit takenAt. By default a long screenshot is laid out in columns for a model. */
+/** photo: the picture of a bot, cut to the square around the face in it, or else around what is seen first, in two sizes and without takenAt. By default a long screenshot is laid out in columns for a model. */
 export interface MediaConvertParams {
   blob: Sha256;
   photo?: boolean;
@@ -7078,7 +7092,7 @@ export interface MediaTextParams {
   page?: number;
 }
 
-/** A JPEG for a model or a bot photo, at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF. */
+/** A JPEG for a model, at most 1,568 pixels long, or the square of a bot photo, at most 828, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF. */
 export interface MediaCopy {
   blob: Sha256;
   size: number;
@@ -7086,6 +7100,13 @@ export interface MediaCopy {
   height: number;
   takenAt?: string;
   pages?: number;
+  small?: MediaSmall;
+}
+
+/** The same picture for the small places, at most 256 pixels wide. It lies beside the large one in the same way. */
+export interface MediaSmall {
+  blob: Sha256;
+  size: number;
 }
 
 /** The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. careful: false when only the quick reader has answered, which misses words; then nothing may be concluded from what is not there. */
@@ -9426,6 +9447,7 @@ export interface ReceivedTypes {
   "EntityNameSource": EntityNameSource;
   "EntityJoined": EntityJoined;
   "EntityPerson": EntityPerson;
+  "EntityBare": EntityBare;
   "EntityOther": EntityOther;
   "EntitiesAnswer": EntitiesAnswer;
   "EntitySeen": EntitySeen;
@@ -9728,6 +9750,7 @@ export interface ReceivedTypes {
   "MediaPageParams": MediaPageParams;
   "MediaTextParams": MediaTextParams;
   "MediaCopy": MediaCopy;
+  "MediaSmall": MediaSmall;
   "MediaText": MediaText;
   "MediaHearParams": MediaHearParams;
   "MediaLine": MediaLine;

@@ -121,6 +121,38 @@ test('trips.zones: two stays over the date line are compared at one moment and n
   );
 });
 
+test('trips.zones: a night that the calendar shows twice is two nights, and each of them needs a bed', () => {
+  const [AKL, HNL] = ['Pacific/Auckland', 'Pacific/Honolulu'];
+  const fly = (start: [string, string], end: [string, string]): Segment =>
+    segment({ kind: 'flight', provider: 'Blue Air', start: when(...start), end: when(...end) });
+  const room = (from: string, to: string, zone: string): Segment =>
+    segment({ kind: 'hotel', start: when(`${from}T00:00`, zone), end: when(`${to}T00:00`, zone) });
+  const whole = (beds: Segment[]): string[] =>
+    problems([
+      fly(['2027-05-07T08:00', 'Australia/Sydney'], ['2027-05-07T13:00', AKL]),
+      // Out on the morning of the 11th, and in on the evening of the 10th.
+      fly(['2027-05-11T09:00', AKL], ['2027-05-10T18:00', HNL]),
+      fly(['2027-05-13T10:00', HNL], ['2027-05-13T18:00', 'America/Los_Angeles']),
+      ...beds,
+    ]);
+  const [kauri, palm] = [room('2027-05-07', '2027-05-11', AKL), room('2027-05-10', '2027-05-13', HNL)];
+  assert.deepEqual(whole([kauri, palm]), []);
+  const missing = ['No place to sleep in the night from 10 May to 11 May.'];
+  assert.deepEqual(whole([kauri, room('2027-05-11', '2027-05-13', HNL)]), missing);
+  assert.deepEqual(whole([room('2027-05-07', '2027-05-10', AKL), palm]), missing);
+  // The other way a date is left out, and no night of it is missing.
+  assert.deepEqual(
+    problems([
+      fly(['2027-05-07T08:00', 'America/Los_Angeles'], ['2027-05-07T11:00', HNL]),
+      room('2027-05-07', '2027-05-10', HNL),
+      fly(['2027-05-10T10:00', HNL], ['2027-05-11T17:00', AKL]),
+      room('2027-05-11', '2027-05-13', AKL),
+      fly(['2027-05-13T10:00', AKL], ['2027-05-13T13:00', 'Australia/Sydney']),
+    ]),
+    [],
+  );
+});
+
 test('trips.desk: closing follows the local clock through both clock changes and midnight', () => {
   const desk = (landing: string, pickup: string, hours = '08:00 - 20:00') => {
     const plane = { ...back, start: null, end: when(landing, NY) };

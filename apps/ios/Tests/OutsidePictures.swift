@@ -2,7 +2,9 @@ import Foundation
 import Look
 import SwiftUI
 import Testing
+import UIKit
 import XinuProtocol
+import XinuSigning
 
 @testable import XinuShared
 
@@ -93,6 +95,39 @@ import XinuProtocol
         view(.example, isWide: true)
         view(ShownViews(views: []), isWide: true)
       }.padding(16), "widget-view", size: size)
+  }
+
+  /// The owner's own picture of a bot, which the app laid beside the files, in every place that shows a bot.
+  @Test(arguments: sizes) func botWithAPicture(_ size: DynamicTypeSize) throws {
+    let folder = SharedFolder(
+      root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: folder.root) }
+    let side = CGSize(width: 96, height: 96)
+    let photo = UIGraphicsImageRenderer(size: side).pngData { page in
+      UIColor.systemOrange.setFill()
+      page.fill(CGRect(origin: .zero, size: side))
+      UIColor.systemIndigo.setFill()
+      page.cgContext.fillEllipse(in: CGRect(x: 28, y: 20, width: 40, height: 40))
+      page.fill(CGRect(x: 20, y: 64, width: 56, height: 32))
+    }
+    let digest = sha256Hex(photo)
+    try folder.keep(photo, as: digest)
+    let bot = ShownBot(
+      slug: "poppy", name: "Poppy",
+      look: BotLook(shape: "egg", colour: "tomato", picture: digest, small: digest))
+    let views = ShownViews(views: [
+      .init(id: "1", title: "Dinners this week", bot: bot, thread: "", card: "")
+    ])
+    expectAlike(
+      VStack(spacing: 22) {
+        HStack(spacing: 22) {
+          needs(NeedsYou(entries: [.init(bot: bot, kind: .approval)]))
+          needs(
+            NeedsYou(entries: [.init(bot: bot, kind: .draft), .init(bot: .atlas, kind: .question)]))
+        }
+        view(views, isWide: true)
+        view(views)
+      }.padding(16).environment(\.pictureFolder, folder), "widget-picture", size: size)
   }
 
   // MARK: A followed run
