@@ -9,6 +9,7 @@ import { findRow } from '../../src/connections/rows.ts';
 import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
+import { documentsModule } from '../../src/documents/module.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
@@ -20,7 +21,9 @@ import { textOf as sealedText, wrapOf } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import { mayConnect } from './mail-daemon.ts';
+import { PlainRunner } from '../documents/support/runner.ts';
 import { plainRunner } from './plain-runner.ts';
+import { ON_MAC } from './sandbox-lab.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { filesIn, withTables } from './spellings.ts';
 import { fakeTool, words } from './tool-start.ts';
@@ -185,6 +188,8 @@ export async function useLab(
     channel?: FixtureChannel;
     /** The Messages of the Mac, with invented texts. */
     messages?: InventedTexts;
+    /** Files are read and filled in, by a plain child where there is no sandbox. */
+    documents?: true;
     /** A shop that the test plays. */
     checkout?: CheckoutOptions;
   } = {},
@@ -230,16 +235,18 @@ export async function useLab(
           swap: (m, root) =>
             m.name === 'core-shell' && o.sandbox === undefined
               ? coreShellModule({ folder: root, runner: plainRunner })
-              : m.name === 'vault_use'
-                ? vaultUseModule({
-                    ...{ isOpen: o.isOpen ?? true, fill: played(page) },
-                    ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
-                  })
-                : m.name === 'credentials_codes' && o.texts !== undefined
-                  ? withTexts(m, o.texts)
-                  : o.channel === undefined
-                    ? m
-                    : withInvented(m, o.channel),
+              : m.name === 'documents' && o.documents === true && ON_MAC.skip
+                ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+                : m.name === 'vault_use'
+                  ? vaultUseModule({
+                      ...{ isOpen: o.isOpen ?? true, fill: played(page) },
+                      ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
+                    })
+                  : m.name === 'credentials_codes' && o.texts !== undefined
+                    ? withTexts(m, o.texts)
+                    : o.channel === undefined
+                      ? m
+                      : withInvented(m, o.channel),
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined

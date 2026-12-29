@@ -153,6 +153,7 @@ const ON: OnRow[] = [
   op('memory.chat', 'session_search.around', 'read', 'L12'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
   op('vault.find', 'vault.find', 'read', 'L82b'),
+  op('vault.show', 'vault.show', 'internal_write', 'L84a'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),

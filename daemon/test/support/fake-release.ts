@@ -33,9 +33,11 @@ const placeOf = (p: VaultPlace): string =>
     ? p.origin
     : p.kind === 'command'
       ? p.prefix.join(' ')
-      : p.account === ''
-        ? ''
-        : p.handle;
+      : p.kind === 'document' || p.kind === 'reader'
+        ? p.name
+        : p.account === ''
+          ? ''
+          : p.handle;
 /** Where the sign-in of a site begins is no part of what is compared. */
 const bare = (p: VaultPlace) => (p.kind === 'site' ? { kind: p.kind, origin: p.origin } : { ...p });
 
@@ -124,6 +126,10 @@ export class FakeReleases {
       throw new VaultRefusal('this does not go there', 'policy_blocked');
     if (use.fields.includes('seed') || (isPaid && use.fields.includes('pin')))
       throw new VaultRefusal('never given out', 'invalid_argument');
+    if (use.fields.includes('file') && (use.fields.length > 1 || use.place.kind !== 'person'))
+      throw new VaultRefusal('a file goes to a person alone', 'policy_blocked');
+    if ((use.place.kind === 'reader') !== (p.content.operation === 'read'))
+      throw new VaultRefusal('this does not go there', 'policy_blocked');
     this.#mayLeave(e.item);
     const all = p.authority === undefined ? this.#always(p, use) : this.#approved(p, use);
     const given = all.filter((f) => use.fields.includes(f.name));

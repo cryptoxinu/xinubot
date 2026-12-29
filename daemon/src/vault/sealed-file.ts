@@ -98,6 +98,16 @@ export function fileInForce(t: Tx, item: string): string | null {
   return typeof row?.['blob'] === 'string' ? row['blob'] : null;
 }
 
+/** How large the file of a version is, by its sealed bytes. */
+export function fileSizeOf(r: Pick<SqlDriver, 'prepare'>, item: string, version: number): number {
+  const row = r
+    .prepare(
+      'SELECT b.size FROM vault_versions v JOIN blobs b ON b.sha256 = v.blob WHERE v.item_id = ? AND v.version = ?',
+    )
+    .get([item, version]);
+  return Math.max(0, Number(row?.['size'] ?? 0) - NONCE - TAG);
+}
+
 /** A version holds its file until it goes itself. */
 export const holdFile = (t: Tx, blob: string): void => addRef(openOf(t).db, blob);
 

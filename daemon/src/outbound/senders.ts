@@ -36,12 +36,20 @@ export const senderOf = (kind: AccountKind): Sender | null => senders.get(kind) 
 export const waysOf = (kind: AccountKind): Pick<Sender, 'canSend' | 'liveTarget' | 'mayLeave'> | null =>
   senders.get(kind) ?? null;
 
-const held = new WeakMap<Action, Uint8Array>();
+/** A file that lies nowhere in the clear: one of the vault, on its way out. */
+export interface HeldFile {
+  name: string;
+  data: Uint8Array;
+}
+const held = new WeakMap<Action, { payload: Uint8Array; files: readonly HeldFile[] }>();
 /** The bytes that were approved, checked against the digest by the engine just before. */
-export const holdBytes = (a: Action, payload: Uint8Array): void => void held.set(a, payload);
+export const holdBytes = (a: Action, payload: Uint8Array, files: readonly HeldFile[] = []): void =>
+  void held.set(a, { payload, files });
+/** What goes with the text beside the attachments of the target. */
+export const filesOf = (a: Action): readonly HeldFile[] => held.get(a)?.files ?? [];
 /** The one place where a sender gets what it sends: the text, with its signature block. */
 export function bytesOf(a: Action): Uint8Array {
-  const payload = held.get(a);
+  const payload = held.get(a)?.payload;
   if (payload === undefined) throw new XinuError('approval_mismatch', 'this action is not being sent');
   return payload;
 }

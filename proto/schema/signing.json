@@ -852,13 +852,36 @@
         "folders": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 4 }
       }
     },
+    "DocumentPlace": {
+      "description": "A copy of a file of this name, which is kept in the vault itself (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "const": "document" },
+        "name": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "ReaderPlace": {
+      "description": "The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "provider", "name"],
+      "properties": {
+        "kind": { "const": "reader" },
+        "provider": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 }
+      }
+    },
     "VaultPlace": {
       "description": "Where an item of the vault may go (R-317).",
       "oneOf": [
         { "$ref": "#/$defs/SitePlace" },
         { "$ref": "#/$defs/PersonPlace" },
         { "$ref": "#/$defs/ServicePlace" },
-        { "$ref": "#/$defs/CommandPlace" }
+        { "$ref": "#/$defs/CommandPlace" },
+        { "$ref": "#/$defs/DocumentPlace" },
+        { "$ref": "#/$defs/ReaderPlace" }
       ]
     },
     "CardLimit": {

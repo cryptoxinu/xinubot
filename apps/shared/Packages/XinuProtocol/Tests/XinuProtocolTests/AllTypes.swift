@@ -132,6 +132,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "PersonPlace": PersonPlace.self,
   "ServicePlace": ServicePlace.self,
   "CommandPlace": CommandPlace.self,
+  "DocumentPlace": DocumentPlace.self,
+  "ReaderPlace": ReaderPlace.self,
   "VaultPlace": VaultPlace.self,
   "CardLimit": CardLimit.self,
   "OwnerKeyWrap": OwnerKeyWrap.self,

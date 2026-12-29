@@ -13,7 +13,7 @@ import type { Drafts } from '../voices/drafts.ts';
 import { isAsStated, statedOf } from '../voices/stated.ts';
 import type { Draft } from '../voices/types.ts';
 import { SEND } from './facts.ts';
-import { holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
+import { type HeldFile, holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
 
 const TIMEOUT_MS = 60_000;
 
@@ -65,11 +65,17 @@ function whyNotReady(r: Reader, a: Account): XinuError | null {
 function handOver(
   kind: AccountKind,
   a: Action,
-  o: { key: string; payload: Uint8Array; authority: SignedAuthority | null; signal: AbortSignal },
+  o: {
+    key: string;
+    payload: Uint8Array;
+    files?: readonly HeldFile[];
+    authority: SignedAuthority | null;
+    signal: AbortSignal;
+  },
 ): Promise<Receipt> {
   const sender = senderOf(kind);
   if (sender === null) throw new EffectNotApplied('nobody can send there');
-  holdBytes(a, o.payload);
+  holdBytes(a, o.payload, o.files);
   return sender.send(a, o.key, o.authority, o.signal);
 }
 
@@ -82,6 +88,10 @@ async function mustReach(kind: AccountKind, target: SendTarget, text?: Uint8Arra
   if (!sameJson(live, target))
     throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
 }
+
+/** A mail with a file gets as large as one with so much more text. */
+export const withRoomFor = (text: Uint8Array, bytes: number): Uint8Array =>
+  bytes === 0 ? text : new Uint8Array(text.length + bytes);
 
 /** Whether a message of the tool of the vault can go there, asked before the owner is. */
 export async function mustBeAbleTo(
@@ -107,15 +117,18 @@ export async function sendGiven(
     account: string;
     target: SendTarget;
     payload: Uint8Array;
+    /** Of the vault. Only a mail takes one. */
+    file?: HeldFile;
     signal: AbortSignal;
     sending: () => void;
   },
 ): Promise<Receipt> {
-  const { account, target, payload, signal, sending } = o;
-  await mustBeAbleTo(store, account, target, payload);
+  const { account, target, payload, file, signal, sending } = o;
+  await mustBeAbleTo(store, account, target, withRoomFor(payload, file?.data.length ?? 0));
   const { kind, a } = store.readTx((r) => {
     const { kind, binding, why } = accountRow(r, account);
     if (why !== null) throw why;
+    if (file !== undefined && kind !== 'mail') throw new EffectNotApplied('only a mail takes this file');
     const text = new TextDecoder().decode(payload);
     const shown = statedOf(
       r,
@@ -130,7 +143,8 @@ export async function sendGiven(
     return { kind, a };
   });
   sending();
-  return handOver(kind, a, { key: act.id, payload, authority: null, signal });
+  const files = file === undefined ? [] : [file];
+  return handOver(kind, a, { key: act.id, payload, files, authority: null, signal });
 }
 
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */

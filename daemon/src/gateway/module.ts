@@ -4,6 +4,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { LinkSetting } from '../link/choice.ts';
 import { Mutations } from '../routes.ts';
+import { keepsFiles } from '../vault/keep-file.ts';
 import { Intake, type IntakeOptions } from '../vault/intake.ts';
 import { OwnerWords } from './accept.ts';
 import { Devices } from './devices.ts';
@@ -232,6 +233,14 @@ export function gatewayModule(o: {
       };
 
       host.provide('fileWords', files);
+      host.provide(
+        'vaultFiles',
+        keepsFiles({
+          host: h,
+          intake,
+          write: (t, space, taken) => words.write(t, { deviceId: '' }, space, taken),
+        }),
+      );
       host.provide('lateWords', late);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);

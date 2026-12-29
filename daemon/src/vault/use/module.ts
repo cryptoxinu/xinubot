@@ -62,7 +62,10 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
     name: 'vault_use',
     core: false,
     requires: ['audit', 'policy', 'spaceContext'],
-    wants: ['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'],
+    wants: [
+      ...['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'],
+      ...['documentWork', 'vaultFiles', 'blobs'],
+    ],
     wire(h) {
       begun = h.clock.now();
       const helper = () => h.optional('helper');
@@ -90,6 +93,8 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
             commandsReady: () => h.need('core-shell'),
             addresses: () => h.port('addressRecord'),
             contextOf: (runId) => h.port('spaceContext').of(runId),
+            documents: { work: () => h.port('documentWork'), keeps: () => h.port('vaultFiles') },
+            blobs: () => h.port('blobs'),
             // Without Xinu Host there is no vault.
             isOpen,
           }),
@@ -181,8 +186,7 @@ const wantedIn =
 function wanted(r: Reader, h: Host, a: Action, target: VaultUseTarget): Offered | null {
   if (a.tool === VAULT_TOOL) {
     const run = readRun(r, a.runId);
-    const [field = ''] = target.fields;
-    const use = useOf(r, run, { item: target.item, field, place: target.place });
+    const use = useOf(r, run, { item: target.item, fields: target.fields, place: target.place });
     return use?.version === target.version ? use : null;
   }
   const site = target.place.kind === 'site' ? target.place.origin : '';

@@ -45,7 +45,7 @@ export interface GiveParts {
 }
 
 /** An item on its way to one place: one field of it, or those that a page asks for. */
-export type LentUse = Omit<ItemUse, 'fields' | 'keptFor'> & { fields: string[] };
+export type LentUse = Omit<ItemUse, 'keptFor'>;
 export type Fields = ReadonlyMap<string, string>;
 
 export interface Giving {
@@ -90,8 +90,8 @@ export class Giver {
   }
 
   async give({ use, payload, sink }: Giving, ctx: ToolContext): Promise<ToolResult> {
-    const [field] = use.fields;
-    const now: Lending['now'] = (r, run) => useOf(r, run, { item: use.item, field, place: use.place });
+    const [field = ''] = use.fields;
+    const now = stillFor(use);
     if (typeof sink !== 'function') return this.#byHost({ use, payload, now }, sink, ctx);
     const work: Lending['work'] = async (open, sending) => {
       const value = new TextEncoder().encode((await open()).get(field) ?? '');
@@ -262,6 +262,12 @@ export class Giver {
     });
   }
 }
+
+/** The same use as it is at another moment. */
+export const stillFor =
+  ({ item, fields, place }: Pick<ItemUse, 'item' | 'fields' | 'place'>): Lending['now'] =>
+  (r, run) =>
+    useOf(r, run, { item, fields, place });
 
 /** The target of the action: a `VaultUseTarget`. */
 export const targetOf = ({

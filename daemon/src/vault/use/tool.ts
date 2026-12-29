@@ -1,7 +1,7 @@
 import type { JsonObject, VaultPlace } from '@xinu/proto';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import type { Store } from '../../store/index.ts';
+import type { BlobStore, Store } from '../../store/index.ts';
 import { provably, wordsOnly } from '../../tools/files/parts.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Commands } from '../../tools/shell/tool.ts';
@@ -9,7 +9,7 @@ import type { ActionFacts, Tool, ToolContext, ToolResult } from '../../tools/typ
 import type { AddressRecord } from '../../web/address-record.ts';
 import type { Http } from '../../web/http.ts';
 import { standIn } from '../chip.ts';
-import { KINDS } from '../kinds.ts';
+import { FILE_FIELD, KINDS } from '../kinds.ts';
 import type { SpaceContext } from '../../bots/space-context.ts';
 import { type CommandArgs, commandPlace, commandSink, commandText } from '../sinks/command.ts';
 import {
@@ -20,8 +20,17 @@ import {
   readyMessage,
 } from '../sinks/message.ts';
 import { type RequestArgs, planRequest, requestSink, requestText } from '../sinks/request.ts';
-import { type ByHost, type Giver, type Sink, targetOf } from './give.ts';
-import { type ItemUse, type KeptItem, hiddenFrom, itemsFor, useOf } from './items.ts';
+import {
+  type DocumentArgs,
+  type Into,
+  type ReadyDocument,
+  documentPlace,
+  readyDocument,
+} from '../sinks/document.ts';
+import { putItemNotice } from '../keep-file.ts';
+import { fileKeyOf, fileSizeOf, openFile } from '../sealed-file.ts';
+import { type ByHost, type Giver, type Sink, stillFor, targetOf } from './give.ts';
+import { type ItemUse, type KeptItem, cardsFor, hiddenFrom, itemsFor, useOf } from './items.ts';
 
 export const VAULT_TOOL = 'vault';
 const MOST_FOUND = 40;
@@ -41,6 +50,8 @@ export interface VaultToolParts {
   addresses: () => Pick<AddressRecord, 'facts'>;
   giver: () => Giver;
   contextOf: (runId: string) => SpaceContext;
+  documents: Parameters<typeof readyDocument>[0];
+  blobs: () => Pick<BlobStore, 'open'>;
 }
 interface UseArgs {
   item: string;
@@ -48,6 +59,7 @@ interface UseArgs {
   request?: RequestArgs;
   command?: CommandArgs;
   message?: MessageArgs;
+  document?: DocumentArgs;
 }
 /** A call that is looked through, before anything is judged and once more before it is done. */
 interface Planned {
@@ -57,27 +69,27 @@ interface Planned {
   /** Only looks at something there, or writes only here: then "Always" is all the leave that it needs. */
   isQuiet: boolean;
   /** What the owner reads, and the way there. For a message a service is asked who gets it. */
-  ready: () => Ready | Promise<Ready>;
+  ready: (ctx: ToolContext) => Ready | Promise<Ready>;
 }
-interface Ready {
-  payload: Uint8Array;
-  sink: (ctx: ToolContext) => Sink | ByHost;
-}
+type Ready = { payload: Uint8Array; sink: (ctx: ToolContext) => Sink | ByHost } | ReadyDocument;
 
 /** What the owner keeps, for a bot that never sees it (R-318): it finds an item by its name and says where it goes. */
 export function vaultTool(p: VaultToolParts): Tool {
   function planned(r: Reader, args: UseArgs, runId: string, toPerson: PlannedMessage | null): Planned {
     const run = readRun(r, runId);
-    const { item, request, command } = args;
+    const { item, request, command, document } = args;
     const kept = itemsFor(r, run).find((x) => x.item === item);
     if (kept === undefined)
       throw new XinuError('not_found', 'there is no such item for you: look with `find`');
     const field = args.field ?? KINDS[kept.kind].secret.find((f) => kept.fields.includes(f)) ?? '';
     const name = standIn(kept.kind, kept.title, kept.hint);
-    const useAt = (place: VaultPlace): ItemUse => {
-      const use = useOf(r, run, { item, field, place });
+    const useAt = (place: VaultPlace, fields: readonly string[] = [field]): ItemUse => {
+      const use = useOf(r, run, { item, fields, place });
       if (use === null)
-        throw new XinuError('invalid_argument', `it has these fields: ${kept.fields.join(', ')}`);
+        throw new XinuError(
+          'invalid_argument',
+          `it has these fields: ${kept.fields.join(', ')}${kept.fields.includes(FILE_FIELD) ? '. `file` goes with a `message` alone' : ''}`,
+        );
       return use;
     };
     if (request !== undefined) {
@@ -90,14 +102,28 @@ export function vaultTool(p: VaultToolParts): Tool {
         }),
       };
     }
-    if (toPerson !== null)
+    if (toPerson !== null) {
+      const file = field === FILE_FIELD ? { size: fileSizeOf(r, item, kept.version) } : null;
       return {
         ...{ use: useAt(toPerson.place), isQuiet: false },
         async ready() {
-          const message = await readyMessage(p.store(), run.space, toPerson, name);
-          return { payload: message.payload, sink: (ctx) => messageSink(p.store, message, name, ctx) };
+          const message = await readyMessage(p.store(), run.space, toPerson, name, file);
+          const open = file === null ? null : opened;
+          return { payload: message.payload, sink: (ctx) => messageSink(p.store, message, name, ctx, open) };
         },
       };
+    }
+    if (document !== undefined) {
+      const into: Into = document.into.map((x) => ({ field: x.field ?? field, at: x.at }));
+      if (new Set(into.map((x) => x.at)).size !== into.length)
+        throw new XinuError('invalid_argument', 'two values cannot go to the same place of a file');
+      const use = useAt(documentPlace(document), [...new Set(into.map((x) => x.field))]);
+      return {
+        // What comes of it stays in the vault, so "Always" is all the leave that it needs.
+        ...{ use, isQuiet: true },
+        ready: (ctx) => readyDocument(p.documents, document, into, name, ctx),
+      };
+    }
     const commands = p.commands();
     if (commands === null || command === undefined)
       throw new XinuError('sandbox_unavailable', 'commands are switched off');
@@ -110,12 +136,20 @@ export function vaultTool(p: VaultToolParts): Tool {
       }),
     };
   }
+  /** The file that this field of an item opens, in memory alone. */
+  async function opened(value: Uint8Array): Promise<{ name: string; data: Uint8Array }> {
+    const its = fileKeyOf(new TextDecoder().decode(value));
+    if (its === null) throw new XinuError('invalid_file', 'This file in the vault is damaged.');
+    const sealed = Buffer.concat(await Array.fromAsync(p.blobs().open(its.blob)));
+    return { name: its.name, data: openFile(its, sealed) };
+  }
   function plan(given: unknown, runId: string): Planned {
     const args = given as UseArgs;
-    const { request, command, message } = args;
-    if ([request, command, message].filter((x) => x !== undefined).length !== 1)
-      throw new XinuError('invalid_argument', 'give one of `request`, `command` and `message`');
-    const toPerson = message === undefined ? null : planMessage(p.contextOf(runId), message);
+    const { request, command, message, document } = args;
+    if ([request, command, message, document].filter((x) => x !== undefined).length !== 1)
+      throw new XinuError('invalid_argument', 'give one of `request`, `command`, `message` and `document`');
+    const toPerson =
+      message === undefined ? null : planMessage(p.contextOf(runId), message, args.field === FILE_FIELD);
     return p.store().readTx((r) => planned(r, args, runId, toPerson));
   }
 
@@ -150,10 +184,25 @@ export function vaultTool(p: VaultToolParts): Tool {
     };
   }
 
+  /** Opens it on the owner's own device. Nothing of it comes here, so there is nothing to ask. */
+  function show({ item }: { item: string }, { runId, threadId }: ToolContext): ToolResult {
+    const name = p.store().tx((t) => {
+      const run = readRun(t, runId);
+      const kept = [...itemsFor(t, run), ...cardsFor(t, run)].find((x) => x.item === item);
+      if (kept === undefined)
+        throw new XinuError('not_found', 'there is no such item for you: look with `find`');
+      const its = standIn(kept.kind, kept.title, kept.hint);
+      putItemNotice(t, { item, text: `Open ${its} to read it on this device.`, threadId, runId });
+      return its;
+    });
+    const text = `The owner has a line here that opens ${name} on their own device, once they have unlocked it. You do not see what is in it.`;
+    return { content: [{ type: 'text', text }], origin: 'system', labels: NONE };
+  }
+
   return {
     name: VAULT_TOOL,
     description:
-      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service, into one `message` to a person, or gives it to one plain `command` on its standard input; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
+      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service, into one `message` to a person, gives it to one plain `command` on its standard input, or writes it into a copy of a `document` that stays in the vault; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. `show` opens an item for the owner on their own device, when they want to read it. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
     load: 'always',
     isOffered: p.isOpen,
     operations: {
@@ -163,6 +212,16 @@ export function vaultTool(p: VaultToolParts): Tool {
         schema: {
           type: 'object',
           properties: { query: { type: 'string', maxLength: 200 } },
+          additionalProperties: false,
+        },
+      },
+      show: {
+        effect: 'internal_write',
+        labels: { readsPrivate: false, returnsUntrusted: false },
+        schema: {
+          type: 'object',
+          properties: { item: { type: 'string', maxLength: 128 } },
+          required: ['item'],
           additionalProperties: false,
         },
       },
@@ -210,7 +269,7 @@ export function vaultTool(p: VaultToolParts): Tool {
             message: {
               type: 'object',
               description:
-                'One mail, Slack message or text to one person whom the owner wants to have it. The secret stands where `text` has {secret}. `to` is a mail address, a number with its country or a Slack user id.',
+                'One mail, Slack message or text to one person whom the owner wants to have it. The secret stands where `text` has {secret}. `to` is a mail address, a number with its country or a Slack user id. With the `field` "file" the file of the item goes with a mail, and {secret} stands nowhere.',
               properties: {
                 to: { type: 'string', minLength: 1, maxLength: 320 },
                 account: { type: 'string', maxLength: 128 },
@@ -220,18 +279,47 @@ export function vaultTool(p: VaultToolParts): Tool {
               required: ['to', 'text'],
               additionalProperties: false,
             },
+            document: {
+              type: 'object',
+              description:
+                'A PDF form, a Word file, a deck or a workbook of this chat, by its `path`. Put in everything else first: the copy with the secret is closed to you. `at` is the name of a form field, of a {{mark}} without its braces, or a cell such as Sheet1!B4.',
+              properties: {
+                path: { type: 'string', minLength: 1, maxLength: 4096 },
+                into: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      field: { type: 'string', maxLength: 64 },
+                      at: { type: 'string', minLength: 1, maxLength: 300 },
+                    },
+                    required: ['at'],
+                    additionalProperties: false,
+                  },
+                  minItems: 1,
+                  maxItems: 40,
+                },
+              },
+              required: ['path', 'into'],
+              additionalProperties: false,
+            },
           },
           required: ['item'],
           additionalProperties: false,
         },
       },
     },
-    summary: (op) => (op === 'find' ? 'Looking in your vault' : 'Using something from your vault'),
+    summary: (op) =>
+      op === 'find'
+        ? 'Looking in your vault'
+        : op === 'show'
+          ? 'Opening something in your vault for you'
+          : 'Using something from your vault',
     async facts(op, args, ctx): Promise<ActionFacts> {
-      if (op === 'find') return wordsOnly(args);
+      if (op !== 'use') return wordsOnly(args);
       await isReady(args);
       const { use, url, ready } = plan(args, ctx.runId);
-      const { payload } = await ready();
+      const { payload } = await ready(ctx);
       const { place } = use;
       return {
         ...(url === undefined
@@ -253,12 +341,16 @@ export function vaultTool(p: VaultToolParts): Tool {
     async run(op, args, ctx) {
       if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot use the vault in this build yet');
       if (op === 'find') return find(args as { query?: string }, ctx);
+      if (op === 'show') return show(args as unknown as { item: string }, ctx);
       return provably(ctx, async () => {
         await isReady(args);
         const { use, ready } = plan(args, ctx.runId);
-        const { payload, sink } = await ready();
+        const its = await ready(ctx);
+        const { payload } = its;
         requireSame(ctx, use, payload);
-        return p.giver().give({ use, payload, sink: sink(ctx) }, ctx);
+        return 'work' in its
+          ? p.giver().lend({ use, payload, now: stillFor(use), work: its.work }, ctx)
+          : p.giver().give({ use, payload, sink: its.sink(ctx) }, ctx);
       });
     },
   };

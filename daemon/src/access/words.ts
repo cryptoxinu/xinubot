@@ -191,6 +191,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'vault.find': 'See the names of what is in your vault, never a value',
+  'vault.show': 'Put a line in the chat that opens something in your vault on your own device',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,

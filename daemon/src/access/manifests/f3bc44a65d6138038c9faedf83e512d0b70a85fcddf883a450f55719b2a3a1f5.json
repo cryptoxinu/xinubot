@@ -1001,6 +1001,15 @@
       "lane": "L82b"
     },
     {
+      "rowId": "vault.show",
+      "kind": "operation",
+      "tool": "vault",
+      "operation": "show",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L84a"
+    },
+    {
       "rowId": "connections.state",
       "kind": "operation",
       "tool": "connections",

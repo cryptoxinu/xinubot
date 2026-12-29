@@ -2237,12 +2237,66 @@ public struct CommandPlace: Codable, Sendable, Equatable {
   }
 }
 
+/// A copy of a file of this name, which is kept in the vault itself (R-728).
+public struct DocumentPlace: Codable, Sendable, Equatable {
+  public let kind: String
+  public var name: String
+
+  public init(name: String) {
+    self.kind = "document"
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "document", "kind")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 512, "name")
+  }
+}
+
+/// The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider.
+public struct ReaderPlace: Codable, Sendable, Equatable {
+  public let kind: String
+  public var provider: String
+  public var name: String
+
+  public init(provider: String, name: String) {
+    self.kind = "reader"
+    self.provider = provider
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, provider, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "provider", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "reader", "kind")
+    self.provider = try values.decode(String.self, forKey: .provider)
+    try decoder.require(self.provider.utf16.count <= 128, "provider")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 128, "name")
+  }
+}
+
 /// Where an item of the vault may go (R-317).
 public indirect enum VaultPlace: Codable, Sendable, Equatable {
   case site(SitePlace)
   case person(PersonPlace)
   case service(ServicePlace)
   case command(CommandPlace)
+  case document(DocumentPlace)
+  case reader(ReaderPlace)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -2251,6 +2305,8 @@ public indirect enum VaultPlace: Codable, Sendable, Equatable {
     case "person": self = .person(try PersonPlace(from: decoder))
     case "service": self = .service(try ServicePlace(from: decoder))
     case "command": self = .command(try CommandPlace(from: decoder))
+    case "document": self = .document(try DocumentPlace(from: decoder))
+    case "reader": self = .reader(try ReaderPlace(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -2261,6 +2317,8 @@ public indirect enum VaultPlace: Codable, Sendable, Equatable {
     case .person(let value): try value.encode(to: encoder)
     case .service(let value): try value.encode(to: encoder)
     case .command(let value): try value.encode(to: encoder)
+    case .document(let value): try value.encode(to: encoder)
+    case .reader(let value): try value.encode(to: encoder)
     }
   }
 }

@@ -271,6 +271,8 @@ function keptThing(r: Reader, { tool, target }: Action, bot: string): string | n
     return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
   if (typeof handle === 'string')
     return `Let ${bot} send something out of your vault to ${nameOf(handle)}, in one message? The bot never sees it. Whoever gets it can read it from then on.${more}`;
+  if (place['kind'] === 'document')
+    return `Let ${bot} write something out of your vault into a copy of ${nameOf(String(place['name']))}? The copy is kept in your vault, and the bot sees neither.${more}`;
   if (typeof origin !== 'string') return null;
   const at = nameOf(URL.parse(origin)?.host ?? origin);
   if (tool === 'buy')

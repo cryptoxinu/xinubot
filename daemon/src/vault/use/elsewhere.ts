@@ -19,5 +19,8 @@ export function placeWords(p: VaultPlace): string {
       return p.handle;
     case 'command':
       return [p.prefix.join(' '), ...(p.cwd === undefined ? [] : [`in ${p.cwd}`])].join(' ');
+    case 'document':
+    case 'reader':
+      return p.name;
   }
 }

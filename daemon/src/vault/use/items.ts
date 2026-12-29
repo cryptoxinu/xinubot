@@ -13,6 +13,7 @@ import { sameJson } from '../../policy/case.ts';
 import { doubtOf } from '../../policy/steps.ts';
 import type { Row } from '../../store/index.ts';
 import { choiceOf, scopeOf } from '../choice.ts';
+import { FILE_FIELD } from '../kinds.ts';
 import { elsewhere } from './elsewhere.ts';
 import { botsOf, isSeenIn } from './plan.ts';
 
@@ -30,9 +31,9 @@ export interface KeptItem {
   places: VaultPlace[];
   choice: 'ask' | 'always';
 }
-/** One field of it on its way to one place. */
+/** Fields of it on their way to one place. Only a document gets more than one. */
 export interface ItemUse extends Pick<KeptItem, 'item' | 'version' | 'kind' | 'title' | 'hint'> {
-  fields: [string];
+  fields: string[];
   place: VaultPlace;
   envelope: VaultEnvelope;
   hostWrap: VaultWrap | null;
@@ -91,12 +92,14 @@ function hasOutsideText(r: Reader, { threadId }: Run): boolean {
 export function useOf(
   r: Reader,
   run: Run,
-  o: { item: string; field: string; place: VaultPlace },
+  o: { item: string; fields: readonly string[]; place: VaultPlace },
 ): ItemUse | null {
   const row = rowsFor(r, run).find((x) => x['id'] === o.item);
   if (row === undefined) return null;
   const { item, version, kind, title, hint, fields, places, choice } = itemOf(r, row);
-  if (!fields.includes(o.field)) return null;
+  if (o.fields.length === 0 || !o.fields.every((f) => fields.includes(f))) return null;
+  // What opens a file goes to a person alone, with the file, and to nothing that would take it for a text.
+  if (o.fields.includes(FILE_FIELD) && (o.fields.length > 1 || o.place.kind !== 'person')) return null;
   const wrap = row['host_wrap'];
   const isAlways =
     choice === 'always' &&
@@ -106,7 +109,7 @@ export function useOf(
     doubtOf(r, run) === null &&
     !hasOutsideText(r, run);
   return {
-    ...{ item, version, kind, title, hint, fields: [o.field], place: o.place, isAlways },
+    ...{ item, version, kind, title, hint, fields: [...o.fields], place: o.place, isAlways },
     keptFor: elsewhere(places, o.place),
     envelope: parsed<VaultEnvelope>(row['envelope']),
     hostWrap: typeof wrap === 'string' ? parsed<VaultWrap>(wrap) : null,
