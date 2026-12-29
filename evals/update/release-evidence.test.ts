@@ -678,11 +678,16 @@ test('release_evidence: the script answers no, line by line, when there is no ev
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const head = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const PATH = `${dirname(process.execPath)}${delimiter}${process.env['PATH'] ?? ''}`;
-  const asks = (...args: string[]) =>
+  const check = (publicJob: boolean, ...args: string[]) =>
     spawnSync(join(ROOT, 'scripts/release-check.sh'), args, {
-      ...{ encoding: 'utf8', env: { ...process.env, PATH } },
+      encoding: 'utf8',
+      env: { ...process.env, PATH, GITHUB_ACTIONS: publicJob ? 'true' : '' },
     });
-  const { status, stdout, stderr } = asks(root, join(root, 'nothing'), TAG, head, 'example/xinubot');
+  const asks = (...args: string[]) => check(false, ...args);
+  const inputs = [root, join(root, 'nothing'), TAG, head, 'example/xinubot'];
+  const run = check(true, ...inputs);
+  assert.deepEqual([run.status, run.stdout, run.stderr], [1, '', '']);
+  const { status, stdout, stderr } = asks(...inputs);
   assert.equal(status, 1, stderr);
   const lines = stdout.trimEnd().split('\n');
   assert.equal(lines.length, REQUIREMENTS.length + 1);
