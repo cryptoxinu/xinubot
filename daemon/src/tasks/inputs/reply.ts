@@ -8,7 +8,8 @@ import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
-import { ownPart, pairedPrices, withoutRefused, withoutTold } from './said.ts';
+import { type Budgets, barePrices, budgetsIn } from './budgets.ts';
+import { ownPart, pairedPrices, withoutRefused, ownWords, namedBudgets, priceFor } from './said.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, pricesIn, readForReply, valueIn } from './values.ts';
 
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
@@ -171,10 +172,6 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
   return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
-/** The words of a name that no other of these has: "hotel" of "hotel budget" beside "flight budget". */
-const ownWords = (input: TaskInput, all: TaskInput[]): string[] =>
-  [...meant(input.name)].filter((w) => !all.some((i) => i !== input && meant(i.name).has(w)));
-
 /**
  * The budgets that these words leave open. A price settles one only when no other could be meant: neither a second one in
  * the same words, nor one without a label that comes after a labelled one. "Hotel budget: 180 EUR. Hmm, 220 EUR" can
@@ -208,19 +205,53 @@ function unsettled(answer: string, inputs: TaskInput[], today: Day, isCounting: 
 }
 
 const CAN_BE_REFUSED: ReadonlySet<string> = new Set(['date', 'days', 'person', 'place', 'airport']);
-/** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
+/** A prose answer cannot fill a budget via the ordinary field reader, even if a price stands alone in a clause. */
 export async function replyInputs(
+  writer: WriterParts,
+  ctx: OneCall & { signal: AbortSignal; stepId: string },
+  inputs: TaskInput[],
+  pending: Resolved & { maybe?: Budgets['maybe']; refused?: string[] },
+  said: string,
+  today: Day,
+): Promise<Budgets> {
+  const answer = ownPart(said);
+  const budgets = inputs.filter((i) => i.type === 'money');
+  const changes = namedBudgets(answer, budgets).map((i) => i.name);
+  const run = {
+    ...pending,
+    inputs: pending.inputs.filter((i) => !pending.refused?.includes(i.name)),
+    missing: [...new Set([...pending.missing, ...changes])].filter(
+      // A refusal blocks fallback and further questions. A new answer may name that field again.
+      (name) => !pending.refused?.includes(name) || changes.includes(name) || pending.missing.length === 1,
+    ),
+  };
+  const open = run.inputs.filter((i) => i.isOpen && budgets.some((b) => b.name === i.name));
+  const names = budgets
+    .filter((i) => run.missing.includes(i.name) || open.some((x) => x.name === i.name))
+    .map((i) => i.name);
+  const proposed = (run.maybe ?? []).filter((i) => names.includes(i.name));
+  if (names.length === 0 || barePrices(answer, inputs)) {
+    return { values: await readFields(writer, ctx, inputs, run, answer, today), maybe: [], refused: [] };
+  }
+  const [fields, read] = await Promise.all([
+    readFields(writer, ctx, inputs, run, answer, today, true),
+    budgetsIn(writer, ctx, names, answer, proposed, budgets),
+  ]);
+  return { ...read, values: [...fields, ...read.values] };
+}
+
+/** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
+export async function readFields(
   writer: WriterParts,
   ctx: OneCall & { signal: AbortSignal },
   inputs: TaskInput[],
   run: Resolved,
-  said: string,
+  answer: string,
   today: Day,
+  skipMoney = false,
 ): Promise<InputValue[]> {
   const missing = inputs.filter((i) => run.missing.includes(i.name));
   const budgets = inputs.filter((i) => i.type === 'money');
-  const own = ownPart(said);
-  const answer = budgets.length === 0 ? own : withoutTold(own, today);
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
   // A settled budget can start a refusal even though the question no longer lists it.
@@ -229,6 +260,9 @@ export async function replyInputs(
   // Neither code nor the writer may use unlabelled words for an explicitly excluded input.
   const eligible = missing.filter((i) => labelled.has(i.name) || !excluded.has(i.name));
   const found = new Map<string, string>();
+  // A labelled clause has its own price. Only the other fields compete for a bare amount.
+  const unlabelled = eligible.filter((i) => i.type === 'money' && !labelled.has(i.name)).map((i) => i.name);
+  const bare = budgets.length > 1 && barePrices(rest, inputs);
   const shared = new Set<string>();
   const take = (name: string, value: string): void => {
     if (!labelled.has(name)) {
@@ -251,6 +285,7 @@ export async function replyInputs(
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
   for (const i of [...eligible, ...open]) {
+    if (skipMoney && i.type === 'money') continue;
     const pair = open.includes(i) ? undefined : paired?.get(i.name);
     const priced = pair === undefined ? null : valueIn(i, pair, today);
     if (priced !== null) {
@@ -258,6 +293,8 @@ export async function replyInputs(
       continue;
     }
     const part = labelled.get(i.name);
+    if (i.type === 'money' && part === undefined && bare && !priceFor(rest, budgets, i.name, unlabelled))
+      continue;
     let words = part ?? (i.type === 'choice' ? choices : rest);
     if (open.includes(i)) {
       // Only an explicit label can correct a disputed value. Check replacements in the same call.
@@ -313,6 +350,7 @@ export async function replyInputs(
   // A labelled answer takes precedence even when its correction could not be verified.
   for (const i of inDoubt)
     if (
+      !(skipMoney && budgets.some((b) => b.name === i.name)) &&
       !found.has(i.name) &&
       !labelled.has(i.name) &&
       !excluded.has(i.name) &&

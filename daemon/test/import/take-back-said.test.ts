@@ -58,16 +58,13 @@ async function talking(t: TestContext) {
   const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   const say = async (words: string, reading: JsonObject, dose?: string): Promise<string> => {
     const first = item({ sensitive: true, ...reading });
-    const asksTwice = Object.hasOwn(first, 'care');
     // In "5 mg of ramipril", "of" is not a schedule.
-    found = [
-      asksTwice && dose !== undefined ? { ...first, care: statement('medication', 'ramipril', dose) } : first,
-    ];
+    found = [dose === undefined ? first : { ...first, care: statement('medication', 'ramipril', dose) }];
     judged.length = 0;
     const run = (await d.phone.send((thread as { id: string }).id, words))['runId'] as string;
     assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
     await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
-    assert.deepEqual(judged, asksTwice ? [words] : []);
+    assert.deepEqual(judged, [words]);
     found = [];
     return run;
   };
@@ -127,6 +124,8 @@ test('import.measured: only a named amount with its registered relation is propo
   const plain = [
     'The user takes the ferry.',
     'The user takes £5 for the fare.',
+    'The user takes 180 EUR for the ferry.',
+    'The user takes EUR 180 for the ferry.',
     'The box holds 5 mg of gold.',
     'No one takes 5 mg of Quokkaril.',
     'The user takes 5 mg of one and 10 mg of another.',
@@ -168,10 +167,15 @@ for (const dose of ['5 mg', '10 mg'])
     const id = await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
     const [brought] = holding(x, 'ramipril');
     const value = `${dose} of ramipril`;
-    const run = await say(`I take ${value}.`, { ...RAMIPRIL, value, span: value }, dose);
+    const sentence = `I take ${value}.`;
+    const run = await say(sentence, { ...RAMIPRIL, value, span: value }, dose);
     const now = holding(x, 'ramipril');
     assert.equal(now.length, 2, JSON.stringify(now));
-    assert.ok(now.some(([v]) => v === brought?.[0]) && now.some(([v, own]) => own && v.startsWith(dose)));
+    assert.ok(now.some(([v]) => v === brought?.[0]) && now.some(([v, own]) => own && v === sentence));
+    assert.equal(
+      x.count("SELECT count(*) FROM facts WHERE valid_to IS NULL AND predicate LIKE 'medication/%'"),
+      1,
+    );
     assert.equal(x.count("SELECT count(*) FROM cards WHERE kind = 'question' AND state = 'open'"), 1);
     const [question] = x.d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
     const recalled = await x.d.host.port('retriever').search({
@@ -195,7 +199,7 @@ for (const dose of ['5 mg', '10 mg'])
     await purge(x, id);
     const [left, ...more] = holding(x, 'ramipril');
     assert.deepEqual([left?.[1], more], [true, []]);
-    assert.ok(left?.[0].startsWith(dose));
+    assert.equal(left?.[0], sentence);
     assert.doesNotMatch(left?.[0] ?? '', /morning/);
   });
 

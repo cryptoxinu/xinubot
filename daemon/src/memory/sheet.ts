@@ -6,6 +6,7 @@ import { dayIn } from './dates.ts';
 import { knownLines } from './known-lines.ts';
 import { isOldChat, oldChat, oldChatsOf, searchOldChats } from './old-chats.ts';
 import { NONE_VALUE, factOf, inDoubt } from './ledger.ts';
+import { duringPause } from './pauses.ts';
 import { lineOf } from './rivals.ts';
 import { spokenToOwner } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
@@ -33,8 +34,8 @@ export interface SheetQuery {
 export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuery): JsonObject {
   if (q.chat !== undefined) return oldChat(r, { ref: q.chat, space: q.space, after: Number(q.before ?? -1) });
   const words = (q.q ?? '').trim();
-  if (words === '') return page(r, q);
   const today = dayIn(p.clock.now(), ownerZone(r));
+  if (words === '') return page(r, q, today);
   const rows = r
     .prepare(
       `SELECT group_concat(code) AS codes FROM (
@@ -48,7 +49,8 @@ export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuer
   const said = new Map<string, JsonObject>();
   for (const { match } of asked) {
     if (known.size < PAGE)
-      for (const f of facts(r, q, { match, limit: PAGE })) if (!known.has(f.id)) known.set(f.id, item(r, f));
+      for (const f of facts(r, q, { match, limit: PAGE }))
+        if (!known.has(f.id)) known.set(f.id, item(r, f, today));
     if (said.size < ROUNDS) for (const [id, round] of rounds(r, q, match)) said.set(id, round);
   }
   const earlier = earlierWith(r, p.stems, { ...q, words, today });
@@ -81,7 +83,7 @@ function earlierWith(
   });
 }
 
-function page(r: Reader, q: SheetQuery): JsonObject {
+function page(r: Reader, q: SheetQuery, today: string): JsonObject {
   const before = Number(q.before ?? Number.MAX_SAFE_INTEGER);
   const rows = facts(r, q, { before: Number.isSafeInteger(before) ? before : 0, limit: PAGE + 1 });
   const shown = rows.slice(0, PAGE);
@@ -90,7 +92,7 @@ function page(r: Reader, q: SheetQuery): JsonObject {
   const oldChats = q.before === undefined ? oldChatsOf(r, q.space) : null;
   const imports = q.before === undefined ? takenIn(r, q.space) : [];
   return {
-    items: shown.map((f) => item(r, f)),
+    items: shown.map((f) => item(r, f, today)),
     ...(oldChats === null ? {} : { oldChats }),
     ...(imports.length === 0 ? {} : { imports }),
     ...(lines.length === 0 ? {} : { lines }),
@@ -128,7 +130,7 @@ function facts(
   return rows.map(factOf);
 }
 
-function item(r: Reader, f: Fact): JsonObject {
+function item(r: Reader, f: Fact, today: string): JsonObject {
   const gone = r
     .prepare(
       `SELECT t.id FROM tombstones t, json_each(t.match, '$.refs') j WHERE t.mode = 'suppress' AND j.value = ? LIMIT 1`,
@@ -137,7 +139,16 @@ function item(r: Reader, f: Fact): JsonObject {
   const beside = besideIt(r, f);
   const thread = r.prepare('SELECT thread_id AS id FROM messages WHERE id = ?').get([f.source ?? ''])?.['id'];
   return {
-    ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: spokenToOwner(f.predicate), value: f.value },
+    ...{
+      ref: f.id,
+      kind: f.kind,
+      subject: f.subject,
+      predicate: spokenToOwner(f.predicate),
+      value:
+        f.validTo === null && f.predicate.startsWith('medication/')
+          ? duringPause(r, f.id, f.value, today)
+          : f.value,
+    },
     ...(f.reason === null ? {} : { reason: f.reason }),
     ...(f.due === null ? {} : { due: f.due }),
     ...(f.open === null ? {} : { open: f.open }),

@@ -2996,12 +2996,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
    which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
    error leave them rivals.
-4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
-   is every kind that `predicates.yaml` marks so. What holds one at a time, a doctor of one kind or a blood type, is the
-   exception where the owner says it of themself: point 3 settles it, and one line tells it with an undo (1742). Of medicines,
-   allergies and illnesses several hold at once, so a new amount can be another medicine, and one that ended by mistake
-   would be missed. There the one card of before asks, once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
-   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+4. **Money and health.** Money and protected rows of unknown kinds stay unsettled. What holds one value at a time,
+   such as a doctor of one kind or a blood type, follows point 3. For medicines, allergies and illnesses, a second
+   reading of the owner's message sees the previous reply and the rows this bot may know, without seeing the first
+   reading. Both must agree on the person, kind, name, amount, schedule, what the owner says and which rows change.
+   Code checks the dose against the owner's words. A dose alone needs one possible medicine in the previous question
+   or in memory. Two doses in one message can stand together. A clear change takes effect at once with a line and Undo.
+   Where readings disagree, one falls silent or several rows could be meant, the sentence stays and one card asks
+   about the open facts of that message together. A question by itself adds nothing. A plan or a denial of some
+   other dose keeps the words alone. A denial or past dose matching a current row asks before ending it.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
@@ -3009,15 +3012,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
    An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
    owner's name under a text is the newest one.
-8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
-   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
-   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
-   what it was said of.
+8. **Taken back.** Undo on a change restores the old row as it was, without another question. The value taken
+   back is never told as an earlier fact. If the owner has since said something new, the line explains why it stays.
+   Forgetting or purging the new value brings back what a model had ended for it, unless the owner has said something
+   else since. Taking that forget back leaves both unsettled. With a value go the sentences that say it is over.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `settled.health`, `settled.together`, `now.*`,
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `care.*`, `settled.health`, `settled.together`, `now.*`,
 `tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 

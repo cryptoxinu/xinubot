@@ -627,7 +627,9 @@ export class DataPurger implements Purger {
         .map((x) => String(x['ref'])),
       ...checkpointsWith(r, refs),
       // "I no longer live there" says it as well, and so does the same row from before an end that was taken back.
-      ...[...endsOf(r, facts), ...twinsOf(r, facts), ...shortOf(r, facts, refs)].map((x) => String(x['id'])),
+      ...[...endsOf(r, facts, refs), ...twinsOf(r, facts), ...shortOf(r, facts, refs)].map((x) =>
+        String(x['id']),
+      ),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];

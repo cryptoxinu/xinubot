@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
-import { amountsIn, nameOf, predicateOf, secondOf, shownKey } from './predicates.ts';
+import { SAID_DOSE, amountsIn, nameOf, predicateOf, secondOf, shownKey } from './predicates.ts';
 import { lineOf } from './rivals.ts';
 import type { Key, Reader } from './types.ts';
 
@@ -23,8 +23,16 @@ export const bare = (text: string): string =>
 /** A value as it is compared: without case, spaces at the ends or marks around it. */
 export const plain = (text: string): string =>
   bare(text)
+    .replace(/(?<!\S)(?=[.,]\d)/gu, '0')
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
+
+/** Whether the same amount was written, with or without a space before the unit. */
+const amountText = (s: string): string =>
+  plain(s.replace(/(\d)(?=[¼½¾⅐-⅞])/gu, '$1 '))
+    .replaceAll('⁄', '/')
+    .replace(/(?<!\d)\s|\s(?!\d)/gu, '');
+export const sameAmount = (a: string, b: string): boolean => amountText(a) === amountText(b);
 
 /** Whether the words of `part` stand in `text` one after another, and not inside other words. */
 export function holds(text: string, part: string): boolean {
@@ -108,6 +116,16 @@ export function putTombstone(
     ...[o.id, o.kind, JSON.stringify(o.match), o.reason, o.mode],
     ...[o.gitObjects === undefined ? null : JSON.stringify(o.gitObjects), o.at],
   ]);
+  // A question and its labels may repeat a forgotten row. Withdraw the entire card before another tap can see it.
+  if (o.match.refs.length === 0) return;
+  const cards = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN memory_audit a ON a.target=c.id
+    WHERE c.state='open' AND a.op='asked' AND a.after ->> '$.do' IN ('care','amend','over')
+      AND EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN (SELECT value FROM json_each(?)))`,
+    )
+    .all([JSON.stringify(o.match.refs)]);
+  for (const card of cards) t.updateCard(String(card['id']), { state: 'superseded' });
 }
 
 /**
@@ -130,7 +148,7 @@ export function matchOf(
          WHERE b.superseded_by IN (SELECT value FROM json_each($refs)) AND ${between('b')})`,
     )
     .all({ refs: JSON.stringify(refs) });
-  const facts = [...named, ...twinsOf(r, named), ...endsOf(r, named), ...shortOf(r, named, refs)];
+  const facts = [...named, ...twinsOf(r, named), ...endsOf(r, named, refs), ...shortOf(r, named, refs)];
   const messages = facts.flatMap((f) => (typeof f['source_msg'] === 'string' ? [f['source_msg']] : []));
   const rounds = r
     .prepare(
@@ -205,19 +223,29 @@ export function shortOf(r: Reader, facts: readonly Row[], refs: readonly string[
 }
 
 /** The sentences in which the owner said that one of these is no longer so, where they name it: they say it as well. */
-export function endsOf(r: Reader, facts: readonly Row[]): Row[] {
+export function endsOf(r: Reader, facts: readonly Row[], refs: readonly string[]): Row[] {
+  const takingBack = refs.some((ref) => ref.startsWith('imp_'));
   const found = facts.flatMap((f) => {
     const [key, value] = [String(f['predicate']), String(f['value'])];
     if (value === '(none)' || isEnd(f)) return [];
     // A medicine is named in the key, beside its dose.
     const thing = predicateOf(key)?.many === true ? secondOf(key).replaceAll('_', ' ') : '';
-    const names = [value, nameOf(value), thing, ...amountsIn(value)].map(plain).filter((x) => x !== '');
+    const doses = amountsIn(value);
+    const names = [value, nameOf(value), thing, ...doses].map(plain).filter((x) => x !== '');
     return r
       .prepare(
         `SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?)) AND predicate GLOB 'status/said_*'`,
       )
       .all([JSON.stringify(lineOf(r, String(f['id'])))])
-      .filter((x) => names.some((name) => holds(plain(String(x['value'])), name)));
+      .filter((x) => {
+        // A disputed sentence belongs to its speaker even when it repeats the amount from the import.
+        if (takingBack && x['origin'] === 'owner' && String(x['source_msg']).startsWith('msg_')) return false;
+        const words = plain(String(x['value']));
+        // The medicine's name alone does not repeat its old dose.
+        if (doses.length > 0 && String(x['predicate']).endsWith(SAID_DOSE))
+          return amountsIn(words).some((amount) => doses.some((d) => sameAmount(d, amount)));
+        return names.some((name) => holds(words, name));
+      });
   });
   const own = new Set(facts.map((f) => String(f['id'])));
   return [...new Map(found.map((x) => [String(x['id']), x])).values()].filter(

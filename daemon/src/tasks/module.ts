@@ -319,7 +319,9 @@ export function tasksModule(): DaemonModule {
                 { reason: 'second_question' },
               );
             writeInputs(t, run, { ...run, asked: true, ...(run.asked ? { again: 'used' } : {}) });
-            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs);
+            return run.missing.length === 0
+              ? prompt
+              : questionFor(task, run.missing, run.inputs, run.maybe, run.refused);
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
@@ -373,20 +375,36 @@ export function tasksModule(): DaemonModule {
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        const known = await replyInputs(writer, ctx, task.inputs, run, answer, today);
+        const {
+          values: known,
+          maybe,
+          refused: declined,
+        } = await replyInputs(writer, ctx, task.inputs, run, answer, today);
+        const stillRefused = (run.refused ?? []).filter((name) => !known.some((i) => i.name === name));
+        const refused = [...new Set([...stillRefused, ...declined])];
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
-          const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
-            ...run.inputs.filter((i) => i.from === 'answer'),
-            ...known,
-          ]);
-          // Nothing in the answer told a price or a day apart. Then the task would go on without all of it.
+          const next = resolveInputs(
+            t,
+            task,
+            { bot, space, threadId, runId, at: clock.now() },
+            [...run.inputs.filter((i) => i.from === 'answer'), ...known],
+            refused,
+          );
+          // Ask about every budget still in doubt in one go, including after a partial answer.
+          const left = next.missing.filter((name) => !refused.includes(name));
+          const budget = task.inputs.some((i) => i.type === 'money' && left.includes(i.name));
           const isOpen =
             run.again === undefined &&
-            next.missing.length > 0 &&
-            run.missing.every((name) => next.missing.includes(name)) &&
-            !isWaved(ownPart(answer));
-          writeInputs(t, run, { ...next, asked: true, ...(isOpen ? { again: 'open' } : {}) });
+            left.length > 0 &&
+            (budget || (run.missing.every((name) => left.includes(name)) && !isWaved(ownPart(answer))));
+          writeInputs(t, run, {
+            ...next,
+            asked: true,
+            maybe: isOpen ? maybe.filter((i) => left.includes(i.name)) : [],
+            ...(run.refused !== undefined || refused.length > 0 ? { refused } : {}),
+            ...(isOpen ? { again: 'open' } : {}),
+          });
           return { ...next, isOpen };
         });
         ctx.progress(headOf(task.title, after.inputs));
@@ -398,7 +416,7 @@ export function tasksModule(): DaemonModule {
             ? {}
             : {
                 note: after.isOpen
-                  ? 'The answer settled none of it. Ask once more, and say of each price or day what it is for.'
+                  ? `Ask once more: ${questionFor(task, after.missing, after.inputs, maybe, refused)}`
                   : 'Do not ask again: leave it out and say so in the result.',
               }),
         };
