@@ -15,7 +15,8 @@ import {
 import type { JSONSchema } from '../../models/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { forAnswer, questionEnded } from '../cards/ask-owner.ts';
+import { questionEnded } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/for-answer.ts';
 import { facts } from '../files/parts.ts';
 import type { ToolContext, ToolResult, WaitEnd } from '../types.ts';
 

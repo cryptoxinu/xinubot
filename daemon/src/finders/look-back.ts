@@ -68,10 +68,21 @@ export function morningLines(r: Reader, space: string, now: number, since: numbe
     (f) =>
       f.state !== 'yes' &&
       f.showsAt <= now &&
-      ((f.clock !== null && f.clock < night) || (f.toldAt === null && f.createdAt > since)),
+      ((f.clock !== null && f.clock < night) ||
+        ((f.kind === 'change' || f.toldAt === null) && f.createdAt > since)),
   );
-  const some = byWorth(r, all, now);
-  return { items: some.map((f) => itemOf(f)), about: some };
+  const answers = findsWhere(
+    r,
+    "space=? AND kind='no_answer' AND state='closed' AND over_at > ? AND fields ->> 'closedBy' IS NOT NULL ORDER BY over_at DESC",
+    [space, since],
+  );
+  const some = byWorth(r, [...answers, ...all], now);
+  return {
+    items: some.map((f) =>
+      f.state === 'closed' ? line(f.id, f.fields.closedBy ?? f.title, f.title, 'Replies') : itemOf(f),
+    ),
+    about: some,
+  };
 }
 
 /** For the card of a Sunday: what the week has settled, and what the next one brings. */

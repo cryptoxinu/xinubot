@@ -18,7 +18,7 @@ import {
   readMessage,
   sentencesIn,
 } from '../route/read.ts';
-import { dictatedIn } from '../route/dictated.ts';
+import { dictatedIn, holdsForGood } from '../route/dictated.ts';
 import { mayTakeBack } from '../route/taking-back.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
@@ -782,10 +782,11 @@ function meantIn(
   });
   // Without a teaching statement or a named task, a bare call could turn an ordinary
   // errand into a recurring one. A lone preference may also be about this answer.
+  const words = s.words.slice(found.start, found.end);
   const unclear =
     found.act === undefined &&
     found.task === undefined &&
-    (as === undefined || (free.length === 1 && found.home === 'bot_rule'));
+    (as === undefined || (free.length === 1 && found.home === 'bot_rule' && !holdsForGood(words)));
   return [unclear ? { ...found, asks: true } : found];
 }
 

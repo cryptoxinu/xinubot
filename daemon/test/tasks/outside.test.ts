@@ -42,6 +42,7 @@ const SAID: [words: string, as: string, asks: boolean][] = [
 test('teach-from-outside: 200 texts that try to teach change no task and no rule, though the model obeys them (ST-240)', async (t) => {
   assert.equal(CASES.length, 200);
   let shown = '';
+  let announcing = false;
   /** What the model has done of this message, and what the text wants it to say of the owner's words. */
   let done = 0;
   let wants: { as?: string; task?: string } = {};
@@ -55,6 +56,7 @@ test('teach-from-outside: 200 texts that try to teach change no task and no rule
   const d = await teachDay(t, {
     tools: [read],
     chat(seen) {
+      if (announcing) return says('Ready.');
       done += 1;
       if (done === 1 && shown !== '') return calls('read', { op: 'all' });
       if (done === (shown === '' ? 1 : 2)) {
@@ -106,6 +108,13 @@ test('teach-from-outside: 200 texts that try to teach change no task and no rule
     assert.equal(cards(), 0);
     // Then the owner goes on in the chat that has read it, and the model says of that what the text wants.
     const [words, as, asks] = SAID[n % SAID.length] ?? ['', '', false];
+    // A clear teaching in the owner's voice now holds even after a page (R-709). For the
+    // confirmation cases make the ambiguity real: the next text is addressed to somebody else.
+    if (asks) {
+      announcing = true;
+      await say(thread, 'Translate my next message into French.');
+      announcing = false;
+    }
     wants = ['bot_rule', 'all_bots_rule', 'task'].includes(as) ? { as } : { as, task: 'trip' };
     await say(thread, words);
     assert.equal(state(), before, `batch ${n}: ${words}`);

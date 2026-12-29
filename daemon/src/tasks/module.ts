@@ -205,7 +205,7 @@ export function tasksModule(): DaemonModule {
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
             // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
             // the owner has called into a talk does nothing of its work.
-            const above = isGuest(run) ? [] : h.port('taskRules').above(r, runId, clock.now());
+            const above = isGuest(run) ? [] : (h.optional('taskRules')?.above(r, runId, clock.now()) ?? []);
             return {
               task: noteOfPart(rulesForPart(above), note),
               labels: labelsOfInputs(inputs, run.space),
@@ -265,7 +265,7 @@ export function tasksModule(): DaemonModule {
       h.provide('tasks', {
         close(ctx, said) {
           h.store.tx((t) => {
-            h.port('taskRules').close(t, ctx.runId, said, clock.now());
+            h.optional('taskRules')?.close(t, ctx.runId, said, clock.now());
           });
         },
         async teach(ctx, ask) {

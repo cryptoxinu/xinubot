@@ -1,3 +1,4 @@
+import { handsOn, plainNameOf, readsWhatItNames } from '../../documents/patch/functions.ts';
 import { gains } from './gains.ts';
 
 /** A first line that names another sign between the cells, for one spreadsheet program. */
@@ -10,6 +11,22 @@ const OWN_SIGN = /^[\s"]*sep=/i;
 export function gainsFormula(was: string, is: string): boolean {
   const [before, now] = [plainSigns(was), plainSigns(is)];
   return OWN_SIGN.test(now) || gains(formulas(before), formulas(now));
+}
+
+/**
+ * Whether a formula of a new table names a program, or a function that can hand its values on: known are those that read
+ * nothing but what they name, and any other counts.
+ */
+export function formulasReachOut(table: string): boolean {
+  if (OWN_SIGN.test(plainSigns(table))) return true;
+  for (const formula of formulas(plainSigns(table))) {
+    if (formula.includes('|')) return true;
+    for (const [, name = ''] of formula.matchAll(/([A-Za-z_][\w.]*)\(/g)) {
+      const plain = plainNameOf(name);
+      if (!readsWhatItNames(plain) || handsOn(plain)) return true;
+    }
+  }
+  return false;
 }
 
 /** The wide signs of Asian keyboards count as the plain ones. */

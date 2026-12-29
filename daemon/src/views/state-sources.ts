@@ -389,6 +389,8 @@ function healthRow(component: string, name: string, state: string, part: Part, d
 const KINDS: Readonly<Record<string, string>> = {
   question: 'Questions',
   screen_help: 'Help at a screen',
+  redact_review: 'Places to black out',
+  file_handoff: 'Files to take over',
   draft: 'Drafts',
   approval: 'Approvals',
   challenge: 'Checks at a site',

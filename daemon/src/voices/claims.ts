@@ -39,6 +39,9 @@ declare module '../host.ts' {
 /** An amount of money, a share, or a count with a word of size. */
 const FIGURE =
   /(?:[$€£¥₹]\s?\d[\d.,]*(?:\s?(?:k|m|mn|bn|b|thousand|million|billion))?\b)|\b\d[\d.,]*\s?(?:%|percent\b|per cent\b|[$€£]|(?:dollars?|euros?|pounds?|francs?|usd|eur|gbp|chf)\b|(?:k|mn?|bn|thousand|million|billion)\b)/giu;
+/** For a delegated answer also keep a currency before a number or after a word of size. */
+const AMOUNT =
+  /(?:(?:[$€£¥₹]|\b(?:usd|eur|gbp|chf|jpy|inr))\s?\d[\d.,]*(?:\s?(?:k|mn?|bn?|thousand|million|billion))?\b)|\b\d[\d.,]*\s?(?:%|percent\b|per cent\b|(?:(?:k|mn?|bn?|thousand|million|billion)\s?)?(?:[$€£¥₹]|(?:dollars?|euros?|pounds?|francs?|usd|eur|gbp|chf|jpy|inr|yen|rupees?)\b)|(?:k|mn?|bn|thousand|million|billion)\b)/giu;
 
 /** The approved figures whose metric is named in what the draft is made of. */
 export function figuresFor(port: MetricClaims | null, space: string, texts: readonly string[]): Claim[] {
@@ -66,7 +69,16 @@ const WHY = {
   no_row: 'has no approved figure behind it',
   changed: 'has changed since it was approved',
 };
-/** The number and its size. How the money is written makes no other figure of it: "$20" is "20 dollars". */
+const currency = (f: string): string => {
+  if (/[$]|dollars?|usd/.test(f)) return 'usd';
+  if (/€|euros?|eur/.test(f)) return 'eur';
+  if (/£|pounds?|gbp/.test(f)) return 'gbp';
+  if (/francs?|chf/.test(f)) return 'chf';
+  if (/¥|yen|jpy/.test(f)) return 'jpy';
+  if (/₹|rupees?|inr/.test(f)) return 'inr';
+  return '';
+};
+/** The number and its size, for ordinary drafts. */
 const sizeOf = (figure: string): string => {
   const f = figure.toLowerCase();
   const size =
@@ -74,6 +86,9 @@ const sizeOf = (figure: string): string => {
   const [one = ''] = size === 'percent' || size === 'per cent' ? '%' : size;
   return `${/\d[\d.,]*\d|\d/.exec(f)?.[0] ?? ''}${one}`;
 };
+/** A signed figure has a currency. "$20" is "20 dollars", but never "20 euros". */
+const priceOf = (figure: string): string => sizeOf(figure) + currency(figure.toLowerCase());
+export const amountsIn = (text: string): string[] => [...text.matchAll(AMOUNT)].map((m) => m[0].trim());
 /** The amounts, shares and counts with a word of size in a text, each as it stands there. */
 export const moneyIn = (text: string): string[] => [...text.matchAll(FIGURE)].map((m) => m[0].trim());
 
@@ -90,10 +105,18 @@ export const givenBy = (q: {
   owner: readonly string[];
   /** Something from outside was in reach, so the brief of the bot can hold the figure of a stranger. */
   untrusted: boolean;
-}): string[] =>
-  q.space !== 'personal'
-    ? []
-    : [...q.owner, ...(q.untrusted ? [] : [q.ask.brief, ...q.ask.points, ...q.ask.verbatim])];
+  /** What they signed for this very conversation, or answered about it. That counts in every space. */
+  signed?: readonly string[] | undefined;
+}): { given: readonly string[]; answering: boolean } => {
+  if (q.signed !== undefined) return { given: q.signed, answering: true };
+  return {
+    given:
+      q.space !== 'personal'
+        ? []
+        : [...q.owner, ...(q.untrusted ? [] : [q.ask.brief, ...q.ask.points, ...q.ask.verbatim])],
+    answering: false,
+  };
+};
 
 /** Whether every amount in this is in one of those texts, however it is written there. */
 export function isIn(texts: readonly string[], figure: string): boolean {
@@ -111,12 +134,19 @@ export function claimsOf(
     missing: readonly string[];
     /** Texts whose figures need nobody's yes. */
     given: readonly string[];
+    answering?: boolean;
   },
 ): ClaimState {
   const missing = q.missing.map((m) => ({ missing: m }));
   const left = q.missing.map((m) => `Not known: ${m}`);
+  // Even a figure from a tracker cannot set a price on the owner's behalf.
+  if (q.answering === true) {
+    const given = new Set(q.given.flatMap(amountsIn).map(priceOf));
+    for (const f of new Set(amountsIn(q.text)))
+      if (!given.has(priceOf(f))) left.push(`The owner has not named ${f} for this conversation`);
+  }
   if (port === null) {
-    const found = [...new Set(moneyIn(q.text))].filter((f) => !isIn(q.given, f));
+    const found = q.answering === true ? [] : [...new Set(moneyIn(q.text))].filter((f) => !isIn(q.given, f));
     return {
       needs: [],
       claims: missing,
@@ -128,7 +158,11 @@ export function claimsOf(
   const kept = q.figures.filter((c) => said.includes(plain(String(c.value))));
   const approved = port.approved(q.space).toSorted((a, b) => (a.asOf < b.asOf ? 1 : -1));
   const { open: all, stated = kept, needs: named = [] } = port.check(q.space, q.text, kept, q.missing);
-  const open = all.filter((o) => o.why !== 'no_row' || !isIn(q.given, o.text));
+  // A delegated price was checked above, including its currency. Still report a changed or conflicting record.
+  const open = all.filter(
+    (o) =>
+      o.why !== 'no_row' || (q.answering === true ? amountsIn(o.text).length === 0 : !isIn(q.given, o.text)),
+  );
   // A first figure may arrive before the space has a tracker or a name for it.
   const isNameless = named.length === 0 && q.space === 'work' && all.some((o) => o.why === 'no_row');
   return {

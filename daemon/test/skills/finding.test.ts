@@ -30,6 +30,9 @@ const WRITTEN_FOR_IT = new Set([
 function measured(said: readonly Said[], among: readonly Findable[]) {
   const got = said.map((s) => ({ ...s, first: findSkills(s.say, among)[0]?.name ?? null }));
   const meant = got.filter((s) => s.find !== null);
+  for (const s of meant) {
+    if (s.first !== null && s.first !== s.find) console.log('finding mismatch', s);
+  }
   const none = got.filter((s) => s.find === null);
   return {
     ...{ meant: meant.length, none: none.length },

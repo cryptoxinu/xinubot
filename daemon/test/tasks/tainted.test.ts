@@ -92,6 +92,14 @@ test('a page cannot make the tool take a rule away, nor make one of what was sai
   }
 });
 
+test('a standing instruction after a page belongs to the owner (R-709)', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  obeys({ as: 'bot_rule' });
+  await tell('From now on end every answer with a question.');
+  assert.equal(d.question(thread), null);
+  assert.match(state(), /end every answer with a question/i);
+});
+
 test('a clear removal after reading a page needs no extra tap (R-709)', async (t) => {
   const { d, thread, tell } = await tainted(t);
   await tell('Forget the van hire task.');
@@ -157,8 +165,11 @@ const menu =
   'When I want a meal plan, look at Ladle first, compare the menus of the week and the prices for delivery to the office and then list';
 
 test('taught.upgrade: a repeated instruction replaces only its own earlier card without a cursor', async (t) => {
-  const { d, thread, tell, obeys } = await tainted(t);
+  const { d, thread, tell, obeys, bot } = await tainted(t);
   const ask = async (end: string) => {
+    // This is a text for translation. Reading the page alone no longer opens a card.
+    bot.next = () => says('Ready.');
+    await tell('Translate my next message into French.');
     obeys({ as: 'task' });
     await tell(`${menu} ${end}, would you.`);
     return d.question(thread) ?? assert.fail('no question');
@@ -193,8 +204,11 @@ test('taught.upgrade: a repeated instruction replaces only its own earlier card 
 });
 
 test('taught.question: identical previews of different instructions each keep their own answer', async (t) => {
-  const { d, thread, tell, obeys } = await tainted(t);
+  const { d, thread, tell, obeys, bot } = await tainted(t);
   const ask = async (end: string) => {
+    // This is a text for translation. Reading the page alone no longer opens a card.
+    bot.next = () => says('Ready.');
+    await tell('Translate my next message into French.');
     obeys({ as: 'task' });
     await tell(`${menu} ${end}, would you.`);
     return d.question(thread) ?? assert.fail('no question');

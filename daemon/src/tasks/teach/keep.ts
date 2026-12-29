@@ -710,6 +710,10 @@ export class Keep {
   ): Doing | null {
     const isNamed = task !== null && namesIt([task], words, task.name);
     const { isFresh } = last;
+    // A quiet suggestion follows the work itself. A bare “that” can mean either the work or
+    // the suggestion. A named removal still goes through at once.
+    const pickedUp =
+      last.receipt?.change === 'picked_up' && !isNamed && !OF_A_TASK.test(spokenPlainly(words));
     const names = task === null ? [] : titlesIn([task]);
     const changes = this.#changesOf(r, w, last);
     const read = saysUndo(words, { names, changes, isFresh });
@@ -729,10 +733,12 @@ export class Keep {
       const isOther = of.length > 0 && picked !== undefined && !meantBy.includes(picked);
       const plain = spokenPlainly(words);
       const isEnough = isFresh || !this.#endsTask(r, w, all) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
-      return says === 'ask' || isOther || !isEnough ? { wish: all, asks: true } : { wish: all };
+      return pickedUp || says === 'ask' || isOther || !isEnough ? { wish: all, asks: true } : { wish: all };
     }
     const doing = this.#undoing(r, w, task, last.receipt);
-    if (doing === null || !('wish' in doing) || s.sure) return doing;
+    if (doing === null || !('wish' in doing)) return doing;
+    if (pickedUp) return { ...doing, asks: true };
+    if (s.sure) return doing;
     const plain = spokenPlainly(words);
     const isOther = task !== null && !isNamed && task.id !== last.receipt?.task;
     const isOfLast = isFresh && task?.id === last.receipt?.task;

@@ -157,7 +157,7 @@ describe('pdf.ordinary', () => {
     );
     assert.deepEqual((await namesOf(old)).sort(), ['day', 'sign']);
     await fill(old, { mi: 'J', born: '1980-01-01' });
-    await refuses(fill(old, { day: '2026-12-01' }), /only the owner fills in/, 'needs_app');
+    await refuses(fill(old, { day: '2026-12-01' }), /when the owner tells you to sign/, 'needs_app');
   });
   it('a field that is only named Date is what its captions say, and that of the signature goes with it', async () => {
     const form = (caption: string): Promise<Buffer> =>

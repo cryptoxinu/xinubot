@@ -3,6 +3,7 @@ import { Visibility } from '../gateway/private.ts';
 import type { CallContext } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { SqlValue } from '../store/index.ts';
+import { sentPage } from './sent.ts';
 import { errandsWhere } from './store.ts';
 import type { Errand } from './types.ts';
 
@@ -26,9 +27,10 @@ function entryOf(e: Errand): ErrandEntry {
 }
 
 /** "What I sent": the forms of every space, the newest first (rule 23). */
-export function mountErrands(): void {
+export function mountErrands(now: () => number): void {
   mount<RouteInput<unknown, ErrandsQuery>, ErrandsAnswer>('GET /errands', {
     handle(t, { query: q }, c: CallContext) {
+      if (q.sent === 'all') return { status: 200, response: sentPage(t, q, c.deviceId, now()) };
       const limit = q.limit ?? PAGE;
       const where = ["origin <> ''"];
       const values: SqlValue[] = [];
