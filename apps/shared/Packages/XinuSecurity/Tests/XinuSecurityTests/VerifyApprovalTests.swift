@@ -245,6 +245,7 @@ private func card(
   let keys = KeyRef(for: "one")
 
   @Test func aTextOrderSignsOnlyTheNamedWork() async throws {
+    _ = vault.makeDeviceKey(keys)
     let gate = try gate()
     let order = TextWorkOrder(
       orderId: "one", workId: "run_1", revision: 1, messageId: "msg_1",
