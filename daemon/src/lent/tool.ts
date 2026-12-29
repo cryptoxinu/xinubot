@@ -92,6 +92,7 @@ export function lentTool(p: LentToolParts): Tool {
       return { wish, mac: loans.macFor(r, args.mac, wish) };
     });
   async function lend(args: LendArgs, ctx: ToolContext): Promise<ToolResult> {
+    const before = loans.of(ctx.runId);
     try {
       const { wish, mac } = asked(args);
       if (ctx.approved !== undefined && ctx.approved.target['mac'] !== mac.id)
@@ -112,8 +113,8 @@ export function lentTool(p: LentToolParts): Tool {
       if (ctx.key === undefined) return out;
       return { ...out, receipt: { level: 'confirmed', ref: { mac: mac.id }, at: ctx.clock.now() } };
     } catch (e) {
-      // Nothing of the work has begun there, and what was lent in vain is given back.
-      await loans.end(ctx.runId, 'failed');
+      // Nothing of the work has begun there, and what was lent in vain is given back. A wrong name ends no work that goes on.
+      if (loans.of(ctx.runId) !== before) await loans.end(ctx.runId, 'failed');
       if (e instanceof XinuError) return undone(e.message);
       throw e;
     }

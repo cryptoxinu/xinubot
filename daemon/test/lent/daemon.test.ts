@@ -101,6 +101,24 @@ test('lent.order: one sheet names the Mac, the program and the work, and after i
   assert.deepEqual([lent?.app, lent?.screen, lent?.work, mac.ended], ['Stock', false, WORK, [lent?.lend]]);
 });
 
+test('lent.wrong_name: a Mac that is not there is said to be none, and the work that goes on stays', async (t) => {
+  const { d, mac } = await lab(t, [
+    () => lends(),
+    () => there('lend', { mac: 'The attic', app: 'Stock', work: WORK }),
+    () => there('see'),
+    act('type', 'Name', { text: 'December' }),
+    () => says('It is written.'),
+  ]);
+  const { runId } = await d.phone.send(await d.thread(), 'Write the month into Stock on my laptop.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', tail(d));
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
+  assert.ok(heard(d).includes('there is no such Mac'), tail(d));
+  assert.deepEqual(mac.guest.steps, ['text Name December']);
+  assert.equal(mac.lends.length, 1);
+  assert.equal(cards(d).length, 1);
+});
+
 test('lent.outside: what leaves that Mac still asks, and the sheet says which Mac it is', async (t) => {
   const outside = { kind: 'send', what: 'Send the report to Ilse Brandt' };
   const { d, mac } = await lab(
