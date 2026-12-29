@@ -11067,3 +11067,36 @@ look. Issue titles are outside data. No tools go into those runs. Each route has
 
 *Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
 [connecting one Mac](../../apps/connect/README.md).
+
+**R-707. The app is a window, never a condition.** What the owner orders goes to its end when they close the app, and what
+they have set up goes on until they say otherwise. This takes the place of the auto-pause in R-084 and R-120, of the 72
+hours of SEC-130 for work that is theirs, and of the last hour of long work.
+
+1. **Nothing of the owner's stops by itself.** Results that nobody opens, failures, a day's budget that is used up, a check
+   that breaks, a model that is gone: each is told once, and the routine goes on at its next time. After ten results in a row
+   that nobody opened it is asked once, without stopping, whether it is still wanted. After ten failures in a row it is
+   tried less often, and once a day at least.
+2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or a
+   window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is no
+   longer good, until they sign in; a restore, until they have signed it back.
+3. **Long work has no last hour** unless the owner named one. Without progress it asks.
+4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
+   than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
+   nothing of the time between is made up for.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
+   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
+   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
+   owner is told why it waits. Work that began by itself waits a day.
+7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
+   behind. A mandate has the days that its sheet names, 90 where the owner chose none.
+8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until both
+   have reached the Mac nothing can begin there. An app that is swiped away in the switcher gets no more time from the system,
+   so what it has not sent waits for its next opening; the phone sets a notice of its own that says so. Everything else is the
+   work of the daemon: no step of it asks the phone for anything but an answer.
+9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
+   were away": how much was done, what was not, what waits for them.
+
+*Tests:* `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+`alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
+`legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.

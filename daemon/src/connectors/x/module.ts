@@ -54,10 +54,8 @@ export function xModule(o: {
   return {
     name: X,
     core: false,
-    requires: [
-      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['budget', 'prices', 'labels'] as const),
-    ],
+    requires: ['policy', 'toolRegistry', 'redactor', 'budget', 'labels'],
+    wants: ['connections', 'guardedDialer', 'prices'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
