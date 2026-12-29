@@ -122,12 +122,13 @@ export type FindId = string;
 export type NoticedId = string;
 
 /** What the bot notices by itself (R-432). */
-export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "unknown";
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "change" | "repeat" | "prepare" | "travel" | "unknown";
 
 /** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes. */
 export type NoticedAct = "draft" | "remind" | "hold" | "done" | "unknown";
 
 export interface NoticedChoice {
+  line?: number;
   act: NoticedAct;
   label: string;
 }
@@ -3539,6 +3540,67 @@ export interface PhonePoint {
   lon: number;
 }
 
+export interface DayList {
+  id: string;
+  title: string;
+}
+
+export interface DayItem {
+  id: string;
+  list: string;
+  title: string;
+  at?: number;
+  stamp: number;
+}
+
+export interface DayEdit {
+  key: string;
+  list: string;
+  id?: string;
+  title?: string;
+  at?: number;
+  done?: boolean;
+  stamp?: number;
+}
+
+export interface DayDrive {
+  key: string;
+  from?: string;
+  to: string;
+  at: number;
+}
+
+export interface DayTime {
+  key: string;
+  minutes: number;
+}
+
+export interface DayBoundary {
+  key: string;
+  place: string;
+  entering: boolean;
+  until: number;
+}
+
+export interface DayReport {
+  lists?: DayList[];
+  items?: DayItem[];
+  defaultList?: string;
+  applied?: string;
+  error?: string;
+  maps?: boolean;
+  origin?: string;
+  times?: DayTime[];
+  delivered?: string[];
+  crossed?: string[];
+}
+
+export interface DayOrders {
+  edits: DayEdit[];
+  drives: DayDrive[];
+  boundaries: DayBoundary[];
+}
+
 /** askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason. */
 export interface PlaceAnswer {
   askId: string;
@@ -6180,6 +6242,7 @@ export interface TodayRow {
   at?: Millis;
   wholeDay?: boolean;
   private?: boolean;
+  repairs?: NoticedChoice[];
   actions: TodayAction[];
   says?: string[];
   more: TodayMore[];
@@ -6299,6 +6362,7 @@ export interface FindsAnswer {
 export interface FindStateRequest {
   clientOpId: ClientOpId;
   state: "yes" | "later" | "not_right" | "dismissed" | "undo" | "unknown";
+  line?: number;
   act?: NoticedAct;
 }
 
@@ -9960,6 +10024,14 @@ export interface ReceivedTypes {
   "SyncQuery": SyncQuery;
   "SyncPage": SyncPage;
   "PhonePoint": PhonePoint;
+  "DayList": DayList;
+  "DayItem": DayItem;
+  "DayEdit": DayEdit;
+  "DayDrive": DayDrive;
+  "DayTime": DayTime;
+  "DayBoundary": DayBoundary;
+  "DayReport": DayReport;
+  "DayOrders": DayOrders;
   "PlaceAnswer": PlaceAnswer;
   "NotesAccount": NotesAccount;
   "NotesFolder": NotesFolder;

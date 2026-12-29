@@ -322,7 +322,11 @@
         "birthday",
         "expiry",
         "conflict",
-        "meeting"
+        "meeting",
+        "change",
+        "repeat",
+        "prepare",
+        "travel"
       ]
     },
     "NoticedAct": {
@@ -334,7 +338,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["act", "label"],
-      "properties": { "act": { "$ref": "#/$defs/NoticedAct" }, "label": { "type": "string", "maxLength": 40 } }
+      "properties": {
+        "line": { "type": "integer", "minimum": 1, "maximum": 127 },
+        "act": { "$ref": "#/$defs/NoticedAct" },
+        "label": { "type": "string", "maxLength": 40 }
+      }
     },
     "NoticedSource": {
       "type": "object",

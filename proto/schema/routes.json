@@ -547,6 +547,103 @@
         "lon": { "type": "number", "minimum": -180, "maximum": 180 }
       }
     },
+    "DayList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "DayItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "list", "title", "stamp"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 256 },
+        "list": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 500 },
+        "at": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 },
+        "stamp": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "list"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "list": { "type": "string", "maxLength": 256 },
+        "id": { "type": "string", "maxLength": 256 },
+        "title": { "type": "string", "maxLength": 500 },
+        "at": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 },
+        "done": { "type": "boolean" },
+        "stamp": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayDrive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "to", "at"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "from": { "type": "string", "maxLength": 300 },
+        "to": { "type": "string", "maxLength": 300 },
+        "at": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "minutes"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "minutes": { "type": "integer", "minimum": 1, "maximum": 1440 }
+      }
+    },
+    "DayBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "place", "entering", "until"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 256 },
+        "place": { "type": "string", "maxLength": 300 },
+        "entering": { "type": "boolean" },
+        "until": { "type": "integer", "minimum": 0, "maximum": 8640000000000000 }
+      }
+    },
+    "DayReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "lists": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/DayList" } },
+        "items": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/DayItem" } },
+        "defaultList": { "type": "string", "maxLength": 256 },
+        "applied": { "type": "string", "maxLength": 256 },
+        "error": { "type": "string", "maxLength": 200 },
+        "maps": { "type": "boolean" },
+        "origin": { "type": "string", "maxLength": 64 },
+        "times": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/DayTime" } },
+        "delivered": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 256 } },
+        "crossed": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 256 }
+        }
+      }
+    },
+    "DayOrders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edits", "drives", "boundaries"],
+      "properties": {
+        "edits": { "type": "array", "maxItems": 1, "items": { "$ref": "#/$defs/DayEdit" } },
+        "drives": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/DayDrive" } },
+        "boundaries": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/DayBoundary" } }
+      }
+    },
     "PlaceAnswer": {
       "description": "askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.",
       "type": "object",
@@ -5009,7 +5106,10 @@
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
-        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less", "learned_less", "first_days"] }
+        "reason": {
+          "type": "string",
+          "enum": ["quiet_hours", "budget", "bundled", "you_said_less", "learned_less", "first_days"]
+        }
       }
     },
     "HeldBackAnswer": {
@@ -5087,6 +5187,11 @@
           "type": "boolean"
         },
         "private": { "type": "boolean" },
+        "repairs": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
         "says": {
           "description": "What the buttons say, one for each of actions, where their usual words do not fit.",
@@ -5274,16 +5379,24 @@
         "title": { "type": "string", "maxLength": 200 },
         "why": { "type": "string", "maxLength": 400 },
         "quote": { "type": "string", "maxLength": 240 },
-        "lines": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 12 },
+        "lines": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 128 },
         "clock": { "$ref": "common.json#/$defs/Millis" },
         "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
         "prepared": {
           "type": "array",
           "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
-          "maxItems": 6
+          "maxItems": 127
         },
-        "choices": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 2 },
-        "extra": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 3 },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 2
+        },
+        "extra": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
         "more": {
           "type": "array",
           "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
@@ -5309,6 +5422,7 @@
           "type": "string",
           "enum": ["yes", "later", "not_right", "dismissed", "undo"]
         },
+        "line": { "type": "integer", "minimum": 1, "maximum": 127 },
         "act": { "$ref": "common.json#/$defs/NoticedAct" }
       }
     },
@@ -8772,6 +8886,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/PushRequest" },
       "response": { "x-json": true }
+    },
+    "POST /today/device": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/DayReport" },
+      "response": { "$ref": "#/$defs/DayOrders" }
     },
     "POST /push/unfollow": {
       "auth": "device",

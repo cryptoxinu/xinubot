@@ -93,6 +93,7 @@ test('reply.release: what a bot sends by itself waits the undo time, stands in t
     'its run sends it, and nothing sends it without that',
   );
 
+  assert.deepEqual(x.store.readTx(approvedForNoRun), [], 'only its run owns the pending send');
   await passes(x, UNDO_MS - 1);
   assert.equal(x.service.done.length, 0, 'not a moment before');
   await passes(x, 1);

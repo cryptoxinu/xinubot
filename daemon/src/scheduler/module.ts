@@ -59,6 +59,7 @@ import type { Parts } from './parts.ts';
 import { type Disk, registerDiskRoom } from './ready/free-disk.ts';
 import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
+import { Signals, canWatch } from '../reminders/signals.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { type OffersRefused, awayOf, isImmediate } from './registries.ts';
@@ -148,6 +149,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('alarms', alarms);
       const reminders = new Reminders(p, {
         ...{ versions, holds, pulse, alarms },
+        canWatch: (r, space, c) => canWatch(h, r, space, c),
         rows: () => h.optional('reminderRows'),
         seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
       });
@@ -191,6 +193,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
       const disk = o.disk ?? (() => roomAt(o.dir.root));
       registerDiskRoom(disk);
+      const signals = new Signals(h, reminders, o.dir.root);
+      registerSystemJob('reminders.signals', 'every@1m', () => signals.look());
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
       // One that was too far ahead to be set comes near.
       registerSystemJob('alarms.look', 'daily@04:50', () =>
