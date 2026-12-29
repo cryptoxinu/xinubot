@@ -327,18 +327,6 @@ export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
   o,
   ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
 ];
-/** No new firing can join a started check. A source can still retire some or all of its keys. */
-export function stillTogether(r: Reader, all: readonly Occurrence[]): boolean {
-  const [head] = all;
-  if (head === undefined) return false;
-  const row = r
-    .prepare(
-      `SELECT (SELECT count(*) FROM occurrences WHERE folded_into = o.id) AS others
-       FROM occurrences o WHERE o.id = ? AND o.state = 'due'`,
-    )
-    .get([head.id]);
-  return row?.['others'] === all.length - 1;
-}
 /**
  * Those of which nobody can say yet whether they hold wait by themselves from now on, as one, and the others go on without
  * them. The one that is at work keeps its row: where it is among those that wait, it takes the place of one that goes on.
@@ -424,6 +412,14 @@ export const begin = (p: Parts, t: Tx, id: string): boolean =>
   t
     .prepare("UPDATE occurrences SET started_at = ? WHERE id = ? AND state = 'due' AND started_at IS NULL")
     .run([p.clock.now(), id]).changes === 1;
+/** It waits for its turn again, with whatever is one with it. */
+export const giveBack = (t: Tx, id: string): void =>
+  void t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([id]);
+/** Its run counts for nothing: it waits for another one. */
+export const runAgain = (t: Tx, id: string): void =>
+  void t
+    .prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?")
+    .run([id]);
 /** What was at work when the daemon stopped begins again. */
 export function takeBack(t: Tx): void {
   t.prepare("UPDATE occurrences SET started_at = NULL WHERE state = 'due' AND started_at IS NOT NULL").run(

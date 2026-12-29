@@ -51,7 +51,11 @@ extension WindowTests {
     return window
   }
 
-  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheMenu() async throws {
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfTheMenu() async throws {
     defer { FloatingPanel.isUnseen = true }
     for (scene, name) in [("quiet", "menu-nothing"), ("mac.work", "menu-several")] {
       let app = try await TestWindow(scene)
@@ -74,7 +78,11 @@ extension WindowTests {
     }
   }
 
-  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheQuickQuestion() async throws {
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfTheQuickQuestion() async throws {
     defer { FloatingPanel.isUnseen = true }
     let app = try await TestWindow()
     let presence = try await presence(app, isUnseen: false)
@@ -124,8 +132,11 @@ extension WindowTests {
     try await shoot("quick-answer", app) { panel.panel.window }
   }
 
-  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheKeysAndTheOptions() async throws
-  {
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfTheKeysAndTheOptions() async throws {
     let app = try await TestWindow()
     let keys = plain(
       KeySheet(desk: app.desk, options: MacOptions(defaults: nil, login: .none), isOpen: true))
@@ -138,7 +149,11 @@ extension WindowTests {
     try await shoot("options", app) { options }
   }
 
-  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfWindowsOfTheirOwn() async throws {
+  @Test(
+    .enabled(
+      if: WindowTests.folder != nil,
+      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+  func picturesOfWindowsOfTheirOwn() async throws {
     let app = try await TestWindow()
     let presence = try await presence(app)
     defer { presence.stop() }
