@@ -100,21 +100,22 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
   assert.equal(await x.host.need('scheduler'), 'ready');
   const app = automationApp(x.phone);
   await app.on(automation({ prompt: 'Look after the house.', why: WHY, tools: ['schedule', 'page'] }));
-  const set = () =>
-    x
-      .rows(
-        "SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'",
-      ).length;
+  const set = () => x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length;
   const works = async (text: string): Promise<string> => {
     const before = set();
-    turns.push(readsPage, () => remind(text), () => says('Done.'));
+    turns.push(
+      readsPage,
+      () => remind(text),
+      () => says('Done.'),
+    );
     await app.run('shop');
     await until('it is over', () => turns.length === 0 && set() === before + 1, 60_000).catch(() =>
       assert.fail(x.lines.slice(-8).join('')),
     );
     return x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
   };
-  assert.doesNotMatch(await works('Leave for the train'), /usual reminder/);
+  // It is their first one, and switches them on.
+  assert.match(await works('Leave for the train'), /The alarm is not yet on/);
   for (const why of [{ by: 'free' }, { by: 'mandate', mandateId: 'mnd_1', grantId: 'grn_1' }]) {
     x.store.tx((tx) =>
       tx.prepare("UPDATE automations SET authority = ? WHERE slug = 'shop'").run([JSON.stringify(why)]),

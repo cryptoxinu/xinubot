@@ -9,7 +9,7 @@ import { XinuError } from '../../errors.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import { isBegunByOwner } from '../../policy/steps.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
-import type { AlarmDesk } from '../../scheduler/alarms.ts';
+import { type AlarmDesk, signedRoutine } from '../../scheduler/alarms.ts';
 import {
   AUTOMATION,
   type Automation,
@@ -275,11 +275,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
    * signed (R-641, R-707). Then its bot sets an alarm, whatever was read in it since: it harms nobody, one line says it, and
    * one tap undoes it.
    */
-  function isOrdered(r: Reader, { runId }: ToolContext): boolean {
-    const root = readRun(r, readRun(r, runId).rootId);
-    if (root.automation === undefined) return isBegunByOwner(r, root);
-    return findAutomation(r, { bot: root.bot, slug: root.automation })?.authority?.by === 'signed';
-  }
+  const isOrdered = (r: Reader, { runId }: ToolContext): boolean =>
+    isBegunByOwner(r, readRun(r, readRun(r, runId).rootId)) || signedRoutine(r, runId) !== null;
   const messagesOf = (r: Reader, ctx: ToolContext): OwnMessage[] =>
     ctx.attended ? ownMessages(r, ctx.runId) : [];
   function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {

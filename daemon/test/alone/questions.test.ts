@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
@@ -13,7 +13,7 @@ import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { Feed } from '../support/triggers-lab.ts';
-import { type Alone, alone } from './lab.ts';
+import { type Alone, HOUR, alone } from './lab.ts';
 
 // What a routine asks while the app is closed (R-707): nothing of it is lost because there is more of it, many make one sound,
 // and a question ends with the work that it was asked for.
@@ -32,17 +32,24 @@ function desk(x: Alone) {
   const runs = () => d.rows("SELECT id, state, needs FROM runs WHERE source = 'automation' ORDER BY id");
   const open = (kind: string) =>
     d.rows('SELECT id, run_id, body FROM cards WHERE kind = ? AND state = ? ORDER BY rowid', kind, 'open');
+  /** The run that this begins rests in this state. */
+  const rests = async (state: string, begin: () => unknown): Promise<string> => {
+    const { length } = runs();
+    await begin();
+    await until(`it is ${state}`, () => runs()[length]?.['state'] === state, 60_000).catch(() =>
+      assert.fail(x.why()),
+    );
+    return String(runs()[length]?.['id']);
+  };
   return {
     ...{ runs, open },
-    /** Something starts it, and its run rests in this state. */
-    async fires(key: string, state: string): Promise<string> {
-      const { length } = runs();
-      d.store.tx((tx) => d.host.port('fire')(tx, ID, { key, labels: NO_LABELS }));
-      await until(`${key} is ${state}`, () => runs()[length]?.['state'] === state, 60_000).catch(() =>
-        assert.fail(x.why()),
-      );
-      return String(runs()[length]?.['id']);
-    },
+    /** Something starts it. */
+    fires: (key: string, state: string): Promise<string> =>
+      rests(state, () => {
+        d.store.tx((tx) => d.host.port('fire')(tx, ID, { key, labels: NO_LABELS }));
+      }),
+    /** Its next time comes. */
+    comes: (state: string): Promise<string> => rests(state, () => x.due('shop')),
     lines: (code: string): string[] =>
       d
         .rows(
@@ -71,7 +78,7 @@ test('alone.side_by_side: another question stands beside the first, only the sam
             ...{ findId: 'fnd_1', request: 'the plan', for: 'work', candidates: [], more: 0, looked: [] },
             waits: true,
           };
-          ctx.cards.create('files', body as unknown as Json);
+          ctx.cards.create('files', body);
           return words('Which one is it?', { wait: FOR_ANSWER });
         },
       },
@@ -91,11 +98,11 @@ test('alone.side_by_side: another question stands beside the first, only the sam
   );
   await automationApp(x.d.phone).on(shop({ tools: ['box'] }));
   x.d.phone.close();
-  const { fires, open, runs } = desk(x);
-  const first = await fires('n:1', 'needs_owner');
-  const second = await fires('n:2', 'needs_owner');
+  const { comes, open, runs } = desk(x);
+  const first = await comes('needs_owner');
+  const second = await comes('needs_owner');
   assert.deepEqual([open('question').length, open('files').length], [1, 1], x.why());
-  await fires('n:3', 'needs_owner');
+  await comes('needs_owner');
   await until('the same one is replaced', () => open('files').length === 1);
   assert.deepEqual(
     runs().map((r) => r['state']),
@@ -136,7 +143,9 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
   });
   const at = desk(x);
   d.store.tx((tx) => {
-    const { ref } = at.versions().propose(tx, a, { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] });
+    const { ref } = at
+      .versions()
+      .propose(tx, a, { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] });
     at.versions().enable(tx, [ref], 'enable', { deviceId: d.phone.id });
   });
   d.phone.close();
@@ -152,6 +161,8 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
   assert.equal(at.lines('automation_questions').length, 1);
 
   await x.restarts(1000);
+  await x.d.phone.pair(x.d.host.port('pairing').begin().qr);
+  await x.d.phone.resume();
   const later = desk(x);
   assert.equal(later.open('question').length, MANY, 'each is kept');
   for (const k of [1, MANY]) {
@@ -159,11 +170,16 @@ test('alone.many_questions: of two dozen mails each keeps its question, also ove
     const card = later.open('question').find((c) => c['run_id'] === id);
     await x.d.phone.answer(String(card?.['id']), { text: `For ${k}` });
     assert.equal(await x.d.settled(id, 'needs_owner'), 'succeeded', x.why());
-    const said = JSON.stringify(x.d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", id));
+    const said = JSON.stringify(
+      x.d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", id),
+    );
     assert.match(said, new RegExp(`For ${k}\\b`));
   }
   await until('it says how many are left', () =>
-    later.lines('automation_questions').join().includes(`has ${MANY - 2} questions`),
+    later
+      .lines('automation_questions')
+      .join()
+      .includes(`has ${MANY - 2} questions`),
   );
   await later.sent();
   assert.equal((await later.pushed('notice', 'for you')).length, 1, 'and that makes no sound');
@@ -176,28 +192,37 @@ test('alone.outdated: a question ends with the work it was asked for, one line s
   const app = automationApp(d.phone);
   const at = desk(x);
   await app.on(shop());
-  const first = await at.fires('n:1', 'needs_owner');
-  await app.on(shop({ trigger: every('0 10 * * *'), budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
-  const second = await at.fires('n:2', 'nothing_to_do');
+  const first = await at.comes('needs_owner');
+  const atTen = { trigger: every('0 10 * * *') };
+  await app.on(shop({ ...atTen, budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
+  // It has worked on this day.
+  await d.waited(2 * HOUR);
+  const second = await at.comes('succeeded');
   assert.equal(x.run(first).state, 'needs_owner', 'the same work at another time');
   assert.notEqual(second, first);
 
-  await app.on(shop({ prompt: 'Look at the garden.' }));
+  await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
   await until('it is closed', () => x.run(first).state === 'cancelled').catch(() => assert.fail(x.why()));
   assert.deepEqual([x.run(first).reason, at.open('question').length], ['outdated', 0]);
   assert.equal(at.lines('automation_outdated').length, 1);
-  assert.match(at.lines('automation_outdated')[0] ?? '', /has changed, so what it asked you before is closed/);
+  assert.match(
+    at.lines('automation_outdated')[0] ?? '',
+    /has changed, so what it asked you before is closed/,
+  );
 
-  const third = await at.fires('n:3', 'needs_owner');
+  const third = await at.comes('needs_owner');
   d.store.tx((tx) =>
     at.versions().remove(tx, ID, { bot: 'primary', by: 'owner', deviceId: d.phone.id, labels: NO_LABELS }),
   );
   await until('it went with it', () => x.run(third).state === 'cancelled').catch(() => assert.fail(x.why()));
-  assert.match(at.lines('automation_outdated')[1] ?? '', /was removed, so what it asked you before is closed/);
+  assert.match(
+    at.lines('automation_outdated')[1] ?? '',
+    /was removed, so what it asked you before is closed/,
+  );
 
   // One of the same name is another one, and asks for itself.
-  await app.on(shop({ prompt: 'Look at the garden.' }));
-  const fourth = await at.fires('n:4', 'needs_owner');
+  await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
+  const fourth = await at.comes('needs_owner');
   assert.equal(at.open('question')[0]?.['run_id'], fourth);
   assert.equal(at.lines('automation_outdated').length, 2);
 });

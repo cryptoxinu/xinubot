@@ -127,7 +127,9 @@ export function tellQuestions(p: Parts, t: Tx): void {
     const questions = openQuestions(t, its);
     const last = meta(t, cardKey(name));
     const card =
-      last === null ? undefined : t.prepare('SELECT rowid AS n, state, body FROM cards WHERE id = ?').get([last]);
+      last === null
+        ? undefined
+        : t.prepare('SELECT rowid AS n, state, body FROM cards WHERE id = ?').get([last]);
     const isOpen = card?.['state'] === 'open';
     const newest = questions.at(-1);
     const [first] = its;
