@@ -1,8 +1,9 @@
 import { putNotice } from '../engine/health.ts';
 import { entriesIn } from '../memory/people-handles.ts';
-import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Digest, RowPlace } from '../memory/purge/rows.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { handleOf } from './case.ts';
+import { markOf } from './standing-marks.ts';
 import type { StandingOnly } from './types.ts';
 
 // What a routine may do without a question names the people whom it is for, and what a purge takes out of that. An order
@@ -30,8 +31,10 @@ export function forgetInOrders(t: Tx, refs: readonly string[]): void {
          OR merged_into IN (SELECT value FROM json_each(?1))`,
     )
     .all([JSON.stringify(refs)]);
-  const gone = new Set(people.flatMap((e) => entriesIn(e['handles'])).map((h) => handleOf(h.value)));
-  const names = new Set(people.map((e) => String(e['name']).toLowerCase()));
+  const mark = markOf(t);
+  const both = (all: readonly string[]): string[] => all.flatMap((x) => [x, mark(x)]);
+  const gone = new Set(both(people.flatMap((e) => entriesIn(e['handles'])).map((h) => handleOf(h.value))));
+  const names = new Set(both(people.map((e) => String(e['name']))).map((x) => x.toLowerCase()));
   if (people.length === 0) return;
   const rows = t
     .prepare('SELECT rowid AS row_no, people, only_this, revoked_at FROM standing_orders')
@@ -54,18 +57,20 @@ export function forgetInOrders(t: Tx, refs: readonly string[]): void {
   );
 }
 
+// The people may have changed between the preview of a purge and its confirmation.
+export const orderKey = (row: Row, digest: Digest): string =>
+  digest(
+    ['bot', 'automation', 'own_id', 'digest', 'tool', 'operation', 'account', 'only_this', 'message_id']
+      .map((c) => String(row[c]))
+      .join('\n'),
+  );
+
 /** Named by itself, or by the account that it acts with. */
 export const orderRows: readonly RowPlace[] = [
   {
     ...{ name: 'standing_orders.people standing_orders.only_this', table: 'standing_orders' },
     ...{ kind: 'permission', ids: 'sto:' },
-    // Without the people, as they can have changed by the time that it goes.
-    key: (row, digest) =>
-      digest(
-        ['bot', 'automation', 'own_id', 'digest', 'tool', 'operation', 'account', 'only_this', 'message_id']
-          .map((c) => String(row[c]))
-          .join('\n'),
-      ),
+    key: orderKey,
     ...{ at: 'x.created_at', title: "'What a routine may do without a question'" },
     remove: (t, _, __, rows) => {
       end(t, rows);

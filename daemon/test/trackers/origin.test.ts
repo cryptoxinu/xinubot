@@ -110,8 +110,8 @@ test('origin.picture: a protected value that was read in a photo of the owner wa
   assert.equal(x.row(id).data['amount'] ?? null, null);
   assert.deepEqual(
     x.revisions(id)[0]?.evidence.map((e) => e.kind),
-    ['picture', 'owner'],
-    'with the message that brought it',
+    ['picture', 'owner', 'text'],
+    'with the message that brought it, and that the photo does not give the day',
   );
   // It is nobody's word by itself, and not only as the talk is marked since the picture came.
   const [run] = x.store.readTx((r) =>
@@ -315,6 +315,77 @@ test('evidence.fields: what a run writes that nobody has asked fills no protecte
     x.revisions(row.id).map((r) => r.evidence.map((e) => [e.kind, e.field ?? null])),
     [[['text', null]]],
   );
+});
+
+test('evidence.numbers: a check that repeats a claim of the bot is no source of its number', async (t) => {
+  const outside = { labels: { readsPrivate: false, returnsUntrusted: true } };
+  const says = (text: string) => ({ ...outside, does: () => words(text, { origin: 'untrusted' }) });
+  const x = await trackerLab(t, {
+    tools: [
+      fakeTool('web_fetch', { fetch: says('s12: Birch has 40 people in two towns.') }),
+      fakeTool('web_check', {
+        check: says('{"notProved":[{"claim":"Birch has 900 people","source":"s12","why":"not there"}]}'),
+      }),
+    ],
+  });
+  x.tracker('pipeline', PIPELINE_WITH_PAGE);
+  const put = (shares: number) =>
+    x.does(
+      x.chat(),
+      'How big is Birch? Note it.',
+      ['web_fetch', { op: 'fetch' }],
+      ['web_check', { op: 'check' }],
+      ['tracker', { op: 'upsert', ...upsert({ firm: 'Birch' }, { shares }, 's12') }],
+    );
+  const [, , made] = await put(900);
+  assert.deepEqual([made?.isError, made?.value.empty], [false, ['shares']], made?.text);
+  assert.deepEqual(x.records()[0]?.data, { firm: 'Birch' });
+  const [, , found] = await put(40);
+  assert.deepEqual(found?.value.empty, [], found?.text);
+  const [row] = x.records();
+  assert.equal(row?.data['shares'], 40);
+  assert.deepEqual(
+    x
+      .revisions(row.id)
+      .at(-1)
+      ?.evidence.map((e) => [e.kind, e.ref]),
+    [['web', 's12']],
+  );
+});
+
+test('evidence.numbers: after reading something from outside a number needs its source or the words of the owner', async (t) => {
+  const x = await trackerLab(t, { tools: [mailWith(() => 'We have 70 shares, and 50 more to come.')] });
+  x.tracker('pipeline', PIPELINE_WITH_PAGE);
+  const thread = x.chat();
+  const put = (values: Values, source?: string): [string, JsonObject] => [
+    'tracker',
+    { op: 'upsert', ...upsert({ firm: 'Birch' }, values, source) },
+  ];
+  const [, made, theirs, named] = await x.does(
+    thread,
+    'Note what Birch has. I counted 300 shares.',
+    ['mail', { op: 'get' }],
+    put({ shares: 120 }),
+    put({ shares: 300 }),
+    put({ shares: 70 }, MAIL_ID),
+  );
+  assert.deepEqual([made?.isError, made?.value.empty], [false, ['shares']], made?.text);
+  assert.match(made?.text ?? '', /Left empty: shares\. .*give source/);
+  const [row] = x.records();
+  const id = row?.id ?? assert.fail();
+  assert.deepEqual([theirs?.value.empty, named?.value.empty], [[], []]);
+  const from = (n: number) => x.revisions(id)[n]?.evidence.map((e) => [e.kind, e.field ?? null]);
+  assert.deepEqual([x.revisions(id)[0]?.after?.['shares'] ?? null, from(0)], [null, [['owner', null]]]);
+  assert.deepEqual(from(1), [['owner', null]]);
+  assert.deepEqual(from(2), [['mail', null]]);
+
+  // What came up earlier in the talk can still be noted, and the page of the row does not call it the word of the owner.
+  const [later] = await x.does(thread, 'Add the two and note it.', put({ shares: 120 }));
+  assert.deepEqual([later?.value.empty, x.row(id).data['shares']], [[], 120], later?.text);
+  assert.deepEqual(from(3), [
+    ['owner', null],
+    ['text', 'shares'],
+  ]);
 });
 
 test('protected.proposal: what a mail wants to change in a protected field is asked once, with old, new and its place', async (t) => {

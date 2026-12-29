@@ -28,7 +28,11 @@
         "errand",
         "files",
         "screen_help",
-        "call"
+        "call",
+        "redact_review",
+        "file_handoff",
+        "document",
+        "find"
       ]
     },
     "CardState": {
@@ -121,7 +125,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["handle"],
-      "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
+      "properties": {
+        "handle": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": {
+          "description": "How this one gets a mail. Left out where it is told in another way, or where there is one kind alone.",
+          "type": "string",
+          "enum": ["to", "cc", "bcc"]
+        }
+      }
     },
     "EarlierCopy": {
       "description": "An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.",
@@ -428,6 +440,11 @@
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "name": { "type": "string" },
         "preview": { "type": "string" },
+        "note": {
+          "description": "What has to be known of the file, by code: that it is a draft whose layout was not kept.",
+          "type": "string",
+          "maxLength": 200
+        },
         "lost": { "type": "boolean", "description": "As in AttachmentBlock." }
       }
     },
@@ -809,6 +826,7 @@
         "look_again",
         "not_there",
         "not_done",
+        "i_know_them",
         "read_codes"
       ]
     },
@@ -905,14 +923,28 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work.",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
         "place": {
           "type": "string",
-          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on", "vault_unseen", "closed_requests", "attempts", "routines"]
+          "enum": [
+            "connection_sheet",
+            "import_folder",
+            "import_list",
+            "editor_at",
+            "host",
+            "host_restart",
+            "lost_device",
+            "vault_turn_on",
+            "vault_unseen",
+            "closed_requests",
+            "attempts",
+            "routines",
+            "wiki"
+          ]
         },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
@@ -1151,6 +1183,55 @@
         "taintSource": { "type": "string" }
       }
     },
+    "FindCard": {
+      "description": "Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "kind", "title", "why", "from", "prepared", "choices", "more"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "kind": { "$ref": "common.json#/$defs/NoticedKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "why": {
+          "description": "One sentence that code wrote: why the owner sees this.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "quote": {
+          "description": "The sentence it came from, as it was written.",
+          "type": "string",
+          "maxLength": 240
+        },
+        "lines": {
+          "description": "Of a meeting: what to know before it starts.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 128
+        },
+        "clock": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
+        "prepared": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
+          "maxItems": 127
+        },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 2
+        },
+        "extra": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedChoice" },
+          "maxItems": 127
+        },
+        "more": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
+          "maxItems": 4
+        }
+      }
+    },
     "ScreenHelpCard": {
       "description": "A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back.",
       "type": "object",
@@ -1160,6 +1241,120 @@
         "computer": { "$ref": "common.json#/$defs/ComputerId" },
         "question": { "type": "string", "maxLength": 200 },
         "at": { "$ref": "common.json#/$defs/LeaseId" }
+      }
+    },
+    "RedactPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "picture"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "picture": { "description": "A stored picture of the page.", "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "RedactPlace": {
+      "description": "by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "area", "by"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "area": { "$ref": "common.json#/$defs/PageArea" },
+        "by": { "type": "string", "enum": ["text", "picture", "owner"] }
+      }
+    },
+    "RedactReviewCard": {
+      "description": "Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "name", "digest", "pages", "places"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "name": { "type": "string", "maxLength": 300 },
+        "digest": { "description": "Of the file and the list.", "$ref": "common.json#/$defs/Sha256" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/RedactPage" }, "maxItems": 100 },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/RedactPlace" }, "maxItems": 500 },
+        "look": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 100 },
+        "answer": { "type": "string", "enum": ["all"] }
+      }
+    },
+    "FileHandoffCard": {
+      "description": "A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "blob", "name", "wanted", "opens"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 300 },
+        "wanted": { "type": "string", "maxLength": 300 },
+        "why": { "type": "string", "maxLength": 400 },
+        "app": { "type": "string", "enum": ["acrobat", "office"] },
+        "opens": { "type": "boolean" },
+        "returned": { "$ref": "#/$defs/ReturnedFile" },
+        "checked": { "type": "string", "enum": ["passed", "failed", "none"] },
+        "failed": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 20 }
+      }
+    },
+    "ReturnedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "name"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "detail"],
+      "properties": {
+        "check": { "type": "string", "maxLength": 40 },
+        "page": { "type": "integer", "minimum": 1 },
+        "detail": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentField": {
+      "description": "A value that code took from its source. from: the source in words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "from"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "value": { "type": "string", "maxLength": 500 },
+        "from": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "DocumentCard": {
+      "description": "One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "title", "finished", "pages", "findings", "fields"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 200 },
+        "finished": { "type": "boolean" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "format": {
+          "description": "The ending of the file. Left out: pdf.",
+          "type": "string",
+          "enum": ["pdf", "docx", "pptx"]
+        },
+        "note": {
+          "description": "What the owner has to know of it beside the findings, as that its pages were not looked at.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "comparedWith": {
+          "description": "The owner gave this file back. The version that was given out, which it was held against: the findings are what else is not as it was.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "pages": { "type": "array", "items": { "$ref": "common.json#/$defs/Sha256" }, "maxItems": 6 },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/DocumentFinding" }, "maxItems": 50 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/DocumentField" }, "maxItems": 100 }
       }
     },
     "ViewCard": {
@@ -2035,8 +2230,17 @@
           "type": "string",
           "maxLength": 300
         },
-        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" }, "maxItems": 10 },
-        "more": { "description": "How many others it goes to.", "type": "integer", "minimum": 0 }
+        "recipients": {
+          "description": "Each with its kind: first those it goes to, then the copies, then the hidden ones.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RecipientName" },
+          "maxItems": 100
+        },
+        "more": {
+          "description": "How many others it goes to. None of them is a hidden one while fewer than 100 are hidden.",
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "FilesCard": {
@@ -2098,6 +2302,10 @@
     "errand": { "$ref": "#/$defs/ErrandCard" },
     "files": { "$ref": "#/$defs/FilesCard" },
     "screen_help": { "$ref": "#/$defs/ScreenHelpCard" },
-    "call": { "$ref": "#/$defs/CallCard" }
+    "call": { "$ref": "#/$defs/CallCard" },
+    "redact_review": { "$ref": "#/$defs/RedactReviewCard" },
+    "file_handoff": { "$ref": "#/$defs/FileHandoffCard" },
+    "document": { "$ref": "#/$defs/DocumentCard" },
+    "find": { "$ref": "#/$defs/FindCard" }
   }
 }

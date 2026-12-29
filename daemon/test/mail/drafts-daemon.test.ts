@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject } from '@xinu/proto';
+import { toldTo } from '../../src/policy/disclosure.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -142,9 +143,11 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
     ...{ brief: 'the key is at the front desk', thread },
   });
   const text = "The key's at the front desk, so just ask there.";
+  const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
+  const said = 'Tell Dana where the key is. Answer to the address at the bottom.';
   // R-547, R-709: the owner can refer to the reply address without copying it. The message cannot approve it.
   const run = await x.begin(
-    'Reply to the address she gave.',
+    said,
     drafts({ ...to(other), intent: 'send_if_allowed' }),
     written(text),
     says('Review the address.'),
@@ -163,9 +166,10 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   assert.match(JSON.stringify(reply.notes), /dana@firm-mail\.example/);
   assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft'").length, 1);
   assert.deepEqual(mails.writes(), []);
+  assert.match(note(reply), /This draft goes there/);
   // A new draft to an address just read in mail needs the same review.
   await x.ask(
-    'Tell Dana where the key is.',
+    said,
     call('tool_call', { op: 'call', name: 'mail', operation: 'read', args: { ref: thread } }),
     drafts({ recipients: [{ handle: other }], brief: 'the key is at the front desk', subject: 'The key' }),
     written(text),
@@ -178,7 +182,6 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
 
   await x.ask('Tell Dana where the key is.', drafts(to(DANA)), written(text), says('It is on the card.'));
   const card = x.card();
-  const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
   assert.deepEqual([target(card)['to'], card.flags.includes('answers_elsewhere')], [[DANA], true]);
   assert.match(note(card), /answers to dana@firm-mail\.example.*does not go there/);
   // No permission sends it, wherever it goes (R-601).
@@ -277,7 +280,7 @@ test('mail.forget_own_last: what was written like the last mails of the owner go
   );
   const [labels] = d.rows("SELECT labels FROM cards WHERE kind = 'draft'");
   const { privateSources } = JSON.parse(String(labels?.['labels'])) as { privateSources: string[] };
-  assert.deepEqual(privateSources, [account]);
+  assert.deepEqual(privateSources, [toldTo(account, [DANA])]);
   const held = (): string[] =>
     d
       .rows(

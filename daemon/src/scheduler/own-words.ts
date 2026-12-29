@@ -34,17 +34,6 @@ export function isOwnWish(messages: readonly OwnMessage[], text: string, when: W
 }
 export const isOwnText = (m: OwnMessage, text: string): boolean => stands(wordsOf(text), wordsOf(m.text));
 
-/** Whether the owner asked for a real alarm in this message (R-641). "No alarm" and "without an alarm" ask for none. */
-export const asksAlarm = ({ text }: OwnMessage): boolean => {
-  const said = text.normalize('NFKC').toLowerCase().replaceAll('’', "'");
-  return (
-    /\balarms?\b/.test(said) &&
-    !/\b(?:no|not|never|without|don't|stop|cancel)\b[^.!?\n]*\balarms?\b/.test(said)
-  );
-};
-/** Whether they want it kept here, where another place keeps their reminders. */
-export const saysHere = ({ text }: OwnMessage): boolean => /\b(?:here|xinu)\b/i.test(text);
-
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = [
   ...['january', 'february', 'march', 'april', 'may', 'june', 'july'],

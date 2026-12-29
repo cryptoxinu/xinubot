@@ -193,6 +193,26 @@ test('source.confirm: a source asks its service before the work, and what does n
   );
 });
 
+test('source.confirm: a source that handles outages keeps its firing beyond a day, even across restart', async (t) => {
+  const feed = Object.assign(new Feed(), { keepsPending: true as const });
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.confirm = (_, keys) => Promise.resolve({ keys: [], later: keys });
+  feed.add('one');
+  await lab.tell('registered:places');
+  await lab.pass(26 * HOUR, 5 * MINUTE);
+  assert.deepEqual(lab.states('checks'), ['due']);
+  assert.equal(lab.stored('checks').failures, 0);
+  feed.confirm = (_, keys) => Promise.resolve({ keys });
+  await lab.b.crash();
+  await lab.pass(3 * MINUTE, MINUTE);
+  assert.deepEqual(lab.states('checks'), ['nothing_to_do']);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'one' }]],
+  );
+});
+
 test('source.confirm: while nobody knows nothing starts, nothing is lost, and after a day it has failed', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'registered:places': feed });
@@ -1151,4 +1171,37 @@ test('watch.state: whatever a source keeps comes back as it was', async (t) => {
   // Switched off with its file, it leaves nothing.
   lab.b.tx((x) => lab.versions.remove(x, id('mail'), { bot: 'primary', by: 'owner', labels: NO_LABELS }));
   assert.equal(lab.b.read((r) => r.prepare('SELECT count(*) AS n FROM watches').get([]))?.['n'], 0);
+});
+
+test('events.one_talk: a message whose source names its conversation has nothing else of the account with it', async (t) => {
+  const [mail, places] = [new Feed(), new Feed()];
+  const lab = await triggersLab(t, { 'message:mail': mail, 'registered:places': places });
+  await lab.make(watches('mail', byMail));
+  await lab.make(watches('mine', placesWith({ account: ACCOUNTS.mail })));
+  const from = (...privateSources: string[]) => ({ ...NO_LABELS, private: true, privateSources });
+  const talk = `${ACCOUNTS.mail}/t-1`;
+  const given = [
+    [talk],
+    // Something beside it, another account whose name begins alike, or nothing said: then it is the whole account.
+    [talk, 'tracker:cars'],
+    [`${ACCOUNTS.mail}0/t-1`],
+    [ACCOUNTS.mail],
+    [],
+  ];
+  for (const [n, sources] of given.entries()) {
+    mail.add(`m${n}`, {}, from(...sources));
+    await lab.tell('message:mail');
+  }
+  const whole = (...more: string[]): string[] => [...more, ACCOUNTS.mail].toSorted();
+  assert.deepEqual(
+    lab.all('mail').map((o) => [o.labels?.untrusted, o.labels?.private, o.labels?.privateSources.toSorted()]),
+    [[talk], whole(talk, 'tracker:cars'), whole(`${ACCOUNTS.mail}0/t-1`), whole(), whole()].map((of) => [
+      ...[true, true],
+      of,
+    ]),
+  );
+  // Only of a message: whatever else is of an account has the account.
+  places.add('one', {}, from(talk));
+  await lab.tell('registered:places');
+  assert.deepEqual(lab.all('mine')[0]?.labels?.privateSources.toSorted(), whole(talk));
 });

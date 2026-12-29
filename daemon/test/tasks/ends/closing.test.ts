@@ -45,6 +45,7 @@ const reachedOf = (task: TaskJson, ...states: (Omit<StepRow, 'id'> | null)[]): A
 });
 const at = (task: TaskJson, more: Partial<AtEnd> = {}): AtEnd => ({
   ...{ reached: reachedOf(task, { state: 'done' }, { state: 'done' }), missing: [], rules: [], result: null },
+  codes: new Set(),
   ...more,
 });
 const says = (task: TaskJson, now: AtEnd, over: Over = 'well', hasAnswer = true): [string, string[]] => {
@@ -112,6 +113,23 @@ test('closing: a place left at its sign-in is a missing part when another gave r
   assert.equal(endWith(0), 'needs_you');
 });
 
+test('closing: a place that no step names has a line of its own, and one that was read or has a reason keeps its own', () => {
+  const task = taskOf([], { steps: [{ n: 1, text: 'Give me the best', from: [from] }] });
+  const with_ = (...sources: SourceRow[]): AtEnd =>
+    at(task, { hasWorked: true, reached: { steps: [], sources } });
+  const read = (id: string): SourceRow => ({ id, state: 'read', rows: 0 });
+  const LEFT = 'Not all of this was done.';
+  const none = (label: string): string => `No sign that anything was looked up here: ${label}.`;
+  assert.deepEqual(says(task, with_()), ['partly', [LEFT, none('Kestrel'), none('Wayline')]]);
+  assert.deepEqual(says(task, with_(read('kestrel'))), ['partly', [LEFT, none('Wayline')]]);
+  assert.deepEqual(says(task, with_(read('kestrel'), read('wayline'))), ['done', []]);
+  const busy: SourceRow = { id: 'wayline', state: 'not_checked', why: 'busy', rows: 0 };
+  assert.deepEqual(says(task, with_(read('kestrel'), busy)), [
+    'partly',
+    [LEFT, 'Not checked: Wayline, as it was busy.'],
+  ]);
+});
+
 test('closing: a stop and a break each have an end of their own, and never pass for done', () => {
   const task = taskOf([]);
   const one = at(task, { reached: reachedOf(task, { state: 'done' }) });
@@ -157,4 +175,38 @@ test('closing: whether an answer without rows holds a place that was read, code 
   );
   const one = at(task, { reached: reachedOf(task, { state: 'done' }) });
   assert.match(says(task, one)[1].join(), /Not kept: "Check them all", by Wayline\./);
+});
+
+test('closing: one read at a place cannot finish a second step there', () => {
+  const task = taskOf([], {
+    steps: [step(1, 'Look at Kestrel', 'kestrel'), step(2, 'Book at Kestrel', 'kestrel')],
+  });
+  const reached = reachedOf(task, { state: 'done' });
+  reached.sources.push({ id: 'wayline', state: 'read', rows: 0 });
+  const now = at(task, { reached, result: resultIn(table('400 EUR'), task) });
+  assert.equal(says(task, now)[0], 'partly');
+  assert.match(says(task, now)[1].join(), /No sign that step 2/);
+});
+
+test('closing: a row cannot overwrite a failed visit or account for an unvisited place', () => {
+  const task = taskOf([['Check them all.', { kind: 'sources_all' }]], { steps: [] });
+  const result = resultIn(`${table('400 EUR')}\n| Wayline | 300 EUR |`, task);
+  const blocked: SourceRow = { id: 'kestrel', state: 'not_checked', why: 'sign_in', rows: 0 };
+  const now = at(task, { reached: { steps: [], sources: [blocked] }, result });
+  assert.deepEqual(closingOf(task, now).sources, [blocked, { id: 'wayline', state: 'waiting', rows: 0 }]);
+  assert.equal(says(task, now)[0], 'needs_you');
+  assert.match(says(task, now)[1].join(), /Not kept: .*Wayline/);
+});
+
+test('closing: a failed visit has a line when the step itself cannot be observed', () => {
+  const task = taskOf([], {
+    sources: [{ id: 'kestrel', label: 'Kestrel', route: 'browser' }],
+    steps: [step(1, 'Look at Kestrel', 'kestrel')],
+  });
+  const source: SourceRow = { id: 'kestrel', state: 'not_checked', why: 'busy', rows: 0 };
+  const now = at(task, { reached: { steps: [], sources: [source] } });
+  assert.deepEqual(says(task, now), [
+    'partly',
+    ['Not all of this was done.', 'Not checked: Kestrel, as it was busy.'],
+  ]);
 });

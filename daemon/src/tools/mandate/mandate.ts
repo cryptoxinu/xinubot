@@ -6,6 +6,7 @@ import { omit } from '../../policy/case.ts';
 import { forRun } from '../../policy/mandates/audience.ts';
 import { termLine } from '../../policy/mandates/lines.ts';
 import type { Mandates } from '../../policy/mandates/index.ts';
+import { ownOf } from '../../policy/mandates/own.ts';
 import { calendarSubjectRule } from '../../policy/registries.ts';
 import type { Store } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -110,7 +111,9 @@ export function mandateTool(o: {
       const found = o
         .mandates()
         .view(r, mine, (whose) => bound !== undefined || whose === null || whose === own)
-        .filter((m) => (bound === undefined ? m.state === 'in_force' : m.mandateId === bound));
+        .filter((m) =>
+          bound === undefined ? m.state === 'in_force' : m.mandateId === (ownOf(r, bound, own)?.id ?? bound),
+        );
       return { bound: bound !== undefined, mandates: found.map(shown) };
     });
   }
@@ -126,7 +129,11 @@ export function mandateTool(o: {
         schema: { type: 'object', properties: {}, additionalProperties: false },
       },
       propose: {
-        ...{ effect: 'internal_write', labels: { readsPrivate: false, returnsUntrusted: false } },
+        ...{
+          effect: 'internal_write',
+          deletes: false,
+          labels: { readsPrivate: false, returnsUntrusted: false },
+        },
         schema: {
           type: 'object',
           properties: {

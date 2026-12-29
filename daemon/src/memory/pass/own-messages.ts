@@ -25,7 +25,11 @@ export interface OwnMessage {
 type Where = { runs: readonly string[] } | { talk: string } | { thread: string };
 
 /** The messages that the owner wrote themself, the newest last. `most`: only so many of the newest. */
-export function theirMessages(r: Reader, where: Where, { most = -1 }: { most?: number } = {}): OwnMessage[] {
+export function theirMessages(
+  r: Reader,
+  where: Where,
+  { most = -1, openOnly = false }: { most?: number; openOnly?: boolean } = {},
+): OwnMessage[] {
   const [which, value] =
     'runs' in where
       ? ['m.run_id IN (SELECT value FROM json_each(?1))', JSON.stringify(where.runs)]
@@ -35,9 +39,11 @@ export function theirMessages(r: Reader, where: Where, { most = -1 }: { most?: n
   return r
     .prepare(
       `SELECT m.id, m.blocks, m.created_at, m.device_id, m.run_id FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE ${which} AND ${THEIR_MESSAGE} ORDER BY m.n DESC LIMIT ?2`,
+       WHERE ${which} AND ${THEIR_MESSAGE}
+         AND (?3 = 0 OR m.proof IS NULL OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
+       ORDER BY m.n DESC LIMIT ?2`,
     )
-    .all([value, most])
+    .all([value, most, openOnly ? 1 : 0])
     .reverse()
     .map((m) => {
       const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];

@@ -48,6 +48,8 @@ export const orderText = (o: {
  */
 export class Sessions {
   readonly #clock: Clock;
+  /** An open app stays open through a correction of the host clock. The database still decides validity. */
+  readonly #opened = new Map<string, number>();
 
   constructor(clock: Clock) {
     this.#clock = clock;
@@ -60,6 +62,9 @@ export class Sessions {
       t.prepare('SELECT 1 AS n FROM unlock_sessions WHERE id = ? OR pub = ?').get([o.id, o.pub]) !== undefined
     )
       throw new XinuError('conflict', 'this session was opened before');
+    const elapsed = this.#clock.elapsed();
+    for (const [id, at] of this.#opened) if (elapsed - at > DAY_MS) this.#opened.delete(id);
+    this.#opened.set(o.id, elapsed);
     const now = this.#clock.now();
     t.prepare(
       'INSERT INTO unlock_sessions (id, device_id, pub, epoch, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -82,6 +87,7 @@ export class Sessions {
   /** On every device: the owner has switched the lock off. */
   endEvery(t: Tx): void {
     t.prepare('DELETE FROM unlock_sessions').run();
+    this.#opened.clear();
   }
 
   /** Whether this proof was made with the key of the session that it names. One that names none of ours is not forged. */
@@ -101,7 +107,8 @@ export class Sessions {
       throw new XinuError('bad_signature', 'this order was not proved with the key of its session');
     // A phone whose clock is days off signs a wrong time. When its session was opened the daemon knows by its own.
     const isLate = [o.session.at, s.openedAt].every((at) => Math.abs(this.#clock.now() - at) > DAY_MS);
-    if (isLate) throw appClosed();
+    const opened = this.#opened.get(s.id);
+    if (isLate && (opened === undefined || this.#clock.elapsed() - opened > DAY_MS)) throw appClosed();
     return `session:${s.id}`;
   }
 

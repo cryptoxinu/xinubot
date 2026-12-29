@@ -24,28 +24,34 @@ const ROUTINE = calls({
 });
 const textOf = (seen: Seen): string => seen.blocks.map((b) => b.text ?? '').join('\n');
 
-/** The model of the chat makes the routine once for each order. The other one says which words order it. */
-function model(seen: Seen): Turn {
-  if (seen.model !== BACKGROUND) {
-    const last = seen.blocks.at(-1);
-    return (last?.text ?? '').includes('three lines each evening') ? ROUTINE : says('Fine.');
-  }
-  const id = /id: (\S+) \(new\)/.exec(textOf(seen))?.[1];
-  if (id === undefined || !textOf(seen).includes('<act>')) return says('{}');
-  return says(
-    JSON.stringify({
-      ordered: 'yes',
-      time: 'now',
-      is_set: false,
-      message: id,
-      receivers: [],
-    }),
-  );
-}
+/** The model of the chat makes the routine once for each order. The other one says which words order it, and `more`. */
+const model =
+  (more: JsonObject) =>
+  (seen: Seen): Turn => {
+    if (seen.model !== BACKGROUND) {
+      const last = seen.blocks.at(-1);
+      return (last?.text ?? '').includes('three lines each evening') ? ROUTINE : says('Fine.');
+    }
+    const id = /id: (\S+) \(new\)/.exec(textOf(seen))?.[1];
+    if (id === undefined || !textOf(seen).includes('<act>')) return says('{}');
+    return says(
+      JSON.stringify({
+        ordered: 'yes',
+        time: 'now',
+        is_set: false,
+        message: id,
+        receivers: [],
+        ...more,
+      }),
+    );
+  };
 const ORDER = 'Write me three lines each evening at nine.';
 
-async function lab(t: TestContext): Promise<{ d: WholeDaemon; app: OpenApp; routines: () => unknown[] }> {
-  const d = await wholeDaemon(t, model, { background: true });
+async function lab(
+  t: TestContext,
+  more: JsonObject = {},
+): Promise<{ d: WholeDaemon; app: OpenApp; routines: () => unknown[] }> {
+  const d = await wholeDaemon(t, model(more), { background: true });
   assert.equal(await d.host.need('scheduler'), 'ready');
   return {
     d,
@@ -68,6 +74,18 @@ test('unlock.daemon: an order in the open app is done without a sheet', async (t
   assert.equal(a?.['authorised_by'], 'policy');
   assert.match(String(a?.['decision']), /order\.session/);
 });
+
+async function readsAs(t: TestContext, more: JsonObject, end: string, sheets: number): Promise<void> {
+  const { d, app } = await lab(t, more);
+  await app.open();
+  const { runId } = await app.say(await d.thread(), ORDER);
+  assert.equal(await d.settled(runId as string), end, d.lines.slice(-8).join(''));
+  assert.equal(asked(d), sheets);
+}
+test('unlock.daemon: an answer with a field that nobody asked for is a reading, and nobody is asked', (t) =>
+  readsAs(t, { agrees_to_bot: false }, 'succeeded', 0));
+test('unlock.daemon: an answer with a wrong value is none, whatever else it holds, and asks once', (t) =>
+  readsAs(t, { agrees_to_bot: false, ordered: 'perhaps' }, 'needs_owner', 1));
 
 async function waitsForThem(t: TestContext, way: string, by: string): Promise<void> {
   const { d, app, routines } = await lab(t);
@@ -117,7 +135,7 @@ test('unlock.daemon: with “Pause these too” nothing goes out alone while no 
   assert.equal(rests(), false, 'the owner has chosen nothing');
   await d.phone.change('POST', '/lock/settings', {
     authority: d.phone.own({
-      ...{ kind: 'lock', isOn: true, idleMinutes: 15, pausesStanding: true },
+      ...{ kind: 'lock', rev: 0, isOn: true, idleMinutes: 15, pausesStanding: true },
     }) as unknown as JsonObject,
   });
   assert.equal(rests(), true);

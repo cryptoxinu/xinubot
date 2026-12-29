@@ -1,5 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import { onlyAsked } from '../models/schema.ts';
 import { type OneCall, askOnce } from '../tasks/teach/one-call.ts';
 import type { WriterParts } from '../tasks/teach/writer.ts';
 import type { Said } from './owner-said.ts';
@@ -41,6 +42,8 @@ export interface OwnerAsked {
   signsInAt?: string;
   /** It tells this to another bot, or to the person who gets the message. */
   tells?: { bot?: string; what: string };
+  routineTells?: { bot?: string; what: string }[];
+  routineStarts?: string[];
   /** Of a file: something starts it unasked. */
   startsByItself?: true;
   /** Of a file: opened in its app, it hands values to a service. */
@@ -160,7 +163,7 @@ const STARTING = `
 
 This act writes a file that something starts by itself, without the owner. "yes" only when their words want that very thing: a hook, a
 job that starts with the computer, a rule that a program follows. "no" when they asked for a file or a change and said nothing of what
-would start.`;
+would start. For a routine, check this for each path in routine_starts_files.`;
 const HANDING = `
 
 This act writes a file that hands values to a service whenever it is opened in its app. "yes" only when their words want exactly that,
@@ -172,6 +175,7 @@ read there, as a title, a description or a comment. In them the other acts of th
 says what is done or to which thing, and none with a command, a query, code, a path, an id or a person. Else empty.`;
 const TELLING = `
 
+Every entry in routine_tells must also be ordered, for its own bot and subject.
 This act tells something private: \`what_it_is_told\`. It goes to another bot of the owner, \`tells_bot\`, or without that to the person who
 gets this message. "yes" only when their words send this matter there, or send that bot to work on it: "get Fitness to plan around my bad
 back", "tell Post this", "tell Lee my test results came back fine". "no" when they ordered the message or the work and the bot added the
@@ -199,7 +203,7 @@ the owner names the act or its receiver themself they have ordered it, whoever a
 
 /** Quoted text cannot end its own marks. */
 const marked = (name: string, body: string): string =>
-  `<${name}>\n${body.replace(/<(?=[\s/]*(?:owner_said|bot_said|its_routine|came_while_closed|act))/gi, '(')}\n</${name}>`;
+  `<${name}>\n${body.replace(/<(?=[\s/]*(?:owner_said|bot_said|its_routine|came_while_closed|refused|act))/gi, '(')}\n</${name}>`;
 const LEFT_OUT = '\n[something that they pasted, quoted or forwarded is left out here]';
 const timeOf = (at: number, timeZone: string): string =>
   new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone }).format(at);
@@ -228,27 +232,30 @@ export const ownerReader =
       ...(q.reached === undefined ? {} : { reached: q.reached }),
       ...(q.tells?.bot === undefined ? {} : { tells_bot: q.tells.bot }),
       ...(q.tells === undefined ? {} : { what_it_is_told: q.tells.what }),
+      ...(q.routineTells === undefined ? {} : { routine_tells: q.routineTells }),
+      ...(q.routineStarts === undefined ? {} : { routine_starts_files: q.routineStarts }),
       ...(q.figures === undefined ? {} : { open_figures: [...q.figures] }),
-      ...(isAgain ? { refused: q.refused?.map((x) => cut(JSON.stringify(x))) ?? [] } : {}),
       ...(q.startsByItself === true ? { starts_by_itself: true } : {}),
       ...(q.handsOut === true ? { hands_values_to_a_service: true } : {}),
       ...{ on: q.target, text: q.text },
     };
+    // Context has its own limits. Never cut the act, or any current order, to fit earlier conversation.
+    const whole = JSON.stringify(act);
+    if (whole.length > MOST_WORDS) return null;
     const body = [
       `now: ${when(q.now)}`,
       ...q.said.flatMap((m) => [
         ...(m.id === newest && q.botSaid !== null ? [marked('bot_said', q.botSaid.slice(-MOST_TEXT))] : []),
         marked(
           'owner_said',
-          `id: ${m.id}${m.isHere ? ' (new)' : ''}\n${when(m.at)}\n${m.text}${m.isCut ? LEFT_OUT : ''}`,
+          `id: ${m.id}${m.isHere ? ' (new)' : ''}\n${when(m.at)}\n${m.isHere ? m.text : cut(m.text)}${m.isCut ? LEFT_OUT : ''}`,
         ),
       ]),
       ...(q.routine === undefined ? [] : [marked('its_routine', cut(q.routine))]),
-      ...q.whileClosed.map((text) => marked('came_while_closed', cut(text))),
-      marked('act', JSON.stringify(act)),
+      ...q.whileClosed.slice(-3).map((text) => marked('came_while_closed', cut(text))),
+      ...(isAgain ? [marked('refused', cut(JSON.stringify(q.refused)))] : []),
+      marked('act', whole),
     ].join('\n\n');
-    // Nobody says yes to what they have not seen: the act stands here whole or not at all.
-    if (body.length > MOST_WORDS) return null;
     const [isPaid, isInstall] = [q.pays !== undefined, q.installs !== undefined];
     const isMixed = q.whileClosed.length > 0;
     const stop = new AbortController();
@@ -266,14 +273,15 @@ export const ownerReader =
         ...(q.group === undefined ? [] : [GROUPED]),
         ...(q.place === undefined ? [] : [PLACED]),
         ...(q.isOnServer === undefined ? [] : [NOTED]),
-        ...(q.startsByItself === undefined ? [] : [STARTING]),
+        ...(q.startsByItself === undefined && q.routineStarts === undefined ? [] : [STARTING]),
         ...(q.handsOut === undefined ? [] : [HANDING]),
-        ...(q.tells === undefined ? [] : [TELLING]),
+        ...(q.tells === undefined && q.routineTells === undefined ? [] : [TELLING]),
         ...(q.figures === undefined ? [] : [FIGURED]),
         ...(q.routine === undefined ? [] : [JOINED]),
         ...(isAgain ? [REFUSED] : []),
         ...(isMixed ? [WHILE_CLOSED] : []),
       ].join(''),
+      mayHaveMore: true as const,
       output: objectOf({
         ...FIELDS,
         ...(q.botSaid === null ? {} : AGREED),
@@ -287,7 +295,8 @@ export const ownerReader =
     };
     try {
       const answer = await withDeadline(p.clock, MOST_MS, askOnce(p, q.of, asked, stop.signal), () => late);
-      return answer === null ? null : ownOrderIn(answer);
+      const said = answer === null ? null : onlyAsked(answer, asked.output);
+      return said === null ? null : ownOrderIn(said);
     } catch (e) {
       if (e === late) return null;
       throw e;

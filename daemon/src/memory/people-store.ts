@@ -11,6 +11,7 @@ import {
   alone,
   entriesFrom,
   headOf,
+  lessOf,
   wholeOf,
 } from './people-parts.ts';
 
@@ -117,6 +118,17 @@ export function lead(t: Tx, from: string, to: string): void {
   t.prepare('UPDATE entities SET merged_into = ?1 WHERE (id = ?2 OR merged_into = ?2) AND id <> ?1').run([
     ...[to, from],
   ]);
+}
+
+/** Those of a group who are left, under the id of the first of them. Who they are, and that they are one, stays. */
+export function keepLeft(t: Tx, g: Group, gone: readonly string[]): void {
+  const { id } = headOf(g);
+  const left = lessOf(g, gone);
+  const now = left === null ? id : headOf(left).id;
+  for (const one of gone) empty(t, one, one === now ? null : now);
+  if (left === null) return;
+  keep(t, left);
+  if (now !== id) lead(t, id, now);
 }
 
 /**

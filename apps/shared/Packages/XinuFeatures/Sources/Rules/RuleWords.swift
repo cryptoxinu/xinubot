@@ -17,6 +17,8 @@ enum RuleKind: Equatable {
   case shares
   /// A "Never" of the owner's.
   case refusal
+  /// So many messages a day go out by the rules alone.
+  case count
   /// Nobody can choose here, and why.
   case fixed(String)
 
@@ -36,6 +38,7 @@ enum RuleKind: Equatable {
         "mode.computer":
         .shares
       case _ where id.hasPrefix("denial."): .refusal
+      case RulesModel.replies: .count
       default: .fixed(RuleWords.why(id))
       }
   }
@@ -82,6 +85,20 @@ enum RuleWords {
   /// After "Words from Work": whether they may leave this Mac in a search or in the address of a page.
   static func search(_ stays: Bool) -> String {
     stays ? "go into no web search" : "may go into a web search"
+  }
+
+  /// After "By your rules alone", and before "a day may go out unshown.".
+  static func messages(_ count: Int) -> String {
+    switch count {
+    case ...0: "no message"
+    case 1: "one message"
+    default: "up to \(count) messages"
+    }
+  }
+
+  /// After "What goes to others without your OK".
+  static func look(_ isOn: Bool) -> String {
+    isOn ? "is first looked at by a second model" : "goes at once"
   }
 
   /// Why a rule or a permission is shown and gives nobody anything.
@@ -173,7 +190,11 @@ enum RuleWords {
       default: "This needs a permission of its own"
       }
     case .refusal: "You said never to this"
-    case .fixed: isOff(id) ? "This stays off" : "This always asks you"
+    case .count: "Enough went out by itself today"
+    case .fixed:
+      id.hasPrefix("look.")
+        ? "The second look was not sure"
+        : isOff(id) ? "This stays off" : "This always asks you"
     }
   }
 
@@ -182,14 +203,16 @@ enum RuleWords {
   }
 
   /// Nobody is asked about these. A purchase is blocked before `floor.money` is reached, but an old card can name it.
-  private static func isOff(_ id: String) -> Bool { id == "floor.money" || id.hasPrefix("hard.") }
+  private static func isOff(_ id: String) -> Bool {
+    id == "floor.money" || id == "health.stays" || id.hasPrefix("hard.")
+  }
 
   /// What full access has to do with a rule that asked. It is one yes of several: a permission that the owner signed is
   /// another, and the mode of a bot a third.
   static func access(_ id: String, isFull: Bool, reaches: Bool) -> String {
     if id == "floor.invitation" {
       return
-        "Full access invites nobody. An event with other people waits for your OK, unless a permission that you signed covers exactly these people."
+        "Full access invites nobody. An event with other people waits for your OK, unless a permission that you signed covers exactly these people, or your own message told the bot to invite them."
     }
     if isAboutPeople(id) {
       return
@@ -231,6 +254,10 @@ enum RuleWords {
       ["floor.install", "floor.package"],
       "Something new from outside gets in with this, so you look at each first."
     ),
+    (
+      ["full_access.asks.place"],
+      "You have opened no folder there for writing, so your word opens this one place."
+    ),
     (["floor.credential_release"], "A stored sign-in is used only when you say so, each time."),
     (
       ["floor.cross", "floor.sensitive", "other_space", "store."],
@@ -251,6 +278,14 @@ enum RuleWords {
     (
       ["cli_cap", "device_cap", "device_gone"],
       "Somebody other than you could have written in this chat, so your rules do not count in it. Begin a new talk, and they count again."
+    ),
+    (
+      ["health.stays"],
+      "Your numbers from Apple Health stay in the chat and are written nowhere else. No rule can change that."
+    ),
+    (
+      ["look."],
+      "It could have gone without your OK. You have a second model look at what goes to others, and it wants you to see this one. You choose that under Rules."
     ),
     (["hard."], "Xinu Bot never does this, whoever asks."),
   ]

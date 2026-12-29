@@ -384,7 +384,18 @@ test('policy.owner: a site that nobody has named is one short question where som
   // Nothing private, their own word for it, or the "yes" to that question: none of these asks.
   const plain = await says('Search the shop for lamps', 'lamps', { labels: TAINTED });
   assert.equal(plain.d.answer, 'allow');
+  assert.equal((await p.act(plain.w.ctx, { ...form('lamps'), labels: TAINTED })).action?.state, 'confirmed');
   await plain.w.end();
+  const unknown = await says('Fill in my address', '12 Mill Lane');
+  assert.equal(unknown.reached, 'new', 'a search sent nothing private');
+  await unknown.w.end();
+  for (const proof of ['closed:siri', 'denied:app', 'over:watch']) {
+    const closed = await p.atWork({ words: 'shop.example', proof });
+    await closed.end();
+    const next = await says('Fill in my address', '12 Mill Lane', { thread: closed.run.threadId });
+    assert.equal(next.reached, 'new', proof);
+    await next.w.end();
+  }
   const named = await says('Fill in my address at shop.example', '12 Mill Lane');
   assert.deepEqual([named.d.answer, named.reached], ['allow', 'named by the owner']);
   await named.w.end();
@@ -669,14 +680,28 @@ test('policy.owner: words that are read again in new work do nothing twice', asy
   const thread = p.thread();
   const w = await p.atWork({ thread, words: 'Send Anna the times', proof: OPEN, mode: 'ask' });
   model.says = yes('Anna');
-  assert.equal((await p.act(w.ctx, to('anna@example.com'))).action?.state, 'confirmed');
+  const first = await p.act(w.ctx, to('anna@example.com'));
+  assert.equal(first.action?.state, 'confirmed');
+  assert.ok(first.decision.own);
+  const message = first.decision.own.message;
   await w.end();
   const again = await p.atWork({ thread, words: 'x', proof: OPEN, mode: 'ask' });
+  assert.notEqual(again.run.rootId, w.run.rootId);
   p.tx((x) => {
     x.prepare('UPDATE messages SET run_id = NULL WHERE run_id = ?').run([again.run.id]);
-    x.prepare('UPDATE messages SET run_id = ? WHERE run_id = ?').run([again.run.id, w.run.id]);
+    x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([again.run.id, message]);
   });
-  assert.equal((await p.judge(again.ctx, to('anna@example.com'))).answer, 'ask');
+  const copy = await p.judge(again.ctx, to('anna@example.com'));
+  assert.equal(copy.answer, 'ask');
+  assert.ok(copy.rules.some((r) => r.ruleId === 'dup.recent'));
+  // The same order can be read into a different draft. The check for identical text cannot catch that.
+  const before = model.asked;
+  const draft = send(mail(p.mail, { to: ['anna@example.com'] }), 'Lunch starts at noon');
+  const second = await p.judge(again.ctx, draft);
+  assert.equal(model.asked, before + 1);
+  assert.equal(model.last?.said.at(-1)?.id, message);
+  assert.ok(!second.rules.some((r) => r.ruleId.startsWith('dup.')));
+  assert.equal(second.answer, 'ask');
   await again.end();
 });
 
@@ -723,6 +748,27 @@ test('policy.owner: getting ready and reading have one time together', async (t)
   assert.equal((await judged).answer, 'ask');
   assert.ok(p.clock.elapsed() - began <= 10_000);
   slow.resolve(null);
+  await w.end();
+});
+
+test('policy.owner: every order in this run is still there after twenty messages', async (t) => {
+  const { p, model, to } = await lab(t);
+  const w = await p.atWork({ words: 'Send Anna the report', proof: OPEN, mode: 'ask' });
+  p.tx((x) => {
+    for (let i = 1; i < 20; i++) {
+      const m = x.acceptOwnerMessage({
+        deviceId: p.phone.deviceId,
+        threadId: w.run.threadId,
+        clientOpId: randomUUID(),
+        proof: OPEN,
+        blocks: [{ type: 'text', text: `Note ${i}`, inputKind: 'typed' }],
+      });
+      x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([w.run.id, m.messageId]);
+    }
+  });
+  model.says = (q) => ({ message: q.said[0]?.id ?? '', receivers: ['Anna'] });
+  assert.equal((await p.judge(w.ctx, to('anna@example.com'))).answer, 'allow');
+  assert.equal(model.last?.said.length, 20);
   await w.end();
 });
 
@@ -862,6 +908,42 @@ test('policy.owner: a last name that nobody has is one short question with the n
   assert.equal((await say('Yes, Ben Berg', 'Ben Berg')).answer, 'allow');
 });
 
+test('policy.owner: the reader sees every disclosure and automatic start of the routine', async (t) => {
+  const { p, model } = await lab(t);
+  const w = await p.atWork({
+    words: 'Tell helper and planner about the bill and start the file each week',
+    mode: 'ask',
+    proof: OPEN,
+  });
+  const tells = ['helper', 'planner'].map((bot) => ({ bot, what: 'the bill' }));
+  const act = { tool: 'mcp:tickets:tell', operation: 'call', account: p.server, people: [] };
+  model.says = yes();
+  await p.judge(w.ctx, mcp(p.server, { do: 'schedule' }), {
+    standing: [
+      ...tells.map((item) => ({ ...act, only: { tells: item } })),
+      { ...act, only: { startsFile: '/routine' } },
+    ],
+  });
+  assert.deepEqual(model.last?.routineTells, tells);
+  assert.deepEqual(model.last?.routineStarts, ['/routine']);
+  await w.end();
+});
+
+test('policy.owner: a ticket already made by a directly signed sheet stays done', async (t) => {
+  const { p, model } = await lab(t);
+  const w = await p.atWork({ words: 'Make tickets for the lamp and door', mode: 'ask', proof: OPEN });
+  const ticket = (about: string): Call => mcp(p.server, { about });
+  model.says = () => 'not';
+  const { action } = await p.propose(w.ctx, ticket('lamp'));
+  const id = action?.id ?? '';
+  p.decide(id, 'once');
+  assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
+  model.says = yes();
+  assert.equal((await p.judge(w.ctx, ticket('lamp'))).answer, 'ask');
+  assert.equal((await p.judge(w.ctx, ticket('door'))).answer, 'allow');
+  await w.end();
+});
+
 test('policy.owner: one order does the same thing once, and another thing or new words of theirs go', async (t) => {
   const { p, model, other } = await lab(t);
   const thread = p.thread();
@@ -981,6 +1063,8 @@ test('policy.owner: a message that goes on their order waits for the undo time, 
   await one.w.end();
   assert.equal(p.action(one.id).state, 'approved', 'the end of the work leaves it');
   assert.equal(p.service.done.length, 0);
+  await p.crash();
+  assert.equal(p.action(one.id).undoUntil, p.clock.now() + undo, 'a restart preserves undo');
   await p.clock.advance(undo + 1);
   await until('it has gone', () => p.action(one.id).state === 'confirmed');
   assert.equal(p.service.done.length, 1);

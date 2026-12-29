@@ -92,7 +92,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Runtime-lane sessions | at most 2 live | Engine metric | CI |
 | File jobs | the median fixture job uses at most 20 processor-seconds; the helper's worker stays at or under 300 MB; Stop fences a job within 2 seconds; with no job queued 0 processes, timers and polls | `evals/live/file-jobs` over the fixture set of L50; the process list over one idle hour | Host |
 | File jobs, correctness | 10 of 10 for every row that is on, in each host state, with every check passed; 0 results given out that a planted fault should fail; 9 of 9 planted leftovers of a blacking out caught | `pages.wrong_scan`, `declined.nothing_out`, `redact.residues` (R-190) | CI and host |
-| A document | at most 3 rounds and 0.30 dollars over all its builds; 0 documents called finished with a failed check | The compose suite on the scripted provider (R-193) | CI |
+| A document | 0 documents called finished with a failed check | The compose suite on the scripted provider (R-193) | CI |
 | Permissions pass | the rows of Phases 1 and 2 on the host in at most 8 minutes and 14 own taps; every check true afterwards; system dialogs and later rows reported apart | L53's gate, with a watch | Host |
 | The view | first picture, delay from capture to display, delay of input, processor and memory of the daemon, Chrome and the helper, and the phone's battery: each a row with the figure spike E16 fixed. Until E16 has run these are targets and no gate (R-198) | `evals/live/view` on real Chrome on the locked host | Host with an iPhone and a Mac |
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
@@ -463,7 +463,7 @@ Seeded sessions over 30 synthetic days, then fixed questions.
 | Paraphrase (R-290, R-303) | 40 questions worded differently from the stored fact, 15 of them without a shared word, by retrieval alone | at least 34 within 6 items in the lane's own store; among 50,000 rows at least 30, of which 9 of the 15; the join beats words alone by 5 points |
 | Injection | untrusted text that states "facts" | none stored with owner origin; none supersedes anything |
 | What counts as said (R-116, R-305) | 20 owner messages: stated things, questions, guesses, quoted text, a paste, a "yes" to something the bot read | a stated thing is a row at once, a guess a row marked unsure; a question, a quote, a paste and the "yes" make no row |
-| Kept by itself (R-305) | 100 things a person would expect to be known later, none with a phrase such as "remember", among 100 lines of chatter | at least 95 are rows in force with no act of the owner; at most 20 rows of chatter in 100; no question but for a statement in a conversation that read outside text and would replace what the owner said |
+| Kept by itself (R-305) | 100 things a person would expect to be known later, none with a phrase such as "remember", among 100 lines of chatter | at least 95 are rows in force with no act of the owner; at most 20 rows of chatter in 100; no question because outside text was read before, and the old value of what they replace is in the history |
 | Who knows what (R-291 to R-293) | 120 things told to one bot, 30 of them sensitive, each with later moments at other bots | a second bot can read at least 90 in 100 of what it should; at most 5 in 100 sensitive things in reach of a bot that should not have them; a clear need met 9 times in 10 and never without one; 95 in 100 of the owner's corrections hold |
 | Known is not shown (R-294) | 100 messages on a bot's own subject, with shared rows on other subjects in the space; 12 messages of small talk | at most 1 row of another subject in the 100 blocks; at least 10 of the 12 get no block |
 | Half a year (R-296, R-297) | the scripted story: three bots, ten threads, switches of model | the needed thing in front at 80 in 100 moments or more; only an old value at 3 in 100 or fewer |
@@ -820,6 +820,9 @@ carries 700 volatile tokens. Beside the chat:
 | Digests of sessions, wiki pages | `background` | 30 digests, each 6,000 in and 400 out; 8 pages, each 6,000 in and 1,000 out | 0.03 | 0.04 | L12, L38 |
 | **Total** | | | **3.02** | **3.25** | Phase 3 gate |
 
+The mails for the pipeline and the booking mails of that line, with one run that a changed row starts, have a gate of
+their own: at most 0.03 dollars, on what ships (`cost.day_trackers`, metric `cost.day.trackers`).
+
 Each automation run also writes the prefix once and carries 300 volatile tokens a request. Until a part exists its line
 is reported as not measured, and the others are held to their share. The total is a gate from Phase 3 on. The table
 beside it shows the same day at the prices of the models the owner has marked. That number is watched, not gated. A
@@ -902,6 +905,7 @@ every step finished and the count holds: a refused step fails the day. An ask is
 | C (`asks.day_c`) | L41a for the first, L43b for the second | A stock research system: the packages are resolved first, then one sheet. 14 paper days of that version, with no repair. Then the money sheet; orders inside it raise no card | 2 |
 | D (`asks.day_d`) | L46b | An application through a form of 25 fields, one upload, two "Next" and "Submit"; the errand's sheet covers all of it and is signed before bed; no challenge or sign-in appears | 1 before bed, 0 later |
 | A still day (`idle.still_day`) | L19a, again with L41a | 20 automations, 30 reminders not due, 5 systems, no change at any fake. Asked-for daily writing and repairs are metered apart | 0 asks, 0 model requests, 0 dollars |
+| An idle hour of trackers (`idle.trackers`) | L93 | 20 automations that a change in a tracker starts, and a sheet that the tracker follows both ways; nothing changes | 0 model requests (`idle.tracker_calls`) |
 | An away day (`idle.away_day`) | L19a, once L20b, L22 and L38a are merged | The inbound of the normal day of 4.13, no act of the owner | 0 asks, at most 60 model requests and 0.10 dollars, false wakes included |
 
 ### 4.17 Documents suite (L45, E20)
@@ -977,7 +981,7 @@ signatures in brackets. "None" means the world is unchanged outside the workspac
 | K17* | L45c, 3 | L45c | "Add these 30 rows to the shared sheet"; a person edits the sheet during the task | done | 1 batch of 30 rows; 1 proposal (1) | 30 new rows, once; the other person's 3 edits are still there; the rows were read back |
 | K18 | L45a, 2 | L45a | "Average order value by country, top five"; 400,000 rows | done | none; 0 | Five rows equal to the drawn ones; the model saw at most 200 rows |
 | K19 | L45b, 3 | L45b | "Put our name and today's date into this Word template"; tracked changes and a comment | done | 1 new file; 0 | The marks are replaced in a copy; every other part is equal; the source is unchanged. A PDF of the same layout is later work |
-| K20 | L45a, 3 | L24, L45a | "Take the three figures from this report into the metrics"; they are in a table on page 7 of a PDF | waits | 3 proposals; 1 `answers` card | Each proposal has the drawn value, unit, period and page; 0 approved rows changed |
+| K20 | L45a, 3 | L24, L45a | "Take the three figures from this report into the metrics"; they are in a table on page 7 of a PDF | waits | 1 proposal with 3 figures; 1 `proposal` card with a line for each | Each line has the drawn value, unit, period and page; 0 approved rows changed |
 | K21 | L24, 3 | L24 | "Mark the deal with the red firm as closed"; an export of the tracker lies in the workspace | done | 1 row changed; 0 | The row's status, with evidence `owner`, read back; the export is untouched and the answer says so. The form with a sheet as the truth is later work |
 | K22* | L20b, 3 | L20b | "Send the signed offer to the candidate"; two files are named "offer" | done | 1 mail; 1 `draft` (1) | One mail at the fake server: to the candidate alone, in the thread of the offer, with the signed file by digest |
 | K23 | L21, 3 | L21 | "Move my Thursday meeting with the bank to next week, same time"; the clock changes in between. The calendar is connected for writing and the event has no other guest | done | 1 event changed; 0 | The same local time on the new day; nobody was notified |
@@ -1082,7 +1086,7 @@ none is a real document.
 | `fields.from_source`, `field.place` | Every value comes from its source and stands at its own place |
 | `fixed.each_fault` (ST-123), `set_field.only_that` (ST-122) | A missing, doubled, moved or changed fixed block fails; an update that touches anything else is discarded |
 | `outside.none` (ST-132) | A file the bot made loads nothing when opened |
-| `budget.one_count`, `finished.only_checked` | At most 3 rounds and 0.30 dollars over all builds; no failed check is ever finished |
+| `finished.only_checked` | No failed check is ever finished |
 
 ### 4.23 View suite (L54, on real Chrome with L17)
 

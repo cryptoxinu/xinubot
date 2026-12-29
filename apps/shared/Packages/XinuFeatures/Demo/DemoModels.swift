@@ -432,6 +432,26 @@
 
     // MARK: What there is
 
+    /// What work in the background may use of the one plan.
+    public static func leaves(now: Date) -> ModelLeavesAnswer {
+      let newDay = Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
+      return ModelLeavesAnswer(
+        plans: [
+          ModelLeavePlan(
+            account: "acc_openai", label: "ChatGPT plan",
+            says:
+              "OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account.",
+            fallbacks: [
+              ModelLeaveFallback(work: .all(PlanLeaveAll()), next: "Haiku 5.5 with a paid key")
+            ],
+            leaves: [ModelLeave(work: .all(PlanLeaveAll()), turnsPerDay: 20, usedToday: 6)])
+        ],
+        routines: [
+          ModelLeaveRoutine(bot: "mara", slug: "morning-brief", name: "Morning brief"),
+          ModelLeaveRoutine(bot: "poppy", slug: "watch-prices", name: "Watch prices"),
+        ], suggested: 20, newDayAt: newDay.millis)
+    }
+
     public static let doors = [
       ModelDoor(id: "claude-plan", name: "Claude", asks: [.plan]),
       ModelDoor(id: "claude-key", name: "Claude key", asks: [.key]),

@@ -172,6 +172,8 @@ interface Pending extends Target, Wish {
   way: string;
   /** When the device has said yes. Then its silence is no sign that it is gone, and what it is counts from there. */
   heardAt?: number;
+  /** A recovery was observed after a jam, while the acknowledgement was still in flight. */
+  recovered?: true;
   over?: number;
 }
 type Answer = Pick<MakerDone, 'result' | 'at' | 'words'> & {
@@ -262,6 +264,10 @@ export class Acts {
     this.#onNews = fn;
   }
 
+  /** Called in the transaction of each end of an act, and once more when the device says late that it was done. */
+  onEnd(fn: (t: Tx, row: number) => void): void {
+    this.#results.onEnd(fn);
+  }
   /** The same of a part whose first word after a silence is that it is as it was. */
   onAsBefore(fn: (t: Tx, a: SameReading) => void): void {
     this.#onAsBefore = fn;
@@ -470,6 +476,12 @@ export class Acts {
   /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
   isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
     !part.tells && this.#heardAt(part, state) <= this.#o.clock.now() - OLD_MS;
+  /** Whether a part has said itself, after `since`, that it is as it was asked to be, whoever made it so. */
+  hasSaid(part: PartRow, { ability, value }: Pick<Target, 'ability' | 'value'>, since: number): boolean {
+    const state = stateOf(part.state, ability);
+    if (state === undefined || state.source === 'assumed') return false;
+    return isWhatWasAsked(ability, value, state.value) && this.#heardAt(part, state) > since;
+  }
   #heardAt = ({ id }: Pick<PartRow, 'id'>, { ability, at }: HouseState): number =>
     Math.max(at, this.#heard.get(key(id, ability)) ?? 0);
 
@@ -577,13 +589,25 @@ export class Acts {
       at = this.#o.clock.now();
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
-    const newer = this.#beside.has(p) ? this.#pending.get(key(p.part, p.ability)) : undefined;
+    const k = key(p.part, p.ability);
+    const newer = this.#beside.has(p) ? this.#pending.get(k) : undefined;
     for (const l of lowered ?? []) noteLowered(p, l);
     if (why !== undefined) p.note = why;
     // The thing was never asked, so it may be asked again.
     if (isUnasked === true)
       this.#o.store().tx((t) => t.prepare('UPDATE house_log SET t_out = NULL WHERE id = ?').run([p.id]));
-    if (result === 'sent') p.heardAt = at;
+    if (p.recovered && this.#late.get(k) === p && (result === 'sent' || result === 'confirmed')) {
+      // The observation already updated the tile and rules. Only settle this order, never replay the state.
+      p.heardAt = at;
+      this.#late.delete(k);
+      this.#o.store().tx((t) => {
+        const part = readPart(t, p.part);
+        if (part === null) return;
+        if (this.#isDoneBy(p)) this.#noteTried(t, p, part);
+        this.#endIn(t, p, 'confirmed');
+        this.#onLate(t, p.id);
+      });
+    } else if (result === 'sent') p.heardAt = at;
     else this.#settle(p, result, why);
     const now = this.#o.clock.now();
     if (also.length > 0)
@@ -753,7 +777,9 @@ export class Acts {
     if (pending !== undefined && isFailure(ability, value)) {
       // It has tried. When it gets there after all, that is a late word and counts.
       this.#pending.delete(key(s.part, ability));
-      this.#late.set(key(s.part, ability), { ...pending, over: this.#o.clock.now() });
+      // Acknowledgement can still be in flight. Keep the same act that receives it in #send.
+      pending.over = this.#o.clock.now();
+      this.#late.set(key(s.part, ability), pending);
       this.#write(t, s.part, { ability, value, at, source: s.source });
       const from = (pending.isWatched ? before : pending.before)?.value ?? null;
       writeLog(t, { part: s.part, ability, from, to: value, cause: pending.cause, result: 'told', at });
@@ -834,9 +860,12 @@ export class Acts {
     if (late === undefined) return undefined;
     const isOver = this.#o.clock.now() - (late.over ?? 0) > LATE_MS;
     const isIt = !isOver && isWhatWasAsked(ability, late.value, value);
+    if (isIt && late.heardAt === undefined) {
+      late.recovered = true;
+      return undefined;
+    }
     if (isOver || isIt) this.#late.delete(key(part, ability));
-    // Of an act that nobody has taken it says nothing: somebody at the wall does the same. What the thing is, is written.
-    return isIt && late.heardAt !== undefined ? late : undefined;
+    return isIt ? late : undefined;
   }
   #causeOf(s: State, value: Value, by: 'switch' | 'maker' | undefined): Cause {
     const recent = this.#recent.get(s.part);

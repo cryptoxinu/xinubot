@@ -72,6 +72,7 @@ import type {
   ProposedAction,
   StoreAccess,
 } from './types.ts';
+import { type Objection, type SecondLook, heldBy, isLookedAt, lookAt } from './second-look.ts';
 import { readGroups } from './mandates/groups.ts';
 import { mcpServer } from './settings.ts';
 import { readAccess } from './store-access.ts';
@@ -93,6 +94,8 @@ export interface PolicyParts {
   verify: Verify;
   /** Says which words of the owner order an act. Null: there is no model to ask. */
   readOwner: () => ReadOwner | null;
+  /** Looks at what would go to others unasked. Null: there is no model, and then the owner is asked where it is on. */
+  secondLook: () => SecondLook | null;
 }
 
 interface Prepared {
@@ -146,8 +149,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const sheet = await this.#sheetOf(until, prepared);
       const { p: asked, isOpen } =
         sheet === null ? await this.#inTime(until, prepared) : { p: prepared.p, isOpen: undefined };
+      const look = sheet === null ? await this.#look(asked, prepared.keys) : undefined;
       return store().tx((t) => {
-        const judged = this.#judge(t, asked, prepared.keys, { isOpen, sheet });
+        const judged = this.#judge(t, asked, prepared.keys, look, { isOpen, sheet });
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
@@ -328,14 +332,30 @@ export class StoredPolicy implements Policy, OwnerOrder {
     keys: SendKeys | null,
   ): Promise<OwnerRead> {
     const kind = kindOf(q, p.account);
-    const thisOne = [kind, q.refusedId ?? '', canonicalJson(p.target), sha256Hex(p.payload)].join('\n');
+    const thisOne = [
+      kind,
+      q.refusedId ?? '',
+      canonicalJson(p.target),
+      sha256Hex(p.payload),
+      JSON.stringify([
+        q.startsByItself,
+        q.handsOut,
+        q.tells,
+        q.routineTells,
+        q.routineStarts,
+        q.installs,
+        q.pays,
+        q.figures,
+        q.isAlone,
+      ]),
+    ].join('\n');
     const had = this.#orders.get(thisOne);
     if (had !== undefined) return had;
     const own = await read(q);
     if (own === null) return null;
     if (this.#orders.size >= MOST_ORDERS) this.#orders.clear();
     this.#orders.set(thisOne, own);
-    if (typeof own === 'string' || own.isSet !== true) return own;
+    if (q.isAlone === true || typeof own === 'string' || own.isSet !== true) return own;
     // What code turns away, as it goes to somebody else, is no letter of the order, and nothing in it counts for the next.
     const { answer } = this.#o.store().tx((t) => answerOf(this.#caseOf(t, { ...p, own }, keys)));
     if (answer !== 'ordered') return own;
@@ -379,7 +399,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { id: runId, bot, space, threadId } = c.run;
     const { kept, pays, installs, figures = [] } = p;
     // What a routine is to do each time is ordered with it.
-    const tells = p.tells ?? p.standing?.find((x) => x.only?.tells !== undefined)?.only?.tells;
+    const { tells } = p;
+    const routineTells = p.standing?.flatMap((x) => x.only?.tells ?? []) ?? [];
+    const routineStarts = p.standing?.flatMap((x) => x.only?.startsFile ?? []) ?? [];
     const newest = said.findLast((m) => m.isHere)?.id ?? '';
     const people = peopleOf(c);
     const whom = people.length === 0 ? null : new Whom(c);
@@ -404,11 +426,13 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),
       ...(reached === undefined ? {} : { reached }),
-      ...(isReadAlone(asking) ? { isAlone: true as const } : {}),
+      ...(isReadAlone(c, asking) ? { isAlone: true as const } : {}),
       ...(startsByItself(c) ? { startsByItself: true as const } : {}),
       ...(leavesOwner(c) ? { handsOut: true as const } : {}),
       ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),
       ...(tells === undefined ? {} : { tells }),
+      ...(routineTells.length === 0 ? {} : { routineTells }),
+      ...(routineStarts.length === 0 ? {} : { routineStarts }),
       ...(figures.length === 0 ? {} : { figures }),
       ...(refused === undefined
         ? {}
@@ -420,16 +444,42 @@ export class StoredPolicy implements Policy, OwnerOrder {
     };
   }
 
+  /**
+   * What a second model says to an act that would go to others unasked. Undefined: it was not to look when this was asked,
+   * and where it is by the time of the judgement, nobody has looked.
+   */
+  async #look(p: ProposedAction, keys: SendKeys | null): Promise<Objection | null | undefined> {
+    const { dataRoot, log, secondLook, store } = this.#o;
+    const q = store().tx((t) => {
+      const c = this.#caseOf(t, p, keys);
+      if (!isLookedAt(c)) return undefined;
+      return judge(c, { dataRoot, grant: undefined }).decision.answer === 'allow' ? lookAt(c) : undefined;
+    });
+    if (q === undefined) return undefined;
+    const ask = secondLook();
+    if (q === null || ask === null) return 'nobody';
+    try {
+      return await ask(q);
+    } catch (e) {
+      log.error('policy.second_look', e, { run: p.runId, tool: p.tool });
+      return 'nobody';
+    }
+  }
   /** `isOpen`: the owner said yes to something, and nobody can say whether they mean this. */
   #judge(
     t: Tx,
     p: ProposedAction,
     keys: SendKeys | null,
+    look: Objection | null | undefined,
     { isOpen = false, sheet }: { isOpen: boolean | undefined; sheet: Fired[] | null },
   ): Judged {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
-    const judged = judge(c, { dataRoot, grant: undefined, ...(sheet === null ? {} : { sheet }) });
+    const judged = looked(
+      c,
+      judge(c, { dataRoot, grant: undefined, ...(sheet === null ? {} : { sheet }) }),
+      look,
+    );
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
     if (judged.decision.answer !== 'ask') return judged;
     if (isOpen && !wasAskedWhich(c)) {
@@ -517,6 +567,12 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 }
 
+/** With the answer of the second model, where it had to look. It takes a yes away and gives none. */
+function looked(c: Case, judged: Judged, look: Objection | null | undefined): Judged {
+  if (judged.decision.answer !== 'allow' || look === null || !isLookedAt(c)) return judged;
+  return heldBy(judged, look ?? 'nobody');
+}
+
 const addressText = (d: Decision): string | null =>
   d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
 
@@ -527,7 +583,6 @@ function copyOf(p: ProposedAction): ProposedAction {
   delete rest.run;
   delete rest.store;
   delete rest.audience;
-  delete rest.order;
   delete rest.own;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

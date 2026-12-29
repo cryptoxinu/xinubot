@@ -73,7 +73,7 @@ async function toldOfAll(x: SheetLab): Promise<void> {
   await x.followed(list('lead'));
   await x.taps(x.notices('sheet_follows')[0]?.id ?? '', 'undo');
   await x.tell(x.talk, 'Follow it again.');
-  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Follow it again' });
   await x.look();
   await x.hand('Alder', { next_step: 'Write' });
   await x.steps([HEAD, ['Alder', 'Someone at Alder', 'lead', 'Visit'], ...list('lead').slice(2)]);

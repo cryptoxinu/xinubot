@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Json, JsonObject, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
+import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import { type CoreTools, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
+import { type CoreTools, coreTools, said, words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import { signSheet } from '../support/mandates.ts';
 import { stage } from '../support/policy-changes.ts';
@@ -32,11 +33,10 @@ test('folders.taken_back: the next look into it asks, a repeat changes nothing, 
 
   assert.deepEqual(await close(x, id), { folderId: id });
   assert.deepEqual(await listed(x), []);
-  refusedWith(
-    await x.call(w, 'files_write', { op: 'write', path: plan, content: 'x' }),
-    'policy_blocked',
-    /folder/,
-  );
+  const change = { op: 'write', path: plan, content: 'x', expectedSha256: sha256(readFileSync(plan)) };
+  const asks = await x.call(await x.p.atWork(), 'files_write', change);
+  assert.equal(asks.wait?.needs, 'approval', words(asks));
+  assert.equal(readFileSync(plan, 'utf8'), 'the plan\n');
   assert.doesNotMatch(words(await read()), /the plan/);
   assert.deepEqual(await close(x, id), { folderId: id });
   assert.deepEqual(rowsOf(x, id).slice(1), [{ folderId: id, closed: true, deviceId: x.p.phone.deviceId }]);

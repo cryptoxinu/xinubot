@@ -3,31 +3,37 @@
  * `kept.every_table`, so whoever adds a table adds a part that fills it, or says here why not.
  */
 const LATER = 'nothing writes it yet';
+const OF_HEALTH = 'off until the owner switches it on, and in no copy of an installation';
 const PASSING = 'only for a while, and made again when it is needed';
 const NO_X = 'only once the owner has connected their account on X, which no kept installation has';
 export const EMPTY: Readonly<Record<string, string>> = {
-  ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   telegram_messages: 'only once the owner has connected a Telegram bot, which no kept installation has',
   ...{ x_holds: NO_X, x_post_versions: NO_X, send_series: NO_X, x_looks: NO_X },
   mac_holds: 'only once a run has held the own Mac of the bots, and until the next look into its folder',
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',
+  work_behind: 'only once code has written what a run changed in a tracker into its sheet, and for some days',
   house_cameras:
     'only once the owner has switched on the picture of a camera, which no driver that ships has',
   house_presence: 'only once a phone of the owner says whether it is at home',
   house_habits: 'only once the owner has done the same by hand on three days in a row',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',
+  ...{ health_days: OF_HEALTH, health_runs: OF_HEALTH },
   device_deeds: 'only until the owner has said whose a new device is',
   unlock_sessions: 'only while an app of the owner is open, and a day longer',
   unlock_devices: 'only once an app was opened with a session, or a wrong PIN was typed',
   owner_pin: 'only once the owner has set a PIN, which no kept installation has',
+  noted_tries: 'only once somebody tried, and with the switch of the marks on',
   standing_orders: 'only once the owner has ordered a routine that sends something, in their open app',
   blocked_ways: 'only once the owner has blocked an address',
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
   learn_findings: PASSING,
+  apple_lists: 'only after a Mac shares selected lists',
+  finds: 'only once something was noticed in a mailbox or a calendar, which no kept installation has',
+  find_history: 'what became of what was noticed',
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',

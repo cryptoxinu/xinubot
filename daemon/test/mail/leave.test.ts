@@ -6,6 +6,7 @@ import { MANIFESTS, readManifests } from '../../src/access/manifest.ts';
 import { type HeaderLine, saidByGoogle, saidByMicrosoft } from '../../src/connectors/mail/headers.ts';
 import { listOf } from '../../src/connectors/mail/leave.ts';
 import type { Proof } from '../../src/connectors/mail/types.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
@@ -21,6 +22,7 @@ import type { Behaviour } from '../support/fixture-web.ts';
 import { turnOn, wireAccess } from '../support/full-access.ts';
 import { OPEN } from '../support/joins.ts';
 import { type MailTest, factsOf, mailStart, textOf } from '../support/mail-start.ts';
+import { inTime } from '../support/mcp-start.ts';
 
 const KEY = 'kept-between-the-list-and-the-owner';
 const WAY = `https://news.example.com/leave?u=${KEY}`;
@@ -388,6 +390,8 @@ both(
     assert.match(textOf(done), /^The list was asked to take you off\./);
     assert.doesNotMatch(textOf(done), /Ignore/);
     assert.equal(actionOf(x, c).state, 'confirmed');
+    // It took the request. Whether it does as it was asked no look can show, and no later run is told that it did.
+    assert.match(textOf(x.read((r) => standing(r, actionOf(x, c)))), /nobody can say whether it is done/);
     const [one, ...more] = there(x);
     assert.deepEqual([one?.method, one?.path, one?.body, more], ['POST', `/leave?u=${KEY}`, POST, []]);
     assert.deepEqual(Object.keys(one?.headers ?? {}).sort(), [
@@ -599,6 +603,35 @@ both('leave.history: a crash after dispatch can precede the request', async (x, 
   assert.match(card, /It is unclear whether this list received your request/);
   assert.doesNotMatch(card, /You asked this list before/);
   assert.deepEqual(there(x), []);
+});
+
+both('leave.receipt: a restart remembers the request without claiming removal', async (x, id, p) => {
+  answers(x, { status: 202 });
+  const w = await x.atWork();
+  const c = await leave(x, w, id, put(x, p));
+  const action = actionOf(x, c);
+  x.decide(action.id, 'once');
+  // Throwing here would retry the receipt forever. Freeze the old process and advance time only to the commit.
+  const committed = Promise.withResolvers<void>();
+  watchFaults((point) => {
+    if (point !== 'after_receipt_commit') return;
+    committed.resolve();
+    return new Promise<void>(() => undefined);
+  });
+  try {
+    const end = await inTime(x, Promise.race([committed.promise, x.beginOn(w, c, 'decision')]));
+    assert.equal(end, undefined);
+  } finally {
+    watchFaults(null);
+  }
+  await x.restart();
+  await x.clock.advance(10 * 60_000);
+  const recovered = x.action(action.id);
+  assert.equal(recovered.state, 'confirmed');
+  const told = textOf(x.read((r) => standing(r, recovered)));
+  assert.match(told, /list was asked to take you off/i);
+  assert.doesNotMatch(told, /done|you were removed/i);
+  assert.equal(there(x).length, 1);
 });
 
 both('leave.history: a crash after an unclear answer sends nothing again', async (x, id, p) => {

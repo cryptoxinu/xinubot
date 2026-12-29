@@ -334,6 +334,11 @@ good(
   'OwnerBody',
   owner('lock', { isOn: true, idleMinutes: 15, pausesStanding: false }),
 );
+good(
+  'owner, how the app locks at a revision',
+  'OwnerBody',
+  owner('lock', { rev: 2, isOn: true, idleMinutes: 15, pausesStanding: false }),
+);
 good('owner, a new PIN', 'OwnerBody', owner('pin', { purpose: 'set' }));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
@@ -358,6 +363,30 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+good(
+  'owner, two numbers of Health',
+  'OwnerBody',
+  owner('health_kinds', { revision: 1, kinds: ['steps', 'sleep'] }),
+);
+good(
+  'owner, numbers of Health from an older day',
+  'OwnerBody',
+  owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
+);
+good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
+good(
+  'owner, a plan for all work in the background',
+  'OwnerBody',
+  owner('plan_leave', { account: id('acc'), work: { kind: 'all' }, turnsPerDay: 20 }),
+);
+good(
+  'owner, a plan for one routine',
+  'OwnerBody',
+  owner('plan_leave', {
+    ...{ account: id('acc'), turnsPerDay: 5 },
+    work: { kind: 'automation', bot: 'xinu', slug: 'morning' },
+  }),
+);
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',

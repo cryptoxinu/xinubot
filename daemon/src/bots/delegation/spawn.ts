@@ -56,6 +56,7 @@ export class Spawn {
     const p = this.#p;
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
+      p.taskBlock()?.(r, run.id);
       const bot = a.bot ?? run.bot;
       const { tells, about, forOrder } = p.telling.said(r, this.#saying(a, run, ctx));
       if (!tells) return null;
@@ -89,10 +90,9 @@ export class Spawn {
   async begin(a: SpawnArgs, ctx: ToolContext): Promise<ToolResult> {
     const p = this.#p;
     const role = roleFor(a.tier);
-    // Throws when a task that the owner has taught is followed and its part cannot be said (R-376).
-    p.taskBlock()?.(ctx.runId);
     const before = p.store().readTx((r) => {
       const run = callerOf(r, ctx);
+      p.taskBlock()?.(r, run.id);
       const bot = a.bot ?? run.bot;
       requireBot(r, p.roster(), bot, run.space);
       this.#tools(r, a, run.bot, bot);

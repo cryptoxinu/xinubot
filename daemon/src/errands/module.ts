@@ -75,7 +75,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
           return undefined;
         });
       });
-      mountErrands();
+      mountErrands(() => clock.now());
       begin = async () => {
         // A sheet that waits is drawn and changed by it. Every other form asks for it when it begins.
         if (h.store.readTx((r) => errandsWhere(r, "state = 'waiting_owner'")).length > 0)

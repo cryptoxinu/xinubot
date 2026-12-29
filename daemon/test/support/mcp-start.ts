@@ -8,6 +8,7 @@ import { mcpModule } from '../../src/mcp/module.ts';
 import { type Server, allServers, serverById } from '../../src/mcp/rows.ts';
 import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
@@ -198,7 +199,7 @@ export async function mcpStart(
     },
     async goOn(w: { ctx: RunContext }, called: Called) {
       const { wait } = called;
-      const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
+      const ref = wait === undefined ? called.stepId : refOf(called.stepId, wait);
       const all = await got.executor.resume({ ...w.ctx, resumed: { ref, by: 'answer' } });
       w.ctx = { ...w.ctx };
       return (

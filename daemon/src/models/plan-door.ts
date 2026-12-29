@@ -77,6 +77,11 @@ export interface PlanDoor {
   room(profile: string): { usedPct: number; fullAgainAt?: number } | null;
   /** What the owner confirms before private content goes there, and where it is set. */
   training: { ask: string; where: string };
+  /**
+   * What the company says of work that nobody just began, and what could come of it: the sheet with which the owner allows
+   * that shows it once (R-637, R-718). It is read on the company's own pages, whose dates stand in the ruling.
+   */
+  unasked: string;
 }
 
 export const planDoors = new Registry<PlanRuntime, PlanDoor>('plan door');

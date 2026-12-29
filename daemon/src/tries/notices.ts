@@ -1,4 +1,4 @@
-import type { NoticeCard } from '@xinu/proto';
+import type { Labels, NoticeCard } from '@xinu/proto';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { openFirst } from '../gateway/open-thread.ts';
@@ -16,10 +16,10 @@ export const [BLOCK, UNBLOCK] = ['Block sender', 'Unblock'] as const;
 export function lastNotice(
   r: Reader,
   code: string,
-): { id: string; at: number; body: string; isOpen: boolean; isPutAway: boolean } | null {
+): { id: string; at: number; body: string; from: string[]; isOpen: boolean; isPutAway: boolean } | null {
   const row = r
     .prepare(
-      `SELECT id, created_at, body, state, resolved_by FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
+      `SELECT id, created_at, body, labels, state, resolved_by FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
        ORDER BY state = 'open' DESC, rowid DESC LIMIT 1`,
     )
     .get([code]);
@@ -27,6 +27,7 @@ export function lastNotice(
   const isOpen = row['state'] === 'open';
   return {
     ...{ id: String(row['id']), at: Number(row['created_at']), body: String(row['body']) },
+    from: (JSON.parse(String(row['labels'])) as Labels).privateSources,
     ...{ isOpen, isPutAway: !isOpen && row['resolved_by'] !== null },
   };
 }
@@ -40,13 +41,22 @@ export function putSure(t: Tx, h: Host, n: Parameters<typeof putNotice>[1]): voi
 /** What the owner is asked stands in it, so only a talk of theirs shows it, and no space of a bot has it. */
 export const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] };
 
-/** Null: nothing is left to tell, and the notice goes. `since`: one that is older makes way for a new one, which is heard. */
+/**
+ * Null: nothing is left to tell, and the notice goes. `since`: one that is older makes way for a new one, which is heard.
+ * `from`: the accounts from which its words came. A card never loses such a label, and goes with the account in a purge, so
+ * words from elsewhere get a card of their own.
+ */
 export function tell(
   t: Tx,
   h: Host,
   code: NoticeCode,
   text: string | null,
-  { id, button, since = 0 }: { id?: string; button?: string; since?: number } = {},
+  {
+    id,
+    button,
+    since = 0,
+    from = [],
+  }: { id?: string; button?: string; since?: number; from?: string[] } = {},
 ): void {
   const last = lastNotice(t, code);
   const there = last?.isOpen === true ? last : null;
@@ -60,13 +70,18 @@ export function tell(
     opens,
     ...(button === undefined ? {} : { other: { label: button } }),
   };
-  if (there !== null && there.at >= since) {
-    const { text: was } = JSON.parse(there.body) as NoticeCard;
-    if (was !== text) t.updateCard(there.id, { body: { code, text, ...said } });
+  if (there !== null && there.at >= since && there.from.join() === from.join()) {
+    const was = JSON.parse(there.body) as NoticeCard;
+    const [isSame, hasButton] = [was.opens?.id === id, was.actions.includes('other')];
+    // A button is about one of them, and the owner can have read of another one. The page has a row for each.
+    const isShared = button !== undefined && !(isSame && hasButton);
+    const now = isShared ? { actions: ['open' as const, 'ack' as const], opens } : said;
+    if (was.text !== text || !isSame || (isShared && hasButton))
+      t.updateCard(there.id, { body: { code, text, ...now } });
     return;
   }
   if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
-  putSure(t, h, { code, text, ...said, labels: LABELS });
+  putSure(t, h, { code, text, ...said, labels: { ...LABELS, privateSources: from } });
 }
 
 const MOST = 200;

@@ -47,14 +47,16 @@ export async function judged(
   const { at, old, next, labels } = d;
   const isOpen = p.folders.list(ctx.space).some((f) => f.id === at.folderId);
   const there = await isWholeThere(p, at.real);
-  if (at.zone !== 'folder_write' || !isOpen) return { isPlain: false, starts: undefined };
   const before = old === null ? null : { data: old.data, isExecutable: there?.isExecutable === true };
   const written = [...new Set([at.real, d.named])].map((path) => ({
     ...{ path, before, next, besideBuild: isBesideBuild(path), untrusted: labels.untrusted },
   }));
   const starts = strictest(written.map(startsOf));
-  if (there === null || starts === 'itself' || !written.every(isDocument)) return { isPlain: false, starts };
-  if (!labels.untrusted || !labels.private) return { isPlain: true, starts };
+  const isOpened = at.zone === 'folder_write' && isOpen;
+  if (!isOpened || there === null || starts === 'itself' || !written.every(isDocument))
+    return { isPlain: false, starts };
+  // A new file goes again with Undo, and an address in it is one that somebody has to follow.
+  if (old === null || !labels.untrusted || !labels.private) return { isPlain: true, starts };
   // Words of the owner can hide in an address that somebody else made the bot put together.
   const given = await p.addresses(ctx.threadId);
   const isPlain = d.texts.every((text) => addsOnlyGiven('', text, { given, isTable: false }));

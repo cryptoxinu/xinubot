@@ -37,7 +37,7 @@ export const isNamedByOwner = (c: Case, origin: string): boolean =>
 function isInWords(c: Case, site: string): boolean {
   const threads = new Set([c.run.threadId, readRun(c.t, c.run.rootId).threadId]);
   return [...threads]
-    .flatMap((thread) => theirMessages(c.t, { thread }, { most: MAX_MESSAGES }))
+    .flatMap((thread) => theirMessages(c.t, { thread }, { most: MAX_MESSAGES, openOnly: true }))
     .some((m) => m.blocks.some((b) => sitesIn(b).has(site)));
 }
 

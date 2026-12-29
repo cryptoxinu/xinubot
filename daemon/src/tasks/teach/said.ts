@@ -3,6 +3,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
+import { heldIn } from '../../vault/items.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
 import { announcesText } from '../route/dictated.ts';
@@ -23,6 +24,8 @@ export interface Said {
   /** Every place in it is the same place in the texts of the message, joined by line ends. */
   words: string;
   items: KeptItem[];
+  /** The vault has yet to say whether a part of the instruction was a secret at all. */
+  hasUnread?: true;
   /** Secrets that no vault has taken: they are dots here, and nothing refers to them. */
   masked: { start: number; end: number }[];
   /** With them came something that was pasted, quoted or attached, which they can speak of. */
@@ -124,8 +127,14 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   if (rows.length < ids.length) return NOT_THEIRS();
   return rows.map((m) => {
     const said = saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]);
+    const held = said.items.length === 0 ? [] : heldIn(r, { messageId: said.messageId });
+    const unread = said.items.some((i) => held.includes(i.item));
     const announced = announcedBefore(r, threadId, { n: Number(m['n']), at: Number(m['created_at']) });
-    return announced === null ? said : { ...said, announced };
+    return {
+      ...said,
+      ...(unread ? { hasUnread: true as const } : {}),
+      ...(announced === null ? {} : { announced }),
+    };
   });
 }
 /** So long after it, a message is no longer the text that the one before it spoke of. */

@@ -1,7 +1,8 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
-import { WHILE_CLOSED, hasWeight, isWhileClosed } from './closed-app.ts';
+import { WHILE_CLOSED, isWhileClosed } from './closed-app.ts';
+import { hasWeight } from './free-list.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -17,13 +18,16 @@ import { type Errand, errandOf } from './errand.ts';
 import {
   type AccessAnswer,
   accessOf,
+  goesUnopened,
   isMet,
   isUnaskedPicture,
   leavesOwner,
   movesRows,
+  runsBrought,
   startsByItself,
 } from './kinds.ts';
 import { mcpServer } from './settings.ts';
+import { takesPrivate } from './disclosure.ts';
 import { type Asking, answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { PURCHASE, isPaidByRoutine } from './routine-pays.ts';
 import { standingOrderOf } from './standing-order.ts';
@@ -82,6 +86,8 @@ export function judge(
   if (!asking.every((x) => isAnswered(c, x) || (paysFor && isOfPurchase(x)))) return alone;
   if (paysFor) return byRoutine(c, alone, asking);
   const { own } = c.a;
+  // A vault offer needs the owner's card, including the whole address. No automatic signature on it.
+  if (asking.some((x) => x.ruleId === 'floor.credential_release')) return alone;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
   if (own !== undefined && answerOf(c).answer === 'ordered')
     return isSignedAgain(c) ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
@@ -128,7 +134,15 @@ function asOrdered(
       },
       ...(store === undefined ? {} : { store }),
       ...(audience === undefined ? {} : { audience }),
-      ...(own === null ? {} : { own: { ...own, sentTo: peopleOf(c).sort() } }),
+      ...(own === null
+        ? {}
+        : {
+            own: {
+              ...own,
+              sentTo: peopleOf(c).sort(),
+              ...(takesPrivate(c) ? { tookPrivate: true as const } : {}),
+            },
+          }),
     },
     log: [...judged.log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
     limited: null,
@@ -172,7 +186,7 @@ function judgeAlone(
   // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
   // before answers that, so what the model wrote into the address is asked about there.
   const isSigned = asking.some((r) => r.ruleId === 'floor.credential_release');
-  if (tight.address !== 'none' && tight.address !== 'logged' && !isSigned)
+  if (tight.address !== 'none' && tight.address !== 'logged' && tight.address !== 'place' && !isSigned)
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
@@ -211,16 +225,23 @@ function judgeAlone(
     disclosure: !told && (tight.disclosure === 'ask' || isHeldBack),
     conditions,
   };
-  // What runs by itself, reaches others through a file, takes rows out online, is a picture that nobody ordered, or cannot
-  // be undone with full access, is asked for each time: no word given before answers it.
+  // What runs by itself, runs what others wrote, reaches others through a file, takes rows out online, is a picture that
+  // nobody ordered, or cannot be undone with full access, is asked for each time: no word given before answers it.
   const isEachTime =
     startsByItself(c) ||
     leavesOwner(c) ||
     movesRows(c) ||
+    goesUnopened(c) ||
+    runsBrought(c) ||
     isUnaskedPicture(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
   const uncovered =
-    tight.typed === 'ask' || tight.control || doubt !== null || isEachTime || (ownerWords && need.disclosure);
+    tight.typed === 'ask' ||
+    tight.control ||
+    tight.place ||
+    doubt !== null ||
+    isEachTime ||
+    (ownerWords && need.disclosure);
   const wanted = isHome || start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || homeOnce || uncovered || !wanted
@@ -242,6 +263,7 @@ function judgeAlone(
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
+    ['tight.place', tight.place, false],
   ];
   for (const [ruleId, asks, noted] of step7)
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
@@ -268,7 +290,7 @@ function judgeAlone(
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
       ...choicesFor(c, allowed, {
         ...{ onFloor, uncovered, conditions, stopped, taskFirst },
-        isErrand: errand !== null,
+        ...{ isErrand: errand !== null, isPlace: tight.place },
         ...(isHome ? { home: homeOnce || need.tainted || need.disclosure ? 'once' : 'always' } : {}),
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
@@ -307,6 +329,8 @@ interface Asked {
   isErrand: boolean;
   /** It opens a device at home: "always" is there only where nothing from outside or private stands in the chat (R-732). */
   home?: 'once' | 'always';
+  /** It holds what lies around the owner, and is answered alone: no yes or no to it stands for another one. */
+  isPlace: boolean;
 }
 function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
   if (allowed) return { choices: [] };
@@ -338,7 +362,7 @@ function startOfErrand(
  */
 function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
-  if (o.onFloor) return ['once', 'deny'];
+  if (o.onFloor || o.isPlace) return ['once', 'deny'];
   // Another term, or one for this task, would stand under the same limit. Only its own number can be changed.
   if (o.stopped !== null) {
     const { grant, limit, alone } = o.stopped;

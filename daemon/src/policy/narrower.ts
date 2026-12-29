@@ -2,11 +2,13 @@ import type { Json } from '@xinu/proto';
 import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 import { sameJson } from './case.ts';
 import {
+  DEFAULT_REPLIES,
   DEFAULT_UNDO_SECONDS,
   MODES,
+  REPLIES_PER_DAY,
   SETTING_KEY,
   isListOfFirst,
-  isLocalOnlyKey,
+  isBrake,
   isWidening,
 } from './host-view.ts';
 
@@ -55,13 +57,15 @@ function narrowerSetting(key: string, before: Value, after: Value): Value {
     const least = Math.min(had ?? 0, has ?? 0);
     return least === 2 ? undefined : SETTINGS[least];
   }
-  if (isLocalOnlyKey(key)) return before === true || after === true ? true : undefined;
+  if (isBrake(key)) return before === true || after === true ? true : undefined;
   if (SEND_KEY.test(key)) return 'show';
   // Of two lists of full access, the one that counted already.
   if (isAccessKey(key))
     return before === ASK_FIRST || after === ASK_FIRST ? ASK_FIRST : after === undefined ? undefined : before;
   if (key === 'undo_seconds')
     return Math.max(Number(before ?? DEFAULT_UNDO_SECONDS), Number(after ?? DEFAULT_UNDO_SECONDS));
+  if (key === REPLIES_PER_DAY)
+    return Math.min(Number(before ?? DEFAULT_REPLIES), Number(after ?? DEFAULT_REPLIES));
   if (key.startsWith('skill:')) return isOff(after) ? after : isOff(before) ? before : undefined;
   return undefined;
 }

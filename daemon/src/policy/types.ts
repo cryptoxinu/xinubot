@@ -120,6 +120,8 @@ export interface OwnOrder {
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+  /** The ordered act actually took something private to its site. */
+  tookPrivate?: true;
 }
 
 /** The use of a login, a card or a code that is kept, stated by the code that holds the item and never by a model (R-708). */
@@ -166,6 +168,8 @@ export interface StandingAct {
 }
 /** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
 export interface StandingOnly {
+  /** The path of the file that starts by itself. */
+  startsFile?: string;
   /** The name of the site, without `www.`: where it goes, types or signs in. */
   site?: string;
   /** The same names, in this currency, and never more than this. */
@@ -184,6 +188,8 @@ export interface StoredFacts extends EffectFacts {
   /** Of `web_fetch` alone: a call with several addresses, each of which it has judged as an action of its own. */
   eachAddress?: true;
   sink?: Sink;
+  /** Of a search: only an exact `false` says that it names no street from around the owner (R-589, point 7). */
+  tellsPlace?: boolean;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
   typed?: TypedText;
   recipients?: { account: string; handle: string }[];
@@ -218,6 +224,8 @@ export interface StoredFacts extends EffectFacts {
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
+  sendSignIn?: string;
   /**
    * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
    * How the owner writes is then nothing private to whoever gets it.
@@ -232,6 +240,11 @@ export interface StoredFacts extends EffectFacts {
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
+  /**
+   * Whether something that the owner has is gone after it, by what it does and not by what it is called. Missing: nobody
+   * can say, and then a rule against deleting asks (R-606, point 9).
+   */
+  deletes?: boolean;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -381,6 +394,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.address === undefined ? {} : { address: p.address }),
     ...(p.eachAddress === undefined ? {} : { eachAddress: p.eachAddress }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
@@ -395,6 +409,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.plain === undefined ? {} : { plain: p.plain }),
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.deletes === undefined ? {} : { deletes: p.deletes }),
+    ...(p.sendSignIn === undefined ? {} : { sendSignIn: p.sendSignIn }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
@@ -474,6 +490,8 @@ export interface Correspondents {
   importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
   /** The owner's word. */
   confirm(t: Tx, account: string, handle: string): void;
+  /** The owner takes that word back. What they have written there stays a proof. */
+  unconfirm(t: Tx, account: string, handle: string): void;
 }
 
 /** What the owner's choice comes to for one bot, at this moment. */

@@ -14,6 +14,7 @@ import type { Clock } from '../../ports.ts';
 import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { SAID_HEALTH } from '../labels.ts';
 import { answer, dayFrom, ofMemory, requireSizes } from '../memory/index.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
@@ -62,8 +63,11 @@ export function ownThreads(r: Reader, c: { bot: string; space: string }): Map<st
 }
 export const threadsOf = (r: Reader, c: SpaceContext): Map<string, Labels> =>
   c.askedBy === null ? ownThreads(r, c) : new Map<string, Labels>();
-/** Nor is there anything that a device wrote which the owner has not called theirs (R-541). Of a message `m`. */
-export const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
+/**
+ * Nor is there anything that a device wrote which the owner has not called theirs (R-541), or that was said of a number from
+ * Apple Health (R-642). Of a message `m`.
+ */
+export const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN}) AND NOT ${SAID_HEALTH('m')}
   AND NOT ${ANSWERS_FORGOTTEN}
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
 /** A bot said it where such a device had a word before, so it can hold that word. */

@@ -199,28 +199,24 @@ test('dose.once: a new amount takes the place of the old one when the owner says
   s.writer = says(dose('5 mg Quokkaril'));
   await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril');
   // In four ways, each in a chat of its own.
-  let before = '5 mg Quokkaril';
-  for (const [text, found] of [
-    ['My Quokkaril was changed to 10 mg', dose('10 mg')],
-    ['I take Quokkaril, 15 mg now', dose('15 mg')],
-    ['I take 20 mg Quokkaril instead', dose('20 mg Quokkaril')],
-    ['Mein Quokkaril beträgt jetzt 25 mg', dose('25 mg')],
+  let before = '5 mg';
+  for (const [text, amount] of [
+    ['My Quokkaril was changed to 10 mg', '10 mg'],
+    ['I take Quokkaril, 15 mg now', '15 mg'],
+    ['I take 20 mg Quokkaril instead', '20 mg'],
+    ['Mein Quokkaril beträgt jetzt 25 mg', '25 mg'],
   ] as const) {
-    s.writer = says({ ...found, updates: row(before) });
+    s.writer = says(dose(amount, { predicate: 'medication/Quokkaril', updates: row(before) }));
     await s.say(s.chat({ bot: 'one' }), text);
-    assert.equal(values(s).length, 2, text);
-    const [card, ...more] = s.cards().filter((c) => c.state === 'open');
-    const [is = '', was = ''] = [text, before].map((x) => /\d+ mg/.exec(x)?.[0]);
-    const yes = `Yes, ${is} instead of ${was}`;
-    assert.deepEqual([card?.body['options'], more], [[yes, 'Keep both'], []], text);
-    await s.tap(card?.id ?? '', yes);
-    assert.equal(s.notices().at(-1)?.body['text'], `Quokkaril is now ${is}, not ${was}.`);
-    before = `${is} Quokkaril`;
+    assert.deepEqual(s.cards(), [], text);
+    assert.equal(s.notices().at(-1)?.body['text'], `Quokkaril: ${before} before, ${amount} now.`);
+    before = amount;
     assert.deepEqual(values(s), [before], text);
   }
   // Another bot is shown nothing of it, so its reading names no row: both stay, and the owner says.
   const two = s.chat({ bot: 'two' });
-  s.writer = says(dose('30 mg', { updates: row(before) }));
+  s.judge = () => null;
+  s.writer = says(dose('30 mg', { predicate: 'medication/Quokkaril', updates: row(before) }));
   await s.say(two, 'My Quokkaril is 30 mg now');
   assert.ok(!s.requests.at(-1)?.includes(before));
   assert.deepEqual(values(s), [before, 'My Quokkaril is 30 mg now']);
@@ -228,8 +224,24 @@ test('dose.once: a new amount takes the place of the old one when the owner says
   // As a number of its own: an id may hold these two digits by chance.
   assert.doesNotMatch(JSON.stringify(card), /(?<![\w-])25(?![\w-])/, 'nor does the card tell it');
   await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
-  assert.deepEqual(values(s), ['30 mg Quokkaril']);
+  assert.deepEqual(values(s), ['30 mg']);
   assert.equal(s.notices().at(-1)?.body['text'], 'Changed: the medication known to another bot.');
+});
+
+test('dose.audience: a change in another chat does not share the time of day kept from the first one', async (t) => {
+  const s = captureLab(t);
+  const dose = (value: string): JsonObject => item({ predicate: 'medication', value, sensitive: true });
+  s.writer = says(dose('5 mg Quokkaril in the morning'));
+  await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril in the morning');
+  s.writer = says(dose('10 mg Quokkaril'));
+  await s.say(s.chat({ bot: 'two' }), 'I take 10 mg Quokkaril now');
+  await s.say(s.chat({ bot: 'two' }), 'I take 10 mg Quokkaril now');
+  const rows = s.facts('valid_to IS NULL');
+  assert.deepEqual(
+    rows.map((f) => [f.value, f.knownTo]),
+    [['10 mg', ['two']]],
+  );
+  assert.doesNotMatch(JSON.stringify(s.notices()), /morning/);
 });
 
 test('dose.which: an amount that can be of two medicines is asked about, and the card tells no other bot what they are', async (t) => {
@@ -240,21 +252,23 @@ test('dose.which: an amount that can be of two medicines is asked about, and the
     await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril and 50 mg Wombatol');
     s.writer = says(dose('10 mg'));
     await s.say(s.chat({ bot }), 'The dose is 10 mg now');
-    assert.deepEqual(values(s), ['5 mg Quokkaril', '50 mg Wombatol', '10 mg']);
+    assert.deepEqual(values(s), ['5 mg', '50 mg', 'The dose is 10 mg now']);
     const [card] = s.cards();
     if (bot === 'two') {
-      assert.ok(card !== undefined && !JSON.stringify(card).includes('Quokkaril'));
+      assert.ok(card);
+      assert.doesNotMatch(JSON.stringify(card), /quokkaril|wombatol/i);
+      assert.deepEqual(card.body['options'], ['I’ll tell you in chat', 'No, change nothing']);
       continue;
     }
     assert.deepEqual(card?.body['options'], [
-      ...['Quokkaril: 10 mg instead of 5 mg', 'Wombatol: 10 mg instead of 50 mg', 'Keep all of them'],
+      ...['Quokkaril: 5 mg → 10 mg', 'Wombatol: 50 mg → 10 mg', 'Neither of these'],
     ]);
-    await s.tap(card?.id ?? '', 'Quokkaril: 10 mg instead of 5 mg');
-    assert.deepEqual(values(s), ['50 mg Wombatol', '10 mg Quokkaril']);
+    await s.tap(card?.id ?? '', 'Quokkaril: 5 mg → 10 mg');
+    assert.deepEqual(values(s), ['50 mg', '10 mg']);
   }
 });
 
-test('dose.again: a dose that is not settled, said once more, makes no second row, and the question comes to that talk', async (t) => {
+test('dose.again: a clear answer settles one dose, and a different medicine leaves the question open', async (t) => {
   const dose = (value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: 'medication/ramipril', value, sensitive: true, ...more });
   for (const [text, value, updates, left] of [
@@ -267,17 +281,18 @@ test('dose.again: a dose that is not settled, said once more, makes no second ro
     const open = () => s.cards().filter((c) => c.state === 'open');
     s.writer = says(dose('5 mg'));
     await s.say(s.chat(), 'I take ramipril, 5 mg');
+    s.judge = () => null;
     s.writer = says(dose('10 mg', { updates: row('5 mg') }));
     await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
-    const [first] = open();
-
-    s.writer = says(dose(value, updates === null ? {} : { updates: row(updates) }));
+    assert.equal(open().length, 1);
+    delete s.judge;
+    const read = dose(value, updates === null ? {} : { updates: row(updates) });
+    s.writer = says({
+      ...read,
+      care: { ...(read['care'] as JsonObject), name_words: text.includes('ramipril') ? 'ramipril' : '' },
+    });
     const chat = s.chat();
     for (let twice = 0; twice < 2; twice++) await s.say(chat, text);
-    assert.deepEqual(values(s), ['5 mg', '10 mg'], text);
-    const [card, ...more] = open();
-    assert.deepEqual([card === undefined, card?.id === first?.id, more], [false, false, []], text);
-    await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
     assert.deepEqual([values(s), open()], [[left], []], text);
   }
 
@@ -285,10 +300,13 @@ test('dose.again: a dose that is not settled, said once more, makes no second ro
   const s = captureLab(t);
   s.writer = says(dose('5 mg'));
   await s.say(s.chat(), 'I take ramipril, 5 mg');
+  s.judge = () => null;
   s.writer = says(dose('10 mg', { updates: row('5 mg') }));
   await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
-  s.writer = says(item({ ...dose('10 mg'), predicate: 'medication/metformin', updates: row('5 mg') }));
-  await s.say(s.chat(), 'I take metformin, 10 mg, instead of the ramipril');
+  delete s.judge;
+  s.writer = says(item({ value: '10 mg', predicate: 'medication/metformin', updates: row('5 mg') }));
+  await s.say(s.chat(), 'I also take metformin, 10 mg');
+  assert.equal(s.cards().filter((c) => c.state === 'open').length, 1);
   assert.equal(values(s).length, 3);
 });
 
@@ -463,7 +481,7 @@ test('language.any: words without borders are found, and no English phrase is ne
     item({ predicate: 'medication', value: '5 mg Quokkaril', span: 'Ich nehme 5 mg Quokkaril' }),
   );
   await s.say(chat, 'Ich nehme 5 mg Quokkaril');
-  assert.deepEqual(values(s), ['百合', '5 mg Quokkaril']);
+  assert.deepEqual(values(s), ['百合', '5 mg']);
   const [lily] = s.facts();
   s.writer = says(forget('Vergiss das mit den Blumen', lily?.id));
   await s.say(chat, 'Vergiss das mit den Blumen');

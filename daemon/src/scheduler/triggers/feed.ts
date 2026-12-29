@@ -93,7 +93,7 @@ function namespaceOf(name: string, tags: OpenTags): string {
 }
 
 /** An unusable base leaves only absolute links resolvable. */
-function linkBase(tags: OpenTags, base: string): string | undefined {
+export function linkBase(tags: OpenTags, base: string): string | undefined {
   let current: string | undefined = base;
   for (const { attributes } of tags) {
     const part = attributes['xml:base'];

@@ -45,7 +45,7 @@ export interface SignInParts {
   browser: Browser;
   /** Whether anybody can say whose account it is (L36a). */
   canClaim(): boolean;
-  /** How code signed the owner in: for this card, for the last one of a run, or of a run at this account. Null: it did not. */
+  /** How code signed the owner in: for this card, or of a run at this account. Null: it did not. */
   outcome(of: SignInOf): 'ok' | SignInFailure | null;
   /** In the order in which they are tried. */
   tiers(): readonly SignInTier[];
@@ -95,7 +95,7 @@ export function signInTool(p: SignInParts): Tool {
     return {
       ...answer({ ok: true, how: 'owner' }, tab),
       content: [{ type: 'text', text: JSON.stringify({ tab: tab.id, waits: 'sign_in', note }) }],
-      wait: { needs: 'sign_in', expiresAt: until },
+      wait: { needs: 'sign_in', card: cardId, expiresAt: until },
     };
   }
 
@@ -238,6 +238,7 @@ export function signInTool(p: SignInParts): Tool {
           ...{ additionalProperties: false },
         },
         effect: (args, ctx) => (wayFor(args, ctx)?.asks === true ? 'external_effect' : 'internal_write'),
+        deletes: false,
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
       sign_out: {
@@ -274,7 +275,7 @@ export function signInTool(p: SignInParts): Tool {
       if (typeof account !== 'string') return account;
       return signIn(account, ctx);
     },
-    async resume(_op, _args, ctx, end) {
+    async resume(_op, _args, _ctx, end) {
       const h = held.get(end.stepId);
       const { challenges } = browser;
       if (h !== undefined && challenges.isWaiting(h.tab.id) && end.by !== 'expired') {
@@ -287,7 +288,8 @@ export function signInTool(p: SignInParts): Tool {
       }
       held.delete(end.stepId);
       // Told from what is written, whether this process saw the end of the card or the daemon began anew meanwhile.
-      const went = p.outcome(h === undefined ? { run: ctx.runId } : { card: h.cardId });
+      const card = end.asked.at(-1);
+      const went = card === undefined ? null : p.outcome({ card });
       const isThere = h !== undefined && challenges.endOf(h.cardId) !== 'lost';
       if (went === 'ok') {
         if (!isThere) return answer({ ok: true, how: 'owner' }, null, NO_TAB);

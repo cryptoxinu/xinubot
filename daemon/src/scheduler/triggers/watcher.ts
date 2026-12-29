@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import { othersFirst, withDeadline } from '../../clock.ts';
+import { noteBehind } from '../../engine/behind.ts';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { isClosedSpace } from '../../engine/registry.ts';
 import { type Reader, isPaused } from '../../engine/rows.ts';
@@ -27,6 +28,7 @@ import {
   type SourceName,
   type TriggerSource,
   type Watch,
+  findBehindKey,
   findSource,
 } from './port.ts';
 import { type Watched, findWatched, patchWatched, placeOf, placesOf, watching, withoutTime } from './rows.ts';
@@ -77,6 +79,7 @@ type Judged =
  */
 export class Watcher {
   readonly #host: () => TriggerHost;
+  readonly #refresh: (() => Promise<void>) | undefined;
   readonly #fire: () => Fire;
   readonly #wakes: Wakes;
   readonly #work = new Map<string, { abort: AbortController; ended: Promise<void> }>();
@@ -90,9 +93,10 @@ export class Watcher {
 
   constructor(
     clock: ConstructorParameters<typeof Wakes>[0],
-    o: { host: () => TriggerHost; fire: () => Fire },
+    o: { host: () => TriggerHost; fire: () => Fire; refresh?: () => Promise<void> },
   ) {
     this.#host = o.host;
+    this.#refresh = o.refresh;
     this.#fire = o.fire;
     this.#wakes = new Wakes(clock, {
       error: (...a) =>
@@ -203,6 +207,8 @@ export class Watcher {
   async #one(row: Watched, signal: AbortSignal): Promise<void> {
     const { p } = this.#host();
     const store = p.store();
+    if (row.source === 'file' || row.source === 'event:file') await this.#refresh?.();
+    if (signal.aborted) return;
     const x = store.readTx((r) => this.#judged(r, row));
     if (x.is !== 'ready') return store.tx((t) => this.#not(t, row, x));
     const { source, w } = x;
@@ -315,6 +321,9 @@ export class Watcher {
       const runs = typeof byRun === 'function' ? byRun(t) : [byRun].flat();
       const isChain = runs.some((run) => leadsBack(t, w, run));
       const over = isChain ? 'chain' : (f.over ?? mayNot?.(t) ?? null);
+      // The key of a file says nothing of the run that wrote it, and what this starts may write into another file.
+      if (runs.length > 0 && findBehindKey(f.key) === null)
+        noteBehind(t, f.key, runs, this.#host().p.clock.now());
       this.#fire()(t, w, {
         ...f,
         ...{ key: `${prefix}${f.key}`, labels: labelsFrom(name, w, f.labels) },
@@ -329,6 +338,16 @@ export class Watcher {
     const now = p.clock.now();
     // Without a network nobody can look, and nothing is wrong with the source.
     if (error instanceof XinuError && error.details?.['reason'] === 'offline') {
+      if (error.details['host'] === true) {
+        if (row.failures === 0)
+          holds.tell(
+            t,
+            s,
+            SOURCE_SAYS,
+            `“${holds.nameOf(t, s) ?? s.slug}” is waiting for Xinu Host. It will keep checking the folder.`,
+          );
+        return patchWatched(t, row, { nextAt: now + BACK_MS, failures: 1 });
+      }
       // A Slack workspace can be unreachable even while the rest of the network works.
       // Let Health show persistent trouble without putting the automation on hold.
       const failures = row.source === 'message:slack' ? Math.min(TOLD_AT, row.failures + 1) : row.failures;

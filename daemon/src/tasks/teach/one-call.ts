@@ -24,6 +24,8 @@ export async function askOnce(
     system: string;
     body: string;
     output: JsonObject;
+    /** A field too many in the answer is no fault (`ModelRequest`). */
+    mayHaveMore?: true;
     labels: Labels;
     /** What the model thinks counts as well. */
     maxOutputTokens: number;
@@ -64,6 +66,7 @@ export async function askOnce(
         system: [{ text: o.system, cacheMark: true }],
         messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
         output: o.output,
+        ...(o.mayHaveMore === undefined ? {} : { mayHaveMore: o.mayHaveMore }),
       },
       both,
     );

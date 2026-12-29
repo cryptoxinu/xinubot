@@ -11,6 +11,7 @@ import type { Host } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
 import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { Tx } from '../../src/store/index.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
 import { CHROME_APP, type Ends, HEADLESS, spki } from './chrome-lab.ts';
 import { onRealTime, said, words } from './core-tools.ts';
@@ -156,7 +157,7 @@ export async function browserLab(
   };
   x.act = (w, { tab, snapshotId }, action) => x.b(w, 'act', { tab, snapshotId, action });
   x.goOn = async (w, c, by) => {
-    w.ctx = { ...w.ctx, resumed: { ref: c.stepId, by } };
+    w.ctx = { ...w.ctx, resumed: { ref: c.wait === undefined ? c.stepId : refOf(c.stepId, c.wait), by } };
     const all: Resumed[] = await x.executor.resume(w.ctx);
     w.ctx = { ...w.ctx };
     return all.find((r) => r.result.stepId === c.stepId)?.result ?? assert.fail('the call did not go on');

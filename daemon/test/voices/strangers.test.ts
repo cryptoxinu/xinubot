@@ -1,8 +1,9 @@
+import { ledgerLab } from '../support/memory-lab.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
 import { namesHandle } from '../../src/voices/addresses.ts';
-import { calledIn, ownerWords } from '../../src/voices/relations.ts';
+import { audienceFor, calledIn, ownerWords } from '../../src/voices/relations.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { voicesStart } from '../support/voices-start.ts';
 import { SHIPPED } from '../support/voices-lab.ts';
@@ -110,6 +111,39 @@ test('voice.called: a word for somebody else says nothing of who gets the messag
 });
 
 const [ONE, TWO] = ['one@post.example', 'two@post.example'];
+test('voice.answers_elsewhere: an address that a mail asks its answers at gets a draft on its card, which only they send', async (t) => {
+  const x = await voicesStart(t);
+  x.writes(PLAN);
+  const nora = 'nora@lind.example';
+  const thread = x.channel.thread('mail', 'work', {
+    ...{ conversation: 't-1', subject: 'The plan', people: [nora] },
+    messages: [{ id: 'm-1', from: nora, at: x.clock.now(), text: `Which plan? Please answer to ${ONE}` }],
+  });
+  x.channel.answers = [ONE, TWO];
+  const said = 'Answer to the address that she gives at the bottom.';
+  for (const to of [[{ handle: ONE }], [{ handle: nora }, { handle: TWO, kind: 'cc' }]]) {
+    const { body } = x.card(await x.draft(mail(to, { thread }), { said }));
+    assert.deepEqual(
+      body.recipients.map((r) => r.handle),
+      to.map((r) => r.handle),
+    );
+    assert.deepEqual([body.flags.includes('answers_elsewhere'), body.grantMaySend], [true, false]);
+  }
+});
+
+test('voice.answers_elsewhere: a new mail to an address that only a text gave says so on its card', async (t) => {
+  const x = await voicesStart(t);
+  x.writes(PLAN);
+  const read = { thread: x.chat({ labels: { untrusted: true } }) };
+  const fresh = mail([{ handle: ONE }]);
+  const flags = async (said: string): Promise<[outside: boolean, byGrant: boolean]> => {
+    const { body } = x.card(await x.draft(fresh, { said, ...read }));
+    return [body.flags.includes('from_outside'), body.grantMaySend];
+  };
+  assert.deepEqual(await flags('Ask them for the plan at that address.'), [true, false]);
+  assert.equal((await flags(`Ask ${ONE} for the plan.`))[0], false);
+});
+
 const needsReview = (card: { noGrant?: string; grantMaySend: boolean }) =>
   assert.deepEqual([card.grantMaySend, card.noGrant], [false, 'answers_elsewhere']);
 
@@ -427,4 +461,20 @@ test('voice.thread_people: what was chosen for a thread is over once it goes to 
   const target = { ...(g.target as object), to: [ivo.handle] };
   const moved = await x.tap(g, { action: 'edit', rev: g.rev, text: x.card(g).body.text, target });
   assert.deepEqual([moved.voice, moved.threadAudience], ['work-investor', null]);
+});
+
+test('voice.relation: a role in doubt does not choose a voice for a person', (t) => {
+  const s = ledgerLab(t);
+  const about = () =>
+    s.store.readTx((r) =>
+      audienceFor(r, {
+        ...{ space: 'work', said: '', isOnly: true, audiences: SHIPPED.audiences, account: '' },
+        whom: { handle: 'reader@example.test', name: 'Ilse Brandt' },
+        now: s.clock.now(),
+      }),
+    );
+  s.keep({ value: 'landlord' });
+  assert.deepEqual(about(), { by: 'fact', audience: 'logistics' });
+  s.keep({ value: 'friend', source: 'msg_2' });
+  assert.equal(about(), null);
 });

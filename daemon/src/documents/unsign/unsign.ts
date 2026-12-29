@@ -14,7 +14,9 @@ import {
 import type { StatedSpan } from '../verify.ts';
 import { type SignedOffice, addedTo, namesIn, signedOffice } from './office.ts';
 
-const SIGNS = 'which only the owner does. Leave it as it is, and make the other changes without it';
+const SIGNS =
+  'which goes in when the owner tells you to sign. If they have, call again with `signs`: true; else leave it as it is, and make the other changes without it';
+const FIRST = 'Take the signature out first, and make this change in the copy';
 
 /** The lists of what a package holds. */
 const LISTS = /^\[Content_Types\]\.xml$|(?:^|\/)_rels\//i;
@@ -45,7 +47,10 @@ export class Unsigned {
   readonly #stays: readonly Signed[];
   /** The names that stood there as signatures before the change. */
   readonly #were: readonly Signed[];
-  constructor(parts: Package, word: OwnersWord | undefined) {
+  /** The owner has ordered that names go where the file asks for a signature (R-710). */
+  readonly #isSigning: boolean;
+  constructor(parts: Package, word: OwnersWord | undefined, isSigning = false) {
+    this.#isSigning = isSigning;
     const found = signedOffice(parts);
     requireWord(found.standing, word);
     this.#stays = word === 'blank' ? found.standing : [];
@@ -73,7 +78,7 @@ export class Unsigned {
   spans<K extends string>(part: string, own: readonly Span<K>[]): Span<K | 'signature'>[] {
     const all = this.#office.spans.get(part) ?? [];
     if (own.some((x) => all.some((g) => x.from < g.to && x.to > g.from)))
-      throw needsApp(`one of the changes would write over a signature, ${SIGNS}`);
+      throw needsApp(`one of the changes would write over a signature. ${FIRST}`);
     return [...own, ...all.map((g): Span<'signature'> => ({ ...g, text: '', kind: 'signature' }))];
   }
   /** The cells to set: those that were asked for, and those that a signature or its day has filled. */
@@ -83,7 +88,7 @@ export class Unsigned {
     const { cells } = this.#office;
     const twice = cells.find((c) => own.has(key(c)));
     if (twice !== undefined)
-      throw needsApp(`${twice.sheet}!${twice.ref} holds a signature or its day, ${SIGNS}`);
+      throw needsApp(`${twice.sheet}!${twice.ref} holds a signature or its day. ${FIRST}`);
     return [...asked, ...cells];
   }
   /** The copy holds none any more, and no change has put one there. `mayName`: whether it has written any words. */
@@ -94,7 +99,9 @@ export class Unsigned {
       const parts = new Parts(next);
       const found = signedOffice(parts);
       const left = standing.length > 0 ? found.standing : [];
-      const wrong = [...new Set([...left, ...addedTo(this.#were, namesIn(parts, found))])];
+      const wrong = this.#isSigning
+        ? left.filter((s) => s.as === 'digital')
+        : [...new Set([...left, ...addedTo(this.#were, namesIn(parts, found))])];
       if (wrong.length > 0)
         throw needsApp(
           `${outOf(wrong).slice(0, 3).join('; ')} would stand in the copy as a signature, ${SIGNS}`,
@@ -119,7 +126,7 @@ export interface CheckedOut {
 }
 /**
  * Whether every signature is out of the new file, no name has come to stand there as one, and nothing else went under that
- * name. `mayName`: whether the change that was asked for has any words.
+ * name. `mayName`: whether the change that was asked for has any words. `isSigning`: the owner has ordered names there.
  */
 export function checkUnsigned(
   old: Buffer,
@@ -128,7 +135,13 @@ export function checkUnsigned(
     manifest,
     onSigned: word,
     mayName = true,
-  }: { manifest: readonly StatedSpan[]; onSigned?: OwnersWord | undefined; mayName?: boolean },
+    isSigning = false,
+  }: {
+    manifest: readonly StatedSpan[];
+    onSigned?: OwnersWord | undefined;
+    mayName?: boolean;
+    isSigning?: boolean;
+  },
 ): CheckedOut {
   const before = new Parts(old);
   const found = signedOffice(before);
@@ -145,8 +158,9 @@ export function checkUnsigned(
   if (standing.length === 0 && !mayName) return { parts, cells, texts };
   const after = new Parts(next);
   const now = signedOffice(after);
-  if (standing.length > 0 && now.standing.length > 0) throw failed('a signature stands in it still');
-  if (addedTo(namesIn(before, found), namesIn(after, now)).length > 0)
+  const left = isSigning ? now.standing.filter((s) => s.as === 'digital') : now.standing;
+  if (standing.length > 0 && left.length > 0) throw failed('a signature stands in it still');
+  if (!isSigning && addedTo(namesIn(before, found), namesIn(after, now)).length > 0)
     throw failed('a name stands in it as a signature, and nobody but the owner signs');
   return { parts, cells, texts };
 }

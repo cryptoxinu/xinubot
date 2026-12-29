@@ -43,6 +43,8 @@ interface Parcel {
   existing: Task | null;
   /** They stay in their space: what the other one needs stands in the text, which the owner sees. */
   notes: Task['body']['notes'];
+  /** The owner's rules for the work of which this is a part. Code tells them, and here they are shown and judged. */
+  rules: string | null;
   labels: Labels;
   origin: Task['origin'];
   /** Something other than the owner's own words goes from one space to another. */
@@ -156,16 +158,24 @@ export class Handoff {
     const isPure = alone && forwarded.isPure;
     const from = isPure ? NONE : labelsOfCaller(r, run);
     const notes = crossing ? [] : (existing?.body.notes ?? []);
+    const rules = this.#p.taskBlock()?.(r, run.id) ?? null;
     const labels = unionLabels(
       unionLabels(from, forwarded?.labels ?? NONE),
-      unionLabels(existing?.labels ?? NONE, { ...NONE, spaces: [space] }),
+      unionLabels(existing?.labels ?? NONE, {
+        ...{ ...NONE, spaces: rules === null || !crossing ? [space] : [run.space, space] },
+      }),
     );
     const what = { title: named, text, notes, forwarded };
-    const saying = { from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) };
+    const saying = {
+      from: run,
+      to: { bot: a.bot, space },
+      attended: ctx.attended,
+      parts: wholeOf({ ...what, rules }),
+    };
     const { forOrder, ...told } = this.#p.telling.whole(r, saying);
-    const crosses = crossing && !isPure;
+    const crosses = crossing && (!isPure || rules !== null);
     return {
-      ...{ ...what, space, existing, labels, crosses, told },
+      ...{ ...what, rules, space, existing, labels, crosses, told },
       origin: isPure ? 'owner' : originOf(labels),
       forOrder: told.tells || !crosses ? forOrder : this.#p.telling.forOrder(r, saying, saying.parts),
     };
@@ -180,8 +190,19 @@ const targetOf = (bot: string, from: string, x: Parcel): JsonObject => ({
 });
 const wordsOf = (x: Pick<Parcel, 'text' | 'forwarded'>): string =>
   [x.text, ...(x.forwarded === null ? [] : [x.forwarded.text])].filter((s) => s !== '').join('\n\n');
-const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded'>): string =>
-  [...[x.title, wordsOf(x)], ...(x.notes.length === 0 ? [] : [notesOf(x.notes)])].join('\n\n');
+const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded' | 'rules'>): string =>
+  [
+    ...[x.title, wordsOf(x)],
+    ...(x.notes.length === 0 ? [] : [notesOf(x.notes)]),
+    ...(x.rules === null ? [] : [x.rules]),
+  ].join('\n\n');
+type Judged = Pick<Parcel, 'tells' | 'about' | 'doubts' | 'passed'>;
+const both = (a: Judged, b: Judged): Judged => ({
+  tells: a.tells || b.tells,
+  about: [...new Set([...a.about, ...b.about])].toSorted(),
+  doubts: [...a.doubts, ...b.doubts],
+  passed: [...a.passed, ...b.passed],
+});
 const payloadOf = (x: Parcel): Uint8Array => new TextEncoder().encode(JSON.stringify({ text: wholeOf(x) }));
 
 /** The owner has allowed these words for that bot and that space, and nothing that has come since. */

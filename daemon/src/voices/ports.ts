@@ -20,8 +20,13 @@ export interface Waiting {
 }
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
-  /** `by`: for which step it is read, where a service takes money for that. */
-  excerpt(ref: ThreadRef, maxTokens: number, by?: { runId: string; stepId: string }): Promise<Excerpt>;
+  /** `by` names the step billed for a read. A delegated answer gets only messages proved to belong to its audience. */
+  excerpt(
+    ref: ThreadRef,
+    maxTokens: number,
+    by?: { runId: string; stepId: string },
+    forAnswer?: boolean | { audienceDigest: string; mandateId: string },
+  ): Promise<Excerpt>;
   /**
    * At most two of the owner's own newest messages to exactly these people there, from this thread first: without quoted
    * text and signature block, masked.
@@ -50,6 +55,8 @@ export interface TargetBuilder {
   signature?(account: Account): Promise<string | null>;
   /** Whether an address is one of this channel. Without it, any is that a person has. */
   fits?(handle: string): boolean;
+  /** Of several addresses of one person those with which there is a talk already. When it is one, nobody is asked which. */
+  known?(account: Account, handles: readonly string[]): Promise<string[]>;
   /** What the card calls an address that is only a number, when nobody has a name for it. A stranger may have chosen it. */
   nameOf?(account: Account, handle: string): Promise<string | null>;
   /** Of several accounts the one from which these people are written to. Without it the bot has to name one. */
@@ -61,6 +68,8 @@ export interface TargetBuilder {
 export type SampleSource = (account: Account, o: { since: number; limit: number }) => Promise<SampleBatch[]>;
 /** Whom the owner has written to, counted. No message is read. */
 export interface PeopleSource {
+  /** Whether what was sent there is of the owner at all. Without it, it is. */
+  isOwners?(r: Reader, account: Account): boolean;
   top(
     account: Account,
     since: number,
@@ -129,6 +138,10 @@ type SendAnswer = (draftId: string) => Promise<void>;
 const sendAnswers = new Registry<'send', SendAnswer>('way to send an answer of the owner');
 export const registerSendAnswer = (fn: SendAnswer): void => sendAnswers.add('send', fn);
 export const sendAnswer = (): SendAnswer | null => sendAnswers.get('send') ?? null;
+
+const releases = new Registry<'held', () => Promise<void>>('way to recheck held drafts');
+export const registerReleaseHeld = (fn: () => Promise<void>): void => releases.add('held', fn);
+export const releaseHeld = (): void => void releases.get('held')?.();
 
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 

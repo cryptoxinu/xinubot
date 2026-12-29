@@ -1,3 +1,4 @@
+import { forRead } from '../paths/guard.ts';
 import { randomBytes } from 'node:crypto';
 
 import { rm } from 'node:fs/promises';
@@ -13,6 +14,7 @@ import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { QuarantinedFile, Snapshot } from '../../browser/types.ts';
 import { siteOfLookup } from '../../policy/errand.ts';
 import { type HomeDevice, homeDeviceOf, isPrivateHost, siteOfDevice } from '../../policy/hard-blocks.ts';
+import { nameOfFile } from '../../errands/files.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { Quoted, XinuError, withMore } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
@@ -21,6 +23,7 @@ import type { Citations } from '../../web/citations.ts';
 import { isGivenByOwner, isNamedByOwner } from '../../web/address-record.ts';
 import type { EgressProxy } from '../../web/egress/proxy.ts';
 
+import { isOnlyChosen } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -131,16 +134,10 @@ export function browserTool(p: BrowserToolParts): Tool {
     p.store().readTx((r) => {
       const row = r.prepare('SELECT labels FROM blobs WHERE sha256 = ?').get([digest]);
       const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-      if (labels === null || labels.spaces.some((s) => s !== ctx.space))
+      const isNone = labels === null || labels.spaces.some((s) => s !== ctx.space);
+      if (isNone || isOnlyChosen(r, digest, ctx))
         throw new XinuError('not_found', 'there is no such file in this conversation');
-      const came = r
-        .prepare(
-          `SELECT json_extract(b.value, '$.name') AS name FROM messages m, json_each(m.blocks) b
-           WHERE m.thread_id = ? AND m.blocks LIKE '%"attachment"%' AND json_extract(b.value, '$.blob') = ?
-           ORDER BY m.n DESC LIMIT 1`,
-        )
-        .get([ctx.threadId, digest]);
-      return typeof came?.['name'] === 'string' ? came['name'] : digest.slice(0, 12);
+      return nameOfFile(r, ctx.threadId, digest);
     });
   /** The files of an upload as they are now. */
   const filesOf = async (
@@ -161,7 +158,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         all.push({ name, data: Buffer.concat(parts) });
         continue;
       }
-      const at = p.guard().resolve(given, ctx.runId);
+      const at = forRead(p.guard(), given, ctx.runId);
       if (at.zone !== 'workspace')
         throw new XinuError(
           'invalid_argument',
@@ -305,7 +302,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       'the site asks for a person; the owner has a card for it, and this goes on by itself after that';
     return {
       ...result(browser.labelsOf(o), { ...facts, tab: o.id, waits: 'challenge', note }),
-      wait: { needs: 'challenge', expiresAt: until },
+      wait: { needs: 'challenge', card: cardId, expiresAt: until },
     };
   };
   /** A page as the model reads it, or the wait for whoever has to pass its check. */
@@ -323,7 +320,8 @@ export function browserTool(p: BrowserToolParts): Tool {
     }
     const { outline, ...rest } = s;
     const at = { url: s.url, title: s.title, retrievedAt: ctx.clock.now() };
-    const [source] = /^https?:/.test(s.url) ? ((await p.citations()?.mark(ctx.runId, [at])) ?? []) : [];
+    const marks = /^https?:/.test(s.url) ? p.citations()?.mark(ctx.runId, [at], ctx.stepId) : undefined;
+    const [source] = (await marks) ?? [];
     const said = {
       ...facts,
       ...(source === undefined ? {} : { source }),
@@ -434,7 +432,7 @@ export function browserTool(p: BrowserToolParts): Tool {
           return { ...out, isError: true, applied: false };
       }
       // That it was pressed is all that is known; what the site made of it is on the page.
-      const ref = { origin: o.page?.origin ?? at.origin, outcome };
+      const ref = { origin: o.page?.origin ?? at.origin, outcome, ...(isUnseen && { answer: 'unseen' }) };
       return { ...out, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     });
   };
@@ -450,7 +448,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       const { name, size, mediaType, sha256: digest } = f;
       const out = result(labels, { path, name, size, mediaType, sha256: digest });
       if (ctx.approved === undefined) return out;
-      return { ...out, receipt: { level: 'submitted', ref: { sha256: digest }, at: ctx.clock.now() } };
+      // The whole file is here, and this is the digest of what is here.
+      return { ...out, receipt: { level: 'read_back', ref: { sha256: digest }, at: ctx.clock.now() } };
     } finally {
       await rm(f.path, { force: true });
     }
@@ -459,7 +458,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   return {
     name: BROWSER_TOOL,
     description:
-      'For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. Order or sign only if the owner asked: they get a card.',
+      'Read beyond web_fetch. Act by outline refs. With account, follow links as owner. Cite source. Only the owner confirms orders or signs.',
     load: 'always',
     operations: {
       open: {
@@ -472,7 +471,8 @@ export function browserTool(p: BrowserToolParts): Tool {
           if (isHttp(url) || isInside(url)) return 'external_effect';
           return account === undefined || isOwn(account, url, ctx) ? 'read' : 'external_effect';
         },
-        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', waits: true },
+        ...{ timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
       },
       snapshot: {
         schema: object({ tab: id, ref: REF, offset: { type: 'integer', minimum: 0 } }, ['tab']),
@@ -481,7 +481,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       act: {
         schema: object({ tab: id, snapshotId: id, action: ACTION }, ['tab', 'snapshotId', 'action']),
         effect: (args, ctx) => effectOf('act', args, ctx),
-        ...{ labels: 'per_result', waits: true, timeoutMs: ACT_MS, maxChars: MOST_CHARS },
+        // Of a page only its controls say it, by what they are called.
+        ...{ deletes: 'by_call', labels: 'per_result', waits: true, timeoutMs: ACT_MS, maxChars: MOST_CHARS },
       },
       screenshot: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab']),
@@ -490,7 +491,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       download: {
         schema: object({ tab: id, snapshotId: id, ref: REF }, ['tab', 'snapshotId', 'ref']),
         effect: (args, ctx) => effectOf('download', args, ctx),
-        ...{ reach: 'own', labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', waits: true, timeoutMs: DOWNLOAD_MS },
       },
       close: {
         schema: object({ tab: id }, ['tab']),

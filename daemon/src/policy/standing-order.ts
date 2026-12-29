@@ -2,6 +2,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
+import { IN_FORCE } from '../unlock/ordered-work.ts';
 import { LOCK } from '../unlock/open.ts';
 import { type Case, handleOf } from './case.ts';
 import { sessionKeyOf } from './session-key.ts';
@@ -9,6 +10,7 @@ import { type Asking, deletes, goesOut, peopleOf, siteOf } from './owner-order.t
 import { isWithin } from './ordered-sum.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
 import { specificsOf } from '../voices/specifics.ts';
+import { readable, sameAs } from './standing-marks.ts';
 import type { OwnOrder, ProposedAction, StandingAct, StandingOnly } from './types.ts';
 import { holds } from './whom.ts';
 
@@ -26,11 +28,6 @@ export interface Routine {
   automation: string;
 }
 
-const IN_FORCE = `standing_orders s
-  JOIN automations a ON a.bot = s.bot AND a.slug = s.automation AND a.own_id = s.own_id AND a.approved_digest = s.digest
-  JOIN approval_keys k ON k.key_id = s.key_id JOIN devices d ON d.id = k.device_id
-  WHERE s.revoked_at IS NULL AND d.disowned_at IS NULL`;
-
 /** The routines that were ordered on this device and do something by such a right. */
 export const orderedOn = (r: Reader, deviceId: string): Routine[] =>
   r
@@ -38,8 +35,16 @@ export const orderedOn = (r: Reader, deviceId: string): Routine[] =>
     .all([deviceId])
     .map((x) => ({ bot: String(x['bot']), automation: String(x['automation']) }));
 
-const peopleIn = (people: readonly string[]): string =>
-  JSON.stringify([...new Set(people.map(handleOf))].sort());
+const peopleIn = (people: readonly string[]): string[] => [...new Set(people.map(handleOf))].sort();
+/** The same ones and nobody else. A part of a right can be a mark (`standing-marks.ts`). */
+const isAll = (c: Case, stored: readonly string[], now: readonly string[]): boolean => {
+  const isSame = sameAs(c.t);
+  return (
+    stored.length === now.length &&
+    now.every((x) => stored.some((s) => isSame(s, x))) &&
+    stored.every((s) => now.some((x) => isSame(s, x)))
+  );
+};
 
 /**
  * Called in the transaction that puts the version in force, after `approved_digest` was written. `made`: the action by which
@@ -61,7 +66,7 @@ export function giveStanding(t: Tx, routine: Routine, made: Action, now: number)
        SELECT bot, slug, own_id, approved_digest, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 FROM automations
        WHERE bot = ?1 AND slug = ?2 AND approved_digest IS NOT NULL`,
     ).run([
-      ...[routine.bot, routine.automation, tool, operation, account, peopleIn(people)],
+      ...[routine.bot, routine.automation, tool, operation, account, JSON.stringify(peopleIn(people))],
       // What is told is private and other each time: the bot alone stands here.
       ...[
         JSON.stringify({
@@ -96,17 +101,27 @@ function isInWords(
 function isOnly(c: Case, only: StandingOnly): boolean {
   const { pays, installs = [], tells, kept, typed }: Partial<ProposedAction> = c.a;
   const needsSite = kept !== undefined || typed !== undefined || goesOut(c);
-  if (needsSite && siteOf(c) !== only.site) return false;
-  if (tells !== undefined && (only.tells === undefined || tells.bot !== only.tells.bot)) return false;
+  const isSame = sameAs(c.t);
+  const isIt = (stored: string | undefined, now: string | undefined): boolean =>
+    stored === undefined || now === undefined ? stored === now : isSame(stored, now);
+  const path = c.a.target['path'];
+  if (c.a.starts === 'itself' && (typeof path !== 'string' || !isIt(only.startsFile, path))) return false;
+  if (needsSite && !isIt(only.site, siteOf(c))) return false;
+  if (tells !== undefined && (only.tells === undefined || !isIt(only.tells.bot, tells.bot))) return false;
   const { installs: ordered = [] } = only;
   const isOrdered = (x: (typeof installs)[number]): boolean =>
-    ordered.some((o) => o.name === x.name && o.manager === x.manager && ['', x.version].includes(o.version));
+    ordered.some(
+      (o) =>
+        isSame(o.name, x.name) &&
+        isSame(o.manager, x.manager) &&
+        (o.version === '' || isSame(o.version, x.version)),
+    );
   if (!installs.every(isOrdered)) return false;
   if (pays === undefined) return true;
-  const names = (all: readonly string[]): string => JSON.stringify([...all].sort());
   return (
-    only.pays?.currency === pays.currency &&
-    names(only.pays.names) === names(pays.names) &&
+    only.pays !== undefined &&
+    isSame(only.pays.currency, pays.currency) &&
+    isAll(c, only.pays.names, pays.names) &&
     pays.minor > 0 &&
     pays.minor <= only.pays.minor
   );
@@ -128,8 +143,8 @@ export const standingOf = (r: Reader, { bot, automation }: Routine): StandingAct
     .map((row) => ({
       ...{ tool: String(row['tool']), operation: String(row['operation']) },
       account: row['account'] === null ? null : String(row['account']),
-      people: JSON.parse(String(row['people'])) as string[],
-      ...(row['only_this'] === '{}' ? {} : { only: onlyIn(row['only_this']) }),
+      people: readable(JSON.parse(String(row['people'])) as string[]),
+      ...(row['only_this'] === '{}' ? {} : { only: readable(onlyIn(row['only_this'])) }),
     }));
 
 /** The order behind this very act of a routine, given when the routine was made. Null: there is none. */
@@ -142,17 +157,21 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
   const people = peopleIn(peopleOf(c));
   const order = t
     .prepare(
-      `SELECT s.message_id, s.only_this FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ? AND s.operation = ?
-         AND s.account IS ? AND s.people = ?`,
+      `SELECT s.message_id, s.people, s.only_this FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ? AND s.operation = ?
+         AND s.account IS ?`,
     )
-    .all([root.bot, root.automation, a.tool, a.operation, a.account, people])
+    .all([root.bot, root.automation, a.tool, a.operation, a.account])
+    .filter((row) => isAll(c, JSON.parse(String(row['people'])) as string[], people))
     .map((row) => ({ message: String(row['message_id']), only: onlyIn(row['only_this']) }))
     .find(({ only }) => isOnly(c, only));
   if (order === undefined) return null;
   const { message, only } = order;
-  const places = only.site === undefined ? [] : [only.site];
-  const isOnce = c.sends || people !== '[]' || a.pays !== undefined || a.installs !== undefined || goesOut(c);
-  if (isOnce && isDoneHere(c, message, people, places)) return null;
+  // As the act names it: in the right it can be a mark.
+  const site = only.site === undefined ? undefined : siteOf(c);
+  const places = site === undefined ? [] : [site];
+  const isOnce =
+    c.sends || people.length > 0 || a.pays !== undefined || a.installs !== undefined || goesOut(c);
+  if (isOnce && isDoneHere(c, message, JSON.stringify(people), places)) return null;
   return { message, receivers: [], ...(places.length === 0 ? {} : { places }) };
 }
 
@@ -163,12 +182,22 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | 
 const isDoneHere = (c: Case, message: string, people: string, places: readonly string[]): boolean =>
   c.t
     .prepare(
-      `SELECT 1 AS n FROM actions WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) AND id <> ? AND tool = ?
+      `SELECT facts FROM actions WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) AND id <> ? AND tool = ?
          AND operation = ? AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
          AND facts ->> '$.own.message' = ? AND json(facts -> '$.own.sentTo') = json(?)
-         AND json(ifnull(facts -> '$.own.places', '[]')) = json(?) LIMIT 1`,
+         AND account IS ? AND json(ifnull(facts -> '$.own.places', '[]')) = json(?)`,
     )
-    .get([
+    .all([
       ...[c.run.rootId, c.a.actionId ?? '', c.a.tool, c.a.operation],
-      ...[message, people, JSON.stringify(places)],
-    ]) !== undefined;
+      ...[message, people, c.a.account, JSON.stringify(places)],
+    ])
+    .some((row) => {
+      const { installs } = c.a;
+      if (!installs?.length) return true;
+      const past = JSON.parse(String(row['facts'])) as Partial<ProposedAction>;
+      return (
+        past.installs?.some((x) =>
+          installs.some((item) => item.manager === x.manager && item.name === x.name),
+        ) === true
+      );
+    });

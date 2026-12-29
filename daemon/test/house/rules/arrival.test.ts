@@ -165,7 +165,7 @@ test('house.rules.arrival: what was signed for a rule goes with the rule', async
   assert.equal(kept(), null);
 });
 
-test('house.rules.arrival: an opening that a restart cut off is told all the same', async (t) => {
+async function interruptedArrival(t: TestContext, away: number): Promise<void> {
   const l = await lab(t);
   await l.b.accept(l.wishes('Coming home', UNLOCK).id);
   await l.says('away');
@@ -174,14 +174,21 @@ test('house.rules.arrival: an opening that a restart cut off is told all the sam
   l.driver.answers.set(prt(HALL), () => new Promise(() => undefined));
   await l.says('home');
   assert.deepEqual([l.is(DOOR, 'lock'), l.notices().map((n) => n.code)], ['unlocked', []]);
-  await l.dies();
+  const before = l.acts();
+  await l.dies(away);
   await l.passes(2 * MINUTE, 10_000);
   assert.deepEqual(
     l.notices().flatMap((n) => (n.code === 'house_opened' ? [n.text] : [])),
     ['The front door is unlocked. “Coming home” did it because you arrived.'],
   );
   assert.equal(l.opened().length, 1);
-});
+  if (away > 0) assert.deepEqual(l.acts(), before, 'nothing else runs after the window');
+}
+
+test('house.rules.arrival: an opening that a restart cut off is told all the same', (t) =>
+  interruptedArrival(t, 0));
+test('house.rules.arrival: after its window the opening is still told without retrying the light', (t) =>
+  interruptedArrival(t, 10 * MINUTE));
 
 test('house.rules.arrival: a key that is out of force opens nothing any more, and says so', async (t) => {
   const l = await lab(t);

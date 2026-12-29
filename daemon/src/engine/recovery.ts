@@ -36,7 +36,7 @@ export function recover(e: Engine, t: Tx): Recovered {
   const inFlight = actionsWhere(t, "state = 'dispatched'");
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
-  holdAll(e, t);
+  holdAll(e, t, isPaused(t) ? 'pause' : 'restart');
   // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
   // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
   // never run again by itself below.
@@ -95,7 +95,13 @@ export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Ru
  */
 export function reconcilePlanTurns(t: Tx): string[] {
   const crashed = t
-    .prepare("SELECT DISTINCT run_id AS run FROM plan_turns WHERE state = 'held' AND marked_at IS NOT NULL")
+    // Older daemons could commit the used turn while its answer was still missing.
+    .prepare(
+      `SELECT DISTINCT p.run_id AS run FROM plan_turns p
+      WHERE p.marked_at IS NOT NULL AND (p.state = 'held' OR
+        (p.state = 'used' AND EXISTS (SELECT 1 FROM steps s JOIN runs r ON r.id=s.run_id
+          WHERE s.id=p.step_id AND s.run_id=p.run_id AND s.status='started' AND r.state='running')))`,
+    )
     .all([])
     .map((r) => String(r['run']));
   t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);

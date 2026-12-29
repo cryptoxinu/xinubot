@@ -41,6 +41,8 @@ test('unlock.session: one look opens the app, and every order in it is proved', 
   }
   await phone.send(thread, 'said to Siri', { way: 'siri' });
   assert.equal(proof(), 'closed:siri', 'without the key of the session the app counts as closed');
+  await a.say(thread, 'Siri with the app open', { way: 'siri' });
+  assert.equal(proof(), 'session:' + a.id);
   // The iPhone hands on what was said to the Watch. Its open app is no proof of who wears that.
   for (const by of [app(), a]) {
     await by.say(thread, 'said to the Watch', { way: 'watch' });
@@ -50,6 +52,19 @@ test('unlock.session: one look opens the app, and every order in it is proved', 
   const [row] = g.rows('SELECT * FROM unlock_sessions');
   assert.equal(row?.['pub'], a.key.publicKey);
   assert.ok(!JSON.stringify(row).includes(a.key.privateText()));
+});
+
+test('unlock.session: a host Mac with approval off can still unlock, but cannot sign settings', async (t) => {
+  const { app, g, add } = await lab(t);
+  const mac = await add('mac');
+  isMine({ g }, mac);
+  g.host.store.tx((x) => x.prepare('UPDATE devices SET host_installed = 1 WHERE id = ?').run([mac.id]));
+  const a = app(mac);
+  assert.equal((await a.open())['state'], 'open');
+  await assert.rejects(
+    mac.change('POST', '/resume', { authority: mac.own({ kind: 'resume' }) as unknown as JsonObject }),
+    { code: 'policy_blocked' },
+  );
 });
 
 test('unlock.session: an order that found no network counts for a day after it was signed', async (t) => {
@@ -83,6 +98,19 @@ test('unlock.session: a phone whose clock is days off orders as any other', asyn
     await g.clock.advance(25 * 60 * MINUTE);
     await assert.rejects(a.say(thread, 'a day later'), OVER);
   }
+});
+
+test('unlock.session: correcting the host clock keeps the open app proved without another look', async (t) => {
+  const { phone, thread, g, proof } = await lab(t);
+  const at = g.clock.now();
+  const a = new OpenApp(phone, () => at);
+  await a.open();
+  g.clock.set(48 * 60 * MINUTE);
+  await a.say(thread, 'first order');
+  await a.say(thread, 'another order');
+  assert.equal(proof(), 'session:' + a.id);
+  await g.clock.advance(25 * 60 * MINUTE);
+  await assert.rejects(a.say(thread, 'expired'), OVER);
 });
 
 test('unlock.session: a clock that is set back gives nobody a session', async (t) => {

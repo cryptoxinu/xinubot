@@ -11,7 +11,9 @@ import { factsOf, fakeTool, words } from '../support/tool-start.ts';
  * full access does unasked.
  */
 const TOOLS: Readonly<Record<string, readonly string[]>> = {
-  mail: ['label', 'archive', 'trash'],
+  mail: ['label', 'archive', 'trash', 'save_draft'],
+  bear: ['add', 'change'],
+  things: ['add'],
   calendar: ['create', 'respond'],
   reminders: ['create'],
 };
@@ -84,7 +86,8 @@ export class OwnStores {
                 ...{ target: { ...(args as JsonObject), account: this.account() }, account: this.account() },
                 ...{ payload: new TextEncoder().encode(JSON.stringify(args)), reach: 'own' },
                 // An event that is made can be taken away again.
-                keepsEarlier: name === 'calendar',
+                keepsEarlier:
+                  name === 'calendar' || name === 'things' || name === 'bear' || op === 'save_draft',
                 // Only the engine says who has access. This claim must count for nothing.
                 store: { ref: 'made up', access: 'only_owner', version: '1' },
               }),

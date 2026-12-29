@@ -185,15 +185,19 @@ describe('pdf.owners', () => {
   it('a signature and its day stay with the owner, and other days and names do not', async () => {
     const old = await contract();
     for (const name of ['f7', 'f8', 'dateSigned'])
-      await refuses(fill(old, { name: 'Ana', [name]: '2027-01-15' }), /only the owner fills in/, 'needs_app');
+      await refuses(
+        fill(old, { name: 'Ana', [name]: '2027-01-15' }),
+        /when the owner tells you to sign/,
+        'needs_app',
+      );
     const { next, answer } = await fill(old, { f9: 'Ana Moreau', f10: '1990-02-03' });
     keepToLookAt('contract.pdf', next);
     assert.deepEqual(answer['notes'], [TO_SIGN]);
     const now = await valuesIn(next);
     assert.deepEqual([now.get('f7'), now.get('f8'), now.get('dateSigned')], ['', '', '']);
     const { text = '' } = await readFile(old, { part: 'form' });
-    assert.match(text, /"f7" signature: only the owner/);
-    assert.match(text, /"f8" day of the signature: only the owner/);
+    assert.match(text, /"f7" signature: goes in when the owner/);
+    assert.match(text, /"f8" day of the signature: goes in when the owner/);
     assert.match(text, /"f9" text: empty/);
     assert.match(text, /"size" one of "small", "large": empty/);
   });
@@ -252,7 +256,7 @@ describe('pdf.owners', () => {
         [],
       );
     }
-    await refuses(fill(old, { q0: 'Ana Moreau' }), /only the owner fills in/, 'needs_app');
+    await refuses(fill(old, { q0: 'Ana Moreau' }), /when the owner tells you to sign/, 'needs_app');
     const open = [
       ...[
         'First name and middle initial',
@@ -296,7 +300,7 @@ describe('pdf.owners', () => {
     // `Firma` is a company in German and a signature in Spanish.
     await refuses(
       fill(await asks(['Fecha', 'Firma']), { q1: 'Ana' }),
-      /only the owner fills in/,
+      /when the owner tells you to sign/,
       'needs_app',
     );
   });
@@ -328,7 +332,7 @@ describe('pdf.owners', () => {
       form.updateFieldAppearances();
     });
     for (const name of ['a', 'b', 'd', 'f'])
-      await refuses(fill(old, { [name]: 'Ana' }), /only the owner fills in/, 'needs_app');
+      await refuses(fill(old, { [name]: 'Ana' }), /when the owner tells you to sign/, 'needs_app');
     await fill(old, { c: 'Ana Moreau', e: '100' });
   });
 });

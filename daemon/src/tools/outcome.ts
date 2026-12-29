@@ -1,7 +1,16 @@
 import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
-import { type Action, EffectNotApplied, endedUnseen, isUnseen, saidOf } from '../engine/types.ts';
+import {
+  type Action,
+  EffectNotApplied,
+  type OpenEnd,
+  endedUnseen,
+  isUnseen,
+  openEnd,
+  saidOf,
+  strayedIn,
+} from '../engine/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
@@ -107,7 +116,6 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   if (e instanceof Stopped)
     return reads ? { ...stopped(), unclear: true } : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
-  if (known && e.details?.['applied'] === false) return { ...failure(e), applied: false };
   const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
   const reason = known ? e.details?.['because'] : undefined;
   const because = typeof reason === 'string' ? { because: reason } : {};
@@ -125,7 +133,7 @@ export function told(a: Action, ran: Outcome | null, row: Outcome): Outcome {
   if (ran === null) return row;
   if (a.state === 'failed') return ran.applied === false ? ran : row;
   if (a.state !== 'confirmed') return row;
-  if (ran.isError !== true) return isUnseen(ran.receipt) ? seenSince(a, ran) : ran;
+  if (ran.isError !== true) return isKnownSince(a, ran) ? seenSince(a, ran) : ran;
   // It was done, and the tool had something to say against it.
   if (ran.receipt === undefined) return row;
   const { origin, labels, receipt } = ran;
@@ -133,12 +141,44 @@ export function told(a: Action, ran: Outcome | null, row: Outcome): Outcome {
   return { content, origin, receipt, isError: false, ...(labels === undefined ? {} : { labels }) };
 }
 
-const IN_PART =
-  'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing';
+/** Whether the tool did not know yet what came of it, and the row does. */
+const isKnownSince = ({ receipt }: Action, ran: Outcome): boolean =>
+  receipt !== undefined &&
+  openEnd(receipt) === null &&
+  (isUnseen(ran.receipt) || openEnd(ran.receipt) !== null);
+
+const inPart = (of: string): string => {
+  const limit = of === '' ? '' : `. That is the result of a comparison of ${of}`;
+  return `only a part of it is there: the rest was not done, or somebody has changed it since${limit}. Read it again, and tell the owner what is missing`;
+};
+const qualified = (done: string, of: string): string => (of === '' ? done : `${done}, of ${of}`);
+/** What alone was looked at, where that was not all of it. */
+const LOOKED_AT: Readonly<Record<string, string | undefined>> = {
+  text: 'its text alone',
+  cells: 'its cells alone',
+  own: 'its own places alone: nobody can say whether something beside them was changed',
+};
+function partSeen({ receipt }: Action): string {
+  const of = receipt?.ref['compared'];
+  return typeof of === 'string' ? (LOOKED_AT[of] ?? '') : '';
+}
+/** Adds the places that it hit. What names them is text out of a file, and no word of ours. */
+function withStrayed(a: Action, out: Outcome): Outcome {
+  const strayed = strayedIn(a);
+  if (strayed.length === 0) return out;
+  const text = `${strayed.join('. ')}. Tell the owner which ones`;
+  const all: Outcome = { ...out, content: [...out.content, { type: 'text', text }], origin: 'untrusted' };
+  delete all.ours;
+  return { ...all, labels: out.labels ?? a.labels };
+}
 /** Nobody had seen what came of it when the tool answered, and a look has found out since. */
-const seenSince = ({ receipt }: Action, ran: Outcome): Outcome => {
-  const text = `it was looked up since: ${receipt?.ref['part'] === true ? IN_PART : 'it is there'}`;
-  return { ...ran, content: [...ran.content, { type: 'text', text }] };
+const seenSince = (a: Action, ran: Outcome): Outcome => {
+  const of = partSeen(a);
+  const isIn = a.target['online'] === true || of !== '';
+  const done = isIn ? 'it is there' : 'it was done';
+  const how = a.receipt?.ref['part'] === true ? inPart(of) : qualified(done, of);
+  const text = `it was looked up since: ${how}`;
+  return withStrayed(a, { ...ran, content: [...ran.content, { type: 'text', text }] });
 };
 
 /** What the owner allowed on a card belongs to the engine: it sends it when the time to take it back is over. */
@@ -271,11 +311,13 @@ export function withoutWait(out: Outcome): Outcome {
   return { ...rest, content: [...out.content, { type: 'text', text }] };
 }
 
+/** The card whose answer ends a wait, where one does. */
+export const cardOf = (w: ToolWait): string | undefined => ('card' in w ? w.card : undefined);
 /** What the engine knows a wait by. */
 export function refOf(stepId: string, w: ToolWait): string {
   if (w.needs === 'draft_review') return w.draftId;
-  if ('cards' in w && w.cards !== undefined) return w.cards.join(' ');
-  return ('accountId' in w ? w.accountId : undefined) ?? stepId;
+  if ('cards' in w) return w.cards.join(' ');
+  return cardOf(w) ?? (w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId;
 }
 
 export const called = (stepId: string, r: StoredResult): Called => ({
@@ -288,27 +330,36 @@ export const called = (stepId: string, r: StoredResult): Called => ({
 
 const because = (a: Action): string => (a.stateReason === undefined ? '' : ` (${a.stateReason})`);
 
+/** Of what has gone out and has no known end, and of which nobody asks the owner. */
+const OPEN: Readonly<Record<OpenEnd, string>> = {
+  unverified: 'it was given to the site, and what came of it is not known: look first',
+  asked: 'it was asked for, and nobody can say whether it is done: do not call it done',
+  awaited:
+    'it was sent, and not everything has said yet that it did it. Read how it stands before you say that it is done',
+};
+
 /** An action as its row alone tells of it, when no result of the tool is at hand. */
 function outcomeOf(a: Action): Outcome {
   const why = saidOf(a);
   switch (a.state) {
     case 'confirmed': {
-      // It was given to a site, and nobody saw what the site made of it.
-      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown; compared?: unknown } | undefined;
-      if (ref?.outcome === 'unverified')
+      const ref = a.receipt?.ref as { part?: unknown } | undefined;
+      const end = openEnd(a.receipt);
+      if (end !== null) return { ...said(OPEN[end]), isError: false };
+      if (endedUnseen(a)) return unknown('it was taken');
+      // The receipt confirms submission only, including for requests made before this version (R-632).
+      if (a.tool === 'mail' && a.operation === 'leave_list')
         return {
-          ...said('it was given to the site, and what came of it is not known: look first'),
+          ...said(
+            'The list was asked to take you off. Removal is still unconfirmed. Do not send the request again.',
+          ),
           isError: false,
         };
-      if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
-      const of =
-        ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';
-      const done =
-        ref?.part === true
-          ? IN_PART
-          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${of}`;
-      return { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false };
+      const of = partSeen(a);
+      const level = a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`;
+      const done = ref?.part === true ? inPart(of) : qualified(`done${level}`, of);
+      return withStrayed(a, { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false });
     }
     case 'refused':
       return said('the owner has refused this');

@@ -11,6 +11,8 @@ import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
 import { ON_ORDER } from './hard-blocks.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { PROTECTION } from '../protection/open.ts';
+import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
 import { amountText } from '../trackers/values.ts';
 import { WORK } from './asks.ts';
@@ -33,6 +35,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
+  'send.replies_per_day': 'By your rules no more messages go out today without being shown to you.',
   'picture.unasked': 'Words from outside may have asked for this picture, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
@@ -49,6 +52,8 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
   'full_access.asks.rows':
     'Rows go from this sheet or change places in it, and you see which ones each time.',
+  'full_access.asks.brought': 'This runs something that came from outside. You see what stands in it.',
+  'full_access.asks.place': 'You have opened no folder there for writing, so your yes opens this one place.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
@@ -60,6 +65,17 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
   'tight.control': 'Code could not tell what this control does.',
+  'tight.place':
+    'This chat holds what lies around you, and the bot wrote this itself. You see all of it before it goes out.',
+  'look.not_asked': 'You have a second model look at this, and it thinks that you did not ask for this.',
+  'look.wrong_receiver':
+    'You have a second model look at this, and it thinks that this goes to somebody else than you meant.',
+  'look.private':
+    'You have a second model look at this, and it thinks that this tells more than the receiver needs.',
+  'look.harm':
+    'You have a second model look at this, and it thinks that this could cost you something that you did not say.',
+  'look.unsure': 'You have a second model look at this, and it was not sure.',
+  'look.nobody': 'You have a second model look at this, and none has answered.',
 };
 
 export type Rules = Action['decision']['rules'];
@@ -87,7 +103,7 @@ function serverIn(r: Reader, ref: string): string | null {
   return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
-function toolIn(r: Reader, tool: string): string {
+export function toolIn(r: Reader, tool: string): string {
   const server = mcpServer(tool) === null ? null : serverIn(r, tool);
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
@@ -99,6 +115,7 @@ function toolIn(r: Reader, tool: string): string {
 const OF_ITSELF = new Set([
   ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
   'picture.unasked',
+  'full_access.asks.brought',
 ]);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
@@ -161,6 +178,18 @@ function receiversOf(r: Reader, a: Action): Receiver[] {
 const shown = ({ handle, fields }: Receiver): string =>
   fields.length === 0 ? visible(handle) : `${visible(handle)} (${fields.join(', ')})`;
 
+/** A new address that looks like one the owner knows stands beside that one. */
+function takenFor(r: Reader, a: Action, strangers: readonly Receiver[]): string[] {
+  const space = findRun(r, a.runId)?.space;
+  if (space === undefined || !PROTECTION.open) return [];
+  return strangers.flatMap((x) => {
+    const like = likeKnown(r, space, x.handle);
+    return like === null
+      ? []
+      : [`${visible(x.handle)} looks like ${visible(like)}, whom you know, and it is another address.`];
+  });
+}
+
 /** Those to whom nothing was ever sent stand first and are never cut (SEC-036). */
 function peopleIn(receivers: readonly Receiver[]): string[] {
   const strangers = receivers.filter((x) => x.isNew);
@@ -184,7 +213,10 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */
@@ -261,6 +293,7 @@ export function wordsFor(
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
+      ...takenFor(r, a, strangers),
       ...(o.text === null || isErrand || kept !== null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),

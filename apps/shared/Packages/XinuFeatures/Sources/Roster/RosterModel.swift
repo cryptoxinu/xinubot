@@ -78,11 +78,14 @@ public final class RosterModel {
   let access: AccessModel
   /// What waits for a yes. It outlives a page, for a decision is sent only when the time to take it back is over.
   let suggestions: Suggestions
+  /// The day, for its page and for the line beside the bots.
+  let today: TodayModel
 
   public init(workspace: Workspace) {
     self.workspace = workspace
     access = AccessModel(workspace: workspace)
     suggestions = Suggestions(workspace: workspace)
+    today = TodayModel(workspace: workspace)
   }
 
   public func follow() async {
@@ -90,6 +93,7 @@ public final class RosterModel {
       group.addTask {
         for await content in self.workspace.store.observeRoster() { await self.take(content) }
       }
+      group.addTask { await self.today.follow() }
       group.addTask {
         for await key in await self.workspace.ownerState.lost where key == .roster {
           await self.lose()
@@ -170,8 +174,9 @@ public final class RosterModel {
   }
 
   private static let order: [CardKind] = [
-    .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .draft, .reminder,
-    .digest, .proposal, .mandate, .errand, .call, .grantRenewal, .notice,
+    .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .redactReview,
+    .fileHandoff, .draft, .reminder, .digest, .proposal, .mandate, .errand, .call,
+    .grantRenewal, .find, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count

@@ -91,6 +91,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /library/files': ['/library/files?space=personal'],
+    'GET /folders': ['/folders?space=personal'],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
     'GET /vault/items/{id}': of(
@@ -100,7 +101,11 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /trackers/{space}/{slug}': ['/trackers/personal/answers'],
     'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],
+    'GET /systems/{bot}/{slug}/pages/{page}': ['/systems/primary/counter/pages/book'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
+    'GET /wiki/{space}': ['/wiki/work'],
+    'GET /wiki/{space}/pages/{id}': of('SELECT id FROM wiki_pages', (id) => `/wiki/work/pages/${id}`),
+    'GET /wiki/{space}/sources/{id}': of('SELECT id FROM wiki_sources', (id) => `/wiki/work/sources/${id}`),
     'GET /entities': ['/entities?space=personal'],
     // Of everybody with two addresses, what a split would make of the first of them.
     'GET /entities/{id}/parts': d
@@ -110,6 +115,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
          WHERE e.kind = 'person' AND e.merged_into IS NULL AND h.key = 0 AND json_array_length(e.handles) > 1`,
       )
       .map((r) => `/entities/${String(r['id'])}/parts?handles=${q(JSON.stringify([r['handle']]))}`),
+    'GET /ways': ['/ways?space=personal'],
     'GET /models': ['/models?provider=fake&spaces=personal'],
     'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };

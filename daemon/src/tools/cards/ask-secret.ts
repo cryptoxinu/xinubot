@@ -4,7 +4,9 @@ import type { Store, Tx } from '../../store/index.ts';
 import { standIn } from '../../vault/chip.ts';
 import { KINDS, isSecretField } from '../../vault/kinds.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
+import { cardOf } from '../outcome.ts';
 import type { Tool, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './for-answer.ts';
 
 interface SecretArgs {
   kind: VaultKind;
@@ -13,7 +15,6 @@ interface SecretArgs {
 }
 /** Forms of one run, once the owner has said "Not now" to one of them (VK-12). */
 const FORMS_AFTER_NO = 2;
-const ANSWER_MS = 24 * 60 * 60_000;
 /** What a form asks for when the bot names no field. */
 const USUAL: Partial<Record<VaultKind, readonly string[]>> = {
   login: ['user', 'password'],
@@ -59,6 +60,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
     operations: {
       ask: {
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: false },
         schema: {
           type: 'object',
@@ -101,17 +103,14 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: forAnswer(ctx, cardId),
       });
     },
-    resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
+    resume(_, __, ___, { by, wait }: WaitEnd): Promise<ToolResult> {
       const card = o.store().tx((t) => {
         const row = t
-          .prepare(
-            `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'secret_form'
-             ORDER BY rowid DESC LIMIT 1`,
-          )
-          .get([ctx.runId, ctx.threadId]);
+          .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'secret_form'")
+          .get([cardOf(wait) ?? '']);
         if (row === undefined) return null;
         const open = row['state'] === 'open';
         if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });

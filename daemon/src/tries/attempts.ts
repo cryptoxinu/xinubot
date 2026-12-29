@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Attempt, RequestWay } from '@xinu/proto';
+import { phoneIn, regionOf } from '../connectors/contacts/phones.ts';
 import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { Visibility } from '../gateway/private.ts';
 import { XinuError } from '../errors.ts';
 import { digests } from '../memory/tombstones.ts';
 import type { Host } from '../host.ts';
@@ -47,10 +50,13 @@ const isTold = ({ kind, isUrgent, isQuiet }: Tried, count: number): boolean =>
     (!['wrong_pin', 'face_failed'].includes(kind) || count >= 3));
 
 /** One spelling for each: a mail address as it is compared everywhere, and the digits of a number. No sign of it is lost. */
-const spelt = (address: string): string => {
+const spelt = (r: Reader, way: string, address: string): string => {
   const one = handleOf(address);
   const isNumber = /^\+?[\d\s()./-]{6,}$/.test(one);
-  return Buffer.from(isNumber ? one.replace(/\D/g, '').replace(/^00/, '') : one).toString('hex');
+  if (!isNumber) return Buffer.from(one).toString('hex');
+  // Only a text number has a local form. A numeric chat id has no country code.
+  const full = way === 'text' && !/^(?:\+|00)/.test(one) ? phoneIn(one, regionOf(ownerZone(r))) : null;
+  return Buffer.from((full?.value ?? one).replace(/\D/g, '').replace(/^00/, '')).toString('hex');
 };
 
 export class Attempts implements OwnerAttempts {
@@ -96,7 +102,7 @@ export class Attempts implements OwnerAttempts {
     return (
       r
         .prepare('SELECT 1 AS n FROM blocked_ways WHERE way = ? AND digest = ?')
-        .get([way, digests(r)(spelt(address))]) !== undefined
+        .get([way, digests(r)(spelt(r, way, address))]) !== undefined
     );
   }
 
@@ -107,22 +113,21 @@ export class Attempts implements OwnerAttempts {
     if (typeof address !== 'string')
       throw new XinuError('invalid_argument', 'it came from a device of yours. Remove the device instead');
     const blocked = wanted ?? !this.isBlocked(t, way as RequestWay, address);
+    const digest = digests(t)(spelt(t, String(way), address));
     if (blocked)
       t.prepare(
         'INSERT INTO blocked_ways (way, digest, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      ).run([String(way), digests(t)(spelt(address)), this.#h.clock.now()]);
-    else
-      t.prepare('DELETE FROM blocked_ways WHERE way = ? AND digest = ?').run([
-        String(way),
-        digests(t)(spelt(address)),
-      ]);
+      ).run([String(way), digest, this.#h.clock.now()]);
+    else t.prepare('DELETE FROM blocked_ways WHERE way = ? AND digest = ?').run([String(way), digest]);
     return blocked;
   }
 
-  list(r: Reader): Attempt[] {
+  list(r: Reader, deviceId: string): Attempt[] {
+    const seen = new Visibility(r, deviceId);
     return r
       .prepare(`SELECT * FROM (${NEWEST}) WHERE nth <= ${MOST_SHOWN} ORDER BY at DESC, created_at DESC`)
       .all()
+      .filter((row) => typeof row['message_id'] !== 'string' || seen.messageWork(row['message_id']))
       .map((row) => this.#shown(r, row));
   }
 
@@ -150,7 +155,12 @@ export class Attempts implements OwnerAttempts {
   }
 
   /** One sentence for the last, and how many there were since the owner looked. */
-  #tell(t: Tx, id: string, { who, kind, way, asked, done, line, address }: Tried, count: number): void {
+  #tell(
+    t: Tx,
+    id: string,
+    { who, kind, way, asked, done, line, address, account }: Tried,
+    count: number,
+  ): void {
     const open = t
       .prepare(
         `SELECT created_at FROM cards WHERE kind = 'notice' AND state = 'open'
@@ -173,6 +183,7 @@ export class Attempts implements OwnerAttempts {
     const text = `${first}${more} “Who tried” shows it all, and what you can do.`;
     const isIn = address === undefined || !this.isBlocked(t, way, address);
     tell(t, this.#h, 'who_tried', text, {
+      from: account === undefined ? [] : [account],
       ...{ id, ...(address === undefined ? {} : { button: isIn ? BLOCK : UNBLOCK }) },
     });
   }

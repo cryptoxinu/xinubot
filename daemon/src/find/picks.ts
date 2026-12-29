@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { FileCandidate, Json, Labels } from '@xinu/proto';
 import type { NewId } from '../ids.ts';
 import type { Clock } from '../ports.ts';
@@ -52,6 +53,8 @@ export interface Search {
   isNo: boolean;
   labels: Labels;
 }
+/** Whether what is chosen for the one goes where the other says: into the same draft, as it was then, to the same people. */
+export const isSameGoal = (a: Goal, b: Goal): boolean => isDeepStrictEqual(a, b);
 export type NewPick = Pick<
   Search,
   'space' | 'threadId' | 'runId' | 'request' | 'words' | 'goal' | 'candidates' | 'searches' | 'labels'
@@ -85,9 +88,6 @@ export class Picks {
   byId = (r: Reader, id: string): Search | null => one(r, 'WHERE p.id = ?', id);
   ofCard = (r: Reader, cardId: string): Search | null =>
     one(r, 'WHERE p.card_id = ? ORDER BY p.id DESC LIMIT 1', cardId);
-  /** The last search of a run in this conversation, whatever became of it. */
-  lastOf = (r: Reader, runId: string, threadId: string): Search | null =>
-    one(r, 'WHERE p.run_id = ? AND p.thread_id = ? ORDER BY p.id DESC LIMIT 1', runId, threadId);
   /** The search whose card this run still shows. */
   openOf = (r: Reader, runId: string): Search | null =>
     one(
@@ -106,9 +106,17 @@ export class Picks {
       .all()
       .map(pickOf);
 
-  /** How often this run has searched, whatever became of the cards. */
-  searchesOf = (r: Reader, runId: string): number =>
-    Number(r.prepare('SELECT max(searches) AS n FROM find_picks WHERE run_id = ?').get([runId])?.['n'] ?? 0);
+  /**
+   * Counts one more search of this run and gives its number, or null when it has had `most`. The run keeps the count, so
+   * neither a search that left no row nor a new start of the daemon begins it again.
+   */
+  countSearch(t: Tx, runId: string, most: number): number | null {
+    const { changes } = t
+      .prepare('UPDATE runs SET file_searches = file_searches + 1 WHERE id = ? AND file_searches < ?')
+      .run([runId, most]);
+    if (changes === 0) return null;
+    return Number(t.prepare('SELECT file_searches FROM runs WHERE id = ?').get([runId])?.['file_searches']);
+  }
 
   add(t: Tx, n: NewPick): Search {
     this.#tidy(t, n.space);

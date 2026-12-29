@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { shownTo } from '../../src/memory/purge/shown.ts';
+import { digests } from '../../src/memory/tombstones.ts';
 import { laterEnd } from '../../src/engine/registry.ts';
 import { readAction } from '../../src/engine/rows.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
@@ -15,6 +17,8 @@ import { type Paired, paired } from '../support/paired.ts';
 // R-704: what is asked while the app is closed waits on its sheet, and one notice says who, by which way and what.
 
 const HOUR = 60 * 60_000;
+/** Nothing tells the lock of what a test has written past the engine, so it finds that at its next look. */
+const LOOK = 5 * 60_000;
 const DECISION = { answer: 'ask', rules: [{ step: 5, ruleId: 'while_closed' }] };
 
 interface Lab extends Paired {
@@ -22,7 +26,11 @@ interface Lab extends Paired {
   /** The sheets that were taken away. */
   ended: string[];
   /** Somebody asks with the app closed, and the work comes to an act that has a sheet. */
-  asks: (words: string, thread?: string) => Promise<{ id: string; run: string; act: string; thread: string }>;
+  asks: (
+    words: string,
+    thread?: string,
+    root?: string,
+  ) => Promise<{ id: string; run: string; act: string; thread: string }>;
   waiting: (device?: Paired['phone']) => Promise<JsonObject[]>;
   notices: (code: string) => { text: string; state: string }[];
   end: (act: string, state: string) => void;
@@ -31,7 +39,13 @@ async function lab(t: TestContext): Promise<Lab> {
   const ended: string[] = [];
   const engine = fakeModule('signals', {
     wire: (h) => {
-      h.provide('signals', { replaced: (_t: Tx, id: string) => ended.push(id) } as unknown as EngineSignals);
+      h.provide('signals', {
+        replaced: (_t: Tx, id: string) => ended.push(id),
+        goOn: (_t: Tx, id: string) => {
+          ended.push(id);
+          return { runId: 'continued' };
+        },
+      } as unknown as EngineSignals);
     },
   });
   const p = await paired(t, { modules: [engine, triesModule(), unlockModule()] });
@@ -40,11 +54,14 @@ async function lab(t: TestContext): Promise<Lab> {
   return {
     ...{ ...p, ended },
     app: new OpenApp(p.phone, () => g.clock.now()),
-    async asks(words, thread = g.thread()) {
+    async asks(words, thread = g.thread(), root) {
       const { messageId, runId } = await p.phone.send(thread, words, { way: 'siri' });
       g.host.store.tx((x) => {
         x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId as string, messageId as string]);
-        x.prepare("UPDATE runs SET state = 'needs_owner' WHERE id = ?").run([runId as string]);
+        x.prepare("UPDATE runs SET state = 'needs_owner', root_id = coalesce(?, root_id) WHERE id = ?").run([
+          root ?? null,
+          runId as string,
+        ]);
       });
       const { actionId } = putAction(g, thread, runId as string, { decision: DECISION, at: g.clock.now() });
       await g.clock.advance(0);
@@ -84,7 +101,7 @@ test('unlock.requests: one notice says who, how and what, and “It was me” is
   assert.deepEqual(await app.mine(q.id, 'pay the plumber'), { threadId: q.thread });
   end(q.act, 'approved');
   assert.deepEqual(await waiting(), []);
-  await g.clock.advance(60_000);
+  await g.clock.advance(LOOK);
   assert.equal(notices('while_closed')[0]?.state, 'resolved');
   await assert.rejects(app.mine(q.id, 'pay the plumber'), { code: 'conflict' }, 'it is settled');
 });
@@ -127,11 +144,23 @@ test('unlock.requests: nothing is lost when its sheet has ended, and a late yes 
   assert.equal((await waiting())[0]?.['id'], q.id, 'also a week later');
   await app.open();
   await app.mine(q.id, 'send Anna the times');
-  const said = g.rows("SELECT id, proof, run_id FROM messages WHERE role = 'owner'");
-  assert.deepEqual(said, [{ id: q.id, proof: `held:${app.id}:siri`, run_id: null }]);
+  const said = g.rows("SELECT id, proof, run_id, read_before FROM messages WHERE role = 'owner'");
+  assert.deepEqual(said, [{ id: q.id, proof: `held:${app.id}:siri`, run_id: null, read_before: null }]);
   const told = g.rows("SELECT blocks FROM messages WHERE role = 'system' AND thread_id = ?", q.thread);
   assert.match(String(told.at(-1)?.['blocks']), /what is done already stays done/);
   assert.ok(g.engine.told.includes(`notify ${q.thread}`));
+  assert.deepEqual(await waiting(), []);
+});
+
+test('unlock.requests: a late yes continues the original order with its completed steps', async (t) => {
+  const { app, asks, end, g, ended, waiting } = await lab(t);
+  const q = await asks('make both tickets');
+  end(q.act, 'expired');
+  g.host.store.tx((x) => x.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([q.run]));
+  await app.open();
+  await app.mine(q.id, 'make both tickets');
+  assert.deepEqual(ended, [q.run]);
+  assert.equal(g.rows('SELECT run_id FROM messages WHERE id = ?', q.id)[0]?.['run_id'], q.run);
   assert.deepEqual(await waiting(), []);
 });
 
@@ -150,9 +179,12 @@ test('unlock.requests: a sheet lasts as long as its request, and no other sheet 
   assert.deepEqual(await waiting(), []);
 });
 
-test('unlock.requests: “Got it” is an answer until something new waits or a day is over', async (t) => {
+test('unlock.requests: “Got it” covers all requests shown until something new waits', async (t) => {
   const { asks, notices, phone, g } = await lab(t);
   await asks('one');
+  await g.clock.advance(LOOK);
+  await asks('also shown');
+  await g.clock.advance(LOOK);
   const open = (): number => notices('while_closed').filter((n) => n.state === 'open').length;
   const gotIt = async (): Promise<void> => {
     const [card] = g.rows("SELECT id FROM cards WHERE kind = 'notice' AND state = 'open'");
@@ -162,13 +194,13 @@ test('unlock.requests: “Got it” is an answer until something new waits or a 
   await g.clock.advance(5 * 60_000);
   assert.equal(open(), 0);
   await asks('two');
-  await g.clock.advance(60_000);
+  await g.clock.advance(LOOK);
   assert.equal(open(), 1, 'a new one is told');
   await gotIt();
   await g.clock.advance(23 * HOUR);
   assert.equal(open(), 0);
   await g.clock.advance(2 * HOUR);
-  assert.equal(open(), 1, 'and once a day it is said again');
+  assert.equal(open(), 0, 'even after a day');
 });
 
 test('unlock.requests: one whose talk was put away goes from the list, and one line says so', async (t) => {
@@ -176,7 +208,7 @@ test('unlock.requests: one whose talk was put away goes from the list, and one l
   const q = await asks('send Anna the times');
   end(q.act, 'superseded');
   g.host.store.tx((x) => x.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([q.thread]));
-  await g.clock.advance(2 * 60_000);
+  await g.clock.advance(LOOK);
   assert.deepEqual(await waiting(), []);
   const [line, ...more] = notices('closed_request_over');
   assert.equal(more.length, 0);
@@ -200,10 +232,10 @@ test('unlock.requests: switching the lock off takes its notices away and leaves 
   const { asks, notices, phone, g } = await lab(t);
   const q = await asks('pay the plumber');
   const authority = phone.own({
-    ...{ kind: 'lock', isOn: false, idleMinutes: 15, pausesStanding: false },
+    ...{ kind: 'lock', rev: 0, isOn: false, idleMinutes: 15, pausesStanding: false },
   }) as unknown as JsonObject;
   await phone.change('POST', '/lock/settings', { authority });
-  await g.clock.advance(60_000);
+  await g.clock.advance(LOOK);
   assert.deepEqual(
     notices('while_closed').map((n) => n.state),
     ['resolved'],
@@ -211,6 +243,26 @@ test('unlock.requests: switching the lock off takes its notices away and leaves 
   assert.equal(g.rows('SELECT state FROM actions WHERE id = ?', q.act)[0]?.['state'], 'proposed');
   assert.equal(g.rows('SELECT state FROM cards WHERE action_id = ?', q.act)[0]?.['state'], 'open');
   assert.match(notices('lock_changed')[0]?.text ?? '', /switched off on “/);
+});
+
+test('unlock.requests: a shared talk that continues private work keeps its request private', async (t) => {
+  const { add, app, asks, waiting, phone, g, notices } = await lab(t);
+  const mac = await add('mac');
+  isMine({ g }, mac);
+  await app.open();
+  const parent = await app.say(g.thread({ privateTo: phone.id }), 'private work');
+  const root = parent['runId'];
+  assert.ok(typeof root === 'string');
+  const q = await asks('continue it', g.thread(), root);
+  assert.deepEqual(
+    (await waiting()).map((item) => item['id']),
+    [q.id],
+  );
+  assert.deepEqual(await waiting(mac), []);
+  await assert.rejects(mac.change('POST', '/lock/requests/' + q.id, { isMine: false }), { code: 'conflict' });
+  const notice = notices('while_closed')[0];
+  assert.ok(notice);
+  assert.doesNotMatch(notice.text, /private work|continue it/);
 });
 
 test('unlock.requests: a private talk shows its request to its own device alone, and no words of it in the notice', async (t) => {
@@ -222,4 +274,18 @@ test('unlock.requests: a private talk shows its request to its own device alone,
   assert.deepEqual(await waiting(mac), []);
   await assert.rejects(mac.change('POST', `/lock/requests/${q.id}`, { isMine: false }), { code: 'conflict' });
   assert.ok(!(notices('while_closed')[0]?.text ?? 'clinic').includes('clinic'));
+  await phone.change('POST', '/lock/requests/' + q.id, { isMine: false });
+  const mine = await phone.call('GET', '/lock/attempts');
+  assert.match(JSON.stringify(mine), /mail the clinic/);
+  assert.doesNotMatch(JSON.stringify(await mac.call('GET', '/lock/attempts')), /mail the clinic/);
+  const row = g.rows('SELECT id FROM owner_attempts WHERE message_id = ?', q.id)[0];
+  assert.ok(row);
+  const { store } = g.host;
+  const shown = (deviceId: string) =>
+    store.readTx((r) =>
+      shownTo(r, { store, root: g.dir.root, deviceId, now: g.clock.now(), digest: digests(r) })(
+        String(row['id']),
+      ),
+    );
+  assert.deepEqual([shown(phone.id), shown(mac.id)], [true, false]);
 });

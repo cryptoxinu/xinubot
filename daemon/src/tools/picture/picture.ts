@@ -74,7 +74,7 @@ export function pictureTool(p: PictureToolParts): Tool {
       make: {
         schema: { type: 'object', properties: COMMON, required: ['prompt'], additionalProperties: false },
         effect,
-        ...{ reach: 'own', labels: 'per_result', timeoutMs: CALL_MS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', timeoutMs: CALL_MS },
       },
       change: {
         schema: {
@@ -84,7 +84,7 @@ export function pictureTool(p: PictureToolParts): Tool {
           additionalProperties: false,
         },
         effect,
-        ...{ reach: 'own', labels: 'per_result', timeoutMs: CALL_MS },
+        ...{ reach: 'own', deletes: false, labels: 'per_result', timeoutMs: CALL_MS },
       },
     },
     notYet: {

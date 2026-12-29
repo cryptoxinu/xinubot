@@ -15,16 +15,21 @@ export interface Resolved {
   real: string;
   zone: PathZone;
   folderId?: string;
+  hostChoice?: string;
+  relPath?: string;
   /** In the workspace: the path from its root, as `files/notes.txt`. */
   inWorkspace?: string;
 }
 export interface PathGuard {
+  /** Only for reads through Host, which checks the selected root and every component itself. */
+  chosen?(path: string, runId: string): Resolved | undefined;
+  chosenInSpace?(path: string, space: string): Resolved | undefined;
   /** Relative paths begin at the run's `files/`. */
-  resolve(input: string, runId: string): Resolved;
+  resolve(input: string, runId: string, journalMate?: string): Resolved;
   /** Whether the last part of a path as it was given is a link itself. `resolve` has followed it. */
   isLink(input: string, runId: string): boolean;
   /** The zone of a path that is real already, as one that a listing of a real folder gave. */
-  zoneOf(real: string, runId: string): Resolved;
+  zoneOf(real: string, runId: string, journalMate?: string): Resolved;
   /** Whether something closed to the run lies inside a real folder, so that no tool may take it as a whole. */
   holdsClosed(real: string, runId: string): boolean;
 }
@@ -52,8 +57,26 @@ export class FileGuard implements PathGuard {
     this.#layers = o.layers;
   }
 
-  resolve(input: string, runId: string): Resolved {
-    return this.zoneOf(realPath(this.#whole(input, runId), input), runId);
+  chosen(input: string, runId: string): Resolved | undefined {
+    if (!isAbsolute(input)) return;
+    return this.chosenInSpace(input, this.#spaceOf(runId));
+  }
+  chosenInSpace(input: string, space: string): Resolved | undefined {
+    return chosenIn(input, this.#layers(space), this.#root);
+  }
+  resolve(input: string, runId: string, journalMate?: string): Resolved {
+    const raw = this.#whole(input, runId);
+    const real = realPath(raw, input);
+    if (
+      ((real !== withoutEnd(raw) &&
+        !(dirname(real) === dirname(raw) && folded(real) === folded(raw) && !this.isLink(input, runId))) ||
+        raw.split('/').includes('..')) &&
+      this.#layers(this.#spaceOf(runId)).some(
+        (l) => l.folder?.hostChoice && (isIn(raw, l.path) || isIn(real, l.path)),
+      )
+    )
+      throw new XinuError('permission_missing', 'Use the file itself in the chosen folder.');
+    return this.zoneOf(real, runId, journalMate);
   }
 
   isLink(input: string, runId: string): boolean {
@@ -66,7 +89,7 @@ export class FileGuard implements PathGuard {
     return join(realpathSync.native(this.#root), 'workspaces', runId, 'files', input);
   }
 
-  zoneOf(real: string, runId: string): Resolved {
+  zoneOf(real: string, runId: string, journalMate?: string): Resolved {
     const root = realpathSync.native(this.#root);
     const own = join(root, 'workspaces', runId);
     if (isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp'))) {
@@ -86,7 +109,23 @@ export class FileGuard implements PathGuard {
         'policy_blocked',
         `the folder ${label} belongs to another space, or the owner has to open it again`,
       );
-    return { real, zone: folder.access === 'write' ? 'folder_write' : 'folder_read', folderId: folder.id };
+    if (folder.hostChoice) {
+      const s = lstatSync(real, { throwIfNoEntry: false });
+      if (
+        s &&
+        (s.isSymbolicLink() ||
+          (s.isFile() &&
+            s.nlink !== 1 &&
+            !(s.nlink === 2 && journalMate && real !== journalMate && isPair(real, journalMate))))
+      )
+        throw new XinuError('permission_missing', 'Use a file with one name in the chosen folder.');
+    }
+    return {
+      ...(folder.hostChoice && { hostChoice: folder.hostChoice, relPath: relative(folder.path, real) }),
+      real,
+      zone: folder.access === 'write' ? 'folder_write' : 'folder_read',
+      folderId: folder.id,
+    };
   }
 
   holdsClosed(real: string, runId: string): boolean {
@@ -131,4 +170,41 @@ function oneName(real: string): string {
   } catch {
     return real;
   }
+}
+
+/** Only crash recovery supplies the other journalled name. Both leaves must still be this one file. */
+function isPair(path: string, other: string): boolean {
+  const a = lstatSync(path, { bigint: true });
+  const b = lstatSync(other, { bigint: true, throwIfNoEntry: false });
+  return b?.isFile() === true && a.ino === b.ino && a.dev === b.dev && realpathSync.native(other) === other;
+}
+
+function chosenIn(input: string, layers: readonly Layer[], root: string): Resolved | undefined {
+  if (
+    !isAbsolute(input) ||
+    input.includes('\0') ||
+    input.length > MAX_PATH ||
+    input.split('/').includes('..')
+  )
+    return;
+  const real = withoutEnd(input);
+  const folder = layers.findLast((l) => isIn(real, l.path))?.folder;
+  if (!folder?.hostChoice) return;
+  if (isSensitive(real) || isIn(folded(real), folded(realpathSync.native(root))))
+    throw new XinuError('permission_missing', 'This path is private.');
+  return {
+    real,
+    folderId: folder.id,
+    zone: folder.access === 'write' ? 'folder_write' : 'folder_read',
+    hostChoice: folder.hostChoice,
+    relPath: relative(folder.path, real),
+  };
+}
+
+export function forRead(
+  guard: Pick<PathGuard, 'resolve' | 'chosen'>,
+  input: string,
+  runId: string,
+): Resolved {
+  return guard.chosen?.(input, runId) ?? guard.resolve(input, runId);
 }

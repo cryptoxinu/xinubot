@@ -1,6 +1,7 @@
 import type { UpcomingFiring } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
+import { knownSignal } from '../reminders/signals.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { TimeTrigger } from './automation.ts';
 import { nextFiring, zoneOf } from './missed.ts';
@@ -57,10 +58,12 @@ export function upcoming(
     const j = judge(p, r, s, { isExtra: true });
     if (!j.ok || j.a.job?.runner !== REMINDER) continue;
     const { a } = j;
-    const { text, nag, unless, doneWhen } = reminderParams(a.job?.params ?? {});
+    const { text, nag, unless, doneWhen, wait } = reminderParams(a.job?.params ?? {});
+    if (wait !== undefined) continue;
     // As the row is now it would not come. A change of the row is told to the devices like one of the reminder.
     const holds = (c: Condition | undefined): boolean =>
-      c !== undefined && o.rows?.holds(r, s.bot, c) === true;
+      c !== undefined &&
+      ('row' in c ? o.rows?.holds(r, s.bot, c) : knownSignal(r, s, c, p.store(), p.clock.now())) === true;
     if (holds(unless) || holds(doneWhen)) continue;
     const trigger = a.trigger as TimeTrigger;
     const zone = zoneOf(trigger, owner);

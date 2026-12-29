@@ -12,6 +12,7 @@ import {
   idIn,
   isObject,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -29,6 +30,7 @@ import {
   saidByMicrosoft,
 } from './headers.ts';
 import { listOf } from './leave.ts';
+import { threadPage } from './thread-page.ts';
 import type {
   Changes,
   Filed,
@@ -76,7 +78,7 @@ const HEAD = [
 ];
 const HEADS = HEAD.join(',');
 /** With the lines that the receiving server wrote, by which a sender is proved. */
-const WHOLE = [...HEAD, 'body', 'internetMessageHeaders', 'webLink'].join(',');
+const WHOLE = [...HEAD, 'internetMessageId', 'body', 'internetMessageHeaders', 'webLink'].join(',');
 /** Folders that Microsoft has in every mailbox, whatever they are called there. */
 const FOLDERS = ['sentitems', 'deleteditems', 'junkemail', 'drafts'] as const;
 type Folders = Readonly<Record<(typeof FOLDERS)[number], string>>;
@@ -130,9 +132,14 @@ export class Graph implements MailBackend {
   }
 
   /** The ids of the folders are asked for with each piece of work: nothing of an account is kept between two. */
+  readonly #known = new WeakMap<Credentials, Folders>();
   async #folders(c: Credentials): Promise<Folders> {
+    const known = this.#known.get(c);
+    if (known !== undefined) return known;
     const ids = await Promise.all(FOLDERS.map((f) => this.#folder(c, f)));
-    return Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
+    const folders = Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
+    this.#known.set(c, folders);
+    return folders;
   }
   /** Empty when this mailbox has none of this name. */
   async #folder(c: Credentials, name: string): Promise<string> {
@@ -147,20 +154,35 @@ export class Graph implements MailBackend {
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#found(c, queryOf(q), limit);
   }
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncIterable<Head> {
+    const folders = await this.#folders(c);
+    const query = {
+      $filter: `receivedDateTime ge ${timeOf(since)} and from/emailAddress/address eq '${from.replaceAll("'", "''")}'`,
+      $orderby: 'receivedDateTime desc',
+      $select: HEADS,
+      $top: PAGE,
+    };
+    for await (const m of this.#all(c, `${ME}/messages`, query)) yield headOf(m, folders);
+  }
   async #found(c: Credentials, words: string, limit: number): Promise<Head[]> {
+    const found: Head[] = [];
+    for await (const h of this.#matching(c, words, limit)) {
+      found.push(h);
+      if (found.length >= limit) break;
+    }
+    return found.sort((a, b) => b.date - a.date);
+  }
+  async *#matching(c: Credentials, words: string, limit: number): AsyncGenerator<Head> {
     const folders = await this.#folders(c);
     // A search has an order of its own, and Microsoft takes no other beside it.
     const query =
       words === ''
         ? { $orderby: 'receivedDateTime desc' }
         : { $search: `"${words.replaceAll('\\', ' ').replaceAll('"', '\\"')}"` };
-    const found: Head[] = [];
     for await (const m of this.#all(c, `${ME}/messages`, { ...query, $select: HEADS, $top: pageOf(limit) })) {
       const h = headOf(m, folders);
-      if (!h.draft && !h.away) found.push(h);
-      if (found.length >= limit) break;
+      if (!h.draft && !h.away) yield h;
     }
-    return found.sort((a, b) => b.date - a.date);
   }
   /** Every row, over all pages. A page may be empty and still have one behind it. */
   async *#all(
@@ -176,6 +198,7 @@ export class Graph implements MailBackend {
       next = textIn(page, '@odata.nextLink') || null;
       if (next === null) return;
     }
+    throw new XinuError('provider_error', 'Microsoft returned only part of the mail list.');
   }
 
   async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
@@ -204,12 +227,14 @@ export class Graph implements MailBackend {
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
-    const [inbox, archive] = await Promise.all(['inbox', 'archive'].map((f) => this.#folder(c, f)));
-    const { from, subject, threadId, draft, labels } = headOf(m, NO_FOLDERS);
+    const [inbox, archive] = await Promise.all([this.#folder(c, 'inbox'), this.#folder(c, 'archive')]);
+    const { from, subject, threadId, draft } = headOf(m, NO_FOLDERS);
     const folder = textIn(m, 'parentFolderId');
     const tag = textIn(m, '@odata.etag');
     return {
-      ...{ from, subject, threadId, draft, labels },
+      ...{ from, subject, threadId, draft },
+      labels: namesIn(m, 'categories'),
+      folders: { inbox, archive },
       place:
         folder === ''
           ? 'elsewhere'
@@ -221,7 +246,7 @@ export class Graph implements MailBackend {
       ...(tag === '' ? {} : { tag }),
     };
   }
-  async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+  async thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     // It goes into a filter, so nothing but an id gets that far.
     if (!CONVERSATION.test(id)) throw new XinuError('not_found', 'there is no such mail in this account');
     const folders = await this.#folders(c);
@@ -232,13 +257,10 @@ export class Graph implements MailBackend {
     // What is read is of this thread, whatever the filter let through.
     const own = all.filter((h) => h.threadId === id);
     if (own.length === 0) throw new XinuError('not_found', 'there is no such mail in this account');
-    const newest = own
-      .filter((h) => !h.draft && !h.away)
-      .sort((a, b) => a.date - b.date)
-      .slice(-limit);
+    const newest = own.filter((h) => !h.draft && !h.away).sort((a, b) => a.date - b.date);
     const out: Whole[] = [];
     // One after the other, for the same reason.
-    for (const h of newest) {
+    for (const h of threadPage(newest, limit, before)) {
       try {
         const m = await this.#client.json(c, `${ME}/messages/${idIn(h.id)}`, { $select: WHOLE });
         out.push(await this.#whole(c, m, folders));
@@ -257,7 +279,9 @@ export class Graph implements MailBackend {
     const has = head.hasAttachment || /\bcid:/i.test(content);
     const link = textIn(m, 'webLink');
     const list = listOf(linesIn(m), head, saidByMicrosoft);
+    const internetId = head.sent ? (linkedBy(sentLinesIn(m)).id ?? linkedBy(linesIn(m)).id) : null;
     return {
+      ...(internetId ? { internetId } : {}),
       ...{ ...head, ...(link === '' ? {} : { link }) },
       body: { html: isPage ? content : null, text: isPage ? null : content, cut: false },
       attachments: has ? await this.#attachments(c, head.id) : [],
@@ -276,6 +300,8 @@ export class Graph implements MailBackend {
       out.push({
         ...{ id: textIn(a, 'id'), name: name === '' ? nameless(mediaType) : name, mediaType },
         size: Number(a['size'] ?? 0),
+        // It says `inline` of any file that a program has put there so. Only a picture stands in a text.
+        ...(a['isInline'] === true && mediaType.startsWith('image/') ? { isInline: true as const } : {}),
       });
     }
     return out;

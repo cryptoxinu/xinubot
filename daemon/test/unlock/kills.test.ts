@@ -38,7 +38,9 @@ function model(seen: Seen): Turn {
     );
   }
   const last = all.at(-1) ?? '';
-  return last.includes('three lines each evening') || last.includes('Go on where it stopped')
+  // A run taking up the order gets a note, with the original words still in its history.
+  const again = last.includes('the owner wants it done now') || last.includes('Go on where it stopped');
+  return last.includes(ORDER) || (again && all.some((text) => text.includes(ORDER)))
     ? ROUTINE
     : says('Fine.');
 }
@@ -137,6 +139,19 @@ test('unlock.kills: work that had ended goes on with the same words, and does it
   await comes('the new work is done', async () => [...(await x.heard()).values()].includes('succeeded'));
   assert.deepEqual(await x.waiting(), []);
   await kill(second);
+  const done = x.d.rows(
+    `SELECT a.run_id, r.root_id, r.state, a.facts ->> '$.own.message' AS message, a.authorised_by, a.decision
+     FROM actions a JOIN runs r ON r.id = a.run_id
+     WHERE a.tool = 'schedule' AND a.operation = 'create' AND a.state = 'confirmed'`,
+  );
+  assert.equal(done.length, 1);
+  const [step] = done;
+  assert.notEqual(step?.['run_id'], x.run);
+  assert.equal(step?.['root_id'], x.run);
+  assert.equal(step?.['state'], 'succeeded');
+  assert.equal(step?.['message'], q?.['id']);
+  assert.equal(step?.['authorised_by'], 'policy');
+  assert.match(String(step?.['decision']), /order\.session/);
   assert.equal(routines(x), 1);
   assert.deepEqual(words(x), [`held:${app.id}:siri`], 'no second message says it again');
 });
@@ -154,8 +169,10 @@ test('unlock.kills: words of the open app go on in a talk of their own, and the 
   assert.equal((await x.heard()).get(x.run), 'needs_owner');
   assert.equal((await x.waiting()).length, 1);
   await kill(second);
-  assert.deepEqual(x.d.rows("SELECT run_id FROM messages WHERE thread_id = ? AND role = 'owner'", x.thread), [
-    { run_id: x.run },
-  ]);
+  const there = x.d.rows("SELECT run_id FROM messages WHERE thread_id = ? AND role = 'owner'", x.thread);
+  assert.deepEqual(
+    there.map((m) => m['run_id']),
+    [x.run],
+  );
   assert.equal(routines(x), 0);
 });

@@ -38,16 +38,25 @@ const CLOSED: readonly string[] = [
     'POST /lock/requests/{id}',
     'GET /lock/attempts',
     'POST /lock/attempts/{id}/block',
+    'POST /lock/attempts/{id}/known',
     // Nor does it run what a bot has built.
     'GET /systems',
     'GET /systems/{bot}/{slug}',
     'POST /systems/{bot}/{slug}/state',
     'POST /systems/{bot}/{slug}/steps/{step}/run',
+    'GET /systems/{bot}/{slug}/pages/{page}',
     // A copy sets no alarm on a real phone.
     'GET /alarms',
     'POST /alarms',
     'POST /alarms/state',
+    // Health is not in a copy, and no phone sends it there.
+    'GET /health-days',
+    'POST /health-days',
+    'PUT /health-days/kinds',
+    'POST /health-days/off',
   ],
+  // Where the owner is.
+  ...['GET /owner-place', 'PUT /owner-place', 'DELETE /owner-place'],
   // What is secret, and the accounts.
   ...[
     'POST /automations/{bot}/{slug}/hooks/{hook}/key',
@@ -64,6 +73,7 @@ const CLOSED: readonly string[] = [
     'DELETE /models/sign-ins/{id}',
     'POST /vault/items/{id}/put-back',
     'POST /vault/items/{id}/use',
+    'POST /vault/items/{id}/edge',
     'POST /vault/items/{id}/forget',
     'POST /vault/throw-away',
     'POST /vault/save',

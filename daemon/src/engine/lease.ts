@@ -1,6 +1,7 @@
 import { XinuError, errorFields } from '../errors.ts';
 import { readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { letGoOfHealth } from '../tools/labels.ts';
 import { isAskedToGoOn, laneAfterBreak, wordToGoOn } from './after-break.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
@@ -24,8 +25,10 @@ import {
   whyNot,
 } from './go-on.ts';
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
+import { DEVICE_GONE, isLeftRun } from './automation-visibility.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
+import { PLAN_QUOTA, isPlanWait } from './plan-busy.ts';
 import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
@@ -133,6 +136,11 @@ export class Workers {
         endRun(e, t, queued, timeUp(queued));
         return null;
       }
+      // Also one that the end of another run has just queued there, or that a restore brought back.
+      if (isLeftRun(t, queued.id)) {
+        endRun(e, t, queued, { state: 'cancelled', reason: DEVICE_GONE });
+        return null;
+      }
       if (queued.link === 'handoff') {
         const board = linkHooks();
         // The part that hands work on is not there: the task waits for it.
@@ -152,6 +160,7 @@ export class Workers {
           return null;
         }
       }
+      letGoOfHealth(t, queued);
       const plan = e.planner.planFor(t, queued);
       const inLegs = plan.inLegs === true;
       const time = inLegs
@@ -195,12 +204,13 @@ export class Workers {
     const next = e.store.tx((t) => {
       const waiting = readRun(t, runId);
       if (waiting.state !== 'needs_owner' || e.pauseSwitch.isHeld || isPaused(t)) return null;
+      if (isLeftRun(t, runId)) return { stopped: cancelTree(e, t, waiting, DEVICE_GONE) };
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && waiting.leg !== undefined) {
+      if (wait.needs === 'limit' && !isPlanWait(wait.ref) && waiting.leg !== undefined) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -227,7 +237,7 @@ export class Workers {
       }
       const run = this.#goOn(t, waiting, by, lane);
       // While the owner had its computer it kept no money, so others may have taken it.
-      if (wait.needs === 'owner_takeover' && !claimsAgain(e, t, run)) return null;
+      if ((wait.needs === 'owner_takeover' || isPlanWait(wait.ref)) && !claimsAgain(e, t, run)) return null;
       return { run, resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
@@ -245,16 +255,19 @@ export class Workers {
     const e = this.#e;
     e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+      if (waiting.state === 'needs_owner' && !isPlanWait(waiting.waitRef) && !isPaused(t))
+        lookAgain(e, t, waiting);
     });
   }
 
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */
   #laneOn(t: Tx, run: Run, w: Pick<Wait, 'needs' | 'ref'>, by: ResumedBy): 'stop' | Run['lane'] {
     const now = this.#e.clock.now();
-    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, by, now);
+    if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, { cardId: w.ref, by, now });
     if (w.needs === 'owner_takeover') return run.lane;
-    return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
+    // What waited for a plan may have begun without one, when the share of that day was used up already (R-718).
+    const lane = w.needs === 'limit' && isPlanWait(w.ref) ? 'runtime' : run.lane;
+    return laneAfterBreak(t, run, { lane, now, since: waitsSince(t, run.id) });
   }
 
   /**
@@ -288,6 +301,7 @@ export class Workers {
     const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
+      if (isLeftRun(t, now.id)) return { stopped: cancelTree(e, t, now, DEVICE_GONE) };
       if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
       if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
@@ -428,7 +442,9 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1))
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') return this.#hold(t, h, run, outcome);
+      // A plan has its own wake-up condition. The ordinary budget check would resume it immediately.
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && !isPlanWait(outcome.ref))
+        return this.#hold(t, h, run, outcome);
     }
     // Of a run below another one it is that one that hears of it.
     if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
@@ -454,9 +470,11 @@ export class Workers {
       }
       return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
+    if (wait.ref === PLAN_QUOTA)
+      t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
     e.budget.settleLeft(t, run.id);
     // Nobody knows for how long the owner has its computer, so its money is free meanwhile.
-    if (wait.needs === 'owner_takeover') letGo(t, run.id);
+    if (wait.needs === 'owner_takeover' || isPlanWait(wait.ref)) letGo(t, run.id);
     const reason = wait.needs !== 'limit' ? undefined : wait.ref === '' ? limitReason(e, t, run) : wait.ref;
     moveRun(t, run, 'needs_owner', {
       needs: wait.needs,
@@ -703,10 +721,23 @@ export class Workers {
         FAULT: fault('before_step_end');
         store.tx((t) => {
           fenced(t, { ending: true });
-          t.prepare(
-            `UPDATE steps SET status = ?, result_blob = ifnull(?, result_blob), ended_at = ?
+          const ended = t
+            .prepare(
+              `UPDATE steps SET status = ?, result_blob = ifnull(?, result_blob), ended_at = ?
              WHERE id = ? AND run_id = ? AND status = 'started'`,
-          ).run([r.status, r.resultBlob ?? null, clock.now(), stepId, id]);
+            )
+            .run([r.status, r.resultBlob ?? null, clock.now(), stepId, id]);
+          if (r.settlement !== undefined) {
+            if (Number(ended.changes) !== 1) throw new LeaseLost();
+            const { ticket, usage } = r.settlement;
+            const mine = t
+              .prepare(
+                "SELECT 1 FROM reservations WHERE id = ? AND run_id = ? AND step_id = ? AND state = 'held'",
+              )
+              .get([ticket, id, stepId]);
+            if (mine === undefined) throw new LeaseLost();
+            e.budget.settleIn(t, ticket, usage);
+          }
           also?.(t);
         });
         FAULT: fault('after_step_end');

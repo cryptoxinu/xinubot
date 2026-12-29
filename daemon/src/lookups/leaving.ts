@@ -35,5 +35,7 @@ export function lookupFacts(service: Service, query: string): ActionFacts {
     ...{ risks: [], account: null, machine: 'host', subject: { kind: 'site', origin } },
     ...{ target: { service: asks, query }, payload: new TextEncoder().encode(`Ask ${asks} for: ${query}`) },
     sink: { kind: 'listed_search', names: asks, query },
+    // It is asked at that place itself, for the owner.
+    tellsPlace: false,
   };
 }

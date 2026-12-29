@@ -3,12 +3,13 @@ import { plainLine } from '../../computers/status.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import { facts } from '../files/parts.ts';
+import { cardOf } from '../outcome.ts';
+import { forAnswer } from './for-answer.ts';
 import type { Operation, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
 /** So often may one run ask for the owner at its computer (L54, rule 39). */
 export const HELPS = 3;
 const QUESTION = 200;
-const ANSWER_MS = 24 * 60 * 60_000;
 
 /** The computer in which a run is at work, and its tab. */
 export interface HelpPort {
@@ -17,6 +18,7 @@ export interface HelpPort {
 
 export const screenHelp: Operation = {
   effect: 'internal_write',
+  deletes: false,
   labels: { readsPrivate: false, returnsUntrusted: false },
   schema: {
     type: 'object',
@@ -54,18 +56,15 @@ export function askForHelp(
   });
   return {
     ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-    wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+    wait: forAnswer(ctx, cardId),
   };
 }
 
-export function afterHelp(store: Store, ctx: ToolContext, { by }: WaitEnd): ToolResult {
+export function afterHelp(store: Store, { by, wait }: WaitEnd): ToolResult {
   const card = store.tx((t) => {
     const row = t
-      .prepare(
-        `SELECT id, state FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'screen_help'
-         ORDER BY rowid DESC LIMIT 1`,
-      )
-      .get([ctx.runId, ctx.threadId]);
+      .prepare("SELECT id, state FROM cards WHERE id = ? AND kind = 'screen_help'")
+      .get([cardOf(wait) ?? '']);
     if (row === undefined) return null;
     const [cardId, state] = [String(row['id']), String(row['state'])];
     // Nobody waits any more, so the card opens nothing any more.

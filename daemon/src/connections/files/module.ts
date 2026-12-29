@@ -9,6 +9,9 @@ import { microsoftDrive } from './microsoft.ts';
 import { pickedDrive } from './picked.ts';
 import type { CloudFiles } from './types.ts';
 
+/** A separate registration, held back until the live account trial. */
+export const GOOGLE_PICKED: { open: boolean } = { open: false };
+
 declare module '../../host.ts' {
   interface PortMap {
     cloudFiles: CloudFiles;
@@ -26,7 +29,7 @@ export function cloudFilesModule(o: {
   ca?: string;
   /**
    * Google with single files that the owner picks, for the day on which Google does not let this program read all of a
-   * drive. Only a test gives it: it stays off until it was tried with a real account.
+   * drive. The build switch and a protocol fixture are the only callers.
    */
   picks?: true;
 }): DaemonModule {

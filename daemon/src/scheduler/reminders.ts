@@ -1,5 +1,6 @@
 import type { JsonObject, NagWish, ReminderAnswer, ReminderOther } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { checkSignal, knownSignal, sentLink } from '../reminders/signals.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
@@ -21,6 +22,7 @@ import { fire, move, setNext, settleAhead, skipWaiting } from './occurrences.ts'
 import type { Parts } from './parts.ts';
 import {
   type Condition,
+  type Wait,
   type Extras,
   NAG,
   type ReminderRows,
@@ -67,6 +69,7 @@ const AT_ONCE_MS = 1000;
 
 /** Everything about a reminder but its text, its time and where it came from. */
 export interface MoreAsked {
+  wait?: Wait;
   nag?: NagWish;
   doneWhen?: Condition;
   unless?: Condition;
@@ -169,13 +172,13 @@ function withoutHolidays(asked: WhenAsked): { asked: WhenAsked; holidays: boolea
   };
 }
 const isPaused = (s: Stored): boolean => s.holds.some((h) => h.cause === 'owner');
-/** Nobody but the owner asks to be reminded again and again (R-447), or for a real alarm (R-641). */
+/** Nobody but the owner asks to be reminded again and again (R-447), and only work that they ordered sets a real alarm (R-641). */
 function onlyAsked(a: Automation, { by, provenance, alarmAsked }: Asked): void {
   const isOwners = (provenance ?? (by === 'owner' ? 'user' : 'bot')) === 'user';
   const { nag, alarm } = reminderParams(a.job?.params ?? {});
   if (nag !== undefined && !isOwners) refuse('only the owner can ask to be reminded again and again', 'nag');
   if (alarm === true && by !== 'owner' && alarmAsked !== true)
-    refuse('only the owner can ask for a real alarm, in their own words', 'alarm');
+    refuse('a real alarm is set only in work that the owner ordered', 'alarm');
 }
 
 /** Reminders: automations that only code runs, each made, moved and ended without a signature (rules 48 to 52). */
@@ -186,7 +189,8 @@ export class Reminders {
   readonly #pulse: () => void;
   readonly #rows: () => ReminderRows | null;
   readonly #seen: Seen;
-  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words'> | null;
+  readonly #canWatch: (r: Reader, space: string, c: Wait) => boolean;
+  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words' | 'mayStandOn'> | null;
 
   constructor(
     p: Parts,
@@ -196,7 +200,8 @@ export class Reminders {
       pulse: () => void;
       rows: () => ReminderRows | null;
       seen?: Seen;
-      alarms?: Pick<AlarmDesk, 'asked' | 'words'>;
+      canWatch?: (r: Reader, space: string, c: Wait) => boolean;
+      alarms?: Pick<AlarmDesk, 'asked' | 'words' | 'mayStandOn'>;
     },
   ) {
     this.#p = p;
@@ -204,6 +209,7 @@ export class Reminders {
     this.#holds = o.holds;
     this.#pulse = o.pulse;
     this.#rows = o.rows;
+    this.#canWatch = o.canWatch ?? (() => true);
     this.#seen = o.seen ?? (() => undefined);
     this.#alarms = o.alarms ?? null;
   }
@@ -211,9 +217,36 @@ export class Reminders {
   /** What it would be, checked. The same answer decides whether it asks, whose words it is, and what is kept. */
   plan(r: Reader, m: NewReminder & { bot: string }): { a: Automation; when: When } {
     const { asked, holidays } = withoutHolidays(m.when);
-    const when = this.#when(r, asked, m.said);
-    const extras = this.#extras(r, m, holidays ? { holidays: true } : {});
-    return { a: this.#automation(m, { ...when, ...this.#ends(m.last, when) }, extras), when };
+    if (m.wait && (asked.at !== undefined || asked.every !== undefined))
+      refuse('Choose the condition or the time.', 'wait');
+    if (m.wait) checkSignal(r, m.space, m.wait);
+    const now = this.#now();
+    const end = m.last ?? now + 90 * 86_400_000;
+    const missing = m.wait && !this.#canWatch(r, m.space, m.wait) ? m.wait : undefined;
+    const fallback =
+      missing && 'weather' in missing ? Math.max(now + MINUTE, missing.weather.from) : now + 86_400_000;
+    const until = missing ? Math.min(fallback, end) : end;
+    const when = this.#when(r, m.wait ? { at: new Date(until).toISOString() } : asked, m.said);
+    const auto =
+      !m.wait && !m.doneWhen && !m.unless && asked.every === undefined
+        ? sentLink(r, m.space, m.text)
+        : undefined;
+    const extras = this.#extras(r, m, {
+      ...(holidays ? { holidays: true as const } : {}),
+      ...(auto && this.#canWatch(r, m.space, auto) ? { doneWhen: auto } : {}),
+    });
+    if (missing) delete extras.wait;
+    const source = missing
+      ? 'I cannot check whether ' + conditionWords(missing) + ', so I set a reminder for'
+      : m.source;
+    return {
+      a: this.#automation(
+        source ? { ...m, source } : m,
+        { ...when, ...this.#ends(m.wait ? undefined : m.last, when) },
+        extras,
+      ),
+      when,
+    };
   }
   #when(r: Reader, asked: WhenAsked, said?: number): When {
     const now = this.#p.clock.now();
@@ -226,6 +259,10 @@ export class Reminders {
     for (const field of ['doneWhen', 'unless'] as const) {
       const c = m[field];
       if (c === undefined) continue;
+      if (!('row' in c)) {
+        checkSignal(r, m.space, c);
+        continue;
+      }
       const rows = this.#rows();
       if (rows === null)
         throw new XinuError('unsupported', 'the trackers cannot be read now', {
@@ -235,6 +272,7 @@ export class Reminders {
     }
     return {
       ...now,
+      ...(m.wait ? { wait: m.wait } : {}),
       ...(m.nag === undefined ? {} : { nag: { mostADay: NAG.mostADay, ...m.nag } }),
       ...(m.doneWhen === undefined ? {} : { doneWhen: m.doneWhen }),
       ...(m.unless === undefined ? {} : { unless: m.unless }),
@@ -320,6 +358,19 @@ export class Reminders {
     const nextAt = this.nextAt(r, s);
     const zone = zoneOf(a.trigger as TimeTrigger, owner);
     if (s.enabled && isPaused(s)) return { ...id, line: 'This reminder is paused until you let it go on.' };
+    const { wait, source } = reminderParams(a.job?.params ?? {});
+    if (wait && s.enabled)
+      return {
+        bot: s.bot,
+        slug: s.slug,
+        line:
+          'I’ll remind you when ' +
+          conditionWords(wait) +
+          '.' +
+          ('place' in wait ? ' Confirm the address on your phone.' : ''),
+      };
+    if (nextAt !== null && source?.startsWith('I cannot check whether '))
+      return { bot: s.bot, slug: s.slug, line: source + ' ' + timeWords(nextAt, zone) + '.' };
     const line =
       nextAt === null
         ? 'This reminder is over.'
@@ -342,6 +393,9 @@ export class Reminders {
     const words = nextAt === null ? null : (this.#alarms?.words(r, s, nextAt) ?? null);
     return words === null ? [] : [words];
   };
+  /** The phone that may still sound it as an alarm. It is asleep, or has not answered yet. */
+  readonly alarmMayStandOn = (r: Reader, id: AutomationId): string | null =>
+    this.#alarms?.mayStandOn(r, id) ?? null;
   /** The next time that it comes, a snooze counted in. What only says again what has come is none. */
   nextAt(r: Reader, s: Stored): number | null {
     if (!s.enabled) return null;
@@ -350,9 +404,17 @@ export class Reminders {
     return times.length === 0 ? null : Math.min(...times);
   }
   /** What it says, and what was done with it last: for a device that rang for it and should not have. */
-  about(r: Reader, s: Stored): { text: string | null; last: Last['did'] | null } {
-    const text = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {}).text;
-    return { text: typeof text === 'string' ? text : null, last: this.#last(r, s)?.did ?? null };
+  about(
+    r: Reader,
+    s: Stored,
+  ): { text: string | null; last: Last['did'] | null; trigger?: Automation['trigger'] } {
+    const a = inForce(this.#p, r, s);
+    const text = reminderParams(a?.job?.params ?? {}).text;
+    return {
+      ...(a ? { trigger: a.trigger } : {}),
+      text: typeof text === 'string' ? text : null,
+      last: this.#last(r, s)?.did ?? null,
+    };
   }
   #read(r: Reader, id: AutomationId): { s: Stored; a: Automation } {
     const s = readStored(r, id);
@@ -387,7 +449,7 @@ export class Reminders {
         const held = s.holds.map((h) => holdWords(h.cause)).join(' ');
         return [
           {
-            ...{ slug: s.slug, text, nextAt, tz },
+            ...{ slug: s.slug, text, nextAt: params.wait ? null : nextAt, tz },
             ...(every === undefined ? {} : { every }),
             ...(more === '' ? {} : { more }),
             ...(held === '' ? {} : { held }),
@@ -539,6 +601,7 @@ export class Reminders {
     const isNew = asked.at !== undefined || asked.every !== undefined;
     const when = isNew ? this.#when(t, asked, at) : same;
     const kept: Extras = {
+      ...(now.wait && !isMoved ? { wait: now.wait } : {}),
       ...(now.nag === undefined || without.includes('nag') ? {} : { nag: now.nag }),
       ...(now.doneWhen === undefined || without.includes('doneWhen') ? {} : { doneWhen: now.doneWhen }),
       ...(now.unless === undefined || without.includes('unless') ? {} : { unless: now.unless }),
@@ -707,12 +770,21 @@ export class Reminders {
   /** Whether it comes, asked in the transaction that would bring it. Null: nothing here speaks against it. */
   before(t: Tx, o: Occurrence): BeforeReminder | null {
     const { s, a } = this.#read(t, o);
-    const { doneWhen, unless } = reminderParams(a.job?.params ?? {});
+    const { doneWhen, unless, wait } = reminderParams(a.job?.params ?? {});
+    if (wait) {
+      this.#versions.disable(t, s, 'over');
+      this.#seen(t, s, 'Still waiting for ' + a.name + '. The time you gave it has passed.');
+      return 'skip';
+    }
     if (this.isTrue(t, s, doneWhen) === true) {
       this.done(t, s, firingIdOf(s, o.key), null);
       return 'skip';
     }
-    if (unless === undefined || isAnyway(rootOf(o.key)) || this.isTrue(t, s, unless) !== true) return null;
+    if (unless === undefined || isAnyway(rootOf(o.key))) return null;
+    const checked = this.isTrue(t, s, unless);
+    if (checked === null && nagIn(o.key) === null)
+      this.#seen(t, s, 'I could not check whether ' + conditionWords(unless) + '. The reminder still comes.');
+    if (checked !== true) return null;
     this.#endChain(t, s, o.key, null, 'not_now');
     if (this.nextAt(t, readStored(t, s)) === null) this.#versions.disable(t, s, 'not_now');
     // Of one that has come once the owner knows, so nothing is said when it is not said again.
@@ -741,8 +813,32 @@ export class Reminders {
     this.#pulse();
     return this.answer(t, id);
   }
-  readonly isTrue = (r: Reader, { bot }: { bot: string }, c: Condition | undefined): boolean | null =>
-    c === undefined ? false : (this.#rows()?.holds(r, bot, c) ?? null);
+  readonly isTrue = (r: Reader, s: Stored, c: Condition | undefined): boolean | null => {
+    if (c === undefined) return false;
+    if ('row' in c) return this.#rows()?.holds(r, s.bot, c) ?? null;
+    return knownSignal(r, s, c, this.#p.store(), this.#now());
+  };
+  /** Most reminders have no source to check. Cache only this fact, never the reminder text. */
+  readonly #simple = new Set<string>();
+  watch(r: Reader, s: Stored): Extras | null {
+    if (this.#simple.has(s.fileSha)) return null;
+    const a = inForce(this.#p, r, s);
+    if (a?.job?.runner !== REMINDER) return null;
+    const params = reminderParams(a.job.params);
+    if (params.wait || [params.doneWhen, params.unless].some((c) => c && !('row' in c))) return params;
+    if (this.#simple.size >= 1000) this.#simple.clear();
+    this.#simple.add(s.fileSha);
+    return null;
+  }
+  reached(t: Tx, s: Stored): void {
+    this.edit(
+      t,
+      s,
+      { at: new Date(this.#now() + AT_ONCE_MS).toISOString() },
+      { bot: s.bot, by: 'owner', given: s.addresses, labels: s.labels },
+    );
+    this.#pulse();
+  }
 
   /** It has come. An older card of the same firing gives way to this one, and the next time to say it again is written. */
   came(t: Tx, o: Occurrence): void {
@@ -781,7 +877,8 @@ export class Reminders {
    */
   rowChanged({ space, tracker }: { space: string; tracker: string }): void {
     const store = this.#p.store();
-    const isOf = (c: Condition | undefined): boolean => c?.row.space === space && c.row.tracker === tracker;
+    const isOf = (c: Condition | undefined): boolean =>
+      c !== undefined && 'row' in c && c.row.space === space && c.row.tracker === tracker;
     const all = store.readTx((r) =>
       automationsWhere(r, "enabled = 1 AND space = ? AND substr(slug, 1, 2) = 'r-'", [space]).flatMap((s) => {
         const { doneWhen, unless } = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {});

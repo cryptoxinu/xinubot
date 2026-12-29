@@ -10,6 +10,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
 import { registerFacts } from '../policy/index.ts';
+import { registerSystemJob } from '../engine/registry.ts';
 import { switchedOff } from '../routes.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerGate, registerJob } from '../scheduler/registries.ts';
@@ -17,6 +18,9 @@ import { registerBehindKey, registerTriggerSource } from '../scheduler/triggers/
 import type { EventRow, Tx } from '../store/index.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { FILLED, trackerTool } from '../tools/tracker/index.ts';
+import { registerReadyView } from '../views/ready.ts';
+import { AIM_DROPPED, AIM_SET, Aims } from './aims/aims.ts';
+import { AIMS_VIEW, aimsView } from './aims/view.ts';
 import { type Answers, answersOf } from './answers.ts';
 import { BOOKING_GATE, bookingGate } from './booking-gate.ts';
 import { metricClaimsOf } from './claims.ts';
@@ -29,6 +33,7 @@ import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
 import { LIST_JOB, listJob, listParts } from './list-job.ts';
+import { purgeFigures } from './metric-document.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
@@ -160,6 +165,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     },
     proposals,
   });
+  const aims = new Aims({ clock, keepers });
   const undo = new Undo(store, (t, { space, slug }, { deviceId }) =>
     files.put(t, {
       ...{ space, slug, schema: null, origin: 'owner' },
@@ -181,7 +187,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
     onUndone: (fn) => undo.onChange(fn),
-    sheet: sheetWriter(() => store, proposals),
+    sheet: sheetWriter(
+      () => store,
+      proposals,
+      () => clock.now(),
+    ),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -217,6 +227,13 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     if (events.some((e) => e.type === 'record.changed')) h.optional('sourceChanged')?.('tracker');
     // The hours before a car follow its row, and what waits for the owner about a journey of tomorrow is told at once.
     if (events.some(isOfTrips)) h.optional('sourceChanged')?.(`registered:${REMINDERS}`);
+    if (events.some((e) => e.type === 'record.changed'))
+      try {
+        h.store.tx((t) => aims.came(t, events));
+      } catch (e) {
+        // The daily look finds what was missed.
+        h.log.error('trackers.aims', e);
+      }
     if (!events.some(isOfContacts)) return;
     try {
       contacts();
@@ -243,12 +260,18 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       applierOfFields(
         () => store,
         () => clock.now(),
+        proposals,
       ),
     ),
   );
   h.extend('devices', (d) => d.onDisowned(takeBackRows));
   // The words of a file may have gone with a purge, so what stands in it now is read again.
-  h.extend('purger', (p) => p.onDone((t) => files.loadAll(t)));
+  h.extend('purger', (p) => {
+    p.onDone((t) => files.loadAll(t));
+    p.onRecord((t, refs) => {
+      purgeFigures(t, proposals(), refs);
+    });
+  });
 
   h.extend('toolRegistry', (r) =>
     r.register(
@@ -256,9 +279,10 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
         ...{ files, home, proposals, clock, roster: () => h.port('roster') },
         ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
         labels: () => h.port('labels'),
-        keepers,
+        ...{ keepers, aims },
         links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
+        rates: () => h.optional('dayRates'),
         extracting: {
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,
@@ -301,6 +325,21 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     listJob(() => h.store),
     listParts(() => clock.now()),
   );
+  registerReadyView(
+    AIMS_VIEW,
+    aimsView(() => aims),
+  );
+  registerSystemJob('trackers.aims', 'daily@09:00', () => Promise.try(() => h.store.tx((t) => aims.look(t))));
+  for (const code of [AIM_SET, AIM_DROPPED])
+    onNoticeAction(
+      code,
+      (t, card, action) => {
+        if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+        aims.undo(t, card.id, code);
+        return 'final';
+      },
+      { alsoSettled: true },
+    );
   mountTrackers({ store: () => store, undo: () => undo, clock, proposals });
   onNoticeAction(FILLED, (t, card, action, c) => {
     if (action === 'follow') {

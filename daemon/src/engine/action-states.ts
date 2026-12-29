@@ -4,12 +4,20 @@ import { undoSeconds } from '../policy/signed-items.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
-import { tellFound } from './found.ts';
+import { tellFound, tellRun } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
-import { byOwner, goesByItself, hooksOf, sentByEngine } from './registry.ts';
+import { byOwner, goesByItself, hooksOf, isOrdered, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
+import {
+  type Action,
+  type ActionStates,
+  type Authority,
+  EffectNotApplied,
+  type Gen,
+  type Receipt,
+  openEnd,
+} from './types.ts';
 
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
@@ -41,7 +49,9 @@ export class StoredActionStates implements ActionStates {
     this.#announce(t, a, null);
   }
 
-  approve(t: Tx, id: string, by: Authority, gen: Gen): void {
+  approve(
+    ...[t, id, by, gen, waits = false]: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]
+  ): void {
     FAULT: fault('before_approve_commit');
     const a = readAction(t, id);
     const signed = byOwner({ authorisedBy: by });
@@ -50,11 +60,17 @@ export class StoredActionStates implements ActionStates {
     // Allowed for no run, a draft that has waited for its owner goes at once, and the engine sends it.
     const isFreed = !signed && gen === null && sentByEngine(a);
     if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
+    const approved = { ...a, authorisedBy: by };
     const undo =
-      isFreed || (goesByItself({ ...a, authorisedBy: by }) && !isPaused(t))
-        ? { undo_until: this.#e.clock.now() + (isFreed ? 0 : undoSeconds(t) * 1000) }
-        : {};
+      isFreed && !isOrdered(approved) ? { undo_until: a.createdAt } : this.#undoOf(t, approved, waits);
     this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
+  }
+
+  /** Even at zero the engine needs a due time for a signed or ordered send. A run can send at once without one. */
+  #undoOf(t: Tx, a: Action, waits: boolean): { undo_until?: number } {
+    const ms = undoSeconds(t) * 1000;
+    const has = goesByItself(a) || (waits && ms > 0 && sentByEngine(a));
+    return has && !isPaused(t) ? { undo_until: this.#e.clock.now() + ms } : {};
   }
 
   refuse(t: Tx, id: string, reason: string, gen: Gen): void {
@@ -99,12 +115,34 @@ export class StoredActionStates implements ActionStates {
     this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
   }
 
+  /** It stays confirmed. Whoever has heard that nobody knows it yet hears this too, once nothing of it is awaited any more. */
+  correct(t: Tx, id: string, r: Receipt): void {
+    if (openEnd(readAction(t, id).receipt) !== 'awaited')
+      throw new XinuError('conflict', 'nothing more of this action is awaited');
+    this.#move(t, id, ['confirmed'], 'confirmed', { set: this.#receipt(t, id, r) });
+    this.#e.effects.noteReceipt(t, id);
+    const a = readAction(t, id);
+    if (openEnd(a.receipt) === null) tellRun(t, a, findRun(t, a.runId));
+  }
+
+  /** The signed target cannot change, so the ids that the service gave labels made for this action stand beside it, once. */
+  keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void {
+    const { changes } = t
+      .prepare(
+        `UPDATE actions SET facts = json_set(facts, '$.gmailLabelIds', json(?))
+         WHERE id = ? AND state = 'dispatched' AND tool = 'mail' AND operation = 'label'
+           AND facts -> '$.gmailLabelIds' IS NULL`,
+      )
+      .run([JSON.stringify(ids), id]);
+    if (changes !== 1) throw new EffectNotApplied('the new label ids could not be recorded');
+  }
+
   /**
    * Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). What the owner
-   * has not approved has no such card: it is over, and its draft waits as before.
+   * has neither approved nor ordered has no such card: it is over, and its draft waits as before.
    */
   hold(t: Tx, id: string): void {
-    if (byOwner(readAction(t, id))) this.#setUndo(t, id, null);
+    if (goesByItself(readAction(t, id))) this.#setUndo(t, id, null);
     else this.supersede(t, id, 'run_ended');
   }
 

@@ -470,6 +470,15 @@ public struct UpdateState: Codable, Sendable, Equatable {
   }
 }
 
+/// What the owner allows of their own numbers changed, or days came or went. It holds no number: an app drops those that it shows and asks again.
+public struct NumbersChanged: Codable, Sendable, Equatable {
+  public var state: HealthState
+
+  public init(state: HealthState) {
+    self.state = state
+  }
+}
+
 public struct HealthChanged: Codable, Sendable, Equatable {
   public var component: String
   public var state: String
@@ -752,6 +761,98 @@ public struct FileJobChanged: Codable, Sendable, Equatable {
       case .declined: "declined"
       case .failed: "failed"
       case .cancelled: "cancelled"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A document that a bot composes (L51) has a new version or another state.
+public struct DocumentChanged: Codable, Sendable, Equatable {
+  public var docId: DocId
+  public var version: Int
+  public var state: State
+
+  public init(docId: DocId, version: Int, state: State) {
+    self.docId = docId
+    self.version = version
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case draft
+    case finished
+    case delivered
+    case unknown(String)
+
+    public static let known: [Self] = [.draft, .finished, .delivered]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "draft": self = .draft
+      case "finished": self = .finished
+      case "delivered": self = .delivered
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .draft: "draft"
+      case .finished: "finished"
+      case .delivered: "delivered"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Something the bot noticed changed. Ids and codes, and no text.
+public struct FindChanged: Codable, Sendable, Equatable {
+  public var findId: NoticedId
+  public var space: Slug
+  public var state: State
+
+  public init(findId: NoticedId, space: Slug, state: State) {
+    self.findId = findId
+    self.space = space
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case found
+    case told
+    case yes
+    case closed
+    case ended
+    case notRight
+    case dismissed
+    case unknown(String)
+
+    public static let known: [Self] = [.found, .told, .yes, .closed, .ended, .notRight, .dismissed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "found": self = .found
+      case "told": self = .told
+      case "yes": self = .yes
+      case "closed": self = .closed
+      case "ended": self = .ended
+      case "not_right": self = .notRight
+      case "dismissed": self = .dismissed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .found: "found"
+      case .told: "told"
+      case .yes: "yes"
+      case .closed: "closed"
+      case .ended: "ended"
+      case .notRight: "not_right"
+      case .dismissed: "dismissed"
       case .unknown(let value): value
       }
     }
@@ -1109,12 +1210,20 @@ public struct HouseFrame: Codable, Sendable, Equatable {
   }
 }
 
-/// A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.
+/// A question of the owner needs to know where they are now. Sent live to the phone that the owner's message of this run was written on, and to no other device. It rounds as purpose says before it answers with POST /place/answers, once, and gives no answer while it is locked or the app is not in front. revision: of the permission that is asked under. until: from then on, by the clock of the frame's at, the daemon has gone on without it.
 public struct PlaceAsked: Codable, Sendable, Equatable {
   public var askId: String
+  public var runId: RunId
+  public var purpose: PlacePurpose
+  public var revision: Int
+  public var until: Millis
 
-  public init(askId: String) {
+  public init(askId: String, runId: RunId, purpose: PlacePurpose, revision: Int, until: Millis) {
     self.askId = askId
+    self.runId = runId
+    self.purpose = purpose
+    self.revision = revision
+    self.until = until
   }
 }
 
@@ -1262,6 +1371,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case taskSaved(TaskSaved)
     case purgeApplied(PurgeApplied)
     case leaseChanged(LeaseChanged)
+    case numbersChanged(NumbersChanged)
     case healthChanged(HealthChanged)
     case deviceChanged(DeviceChanged)
     case linkChanged(LinkChanged)
@@ -1271,7 +1381,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case automationChanged(AutomationChanged)
     case systemChanged(SystemChanged)
     case filejobChanged(FileJobChanged)
+    case documentChanged(DocumentChanged)
     case recordChanged(RecordChanged)
+    case findChanged(FindChanged)
     case viewChanged(ViewChanged)
     case viewKept(ViewKept)
     case systemPaused(PausedOrResumed)
@@ -1322,6 +1434,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .taskSaved: "task.saved"
       case .purgeApplied: "purge.applied"
       case .leaseChanged: "lease.changed"
+      case .numbersChanged: "numbers.changed"
       case .healthChanged: "health.changed"
       case .deviceChanged: "device.changed"
       case .linkChanged: "link.changed"
@@ -1331,7 +1444,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .automationChanged: "automation.changed"
       case .systemChanged: "system.changed"
       case .filejobChanged: "filejob.changed"
+      case .documentChanged: "document.changed"
       case .recordChanged: "record.changed"
+      case .findChanged: "find.changed"
       case .viewChanged: "view.changed"
       case .viewKept: "view.kept"
       case .systemPaused: "system.paused"
@@ -1403,6 +1518,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "task.saved": self.payload = .taskSaved(try values.decode(TaskSaved.self, forKey: .payload))
     case "purge.applied": self.payload = .purgeApplied(try values.decode(PurgeApplied.self, forKey: .payload))
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
+    case "numbers.changed": self.payload = .numbersChanged(try values.decode(NumbersChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
     case "device.changed": self.payload = .deviceChanged(try values.decode(DeviceChanged.self, forKey: .payload))
     case "link.changed": self.payload = .linkChanged(try values.decode(LinkChanged.self, forKey: .payload))
@@ -1412,7 +1528,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
     case "system.changed": self.payload = .systemChanged(try values.decode(SystemChanged.self, forKey: .payload))
     case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
+    case "document.changed": self.payload = .documentChanged(try values.decode(DocumentChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
+    case "find.changed": self.payload = .findChanged(try values.decode(FindChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "view.kept": self.payload = .viewKept(try values.decode(ViewKept.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
@@ -1471,6 +1589,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .taskSaved(let value): try values.encode(value, forKey: .payload)
     case .purgeApplied(let value): try values.encode(value, forKey: .payload)
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
+    case .numbersChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceChanged(let value): try values.encode(value, forKey: .payload)
     case .linkChanged(let value): try values.encode(value, forKey: .payload)
@@ -1480,7 +1599,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
     case .systemChanged(let value): try values.encode(value, forKey: .payload)
     case .filejobChanged(let value): try values.encode(value, forKey: .payload)
+    case .documentChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
+    case .findChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .viewKept(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)

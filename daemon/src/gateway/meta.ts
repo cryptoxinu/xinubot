@@ -6,6 +6,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 /** The rows of `meta` that the gateway keeps, each a JSON value. */
 export type MetaKey =
   | 'owner_nonces'
+  /** What the owner lets the phone read of Apple Health (R-642). */
+  | 'health_kinds'
   | 'spent_offers'
   | 'enrol_notes'
   | 'host_calls'
@@ -22,8 +24,14 @@ export type MetaKey =
   | `alarms_said:${string}`
   /** The newest list of reminders from which a device has said what it holds. */
   | `held_seq:${string}`
+  /** The phone that already showed the notice for this place reminder. */
+  | `place_rang:${string}`
+  /** The reminders that a device was given to hold and has not spoken of since. */
+  | `list_given:${string}`
   | 'link'
   | 'successors'
+  /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */
+  | 'owner_place'
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`
@@ -42,6 +50,8 @@ export type MetaKey =
   | `blob_upload:${string}`
   /** Which conversation a chat was opened to answer (L13b). */
   | `reply_to:${string}`
+  /** Which conversation a bot answers by itself, by the sheet that waits or the mandate that was signed (R-731). */
+  | `answering:${string}`
   /** The owner answers this person themself, since when (R-547). By a digest of the account and the address. */
   | `taken_over:${string}`
   /** Whatever is drafted in this chat the owner sees first (L13b). */

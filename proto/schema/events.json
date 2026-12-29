@@ -327,6 +327,13 @@
         "from": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "NumbersChanged": {
+      "description": "What the owner allows of their own numbers changed, or days came or went. It holds no number: an app drops those that it shows and asks again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": { "state": { "$ref": "common.json#/$defs/HealthState" } }
+    },
     "HealthChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -446,6 +453,31 @@
             "cancelled",
             "unknown"
           ]
+        }
+      }
+    },
+    "DocumentChanged": {
+      "description": "A document that a bot composes (L51) has a new version or another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "state"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 0 },
+        "state": { "type": "string", "enum": ["draft", "finished", "delivered"] }
+      }
+    },
+    "FindChanged": {
+      "description": "Something the bot noticed changed. Ids and codes, and no text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "space", "state"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "type": "string",
+          "enum": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"]
         }
       }
     },
@@ -616,11 +648,17 @@
       "x-exactlyOne": ["picture", "sound", "over"]
     },
     "PlaceAsked": {
-      "description": "A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.",
+      "description": "A question of the owner needs to know where they are now. Sent live to the phone that the owner's message of this run was written on, and to no other device. It rounds as purpose says before it answers with POST /place/answers, once, and gives no answer while it is locked or the app is not in front. revision: of the permission that is asked under. until: from then on, by the clock of the frame's at, the daemon has gone on without it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["askId"],
-      "properties": { "askId": { "type": "string", "maxLength": 64 } }
+      "required": ["askId", "runId", "purpose", "revision", "until"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "purpose": { "$ref": "common.json#/$defs/PlacePurpose" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "NotesAsked": {
       "description": "A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but \"Recently Deleted\".",
@@ -719,6 +757,7 @@
     "task.saved": { "payload": { "$ref": "#/$defs/TaskSaved" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
+    "numbers.changed": { "payload": { "$ref": "#/$defs/NumbersChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
     "link.changed": { "payload": { "$ref": "#/$defs/LinkChanged" } },
@@ -728,7 +767,9 @@
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "system.changed": { "payload": { "$ref": "#/$defs/SystemChanged" } },
     "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
+    "document.changed": { "payload": { "$ref": "#/$defs/DocumentChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
+    "find.changed": { "payload": { "$ref": "#/$defs/FindChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },

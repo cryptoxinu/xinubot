@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, after, before, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { registerTextSignature } from '../../src/connectors/apple-messages/module.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
+import { morningLine } from '../../src/outbound/activity.ts';
 import { registerHelperGated } from '../../src/policy/index.ts';
 import { LOCK } from '../../src/unlock/open.ts';
+import { endDrafts } from '../../src/voices/restored.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { IF_ALLOWED, told, waiting } from '../support/if-allowed.ts';
-import { MIRA, type OutboundTest, UNDO_MS, outboundStart } from '../support/outbound-start.ts';
+import { MIRA, NORA, type OutboundTest, UNDO_MS, outboundStart } from '../support/outbound-start.ts';
 
 // R-708: a message that the owner ordered in their open app goes without a sheet, and can be taken back for as long as one
 // that they signed.
@@ -38,6 +41,7 @@ async function lab(t: TestContext, { isGated = false } = {}): Promise<OutboundTe
   const reader = fakeModule('order-reader', {
     wire: (h) => {
       if (isGated) registerHelperGated('draft_message', 'send', null);
+      registerTextSignature();
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
         c.stream = (req, signal) => (isReading(req) ? reads(req) : stream(req, signal));
@@ -46,11 +50,22 @@ async function lab(t: TestContext, { isGated = false } = {}): Promise<OutboundTe
   });
   const x = await outboundStart(t, { modules: [reader] });
   x.hasVoice();
+  x.staysInUndo = true;
   // What they say comes from their open app.
   x.proof = 'session:ses_1';
   return x;
 }
 const SAID = { said: `Write ${MIRA} that the plan comes tomorrow.` };
+
+test('outbound.ordered: an ordered text without voice samples waits for one signature on that revision', async (t) => {
+  const x = await lab(t);
+  const d = await x.text({ intent: 'send_if_allowed' }, { said: `Text ${NORA} I will be late tonight.` });
+  assert.equal(x.card(d).body.ordered, true, told(x));
+  assert.match(x.card(d).body.notSent ?? '', /signature/);
+  assert.deepEqual(x.states(d), ['open', null, 'open']);
+  await x.tap(d, { action: 'edit', rev: x.now(d).rev, text: 'Tomorrow.' });
+  assert.equal(x.card(d).body.ordered, undefined);
+});
 
 test('outbound.ordered: it goes by itself once the undo time is over, and the bot is told so', async (t) => {
   const x = await lab(t);
@@ -63,7 +78,23 @@ test('outbound.ordered: it goes by itself once the undo time is over, and the bo
   await x.wait(UNDO_MS + 100);
   assert.deepEqual(x.states(d), ['sent', 'confirmed', 'resolved']);
   assert.equal(x.service.done.length, 1);
+  assert.deepEqual(
+    x.store.readTx((r) => morningLine(r, 'work', 0)),
+    [],
+    'the owner asked for it',
+  );
   assert.equal(x.count('SELECT count(*) AS n FROM style_events'), 0, 'they have not read it');
+});
+
+test('outbound.ordered: an account pause holds an order for Send now, and Undo still takes it back', async (t) => {
+  const x = await lab(t);
+  const d = await x.mail(IF_ALLOWED, SAID);
+  const { actionId, accountId } = x.now(d);
+  x.tx((tx) => x.e.signals.accountPaused(tx, accountId));
+  await x.wait(UNDO_MS + 100);
+  assert.deepEqual([x.card(d).body.held, x.service.texts()], [true, []]);
+  await x.tap(d, { action: 'undo', actionId });
+  assert.deepEqual(x.states(d, actionId ?? ''), ['open', 'superseded', 'open']);
 });
 
 test('outbound.ordered: inside that time one tap takes it back, and nothing sends it again by itself', async (t) => {
@@ -94,4 +125,16 @@ test('outbound.ordered: what the owner has written on the card themself is no mo
   assert.equal(x.card(other).body.ordered, true);
   await x.tap(other, { action: 'edit', rev: x.now(other).rev, text: 'Other words.' });
   assert.equal(x.card(other).body.ordered, undefined, 'they have written it themself');
+});
+
+test('outbound.ordered: a restored draft remembers the possible send and loses the order to sign', async (t) => {
+  const x = await lab(t, { isGated: true });
+  const d = await x.mail(IF_ALLOWED, SAID);
+  assert.equal(x.card(d).body.ordered, true);
+  assert.equal(x.now(d).context.toGo?.toSign, d.rev);
+  x.tx(endDrafts);
+  const { body } = x.card(d);
+  assert.deepEqual([body.state, body.ordered, x.now(d).context.toGo], ['expired', undefined, undefined]);
+  assert.equal(x.now(d).context.was?.length, 1);
+  assert.deepEqual(x.service.texts(), []);
 });

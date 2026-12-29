@@ -15,6 +15,7 @@ import {
 import { MASK } from '../secrets.ts';
 import { UNSPACED, holds, plain } from '../tombstones.ts';
 import type { Fact, SpaceContext } from '../types.ts';
+import { type Care, isOfCare } from './care.ts';
 import type { PassItem } from './ask.ts';
 import {
   type Evidence,
@@ -26,13 +27,11 @@ import {
   placeIn,
 } from './evidence.ts';
 import {
-  changedBy,
   clauseAt,
   clausePlace,
   endedBy,
   isCared,
   isDebt,
-  isKnownOf,
   isMoney,
   isOneMatter,
   isOneSubject,
@@ -79,10 +78,13 @@ type Decided =
   /** The owner asks for it, or may do so when not `sure`. Without `ref`, code has still to find what is meant. */
   | { do: 'forget'; ref: string | null; words: string; sure: boolean }
   | { do: 'audience'; ref: string | null; words: string; word: Word }
-  /** It stands beside these rows and may be a change of one, by its bare amount `value`: the owner says. */
-  | { do: 'which'; refs: string[]; statement: Statement; value: string }
-  /** One of these is over, and the owner says which. The statement is kept where nobody can be asked. */
-  | { do: 'over'; refs: string[]; statement: Statement }
+  | {
+      do: 'care';
+      care: Care | null;
+      base: Statement;
+      words: Statement;
+      second?: { said: Care[] | null; previous: string };
+    }
   | { do: 'teach'; kind: 'rule' | 'procedure'; start: number; end: number };
 
 export interface Turn {
@@ -162,7 +164,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     const start = i.span === '' ? -1 : t.words.toLowerCase().indexOf(i.span.toLowerCase());
     return start < 0 ? null : [{ do: 'teach', kind: i.kind, start, end: start + i.span.length }];
   }
-  if (i.stance === 'asked') return null;
+  if (i.stance === 'asked' && i.care === undefined) return null;
   const row = t.shown.find((f) => f.id === i.updates && f.validTo === null);
   const byBot = i.by === 'assistant';
   const isMeant = row !== undefined && !byBot && (touches(own, row, i, t) || pointsBack(t, at));
@@ -179,7 +181,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   if (isEnd && (byBot || !quotes(own, i, t))) return null;
   if (byBot && i.kind !== 'promise') return null;
   const value = compared(i.value, t.today);
-  // "On Friday" is a day of the calendar to code, and may be one of every week to the owner: then the word counts.
+  // A request to change who knows a fact can point back to a health row too.
   const isSaid = byBot
     ? bears(t.previous, i.value) || bears(withIsoDays(t.previous, t.today), withIsoDays(i.value, t.today))
     : isBorneOut(t.words, i.value, where, t.today);
@@ -188,8 +190,52 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     const word = byBot || (i.who === undefined && !isStored) ? undefined : wordOf(i, t, at);
     if (word !== undefined && t.told === undefined && (row === undefined || isMeant))
       return [{ do: 'audience', ref: row?.id ?? null, words: `${i.span} ${i.value}`, word }];
-    if (value === '' || !isSaid) return null;
   }
+  const keyOfItem = predicateKey(i.predicate, i.value);
+  const careKey = i.care?.kind ?? (isOfCare(keyOfItem) ? keyOfItem : row?.predicate);
+  if (!byBot && careKey !== undefined && isOfCare(careKey)) {
+    const spot = at ?? where.place;
+    if (spot === null || !quotes(own, i, t)) return null;
+    const sentence = sentencesOf(t.words).find((s) => overlap(s, spot))?.text ?? i.span;
+    const value = (sentence.length > MOST_AROUND ? clauseAt(t.words, spot) || i.span : sentence).slice(
+      0,
+      MOST_AROUND,
+    );
+    const subject = i.care?.whose ?? subjectOf(i, t);
+    const place = placeOf({
+      ctx: t.ctx,
+      about: i.about,
+      subject,
+      predicate: predicateOf(careKey),
+      sensitive: true,
+      word: wordOf(i, t, spot),
+      shared: t.shared(careKey),
+      bothSpaces: false,
+    });
+    const base: Statement = {
+      ...place,
+      do: 'keep',
+      kind: 'fact',
+      subject,
+      predicate: careKey,
+      quote: i.value,
+      value: i.value,
+      of: [],
+      sensitive: true,
+      unsure: false,
+      past: false,
+      byBot: false,
+    };
+    const words = {
+      ...base,
+      predicate: `${SAID_OF}_${valueKey(value)}`,
+      quote: i.span,
+      value,
+      isEnd: true as const,
+    };
+    return [{ do: 'care', care: i.care ?? null, base, words }];
+  }
+  if (!isEnd && (value === '' || !isSaid)) return null;
   const valueAt = where.place;
   const { subject, key } = aboutOf(i, t, valueAt, row);
   const clause = clauseAt(t.words, valueAt);
@@ -208,10 +254,6 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
       mayBeOne(x.predicate, key) &&
       (withAmount(x.value, x.value) === null || x.predicate === key),
   );
-  const isNews = i.stance === 'affirmed' && !byBot;
-  const isHealth = isNews && (isCared(key) || (row !== undefined && isCared(row.predicate)));
-  if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known)) return [];
-  const ask = isHealth ? changedBy(now, row, known, t.words) : [];
   const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;
   const predicate = again?.predicate ?? key;
   const kind = predicateOf(predicate);
@@ -226,12 +268,13 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   const there = byBot ? said : own;
   const due = i.due === undefined ? undefined : dueIn(i.due, there);
   const isReason = i.reason !== undefined && isBorneOut(t.words, i.reason, { ...where, at: null }, t.today);
-  const times = i.kind === 'fact' || i.kind === 'preference' ? statedTimes(around(t, valueAt), t.today) : {};
+  const times =
+    i.kind === 'fact' || i.kind === 'preference' ? statedTimes(timeClause(t.words, valueAt), t.today) : {};
   const isOpen = (spot: Spot): boolean => !others.some((o) => o !== null && overlap(o, spot));
   const full = byBot || again !== undefined ? i.value : inWords(now, t.words, valueAt, isOpen);
   const statement: Statement = {
     ...{ do: 'keep', kind: i.kind, subject, predicate, quote: i.value },
-    ...{ value: absolute(full, t.today), of: ask.length > 0 ? ask : old === undefined ? [] : [old] },
+    ...{ value: absolute(full, t.today), of: old === undefined ? [] : [old] },
     ...(old === undefined || !isOfKind ? place : staying(old, place, t.ctx.space)),
     ...(isReason ? { reason: i.reason ?? '' } : {}),
     ...(due === undefined ? {} : { due }),
@@ -240,10 +283,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     ...{ sensitive, past: i.stance === 'past' || times.to !== undefined, byBot },
     unsure: i.stance === 'guessed' || !isNamedIn(subject, `${own} ${said}`, t.shown),
   };
-  if (isHealth && !isCared(key))
-    return [...(ending(i, t, { at, valueAt, row, now, known }) ?? []), { ...statement, of: [] }];
-  if (ask.length === 0 || statement.past) return [statement];
-  return [{ do: 'which', refs: ask.map((x) => x.id), statement, value: absolute(i.value, t.today) }];
+  return [statement];
 }
 
 /**
@@ -294,8 +334,7 @@ function ending(
     ...(isOfRow && word !== 'only_you' ? asKnown(first, t.ctx.bot) : place),
     ...{ sensitive, unsure: false, past: false, byBot: false },
   };
-  const cared = rows.filter((f) => isCared(f.predicate));
-  return cared.length > 0 ? [{ do: 'over', refs: cared.map((f) => f.id), statement }] : [statement];
+  return [statement];
 }
 /** Where a row stands and who knows it, with the bot that was told of it now. */
 const asKnown = ({ scope, space, knownTo, knownBy }: Fact, bot: string): Place => ({
@@ -403,8 +442,8 @@ const dueIn = (due: string, words: string): string | undefined => {
 };
 
 /** The clause of a value, in which a time is said of it, with those beside it that say only a time. */
-function around(t: Turn, at: Spot | null): string {
-  const sentence = at === null ? undefined : sentencesOf(t.words).find((s) => overlap(s, at));
+export function timeClause(words: string, at: Spot | null): string {
+  const sentence = at === null ? undefined : sentencesOf(words).find((s) => overlap(s, at));
   if (at === null || sentence === undefined) return '';
   const clauses = timesOf(sentence.text).map((c) => ({
     ...{

@@ -19,7 +19,7 @@ const mine = async (d: WholeDaemon): Promise<ModelSignIn> =>
 /** Whether anything of the person may go there now. */
 const mayAnswer = (d: WholeDaemon): boolean =>
   d.host.port('allowedChain')([{ provider: 'fake', model: 'main', profile: ACCOUNT }], {
-    ...{ spaces: ['personal'], dataClass: 'personal', private: false },
+    ...{ spaces: ['personal'], dataClass: 'personal', private: false, health: false },
   }).length === 1;
 const allow = (d: WholeDaemon, more: Record<string, string> = {}) =>
   d.phone.change('POST', '/models/allow', { profile: ACCOUNT, spaces: ['personal'], ...more });
@@ -55,7 +55,14 @@ test('payer.recorded: on a computer of the own nobody is asked, and nobody else 
 test('runtime.own_signin: whoever signs in at a plan is asked anew, and one who was there all the time is not', async (t) => {
   const d = await hosted(t);
   const { clock } = d.host;
-  const holds = { signInOk: () => undefined } as unknown as Parameters<typeof signedInAs>[0]['holds'];
+  const heard: (number | undefined)[] = [];
+  const holds: Parameters<typeof signedInAs>[0]['holds'] = {
+    heardSignIn: () => 3,
+    signInOk: (_, generation) => {
+      heard.push(generation);
+      return true;
+    },
+  };
   const parts = { store: () => d.store, provider: () => 'fake', holds, clock };
   const entry = { paidBy: { [ACCOUNT]: { by: 'self', account: null, at: clock.now() + 1 } } };
   const counts = (): boolean => d.store.readTx((r) => isPaidFor(r, entry, ACCOUNT));
@@ -71,6 +78,7 @@ test('runtime.own_signin: whoever signs in at a plan is asked anew, and one who 
   d.later(10);
   signedInAs(parts, ACCOUNT, { email: 'sam@example.com', wasThere: true });
   assert.equal(stillCounts(), false);
+  assert.deepEqual(heard, [3, undefined, 3]);
 });
 
 test('ST-177: the plan of a company whose terms bar it is not offered, and no word of the person opens it', async (t) => {

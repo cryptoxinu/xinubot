@@ -101,6 +101,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // which device it was, as what is done there goes on after the answer.
   'POST /models/automatic': 'kept',
   'POST /models/allow': 'refused',
+  'PUT /models/leaves': 'refused',
+  'POST /models/leaves/less': 'refused',
   'POST /models/doors/{id}': 'refused',
   'POST /models/sign-ins/{id}': 'refused',
   'DELETE /models/sign-ins/{id}': 'refused',
@@ -118,6 +120,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/edge': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
@@ -144,6 +147,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /lock/face-failed': 'own',
   'POST /lock/requests/{id}': 'refused',
   'POST /lock/attempts/{id}/block': 'refused',
+  'POST /lock/attempts/{id}/known': 'refused',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
@@ -151,6 +155,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
+  'POST /today/device': 'refused',
   'POST /notes/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
@@ -177,6 +182,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
+  // A bot reads the numbers later, and a day replaces the one that was there. To switch them on again takes a signature.
+  'POST /health-days': 'refused',
+  'PUT /health-days/kinds': 'refused',
+  'POST /health-days/off': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -206,6 +215,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PUT /link/choice': 'refused',
   'PUT /link/relay': 'refused',
   'POST /link/more': 'refused',
+  // Where the owner's phone is, is not for a device that may be somebody else's.
+  'PUT /owner-place': 'refused',
+  'DELETE /owner-place': 'refused',
   // It takes all of a space along.
   'POST /exports': 'refused',
   'POST /exports/{id}/saved': 'refused',
@@ -240,6 +252,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
   'POST /attention/less': 'refused',
+  // It puts a thing away for good, or makes a reminder or a draft of it.
+  'POST /finds/{id}/state': 'refused',
+  // Off, the owner would hear of nothing any more that the bot finds.
+  'POST /finds/noticing': 'refused',
   // What the owner says of how they decide holds for every bot.
   'POST /ways': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.
@@ -256,6 +272,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
   'POST /wiki/{space}/pages': 'refused',
+  'POST /wiki/{space}/offer': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
 };

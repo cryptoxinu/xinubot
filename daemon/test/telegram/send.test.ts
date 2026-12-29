@@ -172,11 +172,17 @@ test('tg.sends_a_day: after so many of a day no more leaves', async (t) => {
   const others = columns.map((c) =>
     c === 'id' || c === 'idempotency_key' ? `substr(${c}, 1, length(${c}) - 2) || ?1` : c,
   );
+  // Both end by chance, so the numbers that they end with are left out.
+  const own = d.rows('SELECT id, idempotency_key AS key FROM actions WHERE id = ?', actionId)[0] ?? {};
+  const taken = [own['id'], own['key']].map((x) => String(x).slice(-2));
+  const ends = Array.from({ length: SENDS_A_DAY + 1 }, (_, i) => String(i + 1).padStart(2, '0'))
+    .filter((end) => !taken.includes(end))
+    .slice(0, SENDS_A_DAY - 1);
   d.store.tx((tx) => {
     const add = tx.prepare(
       `INSERT INTO actions (${columns.join()}) SELECT ${others.join()} FROM actions WHERE id = ?2`,
     );
-    for (let i = 1; i < SENDS_A_DAY; i += 1) add.run([String(i).padStart(2, '0'), actionId]);
+    for (const end of ends) add.run([end, actionId]);
   });
   const next = await drafts(x, link.id, LEE, 'Or seven.');
   await tapSend(d, next).then(

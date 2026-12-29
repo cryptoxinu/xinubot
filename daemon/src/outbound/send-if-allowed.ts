@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { CanSend, ErrorCode, SendTarget } from '@xinu/proto';
+import { grantLimit } from '../connectors/shared/send-guard.ts';
 import { withDeadline } from '../clock.ts';
-import { byOwner } from '../engine/registry.ts';
+import { byOwner, goesByItself } from '../engine/registry.ts';
 import { type Reader, epochOf, isPaused, readAction, readRun } from '../engine/rows.ts';
 import { keysFor } from '../engine/send-keys.ts';
 import {
@@ -16,20 +17,30 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
-import { sameJson } from '../policy/case.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { hasClosedRequest, requiresProof } from '../policy/closed-app.ts';
+import { recipientsOf, sameJson } from '../policy/case.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
-import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
+import {
+  type Decision,
+  type OrderAnswer,
+  type OwnerOrder,
+  type Policy,
+  type ProposedAction,
+  storedFacts,
+} from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { type Drafts, isOwners } from '../voices/drafts.ts';
 import { putNotice } from '../engine/health.ts';
 import { grantMaySend } from '../voices/grant-may-send.ts';
+import { NOBODY, type Theirs, areFiguresOrdered, keptByOwner } from '../voices/owner-acts.ts';
 import { type SentOrNot, type ToSend, type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
+import { placeOf } from '../voices/who-waits.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
+import type { UndoTime } from './release.ts';
 import { refusalOf, waysOf } from './senders.ts';
 import { partsOf } from './series.ts';
 import { answerHeld, heldBack, heldFor, notAfterAll } from './words.ts';
@@ -44,11 +55,13 @@ export interface SendIfParts {
   log: Logger;
   drafts: () => Drafts;
   voices: () => Pick<VoicesPort, 'look'>;
+  ownerOrder: () => OwnerOrder;
   policy: () => Pick<Policy, 'evaluate' | 'refusalCode' | 'refusalText'>;
   effects: () => Pick<Effects, 'freeze' | 'insert' | 'dispatch'>;
   states: () => ActionStates;
   signals: () => Pick<EngineSignals, 'decided'>;
   effect: EffectSpec;
+  undoTime: Pick<UndoTime, 'over'>;
 }
 
 /** So long a message waits for the owner's word on who writes. What it says can be of its day. */
@@ -63,6 +76,13 @@ const LATER: ReadonlySet<string> = new Set([
 /** One that waited for the owner's word does not go after all. They think that it has. */
 export const tellNotAfterAll = (t: Tx, d: Pick<Draft, 'threadId'>, notSent: string): void =>
   void putNotice(t, { code: 'draft_not_sent', threadId: d.threadId, text: notAfterAll(notSent) });
+
+/** One that the owner signed, and that did not go although it was on its way or waited for its moment. */
+export const tellSignedNotSent = (t: Tx, d: Pick<Draft, 'threadId'>, why: string): void =>
+  void putNotice(t, {
+    ...{ code: 'draft_not_sent', threadId: d.threadId },
+    text: `${why.replace(/^(?:It|This time it) was/, 'A message that you sent was')} It is on its card.`,
+  });
 
 /** Of an answer of the owner that did not go, or came back. */
 export const tellNotSent = (t: Tx, d: Pick<Draft, 'threadId'>, why: string): void =>
@@ -88,14 +108,29 @@ interface ForCard {
 interface Came {
   came: SentOrNot;
   card?: ForCard;
-  /** Another message there is on its way, and what becomes of it is not known yet. */
+  /** An earlier message is on its way or its send still counts against the hourly limit. */
   isBehind?: true;
 }
 type Judged =
-  | { decision: Decision; action: NewAction }
+  | { decision: Decision; action: NewAction; order: OrderAnswer }
   | { refused: Came }
   /** Who gets it, or the signature block, is not what the card says any more. */
   | { live: SendTarget; signature?: string };
+
+const destinations = (target: SendTarget): string[] =>
+  recipientsOf(target, []).map(({ account, handle }) => JSON.stringify([account, handle]));
+
+/** A previous pass can have approved a send whose receipt has yet to come. */
+export function sendingHeld(r: Reader): Set<string> {
+  const active = r
+    .prepare(
+      `SELECT d.target FROM drafts d JOIN actions a ON a.id = d.action_id
+       WHERE d.state IN ('prepared','sending') AND d.context ->> '$.toGo.held' = 1
+         AND a.state IN ('approved','dispatched')`,
+    )
+    .all();
+  return new Set(active.flatMap((row) => destinations(JSON.parse(String(row['target'])) as SendTarget)));
+}
 
 const not = (code: ErrorCode, why?: string): SentOrNot => ({
   notSent: { code, ...(why === undefined ? {} : { why }) },
@@ -104,8 +139,8 @@ const not = (code: ErrorCode, why?: string): SentOrNot => ({
 const ownPart = (d: Draft): unknown => ({
   ...without(d, 'newestMessageId'),
   context: {
-    ...without(d.context, 'flags', 'notes', 'replySource', 'canSend', 'notSent', 'copies', 'toGo'),
-    ...{ asksWho: undefined, askedIn: undefined, unread: undefined },
+    ...without(d.context, 'flags', 'notes', 'openFigures', 'replySource', 'afterOwn', 'canSend', 'notSent'),
+    ...{ copies: undefined, asksWho: undefined, askedIn: undefined, unread: undefined, toGo: undefined },
   },
 });
 /** By whom it goes, too: the same person who signs in again can have another right and another address. */
@@ -128,11 +163,30 @@ const UNREAD: ForCard = {
   notSent: heldBack('The conversation could not be read again, so a newer message may be there.'),
 };
 
-/**
- * Why nothing but the owner's own Send may send this draft, or null. What is new in its thread counts as well: the owner
- * may have answered, or somebody has written what the draft knows nothing of (rule 44).
- */
-function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
+type Kept = { code: ErrorCode; why: string };
+/** What the card says of those of them that nothing else on it shows. */
+const THEIRS: Readonly<Partial<Record<string, string>>> = {
+  see_first: 'You wanted to see it first.',
+  not_ordered: 'You have not asked for it to go now.',
+  shown: 'It was written for you to look at.',
+  edited: 'You have changed this one on its card, so it is yours to send.',
+  put_away:
+    'You put away, changed or stopped an earlier one like it, so this one is yours to send. Once you have, the next may go by itself.',
+  after_own: 'The last message there is from you already.',
+} satisfies Partial<Record<Theirs | 'see_first', string>>;
+const heldAs = ({ code, why }: Kept, context: Draft['context']): Came => {
+  const says = THEIRS[why];
+  const card: ForCard = says === undefined ? heldFor(context) : { notSent: heldBack(says) };
+  return { came: not(code, why), ...(card.notSent === undefined ? {} : { card }) };
+};
+
+/** Figures that are open are judged with the order, as they can be the owner's own (`keptFor`). */
+const withoutFigures = (d: Draft): Draft => ({
+  ...d,
+  context: { ...d.context, flags: d.context.flags.filter((f) => f !== 'claim_open') },
+});
+/** Why nothing but the owner's own Send may send this draft, whatever they have ordered or permitted, or null. */
+function neverBy(d: Draft, forSignature: boolean): Kept | null {
   // The owner asked for it to look at it, has had a hand in it, or has just said who this is.
   const theirs: string | null =
     d.context.seeFirst === true
@@ -143,7 +197,7 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
           ? 'voice_changes'
           : null;
   if (theirs !== null) return { code: 'needs_approval', why: theirs };
-  const why = grantMaySend(d);
+  const why = grantMaySend(withoutFigures(d), forSignature);
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
   if (d.context.takenOver === true) return { code: 'needs_approval', why: 'taken_over' };
@@ -154,6 +208,18 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
   const hasMoved = notes.some((n) => n.flag === 'thread_moved');
   if (hasMoved) return { code: 'needs_approval', why: 'thread_moved' };
   return d.context.unread === true ? { code: 'needs_approval', why: 'unread' } : null;
+}
+/**
+ * The same with all that depends on whether they ordered it: what they have done with an earlier one like it counts (rule
+ * 32), and so does what is new in its thread (rule 44). `runId`: the run that would send it.
+ */
+function keptFor(r: Reader, d: Draft, runId: string, order: OrderAnswer): Kept | null {
+  const why = neverBy(d, d.channel === 'text' && requiresProof(r));
+  if (why !== null) return why;
+  if (d.context.flags.includes('claim_open') && !areFiguresOrdered(r, d, runId, order))
+    return { code: 'needs_approval', why: 'claim' };
+  const before = keptByOwner(r, d, runId, order);
+  return before === null ? null : { code: 'needs_approval', why: before };
 }
 
 const inTime = <T>(clock: Clock, work: () => Promise<T>, late: () => XinuError): Promise<T> =>
@@ -168,8 +234,9 @@ export function heldToDraft(
   effect: EffectSpec,
   o: Pick<SendIfParts, 'store' | 'clock' | 'drafts' | 'voices'>,
 ): EffectSpec {
-  const mustBeFree = (d: Draft): void => {
-    const kept = keptFor(d);
+  const mustBeFree = (r: Reader, a: Action): void => {
+    const d = draftOfAction(r, o.drafts(), a.id);
+    const kept = keptFor(r, d, a.runId, d.context.ordered ?? NOBODY);
     if (kept !== null) throw new XinuError(kept.code, `only the owner may send this: ${kept.why}`);
   };
   return {
@@ -180,11 +247,11 @@ export function heldToDraft(
       const { id } = o.store().readTx((r) => draftOfAction(r, o.drafts(), a.id));
       const look = (): Promise<void> => o.voices().look(id);
       await inTime(o.clock, look, () => new Unread());
-      o.store().readTx((r) => mustBeFree(draftOfAction(r, o.drafts(), a.id)));
+      o.store().readTx((r) => mustBeFree(r, a));
     },
     still(r, a) {
       effect.still?.(r, a);
-      if (!byOwner(a)) mustBeFree(draftOfAction(r, o.drafts(), a.id));
+      if (!byOwner(a)) mustBeFree(r, a);
     },
   };
 }
@@ -198,7 +265,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
   /** What the owner has typed on the card of the question who writes, as they typed it. */
   answer: (draftId: string) => Promise<void>;
   /** One that has waited for the owner's word: it goes, once, when nothing keeps it any more. It never throws. */
-  release: (draftId: string) => Promise<void>;
+  release: (draftId: string, busy: Set<string>) => Promise<void>;
 } {
   const { clock, log } = o;
   const note = (r: Reader, id: string): Noted => {
@@ -223,7 +290,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     }
   }
 
-  async function release(draftId: string): Promise<void> {
+  async function release(draftId: string, busy: Set<string>): Promise<void> {
     try {
       const d = o.store().readTx((r) => (isPaused(r) ? null : o.drafts().read(r, draftId)));
       if (d?.state !== 'open' || d.actionId !== null || d.context.takenOver === true || isOwners(d)) return;
@@ -231,6 +298,13 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (toGo?.held !== true) return;
       if (clock.now() - toGo.since > WAITS_MS)
         return giveUp(d, { notSent: heldBack('It has waited for your answer for a day.') });
+      // Keep a place for the whole pass. If the receipt arrives after we skip the second draft,
+      // the third must still wait for the next pass, which the receipt itself schedules.
+      const to = destinations(d.target as unknown as SendTarget);
+      const reserve = (): void => {
+        for (const key of to) busy.add(key);
+      };
+      if (to.some((key) => busy.has(key))) return reserve();
       // The run that wrote it is over, as a rule, so it is judged for that run and sent by the engine.
       const by = {
         runId: d.runId,
@@ -239,23 +313,49 @@ export function sendIfAllowedBy(o: SendIfParts): {
         signal: new AbortController().signal,
       };
       const made = await allowed(draftId, by, null);
-      if ('id' in made) return o.signals().decided(made.id);
+      if ('id' in made) {
+        reserve();
+        return o.signals().decided(made.id);
+      }
       const { came, card, isBehind } = made;
-      if (!('notSent' in came) || isBehind) return;
+      if (isBehind) return reserve();
+      if (!('notSent' in came)) return;
       const { code, why } = came.notSent;
       if (FOR_THEIR_WORD.has(why)) tell(draftId, d.rev, card, true);
-      else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card);
+      else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card, why);
     } catch (e) {
       // It waits as before, and is tried again for as long as it may wait.
       if (!(e instanceof HasMoved)) log.error('outbound.release', e, { draft: draftId });
     }
   }
-  /** From here on it is a draft as any other, and they are told. */
-  function giveUp({ id, rev }: Draft, card: ForCard = {}): void {
+  /** An answer elsewhere can settle it. Otherwise it stays on its card for the owner. */
+  function giveUp({ id, rev, context }: Draft, card: ForCard = {}, reason?: string): void {
     const why = { notSent: heldBack('needs_approval'), ...card };
     o.store().tx((t) => {
       const d = o.drafts().read(t, id);
       if (d.state !== 'open' || d.actionId !== null || isOwners(d)) return;
+      // A fresh reply by the owner in the very talk that held this draft settles it. A separate message still goes.
+      const { thread, askedIn } = context;
+      if (
+        reason === 'you_replied' &&
+        d.rev === rev &&
+        d.context.toGo?.held === true &&
+        d.context.takenOver !== true &&
+        d.context.asksWho === undefined &&
+        d.context.unread !== true &&
+        d.context.replySource?.startsWith('message:') &&
+        thread !== undefined &&
+        askedIn !== undefined &&
+        placeOf(thread) === placeOf(askedIn.thread)
+      ) {
+        o.drafts().withdraw(t, d);
+        putNotice(t, {
+          code: 'draft_not_sent',
+          threadId: d.threadId,
+          text: 'You already replied in this conversation, so I withdrew the draft.',
+        });
+        return;
+      }
       o.drafts().save(t, { ...d, context: { ...without(d.context, 'toGo', 'canSend', 'copies'), ...why } });
       if (d.rev >= rev) tellNotAfterAll(t, d, why.notSent);
     });
@@ -301,7 +401,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     });
     if (seen === null) return {};
     const { own } = seen;
-    if (own.proved !== true && o.store().readTx(isLockOn))
+    if (own.proved !== true && o.store().readTx(requiresProof))
       return { card: { notSent: answerHeld('Your app was closed. Send it from its card.') } };
     if (own.epoch !== seen.noted.epoch)
       return { card: { notSent: answerHeld('It may have gone already, before your data was put back.') } };
@@ -324,7 +424,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     const { d } = noted;
     const text = o.store().readTx((r) => o.drafts().textOf(r, d));
     const by = { runId: d.runId, stepId: d.intentId, rev: d.rev, signal: new AbortController().signal };
-    const j = await judged(noted, text, by);
+    const j = await judged(noted, text, by, true);
     if ('refused' in j) {
       const { came, card } = j.refused;
       const code = 'notSent' in came ? came.notSent.code : 'failed';
@@ -363,10 +463,12 @@ export function sendIfAllowedBy(o: SendIfParts): {
         // Another call has written it again meanwhile, and what is to become of that text is not known here.
         if (card === undefined && d.rev !== rev) return;
         const { toGo } = d.context;
+        const closed = d.rev === rev && hasClosedRequest(t, d.runId);
         const context = {
           ...without(d.context, 'toGo', ...(card === undefined ? [] : (['canSend', 'copies'] as const))),
           ...card,
           ...(isHeld && toGo !== undefined ? { toGo: { ...toGo, held: true as const } } : {}),
+          ...(closed ? { toGo: { since: clock.now(), closed: rev } } : {}),
         };
         if (!isDeepStrictEqual(context, d.context)) o.drafts().save(t, { ...d, context });
       });
@@ -379,8 +481,9 @@ export function sendIfAllowedBy(o: SendIfParts): {
     const run = o.store().readTx((r) => readRun(r, by.runId).generation);
     const made = await allowed(draftId, by, run);
     if (!('id' in made)) return made;
-    const { undoUntil } = o.store().readTx((r) => readAction(r, made.id));
-    return undoUntil === undefined ? out(made.id, draftId) : { came: { goesAt: undoUntil } };
+    const action = o.store().readTx((r) => readAction(r, made.id));
+    if (goesByItself(action) && action.undoUntil !== undefined) return { came: { goesAt: action.undoUntil } };
+    return out(made.id, draftId, by.signal);
   }
   /**
    * Its action, approved by the rules or a permission. `run`: under which it is allowed, so that nothing goes when somebody else
@@ -395,12 +498,16 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (d.state !== 'open') return { came: stood(d) };
       if (d.rev !== by.rev) return MOVED;
       // Whoever asked who writes can have the owner's answer since, and what could not be read may be there now: it is looked at.
-      const kept = keptFor({ ...d, context: without(d.context, 'asksWho', 'unread') });
-      if (kept !== null && kept.why !== 'answers_elsewhere') return { came: not(kept.code, kept.why) };
-      return { noted: note(r, draftId), text: o.drafts().textOf(r, d) };
+      const forSignature = d.channel === 'text' && requiresProof(r);
+      const context = without(d.context, 'asksWho', 'unread');
+      const kept = neverBy({ ...d, context }, forSignature);
+      // A view of the card can have raised a warning before the scheduled look. Read the thread again on release.
+      const checkAgain = run === null && (kept?.why === 'you_replied' || kept?.why === 'thread_moved');
+      if (kept !== null && kept.why !== 'answers_elsewhere' && !checkAgain) return heldAs(kept, context);
+      return { noted: note(r, draftId), text: o.drafts().textOf(r, d), forSignature };
     });
     if ('came' in first) return first;
-    const { noted, text } = first;
+    const { noted, text, forSignature } = first;
     try {
       await inTime(
         clock,
@@ -413,9 +520,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
       return { came: not('needs_approval', 'the conversation could not be read again'), card: UNREAD };
     }
     const d = asNoted(noted);
-    const kept = keptFor(d);
-    if (kept !== null && kept.why !== 'answers_elsewhere')
-      return { came: not(kept.code, kept.why), card: heldFor(d.context) };
+    const kept = neverBy(d, forSignature);
+    if (kept !== null && kept.why !== 'answers_elsewhere') return heldAs(kept, d.context);
 
     const j = await judged({ ...noted, d }, text, by);
     if ('refused' in j) return j.refused;
@@ -425,22 +531,53 @@ export function sendIfAllowedBy(o: SendIfParts): {
         ? MOVED
         : { came: not('needs_approval', 'who gets it has changed, so the owner has to see it first') };
     }
-    const { decision, action } = j;
-    // R-601: the reply address goes through policy too, but only the owner's Send on this draft releases it.
-    if (kept !== null) return { came: not(kept.code, kept.why), card: heldFor(d.context) };
+    const { decision, action, order } = j;
+    // An address from the mail goes through policy too. Only the owner can send this draft.
+    if (kept !== null) return heldAs(kept, d.context);
     if (decision.isOrdered === true)
       return {
         came: not('needs_approval', 'the app of the owner signs it'),
-        card: { toGo: { since: clock.now(), toSign: d.rev } },
+        card: {
+          toGo: { since: clock.now(), toSign: d.rev },
+          ...(d.channel === 'text' ? { notSent: 'This text is waiting for your signature in the app.' } : {}),
+        },
       };
-    if (decision.answer !== 'allow') return heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
+    if (decision.answer !== 'allow') {
+      if (
+        forSignature &&
+        decision.earlier.length === 0 &&
+        decision.rules.some((r) => r.ruleId === 'floor.text_signature')
+      )
+        return {
+          came: not('needs_approval', 'signature'),
+          card: { notSent: 'Open the app to review and sign this text.' },
+        };
+      const held = heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
+      if (
+        run === null &&
+        decision.answer === 'ask' &&
+        decision.rules.some((r) => r.ruleId === 'grant.limit')
+      ) {
+        const limit = o.store().readTx((r) => grantLimit(r, { target: action.target }, clock.now()));
+        if (limit?.limit === 'sends_to_one_an_hour') {
+          tell(
+            draftId,
+            by.rev,
+            { notSent: 'This message is waiting for the hourly sending limit to clear.' },
+            true,
+          );
+          return { ...held, isBehind: true };
+        }
+      }
+      return held;
+    }
     const frozen = await o.effects().freeze(action);
     if (by.signal.aborted) return STOPPED;
 
     const made = change(noted, (t, d): { id: string } | Came => {
       // Another draft for the same conversation, or a message in it, can have come since.
-      const kept = keptFor(d);
-      if (kept !== null) return { came: not(kept.code, kept.why) };
+      const kept = keptFor(t, d, by.runId, order);
+      if (kept !== null) return heldAs(kept, d.context);
       // What the card cannot show whole is not sent for anybody.
       if (!o.drafts().shows(t, d, text))
         return {
@@ -448,9 +585,13 @@ export function sendIfAllowedBy(o: SendIfParts): {
           card: { notSent: heldBack('There is a password or a key in it.') },
         };
       const { id } = o.effects().insert(t, frozen);
-      o.drafts().save(t, { ...d, state: 'prepared', actionId: id });
+      const context = {
+        ...without(d.context, 'ordered'),
+        ...(order.answer === 'ordered' ? { ordered: order } : {}),
+      };
+      o.drafts().save(t, { ...d, context, state: 'prepared', actionId: id });
       const who = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
-      o.states().approve(t, id, who, run === null ? null : { run, runId: by.runId });
+      o.states().approve(t, id, who, run === null ? null : { run, runId: by.runId }, run !== null);
       return { id };
     });
     return made ?? MOVED;
@@ -473,8 +614,11 @@ export function sendIfAllowedBy(o: SendIfParts): {
     };
   }
 
-  /** Asks the channel and the rules about the message as it would go out. No transaction is open, and nothing is kept. */
-  async function judged(noted: Noted, text: string, by: ToSend): Promise<Judged> {
+  /**
+   * Asks the channel and the rules about the message as it would go out. No transaction is open, and nothing is kept.
+   * `isTheirs`: the owner has typed it for these people.
+   */
+  async function judged(noted: Noted, text: string, by: ToSend, isTheirs = false): Promise<Judged> {
     const { d, account, epoch } = noted;
     if (account.why !== null) {
       const { code, message } = account.why;
@@ -514,14 +658,26 @@ export function sendIfAllowedBy(o: SendIfParts): {
     const p: ProposedAction = {
       ...{ ...facts, bare: keysFor(o.store(), target, text).textDigest },
       ...{ runId: by.runId, stepId: by.stepId, intentId: d.intentId, payload, labels },
+      ...(d.context.openFigures === undefined ? {} : { figures: d.context.openFigures }),
     };
+    const order = isTheirs ? NOBODY : await o.ownerOrder().of(p);
+    asNoted(noted);
+    // What the owner has typed themself waits for no word of theirs. Only the rules judge it.
+    const kept = isTheirs ? null : o.store().readTx((r) => keptFor(r, d, by.runId, order));
+    if (kept !== null && kept.why !== 'answers_elsewhere') return { refused: heldAs(kept, d.context) };
+    // Nothing keeps it any more, and the rules hear so.
+    p.draftHolds = d.context.untouched;
     const decision = await o.policy().evaluate(p);
     if (decision.answer === 'block') {
       const why = o.policy().refusalText(decision) ?? 'the rules of the owner do not allow this';
+      if (decision.which !== undefined && d.channel === 'text')
+        return {
+          refused: { came: not('ambiguous_target', why), card: { notSent: 'Who should get this text?' } },
+        };
       return { refused: heldBy(decision, o.policy().refusalCode(decision), why) };
     }
     return {
-      decision,
+      ...{ decision, order },
       action: {
         ...{ runId: p.runId, stepId: p.stepId, tool: p.tool, operation: p.operation, machine: p.machine },
         ...{ target: p.target, payload, facts: storedFacts(p), labels, decision },
@@ -538,9 +694,20 @@ export function sendIfAllowedBy(o: SendIfParts): {
     });
   }
 
-  /** Under the lease of the run, with no time to undo it: nobody is asked, so nobody waits for one. */
-  async function out(actionId: string, draftId: string): Promise<Came> {
+  /** Under the lease of the run, once the undo time is over. The run waits for it, so what it says of it is so. */
+  async function out(actionId: string, draftId: string, signal: AbortSignal): Promise<Came> {
     const { effect } = o;
+    await o.undoTime.over(actionId, signal);
+    const kept = o.store().tx((t): Came | null => {
+      const a = readAction(t, actionId);
+      if (a.stateReason === 'undone') return { came: not('needs_approval', 'the owner has taken it back') };
+      if (a.state !== 'approved') return { came: stands(a) };
+      if (!signal.aborted) return null;
+      // Whoever has the run after this knows nothing of it.
+      o.states().supersede(t, actionId, 'run_ended');
+      return STOPPED;
+    });
+    if (kept !== null) return kept;
     try {
       const a = await o.effects().dispatch(actionId, (key, signal, a, payload) => {
         if (effect.run === undefined) throw new XinuError('unsupported', 'nothing sends this');

@@ -21,7 +21,7 @@ import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { AlarmDesk } from './alarms.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
-import { morningCard, tellHeld, workBehind } from './attention.ts';
+import { isMorningNear, morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
 import {
   type StartReply,
@@ -59,6 +59,7 @@ import type { Parts } from './parts.ts';
 import { type Disk, registerDiskRoom } from './ready/free-disk.ts';
 import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
+import { Signals, canWatch } from '../reminders/signals.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { type OffersRefused, awayOf, isImmediate } from './registries.ts';
@@ -148,6 +149,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('alarms', alarms);
       const reminders = new Reminders(p, {
         ...{ versions, holds, pulse, alarms },
+        canWatch: (r, space, c) => canWatch(h, r, space, c),
         rows: () => h.optional('reminderRows'),
         seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
       });
@@ -191,6 +193,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
       const disk = o.disk ?? (() => roomAt(o.dir.root));
       registerDiskRoom(disk);
+      const signals = new Signals(h, reminders, o.dir.root);
+      registerSystemJob('reminders.signals', 'every@1m', () => signals.look());
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
       // One that was too far ahead to be set comes near.
       registerSystemJob('alarms.look', 'daily@04:50', () =>
@@ -231,6 +235,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       );
       registerBriefGate(p);
       h.provide('brief', {
+        isNear: (r) => isMorningNear(p, r),
         async compose() {
           const sections = await askSections(p);
           return read((r) => {
@@ -256,7 +261,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const a = inForce(p, t, id);
-        const alone = a !== null && isImmediate(a.trigger);
+        const alone = f.alone === true || (a !== null && isImmediate(a.trigger));
         const how = fire(p, t, id, f, { alone, inGroup: a?.trigger.kind === 'group' });
         // It looks after this transaction, and finds nothing when that is rolled back.
         if (alone) scheduler?.startNow(id);
@@ -315,16 +320,25 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
       });
       // A restore ends devices while nothing of this runs.
+      const atLeft = (t: Tx): void =>
+        pauseLeft(t, {
+          ...{ holds, now: p.clock.now(), engine: () => h.port('engine') },
+          drop: (tx, those, reason) => scheduler?.drop(tx, those, reason),
+        });
       lookAtLeft = () =>
         h.store.tx((t) => {
           compareMandates(t, p, holds);
-          pauseLeft(t, holds, p.clock.now());
+          atLeft(t);
         });
       h.extend('devices', (d) => {
-        d.onRevoked((t, _, { approvalOnly }) => {
-          if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
+        d.onRevoked((t, _, { approvalOnly, isDisowned = false }) => {
+          if (!approvalOnly && !isDisowned) atLeft(t);
         });
-        d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));
+        d.onDisowned((t, gone) => {
+          const lines = takeBackAutomations(t, { holds, cancel }, gone);
+          atLeft(t);
+          return lines;
+        });
       });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {

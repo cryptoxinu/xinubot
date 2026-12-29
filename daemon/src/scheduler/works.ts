@@ -1,4 +1,4 @@
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -22,6 +22,7 @@ import {
   isOnlyCode,
   jobOf,
   recheck,
+  timesOf,
 } from './registries.ts';
 import { type Occurrence, type Stored, findAutomation } from './rows.ts';
 import {
@@ -85,6 +86,7 @@ type Answer =
       wake: boolean;
       context?: string;
       state?: JobOutput['state'];
+      forRun?: Json;
       labels?: Labels;
       /** Of the morning card, for one that needs no run. */
       sections?: Sections;
@@ -210,7 +212,10 @@ export async function doWork(
     ...(prior === undefined ? {} : { retryOf: prior }),
   };
   const batch = { later, worked: now.map((x) => x.key) };
-  const forJob: JobInput = { ...input, missed: now.length - 1, key: first.key };
+  const forJob: JobInput = {
+    ...{ ...input, missed: now.length - 1, key: first.key },
+    trigger: timesOf(a, a.trigger),
+  };
   let found: Extract<Answer, { is: 'gate' | 'job' }>;
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);
@@ -275,6 +280,7 @@ async function answerOf(
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
       ...checkState(found.state, isScript(gate) ? undefined : OWN_STATE_BYTES),
+      ...(isScript(gate) || !isKeptForRun(found.forRun) ? {} : { forRun: found.forRun }),
       // A check of ours that does not say what its words are is taken for one that has read a stranger's.
       labels: isScript(gate) ? madeFrom(gate, input) : (found.labels ?? FROM_OUTSIDE),
       ...(a.brief === true ? { sections: await askSections(p) } : {}),
@@ -287,6 +293,9 @@ async function answerOf(
   const out = await timed(p, jobFor(p, a)(forJob, signal), signal);
   return { is: 'job', ...out, ...checkState(out.state) };
 }
+
+const isKeptForRun = (x: Json | undefined): x is Json =>
+  x !== undefined && Buffer.byteLength(JSON.stringify(x)) <= OWN_STATE_BYTES;
 
 /** What a page, an event or an earlier look has given a script may stand in all that it says. */
 const madeFrom = (script: Script, i: GateInput): Labels =>

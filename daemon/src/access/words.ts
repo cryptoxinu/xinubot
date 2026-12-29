@@ -12,6 +12,8 @@ const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const COMPOSE =
+  'Write letters, reports and contracts for you in versions, with the source of each value, and save a finished one in the folders you opened for writing. A document of yours becomes a template only after your yes. It replaces no file and signs nothing';
 const ONLINE =
   'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
@@ -21,14 +23,19 @@ const MOVE =
 const WEB = 'Search the web and read pages';
 const PLACES =
   'Look at the places of a task you taught it and compare what they show. It books and pays nothing there';
+const SOUND =
+  'Write down what is said in recordings you send or that lie in those folders. That happens on your Mac';
 const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const NUMBERS =
+  'Tell you your steps, sleep, resting pulse and training from Apple Health, once you have switched them on yourself. Only a model on your own host may read them';
 const ON_X = 'Read your posts on X, the answers to them and a conversation there, for what X charges you';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
+const TEXTS = 'Search and read your texts in Messages on the Mac on which Xinu Bot lives';
 const NOTES = "Search and read the notes in Apple's Notes on the Mac you connected";
 const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
@@ -40,12 +47,17 @@ const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const WIKI = 'Read the wiki that it keeps of your people, matters and subjects, and where each line is from';
+const WIKI_ORDERS =
+  'Start a page of that wiki when you say so, and add to it what you name. It writes no line there by itself';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const ANSWERING =
+  'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -67,6 +79,8 @@ const TOGETHER =
 const BOTS =
   'Read and export your bots, suggest changes to them, and give one the picture that you sent for it';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const FINDS =
+  'See what it noticed by itself in your mail and calendars, and prepare or close it when you ask';
 const SYSTEMS =
   'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
@@ -107,10 +121,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'lookup.compare': PLACES,
   'skills.list': TOOLS,
   'skills.show': TOOLS,
+  'skills.learned': TOOLS,
   'skills.propose':
     'Show you a better way to do something it does for you, which it keeps only when you say so',
   'skills.learn':
     'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
+  'plug_ins.add': 'Look at a plug-in from a link and put it before you. Only you install it and turn it on',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,
@@ -120,6 +136,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
+  'files.transcript': SOUND,
   'pictures.make': MAKES,
   'pictures.change': MAKES,
   'docs.edit_online': ONLINE,
@@ -132,6 +149,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'filejobs.status': PAGES,
   'filejobs.cancel': PAGES,
   'filejobs.save': PAPERS,
+  'compose.start': COMPOSE,
+  'compose.write': COMPOSE,
+  'compose.set_field': COMPOSE,
+  'compose.render': COMPOSE,
+  'compose.versions': COMPOSE,
+  'compose.compare': COMPOSE,
+  'compose.restore': COMPOSE,
+  'compose.deliver': COMPOSE,
+  'compose.propose_template': COMPOSE,
+  'compose.returned': COMPOSE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -141,6 +168,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.x_search': WEB,
   'web.fetch': WEB,
   'web.check': WEB,
+  'web.feeds': WEB,
+  'web.transcript': WEB,
   'browse.open': BROWSE,
   'browse.read': BROWSE,
   'browse.picture': BROWSE,
@@ -149,6 +178,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.sites': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
+  'health.read': NUMBERS,
   'mail.search': MAIL,
   'find.search': FIND,
   'find.hand_over': FIND,
@@ -158,6 +188,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'telegram.history': TELEGRAM,
   'telegram.search': TELEGRAM,
   'telegram.save': TELEGRAM,
+  'texts.chats': TEXTS,
+  'texts.search': TEXTS,
+  'texts.history': TEXTS,
   'notes.find': NOTES,
   'notes.get': NOTES,
   'notes.folders': NOTES,
@@ -182,6 +215,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.propose': BOTS,
   'bots.picture': BOTS,
   'bots.export': BOTS,
+  'bots.bring_over':
+    'Turn the text of an old bot that you put into the chat into a draft, which makes no bot by itself',
   'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
@@ -189,6 +224,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.risk': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
+  'wiki.index': WIKI,
+  'wiki.page': WIKI,
+  'wiki.source': WIKI,
+  'wiki.start': WIKI_ORDERS,
+  'wiki.name': WIKI_ORDERS,
+  'wiki.add': WIKI_ORDERS,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'vault.find': 'See the names of what is in your vault, never a value',
@@ -209,6 +250,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.aim': TRACKERS,
   'errands.open': FORMS,
   'errands.plan': FORMS,
   'errands.ask': FORMS,
@@ -216,6 +258,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  'answers.start': ANSWERING,
+  'answers.status': ANSWERING,
+  'answers.stop': ANSWERING,
+  'answers.done': ANSWERING,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,
@@ -235,6 +281,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
   'schedule.alarm_kind': PLANS,
+  ...{ 'finds.list': FINDS, 'finds.why': FINDS, 'finds.act': FINDS },
   'systems.list': SYSTEMS,
   'systems.status': SYSTEMS,
   'systems.logs': SYSTEMS,
@@ -262,12 +309,14 @@ const NEVER: Readonly<Record<string, string>> = {
     'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
+  files: 'Opening a Mac folder you have not chosen and signed for this space',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   house:
     'Starting the program that speaks with the things at home. It runs only where you said that you are at home',
   near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
+  'apple.messages': 'Sending a text from your Messages. You sign each one',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}. One that you set to "Ask each time" asks at every call. One that is "Off" stays off. A new one begins as "Off" when its name sounds like sending, posting or sharing. That is a guess by the name alone and can miss one, so look at what each does before you sign`,
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
@@ -317,7 +366,7 @@ export const neverWords = (what: string): string => said(wordsOfNever(what), wha
 
 /** What no bot does, whatever the owner answers: a block stops it, or no tool has a way there. All else of `NEVER` asks. */
 const OFF: ReadonlySet<string> = new Set(
-  ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
+  ['money', 'backup', 'vm', 'docs', 'files', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
 );
 /** Whether this sentence of `neverWords` tells of something that stays off, and not of something that asks. */
 export const staysOff = (sentence: string): boolean => OFF.has(sentence);

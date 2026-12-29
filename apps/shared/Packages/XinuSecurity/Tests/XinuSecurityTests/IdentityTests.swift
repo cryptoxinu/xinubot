@@ -25,6 +25,7 @@ import XinuVerify
     #expect(identity.keys.pairing == "aa.P1" && identity.keys.id == "K1")
     #expect(identity.auditN == 5 && identity.auditHash == "h5")
     #expect(identity.hostSignPub == nil && identity.gaveSecret == nil)
+    #expect(identity.lock == nil)
   }
 
   @Test func aPairingFromBeforeTheLinkIsRead() throws {
@@ -94,6 +95,8 @@ import XinuVerify
     identity.arrivals = ["dev_3": 7]
     identity.hostSignPub = "sign"
     identity.gaveSecret = true
+    identity.nearMe = true
+    identity.lock = KnownLock(isOn: true, idleMinutes: 15, hasPin: true, pinRests: false)
     identity.link = LinkView(choice: .own, rev: 1, relays: [], freeOn: true, spent: false)
     var earlier = EarlierPairing(
       identity, linkSecret: Data(repeating: 7, count: 32), since: 9)

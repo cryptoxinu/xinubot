@@ -183,7 +183,8 @@ test('restart.lost_challenge: after a restart a press is told as one that may ha
   const x = await lab(t);
   const tool = x.tools().find((y) => y.name === 'browser');
   const told = async (op: string): Promise<string> => {
-    const end = { stepId: 'stp_gone', by: 'answer', wait: { needs: 'challenge', expiresAt: 0 } } as const;
+    const wait = { needs: 'challenge', card: 'crd_gone', expiresAt: 0 } as const;
+    const end = { stepId: 'stp_gone', by: 'answer', wait, asked: ['crd_gone'] } as const;
     return words((await tool?.resume?.(op, {}, {} as never, end)) ?? { content: [] });
   };
   assert.match(await told('act'), /^challenge_lost: .*may have been made.*do not press it again/);

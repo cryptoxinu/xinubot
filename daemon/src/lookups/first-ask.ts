@@ -3,7 +3,9 @@ import type { OpenServices } from '../connections/open-services.ts';
 import { readRun } from '../engine/rows.ts';
 import { isCoveredByAccess } from '../policy/access.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { forAnswer } from '../tools/cards/ask-owner.ts';
+import { forAnswer } from '../tools/cards/for-answer.ts';
+import { NONE } from '../tools/labels.ts';
+import { cardOf } from '../tools/outcome.ts';
 import type { ToolContext, ToolResult, Unsupported, WaitEnd } from '../tools/types.ts';
 import { SERVICES, type Service } from './services.ts';
 
@@ -26,10 +28,12 @@ interface Wanted {
   /** The question for the place, when it is needed and nobody knows it: "Which town is it for?" */
   place?: string;
 }
+const noteOf = (service: Service): string =>
+  `I ask ${SERVICES[service].note} You can switch it off under Connections.`;
 const NEAREST = 'A page that shows it can be read when you send its address.';
 /** What `Tool.notYet` of both tools says. */
 export const CANNOT: Readonly<Record<string, Unsupported>> = Object.fromEntries(
-  (['weather', 'places'] as const).flatMap((id) => {
+  (['weather', 'places', 'rates'] as const).flatMap((id) => {
     const { name, asks } = SERVICES[id];
     const row = (what: string): Unsupported => ({ kind: 'needs_you', what, nearest: NEAREST });
     return [
@@ -41,9 +45,13 @@ export const CANNOT: Readonly<Record<string, Unsupported>> = Object.fromEntries(
     ];
   }),
 );
-const cannot = (notYet: string): ToolResult => ({ content: [], origin: 'system', notYet });
+/** Every result of this file is in words of ours. */
+const OURS = { origin: 'system', labels: NONE } as const;
+const cannot = (notYet: string): ToolResult => ({ content: [], ...OURS, notYet });
 
 /** Null: go on. Else the result of the call: it waits for the owner, or says why it cannot be done. */
+export function askFirst(p: AskParts, w: Wanted & { place: string }, ctx: ToolContext): ToolResult;
+export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult | null;
 export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult | null {
   const { service, place } = w;
   const store = p.store();
@@ -57,19 +65,20 @@ export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult |
   if (state === 'off') return cannot(`${service}_off`);
   if (state === 'on' && place === undefined) return null;
   if (!ctx.attended) return cannot(`${service}_${state === 'on' ? 'where' : 'first'}`);
-  if (state === 'new' && saidNo(store, ctx)) return cannot(`${service}_no`);
-  const { asks, note } = SERVICES[service];
+  if (state === 'new' && saidNo(store, ctx, service)) return cannot(`${service}_no`);
+  const { asks } = SERVICES[service];
   const cardId = ctx.cards.create('question', {
     prompt: [
       place ?? `May I ask ${asks} for this, now and from here on?`,
-      ...(state === 'on' ? [] : [`I ask ${note} You can switch it off under Connections.`]),
+      ...(state === 'on' ? [] : [noteOf(service)]),
     ].join(' '),
     allowFreeText: place !== undefined,
     ...(state === 'on' ? {} : { options: place === undefined ? [YES, NOT_NOW] : [NOT_NOW] }),
   });
   return {
-    ...{ origin: 'system', content: [{ type: 'text', text: JSON.stringify({ cardId, status: 'waiting' }) }] },
-    wait: forAnswer(ctx),
+    ...OURS,
+    content: [{ type: 'text', text: JSON.stringify({ cardId, status: 'waiting' }) }],
+    wait: forAnswer(ctx, cardId),
   };
 }
 
@@ -77,11 +86,10 @@ export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult |
 export function answered(
   p: AskParts,
   service: Service,
-  ctx: ToolContext,
-  { by }: WaitEnd,
+  { by, wait }: WaitEnd,
 ): { go: { place?: string } } | { stop: ToolResult } {
   return p.store().tx((t) => {
-    const card = lastQuestion(t, ctx);
+    const card = questionOn(t, cardOf(wait) ?? '');
     if (card?.state === 'open') t.updateCard(card.id, { state: by === 'expired' ? 'expired' : 'superseded' });
     const { answer = '', allowFreeText = false } = card?.body ?? {};
     if (card?.state !== 'resolved' || answer.trim() === '') return { stop: noAnswer(by) };
@@ -97,7 +105,7 @@ export function answered(
 }
 
 const noAnswer = (by: WaitEnd['by']): ToolResult => ({
-  origin: 'system',
+  ...OURS,
   content: [
     {
       type: 'text',
@@ -117,15 +125,14 @@ interface Asked {
   /** Answered on a screen of the owner. */
   onScreen: boolean;
 }
-/** A run asks one question at a time, so it is the last one. */
-function lastQuestion(t: Pick<Tx, 'prepare'>, ctx: ToolContext): Asked | null {
+function questionOn(t: Pick<Tx, 'prepare'>, cardId: string): Asked | null {
   const row = t
     .prepare(
       `SELECT c.id, c.state, c.body, d.id AS device, d.kind, d.is_owners FROM cards c
        LEFT JOIN devices d ON d.id = c.resolved_by
-       WHERE c.run_id = ? AND c.thread_id = ? AND c.kind = 'question' ORDER BY c.rowid DESC LIMIT 1`,
+       WHERE c.id = ? AND c.kind = 'question'`,
     )
-    .get([ctx.runId, ctx.threadId]);
+    .get([cardId]);
   if (row === undefined) return null;
   return {
     ...{ id: String(row['id']), state: String(row['state']) },
@@ -134,8 +141,15 @@ function lastQuestion(t: Pick<Tx, 'prepare'>, ctx: ToolContext): Asked | null {
     onScreen: row['is_owners'] === 1 && row['kind'] !== 'cli',
   };
 }
-/** In this run already: nobody is asked twice for the same. */
-function saidNo(store: Store, ctx: ToolContext): boolean {
-  const last = store.readTx((r) => lastQuestion(r, ctx));
-  return last?.state === 'resolved' && last.body.answer === NOT_NOW;
+/** In this run already, and to this service: nobody is asked twice for the same. */
+function saidNo(store: Store, ctx: ToolContext, service: Service): boolean {
+  const said = store.readTx((r) =>
+    r
+      .prepare(
+        `SELECT body ->> 'prompt' AS prompt FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
+         AND state = 'resolved' AND body ->> 'answer' = ?`,
+      )
+      .all([ctx.runId, ctx.threadId, NOT_NOW]),
+  );
+  return said.some((c) => String(c['prompt']).endsWith(noteOf(service)));
 }
