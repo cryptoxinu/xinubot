@@ -170,7 +170,8 @@ interface GateInput { v: 1; bot: string; automation: string; occurrenceId: strin
   state: JsonValue | null; events: JsonObject[];
   recorded?: { url: string; blob: string }[] }                           // test only: blobs of this run's `web_fetch`
 interface GateOutput { wake: boolean; context?: string; state?: JsonValue             // 8,000 characters; 64 KB
-  isAll?: true }                         // of a check of ours: the run gets `context` and nothing of the events (R-635)
+  isAll?: true;                          // of a check of ours: the run gets `context` and nothing of the events (R-635)
+  forRun?: JsonValue }                   // of a check of ours: kept for its run alone and gone with it, 1 MB
 function registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
 type JobOutput = { result: 'nothing' | 'report'; text?: string; card?: CardDraft; state?: JsonValue;
   wake?: { context: string } };          // a job with a judgement asks the scheduler for one model run, rule 16
