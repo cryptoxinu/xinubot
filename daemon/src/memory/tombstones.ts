@@ -28,8 +28,11 @@ export const plain = (text: string): string =>
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 
 /** Whether the same amount was written, with or without a space before the unit. */
-export const sameAmount = (a: string, b: string): boolean =>
-  plain(a).replace(/\s/g, '') === plain(b).replace(/\s/g, '');
+const amountText = (s: string): string =>
+  plain(s.replace(/(\d)(?=[¼½¾⅐-⅞])/gu, '$1 '))
+    .replaceAll('⁄', '/')
+    .replace(/(?<!\d)\s|\s(?!\d)/gu, '');
+export const sameAmount = (a: string, b: string): boolean => amountText(a) === amountText(b);
 
 /** Whether the words of `part` stand in `text` one after another, and not inside other words. */
 export function holds(text: string, part: string): boolean {

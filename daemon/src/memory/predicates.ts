@@ -109,7 +109,9 @@ export function predicateKey(given: string, value: string): string {
 
 const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
 const COUNT_WORD = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter';
-const NUMBER = `(?:\\d+(?:[.,]\\d+)*|[.,]\\d+|(?:${COUNT_WORD}))`;
+// Read fractions before integers. Otherwise the denominator of "1/2 tablet" can stand alone as a dose.
+const FRACTION = String.raw`(?:\d+\s*[/⁄]\s*\d+|[¼½¾⅐-⅞])`;
+const NUMBER = String.raw`(?:(?:\d+\s*)?${FRACTION}|\d+(?:[.,]\d+)*|[.,]\d+|(?:half|quarter)(?: of)? an?|(?:${COUNT_WORD}))`;
 const AMOUNT = new RegExp(
   `(?<![\\p{L}\\p{N}])(?:(?:[$€£¥]|usd|eur|gbp|chf|jpy)\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
   'giu',

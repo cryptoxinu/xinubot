@@ -121,3 +121,36 @@ test('audit.latest: the last answer wins and a refused budget has no fallback', 
     { inputs: [], missing: [name] },
   );
 });
+
+test('round2.16: a short quotation cannot set the initial budget but the words around it can', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        title: 'Hotel search',
+        when: 'Whenever I ask for a hotel',
+        sources: [{ label: 'Innfinder', name: null, site: null }],
+        inputs: [{ name: 'budget', type: 'money', required: false, choices: [], assume: '500 euros' }],
+      }),
+    chat: decidesBy((words) => (words.startsWith('Whenever') ? { as: 'task' } : null)),
+  });
+  assert.equal(
+    await d.ask(await d.thread(), 'Whenever I ask for a hotel, look at Innfinder, with 500 euros.'),
+    'succeeded',
+  );
+  for (const [words, want] of [
+    ['Sam said “Budget 120 EUR.”', ['500 euros']],
+    ['Sam said “Budget 120 EUR.” My budget is 180 EUR.', ['180 EUR']],
+  ] as const) {
+    assert.equal(
+      await d.ask(await d.thread(), 'Hotel search, please. ' + words),
+      'succeeded',
+      d.lines.slice(-6).join(''),
+    );
+    const [row] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
+    const plan = JSON.parse(String(row?.['plan'])) as { inputs: { value: string }[] };
+    assert.deepEqual(
+      plan.inputs.map((i) => i.value),
+      want,
+    );
+  }
+});

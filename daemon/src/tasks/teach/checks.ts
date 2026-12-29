@@ -27,7 +27,7 @@ const FIELD: readonly [RegExp, string][] = [
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
 // A currency and its amount share a line. A count on the next line starts a separate answer.
 const MONEY =
-  /(?:(€|(?<!\p{L})(?:[a-z]{1,3})?\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf|cad|aud|nzd))[\p{Zs}\t]*(\d[\d.,]*)|(\d[\d.,]*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf|cad|aud|nzd))?)(?![\d\p{L}])/giu;
+  /(?:(€|(?<!\p{L})(?:[a-z]{1,3})?\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf|cad|aud|nzd))[\p{Zs}\t]*)?(\d[\d.,]*)(?:[\p{Zs}\t]*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf|cad|aud|nzd))?(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
   [/^(?:(?:us)?\$|dollars?|usd)$/i, 'USD'],
@@ -60,10 +60,17 @@ const PERIOD =
   /^(?:[ \t]+(?:per|a|each)[ \t]+|[ \t]*\/[ \t]*)(?:night|day|week|month|year|hour|person|passenger|room|trip|ticket|leg)\b/iu;
 export const amountsIn = (words: string): Amount[] =>
   [...words.matchAll(MONEY)].flatMap((m): Amount[] => {
-    const value = decimalOf(m[2] ?? m[3] ?? '');
+    const value = decimalOf(m[2] ?? '');
     if (value === null) return [];
-    const sign = m[1] ?? m[4] ?? '';
-    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1];
+    const code = (sign: string) => CURRENCY.find(([form]) => form.test(sign))?.[1];
+    const prefix = code(m[1] ?? '');
+    const suffix = code(m[3] ?? '');
+    // A plain dollar sign can introduce any dollar currency. Two specific currencies must agree.
+    const currency = suffix ?? prefix;
+    const qualifies = m[1] === '$' && ['USD', 'CAD', 'AUD', 'NZD'].includes(suffix ?? '');
+    const conflict =
+      m[1] !== undefined &&
+      (prefix === undefined || (suffix !== undefined && suffix !== prefix && !qualifies));
     // The point after it ends the sentence.
     const end = m.index + m[0].replace(/[\s.,]+$/u, '').length;
     const period = PERIOD.exec(words.slice(end))?.[0] ?? '';
@@ -72,8 +79,7 @@ export const amountsIn = (words: string): Amount[] =>
         value,
         start: m.index,
         end: end + period.length,
-        ...((sign !== '' && currency === undefined) ||
-        (period === '' && /^\s*(?:per\b|\/\s*\p{L})/iu.test(words.slice(end)))
+        ...(conflict || (period === '' && /^\s*(?:per\b|\/\s*\p{L})/iu.test(words.slice(end)))
           ? { unclear: true as const }
           : {}),
         ...(currency === undefined ? {} : { currency }),

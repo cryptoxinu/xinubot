@@ -91,7 +91,7 @@ export function isDoseSaid(c: Care, words: string, previous: string): boolean {
   if (amount !== '' && !amountsIn(amount).some((a) => sameAmount(a, amount))) return false;
   // A second dose can share a name only within the sentence and only if the rest is its schedule.
   for (const { text } of sentencesOf(words)) {
-    let named = false;
+    let context: string | undefined;
     // A leading schedule belongs to the statement that follows its comma.
     const comma = text.indexOf(',');
     const lead = comma > 0 && c.schedule !== '' && isAlike(text.slice(0, comma), c.schedule);
@@ -102,23 +102,25 @@ export function isDoseSaid(c: Care, words: string, previous: string): boolean {
       .entries()) {
       const statement = lead && index === 0 ? text.slice(0, comma + 1) + part : part;
       const here = isNamed(c, statement);
-      const continued = named && amount !== '' && isAlike(statement, inWords(c));
-      named = here;
+      const continued: boolean = context !== undefined && amount !== '' && isAlike(statement, inWords(c));
+      const subject: string = continued ? (context ?? statement) : statement;
+      context =
+        here || continued || (c.nameWords === '' && amountsIn(statement).length === 1) ? subject : undefined;
       if (amount !== '' && amountsIn(statement).length !== 1) continue;
       if (c.nameWords !== '' && !here && !continued) continue;
-      if (c.nameWords === '' && c.name !== '' && isIn(c.name, words) && !isIn(c.name, statement)) continue;
-      if (amount !== '' && !amountsIn(statement).some((a) => sameAmount(a, amount))) continue;
+      if (c.nameWords === '' && c.name !== '' && isIn(c.name, words) && !isIn(c.name, subject)) continue;
+      if (amount !== '' && !wholeAmount(statement, amount)) continue;
       if (c.schedule !== '' && placeIn(statement, c.schedule) === null) continue;
       if (c.whose === 'owner') {
         if (
           /\b(?:she|he|they|her|his|their)\b|\b(?!i\b|we\b)\p{L}+\s+(?:takes|uses|has|is on|stopped taking)\b|\p{L}['’]s\s/iu.test(
-            statement,
+            subject,
           )
         )
           continue;
       } else if (
-        !isIn(c.whose, statement) &&
-        !(isIn(c.whose, previous) && /\b(?:she|he|they|her|his|their)\b/iu.test(statement))
+        !isIn(c.whose, subject) &&
+        !(isIn(c.whose, previous) && /\b(?:she|he|they|her|his|their)\b/iu.test(subject))
       )
         continue;
       return true;
@@ -128,6 +130,18 @@ export function isDoseSaid(c: Care, words: string, previous: string): boolean {
 }
 export const isIn = (name: string, text: string): boolean =>
   wordsOf(name).length > 0 && wordsOf(name).every((w) => holds(plain(text), w));
+
+/** A trailing number in an unsupported range or compound must never become the whole dose. */
+export function wholeAmount(text: string, amount: string): boolean {
+  const [found, ...more] = amountsIn(text);
+  if (!found || more.length || !sameAmount(found, amount)) return false;
+  const at = text.indexOf(found);
+  const before = text.slice(0, at);
+  return (
+    !/(?:(?<![\p{L}\p{N}])\p{N}+\s*(?:[-–—+×x/⁄.]|to|or)?|[/⁄])\s*$/iu.test(before) &&
+    !/^\s*[/⁄]/u.test(text.slice(at + found.length))
+  );
+}
 
 // -- What a row says
 
@@ -164,7 +178,7 @@ export const inWords = ({ amount, schedule }: Dose): string =>
 /** Whether a row says all that a statement says of the dose. */
 export function saysDose(f: Fact, c: Dose): boolean {
   const dose = doseOf(f);
-  const isAll = isAlike(inWords(dose), inWords(c));
+  const isAll = sameAmount(inWords(dose), inWords(c));
   return (
     isAll ||
     ((c.amount === '' || sameAmount(c.amount, dose.amount)) &&

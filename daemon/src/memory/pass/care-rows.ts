@@ -3,6 +3,8 @@ import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, SAID_OF, isTheirWord } from '
 import { SAID_DOSE, amountsIn, predicateKey, slug, valueKey } from '../predicates.ts';
 import { careAsked, standing, overIn } from '../retrieve/unsettled.ts';
 
+import { PAUSE, backOn } from '../pauses.ts';
+import { isTombstoned } from '../tombstones.ts';
 import type { Fact, NewFact } from '../types.ts';
 import {
   type Group,
@@ -31,6 +33,7 @@ import {
   mayBeRowOf,
   nameIn,
   saysDose,
+  wholeAmount,
 } from './care.ts';
 import type { Decision } from './decide.ts';
 import { isBorneOut } from './evidence.ts';
@@ -46,6 +49,8 @@ export interface Act {
   fact: NewFact | null;
   /** The rows that are over by it. */
   over: string[];
+  /** Alternatives from one statement share a number on this card only. */
+  group?: number;
 }
 interface Proposal extends Act {
   /** What the owner reads on its button. */
@@ -54,6 +59,7 @@ interface Proposal extends Act {
 /** `ask`: the words can mean each of these. `words`: they change nothing, and the owner's sentence says it. */
 type Plan =
   | { do: 'act'; act: Proposal }
+  | { do: 'pause'; refs: string[]; until: string }
   | { do: 'ask'; acts: Proposal[]; refs?: string[] }
   | { do: 'words' | 'nothing' };
 
@@ -131,6 +137,24 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
       continue;
     }
     const theirs = planOf(scene(d), other);
+    if (
+      mine.do === 'pause' &&
+      theirs.do === 'pause' &&
+      mine.until === theirs.until &&
+      sameRefs(mine.refs, theirs.refs)
+    ) {
+      const after = JSON.stringify({
+        from: ledger.dayOf(t, m.at),
+        at: m.at,
+        until: mine.until,
+        source: m.id,
+      });
+      for (const target of mine.refs) {
+        ledger.audit(t, { op: PAUSE, target, after, origin: 'owner', runId: m.runId });
+        results.push({ messageId: m.id, id: target, status: 'known' });
+      }
+      continue;
+    }
     if (mine.do !== 'act' || theirs.do !== 'act' || asText(mine.act) !== asText(theirs.act)) {
       open.push({ d, plan: mine }, { d, plan: theirs });
       continue;
@@ -146,7 +170,17 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
     }
   }
   // What only the second reading saw is as open as what only the first one did.
-  for (const c of left) open.push({ d: first, plan: planOf(scene(first), c) });
+  for (const c of left) {
+    const d =
+      all.find(
+        ({ care }) =>
+          care !== null &&
+          care.kind === c.kind &&
+          isOneSubject(care.whose, c.whose) &&
+          isOneName(care.name, c.name),
+      ) ?? first;
+    open.push({ d, plan: planOf(scene(d), c) });
+  }
   const kept = ask(scene(first), open);
   return kept === null ? results : [...results, kept];
 }
@@ -159,11 +193,12 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   // When two changes read alike (for example, two medicines known only to another bot),
   // ask for the name in chat. Never let one button silently pick the first row.
   const acts = new Map<string, Proposal | null>();
-  for (const { plan } of said) {
+  const statements = [...new Set(said.map(({ d }) => d))];
+  for (const { d, plan } of said) {
     for (const act of actsOf(plan)) {
       if (!changes(t, ledger, act)) continue;
       const old = acts.get(act.label);
-      if (old === undefined) acts.set(act.label, act);
+      if (old === undefined) acts.set(act.label, { ...act, group: statements.indexOf(d) });
       else if (old !== null && asText(old) !== asText(act)) acts.set(act.label, null);
     }
   }
@@ -173,11 +208,11 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
     ...new Set(
       said.flatMap(({ plan }) => [
         ...actsOf(plan).flatMap((a) => a.over),
-        ...(plan.do === 'ask' ? (plan.refs ?? []) : []),
+        ...(plan.do === 'ask' || plan.do === 'pause' ? (plan.refs ?? []) : []),
       ]),
     ),
   ];
-  const choices = Object.fromEntries(all.map(({ label, fact, over }) => [label, { fact, over }]));
+  const choices = Object.fromEntries(all.map(({ label, ...act }) => [label, act]));
   const words = [...new Set(said.map(({ d }) => d.words.value))].join(' ').slice(0, 500);
   const pause = said.some(
     ({ d }) => d.care?.is === 'pauses' || (d.care?.is === 'stops' && TEMPORARY.test(m.words)),
@@ -203,7 +238,7 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const kept = keep(t, ledger, g, sentence, m);
   if (kept === null || g.threadId === '') return kept;
   if (shown.length === 0) {
-    if (said.some((x) => x.plan.do === 'ask' || x.plan.do === 'act')) {
+    if (said.some((x) => x.plan.do !== 'words')) {
       question(
         t,
         ledger,
@@ -218,9 +253,7 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
     return kept;
   }
   overtaken(t, ledger, all, kept.id, over);
-  const options: Record<string, Act[]> = Object.fromEntries(
-    shown.map(({ label, fact, over }) => [label, [{ fact, over }]]),
-  );
+  const options: Record<string, Act[]> = Object.fromEntries(shown.map(({ label, ...act }) => [label, [act]]));
   // Alternative readings of one statement are choices, even if they name different medicines.
   const separate =
     all.length > 1 &&
@@ -264,15 +297,38 @@ function planOf(s: Scene, c: Care): Plan {
     .ofKind(t, g, c.kind)
     .filter((f) => isOneSubject(f.subject, c.whose) && f.value !== NONE_VALUE);
   const rows = all.filter((f) => ledger.saidAt(t, f) <= m.at && f.source !== m.id);
-  if (
-    c.is === 'pauses' ||
-    (c.is === 'stops' && TEMPORARY.test(m.words)) ||
-    !isDoseSaid(c, m.words, previous)
-  ) {
-    return { do: 'ask', acts: [], refs: rows.filter((f) => !c.name || isRowOf(c, f)).map((f) => f.id) };
+  const temporary = c.is === 'pauses' || (c.is === 'stops' && TEMPORARY.test(m.words));
+  const stated = isDoseSaid(c, m.words, previous);
+  if (temporary || !stated) {
+    const own = rows.filter((f) => !c.name || isRowOf(c, f));
+    if (temporary && stated && c.kind === 'medication' && isMeant(s, c, rows)) {
+      // A stop with an end is a pause even if both readings left out its schedule.
+      const parts = m.words
+        .split(/[;!\n]|\.(?=\s|$)|\s+(?:and|but)\s+/iu)
+        .filter((part) => isDoseSaid(c, part, previous) && TEMPORARY.test(part));
+      const end = parts.length === 1 ? /\b(?:until|till|for)\s+.+$/iu.exec(parts[0] ?? '')?.[0] : undefined;
+      const until = end === undefined ? null : backOn(end, ledger.dayOf(t, m.at));
+      const hit = c.amount ? own.filter((f) => saysDose(f, { amount: c.amount, schedule: '' })) : own;
+      if (until !== null && hit.length && (!c.amount || hit.length === 1))
+        return { do: 'pause', refs: hit.map((f) => f.id), until };
+    }
+    return { do: 'ask', acts: [], refs: own.map((f) => f.id) };
   }
   if (!isMeant(s, c, rows)) {
     const things = [...new Map(rows.map((f) => [nameIn(f).toLowerCase(), f])).values()];
+    const [only] = things;
+    if (
+      only &&
+      things.length === 1 &&
+      !c.name &&
+      !c.nameWords &&
+      c.is === 'now' &&
+      c.amount &&
+      c.how === 'all' &&
+      nameIn(only) &&
+      amountsIn(nameIn(only)).length === 0
+    )
+      return planFor(s, { ...c, name: nameIn(only) }, rows);
     const each = things.flatMap((f) => actsOf(planFor(s, { ...c, name: nameIn(f), how: 'all' }, rows)));
     const isNew = isIn(c.name, `${m.words}\n${previous}`) && !things.some((f) => isRowOf(c, f));
     return { do: 'ask', acts: [...each, ...(isNew ? actsOf(planFor(s, c, rows)) : [])] };
@@ -281,6 +337,7 @@ function planOf(s: Scene, c: Care): Plan {
   if (all.some((f) => f.source !== m.id && !rows.includes(f) && isRowOf(c, f))) return { do: 'nothing' };
   return planFor(s, c, rows);
 }
+const sameRefs = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 const actsOf = (p: Plan): Proposal[] => (p.do === 'act' ? [p.act] : p.do === 'ask' ? p.acts : []);
 
 /**
@@ -313,12 +370,39 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
   }
   // Two doses in one breath are two, and neither takes the place of the other.
   const before = own;
-  const [is] = exact;
-  // A name alone confirms no imported details. An incomplete or different dose needs
-  // the owner's choice even if both readings say it replaces the whole intake.
+  if (
+    !c.amount &&
+    c.schedule &&
+    own.some((f) => {
+      const dose = doseOf(f);
+      return dose.amount
+        ? !wholeAmount(f.value, dose.amount)
+        : /\p{N}|\b(?:tablets?|pills?|drops?|mg|ml|mcg|units?)\b/iu.test(dose.schedule);
+    })
+  )
+    return { do: 'ask', acts: [], refs: own.map((f) => f.id) };
+  if (exact.length > 1 && c.how === 'all' && !isBare) {
+    return {
+      do: 'ask',
+      refs: own.map((f) => f.id),
+      acts: exact
+        .filter((f) => isTheirWord(f))
+        .map((f) =>
+          again(
+            s,
+            c,
+            f,
+            own.filter((x) => x.id !== f.id),
+          ),
+        ),
+    };
+  }
+  // A complete replacement stands on the owner's words alone. An incomplete one must not inherit imported details.
   const imported = own.filter((f) => !isTheirWord(f));
   if (c.kind === 'medication' && imported.length > 0) {
     if (isBare) return { do: 'nothing' };
+    if (c.how === 'all' && c.amount && c.schedule && own.length === 1 && near.length === 0)
+      return { do: 'act', act: writes(s, c, imported[0]) };
     if (
       imported.some((f) => {
         const stored = doseOf(f);
@@ -330,6 +414,7 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
       return { do: 'ask', acts: own.map((f) => writes(s, c, f)) };
     }
   }
+  const [is] = exact;
   if (is !== undefined) {
     const stored = doseOf(is);
     if (!mayCarry(s, is) && ((!c.amount && stored.amount) || (!c.schedule && stored.schedule))) {
@@ -506,11 +591,27 @@ export function settleCare(
   by: string[],
 ): void {
   const choices = Object.entries(choicesOf(p));
+  // The card may have been withdrawn since it was asked. Do not reconstruct labels from a
+  // forgotten row, even for an alternative (such as "as well") that would not itself end the row.
+  const live = new Set(standing(t, overIn(p)).map((f) => f.id));
+  const removed = choices.filter(
+    ([, a]) =>
+      done.some((b) => sameThing(a, b)) ||
+      a.over.some((id) => !live.has(id)) ||
+      (a.fact !== null && isTombstoned(t, a.fact, a.fact.saidAt ?? a.fact.validFrom)),
+  );
+  const groups = new Set(removed.flatMap(([, a]) => (a.group === undefined ? [] : [a.group])));
   const independent = p.separate ?? Object.hasOwn(p.options, ALL);
-  const left = independent ? choices.filter(([, a]) => !done.some((b) => sameThing(a, b))) : [];
+  const left = choices.filter(
+    (entry) =>
+      !removed.includes(entry) && (entry[1].group === undefined ? independent : !groups.has(entry[1].group)),
+  );
   const row = ledger.read(t, p.beside);
-  const refs = overIn(p).filter((id) => !done.some((a) => a.over.includes(id)));
-  const hidden = refs.some((id) => !choices.some(([, a]) => a.over.includes(id)));
+  const unlabelled = [...live].filter(
+    (id) => !choices.some(([, a]) => a.over.includes(id)) && !done.some((a) => a.over.includes(id)),
+  );
+  const refs = [...new Set([...unlabelled, ...left.flatMap(([, a]) => a.over)])];
+  const hidden = unlabelled.length > 0;
   if ((left.length > 0 || hidden) && row !== null && threadId !== '' && !ledger.isHidden(t, row.id)) {
     for (const id of overIn(p)) if (!refs.includes(id)) ledger.untie(t, id, p.beside);
     const options = Object.fromEntries(left.slice(0, MOST_BUTTONS).map(([label, a]) => [label, [a]]));
@@ -525,7 +626,7 @@ export function settleCare(
         choices: Object.fromEntries(left),
         refs,
         options,
-        separate: true,
+        separate: areApart(left.map(([, a]) => a)),
       },
     );
     return;

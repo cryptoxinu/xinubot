@@ -221,7 +221,8 @@ export async function replyInputs(
     ...pending,
     inputs: pending.inputs.filter((i) => !pending.refused?.includes(i.name)),
     missing: [...new Set([...pending.missing, ...changes])].filter(
-      (name) => !pending.refused?.includes(name),
+      // A refusal blocks fallback and further questions. A new answer may name that field again.
+      (name) => !pending.refused?.includes(name) || changes.includes(name) || pending.missing.length === 1,
     ),
   };
   const open = run.inputs.filter((i) => i.isOpen && budgets.some((b) => b.name === i.name));

@@ -25,11 +25,15 @@ const OF_OTHERS = /^[ \t]*.{0,80}\b(?:wrote|writes|said|says):[ \t]*$/imu;
 /** The owner's own words in an answer: nothing that is quoted, and nothing from where the words of somebody else begin. */
 export function ownPart(answer: string): string {
   const others = [FORWARDED, OF_OTHERS].map((form) => form.exec(answer)?.index ?? answer.length);
-  return answer
-    .slice(0, Math.min(...others))
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('>'))
-    .join('\n');
+  return (
+    answer
+      .slice(0, Math.min(...others))
+      // A short quote can give a complete price. Keep the words on both sides and leave apostrophes alone.
+      .replace(/"[^"]*"|[“„][^”„“]*[”“]|«[^»]*»|‘[^’]*’|(?<![\p{L}\p{N}])'.*?'(?![\p{L}\p{N}])/gu, ' ')
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('>'))
+      .join('\n')
+  );
 }
 
 /**

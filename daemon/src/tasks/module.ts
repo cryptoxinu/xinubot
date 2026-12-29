@@ -380,7 +380,8 @@ export function tasksModule(): DaemonModule {
           maybe,
           refused: declined,
         } = await replyInputs(writer, ctx, task.inputs, run, answer, today);
-        const refused = [...new Set([...(run.refused ?? []), ...declined])];
+        const stillRefused = (run.refused ?? []).filter((name) => !known.some((i) => i.name === name));
+        const refused = [...new Set([...stillRefused, ...declined])];
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
           const next = resolveInputs(
@@ -401,7 +402,7 @@ export function tasksModule(): DaemonModule {
             ...next,
             asked: true,
             maybe: isOpen ? maybe.filter((i) => left.includes(i.name)) : [],
-            ...(refused.length > 0 ? { refused } : {}),
+            ...(run.refused !== undefined || refused.length > 0 ? { refused } : {}),
             ...(isOpen ? { again: 'open' } : {}),
           });
           return { ...next, isOpen };

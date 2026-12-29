@@ -1590,3 +1590,35 @@ test('audit.units: an unknown sign or basis remains an open question', async (t)
     assert.deepEqual(a.missing, [HOTEL]);
   }
 });
+
+test('round2.14: a trailing currency code qualifies the dollar sign before its period', async (t) => {
+  for (const code of ['CAD', 'AUD', 'NZD']) {
+    const value = '$120 ' + code + ' per night';
+    const reading = { [HOTEL]: { is: 'gives', value } };
+    const a = await answer(
+      t,
+      'flight budget',
+      'money',
+      'I can pay ' + value + '.',
+      undefined,
+      'flight',
+      [],
+      [reading, reading],
+    );
+    assert.deepEqual(a.reviewed?.values, [
+      { name: HOTEL, value: '120 ' + code + ' per night', from: 'answer' },
+    ]);
+  }
+});
+test('round2.16: even agreeing readers cannot use a quoted budget', async (t) => {
+  for (const words of [
+    'Sam said “Hotel budget 180 EUR.”',
+    "Sam wrote 'Hotel budget 180 EUR.'",
+    '“180 EUR”',
+  ]) {
+    const reading = { [HOTEL]: { is: 'gives', value: '180 EUR' } };
+    const a = await answer(t, 'flight budget', 'money', words, undefined, 'flight', [], [reading, reading]);
+    assert.deepEqual(a.reviewed?.values, []);
+    assert.ok(a.requests.every((r) => !r.includes('180 EUR')));
+  }
+});
