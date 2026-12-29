@@ -1495,6 +1495,127 @@ public struct OwnerSiteFill: Codable, Sendable, Equatable {
   }
 }
 
+/// All of the owner's own work in the background.
+public struct PlanLeaveAll: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "all"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "all", "kind")
+  }
+}
+
+/// One routine.
+public struct PlanLeaveRoutine: Codable, Sendable, Equatable {
+  public let kind: String
+  public var bot: String
+  public var slug: String
+
+  public init(bot: String, slug: String) {
+    self.kind = "automation"
+    self.bot = bot
+    self.slug = slug
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, bot, slug
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "bot", "slug"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "automation", "kind")
+    self.bot = try values.decode(String.self, forKey: .bot)
+    try decoder.require(self.bot.utf16.count <= 64, "bot")
+    self.slug = try values.decode(String.self, forKey: .slug)
+    try decoder.require(self.slug.utf16.count <= 128, "slug")
+  }
+}
+
+/// What may use a plan unasked (R-637, point 3).
+public indirect enum PlanLeaveWork: Codable, Sendable, Equatable {
+  case all(PlanLeaveAll)
+  case automation(PlanLeaveRoutine)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "all": self = .all(try PlanLeaveAll(from: decoder))
+    case "automation": self = .automation(try PlanLeaveRoutine(from: decoder))
+    default: throw decoder.fault("a kind that is not known")
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .all(let value): try value.encode(to: encoder)
+    case .automation(let value): try value.encode(to: encoder)
+    }
+  }
+}
+
+/// Work that the owner did not just begin may use this plan, with so many turns a day (R-637). It replaces the one for the same plan and the same work.
+public struct OwnerPlanLeave: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var account: String
+  public var work: PlanLeaveWork
+  public var turnsPerDay: Int
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, account: String, work: PlanLeaveWork, turnsPerDay: Int) {
+    self.v = 1
+    self.kind = "plan_leave"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.account = account
+    self.work = work
+    self.turnsPerDay = turnsPerDay
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, account, work, turnsPerDay
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "work", "turnsPerDay"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "plan_leave", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.work = try values.decode(PlanLeaveWork.self, forKey: .work)
+    self.turnsPerDay = try values.decode(Int.self, forKey: .turnsPerDay)
+    try decoder.require((1...1000).contains(self.turnsPerDay), "turnsPerDay")
+  }
+}
+
 /// A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.
 public struct OwnerLinkRelay: Codable, Sendable, Equatable {
   public let v: Int
@@ -3220,6 +3341,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case houseRemove(OwnerHouseRemove)
   case houseNoHeat(OwnerHouseNoHeat)
   case linkRelay(OwnerLinkRelay)
+  case planLeave(OwnerPlanLeave)
   case siteFill(OwnerSiteFill)
   case takeover(OwnerTakeover)
   case export(OwnerExport)
@@ -3249,6 +3371,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
+    case "plan_leave": self = .planLeave(try OwnerPlanLeave(from: decoder))
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
     case "export": self = .export(try OwnerExport(from: decoder))
@@ -3280,6 +3403,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .houseRemove(let value): try value.encode(to: encoder)
     case .houseNoHeat(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
+    case .planLeave(let value): try value.encode(to: encoder)
     case .siteFill(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)
     case .export(let value): try value.encode(to: encoder)

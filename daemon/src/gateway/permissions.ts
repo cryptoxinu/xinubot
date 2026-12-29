@@ -178,6 +178,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /models/automatic': 'write',
   'POST /models/allow': 'write',
   'GET /models/doors': 'read',
+  'GET /models/leaves': 'read',
+  'PUT /models/leaves': 'key',
+  'POST /models/leaves/less': 'write',
   // A command line opens the way to a plan alone, and none to a key: `SignIns.open`.
   'POST /models/doors/{id}': 'setup',
   'POST /models/sign-ins/{id}': 'setup',

@@ -9744,6 +9744,85 @@ public struct ModelDoor: Codable, Sendable, Equatable {
   }
 }
 
+/// Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing.
+public struct ModelLeave: Codable, Sendable, Equatable {
+  public var work: PlanLeaveWork
+  public var name: String?
+  public var turnsPerDay: Int
+  public var usedToday: Int
+
+  public init(work: PlanLeaveWork, name: String? = nil, turnsPerDay: Int, usedToday: Int) {
+    self.work = work
+    self.name = name
+    self.turnsPerDay = turnsPerDay
+    self.usedToday = usedToday
+  }
+}
+
+/// A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now.
+public struct ModelLeavePlan: Codable, Sendable, Equatable {
+  public var account: AccountId
+  public var name: String
+  public var label: String
+  public var says: String
+  public var next: String?
+  public var not: String?
+  public var leaves: [ModelLeave]
+
+  public init(account: AccountId, name: String, label: String, says: String, next: String? = nil, not: String? = nil, leaves: [ModelLeave]) {
+    self.account = account
+    self.name = name
+    self.label = label
+    self.says = says
+    self.next = next
+    self.not = not
+    self.leaves = leaves
+  }
+}
+
+/// A routine that can be allowed by itself.
+public struct ModelLeaveRoutine: Codable, Sendable, Equatable {
+  public var bot: String
+  public var slug: String
+  public var name: String
+
+  public init(bot: String, slug: String, name: String) {
+    self.bot = bot
+    self.slug = slug
+    self.name = name
+  }
+}
+
+/// `suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again.
+public struct ModelLeavesAnswer: Codable, Sendable, Equatable {
+  public var plans: [ModelLeavePlan]
+  public var routines: [ModelLeaveRoutine]
+  public var suggested: Int
+  public var newDayAt: Millis
+
+  public init(plans: [ModelLeavePlan], routines: [ModelLeaveRoutine], suggested: Int, newDayAt: Millis) {
+    self.plans = plans
+    self.routines = routines
+    self.suggested = suggested
+    self.newDayAt = newDayAt
+  }
+}
+
+/// Fewer turns than were signed, or with 0 none any more: that needs no signature.
+public struct ModelLeaveLessRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var account: AccountId
+  public var work: PlanLeaveWork
+  public var turnsPerDay: Int
+
+  public init(clientOpId: ClientOpId, account: AccountId, work: PlanLeaveWork, turnsPerDay: Int) {
+    self.clientOpId = clientOpId
+    self.account = account
+    self.work = work
+    self.turnsPerDay = turnsPerDay
+  }
+}
+
 public struct ModelDoorsAnswer: Codable, Sendable, Equatable {
   public var signIns: [ModelSignIn]
   public var doors: [ModelDoor]
@@ -12103,6 +12182,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/models/picker", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/models/automatic", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/models/allow", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/models/leaves", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/models/leaves", auth: .device, approvalKey: ["plan_leave"], mutation: true, transient: false),
+    Route(method: "POST", path: "/models/leaves/less", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/models/doors", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/models/doors/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/models/sign-ins/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

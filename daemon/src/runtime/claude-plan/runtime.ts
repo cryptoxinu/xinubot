@@ -56,7 +56,14 @@ import type { PictureReader } from '../picture-reader.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
-import { type AdmitDeps, type LeaveDecision, type TurnFacts, admit, needsLeave } from './admission.ts';
+import {
+  type AdmitCode,
+  type AdmitDeps,
+  type LeaveDecision,
+  type TurnFacts,
+  admit,
+  needsLeave,
+} from './admission.ts';
 import type { LeaveRefusal, PlanLeaves, ReservedTurn } from '../plan-leaves.ts';
 import { accountDiffers } from './billing.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
@@ -291,6 +298,13 @@ function leaveRefusal(refused: LeaveRefusal): string {
       return 'this turn was already sent on the plan';
   }
 }
+
+/** The mark `leave` tells the worker that the next model may go on, as nothing was sent (R-718). */
+const refusedByLeave = (refused: LeaveRefusal): ErrorBody =>
+  bodyOf('provider_not_allowed', leaveRefusal(refused), { leave: refused });
+const BY_LEAVE: ReadonlySet<AdmitCode> = new Set(['no_leave', 'share_used']);
+const refusal = ({ code, reason }: { code: AdmitCode; reason: string }): ErrorBody =>
+  bodyOf('provider_not_allowed', reason, BY_LEAVE.has(code) ? { leave: code } : undefined);
 
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
@@ -540,7 +554,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   /** Reserves the plan turn for a non-exempt run. Null to go on; a done event when no leave covers it now. */
-  #reservePlan(ctx: RunContext, turn: Turn): RuntimeEvent | null {
+  #reservePlan(ctx: RunContext, turn: Turn): Extract<RuntimeEvent, { type: 'done' | 'waiting' }> | null {
     const leaves = this.#deps.planLeaves;
     const exempt = isOwnersTurn(ctx.run);
     if (leaves === undefined || exempt) return null;
@@ -555,11 +569,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
       this.#planTurn = res.turn;
       return null;
     }
-    return {
-      type: 'done',
-      reason: 'error',
-      error: bodyOf('provider_not_allowed', leaveRefusal(res.refused)),
-    };
+    return this.#noTurn(ctx, res.refused);
+  }
+
+  /** No turn by the leave. While the owner is on the plan the run waits for it, else its next model goes on (R-718). */
+  #noTurn(ctx: RunContext, refused: LeaveRefusal): Extract<RuntimeEvent, { type: 'done' | 'waiting' }> {
+    const busy = refused === 'waits' ? this.#planBusyWait(ctx) : null;
+    return busy ?? { type: 'done', reason: 'error', error: refusedByLeave(refused) };
   }
 
   /**
@@ -571,7 +587,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
    * the owner writes in its thread. A total deadline counted from its FIRST wait, never renewed across the running
    * interludes between waits, sends it down its chain this turn instead (never `out_of_budget`). Null: go on as usual.
    */
-  #planBusyWait(ctx: RunContext): RuntimeEvent | null {
+  #planBusyWait(ctx: RunContext): Extract<RuntimeEvent, { type: 'done' | 'waiting' }> | null {
     const leaves = this.#deps.planLeaves;
     // A turn already holding its reservation proceeds; an exempt owner turn and a foreign-origin run never wait on a leave.
     if (leaves === undefined || this.#planTurn !== null || isOwnersTurn(ctx.run)) return null;
@@ -586,7 +602,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // under him: it drops the mark and falls to its chain this turn — the next model, or an end with the reason on an
       // empty chain (`provider_not_allowed`, never `out_of_budget`), not a reservation beside the owner.
       leaves.dropWait(ctx.run.id);
-      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal('waits')) };
+      return { type: 'done', reason: 'error', error: refusedByLeave('waits') };
     }
     return { type: 'waiting', needs: 'limit', stepId: ctx.run.id, ref: PLAN_BUSY, expiresAt: until };
   }
@@ -604,8 +620,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // Attendance, the space policy and billing can change between turns, so admission runs on every turn (A4, A7).
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
     if (!decision.ok) {
-      ctx.commit((t) => input.take(t));
-      yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+      // For want of a turn by the leave the next model goes on, so what came for the run stays there for that one.
+      const isLeaves = BY_LEAVE.has(decision.code);
+      if (!isLeaves) ctx.commit((t) => input.take(t));
+      yield { type: 'done', reason: 'error', error: refusal(decision) };
       return;
     }
 
@@ -722,7 +740,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       const after = admit(this.#factsFor(ctx), this.#deps.admit);
       if (!after.ok) {
         this.#close(turn, 'failed', null);
-        yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', after.reason) };
+        yield { type: 'done', reason: 'error', error: refusal(after) };
         return;
       }
       const reserved = this.#reserve(turn);
@@ -762,7 +780,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         );
         const held = this.#heldBack(ctx, signal);
         if (held !== null) {
-          this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
+          this.#close(turn, held.type === 'done' && held.reason === 'interrupted' ? 'done' : 'failed', null);
           // It does not know what was not sent, so the next turn hands the conversation over anew.
           await this.#closeSession();
           yield held;
@@ -839,11 +857,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   /** Pictures take a while to read, in which the owner may have said stop or changed what this provider may get. */
-  #heldBack(ctx: RunContext, signal: AbortSignal): Extract<RuntimeEvent, { type: 'done' }> | null {
+  #heldBack(
+    ctx: RunContext,
+    signal: AbortSignal,
+  ): Extract<RuntimeEvent, { type: 'done' | 'waiting' }> | null {
     if (signal.aborted) return { type: 'done', reason: 'interrupted' };
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
-    if (!decision.ok)
-      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+    if (!decision.ok) return { type: 'done', reason: 'error', error: refusal(decision) };
     // The durable mark, right before the prompt leaves (R-637 point 6): it looks once more and only then may the prompt
     // go out. A leave taken back, narrowed below what is used, or a sign-in that is another account by now sends nothing.
     if (this.#planTurn !== null) {
@@ -853,11 +873,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       if ('refused' in marked) {
         if (marked.refused === 'waits') this.#deps.planLeaves?.release(this.#planTurn.id);
         this.#planTurn = null;
-        return {
-          type: 'done',
-          reason: 'error',
-          error: bodyOf('provider_not_allowed', leaveRefusal(marked.refused)),
-        };
+        return this.#noTurn(ctx, marked.refused);
       }
       this.#planSent = true;
     }

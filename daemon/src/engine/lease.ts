@@ -26,6 +26,7 @@ import {
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
+import { PLAN_BUSY } from './plan-busy.ts';
 import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
@@ -254,7 +255,9 @@ export class Workers {
     const now = this.#e.clock.now();
     if (isAskedToGoOn(t, w)) return wordToGoOn(t, run, by, now);
     if (w.needs === 'owner_takeover') return run.lane;
-    return laneAfterBreak(t, run, { lane: run.lane, now, since: waitsSince(t, run.id) });
+    // What waited for a plan may have begun without one, when the share of that day was used up already (R-718).
+    const lane = w.needs === 'limit' && w.ref === PLAN_BUSY ? 'runtime' : run.lane;
+    return laneAfterBreak(t, run, { lane, now, since: waitsSince(t, run.id) });
   }
 
   /**

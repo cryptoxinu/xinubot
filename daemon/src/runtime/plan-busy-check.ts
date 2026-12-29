@@ -21,6 +21,12 @@ declare module '../host.ts' {
   interface PortMap {
     /** The engine asks this at a wait's end so it ends the wait on the same terms the gate began it on (R-637 point 5). */
     planBusyQueued: (r: Pick<Tx, 'prepare'>, account: string, exceptRunId: string) => boolean;
+    /** Whether the share of the day is still used up for a run that waits for the next one (R-718). */
+    planShareUsed: (
+      r: Pick<Tx, 'prepare'>,
+      run: { id: string; attended: boolean },
+      account: string,
+    ) => boolean;
   }
 }
 

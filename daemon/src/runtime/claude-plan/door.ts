@@ -55,6 +55,8 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
       ask: 'The use of my chats for training is off in my Claude account',
       where: 'It is a switch in the settings of claude.ai, among those for privacy. Only you can see it.',
     },
+    unasked:
+      "Anthropic's terms bar automated access unless it expressly allows it, and it has not said so for a scheduler like this one. It could limit or close your Claude account. An API key has no such doubt.",
   };
 }
 

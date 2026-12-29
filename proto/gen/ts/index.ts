@@ -557,6 +557,34 @@ export interface OwnerSiteFill {
   keep: boolean;
 }
 
+/** All of the owner's own work in the background. */
+export interface PlanLeaveAll {
+  kind: "all";
+}
+
+/** One routine. */
+export interface PlanLeaveRoutine {
+  kind: "automation";
+  bot: string;
+  slug: string;
+}
+
+/** What may use a plan unasked (R-637, point 3). */
+export type PlanLeaveWork = PlanLeaveAll | PlanLeaveRoutine;
+
+/** Work that the owner did not just begin may use this plan, with so many turns a day (R-637). It replaces the one for the same plan and the same work. */
+export interface OwnerPlanLeave {
+  v: 1;
+  kind: "plan_leave";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  work: PlanLeaveWork;
+  turnsPerDay: number;
+}
+
 /** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
 export interface OwnerLinkRelay {
   v: 1;
@@ -968,7 +996,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerPlanLeave | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -6842,6 +6870,48 @@ export interface ModelDoor {
   address?: string;
 }
 
+/** Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing. */
+export interface ModelLeave {
+  work: PlanLeaveWork;
+  name?: string;
+  turnsPerDay: number;
+  usedToday: number;
+}
+
+/** A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now. */
+export interface ModelLeavePlan {
+  account: AccountId;
+  name: string;
+  label: string;
+  says: string;
+  next?: string;
+  not?: string;
+  leaves: ModelLeave[];
+}
+
+/** A routine that can be allowed by itself. */
+export interface ModelLeaveRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+}
+
+/** `suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again. */
+export interface ModelLeavesAnswer {
+  plans: ModelLeavePlan[];
+  routines: ModelLeaveRoutine[];
+  suggested: number;
+  newDayAt: Millis;
+}
+
+/** Fewer turns than were signed, or with 0 none any more: that needs no signature. */
+export interface ModelLeaveLessRequest {
+  clientOpId: ClientOpId;
+  account: AccountId;
+  work: PlanLeaveWork;
+  turnsPerDay: number;
+}
+
 export interface ModelDoorsAnswer {
   signIns: ModelSignIn[];
   doors: ModelDoor[];
@@ -9408,6 +9478,9 @@ export const ROUTES = {
   "GET /models/picker": {"method":"GET","path":"/models/picker","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/automatic": {"method":"POST","path":"/models/automatic","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/allow": {"method":"POST","path":"/models/allow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/leaves": {"method":"GET","path":"/models/leaves","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /models/leaves": {"method":"PUT","path":"/models/leaves","auth":"device","approvalKey":["plan_leave"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /models/leaves/less": {"method":"POST","path":"/models/leaves/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /models/doors": {"method":"GET","path":"/models/doors","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/doors/{id}": {"method":"POST","path":"/models/doors/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/sign-ins/{id}": {"method":"POST","path":"/models/sign-ins/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

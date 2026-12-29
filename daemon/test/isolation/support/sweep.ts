@@ -175,6 +175,7 @@ const SIGNED: Record<Own, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  plan_leave: { account: 'acc_01JZ0000000000000000000000', work: { kind: 'all' }, turnsPerDay: 20 },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
   site_fill: {
     ...{

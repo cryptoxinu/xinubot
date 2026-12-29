@@ -123,6 +123,11 @@ export interface Automations {
   onEnded(fn: OnAutomationEnded): void;
   /** The version that waits for the owner, if `shows` its talk, or else the one in force. */
   latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null;
+  /**
+   * The routines that the owner can let use a plan by themselves (R-718): in force, asking a model, and the owner's own
+   * work, which one that somebody else's mail or call begins is not. Only those whose talks `shows` lets through.
+   */
+  ownOnes(r: Reader, shows: ShowsTalk): { bot: string; slug: string; name: string }[];
   /** The owner changes one thing of that version. */
   edit(
     t: Tx,
@@ -190,6 +195,17 @@ export class Versions implements Automations, AutomationDigests {
     this.#proposals = o.proposals;
     this.#holds = o.holds;
     this.#tools = o.tools;
+  }
+
+  ownOnes(r: Reader, shows: ShowsTalk): { bot: string; slug: string; name: string }[] {
+    return automationsWhere(r, 'TRUE').flatMap((s) => {
+      const { bot, slug } = s;
+      if (![s.threadId, s.originThread].every((x) => x === null || shows(x))) return [];
+      const a = inForce(this.#p, r, { bot, slug });
+      if (a === null || isOurs(a) || originOf(causeOf(a.trigger)) !== 'owner') return [];
+      const asks = a.prompt !== undefined || a.budget.perDayMicro > 0;
+      return asks ? [{ bot, slug, name: a.name }] : [];
+    });
   }
 
   onEnded(fn: OnAutomationEnded): void {

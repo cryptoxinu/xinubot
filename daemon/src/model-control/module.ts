@@ -17,6 +17,7 @@ import { answeredBy, shownName } from './automatic-words.ts';
 import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
 import { chosenAt } from './chosen-at.ts';
+import { mountLeaveRoutes } from './leaves.ts';
 import { registerModelCard } from './for-bots.ts';
 import { namedOfSignIns } from './disowned.ts';
 import { Places } from './places.ts';
@@ -138,6 +139,12 @@ export function modelControlModule(): DaemonModule {
         log: () => h.log,
         plansKnown,
       });
+      mountLeaveRoutes({
+        ...{ clock, control, facts: need, resolver, planLeaves, plansKnown },
+        automations: () => h.optional('automations'),
+        isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        wake: () => h.optional('signals')?.limitChanged(),
+      });
       mountProgramRoutes({ plansKnown, audit: () => h.optional('audit') });
       registerConnectionSource(
         'provider',
@@ -152,6 +159,7 @@ export function modelControlModule(): DaemonModule {
         d.onDisowned((t, gone) => [
           ...changes.takeBack(t, gone),
           ...takeBackBounds(t, gone, clock.now()),
+          ...planLeaves.takeBackIn(t, gone.devices),
           ...namedOfSignIns(t, gone.devices),
         ]),
       );

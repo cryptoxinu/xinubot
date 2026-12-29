@@ -315,6 +315,19 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+good(
+  'owner, a plan for all work in the background',
+  'OwnerBody',
+  owner('plan_leave', { account: id('acc'), work: { kind: 'all' }, turnsPerDay: 20 }),
+);
+good(
+  'owner, a plan for one routine',
+  'OwnerBody',
+  owner('plan_leave', {
+    ...{ account: id('acc'), turnsPerDay: 5 },
+    work: { kind: 'automation', bot: 'xinu', slug: 'morning' },
+  }),
+);
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',

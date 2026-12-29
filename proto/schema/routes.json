@@ -2763,7 +2763,16 @@
     "EntityPerson": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entityId", "kind", "name", "audience", "audienceConfirmed", "voicePin", "handles", "state"],
+      "required": [
+        "entityId",
+        "kind",
+        "name",
+        "audience",
+        "audienceConfirmed",
+        "voicePin",
+        "handles",
+        "state"
+      ],
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "kind": { "const": "person" },
@@ -3476,7 +3485,10 @@
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
         },
-        "why": { "description": "What it waits for, or why it did not begin: a whole sentence.", "type": "string" }
+        "why": {
+          "description": "What it waits for, or why it did not begin: a whole sentence.",
+          "type": "string"
+        }
       }
     },
     "AutomationModel": {
@@ -4079,7 +4091,10 @@
       "required": ["gone"],
       "properties": {
         "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 },
-        "stale": { "description": "true: it was made from an older list, and nothing of it counts.", "type": "boolean" }
+        "stale": {
+          "description": "true: it was made from an older list, and nothing of it counts.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmReport": {
@@ -4089,7 +4104,11 @@
       "required": ["firingId", "command", "rev", "state"],
       "properties": {
         "firingId": { "type": "string", "maxLength": 300 },
-        "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
+        "command": {
+          "description": "The number of the command that it comes from.",
+          "type": "integer",
+          "minimum": 0
+        },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
         "reason": { "type": "string", "enum": ["limit", "failed"] }
@@ -4353,7 +4372,12 @@
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
-        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+        "conversation": {
+          "type": "string",
+          "pattern": "^[CDG][A-Z0-9]{1,30}$",
+          "maxLength": 31,
+          "examples": ["C0TEAM"]
+        }
       }
     },
     "ConnectionStep": {
@@ -4982,6 +5006,68 @@
         "address": { "type": "string" }
       }
     },
+    "ModelLeave": {
+      "description": "Work in the background that may use a plan, as the owner has signed it (R-637). `turnsPerDay` 0: it stands and allows nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work", "turnsPerDay", "usedToday"],
+      "properties": {
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "name": { "description": "Of the one routine, as its owner knows it.", "type": "string" },
+        "turnsPerDay": { "type": "integer", "minimum": 0 },
+        "usedToday": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ModelLeavePlan": {
+      "description": "A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "name", "label", "says", "leaves"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "says": { "type": "string" },
+        "next": { "type": "string" },
+        "not": { "type": "string" },
+        "leaves": { "type": "array", "items": { "$ref": "#/$defs/ModelLeave" } }
+      }
+    },
+    "ModelLeaveRoutine": {
+      "description": "A routine that can be allowed by itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "name"],
+      "properties": {
+        "bot": { "type": "string" },
+        "slug": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+    "ModelLeavesAnswer": {
+      "description": "`suggested`: the turns a day that the sheet offers first. `newDayAt`: when what is used counts from nothing again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plans", "routines", "suggested", "newDayAt"],
+      "properties": {
+        "plans": { "type": "array", "items": { "$ref": "#/$defs/ModelLeavePlan" } },
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/ModelLeaveRoutine" } },
+        "suggested": { "type": "integer", "minimum": 1 },
+        "newDayAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ModelLeaveLessRequest": {
+      "description": "Fewer turns than were signed, or with 0 none any more: that needs no signature.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "account", "work", "turnsPerDay"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "turnsPerDay": { "type": "integer", "minimum": 0, "maximum": 1000 }
+      }
+    },
     "ModelDoorsAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -5544,7 +5630,11 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "title": { "type": "string", "maxLength": 200 },
-        "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "helper.json#/$defs/VaultFieldName" },
+          "maxItems": 40
+        },
         "held": { "type": "boolean" },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
@@ -6214,7 +6304,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "version": { "type": "integer", "minimum": 1 },
-        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "field": {
+          "type": "string",
+          "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$",
+          "maxLength": 40,
+          "examples": ["do.0"]
+        },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
@@ -7166,6 +7261,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/ModelAllowRequest" },
       "response": { "$ref": "#/$defs/ModelAllowAnswer" }
+    },
+    "GET /models/leaves": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
+    "PUT /models/leaves": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["plan_leave"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
+    },
+    "POST /models/leaves/less": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelLeaveLessRequest" },
+      "response": { "$ref": "#/$defs/ModelLeavesAnswer" }
     },
     "GET /models/doors": {
       "auth": "device",

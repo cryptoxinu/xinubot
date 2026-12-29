@@ -233,6 +233,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
           where:
             'It is a switch with that name in the settings of ChatGPT, among the controls for your data. The same place holds for its website and its app. Only you can see it, so your word counts.',
         },
+        unasked:
+          'OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account.',
       });
     },
     async work(h, t) {

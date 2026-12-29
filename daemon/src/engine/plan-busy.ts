@@ -6,6 +6,9 @@
  * once if the owner writes in its thread (that resume is the ordinary owner-message one, not handled here); and a total
  * deadline from its FIRST wait — never renewed across the running interludes between waits — sends it down its chain.
  *
+ * The same wait serves a run whose share of the day is used up while no other model may take over (R-718): its row says
+ * when the next day begins (`opens_at`), and until then it waits for that and not for the owner.
+ *
  * These are pure SQL over the rows, shared by the plan runtime (which refuses a reservation with `waits` and records the
  * first wait) and the lease engine (which decides when the wait has ended). The sign-in a run's chosen way resolved to is
  * read from `runs.plan_account`, stamped at the choice, so this never derives it from settings that may have changed.
@@ -76,14 +79,29 @@ export function queuedOwnerOn(
 }
 
 /** Records that a run has first waited on a sign-in, keeping the earliest time; a later wait of the same run is a no-op
- * so the deadline is never renewed. Returns the first-wait time the deadline counts from. */
+ * so the deadline is never renewed. One that has waited for its share begins anew. Returns the first-wait time the
+ * deadline counts from. */
 export function beginPlanWait(t: Tx, runId: string, account: string, now: number): number {
   t.prepare(
-    'INSERT INTO plan_waits (run_id, account_id, created_at) VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING',
+    `INSERT INTO plan_waits (run_id, account_id, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (run_id) DO UPDATE SET account_id = excluded.account_id, created_at = excluded.created_at,
+         opens_at = NULL WHERE opens_at IS NOT NULL`,
   ).run([runId, account, now]);
   return Number(
     t.prepare('SELECT created_at AS since FROM plan_waits WHERE run_id = ?').get([runId])?.['since'] ?? now,
   );
+}
+
+/** The run waits for the next day, as the share of this one is used up (R-718). */
+export function beginShareWait(
+  t: Tx,
+  w: { runId: string; account: string; now: number; opensAt: number },
+): void {
+  t.prepare(
+    `INSERT INTO plan_waits (run_id, account_id, created_at, opens_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (run_id) DO UPDATE SET account_id = excluded.account_id, created_at = excluded.created_at,
+         opens_at = excluded.opens_at`,
+  ).run([w.runId, w.account, w.now, w.opensAt]);
 }
 
 /** When a run first waited on its sign-in, or null if it never did. */
@@ -107,7 +125,7 @@ export function oldestWaiterOn(r: Pick<Tx, 'prepare'>, account: string): string 
   const row = r
     .prepare(
       `SELECT w.run_id AS id FROM plan_waits w JOIN runs r ON r.id = w.run_id
-         WHERE w.account_id = ? AND r.state = 'needs_owner' AND r.wait_ref = ? ORDER BY w.rowid LIMIT 1`,
+         WHERE w.account_id = ? AND w.opens_at IS NULL AND r.state = 'needs_owner' AND r.wait_ref = ? ORDER BY w.rowid LIMIT 1`,
     )
     .get([account, PLAN_BUSY]);
   return row === undefined ? null : String(row['id']);
@@ -124,13 +142,32 @@ export function oldestWaiterOn(r: Pick<Tx, 'prepare'>, account: string): string 
  * owner's own way (R-637 point 5). Without `queued` here the wait would end on narrower terms than it began on, and a
  * queued owner message would wake the parked run, be refused, park it again, loop at the lease loop's pace — the flap.
  * `queued` is injected (the engine takes no model nor settings dependency of its own); absent, only `ownerBusyOn` holds.
+ *
+ * One that waits for its share goes on when the next day begins, or as soon as `usedUp` says no: the owner has allowed
+ * more turns, or has taken the leave back, and then the run hears that.
  */
 export function planBusyEnd(
   r: Pick<Tx, 'prepare'>,
-  run: Pick<Run, 'id' | 'waitUntil'>,
+  run: Pick<Run, 'id' | 'waitUntil' | 'attended'>,
   now: number,
-  queued?: (r: Pick<Tx, 'prepare'>, account: string, exceptRunId: string) => boolean,
+  {
+    queued,
+    usedUp,
+  }: {
+    queued?: ((r: Pick<Tx, 'prepare'>, account: string, exceptRunId: string) => boolean) | undefined;
+    usedUp?:
+      ((r: Pick<Tx, 'prepare'>, run: Pick<Run, 'id' | 'attended'>, account: string) => boolean) | undefined;
+  } = {},
 ): ResumedBy | null {
+  const share = r
+    .prepare(
+      'SELECT account_id AS a, opens_at AS at FROM plan_waits WHERE run_id = ? AND opens_at IS NOT NULL',
+    )
+    .get([run.id]);
+  if (share !== undefined) {
+    const isOpen = now >= Number(share['at']) || usedUp?.(r, run, String(share['a'])) === false;
+    return isOpen ? 'limit' : null;
+  }
   const since = planWaitSince(r, run.id) ?? (run.waitUntil ?? now) - PLAN_BUSY_WAIT_MS;
   if (now >= since + PLAN_BUSY_WAIT_MS) return 'limit';
   const account = accountWaitedOn(r, run.id);

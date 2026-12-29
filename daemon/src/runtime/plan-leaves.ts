@@ -21,11 +21,18 @@
 import { randomUUID } from 'node:crypto';
 import type { SignInCard } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
-import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
-import { beginPlanWait, dropPlanWait, ownerBusyOn } from '../engine/plan-busy.ts';
+import { openPeriods, periodAt, periodsNow, timeFor } from '../engine/periods.ts';
+import {
+  PLAN_BUSY_WAIT_MS,
+  beginPlanWait,
+  beginShareWait,
+  dropPlanWait,
+  ownerBusyOn,
+} from '../engine/plan-busy.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { XinuError } from '../errors.ts';
 
 /**
  * Why a leave does not cover a turn now. `waits`: the owner is being answered (it retries, it is not given back).
@@ -91,9 +98,20 @@ const WHY: Readonly<Record<EndCause, string>> = {
   vendor: 'the plan would not cover it',
   sign_in: 'this plan sign-in is gone',
 };
+/** The code of the one card that says for a sign-in that work waits for the next day (R-718). */
+const USED_UP_CODE = (account: string): string => `plan_share_used:${account}`;
+/** What a leave of the owner's allows, as the page of the models shows it. */
+export interface LeaveNow {
+  account: string;
+  /** `all` or `<bot>/<slug>`. */
+  work: string;
+  turnsPerDay: number;
+  usedToday: number;
+}
+
 /** The sentence folded into an open sign-in card (exception b) rather than posting a card of its own. */
 const ALSO_STOPPED =
-  ' Work Xinu Bot did for you on this plan without you has stopped too; sign a new leave to let it run again.';
+  ' Work Xinu Bot did for you on this plan without you has stopped too; allow it again on the Models page to let it run.';
 
 /**
  * Tell the owner, once for a sign-in, that work Xinu Bot did for them on this plan without them has stopped and how to
@@ -116,15 +134,35 @@ export function notePlanLeaveStopped(t: Tx, account: string, cause: EndCause): v
       t.updateCard(String(signIn['id']), { body: { ...body, reason: body.reason + ALSO_STOPPED } });
     return;
   }
-  const open = t
+  if (isOpen(t, STOPPED_CODE(account))) return;
+  putNotice(t, {
+    code: STOPPED_CODE(account),
+    text: `Work Xinu Bot did for you on this plan without you has stopped, because ${WHY[cause]}. Allow it again on the Models page to let it run.`,
+  });
+}
+
+/** Whether a card with this code is open. */
+const isOpen = (t: Tx, code: string): boolean =>
+  t
     .prepare(
       "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? LIMIT 1",
     )
-    .get([STOPPED_CODE(account)]);
-  if (open !== undefined) return;
+    .get([code]) !== undefined;
+function closeNotice(t: Tx, code: string): void {
+  const open = t
+    .prepare(
+      "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+    )
+    .all([code]);
+  for (const { id } of open) t.updateCard(String(id), { state: 'superseded' });
+}
+/** Says once for a sign-in that its turns of today are used up and that the work goes on by itself. */
+function noteUsedUp(t: Tx, account: string): void {
+  if (isOpen(t, USED_UP_CODE(account))) return;
+  const label = t.prepare('SELECT label FROM accounts WHERE id = ?').get([account])?.['label'];
   putNotice(t, {
-    code: STOPPED_CODE(account),
-    text: `Work Xinu Bot did for you on this plan without you has stopped, because ${WHY[cause]}. Sign a new leave on this sign-in to let it run again.`,
+    code: USED_UP_CODE(account),
+    text: `Work in the background has used its turns for today on “${String(label ?? 'your plan')}”, and no other model may take over. It goes on by itself when the next day begins. To let it go on now, allow more turns on the Models page.`,
   });
 }
 
@@ -329,6 +367,8 @@ export class PlanLeaves {
       if (this.#usedToday(t, input.account, work, day.name) >= leave.turnsADay)
         return { refused: 'share_used' };
 
+      // It goes on, so what said that it waits is over.
+      closeNotice(t, USED_UP_CODE(input.account));
       const id = `plt_${randomUUID()}`;
       const automation = o.automation === null ? null : `${o.bot}/${o.automation}`;
       const at = this.#clock.now();
@@ -472,23 +512,122 @@ export class PlanLeaves {
     endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), work: `${bot}/${slug}` });
   }
 
-  /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */
-  grant(o: {
-    account: string;
-    /** `all` or `<bot>/<slug>`. */
-    work: string;
-    turnsPerDay: number;
-    mandateId?: string;
-  }): string {
+  /** Writes a signed leave, in its own transaction. */
+  grant(o: { account: string; work: string; turnsPerDay: number; mandateId?: string }): string {
+    return this.#store().tx((t) => this.grantIn(t, o));
+  }
+
+  /**
+   * Writes a leave that the owner has signed (the route behind the sheet has verified the body). The one before it for the
+   * same sign-in and the same work ends with it, as `look` counts every live one and a larger old one would go on. What
+   * the day has used already stays used (point 7).
+   */
+  grantIn(
+    t: Tx,
+    o: {
+      account: string;
+      /** `all` or `<bot>/<slug>`. */
+      work: string;
+      turnsPerDay: number;
+      mandateId?: string;
+      /** The device whose key signed it. */
+      by?: string;
+    },
+  ): string {
+    const id = `pll_${randomUUID()}`;
+    const now = this.#clock.now();
+    const mandate = o.mandateId ?? null;
+    t.prepare(
+      `UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner'
+         WHERE account_id = ? AND work = ? AND mandate_id IS ? AND ended_at IS NULL`,
+    ).run([now, o.account, o.work, mandate]);
+    t.prepare(
+      `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at, signed_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([id, o.account, o.work, o.turnsPerDay, mandate, now, now, o.by ?? null]);
+    closeNotice(t, USED_UP_CODE(o.account));
+    closeNotice(t, STOPPED_CODE(o.account));
+    return id;
+  }
+
+  /** Fewer turns than were signed, or with 0 none any more, which needs no signature (point 3). */
+  narrowIn(t: Tx, o: { account: string; work: string; turnsPerDay: number }): void {
+    const leave = this.#leaveForScope(t, o.account, o.work);
+    // It is taken back already, by another device or by an end of its own.
+    if (leave === null && o.turnsPerDay === 0) return;
+    if (leave === null) throw new XinuError('not_found', 'nothing is allowed there any more');
+    if (o.turnsPerDay > leave.turnsADay)
+      throw new XinuError('needs_approval', 'more turns than were signed need the signature of the owner');
+    if (o.turnsPerDay === 0)
+      endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), account: o.account, work: o.work });
+    else t.prepare('UPDATE plan_leaves SET turns_a_day = ? WHERE id = ?').run([o.turnsPerDay, leave.id]);
+  }
+
+  /** What stands for each sign-in by the owner's own signature on the page of the models, all of their work first. */
+  standing(r: Reader): LeaveNow[] {
+    const { day } = periodsNow(r, this.#clock.now());
+    return r
+      .prepare(
+        `SELECT account_id AS acc, work, turns_a_day AS turns FROM plan_leaves
+           WHERE ended_at IS NULL AND mandate_id IS NULL ORDER BY work <> 'all', signed_at, rowid`,
+      )
+      .all()
+      .map((row) => {
+        const [account, work] = [String(row['acc']), String(row['work'])];
+        const usedToday = this.#usedToday(r, account, work, day.name);
+        return { account, work, turnsPerDay: Number(row['turns']), usedToday };
+      });
+  }
+
+  /**
+   * Whether a leave of the owner's covers this run on this sign-in and allows it nothing more today. Null: it has turns
+   * left, or none covers it. A day in doubt counts as used up (point 8). `opensAt`: when the next day begins.
+   */
+  usedUp(r: Reader, run: { id: string; attended: boolean }, account: string): { opensAt: number } | null {
+    const o = this.#originRun(r, run.id);
+    if (o === null || o.origin !== 'owner') return null;
+    const now = this.#clock.now();
+    const day = periodAt(r, 'day', timeFor(r, now, run.attended));
+    const found = this.#governing(r, o, account);
+    if (found === null || found.leave.turnsADay === 0) return null;
+    if (day.unsure === null && this.#usedToday(r, account, found.work, day.name) < found.leave.turnsADay)
+      return null;
+    // The clock may be in doubt for longer than the day by it lasts, and then it is looked at again now and then.
+    return { opensAt: Math.max(day.to, now + PLAN_BUSY_WAIT_MS) };
+  }
+
+  /**
+   * No model is left for this run but a plan that it may use and that it cannot have now (R-718): the owner is still on it,
+   * or its share of today is used up. It waits, and of the second the owner is told once. `accounts`: the plans that it may
+   * ask, in their order. Null: it waits for none of them.
+   */
+  waitForPlan(run: { id: string; attended: boolean }, accounts: readonly string[]): { until: number } | null {
+    const busy = accounts.find((a) => this.probe(run, a) && this.ownerBusy(a, run.id));
+    if (busy !== undefined) return { until: this.beginWait(run.id, busy) + PLAN_BUSY_WAIT_MS };
     return this.#store().tx((t) => {
-      const id = `pll_${randomUUID()}`;
-      const now = this.#clock.now();
-      t.prepare(
-        `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run([id, o.account, o.work, o.turnsPerDay, o.mandateId ?? null, now, now]);
-      return id;
+      for (const account of accounts) {
+        const used = this.usedUp(t, run, account);
+        if (used === null) continue;
+        const { opensAt } = used;
+        beginShareWait(t, { runId: run.id, account, now: this.#clock.now(), opensAt });
+        noteUsedUp(t, account);
+        return { until: opensAt };
+      }
+      return null;
     });
+  }
+
+  /** Ends what devices that were never the owner's have signed (R-718), and says so in one line. */
+  takeBackIn(t: Tx, devices: readonly string[]): string[] {
+    const ended = t
+      .prepare(
+        `UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner'
+           WHERE ended_at IS NULL AND signed_by IN (SELECT value FROM json_each(?))`,
+      )
+      .run([this.#clock.now(), JSON.stringify(devices)]);
+    return Number(ended.changes) === 0
+      ? []
+      : ['It let work in the background use a plan of yours. That has ended.'];
   }
 
   /** Gives back a still-reserved turn only. A marked turn's prompt is on its way, so it is never released (point 9). */

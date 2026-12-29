@@ -95,6 +95,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // which device it was, as what is done there goes on after the answer.
   'POST /models/automatic': 'kept',
   'POST /models/allow': 'refused',
+  'PUT /models/leaves': 'refused',
+  'POST /models/leaves/less': 'refused',
   'POST /models/doors/{id}': 'refused',
   'POST /models/sign-ins/{id}': 'refused',
   'DELETE /models/sign-ins/{id}': 'refused',

@@ -135,6 +135,24 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       /** Those of its chain that nothing stands against now. One whose sign-ins are all paused names none of them. */
       const openOf = ({ chain, skipped }: Pick<Resolved, 'chain' | 'skipped'>): ModelRef[] =>
         chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
+      /** The plans among the models of a run that nobody waits for, whatever a leave allows them today. */
+      const plansOf = (run: Run): string[] => {
+        const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
+        const { bot, space, threadId, id: runId, budgetMicro } = run;
+        const work = store().readTx((r) =>
+          aloneWork(r, run, run.tier === 'background' ? 'background' : 'talk'),
+        );
+        if (work === null || isOwnersTurn(run)) return [];
+        const where = { bot, space, threadId, runId, alone: { plans: true, budgetMicro } };
+        const found = h.optional('modelChoice')?.resolve(work.role, where, policy);
+        const chain = aloneChain(
+          control(),
+          withSignIns(control(), work.own, space),
+          found?.chain ?? [],
+          () => true,
+        );
+        return [...new Set(chain.filter(canRun).map(signInOf))];
+      };
       const resolvedFor = (run: Run): Resolved | null => {
         // An attended root owner turn always resolves; a run nobody started that way resolves only where a signed leave
         // could cover it (R-637). `isOwnersTurn` is unchanged for its other callers.
@@ -200,6 +218,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
       // this for the queued-owner half of that question (a planner resolve), so a still-queued owner message holds the
       // wait instead of flapping it. One reentrant read, no write and no model call — safe inside the lease engine's tx.
+      h.provide('planShareUsed', (r, run, account) => planLeaves.usedUp(r, run, account) !== null);
       h.provide('planBusyQueued', (r, account, exceptRunId) => planQueuedBusyIn(r, h, account, exceptRunId));
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
       // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.
@@ -221,6 +240,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
           passedPlan,
+          waitsForPlan: (run) => planLeaves.waitForPlan(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),

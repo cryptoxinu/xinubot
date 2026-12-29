@@ -2438,7 +2438,8 @@
           "values": ["owner", "vendor", "sign_in"],
           "mark": "metadata"
         },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "signed_by": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -2469,7 +2470,8 @@
       "columns": {
         "run_id": { "type": "text", "mark": "metadata" },
         "account_id": { "type": "text", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "opens_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["run_id"]
     },
