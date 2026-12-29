@@ -5,6 +5,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import { FORWARDED } from '../memory/pass/own-words.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
@@ -55,6 +56,8 @@ export interface OrderAt {
  * `ownerOrder`, which takes its place. So it knows no more words: what it cannot read for certain is one card, no refusal.
  */
 export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
+  // An app order is read by the policy. Leave the old wording check out of that path.
+  if (requiresProof(r)) return 'perhaps';
   const { said, isAbove } = wordsAround(r, at.runId);
   // All that they typed: a message that also brings a mail along is no plain one.
   const all = isAbove ? '' : ownWords(r, at.runId);
@@ -124,7 +127,7 @@ function isPlainOrder(house: House, r: Reader, said: string, { part, ability, va
   );
 }
 /** One order is one act: what this order has asked of the thing already is not asked of it again by itself. */
-function isCarriedOut(r: Reader, runId: string, { part, ability, value }: Target): boolean {
+export function isCarriedOut(r: Reader, runId: string, { part, ability, value }: Target): boolean {
   return r
     .prepare(
       `SELECT ability, value_to FROM house_log WHERE part_id = ?2 AND ability = ?3

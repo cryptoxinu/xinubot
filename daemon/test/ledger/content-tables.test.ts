@@ -111,6 +111,10 @@ const GOES: Record<string, Record<string, string>> = {
   'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
     wishes: 'tool operation',
   },
+  'who tried (R-704, in the list of rows of L12)': { owner_attempts: 'who address asked' },
+  'with the people whom it is for, or its account (R-707, in the list of rows of L12)': {
+    standing_orders: 'people only_this',
+  },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',

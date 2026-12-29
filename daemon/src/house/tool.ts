@@ -5,6 +5,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { worksByMode } from '../policy/access.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
@@ -28,6 +29,7 @@ import { MAX_ALIAS } from './names.ts';
 import {
   type Order,
   hasOtherInTalk,
+  isCarriedOut,
   isTheirWish,
   mayLook,
   namedIn,
@@ -212,6 +214,8 @@ export function houseTool(p: HouseToolParts): Tool {
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
     if (row.choice === 'never') throw no(isNeverOpened(row.name));
+    if (requiresProof(r) && target !== undefined && row.choice === 'always' && row.standing !== undefined)
+      return isCarriedOut(r, ctx.runId, target) ? 'asks' : 'runs';
     return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
   }
 
@@ -229,6 +233,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'asks';
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
+    if (requiresProof(r)) return false;
     const isTheirs = isTheirWish(r, { house, runId: ctx.runId });
     const others = targets.filter((x) => {
       const row = readPart(r, x.part);
@@ -246,6 +251,7 @@ export function houseTool(p: HouseToolParts): Tool {
     targets: readonly Target[],
     ctx: ToolContext,
   ): boolean {
+    if (requiresProof(r)) return false;
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'runs';
     const isTheirs = ctx.attended && isTheirWish(r, { house, runId: ctx.runId });
@@ -288,7 +294,8 @@ export function houseTool(p: HouseToolParts): Tool {
     const isGuarded = target.parts.some((x) => x.class === 'guarded');
     return {
       target: isOrdered(r, op, args, targets, ctx) ? { ...target, ordered: true } : target,
-      risks: isGuarded && guard === 'none' ? ['house_guarded'] : [],
+      risks:
+        isGuarded && (guard === 'none' || (guard === 'runs' && requiresProof(r))) ? ['house_guarded'] : [],
     };
   }
 

@@ -6,6 +6,7 @@ import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
+import { sessionKeyOf } from '../../policy/session-key.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
 import type { AlarmDesk } from '../../scheduler/alarms.ts';
@@ -593,9 +594,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return made;
   }
 
-  /** By what the action was allowed: the signature of the owner, or a term of a mandate. Nothing else will do. */
+  /** By what the action was allowed: the owner, by a signature or in their open app, or a term of a mandate. */
   function allowedBy(t: Tx, key: string): Authority {
-    const [by, id = ''] = (readAction(t, key).authorisedBy ?? '').split(':', 2);
+    const a = readAction(t, key);
+    const opened = sessionKeyOf(t, a);
+    if (opened !== null) return { by: 'signed', keyId: opened };
+    const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
     if (by === 'approval') {
       const row = t.prepare('SELECT key_id FROM approvals WHERE id = ?').get([id]);
       const keyId = row?.['key_id'];

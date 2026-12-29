@@ -31,10 +31,11 @@ export function tightenersOf(
   c: Case,
   access: AccessAnswer | null = null,
   errand: Errand | null = null,
+  mayOpenMore = false,
 ): Tight {
   const { labels, risks, typed } = c.a;
   const marked = labels.untrusted || labels.private;
-  const address = addressOf(c);
+  const address = addressOf(c, mayOpenMore);
   const types = typed !== undefined || neededFacts(c.where)?.has('typed') === true;
   // What was planned is written down like the rest and counts against no limit.
   const planned = typed?.planned === true;
@@ -82,7 +83,7 @@ const staysOwn = ({ a }: Case): boolean =>
   a.keepsEarlier === true && (!changesFiles(a) || a.starts === undefined || !isFromOutside(a.labels));
 
 /** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
-function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {
+function addressOf(c: Case, mayOpenMore: boolean): { answer: AddressAnswer; outward: Outward | null } {
   const { address, eachAddress, labels, sink } = c.a;
   // Several addresses in one call: the tool has each of them judged alone, and opens none without it (L16 rule 17).
   if (address === undefined && eachAddress === true && c.where.tool === EACH_ALONE && sink === undefined)
@@ -99,7 +100,7 @@ function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } 
     if (!isTold) return { answer: 'use_search', outward: composed };
     if (composed.how === 'named') return { answer: 'none', outward: null };
     const learnedFrom = sourceOf(address);
-    const limit = learnedLimit(c, learnedFrom);
+    const limit = mayOpenMore ? null : learnedLimit(c, learnedFrom);
     const learned: Outward = { ...composed, how: 'learned', characters: 0, learnedFrom };
     return { answer: limit === null ? 'logged' : `learned_${limit}`, outward: learned };
   }
