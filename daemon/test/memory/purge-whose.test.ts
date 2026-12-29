@@ -101,6 +101,25 @@ test('purge.whose: what a private talk gave to the vault is named on its own dev
   ]);
 });
 
+test('purge.whose: where a thing in the vault was used is named only where the thing is', async (t) => {
+  const { x } = await vault(t);
+  const boat = id('itm', 2);
+  keep(x, { item: boat, title: 'The boat', talk: '' });
+  const uses = [ITEM, boat].map((item, n) => {
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO vault_uses (id, item_id, version, bot, run_id, root_id, origin, place, under, phase, outcome,
+             created_at, ended_at)
+           VALUES (?, ?, 1, 'primary', 'run_x', 'run_x', 'owner', '{}', 'once', 'over', 'given', 5, 6)`,
+        )
+        .run([id('act', n), item]),
+    );
+    return `vlu:${id('act', n)}`;
+  });
+  assert.deepEqual(both(x, uses), [uses, uses.slice(1)]);
+});
+
 test('purge.whose: the vault is asked too where no talk is private to another device', async (t) => {
   const { x, own, refs } = await vault(t);
   // Its talk is gone, so nobody knows for whom it was, and nothing else here is private.

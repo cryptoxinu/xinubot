@@ -156,6 +156,11 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       const { source, item } = taken(key);
       return x.seen.vault(item) && (!RULES.has(startOf(source)) || x.other(source));
     },
+    /** Where a kept item was used: for whoever is told of the item and of the run. */
+    'vlu:': (x, key) => {
+      const use = x.row('SELECT item_id, run_id FROM vault_uses WHERE id = ?', key);
+      return use === undefined || (x.seen.vault(String(use['item_id'])) && isIn(x, 'runId', use['run_id']));
+    },
     // Files and pictures.
     'blob:': ({ blob }, _, ref) => blob(ref),
     'file:': ({ file }, _, ref) => file(ref),
