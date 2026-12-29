@@ -10,12 +10,12 @@ import XinuProtocol
 @testable import XinuMac
 
 /// What the app shows outside its main window, for whoever looks at it: each state light and dark, with letters of the
-/// usual size and of the largest. The pictures go into the folder of `XINU_PICTURES`. Without one nothing is drawn, for
-/// the panels are seen on the screen meanwhile.
+/// usual size and of the largest. They have no reference: they lie in `XINU_PICTURES` with the pages of the whole window
+/// (`mac-screens.ts`). Without that folder nothing is drawn, for the panels are seen on the screen meanwhile.
 extension WindowTests {
   private nonisolated static let folder = ProcessInfo.processInfo.environment["XINU_PICTURES"]
     .flatMap {
-      $0.isEmpty ? nil : URL(filePath: $0).appending(path: "presence")
+      $0.isEmpty ? nil : URL(filePath: $0).appending(path: "screen/XinuMac")
     }
 
   private func shoot(
@@ -23,7 +23,8 @@ extension WindowTests {
     _ window: () -> NSWindow?
   ) async throws {
     let folder = try #require(Self.folder)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let page = folder.appending(path: name)
+    try FileManager.default.createDirectory(at: page, withIntermediateDirectories: true)
     defer { TextSize.shared.show(1) }
     for (size, letters) in [(CGFloat(1), "usual"), (2, "largest")] {
       TextSize.shared.show(size)
@@ -35,7 +36,7 @@ extension WindowTests {
         let image = try #require(WindowPicture.image(of: shown), sourceLocation: place)
         let data = try #require(
           NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: folder.appending(path: "\(name)-\(letters)-\(light).png"))
+        try data.write(to: page.appending(path: "mac-\(letters)-\(light).png"))
       }
     }
   }
@@ -54,7 +55,7 @@ extension WindowTests {
   @Test(
     .enabled(
       if: WindowTests.folder != nil,
-      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+      "only to look at; runs on GitHub's Mac"))
   func picturesOfTheMenu() async throws {
     defer { FloatingPanel.isUnseen = true }
     for (scene, name) in [("quiet", "menu-nothing"), ("mac.work", "menu-several")] {
@@ -81,7 +82,7 @@ extension WindowTests {
   @Test(
     .enabled(
       if: WindowTests.folder != nil,
-      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+      "only to look at; runs on GitHub's Mac"))
   func picturesOfTheQuickQuestion() async throws {
     defer { FloatingPanel.isUnseen = true }
     let app = try await TestWindow()
@@ -135,7 +136,7 @@ extension WindowTests {
   @Test(
     .enabled(
       if: WindowTests.folder != nil,
-      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+      "only to look at; runs on GitHub's Mac"))
   func picturesOfTheKeysAndTheOptions() async throws {
     let app = try await TestWindow()
     let keys = plain(
@@ -152,7 +153,7 @@ extension WindowTests {
   @Test(
     .enabled(
       if: WindowTests.folder != nil,
-      "only to look at; runs by hand: TEST_RUNNER_XINU_PICTURES=<folder> xcodebuild test"))
+      "only to look at; runs on GitHub's Mac"))
   func picturesOfWindowsOfTheirOwn() async throws {
     let app = try await TestWindow()
     let presence = try await presence(app)
