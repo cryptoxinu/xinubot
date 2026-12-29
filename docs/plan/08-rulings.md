@@ -10538,8 +10538,9 @@ between two real Macs.
    which the Mac stands at that moment; in any other network it does nothing. Taking it back needs no signature. While
    things of a house are connected, that Mac is signed for another network only under the same name, and for another name only
    in the same network: the things of one house never get the name of another.
-4. **What it can do in this version:** be there for a house, and offer files by a port that a later lane opens. Its screen,
-   its cursor, a shell, its keys, camera, microphone and place are not offered by it, whatever it says that it has.
+4. **What it can do:** be there for a house, and offer files by a port that a later lane opens. Its screen and a shell are
+   lent for one piece of work and never more, as R-730 says. Its keys, camera, microphone and place are not offered by it,
+   whatever it says that it has.
 5. **A house elsewhere has one Mac, one network and one name.** `xinu-house` runs on that Mac and its lines come over that
    Mac's own line, so there is no second connection. What it says of a thing of another house counts for nothing. The files,
    the keys and the record of that program are apart from those of a bot that lives on the same Mac, and neither ends the
@@ -10561,6 +10562,36 @@ between two real Macs.
 *Tests:* `daemon.nodes`, `node_pairing`, `node_role_limits`, `three_gates`, `namespace_needs_face_id`, `offline_is_not_host`,
 `wrong_machine`, `revocation`, `daemon.house_node`, `house.which`; in Swift `helper.mac`, `helper.house`, `helper.desk`,
 `helper.page` and `house.elsewhere`.
+
+**R-730. The owner lends one program, or the screen, of another Mac of theirs for a piece of work.** It takes back the part of
+R-683, point 4, that kept screen, cursor and shell out. The contract is section 13.29. The hands are those of R-681, and what
+that ruling says of steps, content, `outside`, passwords and standing still holds here too. One switch, `LENT.open`, stays off
+until the audit is done and it has run between two real Macs.
+
+1. **Three things have to be true first,** each checked at every call: the owner's signature for that Mac and that kind of help
+   (`desk` for a program or the screen, `shell` for commands in a folder), the switch for it at that Mac itself, which is off
+   until somebody turns it on there, and the Mac being there. Taking any of them back ends what is lent at once.
+2. **One sheet for the whole work.** It names the Mac, the program or the screen, the folder and the work. After that
+   no step is asked about, but for what R-681, point 3, asks about everywhere. The sheet of such a step names the Mac. The same
+   thing is lent again in the same run without a sheet, except after the owner has ended it, has taken it back, or was
+   at that Mac for ten minutes.
+3. **No more than the order names.** Lent as one program, no other one is seen, opened, pressed or typed into: the picture
+   shows its windows alone. The screen is the main one. Xinu Host, Xinu Bot and the stores of passwords are never lent
+   and never in the picture; that Mac refuses them itself, whatever the server says. A locked screen lends nothing.
+4. **Whoever is at that Mac wins at once.** A key, a click, a scroll or a real movement of the mouse there stops the hands before
+   the next touch, also in the middle of a word. What was held down is let go. The bot says how far it is and stands still. It goes on only
+   when somebody there lets it, and looks again first. After ten minutes the work there is over.
+5. **That Mac always says so.** While something is lent a line lies above all windows: which bot uses what, for which work, and
+   End. One tap there, on the page of that Mac in the app, or with the bot's own Stop ends it. It ends by itself with the
+   work, when the bots are paused, when the line is lost, when the screen is locked, and after half an hour without a step.
+6. **Commands run in the one folder that the sheet named,** and in a folder for scraps that goes with it. They read
+   nothing else of the owner's, have no network, get none of the keys of Xinu Host, and end with the loan, with all that
+   they have started. The root of a disk, a home folder, a hidden folder and the Library are not lent.
+7. **One piece of work at a time** has such a Mac, and nothing about a loan is kept: after a new start of either side nothing is lent.
+8. **A Mac that is lent is no device that orders.** What stands on its screen or comes out of a command is content (R-700).
+
+*Tests:* `lent.order`, `lent.outside`, `lent.owner_wins`, `lent.end`, `lent.signed`, `lent.shell`, `lent.view`, `lent.away`,
+`lent.off`; in Swift `LentMacTests` and `helper.lent`.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that

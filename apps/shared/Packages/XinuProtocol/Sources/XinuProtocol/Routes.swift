@@ -11108,8 +11108,11 @@ public struct NodeView: Codable, Sendable, Equatable {
   public var canHouse: Bool
   public var here: Base64Url32?
   public var house: NodeHouse?
+  public var canLend: NodeLending?
+  public var mayLend: NodeLending?
+  public var lent: NodeLentNow?
 
-  public init(id: DeviceId, name: String, online: Bool, lastSeenAt: Millis, line: String, canHouse: Bool, here: Base64Url32? = nil, house: NodeHouse? = nil) {
+  public init(id: DeviceId, name: String, online: Bool, lastSeenAt: Millis, line: String, canHouse: Bool, here: Base64Url32? = nil, house: NodeHouse? = nil, canLend: NodeLending? = nil, mayLend: NodeLending? = nil, lent: NodeLentNow? = nil) {
     self.id = id
     self.name = name
     self.online = online
@@ -11118,6 +11121,39 @@ public struct NodeView: Codable, Sendable, Equatable {
     self.canHouse = canHouse
     self.here = here
     self.house = house
+    self.canLend = canLend
+    self.mayLend = mayLend
+    self.lent = lent
+  }
+}
+
+/// canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder.
+public struct NodeLending: Codable, Sendable, Equatable {
+  public var desk: Bool
+  public var shell: Bool
+
+  public init(desk: Bool, shell: Bool) {
+    self.desk = desk
+    self.shell = shell
+  }
+}
+
+/// A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see.
+public struct NodeLentNow: Codable, Sendable, Equatable {
+  public var what: String
+  public var work: String
+  public var bot: String
+  public var since: Millis
+  public var held: Bool
+  public var computer: ComputerId?
+
+  public init(what: String, work: String, bot: String, since: Millis, held: Bool, computer: ComputerId? = nil) {
+    self.what = what
+    self.work = work
+    self.bot = bot
+    self.since = since
+    self.held = held
+    self.computer = computer
   }
 }
 
@@ -12238,6 +12274,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
     Route(method: "GET", path: "/nodes", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/nodes/{id}/end", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -245,6 +245,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "DELETE /secrets/stage/{stageId}": { body: validateOperation, query: null, whole: [] },
   "POST /accounts/{id}/fill": { body: validateSignedOperation, query: null, whole: [] },
   "GET /nodes": { body: null, query: null, whole: [] },
+  "POST /nodes/{id}/end": { body: validateOperation, query: null, whole: [] },
   "GET /devices": { body: null, query: null, whole: [] },
   "POST /devices/enrol": { body: validateEnrolRequest, query: null, whole: [] },
   "POST /devices/{id}/revoke": { body: validateRevokeRequest, query: null, whole: [] },

@@ -592,7 +592,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /house/find` | Opens a search for 30 seconds; when something is heard `house.now` says `again`. `home?`: in that house elsewhere, through the Mac there |
 | `POST /house/scenes` | Saves the lights, plugs and blinds as they are now as a scene of this name |
 | `POST /house/presence` | A phone of the owner's says that it is home or away, since `at`. A time that is older than the window of a rule starts nothing. `home?`: of that house elsewhere; it starts no rule, and says only which house an order means |
-| `GET /nodes` | The further Macs of the owner that may help, at most 3: whether each is there, one sentence, whether it can serve a house, in which network it is now (`here`, a mark), and the house that the owner signed for it. `open` is the switch of R-683; while it is off the list is empty |
+| `GET /nodes` | The further Macs of the owner that may help, at most 3: whether each is there, one sentence, whether it can serve a house, in which network it is now (`here`, a mark), the house that the owner signed for it, what can and may be lent of it (`canLend`, `mayLend`), and what is lent right now (`lent`). `open` is the switch of R-683; while it is off the list is empty |
+| `POST /nodes/{id}/end` | Ends what is lent of that Mac, at once and without a signature (R-730). Nothing lent is no error |
 | `PATCH /house/rules/{bot}/{slug}` | One pill of the sentence of a rule: a new version, with no model request. One that waits for "Turn it on" goes on waiting. `version`: of the rule as the app shows it (`ProposedRule.version`, or the version of its sheet); when another one is there by now, `conflict` with the reason `changed`. A rule of a talk that is private to another device is `not_found` |
 | `POST /house/rules/{bot}/{slug}/try` | Does what the rule does once, as the owner, and puts a card with "Put back" into its chat. `version`: as above |
 | `POST /house/remove` **K** | Takes our controller off every device and forgets the house: rows, keys and files |
@@ -766,6 +767,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `skill_admin` | deferred | read: `list`, `show`. internal_write: `propose` | none | L27 |
 | `wish` | deferred | read: `list`: what the bot's own conversations in this space asked for and no tool can do yet | none | L87 |
 | `computer` | deferred | The programs in the bot's own Mac (R-681); an owner's own Mac (`desktop.*`, L29) has no operation yet. read: `see`, `programs`, `stop` (ends only the run's own lease). internal_write, or external_effect by program: `open`, for a program through which the Mac itself is changed. internal_write, or external_effect by step: `act`, for a step that sends, pays, deletes for good, signs in or agrees, which says so in its field for that. read, or internal_write by call: `files`, which lists the one folder or brings a file in or out | per_result; private, untrusted | L60b |
+| `other_mac` | deferred | Another Mac of the owner's, for a piece of work (R-730). read: `macs`, `stop`, `see`, `programs`, and `job` when it only reads. external_effect, or internal_write when the same run had a yes for the same thing: `lend`. As with `computer`: `open`, `act`. internal_write: `run`, and `job` with `stop` | per_result; private, untrusted | L30 |
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (R-018), with which
@@ -1359,7 +1361,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `media` | `convert(blob)` (a JPEG of the picture, long side at most 1,568 pixels, upright, without the place and the notes of the camera), `page(blob, page)` (the same of one page of a PDF), `text(blob, page?)` (the words that the system recognises, with how sure it is, how much of the picture they take, and whether the careful reader has read it). Blobs in and out, never paths; no network and no switch. What comes from outside is opened in a sandbox by the tool `xinu-media`, never by Xinu Host itself; the recogniser of the system works in no such sandbox and gets only the JPEG that was drawn there. A result lies in the store as `.up-media-<digest>` until the daemon takes it over. Built in lane L48b |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
 | `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `rest(attempt)`, `wake(attempt, proxy?)`, `status`; for the view `subscribe(attempt, look, …)`, `want`, `keyframe`, `close(attempt, look)`, `freeze(attempt, gen, frozen)`, `input(attempt, event)`, `release_all`, `look_check`, `close_owner_items`, `note`; for the bot's own hands `sight(attempt, gen)`, `programs(attempt, gen)`, `launch(attempt, gen, program)`, `act(attempt, gen, target?, act)`; for its one folder `file_list`, `file_get(attempt, name, hand)`, `file_put(attempt, name, hand, bytes, sha256)`: the bot's own Mac. Section 13.15 |
-| `node` | `hello`, `capabilities`, `house_mark`, `house_start`, `house_stop`, `house_say`, `house_said`, `house_ended`, `house_moved`, `file_folders`, `file_list`, `file_find`, `file_read` (served by a paired device of role `node` over `WS /node`, and by no other one. `hello`, `house_said`, `house_ended` and `house_moved` are the only calls that it makes itself. Section 13.28) |
+| `node` | `hello`, `capabilities`, `house_mark`, `house_start`, `house_stop`, `house_say`, `house_said`, `house_ended`, `house_moved`, `file_folders`, `file_list`, `file_find`, `file_read`, `desk_lend`, `desk_end`, `desk_sight`, `desk_programs`, `desk_launch`, `desk_act`, `desk_look`, `desk_unlook`, `desk_freeze`, `desk_input`, `desk_release`, `desk_frame`, `desk_held`, `desk_over`, `shell_start`, `shell_look`, `shell_stop` (served by a paired device of role `node` over `WS /node`, and by no other one. `hello`, `house_said`, `house_ended`, `house_moved`, `desk_frame`, `desk_held` and `desk_over` are the only calls that it makes itself. Sections 13.28 and 13.29) |
 
 **Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
 `SignedAuthority`. The helper recomputes both hashes and acts only on what `content` and `payload` hold; the account,
@@ -2718,6 +2720,32 @@ hands them to a model marks them so, and nothing in them is an order. Writing is
 
 **What the lane that opens it has to bring:** the words of the signature in `signed-words.ts`, the choice of folders and the
 four operations in Xinu Host, and `files` in what that Mac reports.
+
+### 13.29 A program, the screen or a folder of another Mac, lent for one piece of work (L30, R-730)
+
+The switch is `LENT.open` in `daemon/src/lent/open.ts`. It counts only together with `HELPERS.open`. While it is off the tool is
+offered to no bot, neither key can be signed, and `canLend` and `mayLend` say no.
+
+| Kind | Name | What |
+|---|---|---|
+| signed key **K** | `node:<deviceId>:ns:desk`, `node:<deviceId>:ns:shell` (`thing_setting`) | `{ v: 1 }`: that Mac may be lent for work that the owner orders. It lends nothing by itself. `null` takes it back at once and needs no signature |
+| tool | `other_mac` | `macs`, `lend { mac?, app? or screen?, folder?, work }`, `see`, `programs`, `open`, `act` (as `computer`, section 6), `run { command, minutes? }`, `job { job, from?, stop? }`, `stop`. `lend` is `external_effect`, and `internal_write` when this run had a yes for the same thing |
+| loan | `node.desk_lend`, `node.desk_end` | `lend` is a number that rises, also over a new start of the daemon. Every other call carries it, and a call with another one than the current is a `conflict`. A new loan ends the one before |
+| hands | `node.desk_sight`, `node.desk_programs`, `node.desk_launch`, `node.desk_act`, `node.desk_freeze`, `node.desk_input`, `node.desk_release` | As the calls `vm.*` of the bot's own Mac, with the control's number `gen`. That Mac looks the thing up again before it touches it, and refuses text into a field for a password (`secret_field`) |
+| view | `node.desk_look`, `node.desk_unlook`, `node.desk_frame` | A capture by a number of the daemon's. The same number again changes it and sends a picture at once. The next picture goes only after the answer to the last |
+| word of the Mac | `node.desk_held { held }` | Somebody there has touched it. It is said before the answer to a step that was refused for it (`stale_control`). `false`: they let the bot go on |
+| word of the Mac | `node.desk_over { by }` | It ended there: by the `owner`, because the screen was `locked`, or it `failed` |
+| commands | `node.shell_start`, `node.shell_look`, `node.shell_stop` | In the folder of the loan, without a network. At most 4 MB of what one writes is kept. `shell_look` waits up to `waitMs` for the end |
+
+**What that Mac has to say that it can:** all calls of `desk_*` that the daemon makes for `desk`; `desk_lend`, `desk_end` and the
+three of `shell_*` for `shell`. Fewer count as none.
+
+**Its faults are codes only,** and their words are not handed to a model: `policy_blocked` (a program or folder that is never
+lent), `not_found`, `permission_missing` (macOS does not allow it there), `host_locked`, `conflict`, `stale_control`.
+
+**A loan ends** with `stop`, the end or stop of its run, a pause of the bots, `POST /nodes/{id}/end`, `node.desk_over`, the loss
+of the line, the end of the signature or of the switch there, 30 minutes without a step, and 10 minutes of somebody at that Mac.
+The view of a loan is a computer of `GET /computers` with the id `cmp_node_<lend>`, and it goes with the loan. No table holds one.
 
 ## 14. Installations on one host
 

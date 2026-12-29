@@ -5751,7 +5751,31 @@
         "line": { "type": "string", "maxLength": 300 },
         "canHouse": { "type": "boolean" },
         "here": { "$ref": "common.json#/$defs/Base64Url32" },
-        "house": { "$ref": "#/$defs/NodeHouse" }
+        "house": { "$ref": "#/$defs/NodeHouse" },
+        "canLend": { "$ref": "#/$defs/NodeLending" },
+        "mayLend": { "$ref": "#/$defs/NodeLending" },
+        "lent": { "$ref": "#/$defs/NodeLentNow" }
+      }
+    },
+    "NodeLending": {
+      "description": "canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["desk", "shell"],
+      "properties": { "desk": { "type": "boolean" }, "shell": { "type": "boolean" } }
+    },
+    "NodeLentNow": {
+      "description": "A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "work", "bot", "since", "held"],
+      "properties": {
+        "what": { "type": "string", "maxLength": 300 },
+        "work": { "type": "string", "maxLength": 300 },
+        "bot": { "type": "string", "maxLength": 100 },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "held": { "type": "boolean" },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
       }
     },
     "NodeHouse": {
@@ -7619,6 +7643,12 @@
       "response": { "$ref": "#/$defs/FillAnswer" }
     },
     "GET /nodes": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/NodesAnswer" } },
+    "POST /nodes/{id}/end": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {
       "auth": "device",

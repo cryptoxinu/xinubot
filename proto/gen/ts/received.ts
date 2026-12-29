@@ -6486,6 +6486,25 @@ export interface NodeView {
   canHouse: boolean;
   here?: Base64Url32;
   house?: NodeHouse;
+  canLend?: NodeLending;
+  mayLend?: NodeLending;
+  lent?: NodeLentNow;
+}
+
+/** canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder. */
+export interface NodeLending {
+  desk: boolean;
+  shell: boolean;
+}
+
+/** A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see. */
+export interface NodeLentNow {
+  what: string;
+  work: string;
+  bot: string;
+  since: Millis;
+  held: boolean;
+  computer?: ComputerId;
 }
 
 export interface NodeHouse {
@@ -7624,6 +7643,127 @@ export interface NodeFilePiece {
   data: string;
   size: number;
   modifiedAt: Millis;
+}
+
+/** A loan of that Mac for one piece of work that the owner has ordered. app: one program, by its id or by the name that is shown there, and nothing of any other one is seen or used; or screen: all of it. folder: a folder there, by its whole path or from ~, in which commands may run. bot and work are what that Mac shows its owner all the time. lend: another one for each. At most one at a time; a new one ends the one before. */
+export interface NodeLendParams {
+  lend: number;
+  screen: boolean;
+  app?: string;
+  folder?: string;
+  bot: string;
+  work: string;
+}
+
+/** What was lent, as that Mac understood it. width and height: of its screen, in points. app and folder: the one that is meant. */
+export interface NodeLent {
+  width: number;
+  height: number;
+  app?: VmProgram;
+  folder?: string;
+}
+
+export interface NodeLendId {
+  lend: number;
+}
+
+/** gen: the number of the control that the bot has seen. */
+export interface NodeLendGen {
+  lend: number;
+  gen: number;
+}
+
+/** frozen: nothing but the view and the input of the owner goes on. */
+export interface NodeLendFreeze {
+  lend: number;
+  gen: number;
+  frozen: boolean;
+}
+
+/** One event of the owner, who has this Mac in the view. */
+export interface NodeLendInput {
+  lend: number;
+  event: InputEvent;
+}
+
+export interface NodeLendLaunch {
+  lend: number;
+  gen: number;
+  program: string;
+}
+
+/** One step of a bot, as vm.act. */
+export interface NodeLendAct {
+  lend: number;
+  gen: number;
+  target?: VmTarget;
+  act: VmDoing;
+}
+
+/** One capture of what is lent, by a number that the daemon gave it. The same number again changes it. */
+export interface NodeLendLook {
+  lend: number;
+  look: number;
+  maxEdge: number;
+  fps: number;
+  kbps: number;
+}
+
+export interface NodeLendLookId {
+  lend: number;
+  look: number;
+}
+
+/** One picture for one capture, as MacFrame. The next one is sent only after the answer. */
+export interface NodeLendFrame {
+  lend: number;
+  look: number;
+  data: string;
+  app?: string;
+  secure?: boolean;
+  cursor?: ComputerCursor;
+}
+
+/** held: somebody at that Mac has touched its mouse or keyboard, so nothing of the bot goes in any more. False: they have let it go on there. */
+export interface NodeLendHeld {
+  lend: number;
+  held: boolean;
+}
+
+/** It ended there. by: the owner has ended it, the screen was locked, or it could not go on. */
+export interface NodeLendOver {
+  lend: number;
+  by: "owner" | "locked" | "failed" | "unknown";
+}
+
+/** A command in the folder of the loan. It reads and writes there and in a folder for scraps that goes with it, and has no network. */
+export interface NodeJobStart {
+  lend: number;
+  job: number;
+  command: string;
+  minutes: number;
+}
+
+export interface NodeJobId {
+  lend: number;
+  job: number;
+}
+
+/** What the command has written, from this byte on. waitMs: so long the answer may wait for its end. */
+export interface NodeJobLook {
+  lend: number;
+  job: number;
+  from: number;
+  waitMs: number;
+}
+
+/** next: where to read on. bytes: of all that it has written. endedBy: absent while it runs. exitCode: only when it ended by itself. */
+export interface NodeJobPiece {
+  text: string;
+  next: number;
+  bytes: number;
+  endedBy?: "itself" | "time" | "stop" | "unknown";
+  exitCode?: number;
 }
 
 export interface NodeNamespace {
@@ -9511,6 +9651,8 @@ export interface ReceivedTypes {
   "SecretRequest": SecretRequest;
   "NodesAnswer": NodesAnswer;
   "NodeView": NodeView;
+  "NodeLending": NodeLending;
+  "NodeLentNow": NodeLentNow;
   "NodeHouse": NodeHouse;
   "DevicesAnswer": DevicesAnswer;
   "NotByYou": NotByYou;
@@ -9688,6 +9830,23 @@ export interface ReceivedTypes {
   "NodeFileEntries": NodeFileEntries;
   "NodeFileReadParams": NodeFileReadParams;
   "NodeFilePiece": NodeFilePiece;
+  "NodeLendParams": NodeLendParams;
+  "NodeLent": NodeLent;
+  "NodeLendId": NodeLendId;
+  "NodeLendGen": NodeLendGen;
+  "NodeLendFreeze": NodeLendFreeze;
+  "NodeLendInput": NodeLendInput;
+  "NodeLendLaunch": NodeLendLaunch;
+  "NodeLendAct": NodeLendAct;
+  "NodeLendLook": NodeLendLook;
+  "NodeLendLookId": NodeLendLookId;
+  "NodeLendFrame": NodeLendFrame;
+  "NodeLendHeld": NodeLendHeld;
+  "NodeLendOver": NodeLendOver;
+  "NodeJobStart": NodeJobStart;
+  "NodeJobId": NodeJobId;
+  "NodeJobLook": NodeJobLook;
+  "NodeJobPiece": NodeJobPiece;
   "NodeNamespace": NodeNamespace;
   "NodeCapabilities": NodeCapabilities;
   "LinkKey": LinkKey;
