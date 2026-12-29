@@ -41,6 +41,11 @@ test('unlock.session: one look opens the app, and every order in it is proved', 
   }
   await phone.send(thread, 'said to Siri', { way: 'siri' });
   assert.equal(proof(), 'closed:siri', 'without the key of the session the app counts as closed');
+  // The iPhone hands on what was said to the Watch. Its open app is no proof of who wears that.
+  for (const by of [app(), a]) {
+    await by.say(thread, 'said to the Watch', { way: 'watch' });
+    assert.equal(proof(), 'closed:watch');
+  }
   // The daemon keeps the public half alone.
   const [row] = g.rows('SELECT * FROM unlock_sessions');
   assert.equal(row?.['pub'], a.key.publicKey);

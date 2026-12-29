@@ -16,7 +16,13 @@ const MOST_SHOWN = 200;
 
 /** By which way, as it stands in a sentence. */
 export const BY: Readonly<Record<RequestWay, string>> = {
-  ...{ app: 'in the app', siri: 'by Siri', shortcut: 'by a shortcut', widget: 'by a widget' },
+  ...{
+    app: 'in the app',
+    siri: 'by Siri',
+    watch: 'on your Watch',
+    shortcut: 'by a shortcut',
+    widget: 'by a widget',
+  },
   ...{ share: 'by the share sheet', notice: 'by a notice', telegram: 'by Telegram', slack: 'by Slack' },
   ...{ mail: 'by mail', text: 'by text message', device: 'from another device' },
 };

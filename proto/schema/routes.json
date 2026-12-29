@@ -1117,6 +1117,7 @@
       "enum": [
         "app",
         "siri",
+        "watch",
         "shortcut",
         "widget",
         "share",
@@ -1127,7 +1128,7 @@
         "text",
         "device"
       ],
-      "description": "By which way a request came."
+      "description": "By which way a request came. One from the `watch` never counts as said in the open app, whatever comes with it."
     },
     "UnlockRequest": {
       "description": "`opened`: the signed `unlock`. Without it the PIN opens, and `session` names the key.",
