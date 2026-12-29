@@ -15,6 +15,7 @@ import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
+import { overAt } from '../vault/expiry.ts';
 import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
@@ -261,12 +262,12 @@ export function wordsFor(
 }
 
 /** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
-function keptThing(r: Reader, { tool, target }: Action, bot: string): string | null {
+function keptThing(r: Reader, { tool, target, expiresAt }: Action, bot: string): string | null {
   const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
   if (!['sign_in', 'vault', 'buy'].includes(tool) || typeof item !== 'string' || place === undefined)
     return null;
   const { origin, prefix, handle } = place;
-  const more = keptFor(r, item, place as unknown as VaultPlace);
+  const more = keptFor(r, item, place as unknown as VaultPlace) + overAt(r, item, expiresAt);
   if (Array.isArray(prefix))
     return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
   if (typeof handle === 'string')

@@ -77,6 +77,7 @@ struct VaultItemPage: View {
           item: item, log: log, bots: bots, chooser: chooser, now: workspace.now(),
           canShow: !isOpening && inTheWay(item)?.stops != true,
           note: problem ?? inTheWay(item)?.words ?? VaultWords.leftOut(desk.leftOut[id], item.kind)
+            ?? Expiry.line(item, now: workspace.now())
         ) { show(item) }
         .padding(.bottom, Space.xxl)
       } else if desk.content.isRead {

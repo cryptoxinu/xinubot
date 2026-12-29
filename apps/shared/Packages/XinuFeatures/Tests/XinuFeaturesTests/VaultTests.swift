@@ -155,6 +155,34 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(ShowTime.seconds(100_000) == 60 && ShowTime.seconds(15) == 15)
   }
 
+  /// `expiry.line`: the same dates as `expiry.test.ts`.
+  @Test func aDateIsReadInTheWaysInWhichPeopleWriteIt() {
+    for words in [
+      "2031-02-28", "2031-02", "28.2.2031", "2/28/2031", "28/2/2031", "28 Feb 2031",
+      "February 28, 2031", "Feb 2031", " 02/31 ", "2 / 2031",
+    ] {
+      // The first moment of March 2031.
+      #expect(Expiry.end(words) == Date(timeIntervalSince1970: 1_930_089_600), "\(words)")
+    }
+    for words in ["", "soon", "13/27", "2031-02-30", "4711", "Moon 2031"] {
+      #expect(Expiry.end(words) == nil, "\(words)")
+    }
+  }
+
+  @Test func aPaperPastItsDateSaysSoOnItsPage() throws {
+    var item = VaultItem(
+      id: "itm_1", space: "personal", kind: .identity, title: "Passport", hint: VaultHint(),
+      fields: [], places: [], everyBot: true, bots: [], version: 1, choice: .ask, count: 1,
+      isProvisional: false, uses: 0, createdAt: 0, updatedAt: 0)
+    func says(_ date: String) -> String? {
+      item.fields = [VaultFieldShown(name: "expiry", secret: false, value: date)]
+      return Expiry.line(item, now: Self.now)
+    }
+    #expect(says("2026-12-31") == "It ran out: 2026-12-31.")
+    #expect(says("2027-06-01") == "It runs out: 2027-06-01.")
+    #expect(says("2029-06-01") == nil && says("one day") == nil)
+  }
+
   /// `read.aloud`: a password letter by letter, and a note as it stands.
   @Test func aValueIsReadSoThatItCanBeWrittenDown() {
     #expect(ReadAloud.words("password", "aB-4") == "a, capital B, dash, 4")
