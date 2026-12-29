@@ -5,6 +5,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, QuestionCard } from '@xinu/proto';
 import { Citations } from '../../src/web/citations.ts';
 import { app } from '../support/connections-journey.ts';
+import { until } from '../support/engine-start.ts';
 import { turnOn } from '../support/choice.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { FORECAST, PLACES, RATES, TOWNS, openServices, place } from '../support/lookup-answers.ts';
@@ -120,6 +121,26 @@ test('lookups.off: a no and a pause ask nobody, and each says what the owner can
   assert.equal(await x.ask('Rain in Porto?'), 'succeeded');
   assert.match(x.read(), /Weather is switched off under Connections/);
   assert.deepEqual([x.web.asked.length, x.questions().length], [before, 2]);
+});
+
+test('lookups.off: a no to one service is none to the other, and holds whatever is said to that one', async (t) => {
+  const x = await lab(t, [
+    ...[weather({ place: 'Lisbon' }), places({ kind: 'cafe', near: 'Lisbon' }), weather({ place: 'Lisbon' })],
+    says('As you like.'),
+  ]);
+  const { d } = x;
+  const { runId } = (await d.phone.send(await d.thread(), 'Rain, and a café?')) as { runId: string };
+  assert.equal(await d.settled(runId), 'needs_owner', d.lines.slice(-8).join(''));
+  const ids = (): string[] =>
+    d.rows("SELECT id FROM cards WHERE kind = 'question' ORDER BY id").map((c) => String(c['id']));
+  await d.phone.answer(ids()[0] ?? '', { option: 'Not now' });
+  await until('the other service is asked about', () => ids().length === 2);
+  assert.match(x.questions()[1]?.prompt ?? '', /May I ask OpenStreetMap/);
+  await d.phone.answer(ids()[1] ?? '', { option: 'Yes' });
+  assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual([ids().length, x.web.hits(FORECAST)], [2, 0], 'nobody is asked twice for the same');
+  const last = textOf(d.script.seen.at(-1) ?? assert.fail('the model was not asked'));
+  assert.equal(last.match(/You said not now to asking Open-Meteo/g)?.length, 2);
 });
 
 test('lookups.full_access: with the choice that the owner signed there is no question', async (t) => {

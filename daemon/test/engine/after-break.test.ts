@@ -222,6 +222,29 @@ test('after_break.asked: one card asks whether to go on, and the plan goes on on
     await says('Go on');
     assert.equal(x.run(run).state, 'succeeded');
   });
+  await t.test('a word on another such card of the run', async (t) => {
+    const { x, run, card } = await asked(t);
+    const { id } = card();
+    const body = { prompt: 'x', options: ['Go on', 'Stop'], allowFreeText: false };
+    const answers = async (cardId: string, answer: string): Promise<void> => {
+      x.tx((tx) =>
+        tx.updateCard(cardId, { ...{ state: 'resolved', resolvedBy: DEVICE }, body: { ...body, answer } }),
+      );
+      x.e.notify(x.run(run).threadId);
+      await rest();
+    };
+    const other = x.tx((tx) =>
+      tx.putCard({
+        ...{ kind: 'question', threadId: x.run(run).threadId, runId: run, createdBy: 'engine', body },
+        labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+      }),
+    );
+    await answers(other, 'Stop');
+    assert.equal(x.run(run).state, 'needs_owner', 'it is no answer to the card that the run waits for');
+    await answers(id, 'Go on');
+    assert.equal(x.run(run).state, 'succeeded');
+    assert.deepEqual(lanes(x), ['native', 'runtime']);
+  });
   await t.test('a yes of a device that is not the owner’s', async (t) => {
     const { x, run } = await asked(t);
     const stranger = newSigner('dev_01JZ0000000000000000000009');

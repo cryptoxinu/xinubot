@@ -116,7 +116,7 @@ import XinuProtocol
       }
       let own = [
         "Place.swift", "LinkBanner.swift", "List.swift", "Unpair.swift", "MemoryPage.swift",
-        "OtherDevices.swift",
+        "OtherDevices.swift", "WikiAsks.swift",
       ]
       if !own.contains(file.name) {
         #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")

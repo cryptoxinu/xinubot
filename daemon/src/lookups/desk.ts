@@ -30,6 +30,8 @@ export interface Question<T extends Json> extends Asker {
   keepMs: number;
   /** The answer is no JSON: `read` gets its text. */
   isText?: true;
+  /** Asked at the place of the owner's phone: false, and neither the question nor its answer is kept (R-589). */
+  isKept?: boolean;
   /** Takes out of the answer what is needed, and throws at one that is not what it should be. */
   read(answer: unknown): T;
 }
@@ -65,8 +67,8 @@ export class LookupDesk {
     this.#requireOn(q.service);
     const values = Object.fromEntries(Object.entries(q.values).map(([k, v]) => [k, String(v)]));
     const privateTo = whose(q.audience);
-    // Nobody can say for whom this is, so it finds no copy and leaves none.
-    if (privateTo === null) return this.#fetch(q, null, q.signal);
+    // Nobody can say for whom this is, or it is asked at the place of the owner's phone: no copy is looked for and none is left.
+    if (privateTo === null || q.isKept === false) return this.#fetch(q, null, q.signal);
     const key: CacheKey = { kind: 'fetch', space: q.space, privateTo, row: q.row, values };
     const cache = this.#p.cache();
     const kept = async (maxAge: number): Promise<Answered<T> | null> => {

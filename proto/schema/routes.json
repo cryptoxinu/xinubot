@@ -19,6 +19,13 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "OwnerPlaceView": {
+      "description": "The phones that may say roughly where they are when the owner asks about something near. None: it is off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phones"],
+      "properties": { "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 } }
+    },
     "LimitRaise": {
       "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
       "type": "object",
@@ -539,7 +546,7 @@
       }
     },
     "PlaceAnswer": {
-      "description": "askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.",
+      "description": "askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.",
       "type": "object",
       "additionalProperties": false,
       "required": ["askId"],
@@ -2345,8 +2352,25 @@
           "description": "What waits for the signature of the owner: this version, or that of `update`."
         },
         "update": { "$ref": "#/$defs/ExtensionUpdate" },
-        "off": { "$ref": "#/$defs/ExtensionOff" }
+        "off": { "$ref": "#/$defs/ExtensionOff" },
+        "routines": {
+          "description": "The names of the routines that are on and have used something of it, as far as this device may know of them.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "connections": {
+          "description": "The connections to a server that it names. They stay when it is removed.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ExtensionConnection" }
+        }
       }
+    },
+    "ExtensionConnection": {
+      "description": "`id`: for DELETE /accounts/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": { "id": { "$ref": "common.json#/$defs/AccountId" }, "name": { "type": "string" } }
     },
     "ExtensionUpdate": {
       "description": "Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed.",
@@ -2831,7 +2855,23 @@
       "required": ["bot", "tasks"],
       "properties": {
         "bot": { "$ref": "common.json#/$defs/Slug" },
-        "tasks": { "type": "array", "items": { "$ref": "#/$defs/TaskRow" } }
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/TaskRow" } },
+        "learnt": { "type": "array", "maxItems": 60, "items": { "$ref": "#/$defs/LearntRow" } }
+      }
+    },
+    "LearntRow": {
+      "description": "One thing that a bot learned, changed or let go, the newest first. way: the owner told it, it read it somewhere, or it noticed it at work. from: where it read it, as the bot named it. task: the id of the task as the list has it, when it is one the owner taught. shared: all bots have it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "title", "what", "way"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "title": { "type": "string" },
+        "what": { "type": "string", "enum": ["new", "changed", "gone", "back"] },
+        "way": { "type": "string", "enum": ["told", "read", "noticed"] },
+        "from": { "type": "string", "maxLength": 200 },
+        "shared": { "type": "boolean" },
+        "task": { "$ref": "common.json#/$defs/Slug" }
       }
     },
     "TaskLine": {
@@ -3404,74 +3444,198 @@
         "q": { "type": "string", "maxLength": 300 }
       }
     },
+    "WikiKind": {
+      "type": "string",
+      "enum": ["mail", "added", "said", "slack", "telegram", "text", "event", "found"]
+    },
+    "WikiPageKind": { "type": "string", "enum": ["person", "company", "project"] },
     "WikiPageRequest": {
-      "oneOf": [
-        { "$ref": "#/$defs/WikiPersonPage" },
-        { "$ref": "#/$defs/WikiCompanyPage" },
-        { "$ref": "#/$defs/WikiProjectPage" },
-        { "$ref": "#/$defs/WikiTripPage" }
-      ]
-    },
-    "WikiPersonPage": {
+      "description": "name: starts a page. pageId with kind, title, alias or domain: changes that one.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "entityId"],
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["name", "pageId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "person" },
-        "entityId": { "$ref": "common.json#/$defs/EntityId" }
+        "name": { "type": "string", "maxLength": 120 },
+        "pageId": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" },
+        "title": { "type": "string", "maxLength": 120 },
+        "alias": { "type": "string", "maxLength": 120 },
+        "domain": { "type": "string", "maxLength": 253 }
       }
     },
-    "WikiCompanyPage": {
+    "WikiOfferRequest": {
+      "description": "The offer to read these kinds is over for this space.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "title", "domains"],
+      "required": ["clientOpId", "kinds"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "company" },
-        "title": { "type": "string", "maxLength": 300 },
-        "domains": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 253 } }
+        "kinds": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/WikiKind" } }
       }
     },
-    "WikiProjectPage": {
+    "WikiOfferAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "title"],
+      "required": ["kinds"],
+      "properties": { "kinds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } } }
+    },
+    "WikiOffer": {
+      "description": "kinds: those that the owner would sign with it, the ones that are on among them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kinds", "adds", "title", "why"],
       "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "project" },
-        "title": { "type": "string", "maxLength": 300 },
-        "aliases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } },
+        "adds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } },
+        "title": { "type": "string" },
+        "why": { "type": "string" }
       }
     },
-    "WikiTripPage": {
+    "WikiNight": {
+      "description": "waiting: sources that no night has carried yet. nights: how many it takes at most for these.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "kind", "title"],
+      "required": ["calls", "costMicro", "waiting", "refused", "failed", "nights"],
       "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "kind": { "const": "trip" },
-        "title": { "type": "string", "maxLength": 300 },
-        "aliases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 300 } }
+        "day": { "type": "string" },
+        "calls": { "type": "integer" },
+        "costMicro": { "type": "integer" },
+        "waiting": { "type": "integer" },
+        "refused": { "type": "integer" },
+        "failed": { "type": "integer" },
+        "nights": { "type": "integer" }
+      }
+    },
+    "WikiRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "lines"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" },
+        "title": { "type": "string" },
+        "lines": { "type": "integer" },
+        "writtenAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "WikiSourceRow": {
+      "description": "opens: false when it is gone where it came from, or its account has left this space.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "at", "opens"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "kind": { "$ref": "#/$defs/WikiKind" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "opens": { "type": "boolean" },
+        "title": { "type": "string" },
+        "by": { "type": "string" }
+      }
+    },
+    "WikiAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "kinds", "pages", "unplaced", "night"],
+      "properties": {
+        "on": { "type": "boolean" },
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/WikiKind" } },
+        "offer": { "$ref": "#/$defs/WikiOffer" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/WikiRow" } },
+        "unplaced": { "type": "array", "items": { "$ref": "#/$defs/WikiSourceRow" } },
+        "night": { "$ref": "#/$defs/WikiNight" }
+      }
+    },
+    "WikiLine": {
+      "description": "said: whose words and when, or that the owner corrected it. contested: a later source says otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "section", "text", "sources", "byOwner"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiLineId" },
+        "section": { "type": "string" },
+        "text": { "type": "string" },
+        "sources": { "type": "array", "items": { "$ref": "common.json#/$defs/WikiSourceId" } },
+        "byOwner": { "type": "boolean" },
+        "said": { "type": "string" },
+        "contested": { "type": "boolean" }
+      }
+    },
+    "WikiPageView": {
+      "description": "known: the owner's own facts, which win over the lines. waits: what a page without lines waits for. held: why lines are hidden. forgotten: the sources that hide them, each with what takes that back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "aliases", "rev", "lines", "sources", "known", "related"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" },
+        "title": { "type": "string" },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "rev": { "type": "integer" },
+        "writtenAt": { "$ref": "common.json#/$defs/Millis" },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/WikiLine" } },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/WikiSourceRow" } },
+        "known": { "type": "array", "items": { "type": "string" } },
+        "next": { "type": "string" },
+        "related": { "type": "array", "items": { "$ref": "#/$defs/WikiRow" } },
+        "waits": { "type": "string" },
+        "held": { "type": "string" },
+        "forgotten": { "type": "array", "items": { "$ref": "#/$defs/WikiForgotten" } }
+      }
+    },
+    "WikiForgotten": {
+      "description": "Nothing of what it said, and not its title either.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId", "sourceId", "kind", "at"],
+      "properties": {
+        "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
+        "sourceId": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "kind": { "$ref": "#/$defs/WikiKind" },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "WikiSourceView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "state", "changed", "at", "pages"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "kind": { "$ref": "#/$defs/WikiKind" },
+        "state": { "type": "string", "enum": ["present", "gone", "fetching"] },
+        "changed": { "type": "boolean" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "title": { "type": "string" },
+        "by": { "type": "string" },
+        "to": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" },
+        "from": { "type": "string" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/WikiRow" } }
       }
     },
     "WikiPageAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["pageId"],
-      "properties": { "pageId": { "$ref": "common.json#/$defs/WikiPageId" } }
+      "required": ["pageId", "kind"],
+      "properties": {
+        "pageId": { "$ref": "common.json#/$defs/WikiPageId" },
+        "kind": { "$ref": "#/$defs/WikiPageKind" }
+      }
     },
     "WikiSourceRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["blob", "url", "source"],
+      "x-exactlyOne": ["blob", "url", "source", "message"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "pages": { "type": "array", "maxItems": 20, "items": { "$ref": "common.json#/$defs/WikiPageId" } },
         "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "description": "Of the file.", "type": "string", "maxLength": 255 },
         "url": { "type": "string", "maxLength": 2048 },
-        "source": { "$ref": "common.json#/$defs/WikiSourceId" }
+        "source": { "$ref": "common.json#/$defs/WikiSourceId" },
+        "message": { "$ref": "common.json#/$defs/MessageId" }
       }
     },
     "WikiSourceAnswer": {
@@ -4240,7 +4404,7 @@
       "properties": { "until": { "type": "string", "maxLength": 10 } }
     },
     "ReminderChange": {
-      "description": "Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
+      "description": "Exactly one of these, a boolean only as true; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4253,7 +4417,8 @@
         "resume": { "type": "boolean" },
         "end": { "type": "string", "enum": ["occurrence", "all"] },
         "done": { "type": "boolean" },
-        "anyway": { "type": "boolean" }
+        "anyway": { "type": "boolean" },
+        "alarm": { "description": "A real alarm for it.", "type": "boolean" }
       }
     },
     "ReminderStateRequest": {
@@ -4411,7 +4576,11 @@
         },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
-        "reason": { "type": "string", "enum": ["limit", "failed"] }
+        "reason": { "type": "string", "enum": ["limit", "failed"] },
+        "bare": {
+          "description": "Of one that is set: no usual notice of this phone stands behind it, so the other devices keep theirs.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmStateRequest": {
@@ -4629,11 +4798,11 @@
     },
     "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
     "TodayPlace": {
-      "description": "What a row stands for. inbox and held_back are screens.",
+      "description": "What a row stands for. inbox, held_back and wiki are screens; itemId is the space of a wiki.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "screen": { "type": "string", "enum": ["inbox", "held_back"] },
+        "screen": { "type": "string", "enum": ["inbox", "held_back", "wiki"] },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "itemId": { "type": "string", "maxLength": 400 },
@@ -4758,10 +4927,10 @@
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
         "conversation": {
+          "description": "One conversation by its id, or a part of the name of some. A search by name also finds those that are too many for the list.",
           "type": "string",
-          "pattern": "^[CDG][A-Z0-9]{1,30}$",
-          "maxLength": 31,
-          "examples": ["C0TEAM"]
+          "maxLength": 80,
+          "examples": ["C0TEAM", "design"]
         }
       }
     },
@@ -5600,6 +5769,72 @@
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
       }
     },
+    "HealthDaysQuery": {
+      "description": "Without both: the last thirty days.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" }
+      }
+    },
+    "HealthDay": {
+      "description": "steps: a count. sleep and training: minutes. pulse: beats a minute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day", "value"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthSaid": {
+      "description": "One sentence of code about one number: the last value and how it stands to the days before, or that nothing came.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "text": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HealthDaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "from", "to", "days", "said"],
+      "properties": {
+        "state": { "$ref": "common.json#/$defs/HealthState" },
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthDay" }, "maxItems": 1600 },
+        "said": { "type": "array", "items": { "$ref": "#/$defs/HealthSaid" }, "maxItems": 4 }
+      }
+    },
+    "HealthReading": {
+      "description": "Without a value Health has none for this day now, and an earlier one goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthDaysReport": {
+      "description": "What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "revision", "zone", "readAt", "days"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "zone": { "type": "string", "maxLength": 64 },
+        "readAt": { "$ref": "common.json#/$defs/Millis" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthReading" }, "maxItems": 400 }
+      }
+    },
     "BlobAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -5683,7 +5918,7 @@
           "type": "boolean"
         },
         "alarm": {
-          "description": "The number of the newest command about the alarm of this firing that this phone was given. An older record there keeps no push silent.",
+          "description": "The number of the command for an alarm with these words at this time, when this phone was given that. Only a record there with this very number keeps the push silent; without a number it sounds.",
           "type": "integer",
           "minimum": 1
         }
@@ -7464,10 +7699,24 @@
       "auth": "device",
       "mutation": false,
       "query": { "$ref": "#/$defs/WikiQuery" },
-      "response": { "x-json": true }
+      "response": { "$ref": "#/$defs/WikiAnswer" }
     },
-    "GET /wiki/{space}/pages/{id}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "GET /wiki/{space}/sources/{id}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "GET /wiki/{space}/pages/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/WikiPageView" }
+    },
+    "GET /wiki/{space}/sources/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/WikiSourceView" }
+    },
+    "POST /wiki/{space}/offer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WikiOfferRequest" },
+      "response": { "$ref": "#/$defs/WikiOfferAnswer" }
+    },
     "POST /wiki/{space}/pages": {
       "auth": "device",
       "mutation": true,
@@ -7816,6 +8065,31 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
+    "GET /health-days": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HealthDaysQuery" },
+      "response": { "$ref": "#/$defs/HealthDaysAnswer" }
+    },
+    "POST /health-days": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HealthDaysReport" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "PUT /health-days/kinds": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["health_kinds"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "POST /health-days/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
     "GET /link": {
       "auth": "device",
       "mutation": false,
@@ -7839,6 +8113,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/LinkMoreRequest" },
       "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "GET /owner-place": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "PUT /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["owner_place"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "DELETE /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
     },
     "POST /resume": {
       "auth": "device",

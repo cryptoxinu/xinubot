@@ -1049,7 +1049,11 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["mail", "added", "said"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["mail", "added", "said", "slack", "telegram", "text", "event", "found"],
+          "mark": "metadata"
+        },
         "account_id": { "type": "text", "optional": true, "mark": "metadata" },
         "binding": { "type": "text", "optional": true, "mark": "metadata" },
         "item_digest": { "type": "text", "mark": "metadata" },
@@ -1059,6 +1063,7 @@
         "text": { "type": "text", "optional": true, "mark": "content" },
         "at": { "type": "integer", "mark": "metadata" },
         "by_owner": { "type": "integer", "values": [0, 1], "mark": "metadata" },
+        "by": { "type": "text", "optional": true, "mark": "metadata" },
         "text_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "mark": "metadata" },
         "state": {
@@ -1080,7 +1085,9 @@
         "queued_at": { "type": "integer", "mark": "metadata" },
         "failures": { "type": "integer", "mark": "metadata" },
         "read_to": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "done_rev": { "type": "integer", "optional": true, "mark": "metadata" },
+        "blocked_rev": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["page_id", "source_id"]
     },
@@ -3061,6 +3068,25 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "health_days": {
+      "columns": {
+        "kind": { "type": "text", "values": ["steps", "sleep", "pulse", "training"], "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "value": { "type": "integer", "optional": true, "mark": "content" },
+        "unit": { "type": "text", "values": ["count", "minutes", "bpm"], "mark": "metadata" },
+        "read_at": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["kind", "day"]
+    },
+    "health_runs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
     },
     "house_cameras": {
       "columns": {

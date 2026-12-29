@@ -70,7 +70,7 @@ export function ratesPort(p: AskParts & { desk: LookupDesk }): RatesPort {
         const first = askFirst(p, { service: 'rates', ...call }, ctx);
         if (first !== null) return first.wait === undefined ? whyOf(first) : { wait: first };
       } else {
-        const said = answered(p, 'rates', ctx, end);
+        const said = answered(p, 'rates', end);
         if ('stop' in said) return whyOf(said.stop);
       }
       let rates: DayRates;

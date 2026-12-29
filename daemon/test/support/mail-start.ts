@@ -9,6 +9,7 @@ import type { RunContext } from '../../src/engine/types.ts';
 import type { Host } from '../../src/host.ts';
 import { type MailSwitch, mailKey } from '../../src/policy/mail-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { refOf } from '../../src/tools/outcome.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import { type ConnectionsTest, type SignInOptions, connectionsStart } from './connections-start.ts';
@@ -121,7 +122,7 @@ export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } 
     },
     async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
-      const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
+      const ref = wait === undefined ? called.stepId : refOf(called.stepId, wait);
       const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
