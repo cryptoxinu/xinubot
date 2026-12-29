@@ -107,10 +107,11 @@ test('message.heard: only the button and a worn microphone stop the work', async
   for (const heard of ['open', 'name', 'button', 'worn']) {
     const thread = g.thread();
     const { runId } = await phone.send(thread, 'write a long letter');
+    assert.ok(typeof runId === 'string');
     await phone.send(thread, 'cancel', {
       blocks: [{ type: 'text', text: 'cancel', inputKind: 'spoken', heard }],
     });
-    const cancelled = g.engine.told.includes('cancel ' + String(runId) + ' ' + phone.id);
+    const cancelled = g.engine.told.includes(`cancel ${runId} ${phone.id}`);
     assert.equal(cancelled, heard === 'button' || heard === 'worn', heard);
   }
 });

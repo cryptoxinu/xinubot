@@ -149,6 +149,8 @@ const ORDINARY = [
   ['am I free on Thursday afternoon', 'calendar'],
   ['book a meeting with Anna', 'calendar'],
   ['appointments this week', 'calendar'],
+  ['take notes during the meeting', 'meeting'],
+  ['recap the decisions and action items', 'meeting'],
   ['phone number of my sister', 'contacts'],
   ['turn off the lights', 'house'],
   ['is it warm in the living room', 'house'],
