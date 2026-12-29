@@ -9,6 +9,37 @@
       "required": ["clientOpId"],
       "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" } }
     },
+    "TextWorkCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordered", "order", "state"],
+      "properties": {
+        "ordered": { "type": "boolean" },
+        "order": { "$ref": "helper.json#/$defs/TextWorkOrder" },
+        "state": { "type": "string", "enum": ["pending", "active", "ending"] }
+      }
+    },
+    "TextWorkList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orders"],
+      "properties": { "orders": { "type": "array", "items": { "$ref": "#/$defs/TextWorkCard" } } }
+    },
+    "SignTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "signed"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "signed": { "$ref": "helper.json#/$defs/SignedTextWork" }
+      }
+    },
+    "TextWorkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
     "SignedOperation": {
       "description": "A mutation whose content is the signed OwnerBody.",
       "type": "object",
@@ -7557,6 +7588,23 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/KeptViewAnswer" }
+    },
+    "GET /text-orders": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/TextWorkList" }
+    },
+    "POST /text-orders/{id}/sign": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SignTextWork" },
+      "response": { "$ref": "#/$defs/TextWorkResult" }
+    },
+    "POST /text-orders/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TextWorkResult" }
     },
     "POST /drafts/{id}/prepare": {
       "auth": "device",

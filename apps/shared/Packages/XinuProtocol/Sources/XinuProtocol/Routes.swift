@@ -10,6 +10,71 @@ public struct Operation: Codable, Sendable, Equatable {
   }
 }
 
+public struct TextWorkCard: Codable, Sendable, Equatable {
+  public var ordered: Bool
+  public var order: TextWorkOrder
+  public var state: State
+
+  public init(ordered: Bool, order: TextWorkOrder, state: State) {
+    self.ordered = ordered
+    self.order = order
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case pending
+    case active
+    case ending
+    case unknown(String)
+
+    public static let known: [Self] = [.pending, .active, .ending]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pending": self = .pending
+      case "active": self = .active
+      case "ending": self = .ending
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pending: "pending"
+      case .active: "active"
+      case .ending: "ending"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TextWorkList: Codable, Sendable, Equatable {
+  public var orders: [TextWorkCard]
+
+  public init(orders: [TextWorkCard]) {
+    self.orders = orders
+  }
+}
+
+public struct SignTextWork: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var signed: SignedTextWork
+
+  public init(clientOpId: ClientOpId, signed: SignedTextWork) {
+    self.clientOpId = clientOpId
+    self.signed = signed
+  }
+}
+
+public struct TextWorkResult: Codable, Sendable, Equatable {
+  public var active: Bool
+
+  public init(active: Bool) {
+    self.active = active
+  }
+}
+
 /// A mutation whose content is the signed OwnerBody.
 public struct SignedOperation: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -13692,6 +13757,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/views/{id}/simpler", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/views/{id}/restore", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/text-orders", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/text-orders/{id}/sign", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/text-orders/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant", "mandate"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),

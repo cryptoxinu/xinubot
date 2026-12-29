@@ -4228,6 +4228,25 @@ export interface Operation {
   clientOpId: ClientOpId;
 }
 
+export interface TextWorkCard {
+  ordered: boolean;
+  order: TextWorkOrder;
+  state: "pending" | "active" | "ending";
+}
+
+export interface TextWorkList {
+  orders: TextWorkCard[];
+}
+
+export interface SignTextWork {
+  clientOpId: ClientOpId;
+  signed: SignedTextWork;
+}
+
+export interface TextWorkResult {
+  active: boolean;
+}
+
 /** A mutation whose content is the signed OwnerBody. */
 export interface SignedOperation {
   clientOpId: ClientOpId;
@@ -9205,6 +9224,7 @@ export interface TextChat {
   service: "imessage" | "sms" | "rcs" | "other";
   lastAt: Millis;
   own: boolean;
+  ownerWrote?: boolean;
 }
 
 export interface TextChats {
@@ -9215,6 +9235,51 @@ export interface TextChats {
 export interface TextState {
   reading: "ok" | "permission_missing" | "no_store" | "unknown_layout";
   sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read";
+}
+
+export interface TextWorkOrder {
+  v: 1;
+  kind: "text_work";
+  orderId: string;
+  workId: string;
+  revision: number;
+  messageId: string;
+  workDigest: string;
+  scope: "once" | "routine";
+  bot: string;
+  space: string;
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
+  purpose: string;
+  exactSha256?: string;
+  perRun: number;
+  perDay: number;
+  issuedAt: Millis;
+  expiresAt: Millis;
+  epoch: number;
+  deviceId: string;
+}
+
+export interface SignedTextWork {
+  body: string;
+  keyId: string;
+  signature: string;
+}
+
+export interface EndTextWork {
+  orderId?: string;
+  all: boolean;
+}
+
+export interface OrderedTextParams {
+  signed: SignedTextWork;
+  runId: string;
+  actionId: ActionId;
+  content: ActionContent;
+  payload: string;
 }
 
 export interface TextSentParams {
@@ -10411,6 +10476,9 @@ export const ROUTES = {
   "POST /views/{id}/simpler": {"method":"POST","path":"/views/{id}/simpler","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /views/{id}": {"method":"DELETE","path":"/views/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /views/{id}/restore": {"method":"POST","path":"/views/{id}/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /text-orders": {"method":"GET","path":"/text-orders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /text-orders/{id}/sign": {"method":"POST","path":"/text-orders/{id}/sign","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /text-orders/{id}/revoke": {"method":"POST","path":"/text-orders/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /drafts/{id}/prepare": {"method":"POST","path":"/drafts/{id}/prepare","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant","mandate"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -10726,6 +10794,9 @@ export interface HelperParams {
   "apple.messages.chats": TextChatsParams;
   "apple.messages.state": Nothing;
   "apple.messages.sent": TextSentParams;
+  "apple.messages.order": SignedTextWork;
+  "apple.messages.end_order": EndTextWork;
+  "apple.messages.send_ordered": OrderedTextParams;
   "apple.messages.send": SignedParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
@@ -10889,6 +10960,9 @@ export interface HelperResults {
   "apple.messages.chats": TextChats;
   "apple.messages.state": TextState;
   "apple.messages.sent": TextSent;
+  "apple.messages.order": Nothing;
+  "apple.messages.end_order": Nothing;
+  "apple.messages.send_ordered": Receipt;
   "apple.messages.send": Receipt;
   "files.stat": FileStat;
   "files.list": FileListResult;

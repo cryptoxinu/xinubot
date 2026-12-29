@@ -3145,6 +3145,25 @@ export interface Operation {
   clientOpId: ClientOpId;
 }
 
+export interface TextWorkCard {
+  ordered: boolean;
+  order: TextWorkOrder;
+  state: "pending" | "active" | "ending" | "unknown";
+}
+
+export interface TextWorkList {
+  orders: TextWorkCard[];
+}
+
+export interface SignTextWork {
+  clientOpId: ClientOpId;
+  signed: SignedTextWork;
+}
+
+export interface TextWorkResult {
+  active: boolean;
+}
+
 /** A mutation whose content is the signed OwnerBody. */
 export interface SignedOperation {
   clientOpId: ClientOpId;
@@ -8122,6 +8141,7 @@ export interface TextChat {
   service: "imessage" | "sms" | "rcs" | "other" | "unknown";
   lastAt: Millis;
   own: boolean;
+  ownerWrote?: boolean;
 }
 
 export interface TextChats {
@@ -8132,6 +8152,51 @@ export interface TextChats {
 export interface TextState {
   reading: "ok" | "permission_missing" | "no_store" | "unknown_layout" | "unknown";
   sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read" | "unknown";
+}
+
+export interface TextWorkOrder {
+  v: 1;
+  kind: "text_work";
+  orderId: string;
+  workId: string;
+  revision: number;
+  messageId: string;
+  workDigest: string;
+  scope: "once" | "routine" | "unknown";
+  bot: string;
+  space: string;
+  account: string;
+  binding: number;
+  chat: string;
+  participants: string[];
+  group: boolean;
+  purpose: string;
+  exactSha256?: string;
+  perRun: number;
+  perDay: number;
+  issuedAt: Millis;
+  expiresAt: Millis;
+  epoch: number;
+  deviceId: string;
+}
+
+export interface SignedTextWork {
+  body: string;
+  keyId: string;
+  signature: string;
+}
+
+export interface EndTextWork {
+  orderId?: string;
+  all: boolean;
+}
+
+export interface OrderedTextParams {
+  signed: SignedTextWork;
+  runId: string;
+  actionId: ActionId;
+  content: ActionContent;
+  payload: string;
 }
 
 export interface TextSentParams {
@@ -9746,6 +9811,10 @@ export interface ReceivedTypes {
   "FilesDraft": FilesDraft;
   "FilesCard": FilesCard;
   "Operation": Operation;
+  "TextWorkCard": TextWorkCard;
+  "TextWorkList": TextWorkList;
+  "SignTextWork": SignTextWork;
+  "TextWorkResult": TextWorkResult;
   "SignedOperation": SignedOperation;
   "OwnerPlaceView": OwnerPlaceView;
   "LimitRaise": LimitRaise;
@@ -10428,6 +10497,10 @@ export interface ReceivedTypes {
   "TextChat": TextChat;
   "TextChats": TextChats;
   "TextState": TextState;
+  "TextWorkOrder": TextWorkOrder;
+  "SignedTextWork": SignedTextWork;
+  "EndTextWork": EndTextWork;
+  "OrderedTextParams": OrderedTextParams;
   "TextSentParams": TextSentParams;
   "TextSent": TextSent;
   "TextNewResult": TextNewResult;
