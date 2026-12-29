@@ -3089,6 +3089,25 @@
       },
       "primaryKey": ["part_id", "day"]
     },
+    "health_days": {
+      "columns": {
+        "kind": { "type": "text", "values": ["steps", "sleep", "pulse", "training"], "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "value": { "type": "integer", "optional": true, "mark": "content" },
+        "unit": { "type": "text", "values": ["count", "minutes", "bpm"], "mark": "metadata" },
+        "read_at": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["kind", "day"]
+    },
+    "health_runs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
+    },
     "house_cameras": {
       "columns": {
         "part_id": { "type": "text", "mark": "metadata" },

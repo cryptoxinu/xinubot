@@ -268,7 +268,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       'the site asks for a person; the owner has a card for it, and this goes on by itself after that';
     return {
       ...result(browser.labelsOf(o), { ...facts, tab: o.id, waits: 'challenge', note }),
-      wait: { needs: 'challenge', expiresAt: until },
+      wait: { needs: 'challenge', card: cardId, expiresAt: until },
     };
   };
   /** A page as the model reads it, or the wait for whoever has to pass its check. */

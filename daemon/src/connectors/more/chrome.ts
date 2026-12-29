@@ -124,7 +124,7 @@ export class TabBridge {
       },
       null,
     );
-    const label = insideQuotes(name.replace(/\s+/g, ' '));
+    const label = name.replace(/\s+/g, ' ');
     const action = act.kind === 'type' ? 'Type ' + JSON.stringify(act.text) + ' in' : 'Click';
     const amount =
       act.kind === 'click' && control.money
@@ -137,7 +137,7 @@ export class TabBridge {
     return {
       target: { ...control, class: judged.class },
       risks: risksOf(act, judged.class),
-      payload: Buffer.from(`${action} “${label}” on ${origin}${amount}`),
+      payload: Buffer.from(`${action} “${insideQuotes(label)}” on ${origin}${amount}`),
       ...(act.kind === 'type' ? { typed: { origin, text: act.text } } : {}),
     };
   }

@@ -1,92 +1,26 @@
-import type { Labels } from '@xinu/proto';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
-import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
 import { staysWithout } from '../people.ts';
 import { plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { CAME, READ, blobsFrom, rowsFrom } from './came.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
 import type { Copied } from './copies.ts';
-import { type Digest, type RowPlace, refsWhere } from './rows.ts';
+import type { Digest, RowPlace } from './rows.ts';
 import { type Commit, isOfSkill, signedSkills, wordsOfSkill } from './skill-words.ts';
 import { LEAST, preview } from './texts.ts';
 import { BY_PURGE, type Undone, undoneBy } from './undo.ts';
 
-/** Named in a purge: everything that came from this account, whether the account is still here or not. */
-const FROM = /^from:(acc_[0-9A-Z]{26})$/;
+/**
+ * Named in a purge: everything that came from this account, whether the account is still here or not. `health_days` stands
+ * for the numbers of Apple Health, which have no account (R-642).
+ */
+const FROM = /^from:(acc_[0-9A-Z]{26}|health_days)$/;
 export const accountsIn = (refs: readonly string[]): string[] =>
   refs.flatMap((ref) => FROM.exec(ref)?.[1] ?? []);
 
-/** The labels name the account itself or something in it: `acc_…`, `acc_…/<conversation>`. */
-const NAMES = `EXISTS (SELECT 1 FROM json_each(x.labels, '$.privateSources') s, json_each(?1) a
-  WHERE substr(s.value, 1, length(a.value)) = a.value)`;
-/** What the owner wrote down themselves stays theirs. */
-const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
-/** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
-const READ = `(SELECT x.run_id FROM steps x WHERE ${NAMES}
-  UNION SELECT k.run_id FROM run_accounts k WHERE k.account_id IN (SELECT value FROM json_each(?1)))`;
-const of = (column: string): string => `x.${column} IN (SELECT value FROM json_each(?1))`;
-/** The things of the house that the account of a maker brought, and their parts. */
-const DEVICES = '(SELECT d.id FROM house_devices d WHERE d.account_id IN (SELECT value FROM json_each(?1)))';
-const PARTS = `(SELECT p.id FROM house_parts p WHERE p.device_id IN ${DEVICES})`;
-
-/** Which rows of a table came from an account, or were made with what came from it. */
-const CAME: Readonly<Record<string, string>> = {
-  ...{ facts: NAMES, chunks: NAMES, recall_log: NAMES, views: NAMES, style_events: NAMES, cache: NAMES },
-  ...{
-    entities: `${NAMES} AND ifnull(x.join_state ->> '$.origin', x.origin) <> 'owner'`,
-    tasks: NOT_THEIRS,
-    wiki_pages: NAMES,
-  },
-  // A row goes with its last value. What the owner took from a proposal had come from there all the same.
-  record_history: NAMES,
-  records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
-    AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
-      WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
-  ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  ...{ contact_times: of('account_id'), extracted_items: of('account_id') },
-  ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
-  // A sheet that waits, the addresses that an automation was given, and what set one off.
-  ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
-  // The address of a request can hold what the run had read there.
-  vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
-  // Its lines and what it proves go with the form.
-  errands: NAMES,
-  calls: NAMES,
-  // The answer to the yes or no of the owner holds the whole suggestion.
-  client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
-    SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
-  // The code of a system can hold what its bot had read, and so can what its steps kept.
-  ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES, system_pages: NAMES },
-  // An answer that described a picture can say what the same run has read there.
-  picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
-  // So can the words that a bot had a picture made with.
-  made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
-  wiki_sources: `(${of('account_id')} OR ${NAMES})`,
-  actions: `(${of('account')} OR ${NAMES})`,
-  house_devices: of('account_id'),
-  // As the maker calls it, also when a thing of another one stands in it by now.
-  house_rooms: of('name_by'),
-  // A name that the owner gave stays.
-  house_parts: `x.name_by = 'device' AND x.device_id IN ${DEVICES}`,
-  ...{ house_state: `x.part_id IN ${PARTS}`, house_log: `x.part_id IN ${PARTS}` },
-  house_days: `x.part_id IN ${PARTS}`,
-  // A question about the account itself says its name.
-  cards: `(${NAMES} OR x.body ->> 'accountId' IN (SELECT value FROM json_each(?1)))`,
-  messages: `x.run_id IN ${READ} AND NOT (x.role = 'owner' AND x.source = 'owner')`,
-  // What a service says of itself stands on the sheets that ask for its tools, and no run made those.
-  proposals: `(x.source ->> 'runId' IN ${READ} OR x.source ->> 'account' IN (SELECT value FROM json_each(?1)))`,
-  events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
-  // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
-  task_runs: `x.run_id IN ${READ}`,
-  // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
-  memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
-    WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
-  audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
-};
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
@@ -100,15 +34,6 @@ export const WITHOUT_WORDS = [
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
-/**
- * The files that somebody has from elsewhere: the owner sent it, or another conversation read it there. The row of a file
- * says only who brought its bytes first. What the account itself brought goes with the step or the card that has it.
- */
-const FROM_ELSEWHERE = `SELECT sha256 FROM file_refs UNION ${UPLOADED}
-  UNION SELECT x.sha256 FROM file_records x WHERE NOT ${NAMES}
-  UNION SELECT json_extract(x.body, '$.blob') FROM cards x
-    WHERE x.kind = 'file' AND json_extract(x.body, '$.blob') IS NOT NULL AND NOT ${NAMES}`;
-
 const PURGED =
   "SELECT r.value AS ref FROM tombstones t, json_each(t.match, '$.refs') r WHERE t.mode = 'purge'";
 
@@ -119,7 +44,6 @@ export function cameFrom(
   o: { places: readonly RowPlace[]; digest: Digest },
 ): string[] {
   if (accounts.length === 0) return [];
-  const ids = JSON.stringify(accounts);
   const gone = new Set(
     r
       .prepare(PURGED)
@@ -127,16 +51,11 @@ export function cameFrom(
       .map((x) => String(x['ref'])),
   );
   return [
-    ...o.places.flatMap((p) => {
-      const where = CAME[p.table];
-      const refs = where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+    ...rowsFrom(r, accounts, o).flatMap(({ table, refs }) =>
       // Somebody whom another book or the owner knows as well only loses what came from here, see `letGoOfPeople`.
-      return p.table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs;
-    }),
-    ...r
-      .prepare(`SELECT x.sha256 FROM blobs x WHERE ${NOT_THEIRS} AND x.sha256 NOT IN (${FROM_ELSEWHERE})`)
-      .all([ids])
-      .map((x) => blobRef(o.digest, String(x['sha256']))),
+      table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs,
+    ),
+    ...blobsFrom(r, accounts).map((sha) => blobRef(o.digest, sha)),
   ].filter((ref) => !gone.has(ref));
 }
 
@@ -158,23 +77,6 @@ export function letGoOfReads(t: Tx, threads: readonly string[]): void {
   t.prepare('DELETE FROM online_reads WHERE thread_id IN (SELECT value FROM json_each(?))').run([
     JSON.stringify(threads),
   ]);
-}
-
-/** Nothing in these chats came from there any more. The next session begins without it and says anew what it holds. */
-export function letGoOfThreads(t: Tx, accounts: readonly string[]): void {
-  if (accounts.length === 0) return;
-  const mine = (source: string): boolean => accounts.some((id) => source.startsWith(id));
-  const put = t.prepare('UPDATE threads SET labels = ?, taint_sources = ? WHERE id = ?');
-  for (const row of t.prepare(`SELECT * FROM threads x WHERE ${NAMES}`).all([JSON.stringify(accounts)])) {
-    const labels = JSON.parse(String(row['labels'])) as Labels;
-    const from = JSON.parse(String(row['taint_sources'])) as { label: string }[];
-    const privateSources = labels.privateSources.filter((s) => !mine(s));
-    put.run([
-      JSON.stringify({ ...labels, privateSources, private: labels.private && privateSources.length > 0 }),
-      JSON.stringify(from.filter((s) => !mine(s.label.replace(/^source:/, '')))),
-      String(row['id']),
-    ]);
-  }
 }
 
 /** The runs that have read there. */

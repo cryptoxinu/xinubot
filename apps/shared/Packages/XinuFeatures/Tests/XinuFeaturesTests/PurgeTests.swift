@@ -53,6 +53,15 @@ import XinuProtocol
     #expect(said.contains("was not searched") && said.contains("Xinu Host"))
   }
 
+  /// The Mac cannot delete in Apple Health, nor on a device that it cannot reach.
+  @Test func whatADeletionOfTheDailyNumbersDoesNotReach() throws {
+    let sample = Samples.purge.replacing(
+      #""provider_logs""#, with: #""apple_health", "silent_devices""#)
+    let list = try JSONDecoder().decode(PurgeList.self, from: Data(sample.utf8))
+    #expect(list.limits.contains { $0.contains("Apple Health on your iPhone stays there") })
+    #expect(list.limits.contains { $0.contains("until it connects again") })
+  }
+
   @Test func theSheetForTheSignatureShowsNoIds() {
     let purge = OwnerBody.purge(
       OwnerPurge(expiresAt: 0, epoch: 1, deviceId: "", nonce: "", refs: ["drf_1", "home:a:2"]))

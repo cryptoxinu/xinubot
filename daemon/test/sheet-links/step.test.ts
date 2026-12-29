@@ -53,8 +53,7 @@ test('step.said_once: the words of the owner make the link, and pasted ones do n
   const pasted = { collection: 'pipeline', said: 'Keep the pipeline in step with the sheet.' };
   assert.equal(await x.asks(x.talk, 'link', pasted), 'Shall I keep Pipeline in step with pipeline.csv?');
   assert.equal(x.link()?.state, 'known');
-  x.replies('No');
-  assert.equal((await x.use(x.talk, 'link', pasted)).value['status'], 'cancelled');
+  assert.equal((await x.use(x.talk, 'link', pasted, x.replies('No'))).value['status'], 'cancelled');
   assert.equal(x.link()?.state, 'known');
   await x.tell(x.talk, 'Keep the pipeline in step with it.');
   const { value } = await x.use(x.talk, 'link', {

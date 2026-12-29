@@ -1,4 +1,4 @@
-import type { HeldRequest } from '@xinu/proto';
+import type { HeldRequest, UpcomingFiring } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
@@ -8,7 +8,7 @@ import { alarmed, soundOf } from './alarm-rows.ts';
 import type { AutomationId } from './automation.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
-import { firingIdOf } from './reminder-job.ts';
+import { firingIdOf, reminderOf } from './reminder-job.ts';
 import type { Reminders } from './reminders.ts';
 import { type Occurrence, findAutomation, occurrencesWhere } from './rows.ts';
 import { revOf, upcoming } from './upcoming.ts';
@@ -54,14 +54,13 @@ declare module '../host.ts' {
   }
 }
 
-const reminderOf = (firingId: string): (AutomationId & { key: string }) | null => {
-  const [, bot, slug, key] = /^rem:([^/:]+)\/([^/:]+):(.+)$/s.exec(firingId) ?? [];
-  return bot === undefined || slug === undefined || key === undefined ? null : { bot, slug, key };
-};
 const outdatedOf = (row: Row): Outdated => ({
   ...{ firingId: String(row['firing_id']), dueAt: Number(row['due_at']) },
   before: Number(row['outdated_since']),
 });
+
+/** What a device was given to hold and has not spoken of since: the newest of those lists, and each firing with its time. */
+type Given = { seq: number; firings: Record<string, number> };
 
 /** Hears which firings a device has rung by itself. */
 type Rang = (t: Tx, deviceId: string, firingIds: readonly string[]) => void;
@@ -220,6 +219,19 @@ export class Held implements HeldFirings {
   }
 
   /**
+   * This device was given a list. Until it says what it holds, each firing of that may ring there: it can have set them all and
+   * then have lost its link or its life.
+   */
+  given(t: Tx, deviceId: string, seq: number, firings: readonly UpcomingFiring[]): void {
+    const now = this.#p.clock.now();
+    const before = Object.entries(this.#given(t, deviceId)?.firings ?? {}).filter(([, at]) => at > now);
+    const all = [...before, ...firings.map((f) => [f.firingId, f.at] as const)];
+    writeMeta(t, `list_given:${deviceId}`, { seq, firings: Object.fromEntries(all) }, now);
+  }
+  readonly #given = (r: Reader, deviceId: string): Given | null =>
+    readMeta<Given | null>(r, `list_given:${deviceId}`, null);
+
+  /**
    * All that a device holds now, in the place of what it held. `shown`: what it has rung by itself and still shows. Returns
    * those of both that are wrong, as something can have changed since the device read the list. Null: it was made from an
    * older list than the last word of this device, so it came late, and nothing of it counts.
@@ -236,6 +248,10 @@ export class Held implements HeldFirings {
       if (seq > newest || seq < readMeta<number>(t, `held_seq:${deviceId}`, 0)) return null;
       writeMeta(t, `held_seq:${deviceId}`, seq, now);
     }
+    const given = this.#given(t, deviceId);
+    // It can have read a newer list since, of which it has not spoken yet.
+    if (given !== null && given.seq <= (seq ?? given.seq))
+      writeMeta(t, `list_given:${deviceId}`, { seq: given.seq, firings: {} }, now);
     const known = [...held.map((h) => h.firingId), ...shown].flatMap((id) => reminderOf(id) ?? []);
     const stands =
       known.length === 0 ? null : this.#stands(t, deviceId, known, { from: now - DAY_MS, to: now + MOST_MS });

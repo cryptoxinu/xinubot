@@ -103,8 +103,7 @@ test('both.said: only the words of the owner let a tracker write into its sheet,
     /^Shall I keep Pipeline in step with .* written into the sheet, too\.$/,
   );
   assert.equal(x.link()?.goes, 'in');
-  x.replies('No');
-  assert.equal((await x.use(x.talk, 'link', args)).value['status'], 'cancelled');
+  assert.equal((await x.use(x.talk, 'link', args, x.replies('No'))).value['status'], 'cancelled');
   assert.equal(x.link()?.goes, 'in');
   await goes(x, args.said);
   assert.equal(x.link()?.goes, 'both');
