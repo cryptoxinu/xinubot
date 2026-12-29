@@ -341,7 +341,7 @@ export interface Which {
  */
 export type OrderAnswer =
   /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
-  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'ordered'; message: string; figures?: string[]; textReceivers?: string[][] }
   | { answer: 'not'; which?: Which }
   | { answer: 'nobody could say' };
 /** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */

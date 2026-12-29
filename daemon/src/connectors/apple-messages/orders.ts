@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Json, JsonObject, SendTarget, TextWorkOrder } from '@xinu/proto';
+import type { Json, JsonObject, SendTarget, TextTarget, TextWorkOrder } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { intentIn } from '../../engine/intent.ts';
 import { epochOf, isPaused, readRun } from '../../engine/rows.ts';
@@ -9,12 +9,14 @@ import { ownerSaid } from '../../policy/owner-said.ts';
 import { TEXT_WORK } from '../../policy/text-work.ts';
 import type { Tx } from '../../store/index.ts';
 import { threadRecord } from '../../store/thread-record.ts';
-import { putNotice } from '../../engine/health.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
 import { isNew, isText } from './members.ts';
+import { oneOffPlaces } from './one-off-places.ts';
+import { renewalNotice } from './order-notices.ts';
 import { textFacts, textSubjects } from './send.ts';
+import { LIFETIME } from './text-schedule.ts';
 
 export const DAY = 86_400_000;
 const bodyOf = (o: TextWorkOrder): string => canonicalJson(o as unknown as Json);
@@ -112,24 +114,32 @@ export async function resolved(
   const intentId = store.readTx((r) => (isLockOn(r) && !isPaused(r) ? intentIn(r, by.runId) : null));
   if (intentId === null || !intentId.startsWith('msg:')) return;
   const account = texts.row(target.account);
-  const facts = await textFacts({ store: () => store, texts })(target);
-  const place = target as unknown as JsonObject;
   const [exact] = verbatim;
-  const answer = await h.port('ownerOrder').of({
-    ...SEND,
-    ...facts,
-    runId: by.runId,
-    stepId: by.stepId,
-    intentId,
-    account: account.id,
-    machine: 'host',
-    target: place,
-    effect: 'external_effect',
-    subject: textSubjects(place)[0] ?? null,
-    risks: [],
-    payload: new TextEncoder().encode(exact ?? brief),
-  });
-  if (answer.answer !== 'ordered' || intentId !== 'msg:' + answer.message) return;
+  const read = async (to: TextTarget) => {
+    const facts = await textFacts({ store: () => store, texts })(to);
+    const place = to as unknown as JsonObject;
+    const answer = await h.port('ownerOrder').of({
+      ...SEND,
+      ...facts,
+      runId: by.runId,
+      stepId: by.stepId,
+      intentId,
+      account: account.id,
+      machine: 'host',
+      target: place,
+      effect: 'external_effect',
+      subject: textSubjects(place)[0] ?? null,
+      risks: [],
+      payload: new TextEncoder().encode(exact ?? brief),
+    });
+    if (answer.answer !== 'ordered' || intentId !== 'msg:' + answer.message) return null;
+    return { ...answer, group: facts.textGroup === true };
+  };
+  const answer = await read(target);
+  if (!answer) return;
+  const destinations = await oneOffPlaces(texts, target, answer, read);
+  const first = destinations[0];
+  if (!first) return;
   store.tx((t) => {
     const run = readRun(t, by.runId);
     const now = clock.now();
@@ -160,24 +170,12 @@ export async function resolved(
         space: run.space,
         deviceId: said.deviceId,
         epoch: epochOf(t),
-        account: account.id,
-        binding: account.binding,
-        participants: target.participants,
-        chat: target.chat,
-        group: facts.textGroup === true,
-        destinations: [
-          {
-            account: account.id,
-            binding: account.binding,
-            chat: target.chat,
-            participants: target.participants,
-            group: facts.textGroup === true,
-          },
-        ],
+        ...first,
+        destinations,
         timeZone: ownerZone(t),
-        total: 1,
-        perRun: 1,
-        perDay: 1,
+        total: destinations.length,
+        perRun: destinations.length,
+        perDay: destinations.length,
         issuedAt: said.at,
         expiresAt: said.at + DAY,
         ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
@@ -187,7 +185,7 @@ export async function resolved(
   });
 }
 
-export function renew(t: Tx, now: number): void {
+export function renew(t: Tx, now: number, through: (order: TextWorkOrder) => number): void {
   const due = t
     .prepare(
       `SELECT x.*,m.thread_id FROM text_orders x JOIN messages m ON m.id=x.message_id
@@ -197,24 +195,22 @@ export function renew(t: Tx, now: number): void {
     .all([now + DAY, now]);
   for (const row of due) {
     const order = JSON.parse(String(row['body'])) as TextWorkOrder;
+    if (order.expiresAt - order.issuedAt < LIFETIME) continue;
+    const expiresAt = Math.min(now + LIFETIME, through(order));
+    if (expiresAt <= Math.max(now, order.expiresAt)) continue;
     const offered = offer(
       t,
-      { ...order, orderId: randomUUID(), issuedAt: now, expiresAt: now + 180 * DAY },
+      { ...order, orderId: randomUUID(), issuedAt: now, expiresAt },
       String(row['own_id']),
       true,
     );
-    if (row['state'] !== 'active') continue;
     const ended = order.expiresAt <= now;
-    if (ended || offered)
-      putNotice(t, {
-        threadId: String(row['thread_id']),
-        code: ended ? 'text_order_expired' : 'text_order_expiring',
-        text: ended
-          ? 'Your scheduled text order ended. Open Text orders and sign the renewal to start again.'
-          : 'Your scheduled text order ends within a day. Open Text orders and sign the renewal to keep sending.',
-      });
+    if (offered || ended) renewalNotice(t, String(row['thread_id']), String(row['work']), ended, offered);
   }
-  t.prepare(
-    "UPDATE text_orders SET state='ended',body=NULL,signature=NULL WHERE state IN ('pending','active') AND expires_at<=?",
-  ).run([now]);
+  const expired = t
+    .prepare(
+      "UPDATE text_orders SET state='ended',body=NULL,signature=NULL WHERE state IN ('pending','active') AND expires_at<=? RETURNING message_id",
+    )
+    .all([now]);
+  for (const message of new Set(expired.map((row) => String(row['message_id'])))) wake(t, message);
 }

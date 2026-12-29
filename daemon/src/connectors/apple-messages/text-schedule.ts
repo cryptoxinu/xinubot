@@ -5,7 +5,8 @@ import { cronAfter, wallAt } from '../../scheduler/cron.ts';
 import { zoneOf } from '../../scheduler/missed.ts';
 import { whenWords } from '../../scheduler/words.ts';
 
-type Limits = Pick<TextWorkOrder, 'timeZone' | 'perRun' | 'perDay' | 'total' | 'schedule'>;
+export const LIFETIME = 180 * 86_400_000;
+type Limits = Pick<TextWorkOrder, 'expiresAt' | 'timeZone' | 'perRun' | 'perDay' | 'total' | 'schedule'>;
 const local = (at: number, zone: string) =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
 
@@ -20,7 +21,7 @@ export function textLimits(
 ): Limits | null {
   const sources = a.trigger.kind === 'group' ? a.trigger.any : [a.trigger];
   const times = new Set<number>();
-  const horizon = local(now, timeZone).add({ days: 180 }).epochMilliseconds;
+  const horizon = now + LIFETIME;
   const until = Math.min(horizon, a.expiresAt ?? horizon);
   const descriptions: string[] = [];
   for (const source of sources) {
@@ -44,8 +45,8 @@ export function textLimits(
   const end =
     terms.days === undefined
       ? undefined
-      : local(first, timeZone).startOfDay().add({ days: terms.days }).epochMilliseconds;
-  if (end !== undefined && end > horizon) return null;
+      : local(first, timeZone).add({ days: terms.days }).startOfDay().epochMilliseconds;
+  if (end !== undefined && Math.min(end, a.expiresAt ?? Infinity) > horizon) return null;
   let count = 0;
   for (const at of sorted) {
     if (at >= (end ?? Infinity) || count === terms.times) break;
@@ -61,6 +62,7 @@ export function textLimits(
   const schedule = descriptions.join(' · ');
   if (schedule.length > 2048) return null;
   return {
+    expiresAt: Math.min(until, end ?? Infinity),
     timeZone,
     perRun,
     perDay: perRun * Math.max(...days.values()),

@@ -18,7 +18,8 @@ import type { Tx } from '../../store/index.ts';
 import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
 import { renew, wake } from './orders.ts';
-import { routines } from './routine-orders.ts';
+import { closeRenewal } from './order-notices.ts';
+import { renewalEnd, routines } from './routine-orders.ts';
 
 const gone = (): never => {
   throw new XinuError('not_found', 'no such text order');
@@ -74,6 +75,7 @@ function finish(t: Tx, id: string): void {
   const row = t.prepare("SELECT message_id FROM text_orders WHERE id=? AND state='ending'").get([id]);
   if (row === undefined) return;
   t.prepare("UPDATE text_orders SET state='ended',body=NULL,signature=NULL WHERE id=?").run([id]);
+  closeRenewal(t, id);
   wake(t, String(row['message_id']));
 }
 
@@ -134,6 +136,7 @@ export function mountOrders(h: Host): void {
         "UPDATE text_orders SET state='ended',body=NULL,signature=NULL WHERE state='active' AND work=(SELECT work FROM text_orders WHERE id=?)",
       ).run([id]);
       t.prepare("UPDATE text_orders SET state='active',signature=? WHERE id=?").run([signed.signature, id]);
+      closeRenewal(t, id);
       wake(t, order.messageId);
       return { status: 200, response: { active: true } };
     },
@@ -197,7 +200,7 @@ export function orderJobs(h: Host, texts: TextConnector) {
         if (!TEXT_WORK.open) continue;
         h.store.tx((t) => {
           const now = h.clock.now();
-          renew(t, now);
+          renew(t, now, (order) => renewalEnd(h, t, order));
         });
         await routines(h, texts);
       } while (again);

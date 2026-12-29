@@ -3,24 +3,31 @@ import { type TestContext, test } from 'node:test';
 import type { TextTarget, TextWorkList, TextWorkOrder } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { membersDigest } from '../../src/connectors/apple-messages/members.ts';
+import { setupNotice } from '../../src/connectors/apple-messages/order-notices.ts';
 import { mountOrders, orderJobs } from '../../src/connectors/apple-messages/order-routes.ts';
 import { DAY, offer, renew, resolved } from '../../src/connectors/apple-messages/orders.ts';
 import { TextSender } from '../../src/connectors/apple-messages/send.ts';
 import type { Action } from '../../src/engine/types.ts';
+import { levelOf } from '../../src/gateway/push/gate.ts';
 import { holdBytes } from '../../src/outbound/senders.ts';
 import type { Host } from '../../src/host.ts';
 import { TEXT_WORK, installedText } from '../../src/policy/text-work.ts';
 import { registeringAs } from '../../src/registry.ts';
 import { LOCK } from '../../src/unlock/open.ts';
+import { send as fixtureSend } from '../fakes/fixture-tools.ts';
 import { onEnd } from '../support/on-end.ts';
 import { textParts } from '../support/text-parts.ts';
 
 const handle = '+12125550101';
 const words = 'Text Sam the score';
-async function setup(t: TestContext) {
+const kim = '+12125550102';
+async function setup(t: TestContext, receivers?: string[][]) {
   const x = await textParts(t);
   const { clock, p, connector, account, texts } = x;
-  const w = await p.atWork({ words, proof: 'session:ses_1' });
+  const w = await p.atWork({
+    words: receivers ? 'Text Sam and Kim the score separately' : words,
+    proof: 'session:ses_1',
+  });
   onEnd(t, async () => {
     TEXT_WORK.open = false;
     LOCK.open = false;
@@ -30,6 +37,7 @@ async function setup(t: TestContext) {
     String(r.prepare("SELECT id FROM messages WHERE run_id=? AND role='owner'").get([w.run.id])?.['id']),
   );
   const chat = texts.chat([handle]);
+  const other = texts.chat([kim]);
   const target: TextTarget = {
     channel: 'text',
     account,
@@ -45,7 +53,7 @@ async function setup(t: TestContext) {
     store: x.store(),
     port: (name: string) =>
       name === 'ownerOrder'
-        ? { of: () => Promise.resolve({ answer: 'ordered', message: messageId }) }
+        ? { of: () => Promise.resolve({ answer: 'ordered', message: messageId, textReceivers: receivers }) }
         : {
             call: (method: string) => {
               calls.push(method);
@@ -73,7 +81,7 @@ async function setup(t: TestContext) {
     p.route('POST /text-orders/{id}/revoke', { params: { id }, body: { clientOpId: 'take-back' } }, c);
   const use = (to = target) =>
     p.read((r) => installedText(r, w.run.id, to, messageId, new TextEncoder().encode('Two'), clock.now()));
-  const send = () => {
+  const send = (to = target) => {
     const sender = new TextSender({
       store: x.store,
       helper: () => h.port('helper'),
@@ -90,7 +98,7 @@ async function setup(t: TestContext) {
       machine: 'host',
       tool: 'draft_message',
       operation: 'send',
-      target,
+      target: to,
       authorisedBy: 'policy',
       payloadBlob: sha256Hex('Two'),
       facts: { own: { message: messageId, signedText: true } },
@@ -111,6 +119,9 @@ async function setup(t: TestContext) {
     clock,
     calls,
     target,
+    other: { ...target, chat: other.chat, participants: [kim], membersDigest: membersDigest([kim]) },
+    ctx: w.ctx,
+    thread: w.run.threadId,
     run: w.run.id,
     messageId,
     online: (on: boolean) => {
@@ -180,7 +191,89 @@ test('texts.work: only the originating device can sign the resolved chat, and ta
   ]);
 });
 
-async function renewal(t: TestContext) {
+test('texts.work: two named people in separate chats share one signed order', async (t) => {
+  const x = await setup(t, [[kim], [handle]]);
+  TEXT_WORK.open = true;
+  await x.ask();
+  const [card, ...rest] = await x.read();
+  assert.ok(card?.ordered);
+  assert.equal(rest.length, 0);
+  const { order } = card;
+  assert.deepEqual(
+    order.destinations?.map((d) => d.chat),
+    [x.target.chat, x.other.chat],
+  );
+  assert.deepEqual([order.perRun, order.perDay, order.total], [2, 2, 2]);
+  await x.sign(order);
+  assert.equal(x.use()?.signed.body, x.use(x.other)?.signed.body);
+  assert.equal((await x.send()).level, 'read_back');
+  assert.equal((await x.send(x.other)).level, 'read_back');
+  assert.deepEqual(x.calls, [
+    'apple.messages.order',
+    'apple.messages.send_ordered',
+    'apple.messages.send_ordered',
+  ]);
+});
+
+test('texts.work: a confirmed delivery to another signed chat is not a duplicate, an uncertain one still is', async (t) => {
+  const x = await setup(t, [[handle], [kim]]);
+  TEXT_WORK.open = true;
+  await x.ask();
+  const [card] = await x.read();
+  assert.ok(card?.ordered);
+  await x.sign(card.order);
+  const call = (to: TextTarget) => fixtureSend(to, 'Two', { intentId: 'msg:' + x.messageId });
+  const { action } = await x.p.propose(x.ctx, call(x.target));
+  assert.ok(action);
+  const mark = (state: string) =>
+    x.p.tx((tx) => {
+      tx.prepare(
+        "UPDATE actions SET state=?, dispatched_at=?, confirmed_at=?, facts=json_set(facts, '$.own', json(?)) WHERE id=?",
+      ).run([
+        state,
+        x.clock.now(),
+        state === 'confirmed' ? x.clock.now() : null,
+        JSON.stringify({ message: x.messageId, signedText: true }),
+        action.id,
+      ]);
+    });
+  mark('unconfirmed');
+  assert.deepEqual((await x.p.judge(x.ctx, call(x.other))).earlier, [action.id]);
+  mark('confirmed');
+  assert.deepEqual((await x.p.judge(x.ctx, call(x.other))).earlier, []);
+  assert.deepEqual((await x.p.judge(x.ctx, call(x.target))).earlier, [action.id]);
+});
+
+test('texts.work: an unresolved second person cannot silently become a single or a group', async (t) => {
+  const x = await setup(t, [[handle], []]);
+  TEXT_WORK.open = true;
+  await x.ask();
+  assert.deepEqual(await x.read(), []);
+});
+
+test('texts.work: repeated setup failures offer one push and open routines until repaired', async (t) => {
+  const x = await setup(t);
+  const update = (ready: boolean) => x.p.tx((tx) => setupNotice(tx, x.thread, 'scores', 1, ready));
+  update(false);
+  update(false);
+  const notices = () =>
+    x.p.read((r) =>
+      r
+        .prepare(
+          "SELECT state, body ->> '$.code' AS code, body ->> '$.opens.place' AS place FROM cards WHERE kind='notice' AND body ->> '$.code' GLOB 'text_setup_*'",
+        )
+        .all(),
+    );
+  const [first] = notices();
+  assert.ok(first);
+  assert.equal(notices().length, 1);
+  assert.equal(levelOf({ kind: 'notice', class: String(first['code']) }), 'active');
+  assert.equal(first['place'], 'routines');
+  update(true);
+  assert.equal(notices()[0]?.['state'], 'resolved');
+});
+
+async function expiring(t: TestContext, days: number) {
   const x = await setup(t);
   TEXT_WORK.open = true;
   const now = x.clock.now();
@@ -205,16 +298,41 @@ async function renewal(t: TestContext) {
     group: false,
     perRun: 1,
     perDay: 1,
-    issuedAt: now - 179 * DAY,
+    issuedAt: now - (days - 1) * DAY,
     expiresAt: now + DAY,
   };
   x.p.tx((t) => {
     offer(t, order, 'first');
   });
   await x.sign(order);
+  return { x, order, now };
+}
+
+test('texts.work: unused sends cannot carry a three-day order into day four', async (t) => {
+  const { x, now } = await expiring(t, 3);
+  x.p.tx((tx) => {
+    renew(tx, now, () => Infinity);
+  });
+  assert.deepEqual(
+    (await x.read()).map((c) => c.state),
+    ['active'],
+  );
+  await x.clock.advance(DAY);
+  x.p.tx((tx) => {
+    renew(tx, x.clock.now(), () => Infinity);
+  });
+  assert.deepEqual(await x.read(), []);
+  assert.equal(
+    x.p.read((r) => r.prepare('SELECT 1 FROM text_orders WHERE renewal=1').get()),
+    undefined,
+  );
+});
+
+async function renewal(t: TestContext) {
+  const { x, order, now } = await expiring(t, 180);
   x.p.tx((t) => {
-    renew(t, now);
-    renew(t, now);
+    renew(t, now, () => Infinity);
+    renew(t, now, () => Infinity);
   });
   const [active, pending, ...rest] = await x.read();
   assert.equal(active?.state, 'active');
@@ -232,23 +350,33 @@ test('texts.work: a missed renewal is still signable and expiry is reported exac
     x.p.read((r) =>
       r
         .prepare(
-          "SELECT body ->> '$.code' AS code FROM cards WHERE kind='notice' AND body ->> '$.code' GLOB 'text_order_expir*' ORDER BY rowid",
+          "SELECT id, state, body ->> '$.code' AS code, body ->> '$.text' AS text, thread_id FROM cards WHERE kind='notice' AND body ->> '$.code' GLOB 'text_renew_*'",
         )
-        .all()
-        .map((row) => row['code']),
+        .all(),
     );
-  assert.deepEqual(notices(), ['text_order_expiring']);
+  const [first] = notices();
+  assert.ok(first);
+  assert.equal(notices().length, 1);
+  assert.equal(levelOf({ kind: 'notice', class: String(first['code']) }), 'active');
+  assert.match(String(first['text']), /within a day/);
+  assert.equal(
+    first['thread_id'],
+    x.p.read((r) => r.prepare('SELECT thread_id FROM messages WHERE id=?').get([x.messageId])?.['thread_id']),
+  );
   await x.clock.advance(DAY + 1);
   x.p.tx((tx) => {
-    renew(tx, x.clock.now());
-    renew(tx, x.clock.now());
+    renew(tx, x.clock.now(), () => Infinity);
+    renew(tx, x.clock.now(), () => Infinity);
   });
-  assert.deepEqual(notices(), ['text_order_expiring', 'text_order_expired']);
+  assert.equal(notices().length, 1);
+  assert.equal(notices()[0]?.['id'], first['id']);
+  assert.match(String(notices()[0]?.['text']), /ended/);
   assert.deepEqual(
     (await x.read()).map((c) => c.state),
     ['pending'],
   );
   assert.deepEqual(await x.sign(pending), { active: true });
+  assert.equal(notices()[0]?.['state'], 'resolved');
   assert.deepEqual(
     (await x.read()).map((c) => c.state),
     ['active'],

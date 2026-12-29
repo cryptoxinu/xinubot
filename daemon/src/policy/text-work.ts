@@ -101,25 +101,33 @@ export function scheduledRepeat(c: Case, copy: Copy): boolean {
   if (
     !TEXT_WORK.open ||
     c.send?.channel !== 'text' ||
-    c.run.attended ||
     copy.state !== 'confirmed' ||
     (copy.rule !== 'dup.recent' && copy.rule !== 'dup.other_target')
   )
     return false;
   const prior = c.t
     .prepare(
-      `SELECT a.facts ->> '$.own.message' AS message FROM actions a
-    JOIN runs r ON r.id=a.run_id JOIN text_work_runs old ON old.run_id=r.root_id
-    JOIN text_work_runs current ON current.run_id=? AND current.own_id=old.own_id
+      `SELECT a.facts ->> '$.own.message' AS message, a.target ->> '$.chat' AS chat, r.root_id,
+       o.id IS NOT NULL AND n.id IS NOT NULL AND (o.id<>n.id OR a.target ->> '$.chat'<>?) AS scheduled
+    FROM actions a JOIN runs r ON r.id=a.run_id
+    LEFT JOIN text_work_runs old ON old.run_id=r.root_id
+    LEFT JOIN text_work_runs current ON current.run_id=? AND current.own_id=old.own_id
       AND current.revision=old.revision AND current.digest=old.digest
-    JOIN occurrences o ON o.run_id=old.run_id JOIN occurrences n ON n.run_id=current.run_id
-    WHERE a.id=? AND a.state='confirmed' AND a.facts ->> '$.own.signedText'=1
-    AND a.account=? AND (o.id<>n.id OR a.target ->> '$.chat'<>?)`,
+    LEFT JOIN occurrences o ON o.run_id=old.run_id LEFT JOIN occurrences n ON n.run_id=current.run_id
+    WHERE a.id=? AND a.state='confirmed' AND a.facts ->> '$.own.signedText'=1 AND a.account=?`,
     )
-    .get([c.run.rootId, copy.id, c.send.account, c.send.chat]);
+    .get([c.send.chat, c.run.rootId, copy.id, c.send.account]);
   if (!prior) return false;
   const order = installedText(c.t, c.run.id, c.send, String(prior['message']), c.a.payload, c.now);
   if (!order) return false;
   const signed = JSON.parse(order.signed.body) as TextWorkOrder;
-  return signed.scope === 'routine' && signed.exactSha256 !== undefined;
+  if (signed.scope === 'routine')
+    return !c.run.attended && prior['scheduled'] === 1 && signed.exactSha256 !== undefined;
+  return (
+    copy.rule === 'dup.other_target' &&
+    prior['root_id'] === c.run.rootId &&
+    c.a.intentId === 'msg:' + signed.messageId &&
+    prior['chat'] !== c.send.chat &&
+    signed.destinations?.some((d) => d.chat === prior['chat']) === true
+  );
 }

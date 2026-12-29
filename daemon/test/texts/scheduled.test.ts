@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, OrderedTextParams, TextWorkList, TextWorkOrder } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { renewalNotice, setupNotice } from '../../src/connectors/apple-messages/order-notices.ts';
 import { textLimits } from '../../src/connectors/apple-messages/text-schedule.ts';
 import { TEXT_WORK } from '../../src/policy/text-work.ts';
 import { alone } from '../alone/lab.ts';
@@ -13,7 +14,6 @@ import { mayConnect } from '../support/mail-daemon.ts';
 import { onEnd } from '../support/on-end.ts';
 import { OpenApp } from '../support/open-app.ts';
 import { SAM, connectTexts, keeps } from '../support/text-desk.ts';
-import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const zone = 'America/New_York';
 const twice = { kind: 'cron', expr: '0 8,19 * * *', tz: 'owner' } as const;
@@ -24,10 +24,46 @@ test('texts.work: local morning and evening count every recipient on both sides 
   assert.equal(limits?.perDay, 4);
   assert.equal(limits?.perRun, 2);
   assert.equal(limits?.total, 40);
+  assert.equal(limits?.expiresAt, Date.parse('2027-03-20T04:00:00Z'));
+  const earlier = Date.parse('2027-03-12T15:00:00Z');
+  assert.equal(
+    textLimits({ trigger: twice, expiresAt: earlier }, { days: 3 }, 1, zone, now)?.expiresAt,
+    earlier,
+  );
   assert.equal(textLimits({ trigger: twice }, { times: 3 }, 2, zone, now)?.total, 6);
   assert.equal(
     textLimits({ trigger: { kind: 'webhook', hook: 'news' } }, { compose: true }, 1, zone, now),
     null,
+  );
+});
+
+test('texts.work: the closed phone hears once per open problem and returns to its card', async (t) => {
+  const x = await alone(t, []);
+  const { d } = x;
+  const thread = await d.thread();
+  d.phone.close();
+  const work = sha256Hex('morning');
+  const update = (ended: boolean) =>
+    d.host.store.tx((tx) => {
+      setupNotice(tx, thread, 'morning', 1, false);
+      renewalNotice(tx, thread, work, ended, !ended);
+    });
+  update(false);
+  await x.hears((p) => p.body.includes('Scheduled texts are paused'));
+  await x.hears((p) => p.body.includes('ends within a day'));
+  update(true);
+  update(true);
+  await x.sent();
+  const notices = (await x.heard()).filter(
+    (p) => p.kind === 'notice' && p.url.startsWith('xinubot://thread/' + thread + '/card/'),
+  );
+  assert.equal(notices.length, 2, x.why());
+  const renewal = notices.find((p) => p.body.includes('ends within a day'));
+  assert.ok(renewal?.cardId);
+  assert.equal(renewal.url, 'xinubot://thread/' + thread + '/card/' + renewal.cardId);
+  assert.match(
+    String(d.rows("SELECT body ->> '$.text' AS text FROM cards WHERE id=?", renewal.cardId)[0]?.['text']),
+    /ended/,
   );
 });
 
@@ -39,13 +75,12 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
   const texts = new InventedTexts();
   texts.chat([SAM], { chat: 'old', service: 'sms', lastAt: 1 });
   const direct = texts.chat([SAM], { chat: 'recent', lastAt: 2 });
-  const order = "Text Sam 'Good morning' every day at 8 and 19 three times.";
+  const order = "Text Sam 'Good morning' every day at 8 for three days.";
   const words = 'Good morning';
   const sent: string[] = [];
   let refuse = false;
   let account = '';
   let installed = '';
-  let d: WholeDaemon;
   const x = await alone(
     t,
     (seen) => {
@@ -58,7 +93,11 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
           JSON.stringify({ ordered: 'yes', time: 'now', is_set: false, message, receivers: ['Sam'] }),
         );
       }
-      if (last?.type === 'tool_result') return says('Done.');
+      if (
+        last?.type === 'tool_result' ||
+        last?.text?.includes('has gone out. Do not write or send it again.')
+      )
+        return says('Done.');
       if (all.includes('This work began by itself'))
         return calls({
           name: 'draft_message',
@@ -78,10 +117,10 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
         slug: 'morning',
         prompt: 'Send the greeting to Sam.',
         why: WHY,
-        trigger: twice,
+        trigger: { kind: 'cron', expr: '0 8 * * *', tz: 'owner' },
         tools: ['draft_message'],
         acts: [
-          { tool: 'draft_message', operation: 'send', account, to: [SAM], text: { exact: words, times: 3 } },
+          { tool: 'draft_message', operation: 'send', account, to: [SAM], text: { exact: words, days: 3 } },
         ],
       };
       return calls({
@@ -118,7 +157,7 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
       },
     },
   );
-  d = x.d;
+  const { d } = x;
   for (const name of ['connections', 'apple-messages', 'voices', 'outbound', 'triggers'])
     assert.equal(await d.host.need(name), 'ready', x.why());
   account = await connectTexts({ phone: app(d.phone) });
@@ -126,7 +165,8 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
   const open = new OpenApp(d.phone, () => d.host.clock.now());
   await open.open();
   const { runId } = await open.say(await d.thread(), order);
-  assert.equal(await d.settled(String(runId)), 'succeeded', x.why());
+  assert.ok(typeof runId === 'string');
+  assert.equal(await d.settled(runId), 'succeeded', x.why());
   assert.equal(
     d.rows("SELECT 1 FROM standing_orders WHERE automation='morning' AND revoked_at IS NULL").length,
     1,
@@ -142,8 +182,13 @@ test('texts.work: an open app creates the routine and signs its exact words. A r
   assert.equal(card.order.exactText, words);
   assert.equal(card.order.exactSha256, sha256Hex(words));
   assert.equal(card.order.destinations?.[0]?.chat, direct.chat);
-  assert.equal(card.order.perDay, 2);
+  assert.equal(card.order.perDay, 1);
+  const local = Temporal.Instant.fromEpochMilliseconds(card.order.issuedAt).toZonedDateTimeISO(
+    card.order.timeZone ?? 'UTC',
+  );
   assert.equal(card.order.total, 3);
+  const after = local.add({ days: local.hour >= 8 ? 4 : 3 }).startOfDay();
+  assert.equal(card.order.expiresAt, after.epochMilliseconds);
   const key = d.phone.approve;
   assert.ok(key);
   const body = canonicalJson(card.order as unknown as Json);

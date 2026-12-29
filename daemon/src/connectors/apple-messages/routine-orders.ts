@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { TextWorkDestination } from '@xinu/proto';
+import type { TextWorkDestination, TextWorkOrder } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { putNotice } from '../../engine/health.ts';
 import { epochOf, isPaused, readRun } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
@@ -18,7 +17,8 @@ import { IN_FORCE } from '../../unlock/ordered-work.ts';
 import { isLockOn } from '../../unlock/settings.ts';
 import type { TextConnector } from './connector.ts';
 import { isNew, people } from './members.ts';
-import { DAY, offer } from './orders.ts';
+import { offer } from './orders.ts';
+import { setupNotice } from './order-notices.ts';
 import { textLimits } from './text-schedule.ts';
 import { chatFor } from './voices.ts';
 
@@ -54,9 +54,10 @@ function plan(h: Host, row: Row) {
       )
     )
       return null;
-    const limits = textLimits(a, terms, acts.length, ownerZone(r), h.clock.now());
+    const issuedAt = h.clock.now();
+    const limits = textLimits(a, terms, acts.length, ownerZone(r), issuedAt);
     if (limits === null) return null;
-    return { acts, terms, limits };
+    return { acts, terms, limits, issuedAt };
   });
 }
 
@@ -87,17 +88,14 @@ async function places(texts: TextConnector, row: Row, acts: NonNullable<ReturnTy
   return all;
 }
 
-/** An unsupported plan gets a single explanation in its setup thread, never one question per firing. */
-function uncovered(t: Tx, row: Row): void {
-  const key = sha256Hex(JSON.stringify([row['own_id'], row['approved_version']]));
-  const code = 'text_setup_' + key;
-  if (t.prepare("SELECT 1 FROM cards WHERE kind='notice' AND body ->> '$.code'=?").get([code])) return;
-  const threadId = readRun(t, String(row['run_id'])).threadId;
-  putNotice(t, {
-    threadId,
-    code,
-    text: 'Scheduled texts are paused. I could not match all the chats, words and times to one order. Check Messages and update the routine with each destination, the wording and when to send.',
-  });
+/** Renew the same plan only while it still has future work. Never restart a duration. */
+export function renewalEnd(h: Host, t: Tx, order: TextWorkOrder): number {
+  const id = { bot: order.bot, slug: order.workId };
+  const a = inForce({ home: () => h.port('homeRepo') }, t, id);
+  if (!a || standingIn(a).some((act) => act.only?.text?.days !== undefined)) return order.expiresAt;
+  const sources = a.trigger.kind === 'group' ? a.trigger.any : [a.trigger];
+  if (sources.every((source) => source.kind === 'once')) return order.expiresAt;
+  return a.expiresAt ?? Infinity;
 }
 
 export async function routines(h: Host, texts: TextConnector): Promise<void> {
@@ -126,14 +124,23 @@ export async function routines(h: Host, texts: TextConnector): Promise<void> {
         ]);
       if (!current || !isLockOn(t) || isPaused(t)) return;
       const setup = readRun(t, String(row['run_id']));
+      const notice = (ready: boolean) =>
+        setupNotice(t, setup.threadId, String(row['own_id']), Number(row['approved_version']), ready);
       const said = ownerSaid(t, setup, now)?.find(
         (m) =>
           m.id === row['message_id'] && m.deviceId === row['device_id'] && m.isHere && m.isProved && !m.isCut,
       );
       const first = destinations?.[0];
       const exact = p?.terms.exact;
-      if (!said || !p || !destinations || !first || (exact !== undefined && !said.text.includes(exact)))
-        return uncovered(t, row);
+      if (
+        !said ||
+        !p ||
+        p.limits.expiresAt <= now ||
+        !destinations ||
+        !first ||
+        (exact !== undefined && !said.text.includes(exact))
+      )
+        return notice(false);
       const made = offer(
         t,
         {
@@ -154,12 +161,11 @@ export async function routines(h: Host, texts: TextConnector): Promise<void> {
           destinations,
           ...p.limits,
           ...(exact === undefined ? {} : { exactText: exact, exactSha256: sha256Hex(exact) }),
-          issuedAt: now,
-          expiresAt: now + 180 * DAY,
+          issuedAt: p.issuedAt,
         },
         String(row['own_id']),
       );
-      if (!made) uncovered(t, row);
+      notice(made);
     });
   }
 }

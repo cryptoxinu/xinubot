@@ -1013,6 +1013,35 @@ test('policy.owner: what they unsubscribe from is the mailing, and not their own
   assert.equal((await judge(words, leave, at(), { more })).answer, 'ask', 'another mailing');
 });
 
+test('policy.owner: only unambiguous names in the proved message can supply a set of text chats', async (t) => {
+  const { p, model, person } = await lab(t);
+  const sam = '+12125550101';
+  const kim = '+12125550102';
+  person('Sam', [sam]);
+  person('Kim', [kim]);
+  const w = await p.atWork({ words: 'Text Sam and Kim separately', proof: OPEN });
+  const target = send({
+    channel: 'text',
+    account: p.texts,
+    chat: 'sam',
+    participants: [sam],
+    membersDigest: 'd',
+    attachments: [],
+  });
+  const ask = async (...receivers: string[]) => {
+    model.says = (q) => ({ message: newest(q).id, receivers, isSet: true });
+    const answer = await p
+      .port('ownerOrder')
+      .of({ runId: w.run.id, stepId: 'stp_none', machine: 'host', intentId: 'msg:1', ...target });
+    assert.equal(answer.answer, 'ordered');
+    return answer.textReceivers;
+  };
+  assert.deepEqual(await ask('Sam', 'Kim'), [[sam], [kim]]);
+  person('Kim', ['+12125550103']);
+  assert.deepEqual(await ask('Sam', 'Kim'), [[sam], []]);
+  await w.end();
+});
+
 test('policy.owner: a group of texts is known by its name, and one that was renamed after it gets nothing', async (t) => {
   const { p, model, groups, judge } = await lab(t);
   const members = ['+12125550101', '+12125550102'];

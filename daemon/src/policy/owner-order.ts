@@ -239,7 +239,23 @@ export function answerOf(c: Case): OrderAnswer {
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
   if (hasRefused(c, own.message) || wasDone(c, own.message)) return NOT;
   const figures = (c.a.figures ?? []).filter((x) => own.figures?.includes(x) === true);
-  return { answer: 'ordered', message: own.message, ...(figures.length === 0 ? {} : { figures }) };
+  const answer = {
+    answer: 'ordered' as const,
+    message: own.message,
+    ...(figures.length === 0 ? {} : { figures }),
+  };
+  if (c.send?.channel !== 'text' || !own.isSet || own.receivers.length < 2) return answer;
+  // Keep the reader's set separate from membership of a group. An unresolved name
+  // leaves a hole, so a partial set cannot be offered for automatic signing.
+  const order = said.find((m) => m.id === own.message)?.text ?? '';
+  const whom = new Whom(c);
+  const textReceivers = own.receivers.map((name) => {
+    if (!holds(order, name)) return [];
+    const [one, second] = whom.meantBy(name);
+    if (second) return [];
+    return one?.handles ?? (stands(order, name) ? [name] : []);
+  });
+  return { ...answer, textReceivers };
 }
 
 /** Everybody who gets something by it, or hears of it; of a routine also those to whom it is to send each time. */

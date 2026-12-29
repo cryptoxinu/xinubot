@@ -110,7 +110,9 @@ import XinuSigning
     body.expiresAt += 60_000
     let renewed = try await install(body)
     #expect(await lateCode { try await send(renewed, "b") } == .policyBlocked)
-    #expect(await lateCode { try await send(first, "b", run: "two") } == .policyBlocked)
+    #expect(
+      await lateCode { try await send(first, "b", run: "two", check: { _ in false }) }
+        == .policyBlocked)
     body.orderId = "ord_3"
     body.purpose = "Another purpose"
     body.expiresAt += 60_000
@@ -118,6 +120,27 @@ import XinuSigning
     body.revision += 1
     _ = try await install(body)
     #expect(await lateCode { try await install(order()) } == .policyBlocked)
+  }
+  @Test func lostRenewalReplyLeavesOneBudgetAcrossRestart() async throws {
+    var body = order()
+    body.total = 2
+    let original = try await install(body)
+    body.orderId = "ord_2"
+    body.expiresAt += 60_000
+    let renewal = try await install(body)
+    let state = try StateBox(storage: w.host.storage)
+    let next = TextDesk(
+      state: state, store: w.store, proof: w.proof, mac: w.host.mac, workEnabled: true)
+    // The daemon still has only the old signature. Reinstall after the reply was lost.
+    _ = try await send(original, "a", on: next, check: { $0.orderId == "ord_1" })
+    _ = try await next.handle(.appleMessagesOrder, jsonValue(renewal))
+    #expect(await lateCode { try await send(renewal, "b", on: next) } == .policyBlocked)
+    _ = try await send(renewal, "b", run: "two", on: next)
+    #expect(
+      await lateCode { try await send(original, "c", run: "three", on: next) } == .policyBlocked)
+    #expect(
+      await lateCode { try await send(renewal, "c", run: "three", on: next) } == .policyBlocked)
+    #expect(w.app.taken.withLock { $0.count } == 2)
   }
   @Test func theDeviceSignedTheseBytes() async throws {
     var body = order()
@@ -247,7 +270,9 @@ import XinuSigning
     #expect(w.app.taken.withLock { $0.count } == 2)
   }
 
-  @Test func twoDestinationsDoNotMeanTwoToTheSamePerson() async throws {
+  @Test(arguments: [true, false]) func twoDestinationsDoNotMeanTwoToTheSamePerson(once: Bool)
+    async throws
+  {
     w.texts.chat("other", [kim])
     var body = order()
     body.destinations = [
@@ -255,9 +280,20 @@ import XinuSigning
       .init(account: body.account, binding: 1, chat: "other", participants: [kim], group: false),
     ]
     body.perRun = 2
+    if once {
+      body.scope = .once
+      body.workId = "one"
+      body.workDigest = sha256Hex(body.purpose)
+      body.total = 2
+    }
     let signed = try await install(body)
     _ = try await send(signed, "a")
     #expect(await lateCode { try await send(signed, "b") } == .policyBlocked)
+    if once {
+      #expect(
+        await lateCode { try await send(signed, "c", run: "two", to: w.target("other", [kim])) }
+          == .policyBlocked)
+    }
     _ = try await send(signed, "c", to: w.target("other", [kim]))
     #expect(w.app.taken.withLock { $0.count } == 2)
   }

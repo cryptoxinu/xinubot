@@ -9,6 +9,7 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
     var revision: Int
     var terms: String
     var body: String
+    var previousBody: String?
     var id: String
     var issuedAt: Millis
     var expiresAt: Millis
@@ -68,7 +69,8 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
     guard o.scope == .once || o.scope == .routine, o.revision > 0, o.binding >= 0, o.perRun > 0,
       o.perRun <= o.perDay,
       o.scope != .once
-        || (o.perDay == 1 && o.revision == 1 && o.workDigest == sha256Hex(o.purpose)),
+        || (o.perDay == o.perRun && (o.total ?? o.perRun) == o.perRun
+          && o.revision == 1 && o.workDigest == sha256Hex(o.purpose)),
       digest(o.workDigest), o.exactSha256.map(digest) ?? true,
       ![o.orderId, o.workId, o.messageId, o.bot, o.space, o.account, o.chat, o.purpose].contains(
         ""),
@@ -138,6 +140,9 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
               && o.expiresAt > prior.expiresAt && book.ended[prior.id] == nil
               && prior.issuedAt > book.brake)
         else { throw blocked }
+        // The install reply can be lost. Until the daemon uses the renewal, its old
+        // signature can still spend from this very same entry after the live check.
+        if o.revision == prior.revision { next.previousBody = prior.body }
         next.lastUse = prior.lastUse
         next.delivered = prior.delivered
         next.day = prior.day
@@ -158,8 +163,11 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
     try state.change { s in
       let o = try checked(p.signed, state: s, store: store)
       let key = try work(o)
+      let body = sha256Hex(p.signed.body)
       guard var book = s.textWork, let entry = book.entries[key],
-        entry.body == sha256Hex(p.signed.body), book.ended[entry.id] == nil, o.issuedAt > book.brake
+        entry.body == body || entry.previousBody == body,
+        book.ended[entry.id] == nil, book.ended[sha256Hex(o.orderId)] == nil,
+        o.issuedAt > book.brake
       else { throw blocked }
       let c = p.content
       let hash = sha256Hex(payload)
@@ -189,9 +197,10 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       guard now >= (entry.lastUse ?? 0), entry.delivered?.contains(delivery) != true,
         entry.actions.count < (o.total ?? Int.max), day >= entry.day, today < o.perDay,
         entry.runs[run, default: 0] < o.perRun,
-        o.scope != .once || (entry.actions.isEmpty && p.runId == o.workId)
+        o.scope != .once || p.runId == o.workId
       else { throw blocked }
       var next = entry
+      if entry.body == body { next.previousBody = nil }
       next.lastUse = now
       var delivered = entry.delivered ?? []
       delivered.insert(delivery)
