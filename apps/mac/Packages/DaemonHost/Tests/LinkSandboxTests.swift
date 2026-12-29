@@ -32,6 +32,13 @@ import Testing
     return (await inside?.status == 0, await outside?.status == 0)
   }
 
+  @Test func ipv6DatagramsStayOff() {
+    let rule =
+      #"(deny network-outbound (require-all (local udp6 "localhost:*") (remote udp6 "*:*")))"#
+    let profile = LinkSandbox.profile(program: "/bin/true", sockets: [], loopback: nil)
+    #expect(profile.components(separatedBy: "\n").contains(rule))
+  }
+
   @Test func noFileOfTheOwnerOpens() async throws {
     try scratch.write("letter.txt", "Dear")
     let letter = scratch.url.appending(path: "letter.txt").path(percentEncoded: false)

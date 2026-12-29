@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { checkDeps } from '../../src/deps.ts';
 import { type PinnedTool, fetchTool, pinnedTools, toolPath } from '../../src/fetch-tools.ts';
 import { ROOT } from '../../src/lib.ts';
-import { checkAudit, checkMaker, linkVersions, relayVersion } from '../../src/vulns.ts';
+import { checkAudit, checkMaker, linkVersions, makersAnswers, relayVersion } from '../../src/vulns.ts';
 import { type Run, cleanEnv, runAsync, scratchDir } from '../helpers.ts';
 
 const DAY = 86_400_000;
@@ -349,4 +349,25 @@ test('deps.vulns: the library of the link is pinned by revision, and its manifes
   const spike = readFileSync(join(ROOT, 'spikes/E22/link/Package.swift'), 'utf8');
   assert.ok(spike.includes(`iroh-ffi.git", exact: "${ffi}"`));
   assert.throws(() => linkVersions('let package = Package()'), /does not say which version/);
+});
+
+test('deps.vulns: changing a comment cannot change the pinned versions', () => {
+  const manifest = readFileSync(join(ROOT, 'apps/shared/Packages/XinuLink/Package.swift'), 'utf8');
+  const misleading = '// iroh-ffi 9.8.7 (iroh 9.8.7, noq 9.8.7)\n' + manifest;
+  assert.deepEqual(linkVersions(misleading), { ffi: '2.0.0', iroh: '1.7.0', noq: '1.7.0' });
+  assert.throws(() =>
+    linkVersions(manifest.replace(/revision: "[a-f0-9]{40}"/, 'revision: "' + '0'.repeat(40) + '"')),
+  );
+});
+
+test('deps.vulns: notices continue past the first page for each maker', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const page = Number(new URL(input).searchParams.get('page') ?? '1');
+    return Response.json([{ page }], {
+      headers: page === 1 ? { link: '<' + input + '&page=2>; rel="next"' } : {},
+    });
+  });
+  const answers = await makersAnswers();
+  for (const answer of Object.values(answers))
+    assert.deepEqual(JSON.parse(answer), [{ page: 1 }, { page: 2 }]);
 });

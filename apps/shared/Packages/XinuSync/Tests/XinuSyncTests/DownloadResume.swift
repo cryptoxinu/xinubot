@@ -16,6 +16,19 @@ import XinuStore
     return try await Device(daemon, id: "dev_1", way: line).open()
   }
 
+  @Test func previewMovesToMobile() async throws {
+    let daemon = FakeDaemon()
+    let large = Data(repeating: 5, count: SyncEngine.largestUnaskedCostly + 1)
+    await daemon.keep(large)
+    let line = BreakingLine(daemon.transport, breaks: [100_000], goesMobile: true)
+    let workspace = try await opened(line, daemon)
+    let sha = sha256Hex(large)
+    await #expect(throws: AnswerTooLarge.self) { try await workspace.unaskedBlob(sha) }
+    #expect(workspace.store.file(sha) == nil)
+    #expect(try await workspace.blob(sha) == large)
+    await workspace.close()
+  }
+
   @Test func eachByteComesOnce() async throws {
     let daemon = FakeDaemon()
     let line = BreakingLine(daemon.transport, breaks: [100_000, 0, 1, 300_000])
@@ -63,9 +76,15 @@ private final class BreakingLine: Transport {
   private let inner: any Transport
   private let givesRest: Bool
   private let changes: Bool
+  private let goesMobile: Bool
+  var isCostly: Bool { goesMobile && !asked.isEmpty }
   private let state: Mutex<(breaks: [Int], asked: [Int?])>
 
-  init(_ inner: any Transport, breaks: [Int], givesRest: Bool = true, changes: Bool = false) {
+  init(
+    _ inner: any Transport, breaks: [Int], givesRest: Bool = true, changes: Bool = false,
+    goesMobile: Bool = false
+  ) {
+    self.goesMobile = goesMobile
     self.inner = inner
     self.givesRest = givesRest
     self.changes = changes
@@ -94,6 +113,9 @@ private final class BreakingLine: Transport {
     if let end {
       body = body.prefix(end)
       if changes { body = Data(body.map { $0 ^ 1 }) }
+    }
+    if let limit = request.largestAnswer, body.count > limit {
+      throw AnswerTooLarge(size: body.count)
     }
     try file.write(body)
     if end != nil { throw TransportError.hostSilent }

@@ -65,6 +65,8 @@ final class Server: Sendable {
   let path: String
   /// The parts of files stand still at the door.
   let holdsParts = Mutex(false)
+  let unsigned = Mutex(false)
+  let greeting = FakeDaemon()
   private let daemon: (any Transport)?
   private let listener: SocketListener
   private let state = Mutex(Seen())
@@ -128,7 +130,11 @@ final class Server: Sendable {
       try await caller.write(body)
       try await caller.finish()
     }
-    if let daemon {
+    if target[1] == "/v1/hello", unsigned.withLock({ $0 }) {
+      while got.count < length { try await more() }
+      return try await answer("200 OK", Data("{}".utf8))
+    }
+    if let daemon = daemon ?? (target[1] == "/v1/hello" ? greeting.transport : nil) {
       while target[1].hasSuffix("/blobs/parts"), holdsParts.withLock({ $0 }) {
         try await Task.sleep(for: .milliseconds(5))
       }

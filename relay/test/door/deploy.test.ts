@@ -17,16 +17,30 @@ appendFileSync(at + '/calls', JSON.stringify(args) + '\\n');
 const has = existsSync(at + '/deploy') ? JSON.parse(readFileSync(at + '/deploy', 'utf8')) : {};
 const edges = (nodes) => ({ edges: nodes.map((node) => ({ node })) });
 if (args[0] === process.env.FAILS) process.exit(1);
-if (args[0] === 'list') console.log(readFileSync(at + '/projects', 'utf8'));
+const projects = JSON.parse(readFileSync(at + '/projects', 'utf8'));
+if (args[0] === 'list') console.log(JSON.stringify(projects));
+if (args[0] === 'init') {
+  writeFileSync(at + '/projects', JSON.stringify([...projects, {id: 'p1', name: 'xinu-relay'}]));
+  writeFileSync(at + '/empty', '');
+}
+if (args[0] === 'link' && process.env.SHAPE === 'empty' && args.includes('--service')) process.exit(1);
+if (args[0] === 'add') writeFileSync(at + '/added', '');
 if (args[0] === 'domain') console.log('{"domain":"https://relay-x.up.railway.app"}');
 if (args[0] === 'environment')
   writeFileSync(at + '/deploy', JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).services.s1.deploy));
-if (args[0] === 'status')
-  console.log(JSON.stringify({
-    name: 'xinu-relay', services: edges([{ id: 's1', name: 'relay' }]),
-    environments: edges([{ serviceInstances: edges([
-      { latestDeployment: { status: 'SUCCESS', meta: { serviceManifest: { deploy: has } } } }]) }]),
-  }));
+if (args[0] === 'status') {
+  const shape = process.env.SHAPE;
+  const empty = (shape === 'empty' || existsSync(at + '/empty')) && !existsSync(at + '/added');
+  const services = empty ? [] : [{id: 's1', name: 'relay'}];
+  if (shape === 'extra') services.push({id: 's2', name: 'web'});
+  const instance = {serviceId: shape === 'wrong-service' ? 's2' : 's1',
+    environmentId: shape === 'wrong-environment' ? 'e2' : 'e1',
+    latestDeployment: { status: 'SUCCESS', meta: { serviceManifest: { deploy: has } } }};
+  const places = [{id:'e1', name:'production', serviceInstances: edges(empty ? [] : [instance])}];
+  if (shape === 'two') places.push({id:'e2', name:'staging'});
+  console.log(JSON.stringify({id: shape === 'wrong-project' ? 'p2' : 'p1', name: 'xinu-relay',
+    services: edges(services), environments: edges(places)}));
+}
 `;
 /** Stands for the net: the relay answers, or does not. */
 const NET = `globalThis.fetch = async (url) => {
@@ -62,8 +76,9 @@ test('relay.deploy: the first one makes the project, and the limits stand before
   const { code, said, calls } = await deploy(t, [{ id: 'p0', name: 'another' }], [KEY]);
   assert.equal(code, 0, said);
   assert.match(said, /https:\/\/relay-x\.up\.railway\.app\//);
-  assert.equal(names(calls), 'list init add status environment status domain up status');
-  assert.ok(calls[2]?.includes(`HOST_KEYS=${KEY}`));
+  assert.ok(names(calls).startsWith('list init'));
+  assert.ok(names(calls).includes('environment status domain up status'));
+  assert.ok(calls.find(([name]) => name === 'add')?.includes(`HOST_KEYS=${KEY}`));
 });
 
 test('relay.deploy: another list of keys goes into the project that is there, and into no other', async (t) => {
@@ -74,7 +89,7 @@ test('relay.deploy: another list of keys goes into the project that is there, an
   const { code, said, calls } = await deploy(t, there, [`${KEY}, ${SECOND.toUpperCase()}`]);
   assert.equal(code, 0, said);
   assert.deepEqual(calls[1]?.slice(0, 3), ['link', '--project', 'p1']);
-  assert.ok(calls[2]?.includes(`HOST_KEYS=${KEY},${SECOND}`));
+  assert.ok(calls.find(([name]) => name === 'variable')?.includes(`HOST_KEYS=${KEY},${SECOND}`));
   assert.ok(!names(calls).includes('init'));
   const again = await deploy(t, there, []);
   assert.equal(again.code, 0, again.said);
@@ -92,4 +107,24 @@ test('relay.deploy: nothing is made on a guess, and a relay that does not answer
   const silent = await deploy(t, [], [KEY], { HEALTH: '502' });
   assert.equal(silent.code, 1);
   assert.match(silent.said, /does not answer/);
+});
+
+test('relay.deploy: an unexpected target receives no writes', async (t) => {
+  for (const SHAPE of ['wrong-project', 'wrong-service', 'wrong-environment', 'two', 'extra']) {
+    const result = await deploy(t, [{ id: 'p1', name: 'xinu-relay' }], [KEY], { SHAPE });
+    assert.deepEqual(
+      result.calls.filter(([name]) => !['list', 'link', 'status'].includes(name ?? '')),
+      [],
+      SHAPE,
+    );
+    assert.equal(result.code, 1, SHAPE);
+  }
+});
+
+test('relay.deploy: a break after init resumes at the missing service', async (t) => {
+  const result = await deploy(t, [{ id: 'p1', name: 'xinu-relay' }], [KEY], { SHAPE: 'empty' });
+  assert.equal(result.code, 0, result.said);
+  assert.equal(result.calls.filter(([name]) => name === 'add').length, 1);
+  assert.ok(!names(result.calls).includes('init'));
+  assert.ok(result.calls.find(([name]) => name === 'add')?.includes(`HOST_KEYS=${KEY}`));
 });

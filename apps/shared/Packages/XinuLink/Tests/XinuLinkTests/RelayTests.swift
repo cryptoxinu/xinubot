@@ -167,6 +167,48 @@ struct RelayTests {
     }
   }
 
+  @Test("a successful HTTP response without a signed greeting cannot prove a replacement")
+  func unsignedGreeting() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    try await ask(way)
+    host.gateway.unsigned.withLock { $0 = true }
+    net.cut("free")
+    try await eventually("the old line is gone") { way.way == .none }
+    await #expect(throws: (any Error).self) { try await way.send(request("GET", "/bytes/1")) }
+    #expect(way.way == .none)
+  }
+
+  @Test("a pending preference change cannot delay the foreground deadline")
+  func preferenceDuringLoss() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.deadRelays = ["free"] }
+    let way = way(to: host, factor: 2)
+    defer { way.close() }
+    try await ask(way)
+    #expect(way.way == .own)
+    net.change {
+      $0.deadRelays = []
+      $0.silentRelays = ["free"]
+    }
+    let count = net.dials.count
+    way.woke()
+    try await eventually("preference dial and current check") {
+      net.dials.count > count && host.gateway.seen.requests.contains { $0.hasSuffix("/v1/hello") }
+    }
+    _ = try await way.send(request("GET", "/bytes/1"))
+    let start = ContinuousClock.now
+    net.change { $0.silentRelays = ["own"] }
+    try await eventually("free answers before the deadline", within: .seconds(5) / 2) {
+      way.way == .free
+    }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(start.duration(to: .now) < .seconds(5) / 2)
+  }
+
   @Test("link.dead_in_front: a line that dies right after a look is left within five seconds")
   func deadInFront() async throws {
     let host = try await host()
