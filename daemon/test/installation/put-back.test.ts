@@ -9,6 +9,7 @@ import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { work } from '../../src/backup/work.ts';
 import { DISK_FLOOR } from '../../src/engine/disk.ts';
 import { partOf } from '../../src/installation/incoming.ts';
+import { InstallationService } from '../../src/installation/service.ts';
 import {
   type Copy,
   PART,
@@ -33,9 +34,9 @@ import {
   takenAlong,
 } from '../support/copy-back.ts';
 import { signs } from '../support/hosted.ts';
-import { until, untilTold } from '../support/model-lab.ts';
-import type { Answer, ScriptedDevice } from '../support/scripted-client.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { until } from '../support/model-lab.ts';
+import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const retire = (phone: ScriptedDevice): Promise<JsonObject> =>
   phone.change('POST', '/installation/retire', {
@@ -43,11 +44,13 @@ const retire = (phone: ScriptedDevice): Promise<JsonObject> =>
   });
 
 test('put_back.roster: an owner edit of the roster keeps this installation', async (t) => {
+  // Starting the source daemon replaces the process's routes. Finish it before starting the destination.
+  const c = await takenAlong(t);
   const { d, disk } = await newBot(t);
   const value = { sections: [], pinned: ['primary'], hidden: [] };
   assert.deepEqual((await d.phone.putState('roster', value))['value'], value);
   assert.equal((await stateOf(d.phone)).reason, 'data_present');
-  await assert.rejects(openCopy(d.phone, await takenAlong(t)), saying('data_present'));
+  await assert.rejects(openCopy(d.phone, c), saying('data_present'));
   d.store.tx((tx) => putMeta(tx, 'never_used', '1', 0));
   await d.stop();
   const [, phone] = await startedAgain(t, { d, disk });
@@ -69,10 +72,15 @@ const manifestOf = (c: Copy): string => `sets/${c.set}/manifest.age`;
 /** Of a refusal that a promise ends with. */
 const saying =
   (reason: string) =>
-  (e: { answer?: Answer }): boolean => {
-    assert.equal(e.answer === undefined ? undefined : reasonOf(e.answer), reason);
-    return true;
-  };
+  (e: unknown): boolean =>
+    e instanceof Refused && reasonOf(e.answer) === reason;
+
+/** The placement starts after commit. Join the work that checks the files and calls Xinu Host. */
+async function placementEnds(d: WholeDaemon): Promise<void> {
+  const installation = d.host.port('installation');
+  assert.ok(installation instanceof InstallationService);
+  await installation.idle();
+}
 
 test('restore.staging: a copy comes in parts into a folder of its own, and nothing else changes until Xinu Host is asked', async (t) => {
   const c = await takenAlong(t);
@@ -134,8 +142,8 @@ test('restore.staging: a copy comes in parts into a folder of its own, and nothi
   // From here on nothing may be kept that the switch would take along.
   await assert.rejects(retire(d.phone), saying('placing'));
   await assert.rejects(d.thread(), saying('placing'));
-  await until('Xinu Host is asked', () => asked(d) !== undefined);
-  const { authority, without, session } = asked(d) ?? assert.fail();
+  await placementEnds(d);
+  const { authority, without, session } = asked(d) ?? assert.fail('Xinu Host was not asked');
   assert.deepEqual([without, session], [[], at.id]);
   const signed = JSON.parse(authority.body) as JsonObject;
   assert.deepEqual([signed['step'], signed['set']], ['place', c.set]);
@@ -214,7 +222,7 @@ test('restore.staging: a part that is wrong changes nothing, and the next one go
   const path = join(copy, db);
   writeFileSync(path, readFileSync(path).fill(7, length - 9));
   await placeCopy(d.phone, c);
-  await untilTold('it is found', async () => (await stateOf(d.phone)).state !== 'placing');
+  await placementEnds(d);
   const found = await stateOf(d.phone);
   assert.deepEqual([found.state, found.reason, found.left], ['open', 'not_as_sent', 1]);
   assert.deepEqual(found.wanted[0], { name: db, held: 0, size: length });
@@ -335,14 +343,15 @@ test('restore.staging: it goes on after a stop, and what could not be put in pla
   assert.deepEqual((await stateOf(phone)).wanted[0], { name: db, held: PART, size: whole.length });
   assert.equal((await sendAll(phone, c)).state, 'whole');
   await placeCopy(phone, c);
-  await untilTold('the refusal', async () => (await stateOf(phone)).state !== 'placing');
+  await placementEnds(second);
   assert.deepEqual([(await stateOf(phone)).state, (await stateOf(phone)).reason], ['whole', 'conflict']);
   await second.stop();
 
   // Xinu Host has tried it, and has brought back what was here.
   const [third, at] = await startedAgain(t, { d, disk });
   await placeCopy(at, c);
-  await until('Xinu Host is asked', () => asked(third) !== undefined);
+  await placementEnds(third);
+  assert.ok(asked(third), 'Xinu Host was asked after the restart');
   await third.stop();
   givenUp(d.root, 'set_damaged');
   const [fourth, last] = await startedAgain(t, { d, disk });
