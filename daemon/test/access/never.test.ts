@@ -16,7 +16,6 @@ import { mcpStart, withTool } from '../support/mcp-start.ts';
 import { changesStart, confirm, stage } from '../support/policy-changes.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
-import { codeIs } from '../support/temp-store.ts';
 
 const ADA: JsonObject = {
   ...{ slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'Ada reads.\n', reason: 'The owner asked' },
@@ -24,6 +23,11 @@ const ADA: JsonObject = {
 };
 /** The list of this build with everything on that the owner can turn on, and the real tools behind the calls. */
 const LISTS = manifests(PRESENT);
+/** The same act as the bot's own idea: the house has not said that the owner ordered it. */
+const ownIdea = (c: Call): Call => {
+  const target = Object.fromEntries(Object.entries(c.target).filter(([name]) => name !== 'ordered'));
+  return { ...c, target };
+};
 
 test('manifest.never_real: a new bot is made by the owner alone', async (t) => {
   const b = await botsStart(t, (h) => wireAccess(h, LISTS));
@@ -40,7 +44,7 @@ test('manifest.never_real: a new bot is made by the owner alone', async (t) => {
   );
 });
 
-test('manifest.never_real: what moves at home asks, and a lock is refused by the house itself', async (t) => {
+test("manifest.never_real: what moves at home goes on the owner's order or asks, and a lock always waits for its signature", async (t) => {
   let call: Call | undefined;
   await t.test('what the tool of the house says of it', async (t) => {
     const h = await chatHouse(t, (d) =>
@@ -57,7 +61,12 @@ test('manifest.never_real: what moves at home asks, and a lock is refused by the
     };
     assert.equal(call.effect, 'external_effect');
     const open = { parts: [prt(4)], ability: 'lock', value: 'unlocked' };
-    await assert.rejects(async () => h.tool.facts?.('act', open, ctx), codeIs('house_refused'));
+    assert.equal(h.effectOf('act', open, ctx), 'internal_write', 'it makes a card and goes nowhere');
+    assert.equal((await h.calls('act', open, { runId: ctx.runId })).json['asked'], true);
+    assert.deepEqual(
+      h.driver.asked.filter((a) => a.startsWith('act')),
+      [],
+    );
   });
   const { p } = await changesStart(t, (h) => {
     wireAccess(h, LISTS);
@@ -66,7 +75,10 @@ test('manifest.never_real: what moves at home asks, and a lock is refused by the
   });
   turnOn(p, RECIPIENT_KINDS, PRESENT);
   const w = await p.atWork();
-  const d = await p.judge(w.ctx, call ?? assert.fail());
+  const ordered = call ?? assert.fail();
+  const goes = await p.judge(w.ctx, ordered);
+  assert.deepEqual([goes.answer, ruleIds(goes)], ['allow', ['free.home']]);
+  const d = await p.judge(w.ctx, ownIdea(ordered));
   assert.deepEqual([d.answer, ruleIds(d)], ['ask', ['mode.ask']], 'as without full access');
 });
 
@@ -128,7 +140,7 @@ test('manifest.never_real: the mode of a bot lets a tool of an outside service g
   assert.equal(server.calls.length, 2);
 });
 
-test('manifest.never_real: the heating within its limits and a lock that closes go by the mode, and more heat is refused', async (t) => {
+test('manifest.never_real: the heating within its limits and a lock that closes go by the order or the mode, and more heat waits for a signature', async (t) => {
   const calls: Call[] = [];
   await t.test('what the tool of the house says of them', async (t) => {
     const h = await chatHouse(t, (d) =>
@@ -146,9 +158,12 @@ test('manifest.never_real: the heating within its limits and a lock that closes 
       assert.equal(effect, 'external_effect');
       calls.push({ ...{ tool: 'house', operation: 'act', effect }, ...facts });
     }
-    await assert.rejects(
-      async () => h.tool.facts?.('act', { ...warmer, value: 280 }, ctx),
-      codeIs('house_refused'),
+    const hot = { ...warmer, value: 280 };
+    assert.equal(h.effectOf('act', hot, ctx), 'internal_write', 'it makes a card and goes nowhere');
+    assert.equal((await h.calls('act', hot, { runId: ctx.runId })).json['asked'], true);
+    assert.deepEqual(
+      h.driver.asked.filter((a) => a.startsWith('act')),
+      [],
     );
   });
   const { p } = await changesStart(t, (h) => {
@@ -159,9 +174,14 @@ test('manifest.never_real: the heating within its limits and a lock that closes 
   const w = await p.atWork({ mode: 'run_everything' });
   assert.equal(calls.length, 2);
   for (const call of calls) {
-    const d = await p.judge(w.ctx, call);
+    // What the owner has ordered at home is done, whatever else the talk has read (R-709).
+    for (const more of [{}, { labels: TAINTED }]) {
+      const d = await p.judge(w.ctx, call, more);
+      assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['free.home']]);
+    }
+    const d = await p.judge(w.ctx, ownIdea(call));
     assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['mode.run_everything']]);
-    const later = await p.judge(w.ctx, call, { labels: TAINTED });
+    const later = await p.judge(w.ctx, ownIdea(call), { labels: TAINTED });
     assert.equal(later.answer, 'ask', 'after text from outside');
   }
   p.tx((t) => t.prepare('UPDATE runs SET attended = 0 WHERE id = ?').run([w.run.id]));
