@@ -156,11 +156,14 @@ for (const when of ['before_answer', 'before_reply', 'talking', 'expired'] as co
         throw new Error('no answer sent to the carrier');
       };
     if (when === 'before_reply') line.afterTake = kill;
+    const start = line.asked.length;
     const id = line.rings(CALLER);
     const row = () => d.rows('SELECT * FROM call_ins WHERE service_id = ?', id)[0];
-    if (when === 'talking' || when === 'expired') {
+    const midCall = when === 'talking' || when === 'expired';
+    if (midCall) {
       await until('the greeting', () => line.calls().some((c) => c.said.length > 0));
-      await untilTold('the connection', () => Promise.resolve(row()?.['state'] === 'connected'));
+      // The first voice usage check follows the commit that records the connection.
+      await until('the connection', () => line.asked.slice(start).includes('used'));
       kill();
     }
     assert.deepEqual(
@@ -169,7 +172,9 @@ for (const when of ['before_answer', 'before_reply', 'talking', 'expired'] as co
       first.lines().slice(-8).join('\n'),
     );
     const saved = row();
-    assert.equal(saved?.['ends_at'], Number(saved?.['created_at']) + 300_000);
+    assert.ok(saved);
+    assert.equal(saved['state'], midCall ? 'connected' : 'taken');
+    assert.equal(saved['ends_at'], Number(saved['created_at']) + 300_000);
     const n = when === 'before_answer' ? 0 : 1;
     assert.equal(line.takes.length, n);
     const later = when === 'expired' ? 25 * 60 * 60_000 : 0;
@@ -180,13 +185,17 @@ for (const when of ['before_answer', 'before_reply', 'talking', 'expired'] as co
         if (q === 'hangUp' && count <= 2) throw new Error('the service is still offline');
       };
     d.phone.drop();
+    d.later(later);
     const second = await d.asProcess({ ...env, XINU_TEST_PASSED: passed }, CHILD);
     await until('the old call is hung up', () => line.hungUp.includes(id));
-    await untilTold('the end is recorded', () =>
-      Promise.resolve(['done', 'failed', 'unknown'].includes(String(row()?.['state']))),
-    );
-    assert.ok(line.asked.slice(checked).includes('ended'));
+    await untilTold('the end is recorded', async () => {
+      const text = await d.phone.call('GET', `/calls/${String(saved['call_id'])}/text?after=0`);
+      return text['isOver'] === true;
+    });
+    const recovery = line.asked.slice(checked);
+    assert.ok(recovery.lastIndexOf('ended') > recovery.lastIndexOf('hangUp'));
     assert.equal(line.takes.length, n);
     second.child.kill('SIGTERM');
     assert.deepEqual(await second.ended, { code: 0, signal: null }, second.lines().slice(-8).join('\n'));
+    assert.ok(['done', 'failed', 'unknown'].includes(String(row()?.['state'])));
   });

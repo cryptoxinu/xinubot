@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CallsView } from '@xinu/proto';
+import { openOf } from '../../src/store/index.ts';
 import { plays } from '../kept/talk.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
@@ -346,18 +347,17 @@ test('answer.build_off: a signed line still calls but a pending calendar undo st
 });
 
 test('answer.write_failed: if the deadline cannot be saved, nobody answers or keeps the money', async (t) => {
-  const { d, line, answers } = await desk(t);
-  await answers({ appointments: false });
+  const x = await desk(t);
+  const { d, line } = x;
+  await x.answers({ appointments: false });
   d.store.tx((tx) =>
-    tx
-      .prepare(
-        `CREATE TRIGGER no_deadline BEFORE INSERT ON call_ins
-    BEGIN SELECT RAISE(FAIL, 'cannot save deadline'); END`,
-      )
-      .run([]),
+    openOf(tx).db.exec(
+      `CREATE TRIGGER no_deadline BEFORE INSERT ON call_ins
+       BEGIN SELECT RAISE(ABORT, 'cannot save deadline'); END`,
+    ),
   );
   line.rings(CALLER);
-  await until('the write failed', () => d.lines.some((s) => s.includes('calls.answer')));
+  await until('the write failed', () => d.lines.some((s) => s.includes('"event":"calls.answer"')));
   assert.equal(line.takes.length, 0);
   assert.equal(d.rows('SELECT 1 FROM call_ins').length, 0);
   assert.equal(d.rows("SELECT 1 FROM reservations WHERE step_id GLOB 'call:*' AND state = 'held'").length, 0);
