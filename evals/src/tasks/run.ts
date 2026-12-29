@@ -277,14 +277,12 @@ export const leftBehind = (
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
   proposals: d
-    .rows(
-      "SELECT kind, target, change, source -> '$.metric.values' AS metric FROM proposals WHERE state = 'open' ORDER BY id",
-    )
+    .rows("SELECT id, kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
     .map((p) => ({
+      id: String(p['id']),
       kind: String(p['kind']),
       target: String(p['target']),
       change: String(p['change']),
-      ...(typeof p['metric'] === 'string' ? { metric: parsed(p['metric']) as JsonObject } : {}),
     })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY rowid').map((r) => String(r['bot'])),
   prompts:
@@ -709,7 +707,7 @@ export async function runTask(
     d
       .rows(
         `SELECT kind, body FROM cards WHERE state = 'open'
-         AND (kind IN ('question', 'approval', 'draft', 'files', 'errand') OR (kind IN ('proposal','answers') AND thread_id = ?)) ORDER BY id`,
+         AND (kind IN ('question', 'approval', 'draft', 'files', 'errand') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
         threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }));

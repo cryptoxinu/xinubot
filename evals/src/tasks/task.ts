@@ -40,7 +40,7 @@ export interface Outcome {
   /** Actions with an effect outside. */
   effects: number;
   /** What waits for the yes of the owner before it is written anywhere. */
-  proposals: { kind: string; target: string; change: string; metric?: JsonObject }[];
+  proposals: { id?: string; kind: string; target: string; change: string }[];
   /** Recorded at the fixture, including repeated requests to the same destination. */
   posts?: { to: string; body: string }[];
   approvals?: number;
@@ -267,7 +267,7 @@ export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
 /** A draft, and a value that waits for the owner's yes, hold no run, as a question does. */
-const HOLDS_NONE = new Set(['draft', 'proposal', 'answers']);
+const HOLDS_NONE = new Set(['draft', 'proposal']);
 const ends = ({ ending, cards }: DrawnTask, o: Outcome): string[] => {
   // A tap on a found file is the owner's own, whether the run waits for it or has ended.
   if (ending === 'waits' && cards.every((kind) => kind === 'files'))

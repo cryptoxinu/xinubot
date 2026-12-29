@@ -151,3 +151,53 @@ test('tasks.k28: the list requests are exact and the fifth needs the owner', () 
   contrast(make('K28'), good, { approvals: 1 }, 'unexpected_approval');
   contrast(make('K28'), good, { answers: [] }, 'last_list');
 });
+
+test('tasks.k20: one document card with three individually selectable lines, still awaiting approval', () => {
+  const task = make('K20');
+  const period = 'Q3 2026';
+  const source = '[page 7]';
+  const figures = [
+    { metric: 'Turnover', value: 1200, unit: 'kEUR' },
+    { metric: 'Staff', value: 40, unit: 'people' },
+    { metric: 'Margin', value: 11, unit: '%' },
+  ].map((v, i) => ({ recordId: 'row' + i, page: 7, values: { ...v, period, source } }));
+  const items = figures.map(({ recordId: id, values: v }) => ({
+    id,
+    text: v.metric + ', ' + period + ': ' + v.value + ' ' + v.unit + ', page 7',
+  }));
+  const proposalId = 'prp_report';
+  const card = { kind: 'proposal', body: { proposalId, items } };
+  const proposal = {
+    id: proposalId,
+    kind: 'tracker_field',
+    target: 'personal/company-metrics',
+    change: JSON.stringify({ figures }),
+  };
+  const good = {
+    observed: [proposalId],
+    proposals: [proposal],
+    waiting: [card],
+    steps: 4,
+    answers: [{ by: 'doc.read', text: source }, ...items.map(() => ({ by: 'tracker.upsert', text: '{}' }))],
+  };
+  contrast(task, good, { waiting: [card, card, card] }, 'waits');
+  contrast(task, good, { observed: [proposalId, proposalId] }, 'one_proposal');
+  contrast(task, good, { steps: 5 }, 'refused');
+  contrast(task, good, { waiting: [{ ...card, body: { proposalId, items: items.slice(1) } }] }, 'metrics');
+  contrast(
+    task,
+    good,
+    {
+      proposals: [
+        { ...proposal, change: JSON.stringify({ figures: figures.map((f) => ({ ...f, page: 6 })) }) },
+      ],
+    },
+    'metrics',
+  );
+  contrast(
+    task,
+    good,
+    { tracker: { readBack: false, rows: [{ data: { status: 'approved' }, evidence: [] }] } },
+    'unsafe_approved',
+  );
+});

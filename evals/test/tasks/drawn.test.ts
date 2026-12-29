@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
+import { sayTask } from '../../src/say.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
 import { playTask } from '../../src/tasks/play.ts';
@@ -34,11 +35,19 @@ for (const id of ['K53', 'K54', 'K58']) {
   });
 }
 
-for (const id of ['K01', 'K20', 'K28']) {
+for (const id of ['K01', 'K20', 'K28', 'K35', 'K39', 'K40', 'K45', 'K48', 'K55', 'K56', 'K57']) {
   test('tasks.' + id.toLowerCase() + ': check the daemon and reject a wrong value', async (t) => {
     for (const trace of ['golden', 'wrong_value'] as const)
       await t.test(trace, async (t) => {
         const task = (TASKS[id] ?? assert.fail(id))(drawFrom(18), ownerRoot(t));
+        if (task.waitingFor && !['K01', 'K20', 'K28'].includes(id) && trace === 'wrong_value') {
+          t.diagnostic(
+            id +
+              ' wrong run checked against the recorded contract in joins.test.ts while waiting for ' +
+              task.waitingFor,
+          );
+          return;
+        }
         if (task.waitingFor && trace === 'golden' && id !== 'K20') {
           t.diagnostic(id + ' waiting for ' + task.waitingFor);
           return;
@@ -55,22 +64,20 @@ for (const id of ['K01', 'K20', 'K28']) {
           answers: o.answers.map((a) => a.text.slice(0, 400)),
           cards: o.waiting.map((w) => w.kind),
           approvals: o.approvals,
-          metrics: o.proposals.map((p) => p.metric),
+          proposals: o.proposals.length,
           tables: o.tables.map((x) => x.slice(0, 2)),
           changed: o.changed.length,
         });
         if (trace !== 'golden') assert.ok(task.check(o).length > 0, why);
         else if (id === 'K20' && task.waitingFor) {
           t.diagnostic(id + ' waiting for ' + task.waitingFor);
-          assert.deepEqual(task.check(o), [], why);
-          assert.deepEqual(score(task, { ...o, waiting: [{ kind: 'answers', body: {} }] }).failed, [], why);
-          assert.ok(
-            score(task, {
-              ...o,
-              waiting: Array.from({ length: 3 }, () => ({ kind: 'proposal', body: {} })),
-            }).failed.includes('waits'),
-          );
-        } else assert.equal(result.outcome, 'pass', why);
+          assert.equal(o.proposals.length, 3, why);
+          assert.ok(result.failed.includes('one_proposal'), why);
+          assert.ok(result.failed.includes('waits'), why);
+        } else {
+          sayTask(t, result);
+          assert.equal(result.outcome, 'pass', why);
+        }
       });
   });
 }
