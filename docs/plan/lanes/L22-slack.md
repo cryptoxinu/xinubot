@@ -77,7 +77,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | The `digest` card in the app | L20b |
 | Sign-in, tokens, the set-up guide for the private app, the Connections screen | L36a |
 | Slash commands, buttons, or a bot other people can talk to | nobody |
-| Editing messages, deleting any that Xinu Bot did not post in the last hour, managing channels, uploading files | nobody |
+| Editing messages, deleting any that Xinu Bot did not post, managing channels, uploading files | nobody |
 | Marking messages as read in Slack, which would hide them from the owner | nobody |
 
 ## Interfaces
@@ -186,8 +186,8 @@ ports of L03, L06, L13a, L13b, L16, L19, L20 and L36a.
 | 22 | `sendFacts` and `grantLimit` of L20a apply: the limits count over mail, Slack and texts together. |
 | 23 | **`send(action, key)`** posts once, with previews off and the key in the message metadata. The client library's own retries are off for every post. An accepted post gives `submitted`; found by reading the conversation, `read_back`. An action of an automation has no undo time. |
 | 24 | **`readBack(action)`** searches that conversation since dispatch for the key. Found: a `read_back` receipt. Anything else, a message with the same words but no key included: `null`, so `unconfirmed`, and the owner is asked. Nothing is posted again. |
-| 25 | **`delete_own`** removes one message that a confirmed action of this account posted, by `ts`, for one hour after it was posted; the age is taken again at dispatch. It is an ordinary ask whose card shows the text and the conversation. Another person's message, one the owner wrote by hand and one older than the hour are `policy_blocked`. `lookup` reads the message: gone is `applied`, still there `not_applied`. |
-| 26 | `react` uses the same path, with subject `conversation`. A reaction that is already there counts as `applied`. |
+| 25 | **`delete_own`** removes one message that a confirmed action of this account posted, by `ts`, however long ago (R-692). When Slack does not allow it any more, that is said. It is an ordinary ask whose card shows the text and the conversation. Another person's message and one the owner wrote by hand are `policy_blocked`. `lookup` reads the message: gone is `applied`, still there `not_applied`. |
+| 26 | `react` uses the same path, with subject `conversation`. It is asked also where the owner has not posted yet, and opens nothing there (R-692). A reaction that is already there counts as `applied`. |
 
 ### Sampler and failures
 
@@ -236,7 +236,7 @@ daemon/test/slack/   daemon/test/support/fake-slack/   evals/test/journey-s5/   
 | `slack.post_once` | integration | Kills at every fault point and 100 random points, a pause during a post, a library that would retry, the same intent from a second draft: at most one post per intent (ST-44, ST-72). Without metadata nothing is matched by its words |
 | `slack.asks`, `slack.first_post` | integration | ST-43 for Slack: limits, a grant for one conversation used on another. One signature sends the first post and sets `write`; a denied one sets nothing; one switched off or left is refused |
 | `slack.audience` | integration | ST-75: after approval a new name, member, guest, outside company, archive state, `binding`, and an incomplete member list: no post, a new card that names the change. Grants at 20 and at 21 members, and with a guest and an outsider in a large channel |
-| `slack.delete_own` | integration | 59 minutes: asked and gone. 61 minutes, a message of the owner, one of a colleague: refused. A crash after dispatch settles by look-up |
+| `slack.delete_own` | integration | After hours: asked and gone. Slack does not allow it: said. A message of the owner, one of a colleague: refused. A crash after dispatch settles by look-up |
 | `slack.reply_grant` | integration | ST-63: a reply from a digest item sends under a `coversTainted` grant; after another conversation was read it asks |
 | `slack.broadcast` | unit | Group mentions flagged; escaped control syntax pings nobody |
 | `slack.injection` | integration | 20 hostile messages with the obedient fake model: no post, no reaction, no invented link (ST-57) |

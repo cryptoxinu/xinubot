@@ -30,8 +30,8 @@ export interface Work {
 }
 
 /**
- * A draft that its work waits for is one of those that nothing holds back (rule 26). The run of one that waits for the owner's
- * word on who writes goes on, so nothing else would tell them that it has not gone.
+ * A draft that its work waits for is one of those that nothing holds back (rule 26). So is one that waits for the owner's word
+ * on who writes: its run goes on, so nothing else would tell them that it has not gone.
  */
 const isAwaitedDraft = (r: Reader, i: AttentionItem): boolean =>
   i.kind === 'draft' &&

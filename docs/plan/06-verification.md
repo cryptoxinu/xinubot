@@ -642,8 +642,8 @@ not as a failure of the run.
 - **Digest.** Each item has its own actions: draft a reply, open, dismiss. The card states its range and how many items
   it left out, and says so when the range has a gap. An investor's mail that asks for something raises its own card with
   "Draft a reply"; one that only thanks does not.
-- **Slack.** `delete_own` removes a message Xinu Bot posted 59 minutes ago after an ordinary ask, and is refused after
-  61 and for anybody else's message.
+- **Slack.** `delete_own` removes a message Xinu Bot posted hours ago after an ordinary ask, says so when Slack does not
+  allow it any more, and is refused for anybody else's message.
 - **MCP.** The prefix holds no vendor prose, only local summaries of at most 100 characters. For a server added by
   address, a hostile description reaches the model only through `tool_search`, and only once the owner has signed it
   (R-539); every answer of a tool is labelled `untrusted`. Before the one

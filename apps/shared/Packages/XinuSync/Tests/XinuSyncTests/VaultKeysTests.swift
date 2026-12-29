@@ -67,7 +67,10 @@ import XinuVaultBox
     try await eventually("it is counted again") { desk.content.unseen?.items == 2 }
     try await desk.show(try #require(desk.content.unseen), reason: "Show them")
     #expect(prompts(device) == ["Show it", "Show them"])
-    #expect(desk.content.unseen == nil && desk.content.items.count == 3)
+    // The new list comes by way of the store, so a moment after the answer.
+    try await eventually("they are in the list") {
+      desk.content.unseen == nil && desk.content.items.count == 3
+    }
   }
 
   @Test func whatAnotherDeviceShowsIsSavedAllTheSame() async throws {
@@ -77,11 +80,11 @@ import XinuVaultBox
       kind: .login, site: "https://shop.example",
       fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal")
     let elsewhere = try await workspace.secrets.add(given) { _ in "Again" }
-    #expect(elsewhere == VaultSaved(chip: nil, isUnseen: false))
+    #expect(elsewhere == VaultTypedIn(chip: nil, isUnseen: false))
     // The other device is gone, so nobody can be sent there.
     await daemon.turn { $0.room.losesSaved = true }
     let unseen = try await workspace.secrets.add(given) { _ in "Again" }
-    #expect(unseen == VaultSaved(chip: nil, isUnseen: true))
+    #expect(unseen == VaultTypedIn(chip: nil, isUnseen: true))
   }
 
   /// What a device left that was never the owner's goes without a signature, and only what was counted (R-691).
@@ -100,7 +103,8 @@ import XinuVaultBox
     desk.refresh()
     try await eventually("it is counted again") { desk.content.notYours?.items == 2 }
     try await desk.throwAway(try #require(desk.content.notYours))
-    #expect(desk.content.notYours == nil && desk.content.unseen?.items == 1)
+    try await eventually("they are gone") { desk.content.notYours == nil }
+    #expect(desk.content.unseen?.items == 1)
     #expect(desk.content.items.map(\.id) == ["itm_1"] && prompts(device).isEmpty)
   }
 

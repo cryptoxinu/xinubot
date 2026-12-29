@@ -100,10 +100,7 @@ test('attention.single_path: nothing outside the folder of the sender sends a pu
 test('attention: a draft that comes to wait for the owner’s word on who writes is told of then, and once', async (t) => {
   let waits = false;
   const x = await pushLab(t, {
-    wire: (h) =>
-      h.extend('attention', (a) =>
-        a.install((i, level) => (i.kind === 'draft' && waits ? { as: 'send', level } : { as: 'card' })),
-      ),
+    gate: (i, level) => (i.kind === 'draft' && waits ? { as: 'send', level } : { as: 'card' }),
   });
   const threadId = x.g.thread();
   const body = sample<DraftCard>('DraftCard');
@@ -134,4 +131,11 @@ test('attention: a draft that comes to wait for the owner’s word on who writes
   for (const asksWho of ['Are you a bot?', 'Are you a robot?']) context({ toGo: { since: 1 }, asksWho });
   const [said, ...more] = await x.told(1);
   assert.deepEqual([said?.kind, said?.cardId, more], ['draft', card, []]);
+});
+
+test('attention: the question who is writing speaks also while nothing knows the hours of the owner, and no other of a bot', () => {
+  const gate = new Gate(() => 5);
+  const of = (more: Partial<AttentionItem>): string =>
+    gate.offer(item('question', { asked: false, ...more })).channel;
+  assert.deepEqual([of({ class: 'who_writes' }), of({})], ['urgent', 'notify']);
 });
