@@ -10679,8 +10679,13 @@ lock off, everything is as it was before there was one.
    shows the lines of the page about money and says that no code has checked them. Another sum there after the yes is another
    purchase: nothing is pressed and the owner is asked again. A routine pays by itself, once in each run, whom its order names
    and up to that sum. Everything else is a sheet, also in a routine that was never told to pay.
+9. **The last press of a signed form.** The signature on the form is the order to bring the question. No model has to
+   read it again. If the button orders, pays or signs, one card names it and shows what the page says of money, even
+   when the owner ticked the box to send. Only a yes to that press sends the form, once. A changed or missing price
+   stops it. A step that only leads on needs no such card. A new page with an order button goes on a fresh form sheet.
+   The owner handles a card field, a payment frame, a change of password or a puzzle.
 
-*Tests:* `test/policy/hard-order.test.ts`, `test/policy/hard-purchase.test.ts`, `card.order`, `act.order`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
+*Tests:* `press.order`, `press.sign`, `press.signed`, `test/policy/hard-order.test.ts`, `test/policy/hard-purchase.test.ts`, `card.order`, `act.order`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
 `test/tools/files-tools.test.ts`.
 
 **R-712. Whether the owner has ordered that a bot is told something is read in one place (AM).** It replaces the lists of

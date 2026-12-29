@@ -1,5 +1,5 @@
 import { sha256Hex } from '@xinu/proto/signing';
-import { moneyLines } from '../../src/browser/classify.ts';
+import { moneyLines, paymentFacts } from '../../src/browser/classify.ts';
 import type {
   ActResult,
   BrowserAct,
@@ -41,6 +41,7 @@ const ALONG: Readonly<Record<string, [name: string, text: string][]>> = {
 /** One page of a site that a test makes up. What it leaves out is as on every other form here. */
 export interface PlayedPage {
   text: string;
+  cardFields?: number;
   /**
    * `type`: `file`, `number`, `email` or `password`. What is typed can stand there in another way than it was typed, and of
    * a password only that something does.
@@ -152,7 +153,8 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         scripts: [],
       },
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
-      ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
+      payment: paymentFacts({ texts: [text], fields: page.cardFields ?? 0, frames: 0, unreadable: 0 }),
+      ...{ money: moneyLines([text]), ...pressedIn(p) },
     };
   };
   const factsOf = (p: Page): FormFacts => {
@@ -237,8 +239,13 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
         const p = at(l);
         // As the real one: before the act, and when the pointer is there. A no proves that the page was given nothing.
         try {
-          for (let i = 0; i < 2; i++)
-            await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
+          for (let i = 0; i < 2; i++) {
+            const controls = sites[p.url]?.pages[p.at]?.controls;
+            const kind = act.kind === 'click' ? controls?.find((c) => c.ref === act.ref)?.class : undefined;
+            if ((kind === 'order' || kind === 'sign') && o.orders !== true)
+              throw new XinuError('policy_blocked', 'the owner has not allowed this press');
+            await o.check({ class: kind ?? 'write', form: () => Promise.resolve(factsOf(p)) });
+          }
         } catch (e) {
           throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
         }

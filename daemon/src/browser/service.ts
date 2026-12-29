@@ -1169,7 +1169,7 @@ export class Browser implements BrowserService {
       ...(makesAccount === undefined ? {} : { makesAccount }),
       async check(now, page) {
         isLookedAt = true;
-        const isOrder = now.class === 'order' && orders !== true;
+        const isOrder = (now.class === 'order' || now.class === 'sign') && orders !== true;
         if (isOrder || (now.class === 'password_change' && makesAccount !== true)) notOwnersAlone(now);
         await o.check({ class: now.class, form: () => page.formNow(id) });
       },

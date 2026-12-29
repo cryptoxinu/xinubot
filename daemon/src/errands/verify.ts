@@ -114,6 +114,7 @@ export function requireAsSigned(
 ): void {
   const { map, record } = o;
   requireSamePlace(e, record, map);
+  if (map.wants === 'card') stop('the page now asks for a card, which only the owner can give');
   if (map.puzzle !== 'none') stop('the page has a check that only the owner can do');
   const hidden = untold(map);
   if (hidden !== null) stopNaming(hidden);
