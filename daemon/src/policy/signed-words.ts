@@ -6,6 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey, spaceOfReadyKey } from './mac-items.ts';
 import { type MailSwitch, mailSwitchIn, mailboxIn, mailboxOf } from './mail-items.ts';
+import { replacedBy } from './own-mailboxes.ts';
 import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn, nameOfBot } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
@@ -199,12 +200,18 @@ function ofMailbox(r: Reader, account: string, value: Json): string[] | null {
     return [`The mailbox ${name} is yours again. What you send to it starts no work of a bot by itself.`];
   const own = mailboxOf(value);
   if (own === null) return null;
+  const old = findRow(r, replacedBy(r, account, row.space, own) ?? '');
   return [
     `The mailbox ${name} is the own address of the bot ${quote(nameOfBot(r, own.bot) ?? own.bot)}.`,
     ...(own.from.length === 0
       ? ['No mail in it starts anything before you name an address from which only you write.']
       : [
           `Nobody but you writes from: ${listed(own.from)}. The bot reads a mail from there and tells you what it could do with it.`,
+          ...(old === null
+            ? []
+            : [
+                `It takes the place of the mailbox ${mailboxName(r, old)}: work of the bot that starts with your mail there starts with your mail here from now on, and no longer there.`,
+              ]),
           'No mail is an order. The bot does nothing with one before you say so in the chat, and mail from anywhere else starts nothing.',
         ]),
     'Nothing in it counts as yours: the morning mail, the wiki and how you write leave it out.',

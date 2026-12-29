@@ -14,7 +14,7 @@ import type { Reader } from './types.ts';
 const MOST_FILE = 1024 * 1024;
 const FETCH_MS = 60_000;
 const TEXT_FILE = /\.(?:txt|text|md|markdown)$/i;
-export const ADDED = 'wiki_added';
+const ADDED = 'wiki_added';
 
 export interface AddParts extends OwnParts {
   clock: Clock;
@@ -32,7 +32,7 @@ export interface Where {
   message?: string;
 }
 
-/** What the owner adds with their own hand or in their own words. No tool, run or model comes here (rule 27). */
+/** What the owner adds with their own hand, or has a bot add (`ordered.ts`). Nobody else comes here (rule 27). */
 export class Adding {
   readonly #p: AddParts;
   readonly #under = new Map<string, AbortController>();

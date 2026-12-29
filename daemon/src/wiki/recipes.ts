@@ -13,7 +13,7 @@ const read = (file: string): string => (FOLDER === undefined ? '' : readFileSync
 export const shippedConventions = (): string => read('WIKI.md');
 
 /** A file of names with a list of phrases under each. */
-export function phraseLists(file: 'never.yaml' | 'triggers.yaml'): Readonly<Record<string, string[]>> {
+export function phraseLists(file: 'never.yaml'): Readonly<Record<string, string[]>> {
   const lists = plainDocument(read(file)).doc.toJS() as Record<string, unknown> | null;
   return Object.fromEntries(
     Object.entries(lists ?? {}).map(([name, all]) => [name, Array.isArray(all) ? all.map(String) : []]),

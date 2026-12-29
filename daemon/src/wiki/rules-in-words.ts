@@ -13,10 +13,11 @@ Lines to add:
   address and name of a site on the line must stand in each source that you name.
 - Say who claims, asks or promises something, unless the owner wrote it.
 - Nothing about health, pay, debts, identity papers or home addresses, and no code, password, card or account number.
-- Do not say again what the page says already.
+- Do not say again what the page says already. What the owner tells an assistant to do, such as to start this page or to
+  add something to it, says nothing about its subject.
 
 Lines to replace: when a source shows that a line no longer holds, put its id into "drop", with "by" as the number of the
-line in "add" that takes its place, counted from 0. Never name a line that the owner wrote. When a source disagrees with
+line in "add" that takes its place, counted from 0. It then goes to the section "history". Never name a line that the owner wrote. When a source disagrees with
 such a line, add a line in the section "open" that says what the source says, and give the id of the owner's line in "against".
 
 When there is nothing worth a line, answer with two empty lists.`;

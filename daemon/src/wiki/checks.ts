@@ -23,14 +23,20 @@ const IBAN = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3}
 const LONG_NUMBER = /\d{9,}/;
 const MARKS = /[<>[\]{}`|\\*_#\p{Cc}\p{Cf}]|https?:|www\./iu;
 
-/** Rule 12: the same test for a line, a title, an alias, a name and what is drawn beside them. */
-export function unfit(redactor: Pick<Redactor, 'redact'>, text: string, most = MOST_LINE): Unfit | null {
+/** Rule 12, for what a model or somebody else wrote: a line, a name, and what is drawn beside them. */
+export const unfit = (redactor: Pick<Redactor, 'redact'>, text: string, most = MOST_LINE): Unfit | null =>
+  misshapen(redactor, text, most) ?? (NEVER.test(text) ? 'sensitive' : null);
+/** The same for what the owner writes themselves, whatever it is about. */
+export function misshapen(
+  redactor: Pick<Redactor, 'redact'>,
+  text: string,
+  most = MOST_LINE,
+): Exclude<Unfit, 'sensitive'> | null {
   if (text.trim() === '') return 'empty';
   if (text.length > most) return 'long';
   if (MARKS.test(text)) return 'form';
   if (IBAN.test(text) || LONG_NUMBER.test(text)) return 'secret';
-  if (redactor.redact(text, 'store', { thread: null }).text !== text) return 'secret';
-  return NEVER.test(text) ? 'sensitive' : null;
+  return redactor.redact(text, 'store', { thread: null }).text === text ? null : 'secret';
 }
 /** A name that people gave: with no word of it when it may not stand on a page. */
 export const UNNAMED = 'Unnamed';

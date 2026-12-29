@@ -105,6 +105,14 @@ export interface WikiLab extends MailDaemon {
   told(code: string): string[];
   /** The owner sends this with the files, and the run has ended. */
   send(thread: string, text: string, files?: { name: string; text: string }[]): Promise<void>;
+  /** The owner says it, and the bot does this one thing with the wiki. `answer`: what the tool then says, when it is a no. */
+  does(
+    thread: string,
+    text: string,
+    order: [operation: 'start' | 'name' | 'add', args: JsonObject],
+    files?: { name: string; text: string }[],
+    answer?: RegExp,
+  ): Promise<void>;
 }
 export async function wikiLab(
   t: TestContext,
@@ -129,6 +137,23 @@ export async function wikiLab(
   const { d } = x;
   assert.equal(await d.host.need('wiki'), 'ready', d.lines.slice(-8).join(''));
   const nights = (): number => d.lines.filter((l) => l.includes('wiki.night')).length;
+  const send: WikiLab['send'] = async (thread, text, files = []) => {
+    const blocks: JsonObject[] = [{ type: 'text', text, inputKind: 'typed' }];
+    for (const f of files) {
+      const bytes = new TextEncoder().encode(f.text);
+      const kept = await d.phone.raw('POST', '/blobs', bytes, {
+        headers: { 'content-type': 'application/octet-stream' },
+      });
+      blocks.push({
+        ...{ type: 'attachment', blob: (kept.body as { sha256: string }).sha256, size: bytes.length },
+        ...{ name: f.name, mediaType: 'text/plain', inputKind: 'attached' },
+      });
+    }
+    const { runId } = (await d.phone.change('POST', `/threads/${thread}/messages`, {
+      blocks: blocks as unknown as Json,
+    })) as { runId: string };
+    assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
+  };
   const get = async <T>(path: string): Promise<T> => (await d.phone.call('GET', path)) as unknown as T;
   return {
     ...{ ...x, next, asks, get },
@@ -147,22 +172,17 @@ export async function wikiLab(
         .rows("SELECT body FROM cards WHERE kind = 'notice' ORDER BY rowid DESC")
         .map((c) => JSON.parse(String(c['body'])) as { code: string; text: string })
         .flatMap((c) => (c.code === code ? [c.text] : [])),
-    async send(thread, text, files = []) {
-      const blocks: JsonObject[] = [{ type: 'text', text, inputKind: 'typed' }];
-      for (const f of files) {
-        const bytes = new TextEncoder().encode(f.text);
-        const kept = await d.phone.raw('POST', '/blobs', bytes, {
-          headers: { 'content-type': 'application/octet-stream' },
-        });
-        blocks.push({
-          ...{ type: 'attachment', blob: (kept.body as { sha256: string }).sha256, size: bytes.length },
-          ...{ name: f.name, mediaType: 'text/plain', inputKind: 'attached' },
-        });
-      }
-      const { runId } = (await d.phone.change('POST', `/threads/${thread}/messages`, {
-        blocks: blocks as unknown as Json,
-      })) as { runId: string };
-      assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
+    send,
+    async does(thread, text, [operation, args], files = [], answer) {
+      const asked = d.script.seen.length;
+      const use = { op: 'call', name: 'wiki', operation, args };
+      next.push(
+        { events: [{ tool_call: { name: 'tool_call', args: use } }, { stop: 'tool_calls' }] },
+        says('Done.'),
+      );
+      await send(thread, text, files);
+      const told = d.script.seen.slice(asked).map(textOf).join('\n');
+      if (answer !== undefined) assert.match(told, answer);
     },
   };
 }

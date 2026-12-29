@@ -1,6 +1,6 @@
 import { dayOf } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
-import type { AttemptGate, Bill } from '../models/types.ts';
+import type { AttemptGate, Bill, ModelRef } from '../models/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Reader } from './types.ts';
 import { NIGHT_CALLS, NIGHT_MICRO } from './types.ts';
@@ -34,39 +34,43 @@ interface NightGateParts {
 export class NightGate implements AttemptGate {
   readonly #p: NightGateParts;
   readonly #tickets = new Map<string, { day: string; held: number }>();
-  /** No other request goes out in this night. */
-  isOver = false;
+  /**
+   * Why the last request did not go out. `spent`: this night has had its share. `dear`: this one alone costs more than what
+   * is left of it. `budget`: the limits of the engine, by the name of the limit where it has one.
+   */
+  why: { is: 'spent' | 'dear' } | { is: 'budget'; limit: string | null } | null = null;
 
   constructor(p: NightGateParts) {
     this.#p = p;
   }
 
-  /** A token for each byte, so that the bound is one and no estimate. */
-  ratio(): number {
-    return 1;
+  /** Counted as everywhere else: by what the last requests to this model came to. */
+  ratio(ref: ModelRef): number | null {
+    return this.#p.behind.ratio(ref);
   }
   async before(a: Parameters<AttemptGate['before']>[0]): Promise<string> {
     const { store, now, zone, behind } = this.#p;
     const held = a.worstCaseMicro;
-    const day = store().tx((t) => {
+    const { day, no } = store().tx((t) => {
       const today = dayOf(now(), zone(t)).name;
       const { calls, micro } = nightOf(t, today);
-      if (calls >= NIGHT_CALLS || micro + held > NIGHT_MICRO) return null;
+      if (calls >= NIGHT_CALLS || micro >= NIGHT_MICRO) return { day: today, no: 'spent' as const };
+      if (micro + held > NIGHT_MICRO) return { day: today, no: 'dear' as const };
       add(t, today, 1, held, now());
-      return today;
+      return { day: today, no: null };
     });
-    if (day === null) {
-      this.isOver = true;
-      throw new XinuError('out_of_budget', 'the wiki has had its share of this night', {
+    this.why = no === null ? null : { is: no };
+    if (no !== null)
+      throw new XinuError('out_of_budget', 'the wiki has no share left of this night for it', {
         limit: 'wiki_night',
       });
-    }
     try {
       const ticket = await behind.before(a);
       this.#tickets.set(ticket, { day, held });
       return ticket;
     } catch (e) {
-      this.isOver = true;
+      const limit = e instanceof XinuError ? e.details?.['limit'] : undefined;
+      this.why = { is: 'budget', limit: typeof limit === 'string' ? limit : null };
       store().tx((t) => {
         add(t, day, -1, -held, now());
       });

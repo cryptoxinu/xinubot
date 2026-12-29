@@ -5,9 +5,9 @@ import type { AttemptGate, Bill } from '../../src/models/types.ts';
 import { giveBack } from '../../src/wiki/night.ts';
 import { NightGate, nightOf } from '../../src/wiki/night-gate.ts';
 import { publish } from '../../src/wiki/publish.ts';
-import { link, putSource, readPage } from '../../src/wiki/rows.ts';
+import { link, linesOf, putSource, readPage } from '../../src/wiki/rows.ts';
 import { insertPage } from '../../src/wiki/start.ts';
-import { NIGHT_CALLS, NIGHT_MICRO } from '../../src/wiki/types.ts';
+import { MOST_LINES, NIGHT_CALLS, NIGHT_MICRO } from '../../src/wiki/types.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { memoryStart } from '../support/memory-start.ts';
 import { putFact } from '../support/put-bot.ts';
@@ -46,10 +46,11 @@ test('night.ceiling: one date has one share of calls and cost, a retry counts, a
   const second = gate();
   const before = night();
   await assert.rejects(second.before(worst(NIGHT_MICRO - before.micro + 1)), { code: 'out_of_budget' });
-  assert.deepEqual([night(), second.isOver], [before, true]);
+  assert.deepEqual([night(), second.why], [before, { is: 'dear' }]);
   const third = gate();
   await third.before(worst(1000));
   await assert.rejects(third.before(worst(1)), { code: 'out_of_budget' });
+  assert.deepEqual(third.why, { is: 'spent' });
   assert.equal(night().calls, NIGHT_CALLS);
   assert.equal(n, NIGHT_CALLS + 1, 'a request went out that the night had no share for');
 
@@ -64,6 +65,7 @@ test('night.ceiling: one date has one share of calls and cost, a retry counts, a
   });
   await assert.rejects(shut.before(worst(1000)), /the month is spent/);
   assert.equal(night().calls, 1);
+  assert.deepEqual(shut.why, { is: 'budget', limit: null });
 });
 
 test('publish.once: of two writers of one page one writes, and what a stop held waits again', async (t) => {
@@ -112,6 +114,57 @@ test('publish.once: of two writers of one page one writes, and what a stop held 
   // It is worked in, and no start brings it back.
   x.tx(giveBack);
   assert.equal(state(), 'done');
+});
+
+test('publish.history: a line that another one replaces stands in the history, and so does one for which there is no room', async (t) => {
+  const x = await memoryStart(t);
+  const now = x.clock.now();
+  const newId = (k: 'wkp' | 'wks' | 'wkl'): string => x.e.newId(k);
+  const { page, source } = x.tx((tx) => {
+    const made = insertPage({ newId, now: () => now }, tx, 'work', {
+      ...{ kind: 'project', title: 'Harbour', aliases: [], state: 'live' },
+    });
+    const id =
+      putSource(
+        tx,
+        'work',
+        {
+          ...{ kind: 'mail' as const, account: null, item: 'mail:one', ref: { item: 'one' }, at: now },
+          ...{ byOwner: false, labels: { ...NO_LABELS, spaces: ['work'], private: true } },
+        },
+        { newId, now },
+      ) ?? assert.fail('the source is not new');
+    link(tx, made, id, now);
+    return { page: made, source: id };
+  });
+  const write = (texts: string[], drops: string[] = []) =>
+    x.tx((tx) =>
+      publish(
+        tx,
+        {
+          ...{
+            space: 'work',
+            pageId: page,
+            baseRev: readPage(tx, 'work', page)?.rev ?? 0,
+            read: [{ source }],
+          },
+          add: texts.map((text, i) => ({
+            ...{ section: 'status', text, sources: [source], drops: i === 0 ? drops : [] },
+          })),
+        },
+        { newId, now },
+      ),
+    );
+  const lines = () => x.store.readTx((r) => linesOf(r, page));
+  const section = (text: string) => lines().find((l) => l.text === text)?.section;
+  write(['The crane is green.']);
+  write(['The crane is red.'], [lines()[0]?.id ?? '']);
+  assert.deepEqual([section('The crane is red.'), section('The crane is green.')], ['status', 'history']);
+  // It fills up, and nothing is lost for want of room.
+  write(Array.from({ length: MOST_LINES }, (_, i) => `Fact ${String(i)}.`));
+  assert.equal(lines().filter((l) => l.section === 'status').length, MOST_LINES);
+  assert.equal(section(`Fact ${String(MOST_LINES - 1)}.`), 'history');
+  assert.equal(lines().length, MOST_LINES + 2);
 });
 
 test('known.first, account.moved: the owner’s facts stand apart from what a mail says, and a moved mailbox brings nothing along', async (t) => {

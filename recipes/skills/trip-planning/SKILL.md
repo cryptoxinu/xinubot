@@ -16,7 +16,7 @@ Take from the wish and from what you know: who, from where, which days and wheth
 it is for. `calendar.list` over these days shows what is in the way. `memory.search`: seats, food, pace, what went wrong
 last time. If the trip is in the tracker of trips already, go on from there.
 
-Ask once, all in one message, and only what changes the plan. For the rest say what you assume.
+Ask only for what the plan cannot be made without, one thing at a time. For the rest say what you assume.
 
 ## 2. First what can stop it
 
@@ -43,7 +43,9 @@ first, the papers, and the **way out**: another day, another way or another bed,
 
 ## 5. After their yes
 
-- Booking is theirs. Give them each page. In `browser` you go as far as the last page, and they press.
+- **"Book it", "take the first one":** that is the order. Book in `browser` what they named, without asking again. What still
+  needs their yes, such as the payment, gets a card by itself.
+- **They only said that the plan is good:** give them the page of each booking, and offer to do it.
 - What is booked goes into the tracker of trips, one row for each leg, bed or car, with its code. Bookings that come by
   mail are read by themselves.
 - Suggest reminders for the last day to call it off for nothing, for checking in and for papers that take weeks.

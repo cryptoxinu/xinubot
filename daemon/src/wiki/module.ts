@@ -1,5 +1,5 @@
 import { SPACES, SPACE_NAMES, isSpace } from '../bots/names.ts';
-import { ADDED, Adding } from './add.ts';
+import { Adding } from './add.ts';
 import { eventFeed, nextEvent, peopleOn } from './feeds/event.ts';
 import { mailFeed } from './feeds/mail.ts';
 import { slackFeed } from './feeds/slack.ts';
@@ -12,7 +12,6 @@ import { registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { registerTodayPart } from '../attention/today-parts.ts';
-import { onNoticeAction } from '../gateway/mount.ts';
 import { mountWiki } from '../gateway/routes/wiki.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -20,15 +19,14 @@ import { registerFacts } from '../policy/index.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import { WIKI_KEYS, wikiIn, wikiKinds } from '../policy/wiki-items.ts';
 import { registerLinks } from '../web/address-record.ts';
-import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { WIKI_TOOL, linksIn, wikiTool } from '../tools/wiki/index.ts';
 import type { WikiFeed } from './feeds/types.ts';
-import { foldInto } from './joined.ts';
-import { pieceAt, storedText } from './own.ts';
+import { foldInto, unfold } from './joined.ts';
+import { ordered } from './ordered.ts';
+import { storedText } from './own.ts';
 import { keepSaid } from './said.ts';
-import { NAMED, STARTED, WikiTalk, takeBack } from './talk.ts';
 import { type NightParts, type NightReport, giveBack, night } from './night.ts';
 import { type There, offerIn, offerRows } from './offer.ts';
 import { wikiPlace } from './purge.ts';
@@ -113,11 +111,9 @@ function wire(h: Host, { health, signal, runs, adds }: Around): () => void {
     ...{ client: () => h.port('modelClient'), allowed: () => h.port('allowedChain') },
     ...{ budget: () => h.port('budget'), chain: (of) => chain('background', of) },
     conventions: (r, space) => h.port('homeRepo').view(r)?.read(conventionsAt(space)) ?? shippedConventions(),
-    own(s, readTo) {
+    own(s) {
       const text = storedText(h.port('blobs'), s);
-      return text === null
-        ? 'gone'
-        : { ...pieceAt(text, readTo), ...(s.title === null ? {} : { title: s.title }) };
+      return text === null ? 'gone' : { text, ...(s.title === null ? {} : { title: s.title }) };
     },
   };
   const reader = new WikiReader({
@@ -127,9 +123,6 @@ function wire(h: Host, { health, signal, runs, adds }: Around): () => void {
     next: nextOn(h, signal),
   });
 
-  h.extend('toolRegistry', (r) => r.register(wikiTool({ reader: () => reader })));
-  registerFacts(WIKI_TOOL, '*', []);
-  registerLinks(WIKI_TOOL, linksIn, { opens: false });
   const own = { people, redactor, blobs: () => h.port('blobs'), newId, now };
   const adding = new Adding({
     ...{ ...own, clock, store, log: () => h.log },
@@ -137,14 +130,11 @@ function wire(h: Host, { health, signal, runs, adds }: Around): () => void {
   });
   adds(adding);
   mountWiki({ ...{ clock, store, start, adding, own, newId }, reader: () => reader });
-  registerTurnHandler('wiki', 14, new WikiTalk({ own, start, adding }).answer, { files: true });
-  for (const code of [ADDED, STARTED, NAMED])
-    onNoticeAction(code, (t, card, action) => {
-      const { opens } = card.body as { opens?: { values?: Record<string, unknown> } };
-      if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
-      takeBack(t, h.port('blobs'), opens?.values ?? {});
-      return 'final';
-    });
+  const order = { own, start, adding };
+  const tool = wikiTool({ reader: () => reader, ordered: (t, at, x) => ordered(order, t, at, x) });
+  h.extend('toolRegistry', (r) => r.register(tool));
+  registerFacts(WIKI_TOOL, '*', []);
+  registerLinks(WIKI_TOOL, linksIn, { opens: false });
   h.extend('memoryService', (m) => {
     m.onOwnerWords((t, x) => {
       keepSaid(own, t, x);
@@ -157,6 +147,9 @@ function wire(h: Host, { health, signal, runs, adds }: Around): () => void {
   h.extend('people', (p) => {
     p.onJoined((t, { space }, id) => {
       foldInto(t, p, space, id, now());
+    });
+    p.onParted((t, { space }, stays, other) => {
+      unfold(t, p, { space, stays, other }, now());
     });
   });
   registerSwitch(h, feeds);
@@ -196,6 +189,10 @@ function troublesOf(space: string, x: NightReport): string[] {
       ? []
       : [`${x.unread.length} accounts of ${name} could not be read for the wiki`]),
     ...(x.cut.length === 0 ? [] : [`${x.cut.length} busy days of ${name} may not have been read whole`]),
+    ...(x.dear === 0
+      ? []
+      : [`${x.dear} pages of ${name} wait, as the model costs more for one than was left of the night`]),
+    ...(x.long === 0 ? [] : [`${x.long} long texts of ${name} were read up to 48,000 characters`]),
     ...(x.held === undefined ? [] : [`${name}: ${x.held}`]),
   ];
 }

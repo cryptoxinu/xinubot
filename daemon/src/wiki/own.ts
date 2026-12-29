@@ -10,12 +10,10 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { unfit } from './checks.ts';
 import { switchOf } from './guard.ts';
-import { MOST_PIECE } from './night.ts';
 import { type NewSource, digester, link, pagesIn, putSource, readPage, readSource } from './rows.ts';
-import { MOST_TITLE, type Page, type Reader, type Source, type WikiKind } from './types.ts';
+import { MOST_STORED, MOST_TITLE, type Page, type Reader, type Source, type WikiKind } from './types.ts';
 
-/** Of a stored text (rule 29), and of the owner's own words or an answer of a bot (rule 32). */
-export const MOST_STORED = 48_000;
+/** Of the owner's own words or an answer of a bot (rule 32). */
 const MOST_SAID = 4_000;
 
 export interface OwnParts {
@@ -182,12 +180,12 @@ export function storedText(blobs: Pick<BlobStore, 'readNow'>, s: Source): string
   if (bytes === null) return null;
   return (JSON.parse(Buffer.from(bytes).toString('utf8')) as { text: string }).text;
 }
-/** The next part of a long one, cut at the end of a line where there is one (rule 31). */
-export function pieceAt(text: string, from: number): { text: string; to?: number } {
+/** The next part of a long one, cut at the end of a line where there is one (rule 31). `to`: how far, when there is more. */
+export function pieceAt(text: string, from: number, most: number): { text: string; to?: number } {
   const rest = text.slice(from);
-  if (rest.length <= MOST_PIECE) return { text: rest };
-  const line = rest.lastIndexOf('\n', MOST_PIECE - 1) + 1;
-  const cut = line > 0 ? line : MOST_PIECE;
+  if (rest.length <= most) return { text: rest };
+  const line = rest.lastIndexOf('\n', most - 1) + 1;
+  const cut = line > 0 ? line : most;
   const isInside = /[\uD800-\uDBFF]/.test(rest[cut - 1] ?? '');
   const to = isInside ? cut - 1 : cut;
   return { text: rest.slice(0, to), to: from + to };

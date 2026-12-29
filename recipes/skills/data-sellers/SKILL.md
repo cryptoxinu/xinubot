@@ -13,9 +13,11 @@ comes back, so it is kept in a list.
 
 ## 1. What may be used
 
-Ask once, in one message: which names, towns and mail address they want looked for, which country they live in, and which
-address the requests should come from. A mail address of its own for this is best. Use nothing beyond that, and put nothing
-into a search that is not on their list. No birthday, no number of a document, no health.
+Begin with what they have said and what you know of them: the name and the town are enough to look. Something is missing
+without which you cannot go on? Ask for that one thing, and for the next one only when its step has come: the country before
+you name a law, the address from which the requests go before the first one leaves (one of its own for this is best).
+
+Into a search goes what they gave you for this and nothing beyond it: no birthday, no number of a document, no health.
 
 ## 2. Find them
 
@@ -27,10 +29,16 @@ Note for each: the seller, the page, what it shows, its page for deletion, the d
 
 ## 3. Ask for the deletion
 
+Who sends it is said by what the owner asked for:
+
+- **"Get my data removed", "have them delete me", "send it":** that is the order, for each seller on the list, without
+  asking again. What still needs their yes gets a card by itself. Then say who was asked.
+- **"Who sells my data?":** the list alone, with the offer to have it deleted.
+
 First the way that the seller's own page on privacy names. Then:
 
-- **By mail**: a draft with `draft_message`, one for each seller. The owner reads and sends each of them.
-- **By a form**: open it in `browser`, fill in only what the law needs, and stop before the last press. That is theirs.
+- **By mail**: `draft_message`, one for each seller, with `intent: send_if_allowed` on an order, otherwise `review`.
+- **By a form**: in `browser`, with only what the law needs, up to the end and sent off.
 - **By a letter or a call**: say so, and write the text.
 
 The text, in the language of the seller:
@@ -44,17 +52,18 @@ The text, in the language of the seller:
 Name a law only when it is sure that it holds for them: the General Data Protection Regulation (article 17) in the
 European Union, or that of their state, read on the page of the authority.
 
-**They ask for more.** A click in a mail to confirm is usual, and the owner does it. A photo of an identity card is not: say
+**They ask for more.** A click to confirm is usual: open the link in `browser` if it leads to the seller who was asked, on the
+order that began this. A photo of an identity card is not: say
 that it is too much, and offer a draft that proves it by the mail address, or a copy with all but the name covered.
 
 ## 4. Look again
 
 Propose with `schedule.create` one look in 45 days, and then twice a year: is the page gone, has anybody written back? What is
-still there gets one more draft, and after that a complaint to the authority, which the owner sends.
+still there is asked for once more, and after that comes a complaint to the authority, written for them and sent on their word.
 
 Tell them as it is: gone, open since, refused with the reason. Never "all your data is deleted". Nobody can know that.
 
 ## Never
 
-- Never send, confirm or sign in the owner's name by yourself.
-- Give a seller nothing, and do not suggest a service that takes a fee for this without saying that it can be done for nothing.
+- Never say that a request went out before the result says so.
+- Give a seller nothing that it does not have, and do not suggest a service that takes a fee for this without saying that it can be done for nothing.

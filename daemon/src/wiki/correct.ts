@@ -1,7 +1,7 @@
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { WHY_UNFIT, unfit } from './checks.ts';
+import { WHY_UNFIT, misshapen } from './checks.ts';
 import { type PublishParts, publish } from './publish.ts';
 import { linesOf, readPage } from './rows.ts';
 
@@ -21,7 +21,7 @@ export function correctLine(
   if (page.rev !== c.rev)
     throw new XinuError('conflict', 'the page has changed since you opened it', { rev: page.rev });
   const text = c.text.replace(/\s+/g, ' ').trim();
-  const why = unfit(o.redactor, text);
+  const why = misshapen(o.redactor, text);
   if (why !== null) throw new XinuError('invalid_argument', WHY_UNFIT[why], { field: 'text' });
   const change = { space: c.space, pageId: page.id, baseRev: page.rev, add: [], read: [] };
   publish(t, { ...change, edit: { line: c.line, text } }, o);

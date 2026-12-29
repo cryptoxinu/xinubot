@@ -11,11 +11,19 @@ export const SECTIONS: Readonly<Record<WikiPageKind, readonly string[]>> = {
   project: ['status', 'decisions', 'history', 'open'],
 };
 export const OPEN = 'open';
+/** Where a line goes that holds no more, and one for which the page has no room. */
+export const HISTORY = 'history';
+/** Of what holds now. The history of a page has no end, and a model is shown the newest of it. */
 export const MOST_LINES = 24;
+export const MOST_HISTORY = 24;
 export const MOST_LINE = 200;
 export const MOST_SOURCES = 3;
 export const MOST_ALIASES = 5;
 export const MOST_TITLE = 120;
+
+/** What one call is sent of one source, and what is read of it in all: the rest of a longer one is told and not read. */
+export const MOST_PIECE = 12_000;
+export const MOST_STORED = 48_000;
 
 /** One allowance for each date of the owner, for both spaces (rule 16). */
 export const NIGHT_CALLS = 20;

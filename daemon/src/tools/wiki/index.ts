@@ -1,7 +1,9 @@
 import type { JsonObject, WikiPageKind } from '@xinu/proto';
-import type { WikiReader } from '../../wiki/read.ts';
+import type { Tx } from '../../store/index.ts';
+import type { At, WikiOrder } from '../../wiki/ordered.ts';
+import { type WikiReader, wikiLabels } from '../../wiki/read.ts';
 import { type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
-import { wordsOnly } from '../files/parts.ts';
+import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolResult } from '../types.ts';
 
 export const WIKI_TOOL = 'wiki';
@@ -22,15 +24,37 @@ interface Args {
   source?: string;
   offset?: number;
 }
+interface OrderArgs {
+  name?: string;
+  page?: string;
+  what?: Extract<WikiOrder, { do: 'add' }>['what'];
+  file?: string;
+  address?: string;
+  pages?: string[];
+}
+const write: Omit<Operation, 'schema'> = {
+  ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: TIMEOUT_MS },
+};
+const NAME = { type: 'string', minLength: 1, maxLength: 120 };
+const PAGE = { ...NAME, description: 'Its id or its name' };
 
-/** It only reads: no bot writes on a page, adds a source or has one fetched (R-145). */
-export function wikiTool({ reader }: { reader: () => WikiReader }): Tool {
+/**
+ * It reads, and does what the owner has ordered: begins a page, gives it one more name, or takes something of the owner's
+ * into the wiki. No bot writes a line on a page: that is for the night, from the sources alone.
+ */
+export function wikiTool({
+  reader,
+  ordered,
+}: {
+  reader: () => WikiReader;
+  ordered: (t: Tx, at: At, order: WikiOrder) => JsonObject;
+}): Tool {
   return {
     name: WIKI_TOOL,
     description:
-      'Pages on people, companies and projects of this space, each line with its source. Read one before you answer where things stand.',
+      'The wiki of this space: pages on people, companies and projects, each line with its source. Read one before you answer where things stand. When the owner tells you to, start a page, give one another name, or add to the wiki a file, an address, your last answer or their own words.',
     load: 'deferred',
-    localSummary: 'Read the pages on people, companies and projects',
+    localSummary: 'Read the pages of the wiki, start one, and add to it what you say',
     operations: {
       index: {
         ...read,
@@ -53,8 +77,44 @@ export function wikiTool({ reader }: { reader: () => WikiReader }): Tool {
           ['source'],
         ),
       },
+      start: {
+        ...write,
+        schema: object(
+          { name: { ...NAME, description: 'Of whom or what the page is, as the owner calls it' } },
+          ['name'],
+        ),
+      },
+      name: {
+        ...write,
+        schema: object(
+          { page: PAGE, name: { ...NAME, description: 'One more name. Of a company: its mail domain' } },
+          ['page', 'name'],
+        ),
+      },
+      add: {
+        ...write,
+        schema: object(
+          {
+            what: {
+              type: 'string',
+              enum: ['file', 'address', 'answer', 'words'],
+              description:
+                '`file`: a text file that the owner put into this talk. `address`: a web page whose address they wrote here. `answer`: your answer before their last message. `words`: that message itself.',
+            },
+            file: { ...NAME, maxLength: 300, description: 'Its name. Without it all that came last' },
+            address: { type: 'string', minLength: 1, maxLength: 2048 },
+            pages: { type: 'array', maxItems: 10, items: PAGE },
+          },
+          ['what'],
+        ),
+      },
     },
     async run(operation, given, ctx): Promise<ToolResult> {
+      const order = orderIn(operation, given as OrderArgs);
+      if (order !== null)
+        return ctx.commit((t) => ({
+          ...{ content: facts(ordered(t, ctx, order)), origin: 'system', labels: wikiLabels(ctx.space) },
+        }));
       const args = given as Args;
       const { text, labels } = await (operation === 'index'
         ? Promise.resolve(
@@ -69,7 +129,24 @@ export function wikiTool({ reader }: { reader: () => WikiReader }): Tool {
       return { content: [{ type: 'text', text }], origin: 'untrusted', labels };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
-    summary: (operation) => (operation === 'source' ? 'Opening a source of a page' : 'Reading the wiki'),
+    summary: (operation) => SUMMARY[operation] ?? 'Reading the wiki',
+  };
+}
+const SUMMARY: Readonly<Record<string, string>> = {
+  source: 'Opening a source of a page',
+  start: 'Starting a page in the wiki',
+  name: 'Giving a page another name',
+  add: 'Adding to the wiki',
+};
+/** Null: it only reads. */
+function orderIn(operation: string, a: OrderArgs): WikiOrder | null {
+  if (operation === 'start') return { do: 'start', name: a.name ?? '' };
+  if (operation === 'name') return { do: 'name', page: a.page ?? '', name: a.name ?? '' };
+  if (operation !== 'add') return null;
+  return {
+    ...{ do: 'add', what: a.what ?? 'words', pages: a.pages ?? [] },
+    ...(a.file === undefined ? {} : { file: a.file }),
+    ...(a.address === undefined ? {} : { address: a.address }),
   };
 }
 

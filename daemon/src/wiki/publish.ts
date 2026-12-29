@@ -3,9 +3,9 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { CheckedLine } from './checks.ts';
 import { labelsOfPage, linesOf, readPage, readSource } from './rows.ts';
-import { MOST_LINES, MOST_SOURCES } from './types.ts';
+import { HISTORY, MOST_LINES, MOST_SOURCES } from './types.ts';
 
-/** A line that comes, and those whose place it takes. */
+/** A line that comes, and those whose place it takes. They go to the history of the page. */
 export type AddedLine = CheckedLine & { drops: readonly string[] };
 export interface Worked {
   source: string;
@@ -55,13 +55,12 @@ export function publish(t: Tx, c: Change, { newId, now }: PublishParts): 'publis
       c.edit.line,
     ]);
   }
-  let last = Math.max(0, ...[...there.values()].map((l) => l.n));
-  let count = there.size;
+  const all = t.prepare('SELECT ifnull(max(n), 0) AS n FROM wiki_lines WHERE page_id = ?').get([page.id]);
+  let last = Number(all?.['n']);
+  let count = [...there.values()].filter((l) => l.section !== HISTORY).length;
   const written: string[] = [];
   for (const line of c.add) {
     const drops = line.drops.flatMap((id) => there.get(id) ?? []).filter((l) => !l.byOwner);
-    // Without room nothing comes, and then nothing goes for it either.
-    if (count - drops.length + 1 > MOST_LINES) continue;
     if (
       line.sources.length === 0 ||
       line.sources.length > MOST_SOURCES ||
@@ -69,22 +68,27 @@ export function publish(t: Tx, c: Change, { newId, now }: PublishParts): 'publis
     )
       throw new Error('a line of the wiki names a source that is not on its page');
     if (line.against !== undefined && there.get(line.against)?.byOwner !== true) continue;
-    for (const { id } of drops) {
-      t.prepare('DELETE FROM wiki_lines WHERE id = ?').run([id]);
-      there.delete(id);
-    }
-    const [taken] = drops;
-    last += taken === undefined ? 1 : 0;
+    // What holds no more is history, and nothing that stood here is lost.
+    for (const { id } of drops)
+      t.prepare('UPDATE wiki_lines SET section = ?, n = ?, against = NULL WHERE id = ?').run([
+        ...[HISTORY, ++last, id],
+      ]);
+    const left = drops.filter((l) => l.section !== HISTORY);
+    for (const l of left) there.set(l.id, { ...l, section: HISTORY });
+    count -= left.length;
+    const isFull = line.section !== HISTORY && count >= MOST_LINES;
+    const section = isFull ? HISTORY : line.section;
+    if (section !== HISTORY) count += 1;
+    const n = left[0]?.n ?? ++last;
     const id = newId('wkl');
     t.prepare(
       `INSERT INTO wiki_lines (id, page_id, section, n, text, sources, written_rev, by_owner, against, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     ).run([
-      ...[id, page.id, line.section, taken?.n ?? last, line.text, JSON.stringify(line.sources), rev],
-      ...[line.against ?? null, now],
+      ...[id, page.id, section, n, line.text, JSON.stringify(line.sources), rev],
+      ...[isFull ? null : (line.against ?? null), now],
     ]);
     written.push(id);
-    count += 1 - drops.length;
   }
 
   const worked = t.prepare(

@@ -47,13 +47,15 @@ If patience pays, offer to watch the price. For that load the skill `automation-
 
 ## 5. Buying
 
-The owner buys. Hand over the address of the very page, with size and number. If they ask you to do it, fill the basket in
-`browser` as far as the last page, and stop there: they see the sum, the address and the seller, and press it themselves
-or give their yes on the card that shows them.
+- **"Buy it", "order the first one":** that is the order. Do it in `browser` with the size and number they named, without
+  asking again. What still needs their yes, such as the payment, gets a card by itself with the sum, the address and the
+  seller. The price is higher now than what they were told: say so before you go on.
+- **"Which one should I buy?":** the address of the very page, with size and number, and the offer to order it.
 
 Afterwards offer a reminder for the last day on which it can be sent back.
 
 ## Never
 
-- Never type a card number, open an account or agree to a plan without their yes to exactly that.
+- Never add what they did not ask for: an account, a plan that renews by itself, an insurance.
+- Never say that it is ordered before the shop has confirmed it.
 - Never hide that an offer pays for being shown.

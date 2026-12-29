@@ -1,6 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { LINE_RULES } from './rules-in-words.ts';
-import { type Line, MOST_LINES, type Page, SECTIONS } from './types.ts';
+import { HISTORY, type Line, MOST_LINES, type Page, SECTIONS } from './types.ts';
 
 /** One source as it is sent. Its text went through the redactor. */
 export interface SentSource {
@@ -37,7 +37,7 @@ export function bodyText(
   const more = page.aliases.length === 0 ? '' : ` It is also called ${page.aliases.join(', ')}.`;
   const body = [
     `The page is about the ${page.kind} "${inside(title)}".${more}`,
-    `Its sections: ${SECTIONS[page.kind].join(', ')}. It has ${lines.length} lines, and at most ${MOST_LINES}.`,
+    `Its sections: ${SECTIONS[page.kind].join(', ')}. Without "${HISTORY}" it has at most ${MOST_LINES} lines.`,
     [
       '<page>',
       ...lines.map(

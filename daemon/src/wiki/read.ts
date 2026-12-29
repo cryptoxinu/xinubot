@@ -35,7 +35,16 @@ import {
   sourceOf,
   waitingFor,
 } from './rows.ts';
-import { type Line, NIGHT_CALLS, type Page, type Reader, SECTIONS, type Source } from './types.ts';
+import {
+  HISTORY,
+  type Line,
+  MOST_HISTORY,
+  NIGHT_CALLS,
+  type Page,
+  type Reader,
+  SECTIONS,
+  type Source,
+} from './types.ts';
 
 const MOST_RELATED = 8;
 /** What the tool gives at once: 2,500 tokens. */
@@ -73,8 +82,9 @@ export class WikiReader {
   }
 
   #titleOf(r: Reader, page: Page): string {
-    const name =
-      page.anchor === null ? null : this.#p.people().get(r, { space: page.space }, page.anchor)?.name;
+    // The owner named it, or code by a domain.
+    if (page.anchor === null) return page.title;
+    const name = this.#p.people().get(r, { space: page.space }, page.anchor)?.name;
     return nameShown(this.#p.redactor(), name ?? page.title);
   }
   #row(r: Reader, page: Page, lines?: number): WikiRow {
@@ -333,7 +343,12 @@ export class WikiReader {
         ...(l.contested === true ? ['a later source says otherwise'] : []),
         l.sources.join(', '),
       ];
-      return [`${section}:`, ...lines.map((l) => `- ${l.text} (${marks(l).join('; ')})`)];
+      const older = section === HISTORY ? Math.max(0, lines.length - MOST_HISTORY) : 0;
+      return [
+        `${section}:`,
+        ...(older === 0 ? [] : [`- ${older} older lines stand on the page in the app`]),
+        ...lines.slice(older).map((l) => `- ${l.text} (${marks(l).join('; ')})`),
+      ];
     });
     const names = view.aliases.length === 0 ? '' : `, also ${view.aliases.join(', ')}`;
     const text = [

@@ -754,7 +754,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `memory` | A | read: `search` (at most 10 items; a model's own search never widens who knows a row, R-292). internal_write: `save`, `forget_request`, `risk` (`risk`: one of five, `subject`: the kind of order in the owner's words; answers whether it is still to be said, R-699) | per_result; private | L12; `risk` L42 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `find_file` | deferred | read: `search`. internal_write: `hand_over`, for a file that the owner has tapped | per_result; private, and untrusted as soon as a file is named | L47a |
-| `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
+| `wiki` | deferred | read: `index`, `page`, `source`. internal_write, for what the owner has ordered (R-676.3): `start`, `name`, `add`. No operation writes a line on a page (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
 | `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
 | `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
 | `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop`. The tier of a spawn names a role, the small or the talking one, or is a wish for the strong one, which counts only with Automatic, inside its bounds, and not from a run that has read text from outside (R-563) | per_result: the labels of the child | L14 |
@@ -2573,8 +2573,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `tracker.fill`, `waiting` | L43a | A file that only the owner can read in one way: `Keeper.list` throws `AskFirst`, `fill` puts a question card and waits 24 hours, and the answer lets the same call go on. `ReadList.also` gains `gone`, the keys of rows that the file does not have any more |
 | `trackers.sheet.note`, `trackers.sheet.back` | L43a | What code finds out about a row beside what it holds, and a row that code had taken away and brings back. For the module `money` alone |
 | `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
-| Orders of `registerTurnHandler` | L05, L14, L81b, L89a, L91a, L91c | 2 a guest called with @name (W44), 5 tasks, 10 the model's switch, 14 the wiki (R-676), 20 reminders, 30 capture (R-509), 31 capture from pictures (R-610), 40 the house (R-527), 50 a lost phone (the vault, entry 762). Two at one number are refused at the start |
-| Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them. The order of the handler of the wiki is 14; it is answered by code, with the notices `wiki_added`, `wiki_started` and `wiki_named`, each with Undo |
+| Orders of `registerTurnHandler` | L05, L14, L81b, L89a, L91a, L91c | 2 a guest called with @name (W44), 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 31 capture from pictures (R-610), 40 the house (R-527), 50 a lost phone (the vault, entry 762). Two at one number are refused at the start |
 | `wiki_pages.kind` | L38 | `person`, `company`, `project`. `trip` is not built (R-512); section 2 reads so |
 | `POST /wiki/{space}/pages` | L38a | Body `clientOpId`, `name`; or `pageId` with `kind`, with `alias` or with `domain`. Answers `{pageId, kind}`. Replaces the body of section 4 |
 | `wiki.offer` | L38a | One row of Today for a space, once for each kind. What the owner has said no to is `meta.wiki_offer`; the row opens the screen `wiki` of that space |
@@ -2586,7 +2585,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 
 | Name | Lane | What |
 |---|---|---|
-| `WikiFeed`, `FeedItem` | L38c | One file for each of `mail`, `slack`, `telegram`, `text`, `event` in `daemon/src/wiki/feeds`. A feed is there when the port behind it is: `mail`, `slack`, `telegram`, `texts`, `calendar`. `scan(a, day, under, look)` gives the items of one day of the owner, and `wholeDays` says that a day is read once it is over. `wiki_sources.kind` gains those four and `found`; the row gains `by` |
+| `WikiFeed`, `FeedItem` | L38c | One file for each of `mail`, `slack`, `telegram`, `event` in `daemon/src/wiki/feeds`. A feed is there when the port behind it is: `mail`, `slack`, `telegram`, `calendar`. `text` follows with the connector of texts. `scan(a, day, under, look)` gives the items of one day of the owner, and `wholeDays` says that a day is read once it is over. `wiki_sources.kind` gains those four and `found`; the row gains `by` |
 | Ports `telegram`, `texts` | L37a, L23, for L38c | `{ connector }`: what reads the chats and the texts. Nothing in them sends |
 | Port `extensions`; job `plug-ins.newer` | L28b, for U6 | `lookForNewer()`, once a day at 03:50: whether a repository from which a plug-in or a skill came has something newer. It only puts that before the owner (R-676) |
 | `wiki.<space>` | L38c | Its signed value lists every kind that is read; one offer and one signature for each kind |

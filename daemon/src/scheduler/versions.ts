@@ -138,6 +138,12 @@ export interface Automations {
     change: (a: Automation) => Automation,
     from: { deviceId: string; shows: ShowsTalk },
   ): Proposed;
+  /**
+   * What starts it is at another account from now on, as the owner has signed elsewhere. The version that they signed goes on
+   * with nothing else changed: switched off it stays off, and what holds it goes on holding it. What still waits for them
+   * waits for the new account. False: there is nothing of theirs that could go on.
+   */
+  moveAccount(t: Tx, id: AutomationId, account: string): boolean;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -478,7 +484,7 @@ export class Versions implements Automations, AutomationDigests {
     given: Automation,
     from: Asked,
     why: Authority,
-    o: { version?: number; proposalId?: string; turnsOn?: boolean } = {},
+    o: { version?: number; proposalId?: string; turnsOn?: boolean; staysAsItIs?: true } = {},
   ): Proposed {
     const wanted = this.#own(given, from);
     this.#requireOwn(t, wanted, from);
@@ -508,7 +514,8 @@ export class Versions implements Automations, AutomationDigests {
     });
     const ref = this.#ref(t, id, version, a, why.by);
     const isNew = s.approvedVersion === null;
-    const starts = why.by !== 'free' || o.turnsOn === true || (isNew && from.isSave !== true);
+    const isSwitch = o.staysAsItIs !== true;
+    const starts = isSwitch && (why.by !== 'free' || o.turnsOn === true || (isNew && from.isSave !== true));
     patchStored(t, id, {
       ...{ fileSha: info.commit, version: Math.max(version, s.version), approvedVersion: version },
       ...{ approvedDigest: ref.digest, authority: why, addresses: [...from.given], labels: from.labels },
@@ -520,7 +527,7 @@ export class Versions implements Automations, AutomationDigests {
     });
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
-    if (why.by === 'signed' || o.turnsOn === true) this.#endHolds(t, id);
+    if (isSwitch && (why.by === 'signed' || o.turnsOn === true)) this.#endHolds(t, id);
     this.#holds.endStrange(t, id, a);
     // A bot's own free edit (no signature, no proposal) that replaces an automation already in force is not work the
     // owner signed a leave for: the leave pauses until the owner accepts the new version (A2). The owner's own free
@@ -797,6 +804,35 @@ export class Versions implements Automations, AutomationDigests {
       },
       ...(threadId === null ? {} : { threadId }),
     });
+  }
+
+  moveAccount(t: Tx, id: AutomationId, account: string): boolean {
+    const moved = (a: Automation): Automation | null =>
+      a.trigger.kind === 'message' ? { ...a, trigger: { ...a.trigger, account } } : null;
+    const waits = this.#shown(t, id, () => true);
+    const wanted = waits === null ? null : moved(textIn(waits.p));
+    const s = findAutomation(t, id);
+    const a = s === null ? null : inForce(this.#p, t, id);
+    const next = a === null ? null : moved(a);
+    // Only what is still as they signed it: anything else gets a sheet of its own.
+    const isSigned =
+      s?.authority?.by === 'signed' && a !== null && digestFor(t, s.bot, a, 'signed') === s.approvedDigest;
+    if (s !== null && s.authority !== null && next !== null && isSigned) {
+      const from: Asked = {
+        ...{ bot: s.bot, by: 'owner', labels: s.labels, given: s.addresses, provenance: next.provenance },
+      };
+      this.check(t, next, from);
+      this.put(t, next, from, s.authority, { staysAsItIs: true });
+    }
+    if (waits !== null && wanted !== null) {
+      const { labels, given, offer } = waits.w;
+      this.propose(t, wanted, {
+        ...{ bot: id.bot, by: 'bot', isDraft: true, labels, given, provenance: wanted.provenance },
+        ...askedIn(waits.w),
+        ...(offer === undefined ? {} : { offer }),
+      });
+    }
+    return isSigned || wanted !== null;
   }
 
   /**

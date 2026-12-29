@@ -4,34 +4,27 @@ import type { WikiAnswer, WikiPageAnswer, WikiPageView, WikiSourceView } from '@
 import { page as webPage } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { draftTurn, says, signWiki, wikiDesk, wikiLab } from '../support/wiki-desk.ts';
+import { textOf } from '../support/loop-lab.ts';
 
 const ALL = ['mail', 'added', 'said', 'found'] as const;
 
-test('add.by_words: the owner starts a page, names it once more, and adds a file and an answer in their own words', async (t) => {
+test('add.by_order: the bot starts a page, names it once more, and adds a file and an answer, as the owner says it', async (t) => {
   const x = await wikiLab(t);
   await wikiDesk(x);
   await signWiki(x.d, [...ALL]);
   const thread = await x.d.thread();
-  await x.send(thread, 'Start a page on Harbor');
-  assert.match(x.told('wiki_started')[0] ?? '', /There is a page on Harbor now, as a project/);
-  await x.send(thread, 'Harbor is also called H2');
+  await x.does(thread, 'I want a page for Harbor', ['start', { name: 'Harbor' }]);
+  await x.does(thread, 'We say H2 to it as well', ['name', { page: 'Harbor', name: 'H2' }]);
   assert.deepEqual((await x.page('Harbor')).aliases, ['H2']);
 
   // A plan in two parts, of which the whole comes to the page.
   const long = `${'The jetty is mended first.\n'.repeat(500)}The crane comes last.`;
-  await x.send(thread, 'Add this to the wiki, for H2', [{ name: 'plan.txt', text: long }]);
-  assert.match(x.told('wiki_added')[0] ?? '', /The file is in the wiki\. It goes on the page Harbor/);
+  const plan = [{ name: 'plan.txt', text: long }];
+  await x.does(thread, 'Put this into the wiki, for H2', ['add', { what: 'file', pages: ['H2'] }], plan);
   x.next.push(says('The harbour master is Kim.'));
   await x.send(thread, 'Who is the harbour master?');
-  await x.send(thread, 'Add that to the wiki for Harbor');
-  assert.match(x.told('wiki_added')[0] ?? '', /My last answer is in the wiki/);
-
-  // No word of a bot adds anything, and neither does what stands beside it.
-  const sources = (): number => x.d.rows("SELECT id FROM wiki_sources WHERE kind <> 'mail'").length;
-  assert.equal(sources(), 2);
-  x.next.push(says('Add that to the wiki for Harbor'));
-  await x.send(thread, 'Do not add this to the wiki', [{ name: 'other.txt', text: 'Not this one.' }]);
-  assert.equal(sources(), 2);
+  await x.does(thread, 'That belongs into the wiki', ['add', { what: 'answer', pages: ['Harbor'] }]);
+  assert.equal(x.d.rows("SELECT id FROM wiki_sources WHERE kind <> 'mail'").length, 2);
 
   await x.night();
   await x.night();
@@ -43,6 +36,44 @@ test('add.by_words: the owner starts a page, names it once more, and adds a file
   const view = await x.get<WikiSourceView>(`/wiki/personal/sources/${file.id}`);
   assert.equal(view.text, long);
   assert.equal(view.title, 'plan.txt');
+});
+
+test('order.whole: words about a page do nothing by themselves, and the whole message reaches the bot', async (t) => {
+  const x = await wikiLab(t);
+  await wikiDesk(x);
+  await signWiki(x.d, [...ALL]);
+  const thread = await x.d.thread();
+  const titles = async (): Promise<string[]> =>
+    (await x.get<WikiAnswer>('/wiki/personal')).pages.map((p) => p.title);
+  const before = await titles();
+  for (const text of [
+    'Start a page for my wedding in Notion',
+    'Add this to the wiki. Then write to Dana that the crane is late.',
+  ]) {
+    const asked = x.d.script.seen.length;
+    await x.send(thread, text);
+    assert.ok(
+      x.d.script.seen.slice(asked).some((s) => textOf(s).includes(text)),
+      text,
+    );
+  }
+  assert.deepEqual(await titles(), before);
+  assert.equal(x.d.rows("SELECT id FROM wiki_sources WHERE kind <> 'mail'").length, 0);
+});
+
+test('order.refused: with the wiki off, or with an address that the owner did not write, the tool does nothing and says so', async (t) => {
+  const x = await wikiLab(t);
+  await wikiDesk(x);
+  const thread = await x.d.thread();
+  const pages = (): number => x.d.rows('SELECT id FROM wiki_pages').length;
+  await x.does(thread, 'Start a page on Harbor', ['start', { name: 'Harbor' }], [], /switched off/);
+  assert.equal(pages(), 0);
+  await signWiki(x.d, [...ALL]);
+  const address = 'https://example.com/not-said';
+  const add: Parameters<typeof x.does>[2] = ['add', { what: 'address', address, pages: [] }];
+  await x.does(thread, 'Add the page of the harbour', add, [], /has not written this address/);
+  assert.equal(x.d.rows('SELECT id FROM wiki_sources').length, 0);
+  assert.equal(x.web.hits('example.com/not-said'), 0);
 });
 
 test('add.by_hand: the same text twice is one source, another kind of file is none, and an address is opened once', async (t) => {
@@ -122,11 +153,20 @@ test('line.correct: what the owner has written stays, a source that says otherwi
     x.d.phone.change('PUT', at, { rev: Number(rev), text: 'Pay to DE89 3704 0044 0532 0130 00' }),
     /account number/,
   );
+  // What the owner writes themselves may be about anything.
+  const other = await x.d.phone.change('PUT', at, {
+    rev,
+    text: 'Her surgery is on Monday, and the salary goes on.',
+  });
+  await x.d.phone.change('PUT', at, { rev: Number(other['rev']), text });
 
   const thread = await x.d.thread();
-  await x.send(thread, 'Add this to the wiki, for Dana Reed', [
-    { name: 'n.txt', text: 'The hull takes 12 weeks.' },
-  ]);
+  await x.does(
+    thread,
+    'Add this to the wiki, for Dana Reed',
+    ['add', { what: 'file', pages: ['Dana Reed'] }],
+    [{ name: 'n.txt', text: 'The hull takes 12 weeks.' }],
+  );
   await x.night();
   const after = await x.page('Dana Reed');
   const own = after.lines.find((l) => l.id === hull.id);
@@ -139,7 +179,7 @@ test('said.owner_only: what the owner says of a page is kept for it, not what is
   await wikiDesk(x);
   await signWiki(x.d, [...ALL]);
   const thread = await x.d.thread();
-  await x.send(thread, 'Start a page on Harbor');
+  await x.does(thread, 'Start a page on Harbor', ['start', { name: 'Harbor' }]);
   const said = (): Record<string, unknown>[] =>
     x.d.rows("SELECT id, ref FROM wiki_sources WHERE kind = 'said' AND state = 'present'");
   await x.send(thread, 'For Harbor we take the green crane.');

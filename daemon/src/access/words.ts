@@ -38,6 +38,8 @@ const FIND =
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const WIKI = 'Read the wiki that it keeps of your people, matters and subjects, and where each line is from';
+const WIKI_ORDERS =
+  'Start a page of that wiki when you say so, and add to it what you name. It writes no line there by itself';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
@@ -187,6 +189,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'wiki.index': WIKI,
   'wiki.page': WIKI,
   'wiki.source': WIKI,
+  'wiki.start': WIKI_ORDERS,
+  'wiki.name': WIKI_ORDERS,
+  'wiki.add': WIKI_ORDERS,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'vault.find': 'See the names of what is in your vault, never a value',

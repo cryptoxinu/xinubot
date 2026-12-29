@@ -10,6 +10,7 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { isShared, registrable } from '../trackers/domains.ts';
 import type { FeedItem, WikiFeed } from './feeds/types.ts';
+import { unfit } from './checks.ts';
 import { began, isUsable, stillHolds, switchOf } from './guard.ts';
 import { link, pagesIn, putSource, titleKey } from './rows.ts';
 import { type StartParts, insertPage, isOwn, labelOf, pageNamed } from './start.ts';
@@ -251,6 +252,7 @@ function beginCompanies(p: ScanParts, t: Tx, space: string, zone: string, people
   for (const domain of new Set(people.flatMap(mailDomains))) {
     if (isShared(domain) || isOwn(t, space, domain)) continue;
     const title = labelOf(domain);
+    if (unfit(p.redactor(), title) !== null) continue;
     const there = t
       .prepare('SELECT 1 AS n FROM wiki_pages WHERE space = ? AND anchor IS NULL AND title_key = ?')
       .get([space, titleKey(t, title)]);

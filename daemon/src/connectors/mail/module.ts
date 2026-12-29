@@ -154,7 +154,7 @@ export function mailModule(o: {
 
       const offered = {
         ...{ store, log: () => h.log, automations: () => h.optional('automations') },
-        ...{ firstCost: () => h.optional('firstCost'), nameOf: nameOfBot },
+        ...{ firstCost: () => h.optional('firstCost'), nameOf: nameOfBot, now: () => clock.now() },
       };
       // In a transaction of its own, once what the owner signs is in force and automations can be kept.
       post = () =>

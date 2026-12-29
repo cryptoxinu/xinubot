@@ -55,10 +55,11 @@ export const lineOf = (x: Row): Line => ({
 });
 /**
  * In SQL, of a line `l`: nobody forgot it, and it was not written while a source stood on its page that is forgotten now.
- * A model saw the whole page at every writing, so any line from then may carry something of that source.
+ * A model saw the whole page at every writing, so any line from then may carry something of that source. What the owner
+ * wrote themselves is their own statement, and stays (R-675).
  */
-export const VISIBLE = `l.hidden_by IS NULL AND NOT EXISTS (SELECT 1 FROM wiki_links b WHERE b.page_id = l.page_id
-  AND b.blocked_rev IS NOT NULL AND l.written_rev BETWEEN b.done_rev AND b.blocked_rev)`;
+export const VISIBLE = `l.hidden_by IS NULL AND (l.by_owner = 1 OR NOT EXISTS (SELECT 1 FROM wiki_links b
+  WHERE b.page_id = l.page_id AND b.blocked_rev IS NOT NULL AND l.written_rev BETWEEN b.done_rev AND b.blocked_rev))`;
 /** The lines of a page that anybody may be shown: every reader and the job take them from here. */
 export const linesOf = (r: Reader, pageId: string): Line[] =>
   r

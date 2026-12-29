@@ -6878,7 +6878,7 @@ it, each with a reader of its own.
    are built; reminders 20 (L91a); capture 30 (L91c); the house 40 (R-527). A later lane takes a number above 40 by
    a ruling.
 2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
-   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
+   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`).
 3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
    tracker (R-454). What he holds or paid: a row of the money trackers, by the same path (R-507). "Add this to the
    wiki", "start a page on ...", "... is also called ...": the wiki, from his own words alone (R-145, R-512).
@@ -10867,13 +10867,13 @@ record of the sweep is in `does-as-told.md`.
 
 1. A line can rest on a source without naming it, for the model had all sources of the page before it. So with a forgotten
    source go all lines that were written from the first writing that had it up to the forgetting, and not only those that
-   name it. A line that the owner wrote stays.
+   name it. A line that the owner wrote or corrected stays, whatever is forgotten, and also when a source is deleted for good.
 2. They are hidden at once and by code. The other sources of those lines wait again, and the next night writes the page
    anew without the forgotten one.
 3. The page says that it hides lines, and names each source that hides them by its kind and its time alone: no word of it,
    no title. Beside each stands what takes the forget back and what deletes it for good.
 4. Taking it back brings the hidden lines back as they were. Deleting for good removes them, and those of every page that
-   the source was worked into.
+   the source was worked into, but for the lines of the owner.
 5. A page and a line that were forgotten are listed nowhere. Whoever starts a page of that name again is told so, with what
    takes the forget back.
 
@@ -10885,12 +10885,19 @@ differ, and adds to R-126.
 1. **What is read.** One signature for a space names every kind that is read: first the mail of the last 30 days with what
    the owner says and adds, then one more kind at a time, each offered once. An account that is moved to another space is
    read there from the next day on. Of Slack, Telegram and texts one writer on one day is one source, read once that day is
-   over. Texts: a chat with one person who has a page, and of a group the owner's own words alone.
+   over. Texts come in once their connector is there: a chat with one person who has a page, and of a group the owner's own
+   words alone.
 2. **What is written.** At night, once, within one allowance for both spaces. A page keeps its lines unless the model gives
-   a reason that code can check, and at most a third of them (two at least) go in one night.
-3. **The owner's words** to the wiki ("add this to the wiki", "keep a page on ...", "... is also called ...") are answered by
-   code, order 14 of the turn handlers. A sentence that says more than one thing goes to the bot. A line that they correct is
-   theirs: no night writes over it.
+   a reason that code can check, and at most a third of them (two at least) go in one night. What goes stands in the section
+   `history` from then on, and so does a line for which the 24 that hold now leave no room: nothing is lost. A long text is
+   read on in parts, up to 48,000 characters, and beyond that the page Health says so. A request that costs more than what is
+   left of the night is made from half as much, down to 1,500 characters; a page for which that is still too much waits behind
+   the others. Tokens are counted by what the last requests to the model came to. A limit of the owner is told by its name.
+3. **The owner's words** are read by the bot, and no phrase of a list stands before it. Its tool `wiki` has `start`, `name`
+   and `add` for them. They work only in work that the owner began with their own words, in no private talk, and only while
+   the wiki of the space is on. What is added is a file or an address of the owner, their message or the bot's last answer,
+   and never a text that the bot writes for it. A line that the owner corrects is theirs: no night writes over it, it may be
+   about anything, and it goes along when two people become one, with the way back.
 4. **A skill from outside is text until the owner accepts it.** It is shown with where it is from, it gives no right, and a
    bot that learns from a page or a book (`/learn`) writes a proposal and names the source. Repositories are looked at each
    day; something newer is put before the owner and changes nothing. A page or a page of Notion is looked at again when they
@@ -10901,10 +10908,14 @@ differ, and adds to R-126.
    which addresses nobody but them writes. That an address is connected here is no such word: others may write from it too.
    Only a proved mail of a person from a named address is read there, and all of it is content (R-700). The bot can only read
    it and say in the chat what it could do; the owner's word there has it done. Nothing in the mailbox counts as their own:
-   not for the morning mail, the wiki or how they write.
+   not for the morning mail, the wiki, whom they write to or how they write. Of a bot the mailbox that was given last starts
+   the work, one in each space. The signature that gives it carries the work over from the one before, and its sheet says so.
 7. **The second look** can turn a yes of the rules into a question and nothing else. No answer in 8 seconds is a question
    too. What the owner has signed for one by one is never looked at.
-8. **Starter skills** are kept short; the one about companies that sell personal data is called `data-sellers`, and every
-   mail in it is a draft that only the owner sends.
+8. **Starter skills** are kept short; the one about companies that sell personal data is called `data-sellers`.
+   What the owner asks for in one of them is the order (R-699): "have them delete me", "book it", "buy it", "send it to them"
+   is done without a second question, and what still needs a yes gets its card by the rules and not by the skill. Asked only
+   for a list or a plan, the bot shows it with a draft and an offer. A skill asks one thing at a time, and only what it needs
+   for the next step.
 
-*Tests:* `daemon/test/wiki`, `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
+*Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.

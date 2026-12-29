@@ -152,7 +152,10 @@
       "operations": {
         "index": { "effect": "read" },
         "page": { "effect": "read" },
-        "source": { "effect": "read" }
+        "source": { "effect": "read" },
+        "start": { "effect": "internal_write" },
+        "name": { "effect": "internal_write" },
+        "add": { "effect": "internal_write" }
       }
     },
     "task": {

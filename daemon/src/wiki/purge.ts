@@ -16,7 +16,8 @@ const KIND = 'page';
 
 /**
  * What a purge takes out of the wiki. It goes by source (rule 22): a model saw the whole page at every writing, so every
- * line of every page that a source was worked into goes with it, and the pages are written again from the others.
+ * line of every page that a source was worked into goes with it, and the pages are written again from the others. A line
+ * that the owner wrote goes with its page or by its own name, and with no source (R-675).
  */
 export const wikiRows: RowPlace[] = [
   {
@@ -40,7 +41,7 @@ export const wikiRows: RowPlace[] = [
       WHERE p.id = x.page_id) || '"' || iif(x.by_owner = 1, ', corrected by you', '')`,
     },
     goes: `SELECT l.id AS ref FROM wiki_lines l WHERE l.page_id IN ${REFS}
-      OR l.page_id IN (SELECT k.page_id FROM wiki_links k WHERE k.source_id IN ${REFS} AND k.done_rev IS NOT NULL)`,
+      OR (l.by_owner = 0 AND l.page_id IN (SELECT k.page_id FROM wiki_links k WHERE k.source_id IN ${REFS} AND k.done_rev IS NOT NULL))`,
     remove(t, keys) {
       for (const key of keys) {
         const page = t.prepare('SELECT page_id AS id FROM wiki_lines WHERE id = ?').get([key])?.['id'];
@@ -79,14 +80,14 @@ function emptySource(t: Tx, id: string): void {
   for (const x of pages) {
     const page = String(x['id']);
     if (x['done_rev'] === null) continue;
-    t.prepare('DELETE FROM wiki_lines WHERE page_id = ?').run([page]);
+    t.prepare('DELETE FROM wiki_lines WHERE page_id = ? AND by_owner = 0').run([page]);
     writeAgain(t, page, { isNew: true });
     raise(t, page);
   }
 }
 /**
  * The other sources of a page wait once more. One that is forgotten keeps its state, since the undo brings its lines back.
- * `isNew`: no line of it is left that anything was worked into.
+ * `isNew`: no line of it is left but the owner's own.
  */
 function writeAgain(t: Tx, page: string, { isNew = false } = {}): void {
   t.prepare(
@@ -244,7 +245,8 @@ export function wikiPlace(o: {
       if (undone) {
         t.prepare(
           `UPDATE wiki_pages SET state = 'live', closed_by = NULL, rev = rev + 1
-           WHERE id IN ${REFS} AND state = 'closed' AND closed_by IS NOT NULL AND title <> ''`,
+           WHERE id IN ${REFS} AND state = 'closed' AND closed_by IS NOT NULL AND closed_by NOT GLOB 'ent_*'
+             AND title <> ''`,
         ).run([given]);
         open(t, given, refs);
       } else {

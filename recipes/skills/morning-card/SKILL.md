@@ -56,5 +56,6 @@ After a week look at what they opened or answered. Offer to leave out what they 
 
 ## Never
 
-- Do not answer, move or tick off anything by yourself. The card shows; the owner decides.
+- Never change anything only because it stands on the card. What they say to it, such as "tell her yes" or "move that to
+  Friday", is an order: do it, without asking again.
 - Bring nothing from the other space, not even as a hint.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Tx } from '../../src/store/index.ts';
+import { correctLine } from '../../src/wiki/correct.ts';
 import { publish } from '../../src/wiki/publish.ts';
 import { wikiPlace } from '../../src/wiki/purge.ts';
 import { digester, linesOf, link, putSource, readPage } from '../../src/wiki/rows.ts';
@@ -13,6 +14,8 @@ interface Wiki extends MemoryTest {
   mail(name: string): string;
   /** The page is written from these: a line for each, which says its name. */
   write(...sources: string[]): void;
+  /** The owner writes the line that says `was` anew. */
+  correct(was: string, text: string): void;
   texts(): string[];
   states(): Record<string, string>;
 }
@@ -70,6 +73,14 @@ async function wiki(t: TestContext): Promise<Wiki> {
         return publish(t, change, { newId: (k) => x.e.newId(k), now });
       });
       assert.equal(done, 'published');
+    },
+    correct(was: string, text: string): void {
+      x.tx((t) => {
+        const line = linesOf(t, page).find((l) => l.text === was)?.id ?? assert.fail(`no line ${was}`);
+        const rev = readPage(t, 'work', page)?.rev ?? 0;
+        const parts = { newId: (k: 'wkl') => x.e.newId(k), now, redactor: x.port('redactor') };
+        correctLine(t, { space: 'work', pageId: page, line, rev, text }, parts);
+      });
     },
     texts: () => x.store.readTx((r) => linesOf(r, page).map((l) => l.text)),
     states: () =>
@@ -170,6 +181,28 @@ test('purge.sources: a purged source leaves no line that a model wrote with it i
     x.store.readTx((r) => place.barred?.(r, copies.at(-1) ?? '')),
     [`wiki:work:${digest}`],
   );
+});
+
+test('forget.own_line: what the owner wrote stays when its source is forgotten, and when that is deleted for good', async (t) => {
+  const x = await wiki(t);
+  const [first, second] = [x.mail('one'), x.mail('two')];
+  x.write(first);
+  x.write(second);
+  x.correct('two', 'Two, as I say it.');
+  await forget(x, second);
+  assert.deepEqual(x.texts(), ['one', 'Two, as I say it.']);
+
+  const purger = x.port('purger');
+  const gathered = await purger.gather([second]);
+  await purger.written(x.tx((t) => purger.begin(t, gathered, false)));
+  await purger.idle();
+  assert.deepEqual(x.texts(), ['Two, as I say it.']);
+  // The night writes the rest anew beside it. Its own name alone takes it away.
+  x.write(first);
+  assert.deepEqual(x.texts().toSorted(), ['Two, as I say it.', 'one']);
+  const own = x.store.readTx((r) => linesOf(r, x.page).find((l) => l.byOwner)?.id ?? '');
+  await forget(x, own);
+  assert.deepEqual(x.texts(), ['one']);
 });
 
 test('publish.once: a page that has changed since it was read, or a source that was forgotten meanwhile, takes nothing', async (t) => {

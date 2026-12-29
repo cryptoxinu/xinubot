@@ -1,7 +1,7 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { dayOf } from '../engine/zone.ts';
+import { LIMIT_WORDS } from '../engine/budget.ts';
 import type { Budget } from '../engine/types.ts';
-import { XinuError } from '../errors.ts';
 import type { AllowedChain, ModelClient, ModelRef } from '../models/types.ts';
 import type { People } from '../memory/people.ts';
 import type { Redactor } from '../ports.ts';
@@ -14,24 +14,36 @@ import { nameShown, sentOf } from './checks.ts';
 import { draftIn, draftSchema, judged } from './draft.ts';
 import { type Began, began, stillHolds, switchOf } from './guard.ts';
 import { NightGate } from './night-gate.ts';
+import { pieceAt } from './own.ts';
 import { type SentSource, bodyText, systemText, withIds } from './prompt.ts';
 import { publish } from './publish.ts';
 import { digester, labelsOfPage, linesOf, pageOf, sourceOf } from './rows.ts';
 import { type ScanParts, type ScanReport, scan } from './scan.ts';
-import type { Line, Page, Reader, Source, WikiKind } from './types.ts';
+import {
+  HISTORY,
+  type Line,
+  MOST_HISTORY,
+  MOST_PIECE,
+  MOST_STORED,
+  type Page,
+  type Reader,
+  type Source,
+  type WikiKind,
+} from './types.ts';
 
 /** Rule 10, in characters: at most 8,000 tokens in, of which a text in English has about one for every four. */
 const MOST_BODY = 24_000;
-const MOST_TEXT = 4_000;
-/** Of a source of the owner's own that is worked in by parts (rule 31). */
-export const MOST_PIECE = 12_000;
+/** With less of its sources than that no request is worth its price. */
+const LEAST_BODY = 1_500;
+/** So many pages are passed over for their price in one night. What the others are written from is not even read then. */
+const MOST_DEAR = 5;
 const MOST_OUTPUT = 1_500;
 const MOST_CLAIMED = 20;
 const MOST_MS = 90_000;
 const MOST_FAILURES = 3;
 
-/** What was read of a source for one call. `to`: how far, when there is more of it. */
-export type Piece = { text: string; title?: string; to?: number } | 'gone' | 'refused';
+/** The whole text of a source as it reads now. */
+export type SourceText = { text: string; title?: string } | 'gone' | 'refused';
 export interface NightParts extends ScanParts {
   redactor: () => Redactor;
   client: () => ModelClient;
@@ -41,15 +53,19 @@ export interface NightParts extends ScanParts {
   conventions: (r: Reader, space: string) => string;
   newId: (p: 'wkp' | 'wks' | 'wkl') => string;
   /** The text of a source that no feed has: what the owner added or said, and what a bot found. */
-  own: (s: Source, readTo: number) => Piece;
+  own: (s: Source) => SourceText;
 }
 export interface NightReport extends ScanReport {
   written: number;
   refused: number;
+  /** Pages that wait, as the model costs more than what was left of the night. */
+  dear: number;
+  /** Sources of which only the beginning was read. */
+  long: number;
   /** Why nothing more was written, in words for the owner. */
   held?: string;
 }
-type Outcome = 'done' | 'failed' | 'stale' | 'over' | { held: string };
+type Outcome = 'done' | 'failed' | 'stale' | 'over' | 'dear' | { held: string };
 
 interface Claim {
   page: Page;
@@ -59,6 +75,8 @@ interface Claim {
   began: Began;
   /** Of everything that was ever worked into this page: with one of them switched off it is not written (rule 26). */
   kinds: WikiKind[];
+  /** Those of the sources against which a fault counts now: the one that is read, or all that the last request holds. */
+  asked: string[];
 }
 
 /** At a start: a call that a stop cut off counts, and what it held waits again (rule 15). */
@@ -74,7 +92,10 @@ export async function night(
   const reports = new Map<string, NightReport>();
   for (const space of spaces) {
     if (p.store().readTx((r) => switchOf(r, space)) === null) continue;
-    reports.set(space, { ...(await scan(p, space, signal)), written: 0, refused: 0 });
+    reports.set(space, {
+      ...(await scan(p, space, signal)),
+      ...{ written: 0, refused: 0, dear: 0, long: 0 },
+    });
   }
   const passed = new Set<string>();
   const held = new Set<string>();
@@ -103,11 +124,18 @@ export async function night(
     }
     p.store().tx((t) => {
       settle(t, claim, outcome === 'failed');
+      // It goes behind the others, or it would be the first one of every night.
+      if (outcome === 'dear')
+        t.prepare("UPDATE wiki_links SET queued_at = ? WHERE page_id = ? AND state = 'waiting'").run([
+          ...[p.clock.now(), next.id],
+        ]);
     });
     if (outcome === 'over') {
       report.held = 'The rest waits for the next night: this one has had its share';
       break;
     }
+    if (outcome === 'dear') report.dear += 1;
+    if ([...reports.values()].reduce((n, x) => n + x.dear, 0) >= MOST_DEAR) break;
     if (typeof outcome === 'object') {
       report.held = outcome.held;
       held.add(next.space);
@@ -157,14 +185,44 @@ function claimed(t: Tx, page: Page): Claim | null {
     ...{ page, sources, lines: linesOf(t, page.id), labels: labelsOfPage(t, page.id) },
     began: began(t, page.space, on, accounts),
     kinds: [...new Set([...kinds, ...sources.map((x) => x.source.kind)])],
+    asked: [],
   };
 }
-/** What is still claimed waits again. A call that went wrong counts against each of them. */
+/** What is still claimed waits again. A call that went wrong counts against each source that it was sent. */
 function settle(t: Tx, c: Claim, isFailed: boolean): void {
-  t.prepare(
-    `UPDATE wiki_links SET failures = failures + ?1,
-       state = iif(failures + ?1 >= ${MOST_FAILURES}, 'failed', 'waiting') WHERE page_id = ?2 AND state = 'claimed'`,
-  ).run([isFailed ? 1 : 0, c.page.id]);
+  if (isFailed)
+    t.prepare(
+      `UPDATE wiki_links SET failures = failures + 1,
+         state = iif(failures + 1 >= ${MOST_FAILURES}, 'failed', 'waiting') WHERE page_id = ? AND state = 'claimed'
+         AND source_id IN (SELECT value FROM json_each(?))`,
+    ).run([c.page.id, JSON.stringify(c.asked)]);
+  t.prepare("UPDATE wiki_links SET state = 'waiting' WHERE page_id = ? AND state = 'claimed'").run([
+    c.page.id,
+  ]);
+}
+
+/** One source of a page, read whole. */
+interface ReadSource {
+  source: Source;
+  readTo: number;
+  text: string;
+  title: string | null;
+}
+/**
+ * As much of them as has room, the oldest first. One that has to be cut goes on where it ended in the next request, and none is
+ * cut only because others went before it.
+ */
+function fitting(all: readonly ReadSource[], room: number): (ReadSource & { to?: number })[] {
+  const taken: (ReadSource & { to?: number })[] = [];
+  let left = room;
+  for (const x of all) {
+    const wanted = Math.min(x.text.length - x.readTo, MOST_PIECE);
+    if (taken.length > 0 && wanted > left) break;
+    const piece = pieceAt(x.text, x.readTo, Math.min(MOST_PIECE, left));
+    taken.push({ ...x, ...piece });
+    left -= piece.text.length;
+  }
+  return taken;
 }
 
 /** Reads what was claimed, asks one model once, and writes what passes. */
@@ -175,22 +233,23 @@ async function write(p: NightParts, c: Claim, report: NightReport, signal: Abort
   const zone = store().readTx(p.zone);
   const redactor = p.redactor();
   const clean = (text: string): string => redactor.redact(text, 'provider', { thread: null }).text;
-  const sent: SentSource[] = [];
-  const read: { source: string; to?: number }[] = [];
-  let labels = c.labels;
+  const all: ReadSource[] = [];
   let isUnread = false;
-  let size = c.lines.reduce((n, l) => n + l.text.length + 20, 0);
+  let size = 0;
   for (const { source, readTo } of c.sources) {
+    if (size >= MOST_BODY) break;
     if (signal.aborted || !store().readTx(isStill)) return 'stale';
-    const piece = await readPiece(p, c, source, readTo, signal);
-    if (piece === null) {
+    // One that cannot be read without a fault counts by itself, and holds up the page three times at most.
+    c.asked = [source.id];
+    const got = await wholeOf(p, c, source, signal);
+    if (got === null) {
       isUnread = true;
       continue;
     }
-    if (piece === 'gone' || piece === 'refused') {
+    if (got === 'gone' || got === 'refused') {
       store().tx((t) => {
         t.prepare('UPDATE wiki_sources SET state = ? WHERE id = ? AND state = ?').run([
-          piece,
+          got,
           source.id,
           'present',
         ]);
@@ -200,29 +259,50 @@ async function write(p: NightParts, c: Claim, report: NightReport, signal: Abort
       });
       continue;
     }
-    const text = clean(piece.text.slice(0, source.kind === 'added' ? MOST_PIECE : MOST_TEXT));
-    if (size + text.length > MOST_BODY && sent.length > 0) break;
-    size += text.length;
-    noteDigest(p, source, piece.text);
-    sent.push({
-      ...{ id: source.id, kind: source.kind, day: dayOf(source.at, zone).name, text },
-      by: store().readTx((r) => writerOf(p, r, page.space, source)),
-      title: piece.title === undefined ? null : clean(piece.title).slice(0, 300),
+    // Before it is cut, so that nothing stands half in one part and half in the next.
+    const whole = clean(got.text);
+    const text = whole.slice(0, MOST_STORED).replace(/[\uD800-\uDBFF]$/, '');
+    if (whole.length > text.length && readTo === 0) report.long += 1;
+    noteDigest(p, source, got.text);
+    all.push({
+      ...{ source, readTo, text },
+      title: got.title === undefined ? null : clean(got.title).slice(0, 300),
     });
-    read.push({ source: source.id, ...(piece.to === undefined ? {} : { to: piece.to }) });
-    labels = unionLabels(labels, source.labels);
+    size += Math.min(text.length - readTo, MOST_PIECE);
   }
   // Something of it could not be read now: it is asked again in the next night, and not over and over in this one.
-  if (sent.length === 0) return isUnread ? 'stale' : 'done';
+  if (all.length === 0) return isUnread ? 'stale' : 'done';
 
-  const title = nameShown(redactor, titleOf(p, page));
-  const { body, names } = bodyText(page, title, c.lines, sent);
-  const answer = await ask(p, c, { body, labels }, signal);
+  const title = page.anchor === null ? page.title : nameShown(redactor, titleOf(p, page));
+  const lines = shownLines(c.lines);
+  const words = lines.reduce((n, l) => n + l.text.length + 20, 0);
+  let answer: Awaited<ReturnType<typeof ask>> = 'dear';
+  let read: { source: string; to?: number }[] = [];
+  let sent: SentSource[] = [];
+  // Nothing has gone out when a request is too dear, so the next one is made from half as much.
+  for (
+    let room = Math.max(LEAST_BODY, MOST_BODY - words);
+    answer === 'dear' && room >= LEAST_BODY;
+    room = Math.floor(room / 2)
+  ) {
+    const part = fitting(all, room);
+    sent = store().readTx((r) =>
+      part.map(({ source, text, title: said }) => ({
+        ...{ id: source.id, kind: source.kind, day: dayOf(source.at, zone).name, text, title: said },
+        by: writerOf(p, r, page.space, source),
+      })),
+    );
+    read = part.map(({ source, to }) => ({ source: source.id, ...(to === undefined ? {} : { to }) }));
+    c.asked = part.map(({ source }) => source.id);
+    const labels = part.reduce((l, { source }) => unionLabels(l, source.labels), c.labels);
+    answer = await ask(p, c, { ...bodyText(page, title, lines, sent), labels }, signal);
+  }
   if (typeof answer !== 'object' || 'held' in answer) return answer;
+  const { names } = bodyText(page, title, lines, sent);
   const draft = draftIn(JSON.stringify(withIds(answer.said, names)));
   if (draft === null) return 'failed';
   const texts = sentOf(new Map(sent.map((s) => [s.id, `${s.title ?? ''}\n${s.text}\n${s.day}`])));
-  const fit = judged(redactor, page.kind, draft, c.lines, texts);
+  const fit = judged(redactor, page.kind, draft, lines, texts);
   if (fit === null) {
     report.refused += draft.add.length + draft.drop.length;
     return 'failed';
@@ -237,15 +317,21 @@ async function write(p: NightParts, c: Claim, report: NightReport, signal: Abort
   return 'done';
 }
 
+/** All that holds now, and the newest of what is history. */
+function shownLines(lines: readonly Line[]): Line[] {
+  const past = lines.filter((l) => l.section === HISTORY && !l.byOwner);
+  const old = new Set(past.slice(0, Math.max(0, past.length - MOST_HISTORY)));
+  return lines.filter((l) => !old.has(l));
+}
+
 /** Null: it cannot be read now, and waits. */
-async function readPiece(
+async function wholeOf(
   p: NightParts,
   c: Claim,
   source: Source,
-  readTo: number,
   signal: AbortSignal,
-): Promise<Piece | null> {
-  if (source.account === null) return p.own(source, readTo);
+): Promise<SourceText | null> {
+  if (source.account === null) return p.own(source);
   const feed = p.feeds().find((f) => f.kind === source.kind);
   const row = p.store().readTx((r) => (source.account === null ? null : findRow(r, source.account)));
   const under = c.began.accounts.find((a) => a.id === source.account);
@@ -281,6 +367,14 @@ export function writerOf(
   if (s.kind === 'found') return `the bot ${s.by ?? ''}`.trim();
   const name = s.by === null ? undefined : p.people().get(r, { space }, s.by)?.name;
   return name === undefined ? 'somebody else' : nameShown(p.redactor(), name);
+}
+
+/** What the gate had against the last request. Null: nothing. */
+function whyNot({ why }: Pick<NightGate, 'why'>): 'over' | 'dear' | { held: string } | null {
+  if (why === null) return null;
+  if (why.is !== 'budget') return why.is === 'spent' ? 'over' : 'dear';
+  const limit = (LIMIT_WORDS as Readonly<Record<string, string>>)[why.limit ?? ''];
+  return { held: `${limit ?? 'A spending limit'} is reached, so the rest waits` };
 }
 
 /** One request without tools. It counts under the limits of the unattended work of this space. */
@@ -329,13 +423,15 @@ async function ask(
     for await (const e of answer) {
       if (e.type === 'text') said += e.text;
       else if (e.type === 'error') {
-        if (gate.isOver) return 'over';
+        const over = whyNot(gate);
+        if (over !== null) return over;
         p.log().info('wiki.no_answer', { page: c.page.id, why: e.code });
         return 'failed';
       } else if (e.type === 'stop' && e.reason === 'refused') return 'failed';
     }
   } catch (e) {
-    if (gate.isOver || (e instanceof XinuError && e.code === 'out_of_budget')) return 'over';
+    const over = whyNot(gate);
+    if (over !== null) return over;
     if (signal.aborted) return 'stale';
     if (stop.signal.aborted) return 'failed';
     throw e;

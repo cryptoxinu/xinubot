@@ -9,7 +9,8 @@ import type { Redactor } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { isShared, registrable } from '../trackers/domains.ts';
-import { WHY_UNFIT, unfit } from './checks.ts';
+import { WHY_UNFIT, misshapen } from './checks.ts';
+import { isOfJoin } from './joined.ts';
 import { nameForm, pageOf, raise, readPage, titleKey } from './rows.ts';
 import { MOST_ALIASES, MOST_TITLE, type Page, type Reader } from './types.ts';
 
@@ -34,7 +35,10 @@ const inUse = (r: Reader, page: Page): XinuError => {
     page.state === 'closed'
       ? 'this page was forgotten. Take that back, or remove it for good and start again'
       : 'there is a page of this name',
-    { pageId: page.id, ...(page.state === 'closed' && typeof by === 'string' ? { undo: by } : {}) },
+    {
+      pageId: page.id,
+      ...(page.state === 'closed' && typeof by === 'string' && !isOfJoin(by) ? { undo: by } : {}),
+    },
   );
 };
 /** The page that has this name or domain already, also one that was forgotten. */
@@ -101,9 +105,10 @@ function kindOf(
   return { kind: 'project', title: name, aliases: [] };
 }
 
+/** A name that the owner gives. */
 function fitting(p: StartParts, text: string): string {
   const name = text.replace(/\s+/g, ' ').trim();
-  const why = unfit(p.redactor(), name, MOST_TITLE);
+  const why = misshapen(p.redactor(), name, MOST_TITLE);
   if (why !== null) throw new XinuError('invalid_argument', WHY_UNFIT[why], { field: 'name' });
   return name;
 }
