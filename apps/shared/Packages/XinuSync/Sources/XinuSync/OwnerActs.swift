@@ -60,12 +60,13 @@ extension Workspace {
   }
 
   /// Ends the trust in another device. `stopping`: what it began ends in the same step, so that this app may be gone
-  /// right after. Otherwise it goes on and asks (R-578).
-  public func remove(device id: DeviceId, stopping: Bool) async throws {
+  /// right after. Otherwise it goes on and asks (R-578). `lost`: what was done on it teaches the bots nothing any more.
+  public func remove(device id: DeviceId, stopping: Bool, lost: Bool = false) async throws {
+    let said = [stopping ? "stop" : nil, lost ? "lost" : nil].compactMap(\.self)
     try await now(
       Mutation(
         kind: .other, route: "POST /devices/\(id)/revoke",
-        body: stopping ? ["stop": .bool(true)] : [:]))
+        body: Dictionary(uniqueKeysWithValues: said.map { ($0, .bool(true)) })))
     try know(id)
   }
 

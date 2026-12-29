@@ -11960,16 +11960,18 @@ public struct UsageQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.
+/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. `lost`: the owner has lost it, or somebody has it. What was done on it teaches nothing any more.
 public struct RevokeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var about: [WhoseDevice]?
   public var stop: Bool?
+  public var lost: Bool?
 
-  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil, stop: Bool? = nil) {
+  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil, stop: Bool? = nil, lost: Bool? = nil) {
     self.clientOpId = clientOpId
     self.about = about
     self.stop = stop
+    self.lost = lost
   }
 }
 

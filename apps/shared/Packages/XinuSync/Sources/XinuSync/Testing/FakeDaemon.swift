@@ -1403,6 +1403,7 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+        if request.lost == true { settings.lost.insert(words[1]) }
       case ("vault", "setup"):
         guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
           throw refusal(.approvalMismatch)

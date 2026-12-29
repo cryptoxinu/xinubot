@@ -32,6 +32,7 @@
         "out_session": { "type": "integer", "optional": true, "mark": "metadata" },
         "vouched_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "is_owners": { "type": "integer", "mark": "metadata" },
+        "lost": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
