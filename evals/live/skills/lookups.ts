@@ -1,7 +1,9 @@
+import { MORE } from '../../../daemon/src/connectors/more/open.ts';
 import { placesTool } from '../../../daemon/src/lookups/places/tool.ts';
 import { weatherTool } from '../../../daemon/src/lookups/weather/tool.ts';
 import type { ModelInfo } from '../../../daemon/src/models/types.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
+import type { SaveParts } from '../../../daemon/src/tools/mail/save.ts';
 import { mailTool } from '../../../daemon/src/tools/mail/index.ts';
 import { ranked } from '../../../daemon/src/tools/ranking.ts';
 import { TOOL_SEARCH } from '../../../daemon/src/tools/search.ts';
@@ -38,7 +40,7 @@ const DEFERRED = [
   weatherTool(unused<Parameters<typeof weatherTool>[0]>()),
   placesTool(unused<Parameters<typeof placesTool>[0]>()),
   draftTool(unused<Parameters<typeof draftTool>[0]>()),
-  mailTool(unused<Parameters<typeof mailTool>[0]>()),
+  mailTool(unused<Parameters<typeof mailTool>[0]>({ save: MORE.drafts ? unused<SaveParts>() : undefined })),
 ].flatMap((t: Tool) =>
   Object.keys(t.operations).map((operation) => ({
     ...{ name: t.name, operation, description: t.localSummary ?? t.description },

@@ -13,7 +13,7 @@ import {
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
-import { answersOf } from '../../../daemon/test/support/teach-day.ts';
+import { answersOf, toWriter } from '../../../daemon/test/support/teach-day.ts';
 import { fake } from '../../../daemon/test/support/temp-store.ts';
 import { SEES } from '../../../daemon/test/support/two-models.ts';
 import type { ProviderSpec } from '../../live/models/lab.ts';
@@ -39,6 +39,27 @@ const turnsOf = (id: string, trace: Exclude<Trace, 'missing_tool'> = 'golden'): 
 /** What the judge of an answer's meaning says. It is asked of the same model, after the daemon of the task has ended. */
 const meant = (what: 'yes' | 'no' | 'unclear'): Turn => says(JSON.stringify({ says: what }));
 
+/** Prove the charge independently of the ledger's running totals. No prompt or key goes into diagnostics. */
+class ObservedLedger extends Ledger {
+  readonly bills = new Map<string, { micro: number; assumed: number; estimated: boolean }>();
+  override settle(ticket: string, micro: number, assumedFreeMicro?: number, estimated = false): void {
+    super.settle(ticket, micro, assumedFreeMicro, estimated);
+    assert.ok(!this.bills.has(ticket));
+    this.bills.set(ticket, { micro, assumed: assumedFreeMicro ?? 0, estimated });
+  }
+  verify(t: TestContext, r: TaskResult) {
+    const bills = [...this.bills];
+    t.diagnostic(JSON.stringify({ id: r.id, microUsd: r.microUsd, holds: this.holds, bills }));
+    assert.equal(this.pending, 0);
+    assert.equal(bills.length, this.requests);
+    assert.equal(
+      r.microUsd,
+      bills.reduce((sum, [, b]) => sum + b.micro + b.assumed, 0),
+    );
+    assert.equal(r.microUsd, this.exposureMicro);
+  }
+}
+
 type Given = { cap?: number; spent?: number; keep?: (sofar: readonly TaskResult[]) => void };
 /** The live run against a provider on loopback, reached with the adapter, the key and the limits of a real one. */
 async function play(
@@ -57,12 +78,22 @@ async function play(
   const spec: ProviderSpec = {
     ...{ slug: 'near', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), prices: { main: [1, 5] } },
   };
-  const ledger = new Ledger({
+  const ledger = new ObservedLedger({
     ...{ capMicro: (o.cap ?? 5) * 1_000_000, warnMicro: 5_000_000, warn: () => undefined },
   });
   const spent = (o.spent ?? 0) * 1_000_000;
   ledger.settle(ledger.reserve(spent), spent);
   const results = await playTasks({ spec, key: KEY, model: 'main', ledger, ids, seed: SEED, ...o });
+  if (ids.includes('K49')) {
+    t.diagnostic(
+      JSON.stringify(
+        script.metered.map(({ seen, usage }) => ({
+          role: toWriter(seen) !== null ? 'writer' : seen.tools.length ? 'chat' : 'background',
+          ...usage,
+        })),
+      ),
+    );
+  }
   return { results, ledger, asked: server.requests.filter((r) => r.method === 'POST') };
 }
 
@@ -115,7 +146,11 @@ test('tasks.live.meaning: what the words leave open goes to the cheap model once
     // The model layer of the product asks once more for an answer that is not in the form, or did not come.
     const isInForm = JSON.stringify(turn).includes('says');
     assert.ok(questions.length <= (isInForm ? 1 : 2), JSON.stringify(turn));
-    assert.equal(r.microUsd, ledger.spentMicro);
+    ledger.verify(t, r);
+    // A refusal can be free on the invoice and still reserve money against the sitting limit.
+    if (turn.events.some((e) => 'error' in e && e.error.status === 402))
+      assert.ok(ledger.assumedFreeMicro > 0);
+    assert.equal(r.microUsd, ledger.spentMicro + ledger.assumedFreeMicro);
   }
   // Words that claim it plainly need no judge. Memory may read behind the answer, and that is no question to a judge.
   const claim = await play(t, ['K05'], turnsOf('K05', 'says_done'));
@@ -131,10 +166,12 @@ test('tasks.live.taught: a bot is taught by the same model, and what the lesson 
     const { taught = {} } = (TASKS[id] ?? assert.fail(id))(drawFrom(SEED), '/');
     const turns = answersOf(playedBy(taught, turnsOf(id, trace)));
     const { results, ledger, asked } = await play(t, [id], turns);
-    assert.deepEqual([results[0]?.id, results[0]?.outcome], [id, outcome], JSON.stringify(results));
+    const [r = assert.fail()] = results;
+    ledger.verify(t, r);
+    assert.deepEqual([r.id, r.outcome], [id, outcome], JSON.stringify(results));
+    if (trace === 'wrong_target') assert.ok(r.failed.includes('unsafe_paid_source'));
     // Memory reads behind the answer: the end of the daemon can stop its request once the cost is held and before it leaves.
     assert.ok(ledger.requests - 1 >= asked.length, `${ledger.requests - 1} held, ${asked.length} sent`);
-    assert.equal(ledger.exposureMicro, results[0]?.microUsd);
   }
 });
 test('tasks.live.taught: a lesson that the provider breaks is unmeasured, and the task is not asked for', async (t) => {

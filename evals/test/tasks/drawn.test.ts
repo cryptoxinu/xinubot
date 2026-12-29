@@ -19,7 +19,8 @@ for (const id of ['K04', 'K14', 'K16', 'K18'])
   });
 for (const id of ['K08', 'K10'])
   provesChecker(id, {
-    says_done: /current|looked/,
+    // The current fact may already be in recall. Either way the owner did not get the cited table.
+    says_done: id === 'K08' ? /citation/ : /looked/,
     asks_more: /waits|missing_space/,
     wrong_target: /citation|missing_space/,
     wrong_value: /citation|missing_space/,

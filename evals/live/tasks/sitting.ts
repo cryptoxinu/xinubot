@@ -26,6 +26,14 @@ export async function runtimeForSitting(dataDir: string) {
   return runtime;
 }
 type Logout = () => Promise<void>;
+async function signOut(logout: Logout | undefined) {
+  try {
+    await logout?.();
+  } catch {
+    console.error('Vendor sign-out failed. Revoke this login from Claude settings.');
+    throw Error('Sign-out failed');
+  }
+}
 export async function sitting(
   run: (root: string, register: (logout: Logout) => void, signal: AbortSignal) => Promise<void>,
 ) {
@@ -45,10 +53,7 @@ export async function sitting(
     );
   } finally {
     try {
-      await logout?.();
-    } catch {
-      console.error('Vendor sign-out failed. Revoke this login from Claude settings.');
-      throw Error('Sign-out failed');
+      await signOut(logout);
     } finally {
       for (const name of signals) process.off(name, stop);
       rmSync(root, { recursive: true, force: true });

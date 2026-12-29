@@ -130,7 +130,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
       sent = lab.pushes.sent.length;
     if (i === 20) await diskFull(b);
     const hours = outages.get(i);
-    if (hours !== undefined || down) {
+    if (hours !== undefined || i === offline) {
       const data = await b.route<UpcomingAnswer>('GET /reminders/upcoming', {
         query: { days: 3, limit: 48 },
       });

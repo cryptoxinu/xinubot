@@ -132,13 +132,14 @@ test('tasks.round: sign out on an intervening failure, before removing the isola
   let root = '',
     count = 0;
   await assert.rejects(
-    sitting(async (dir, registered) => {
+    sitting((dir, registered) => {
       root = dir;
-      registered(async () => {
+      registered(() => {
         assert.ok(existsSync(dir));
         count++;
+        return Promise.resolve();
       });
-      throw Error('between cases');
+      return Promise.reject(Error('between cases'));
     }),
     /between cases/,
   );

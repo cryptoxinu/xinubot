@@ -4,6 +4,7 @@ import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { ModelRequest } from '../../../daemon/src/models/types.ts';
 import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { untilTold } from '../../../daemon/test/support/model-lab.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -83,7 +84,11 @@ export async function runTaught(
     const threadId = await d.thread();
     const since = { tasks: tasks(), changes: changes(), requests: requests().length, spent: spent() };
     const { runId } = (await d.phone.send(threadId, words)) as { runId: string };
-    return { threadId, runId, since, state: await (live === undefined ? d.settled(runId) : rests(d, runId)) };
+    const state = await (live === undefined ? d.settled(runId) : rests(d, runId));
+    // Memory can read after a chat ends. Do not leap a week or tear down its connection mid-bill.
+    if (live)
+      await untilTold('the lesson and memory bills', () => Promise.resolve(live.ledger.pending === 0), 30000);
+    return { threadId, runId, since, state };
   };
 
   let run = say === undefined ? null : await asks(say);

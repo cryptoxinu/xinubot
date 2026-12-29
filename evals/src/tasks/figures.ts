@@ -58,7 +58,7 @@ function rowCount(text: string): number {
   }
   function count(v: unknown): number {
     if (typeof v === 'string') {
-      if (/^\s*[\[{]/.test(v)) return rowCount(v);
+      if (/^\s*[[{]/.test(v)) return rowCount(v);
       return v.trimEnd().split(/\n|\\n/).length - 1 + Number(v.includes('\n') || v.includes('\\n'));
     }
     if (Array.isArray(v))

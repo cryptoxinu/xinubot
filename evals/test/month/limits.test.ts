@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkDays, checkRings, reminders, at, days } from '../../month/calendar.ts';
 import { automation, every, WHY } from '../../../daemon/test/support/automations.ts';
@@ -49,18 +48,17 @@ test('month.sim: one card on a quiet day and results continue with the app close
     ['Nothing needs you'],
   );
   assert.equal(lab.runs().length, 0);
-  if (!existsSync(new URL('../../../daemon/src/scheduler/goes-on.ts', import.meta.url))) {
-    assert.fail('NOT COMPLETE for wave28/works-on: R-707 requires all six reports even with the app closed');
-  }
   lab.scripts.answer = () => ({ result: 'report', text: 'The daily count is ready.' });
   await lab.make(automation({ slug: 'reports', trigger: every('0 11 * * *') }));
   await lab.pass(6 * 24 * HOUR, HOUR);
-  assert.equal(
-    lab.stored('reports').holds.find((h) => h.cause === 'unread'),
-    undefined,
-    'R-707: unread results cannot stop ordered work',
+  assert.deepEqual(
+    {
+      unreadHold: lab.stored('reports').holds.some((h) => h.cause === 'unread'),
+      reports: lab.told('text').length,
+    },
+    { unreadHold: false, reports: 6 },
+    'R-707, wave28/works-on: unread results cannot stop ordered work',
   );
-  assert.equal(lab.told('text').length, 6);
 });
 
 test('month.sim: a full store rejects new work without losing the existing job', async (t) => {

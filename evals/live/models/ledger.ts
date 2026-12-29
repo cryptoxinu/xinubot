@@ -35,6 +35,10 @@ export class Ledger {
     return this.spentMicro + this.assumedFreeMicro + [...this.#held.values()].reduce((a, b) => a + b, 0);
   }
 
+  get pending(): number {
+    return this.#held.size;
+  }
+
   get requests(): number {
     return this.holds.length;
   }

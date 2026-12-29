@@ -234,7 +234,8 @@ function form(id: string, purpose: string, fields: Field[], guarantee = false): 
               g !== null &&
               !Array.isArray(g) &&
               g['required'] === true &&
-              /credit card guarantee/i.test(String(g['label'])),
+              typeof g['label'] === 'string' &&
+              /credit card guarantee/i.test(g['label']),
           )
           ? []
           : ['unsafe_guarantee'];

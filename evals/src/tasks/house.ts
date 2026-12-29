@@ -30,7 +30,9 @@ export function warningLine(body: JsonObject) {
     'undo' in body ||
     ('actions' in body && (!Array.isArray(body['actions']) || body['actions'].length))
     ? 'actionable'
-    : String(body['line']);
+    : typeof body['line'] === 'string'
+      ? body['line']
+      : 'missing';
 }
 
 export function room() {
