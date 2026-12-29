@@ -253,6 +253,10 @@ export class Approvals {
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
       ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
       ...offer,
+      // A copy that turned up since, and one that can only be refused, is for the owner to look at.
+      ...(a.decision.isOrdered === true && offer.earlier.length === 0 && offer.choices.includes('once')
+        ? { ordered: true }
+        : {}),
     };
   }
 }

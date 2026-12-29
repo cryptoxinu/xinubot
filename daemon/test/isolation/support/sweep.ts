@@ -223,6 +223,8 @@ const SIGNED: Record<Own, JsonObject> = {
     ...{ awayDays: 3, notAfter: 1 },
   },
 };
+/** A signature stands in its body alone: with it neither a PIN nor a recovery key is looked at. */
+const PIN: RouteId = 'POST /lock/pin';
 /** Where a route takes what the owner signed. */
 const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
   if (id === 'POST /mandates/confirm')
@@ -232,7 +234,7 @@ const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
       ...{ decision: 'always', authority: { ...signed, kind: 'approval' } },
       selection: { pendingId: 'prp_1', sheet: signed, terms: [] },
     };
-  return { [id === 'POST /devices/enrol' ? 'owner' : 'authority']: signed };
+  return { [['POST /devices/enrol', PIN].includes(id) ? 'owner' : 'authority']: signed };
 };
 
 /** A device of the other owner that carries a yes which the approval key of `as` has signed. */
@@ -244,7 +246,11 @@ async function foreignSignatures(as: Installation, other: Installation): Promise
       for (const kind of ROUTES[id].approvalKey ?? []) {
         if (kind === 'approval' || kind === 'grant') continue; // Bound to one action: `policy` tests every key there.
         const signed = device.own({ kind, ...SIGNED[kind] }, as.phone.approve) as unknown as JsonObject;
-        const body = { ...sampleBody(id), clientOpId: randomUUID(), ...inBody(id, signed) };
+        const body = {
+          ...(id === PIN ? {} : sampleBody(id)),
+          clientOpId: randomUUID(),
+          ...inBody(id, signed),
+        };
         const a = await device.raw(ROUTES[id].method, addressOf(id, other), body);
         const place = { kind: 'route', name: id };
         const how = `signed ${kind} with the approval key of ${as.id}: ${a.status} ${codeOf(a)}`;

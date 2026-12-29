@@ -1,7 +1,7 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
-import { byOwner, sentByEngine } from '../engine/registry.ts';
+import { goesByItself } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
   type Action,
@@ -518,7 +518,7 @@ export class Executor implements ToolExecutor {
       if (SENT.has(a.state)) return told(a, ran, this.#standing(a));
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
-      if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
+      if (a.state === 'approved' && goesByItself(a)) return sendsItself();
       return told(a, ran, this.#standing(a));
     }
   }

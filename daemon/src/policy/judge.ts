@@ -25,7 +25,7 @@ import {
 } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
-import { answerOf, isAnswered, mayGoByOrder, peopleOf } from './owner-order.ts';
+import { answerOf, isAnswered, isSignedAgain, peopleOf } from './owner-order.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -67,14 +67,23 @@ export function judge(
   const judged = isLimited ? judgeAlone(c, { ...o, mayOpenMore: true }) : alone;
   const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
-  if (answer === 'block' || (answer === 'allow' && !isLimited) || !mayGoByOrder(c)) return alone;
+  if (answer === 'block' || (answer === 'allow' && !isLimited)) return alone;
   if (!asking.every((x) => isAnswered(c, x))) return alone;
   const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
-  if (own !== undefined && answerOf(c).answer === 'ordered') return asOrdered(c, judged, own);
+  const isAgain = isSignedAgain(c);
+  if (own !== undefined && answerOf(c).answer === 'ordered')
+    return isAgain ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  if (isAgain) return alone;
   const standing = isLimited ? null : standingOrderOf(c, asking);
   return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
 }
+
+/** It still asks, and its card says that the app in front of the owner signs it without showing it. */
+const signedByApp = (c: Case, alone: Judged, own: OwnOrder): Judged => ({
+  ...alone,
+  decision: { ...alone.decision, isOrdered: true, own: { ...own, sentTo: peopleOf(c).sort() } },
+});
 
 /** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
 function asOrdered(

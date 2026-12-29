@@ -67,6 +67,8 @@ test('unlock.pin: six digits or more, never readable, and it opens the app where
 
 test('unlock.pin: wrong ones wait longer and longer, ten stop the PIN there, and the face never', async (t) => {
   const { g, app, add } = await lab(t);
+  // A notice needs a talk to stand in.
+  g.thread();
   const states: unknown[] = [];
   for (let i = 1; i <= 10; i++) {
     const said = await app().openByPin('999111');

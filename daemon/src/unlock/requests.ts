@@ -118,7 +118,7 @@ export class Requests {
   ): { threadId: string; isNew: boolean } {
     const q = this.#find(t, id, deviceId);
     this.#sessions.proofOf(t, { deviceId, op, threadId: id, words: q.asks, session });
-    const proof = `held:${session.id}`;
+    const proof = `held:${session.id}` as const;
     this.#mark(t, q, proof);
     const isNew = q.actions.length === 0;
     if (isNew) {
@@ -152,8 +152,8 @@ export class Requests {
       throw new XinuError('conflict', 'this request does not wait any more');
     return q;
   }
-  #mark(t: Tx, q: Request, proof: string): void {
-    for (const m of q.messages) t.prepare('UPDATE messages SET proof = ? WHERE id = ?').run([proof, m.id]);
+  #mark(t: Tx, q: Request, proof: `held:${string}` | `denied:${string}`): void {
+    for (const m of q.messages) t.answerClosed(m.id, proof);
   }
 
   /** One notice says who, by which way and what, and counts. After a day it comes once more. */

@@ -135,6 +135,7 @@ const KNOWN: Record<string, readonly string[]> = {
     'skills/settings.ts ALLOWED',
     'house/describe/own.ts d.key.header',
     'policy/rules-text.ts name',
+    'gateway/push/words.ts WHILE_CLOSED',
     'policy/disowned.ts key',
     'policy/disowned.ts bot',
     "policy/disowned.ts String(g['bot'])",

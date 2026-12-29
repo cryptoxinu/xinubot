@@ -7,13 +7,16 @@ import {
   registerAudience,
   registerFacts,
   registerFloor,
+  registerHelperGated,
   registerNames,
   registerServerTools,
 } from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
 import type { Installed, ProposedAction } from '../../src/policy/types.ts';
+import { DEFAULT_UNDO_SECONDS } from '../../src/policy/signed-items.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, open, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
+import { until } from '../support/engine-start.ts';
 import { TAINTED, accountId, policyStart } from '../support/policy-start.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -45,12 +48,14 @@ const PEOPLE = {
 const reasonsOf = (payload: Uint8Array): string[] =>
   (JSON.parse(new TextDecoder().decode(payload)) as { reasons?: string[] }).reasons ?? [];
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
   const model: { says: Say; asked: number; last: OwnerAsked | null } = {
     says: () => null,
     asked: 0,
     last: null,
   };
+  /** The groups of texts, as they are called at this moment. */
+  const groups: { handle: string; name: string }[] = [];
   const p = await policyStart(t, {
     readOwner(q) {
       model.asked += 1;
@@ -58,12 +63,14 @@ async function lab(t: TestContext) {
       return Promise.resolve(model.says(q));
     },
     wire() {
+      if (gated !== undefined) registerHelperGated(gated, 'call', null);
       registerFacts('calendar', '*', []);
       registerFacts('picture', '*', []);
       registerNames('slack', () => [
         { handle: 'C_TEAM', name: '#team' },
         { handle: 'C_TEAM_NEWS', name: '#team-news' },
       ]);
+      registerNames('apple_messages', () => groups);
       registerAudience('mcp:tickets:share', 'call', (target) => ({
         ...{ recipients: [{ account: target['account'] as string, handle: target['with'] as string }] },
         ...{ group: false, public: false },
@@ -108,7 +115,7 @@ async function lab(t: TestContext) {
   const other = (operation: string, reasons: string[] = []): Call =>
     mcp(p.server, { do: operation, reasons });
   return {
-    ...{ p, model, person, to, other },
+    ...{ p, model, person, to, other, groups },
     judge: async (
       words: string,
       call: Call,
@@ -233,6 +240,22 @@ test('policy.owner: whoever gets it is the one they meant, whatever the model sa
     ['somebody of hers', "Send Anna's sister the times", to('anna@example.com'), yes("Anna's sister"), 'ask'],
     ['who wrote', 'Tell the plumber that ten is fine', send(reply(p.mail)), yes('the plumber'), 'allow'],
     ['who wrote, for another', 'Tell Anna that ten is fine', send(reply(p.mail)), yes('Anna'), 'ask'],
+    ['the last name', 'Send Ben Berg the times', to('ben@example.com'), yes('Ben Berg'), 'allow'],
+    ['its first letter', 'Send Ben B. the times', to('ben@example.com'), yes('Ben B.'), 'allow'],
+    [
+      'one that the address has',
+      'Send Anna Example it',
+      to('anna@example.com'),
+      yes('Anna Example'),
+      'allow',
+    ],
+    [
+      'another last name, to somebody else',
+      'Send Ben Miller it',
+      to('carla@example.com'),
+      yes('Ben Miller'),
+      'ask',
+    ],
   ];
   const wrong: string[] = [];
   for (const [why, words, call, says, answer] of rows) {
@@ -369,12 +392,14 @@ test('policy.owner: a no counts for the very act that it was said to, until they
   const w = await p.atWork({ thread, words: 'Send Anna and Carla the times', proof: OPEN, mode: 'ask' });
   model.says = () => null;
   const { action } = await p.propose(w.ctx, to('anna@example.com'));
+  // Which of the two came first says a number: the clock goes back before the no, and once more before the new order.
+  p.clock.set(-60_000);
   p.decide(action?.id ?? '', 'deny');
   model.says = yes('Anna', 'Carla');
   assert.equal((await p.judge(w.ctx, to('carla@example.com'))).answer, 'allow', 'another act');
   assert.equal(model.last?.refused?.length, 1, 'the reader sees what they refused');
   assert.equal((await p.judge(w.ctx, to('anna@example.com'))).answer, 'ask');
-  await p.clock.advance(1000);
+  p.clock.set(-60_000);
   p.tx((x) => {
     const said = x.acceptOwnerMessage({
       ...{ deviceId: p.phone.deviceId, clientOpId: randomUUID(), threadId: thread, proof: OPEN },
@@ -476,13 +501,24 @@ test('policy.owner: an install, a payment and a kept login go only where code ca
   const paid =
     (sum: string, isMost = false): Say =>
     (q) => ({ message: newest(q).id, receivers: [], sum, isMost });
-  const rows: readonly [string, string, string, Say, Partial<ProposedAction>, 'allow' | 'ask'][] = [
+  type Row = [string, string, string, Say, Partial<ProposedAction>, 'allow' | 'ask'];
+  const inDollars = { pays: { ...pays, minor: 4000, currency: 'USD' } };
+  const rows: readonly Row[] = [
     ['money', 'the sum', 'Pay City Power 49.90 euros', paid('49.90 euros'), { pays }, 'allow'],
     ['money', 'the most', 'Pay bill 77, up to €60', paid('€60', true), { pays }, 'allow'],
     ['money', 'over the most', 'Pay bill 77, up to €40', paid('€40', true), { pays }, 'ask'],
     ['money', 'another sum', 'Pay City Power 60 euros', paid('60 euros'), { pays }, 'ask'],
     ['money', 'another currency', 'Pay City Power $49.90', paid('$49.90'), { pays }, 'ask'],
     ['money', 'no sum', 'Pay City Power', yes(), { pays }, 'ask'],
+    ...['$40', '40 dollars', '40 bucks', '40 USD', '40.00 dollars'].map((sum): Row => [
+      'money',
+      sum,
+      `Pay City Power ${sum}`,
+      paid(sum),
+      inDollars,
+      'allow',
+    ]),
+    ['money', 'other bucks', 'Pay City Power 41 bucks', paid('41 bucks'), inDollars, 'ask'],
     ['money', 'a sum they never said', 'Pay City Power', paid('49.90 euros'), { pays }, 'ask'],
     ['money', 'somebody else', 'Pay the water 49.90 euros', paid('49.90 euros'), { pays }, 'ask'],
     ['money', 'nobody knows what', 'Pay City Power 49.90 euros', paid('49.90 euros'), {}, 'ask'],
@@ -686,4 +722,153 @@ test('policy.owner: of the open figures of a draft an order names those that the
     ownOrderIn('{"ordered":"yes","time":"now","message":"m","receivers":["Anna"],"figures":["$20"]}'),
     { message: 'm', receivers: ['Anna'], figures: ['$20'] },
   );
+});
+
+test('policy.owner: a last name that nobody has is one short question with the nearest, and no guess', async (t) => {
+  const { p, model, to } = await lab(t);
+  const thread = p.thread();
+  const say = async (words: string, ...receivers: string[]) => {
+    const w = await p.atWork({ thread, words, mode: 'ask', proof: OPEN });
+    model.says = yes(...receivers);
+    const d = await p.judge(w.ctx, to('ben@example.com'));
+    await w.end();
+    return d;
+  };
+  const first = await say('Send Ben Miller the times', 'Ben Miller');
+  assert.deepEqual([first.answer, first.rules[0]?.ruleId], ['block', 'order.which']);
+  const words = p.port('policy').refusalText(first) ?? '';
+  for (const part of ['"Ben Miller"', 'nearest is Ben Berg', 'Ask them'])
+    assert.ok(words.includes(part), words);
+  assert.equal((await say('Yes, Ben Berg', 'Ben Berg')).answer, 'allow');
+});
+
+test('policy.owner: one order does the same thing once, and another thing or new words of theirs go', async (t) => {
+  const { p, model, other } = await lab(t);
+  const thread = p.thread();
+  const w = await p.atWork({
+    thread,
+    words: 'Make a ticket for the lamp and one for the door',
+    mode: 'ask',
+    proof: OPEN,
+  });
+  model.says = yes();
+  const ticket = (about: string): Call => mcp(p.server, { about });
+  assert.equal((await p.act(w.ctx, ticket('lamp'))).action?.state, 'confirmed');
+  assert.equal((await p.judge(w.ctx, ticket('lamp'))).answer, 'ask', 'a second one of the same');
+  assert.equal((await p.act(w.ctx, ticket('door'))).action?.state, 'confirmed');
+  // The page of a shop can say the same sum in other words: it is one payment all the same.
+  const pays = { names: ['City Power'], minor: 4990, currency: 'EUR' };
+  const pay = (note: string): Call => ({ ...other(note, ['money']), pays });
+  await p.clock.advance(1000);
+  const say = (text: string): void =>
+    p.tx((x) => {
+      const said = x.acceptOwnerMessage({
+        ...{ deviceId: p.phone.deviceId, clientOpId: randomUUID(), threadId: thread, proof: OPEN },
+        blocks: [{ type: 'text', text, inputKind: 'typed' }],
+      });
+      x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([w.run.id, said.messageId]);
+    });
+  say('Pay City Power 49.90 euros');
+  model.says = (q) => ({ message: newest(q).id, receivers: [], sum: '49.90 euros' });
+  assert.equal((await p.act(w.ctx, pay('first'))).action?.state, 'confirmed');
+  assert.equal((await p.judge(w.ctx, pay('again'))).answer, 'ask');
+  await p.clock.advance(1000);
+  say('Make one more ticket for the lamp');
+  model.says = yes();
+  assert.equal((await p.judge(w.ctx, ticket('lamp'))).answer, 'allow');
+  await w.end();
+});
+
+test('policy.owner: what they unsubscribe from is the mailing, and not their own mailbox', async (t) => {
+  const { model, other, judge } = await lab(t);
+  const leave = other('leave', ['leaves_list']);
+  const more = { sites: { name: 'Sole Weekly', others: [] } };
+  const at =
+    (...places: string[]): Say =>
+    (q) => ({ message: newest(q).id, receivers: [], places });
+  const words = 'Unsubscribe me from that shoe newsletter';
+  assert.equal((await judge(words, leave, at('Sole Weekly'), { more })).answer, 'allow');
+  assert.deepEqual(model.last?.place, more.sites);
+  assert.equal((await judge(words, leave, at(), { more })).answer, 'ask', 'another mailing');
+});
+
+test('policy.owner: a group of texts is known by its name, and one that was renamed after it gets nothing', async (t) => {
+  const { p, model, groups, judge } = await lab(t);
+  const members = ['+12125550101', '+12125550102'];
+  const into = (chat: string): Call =>
+    send({
+      ...{ channel: 'text', account: p.texts, chat, participants: members },
+      ...{ membersDigest: 'd', attachments: [] },
+    });
+  const go = async (words: string, chat: string, ...who: string[]) => {
+    const d = await judge(words, into(chat), yes(...who));
+    return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
+  };
+  groups.push({ handle: 'chat-1', name: 'Choir' }, { handle: 'chat-2', name: 'Chess' });
+  assert.equal(await go('Tell the choir that we start at six', 'chat-1', 'the choir'), 'allow order.session');
+  assert.equal(model.last?.group, 'Choir');
+  assert.match(
+    await go('Tell the choir that we start at six', 'chat-2', 'the choir'),
+    /^ask/,
+    'another group',
+  );
+  assert.match(await go('Tell them that we start at six', 'chat-1'), /^ask/, 'nobody was named');
+  // Somebody in the chess group calls it like the other one.
+  for (const name of ['Choir', 'Choir 2027']) {
+    groups[1] = { handle: 'chat-2', name };
+    assert.equal(await go('Tell the choir that we start at six', 'chat-2', 'the choir'), 'block order.which');
+  }
+});
+
+test('policy.owner: what Xinu Host checks once more is marked as ordered on its card, and no other', async (t) => {
+  const { p, model } = await lab(t, { gated: 'mcp:tickets:create' });
+  const w = await p.atWork({ words: 'Make a ticket for the lamp', mode: 'ask', proof: OPEN });
+  const ticket = (about: string): Call => mcp(p.server, { about });
+  model.says = yes();
+  const { decision, action } = await p.propose(w.ctx, ticket('lamp'));
+  assert.deepEqual([decision.answer, decision.isOrdered], ['ask', true]);
+  const id = action?.id ?? '';
+  assert.equal(p.card(id).body.ordered, true);
+  p.decide(id, 'once');
+  assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
+  // The same once more is no part of the order, so it is a card like any other.
+  const again = await p.propose(w.ctx, ticket('lamp'));
+  assert.deepEqual([again.decision.answer, again.decision.isOrdered], ['ask', undefined]);
+  model.says = () => 'not';
+  const next = await p.propose(w.ctx, ticket('door'));
+  assert.equal(p.card(next.action?.id ?? '').body.ordered, undefined);
+  await w.end();
+});
+
+test('policy.owner: a message that goes on their order waits for the undo time, and a stop takes it back', async (t) => {
+  const { p, model } = await lab(t);
+  const undo = DEFAULT_UNDO_SECONDS * 1000;
+  const mailTo = (text: string): Call => ({
+    ...send(mail(p.mail, { to: ['anna@example.com'] }), text),
+    tool: 'fixture_card_send',
+  });
+  const order = async (text: string) => {
+    const w = await p.atWork({ words: 'Send Anna the times', mode: 'ask', proof: OPEN });
+    model.says = yes('Anna');
+    const { action } = await p.propose(w.ctx, mailTo(text));
+    assert.deepEqual([action?.state, action?.undoUntil], ['approved', p.clock.now() + undo]);
+    return { w, id: action?.id ?? '' };
+  };
+  const one = await order('At six');
+  await assert.rejects(p.send(one.w.ctx, one.id), 'no run sends it');
+  const more = await p.judge(one.w.ctx, mailTo('And more'));
+  assert.equal(more.answer, 'ask', 'one order, also while it can be taken back');
+  await one.w.end();
+  assert.equal(p.action(one.id).state, 'approved', 'the end of the work leaves it');
+  assert.equal(p.service.done.length, 0);
+  await p.clock.advance(undo + 1);
+  await until('it has gone', () => p.action(one.id).state === 'confirmed');
+  assert.equal(p.service.done.length, 1);
+
+  const two = await order('At seven');
+  p.port('engine').cancel(two.w.run.id, 'owner');
+  await two.w.end();
+  assert.equal(p.action(two.id).state, 'superseded');
+  await p.clock.advance(undo + 1);
+  assert.equal(p.service.done.length, 1);
 });

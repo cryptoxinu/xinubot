@@ -269,6 +269,7 @@
         "grantMaySend": { "type": "boolean" },
         "undoUntil": { "$ref": "common.json#/$defs/Millis" },
         "held": { "type": "boolean" },
+        "ordered": { "description": "As in ApprovalCard, for the Send of this draft.", "type": "boolean" },
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
@@ -337,6 +338,10 @@
         "choices": { "type": "array", "items": { "$ref": "entities.json#/$defs/ApprovalDecision" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" },
         "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } },
+        "ordered": {
+          "description": "The owner ordered this in their open app, and it still needs a signature for Xinu Host. The app that is in front when the card comes signs it at once with the face that opened it, and shows it only where that fails. Later, or after a no or an undo, it is a card as any other.",
+          "type": "boolean"
+        },
         "selection": { "$ref": "#/$defs/MandateOffer" }
       }
     },

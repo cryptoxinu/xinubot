@@ -301,6 +301,8 @@ export interface DraftContext {
   notSent?: string;
   /** What stood in its way: the ids of earlier copies that may have gone. It ends with `notSent`. */
   copies?: string[];
+  /** The owner ordered this very revision to go, and only the signature for Xinu Host is missing. Any answer ends it. */
+  toSign?: number;
   /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
   mayHaveGone?: true;
   /** The messages that it was at each restore. Nothing that is done with the draft changes them, and only a purge ends them. */

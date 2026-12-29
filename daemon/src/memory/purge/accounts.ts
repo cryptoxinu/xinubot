@@ -63,6 +63,8 @@ const CAME: Readonly<Record<string, string>> = {
   made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
+  // The order that a routine acts by. Without the account it can do nothing.
+  standing_orders: of('account'),
   house_devices: of('account_id'),
   // As the maker calls it, also when a thing of another one stands in it by now.
   house_rooms: of('name_by'),

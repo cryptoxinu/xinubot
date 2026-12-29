@@ -123,6 +123,13 @@ export const sentByEngine = (a: { tool: string; operation: string }): boolean =>
 /** Whether the owner approved it. The policy or a grant allowed any other. */
 export const byOwner = (a: Pick<Action, 'authorisedBy'>): boolean =>
   a.authorisedBy?.startsWith('approval:') === true;
+/**
+ * Whether the engine sends it once its undo time is over: a message that the owner signed, or ordered in their open app. A
+ * model has read that order, and a wrong reading can be taken back so (R-708).
+ */
+export const goesByItself = (a: Action): boolean => sentByEngine(a) && (byOwner(a) || isOrdered(a));
+export const isOrdered = (a: Pick<Action, 'authorisedBy' | 'decision'>): boolean =>
+  a.authorisedBy === 'policy' && a.decision.rules.some((r) => r.ruleId === 'order.session');
 
 /** Runs in every transition of a matching action, in its transaction; `from` is null for a new one. */
 export function onActionState(tool: string, operation: string, fn: TransitionHook): void {
