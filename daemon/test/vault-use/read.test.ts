@@ -31,6 +31,14 @@ const kept = (x: UseLab): Map<string, Buffer | string> => {
   all.delete('the requests to the model');
   return all;
 };
+/** The last answer in this talk, as it is stored. */
+const said = ({ d }: UseLab, thread: string): string =>
+  String(
+    d.rows(
+      "SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY n DESC LIMIT 1",
+      thread,
+    )[0]?.['blocks'],
+  );
 const send = async ({ d }: UseLab, thread: string, text: string): Promise<string> =>
   (await d.phone.send(thread, text))['runId'] as string;
 
@@ -64,7 +72,7 @@ test('read.asked: one tap lets the model that asks read it once, and the chat ke
   await x.allow();
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
   assert.ok(x.heard().includes(CODE), 'the model had it');
-  assert.match(x.d.said(thread).text, /It is \[vault: Door code[^\]]*\], and it has two dashes\./);
+  assert.match(said(x, thread), /It is \[vault: Door code[^\]]*\], and it has two dashes\./);
   const [use] = x.uses();
   assert.deepEqual([use?.['item_id'], use?.['phase'], use?.['outcome']], [item, 'over', 'ok']);
 
@@ -147,7 +155,13 @@ test('read.on_plan: the program of a plan gets it in the news of its call and in
 
   await x.owner.choose(at.item, 'always', { places: [FAKE] });
   assert.equal(await x.d.ask(thread, 'Once more, please.'), 'succeeded', x.d.lines.slice(-6).join(''));
-  assert.deepEqual(has().slice(3), [false, true], 'the answer of the call has it');
+  const again = heard[3] ?? '';
+  const at4 = again.indexOf(CODE);
+  assert.deepEqual(
+    has().slice(3),
+    [false, true],
+    `the answer of the call has it: ${again.slice(Math.max(0, at4 - 600), at4 + 200)}`,
+  );
   assert.deepEqual(finds(CODE, kept(x)), []);
 });
 

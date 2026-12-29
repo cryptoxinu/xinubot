@@ -424,7 +424,7 @@ export function vaultTool(p: VaultToolParts): Tool {
     async run(op, args, ctx) {
       if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot use the vault in this build yet');
       if (op === 'find') return find(args as { query?: string }, ctx);
-      if (op === 'show') return show(args as unknown as { item: string }, ctx);
+      if (op === 'show') return show(args as { item: string }, ctx);
       if (op === 'read') return provably(ctx, () => read(args, ctx));
       return provably(ctx, async () => {
         await isReady(args);

@@ -185,8 +185,6 @@ export interface StoredFacts extends EffectFacts {
   own?: OwnOrder;
   kept?: KeptUse;
   pays?: Payment;
-  /** The whole names of what it installs, where code knows all of them. */
-  installs?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */

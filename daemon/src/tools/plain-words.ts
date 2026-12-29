@@ -6,6 +6,7 @@
 const WORDS = {
   ask_secret: 'password card number code pin login secret credential type enter',
   bot_admin: 'new bot make create change soul personality assistant rename settings',
+  buy: 'pay purchase checkout cart basket shop card order bill',
   calendar:
     'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date block afternoon morning evening monday tuesday wednesday thursday friday saturday sunday',
   web_check: 'verify fact claim quote source number prove',
@@ -29,8 +30,10 @@ const WORDS = {
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
+  lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
+  messages: 'imessage sms texts texted phone conversation from',
   notes: 'note notes apple write down jot save idea',
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:

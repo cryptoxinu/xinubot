@@ -12,6 +12,7 @@ import type {
   Recipient,
   ThreadRef,
 } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { TextConnector } from './connector.ts';
@@ -67,6 +68,7 @@ export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource =>
       },
       newest: { id: newest.id, own: isOwn(newest), at: newest.at, text: wordsOf(newest, mask) },
       newestIncomingId: all.findLast((m) => !isOwn(m))?.id ?? null,
+      unanswered: unanswered(all, isOwn).map((m) => wordsOf(m, mask)),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {

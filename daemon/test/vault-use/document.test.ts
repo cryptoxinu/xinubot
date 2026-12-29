@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import type { JsonObject, NoticeCard } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { placedName } from '../../src/tools/files/attachments.ts';
 import { fileKeyOf, openFile } from '../../src/vault/sealed-file.ts';
 import { VAULT_FILES } from '../../src/vault/files-switch.ts';
 import { madeForm } from '../documents/support/made.ts';
@@ -14,15 +16,21 @@ import { type UseLab, gives, placesOf, says, useLab } from '../support/vault-use
 /* L82, rules 31 and 32: a value goes into a copy of a file, which nobody but the owner opens. The passport is made up. */
 
 const NUMBER = 'L898902C36';
-const PATH = 'in/form.pdf';
+/** As the workspace names what the owner sent. */
+const pathOf = (form: Uint8Array): string => `in/${placedName({ blob: sha256Hex(form), name: 'form.pdf' })}`;
 const shows = (item: string): Turn => ({
   events: [{ tool_call: { name: 'vault', args: { op: 'show', item } } }, { stop: 'tool_calls' }],
 });
 
-async function formLab(t: TestContext, turns: (at: { item: string }) => (Turn | (() => Turn))[]) {
+interface At {
+  item: string;
+  path: string;
+}
+async function formLab(t: TestContext, turns: (at: At) => (Turn | (() => Turn))[]) {
   VAULT_FILES.open = true;
   t.after(() => (VAULT_FILES.open = false));
-  const at = { item: '', n: 0 };
+  const form = await madeForm();
+  const at = { item: '', path: pathOf(form), n: 0 };
   const all = turns(at);
   const channel = new FixtureChannel();
   const x = await useLab(
@@ -40,21 +48,20 @@ async function formLab(t: TestContext, turns: (at: { item: string }) => (Turn | 
     },
   });
   at.item = (chip as { item: string }).item;
-  const form = await madeForm();
   const ask = async (thread: string, text = 'Put my passport number into this form.'): Promise<string> =>
     sends(x.d.phone, thread, text, 'form.pdf', form);
   return { x, channel, form, ask, item: at.item };
 }
 const notes = ({ d }: UseLab): Record<string, unknown>[] =>
   d.rows("SELECT * FROM vault_items WHERE kind = 'note' ORDER BY id");
-const into = (item: string, at = 'name'): JsonObject => ({
-  ...{ item, document: { path: PATH, into: [{ field: 'number', at }] } },
+const into = ({ item, path }: At, at = 'name'): JsonObject => ({
+  ...{ item, document: { path, into: [{ field: 'number', at }] } },
 });
 
 test('sink.document: a form is filled in in the vault, and goes out with one mail under a card that names it', async (t) => {
   const sent: { item?: string } = {};
   const { x, channel, ask, form } = await formLab(t, (at) => [
-    () => gives(into(at.item)),
+    () => gives(into(at)),
     says('It is in your vault.'),
     () =>
       gives({
@@ -108,7 +115,7 @@ test('sink.document: a form is filled in in the vault, and goes out with one mai
 
 test('sink.document_refused: a place that is not in the file keeps nothing, and the key of a file is no text for anybody', async (t) => {
   const { x, ask } = await formLab(t, (at) => [
-    () => gives(into(at.item, 'passport number')),
+    () => gives(into(at, 'passport number')),
     () => gives({ item: at.item, field: 'file', message: { to: 'nora@example.com', text: 'Here.' } }),
     says('That did not work.'),
   ]);

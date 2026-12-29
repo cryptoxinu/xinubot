@@ -146,7 +146,9 @@ test('scan.sealed_file: a scan is kept with what stood on it, and a later value 
   assert.equal(refs(d, its.blob), 2, 'both versions hold it');
   await d.phone.change('POST', `/vault/items/${item}/forget`);
   assert.equal(refs(d, its.blob), 0);
-  await assert.rejects(d.phone.call('GET', `/blobs/${its.blob}`), { code: 'not_found' });
+  // The phone that sent it may fetch it for a while, and nobody else.
+  const other = await d.device('phone').pair(d.host.port('pairing').begin().qr);
+  await assert.rejects(other.call('GET', `/blobs/${its.blob}`), { code: 'not_found' });
 });
 
 test('files.closed: with the switch as it ships nothing is taken and no scan brings a file', async (t) => {
