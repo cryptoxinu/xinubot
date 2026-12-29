@@ -8,6 +8,7 @@ import {
   keepAutomationAudience,
   markPriorRuns,
 } from '../engine/automation-visibility.ts';
+import { originOf } from '../engine/origin.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -44,7 +45,7 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isStrangers, isWanted, takesTap } from './right.ts';
-import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { causeOf, findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {

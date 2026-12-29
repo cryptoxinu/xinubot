@@ -25,7 +25,7 @@ const allow = async (
   d: WholeDaemon,
   account: string,
   turnsPerDay: number,
-  work = ALL,
+  work: PlanLeaveWork = ALL,
 ): Promise<ModelLeavesAnswer> => {
   const body = { kind: 'plan_leave' as const, account, turnsPerDay, work: work as unknown as JsonObject };
   const authority = d.phone.own(body) as unknown as JsonObject;
@@ -35,7 +35,7 @@ const less = async (
   d: WholeDaemon,
   account: string,
   turnsPerDay: number,
-  work = ALL,
+  work: PlanLeaveWork = ALL,
 ): Promise<ModelLeavesAnswer> =>
   (await d.phone.change('POST', '/models/leaves/less', {
     ...{ account, turnsPerDay, work: work as unknown as JsonObject },
@@ -51,7 +51,7 @@ const runsOf = (d: WholeDaemon): RunRow[] =>
     .rows('SELECT id, state, wait_ref AS ref FROM runs WHERE automation IS NOT NULL ORDER BY rowid')
     .map((r) => ({
       ...{ id: String(r['id']), state: String(r['state']) },
-      ref: r['ref'] === null ? null : String(r['ref']),
+      ref: typeof r['ref'] === 'string' ? r['ref'] : null,
     }));
 const isResting = (r: RunRow | undefined): boolean =>
   r !== undefined && r.state !== 'queued' && r.state !== 'running';

@@ -453,7 +453,8 @@ for (const c of [
     assert.equal(d.reason, 'error');
     assert.equal(d.error?.code, 'provider_not_allowed');
     assert.equal(m.transport.sessions.length, 0, 'nothing was sent to a child session');
-    assert.ok(taken, 'the input is still marked read so it is not shown twice');
+    assert.deepEqual(d.error?.details, { leave: 'no_leave' });
+    assert.ok(!taken, 'the input is left for the model that goes on (R-718)');
   });
 }
 
