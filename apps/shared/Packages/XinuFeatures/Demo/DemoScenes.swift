@@ -77,6 +77,11 @@
         }
       // Talks at every place where one can stand, and one with questions beside its work.
       case "shelf": await shelf()
+      // The day on one screen: a full one, and one on which nothing needs the owner.
+      case "day": await day()
+      case "still":
+        await quiet()
+        await daemon.change(today: DemoToday(now: now).still)
       // The Mac came back from a backup, and nobody has read what that changed.
       case "back":
         await quiet()
@@ -88,7 +93,7 @@
         await daemon.turn { $0.plugIns.all = [FakePlugIns.garden] }
       case "plug_ins.update":
         await quiet()
-        await daemon.turn { $0.plugIns.all = [FakePlugIns.withUpdate] }
+        await daemon.turn { $0.plugIns.all = [FakePlugIns.leanedOn] }
       case "plug_ins.none": await quiet()
       // The Mac packs a space at once.
       case "export":
@@ -100,6 +105,7 @@
         await morning(String(scene.dropFirst(4)), bots: Self.bots + Self.more)
         await DemoComputers(daemon: daemon).fill("", run: daemon.id("run"))
       case "long": await long()
+      case "uneven": await uneven()
       case "strange": await strange()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
       case _ where scene.hasPrefix("computer"): await computer(String(scene.dropFirst(9)))
@@ -449,6 +455,18 @@
         " It is a little longer than the others, so that the rows are not all of one height."
       for number in 1...10_000 {
         let words = "Message \(number)." + (number.isMultiple(of: 3) ? more : "")
+        await talk.say("0:01", number.isMultiple(of: 4) ? .owner : .bot, words)
+      }
+    }
+
+    /// Messages of one line and of half a screen, so that the height of one says little about the others.
+    private func uneven() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      let talk = await talk("poppy", "Months", "0:01")
+      let more = " One more thing was found on the way, and it is written down here."
+      for number in 1...600 {
+        let isLong = number.isMultiple(of: 5)
+        let words = "Message \(number)." + String(repeating: more, count: isLong ? number % 13 : 0)
         await talk.say("0:01", number.isMultiple(of: 4) ? .owner : .bot, words)
       }
     }

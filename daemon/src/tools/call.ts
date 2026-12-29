@@ -17,9 +17,10 @@ export const toolCall: Tool = {
         required: ['name', 'operation', 'args'],
         additionalProperties: false,
       },
-      // Never read: the effect and the labels are those of the target.
+      // Never read: the effect, what it deletes and the labels are those of the target.
       effect: () => 'external_effect',
       reach: 'own',
+      deletes: 'by_call',
       labels: 'per_result',
     },
   },

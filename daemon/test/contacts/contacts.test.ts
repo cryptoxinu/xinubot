@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { handleFrom } from '../../src/memory/people.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { Called } from '../../src/tools/types.ts';
+import type { AudienceAsked } from '../../src/tools/contacts/audience-reader.ts';
 import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import type { CalendarProvider } from '../support/fake-calendar/index.ts';
@@ -128,6 +129,143 @@ test('people.audience: a suggestion changes nothing before the owner takes it', 
   assert.deepEqual([row?.['audience'], row?.['audience_confirmed']], [null, 0]);
 });
 
+test('people.audience: who somebody is holds at once when the owner says it, with one line and Undo', async (t) => {
+  const audiences = () => ['customer', 'colleague'];
+  const asked: AudienceAsked[] = [];
+  /** Whoever reads the owner's words again: what they take for the statement. */
+  let states: string | null = null;
+  const x = await calendarStart(t, {
+    wire: (h) => h.provide('voices', { audiences } as never),
+    readAudience: (q) => {
+      asked.push(q);
+      return Promise.resolve(states);
+    },
+  });
+  await x.linkBook('google', sam);
+  x.book(sam).people.push({ name: 'Dana Reed', mails: ['dana@acorn.example'] });
+  const [p] = peopleIn(await search(x, 'dana'));
+  const entityId = p?.['entityId'] as string;
+  /** The owner writes `words`, and the bot says that `ownerWords` of them mean this. */
+  const says = async (audience: string, words: string, ownerWords?: string, isTimed = false) => {
+    const w = await (isTimed ? x.onTime() : x.atWork({ words }));
+    const args = {
+      ...{ entityId, audience, reason: 'You said so' },
+      ...(ownerWords === undefined ? {} : { ownerWords }),
+    };
+    await x.tool(w, 'set_audience_proposal', args, 'contacts');
+    await w.end();
+  };
+  const known = (): unknown[] => {
+    const row = x.read((r) => r.prepare('SELECT * FROM entities WHERE id = ?').get([entityId]));
+    return [row?.['audience'], row?.['audience_confirmed']];
+  };
+  const lines = () => x.cards('notice').filter((n) => n.body['code'] === 'person_audience');
+  const line = () => lines().findLast((n) => n.state === 'open') ?? assert.fail('no line tells of it');
+  x.tx((tx) => tx.prepare("UPDATE entities SET audience = 'colleague' WHERE id = ?").run([entityId]));
+
+  // What the owner did not write, or not in this work, is asked, whoever the bot says it is from.
+  await says('customer', 'Who is Dana?');
+  await says('customer', 'Look through my mail', 'Dana is a customer of ours');
+  await says('customer', 'Dana is a customer of ours', 'Dana is a customer of ours', true);
+  await says('customer', 'Dana is a customer of ours', '…');
+  assert.deepEqual([known(), x.proposed.length, lines()], [['colleague', 0], 4, []]);
+  assert.equal(asked.length, 0, 'nobody reads what is not theirs');
+  // Their words can stand in a question, and a reader can make some up: then it is asked as well.
+  await says('customer', 'Is Dana a customer of ours?', 'a customer of ours');
+  assert.deepEqual(
+    asked.map((q) => [q.said, q.name, q.audience]),
+    [[['Is Dana a customer of ours?'], 'Dana Reed', 'customer']],
+  );
+  states = 'Dana is a customer of ours';
+  await says('customer', 'Is Dana a customer of ours?', 'a customer');
+  assert.deepEqual([known(), x.proposed.length, lines()], [['colleague', 0], 6, []]);
+  x.proposed.length = 4;
+
+  const words = "Dana? That's a customer of ours, since May";
+  states = "That's a customer of ours";
+  await says('customer', words, 'that’s a customer  of ours');
+  assert.deepEqual([known(), x.proposed.length], [['customer', 1], 4]);
+  assert.equal(
+    line().body['text'],
+    `You said: “${words}” Who Dana Reed is to you from now on: customer.`,
+    'the owner reads all that they wrote, and not only what the bot took from it',
+  );
+  // An answer of theirs is never replaced without a yes.
+  await says('colleague', 'Dana is a colleague now', 'Dana is a colleague');
+  assert.deepEqual([known(), x.proposed.length, lines().length], [['customer', 1], 5, 1]);
+
+  const first = line();
+  x.press(first.id, 'undo');
+  assert.deepEqual(known(), ['colleague', 0], 'what the bot had taken them for is there again');
+  assert.throws(() => x.press(first.id, 'undo'));
+
+  // The line does not take back what was said after it.
+  await says('customer', words, 'a customer');
+  x.tx((tx) => x.port('people').says(tx, entityId, 'colleague'));
+  x.press(line().id, 'undo');
+  assert.deepEqual(known(), ['colleague', 1]);
+});
+
+async function audienceCase(t: TestContext) {
+  const words = 'Dana Reed is a customer';
+  const x = await calendarStart(t, {
+    wire: (h) => h.provide('voices', { audiences: () => ['customer'] } as never),
+    readAudience: () => Promise.resolve(words),
+  });
+  const add = (address: string, name = 'Dana Reed', space = 'work') =>
+    x.tx((tx) => x.port('people').ensure(tx, { space }, handleFrom(address), name, 'owner'))?.entityId ??
+    assert.fail('no person');
+  const entityId = add('first@post.example');
+  const ask = async (inside = false) => {
+    const thread = x.thread();
+    if (inside)
+      x.tx((tx) =>
+        tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([x.phone.deviceId, thread]),
+      );
+    const w = await x.atWork({ thread, words });
+    const args = { entityId, audience: 'customer', reason: words, ownerWords: words };
+    const result = await x.tool(w, 'set_audience_proposal', args, 'contacts');
+    await w.end();
+    return result;
+  };
+  const confirmed = () =>
+    x.read((r) =>
+      x
+        .port('people')
+        .all(r, WORK)
+        .filter((p) => p.audienceConfirmed),
+    );
+  return { x, add, ask, confirmed };
+}
+
+test('people.namesakes: the owner is asked once about the particular address', async (t) => {
+  const { x, add, ask, confirmed } = await audienceCase(t);
+  add('second@post.example');
+  await ask();
+  assert.equal(confirmed().length, 0);
+  assert.equal(x.proposed.length, 1);
+  assert.match(x.proposed[0]?.oneLine ?? '', /first@post\.example/);
+});
+
+test('people.namesakes: the same name in another space does not ask a question', async (t) => {
+  const { x, add, ask, confirmed } = await audienceCase(t);
+  add('other@post.example', 'Dana Reed', 'personal');
+  await ask();
+  assert.deepEqual([confirmed().length, x.proposed.length], [1, 0]);
+});
+
+test('people.inside: a private statement stays in the talk without a shared proposal or notice', async (t) => {
+  const { x, ask, confirmed } = await audienceCase(t);
+  const result = await ask(true);
+  assert.equal(confirmed().length, 0);
+  assert.equal(x.proposed.length, 0);
+  assert.equal(
+    x.cards('notice').some((c) => c.body['code'] === 'person_audience'),
+    false,
+  );
+  assert.match(textOf(result), /private chat/);
+});
+
 /** Two rows that the owner has, and the call that asks whether they are one. */
 async function two(t: TestContext) {
   const x = await calendarStart(t);
@@ -143,6 +281,33 @@ async function two(t: TestContext) {
   const ask = () => x.tool(w, 'same_person', args, 'contacts');
   return { x, w, ask, count, args };
 }
+
+test('contacts.names: a name of somebody who was joined is told as one, and one of that name without an address is asked about', async (t) => {
+  const x = await calendarStart(t);
+  await x.linkBook('google', sam);
+  const people = x.port('people');
+  const make = (name: string, address: string): string =>
+    x.tx((tx) => people.ensure(tx, WORK, handleFrom(address), name, 'owner'))?.entityId ?? assert.fail(name);
+  const [lind, moss, falk] = [
+    make('Nora Lind', 'lind@post.example'),
+    make('Cleo Moss', 'moss@post.example'),
+    make('Nora Falk', 'new@post.example'),
+  ];
+  x.tx((tx) => people.merge(tx, lind, moss, 'owner'));
+  const [one] = peopleIn(await search(x, 'moss'));
+  assert.deepEqual([one?.['name'], one?.['joinedNames']], ['Nora Lind', ['Cleo Moss']]);
+  x.tx((tx) => people.give(tx, lind, handleFrom('new@post.example')));
+  x.book(sam).people.push({ name: 'Nora Falk', mails: ['falk@post.example'] });
+  await x.clock.advance(61_000);
+  const c = await search(x, 'nora falk');
+  const ids = peopleIn(c).map((p) => p['entityId']);
+  assert.equal(ids.length, 2);
+  assert.ok(ids.includes(falk));
+  assert.deepEqual(
+    (factsOf(c)['maybeOne'] as string[][]).map((p) => p.toSorted()),
+    [(ids as string[]).toSorted()],
+  );
+});
 
 test('people.same_person: one tap joins two rows, and shows both before', async (t) => {
   const { x, w, ask, count } = await two(t);
@@ -161,6 +326,19 @@ test('people.same_person: one tap joins two rows, and shows both before', async 
   const done = factsOf(await x.goOn(w, c));
   assert.equal(done['joined'], true);
   assert.deepEqual([count(), joined], [1, [['+12125550101']]]);
+});
+
+test('people.same_person: of two names that the owner gave the tap says which one stands', async (t) => {
+  const { x, w, ask, args } = await two(t);
+  x.tx((tx) => tx.prepare("UPDATE entities SET origin = 'owner' WHERE id IN (?, ?)").run([args.a, args.b]));
+  const c = await ask();
+  assert.deepEqual(x.cards('question').at(-1)?.body['options'], ['Yes, Anna Lee', 'Yes, A. Lee', 'No']);
+  taps(x, 'Yes, A. Lee');
+  assert.equal(factsOf(await x.goOn(w, c))['joined'], true);
+  assert.deepEqual(
+    x.read((r) => x.port('people').all(r, { space: 'work' })).map((p) => [p.entityId, p.name]),
+    [[args.a, 'A. Lee']],
+  );
 });
 
 test('people.same_person: a No is kept, and nobody is asked for it again', async (t) => {

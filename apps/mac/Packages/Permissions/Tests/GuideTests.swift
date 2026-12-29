@@ -105,6 +105,9 @@ extension GuideModel {
       ([], ["notifications", "login"]),
       (["files"], ["notifications", "login", "folders"]),
       (
+        ["apple.messages", Switches.texting], ["notifications", "login", "full_disk", "texting"]
+      ),
+      (
         ["apple.contacts", "apple.calendar"],
         ["notifications", "login", "calendars", "contacts"]
       ),
@@ -123,7 +126,7 @@ extension GuideModel {
 
   @Test func everyNamespaceOfTheHelperHasItsRow() {
     let known = Set(PermissionRow.all.compactMap(\.namespace))
-    #expect(known == Set(Switches.namespaces + [Switches.textGrants]))
+    #expect(known == Set(Switches.namespaces + [Switches.textGrants, Switches.texting]))
     #expect(PermissionRow.all.filter(\.manual).map(\.id) == ["full_disk"])
   }
 }

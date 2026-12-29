@@ -58,8 +58,16 @@ export interface Job {
   ports?: readonly number[];
   /** For a program that ends when it cannot ask for its settings on this Mac. It is told none (`profile.ts`). */
   asksPreferences?: true;
+  /** What its standard input gives, and then ends. Without it there is nothing to read. */
+  input?: Uint8Array;
   /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
   background?: true;
+  /** After it the command does not begin any more. One that has begun goes on until its signal ends it. */
+  stopping?: AbortSignal;
+  /** Recheck approved files after the keeper is ready and immediately before launch. */
+  beforeStart?: () => Promise<void>;
+  /** The sandbox has actually handed control to the command. */
+  onStart?: () => void;
 }
 export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -72,6 +80,8 @@ export interface JobResult {
   durationMs: number;
   /** The most that the looks have seen, and with `isPeakBound` the most that the system knows of. */
   used: Used;
+  /** The names of what was still at work when the command had ended by itself. It was ended then. */
+  leftRunning?: string[];
 }
 export interface Used {
   memoryBytes: number;
@@ -230,7 +240,7 @@ export class MacSandbox implements SandboxRunner {
     const mine = { folder: job.folder, stop: () => stop.abort(), ended: run.catch(() => undefined) };
     this.#running.add(mine);
     try {
-      return await run;
+      return await atWorkIn(job.folder, () => run);
     } finally {
       this.#running.delete(mine);
       if (running.isAlive) {
@@ -309,6 +319,7 @@ class RunningJob {
   /** Until it is proved that nothing is left. */
   isAlive = false;
   readonly #used: Used = { memoryBytes: 0, cpuMs: 0 };
+  #leftRunning: string[] = [];
   /** What its processes had done at the last look. */
   #work = '';
 
@@ -339,6 +350,7 @@ class RunningJob {
       };
       await this.#untilReady(begins);
       if (this.#child !== null) this.#up?.(this.#child);
+      if (this.#job.input !== undefined) this.#child?.stdin?.end(this.#job.input);
       this.#watch(over.resolve, looking.signal).catch(() => over.resolve('time'));
       void this.#watchDisk(over.resolve, looking.signal);
       const why = await Promise.race([this.#ended.promise.then(() => null), over.promise]);
@@ -370,6 +382,7 @@ class RunningJob {
       output: join(this.#job.folder, 'output'),
       durationMs: this.#p.clock.now() - this.#began,
       used: { ...this.#used },
+      ...(this.isAlive || this.#leftRunning.length === 0 ? {} : { leftRunning: this.#leftRunning }),
     };
   }
 
@@ -382,6 +395,15 @@ class RunningJob {
     // The job cannot change this folder, so the name leads where it should.
     const node = join(folder, 'node');
     if (runtime !== null) symlinkSync(runtime.program, node);
+    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
+    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
+    // It must be there before the job, so that at no moment a job runs which nobody would end.
+    const kept = await KeeperLink.start(this.#mark, this.#p);
+    if (kept === null) throw unavailable();
+    this.#keeper = kept.keeper;
+    // The keeper can take seconds to come up. Use the file origins from the final check in the profile.
+    await this.#job.beforeStart?.();
+    if (signal.aborted || this.#job.stopping?.aborted === true) return false;
     const seen = { ...reach, readFiles: [...reach.readFiles, start, commandFile, node] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
     writeFileSync(
@@ -393,14 +415,6 @@ class RunningJob {
       }),
       { mode: 0o600 },
     );
-    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
-    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
-    // It must be there before the job, so that at no moment a job runs which nobody would end.
-    const kept = await KeeperLink.start(this.#mark, this.#p);
-    if (kept === null) throw unavailable();
-    this.#keeper = kept.keeper;
-    // The keeper can take seconds to come up.
-    if (signal.aborted) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
     const isPeakBound = limits.isPeakBound === true && this.#up === null;
@@ -416,8 +430,9 @@ class RunningJob {
       String(most),
       isPeakBound ? 'peak' : '',
     ];
+    const given = this.#job.input === undefined ? 'ignore' : 'pipe';
     const pipes: ('ignore' | 'pipe')[] =
-      this.#up === null ? ['ignore', 'pipe', 'ignore'] : ['pipe', 'pipe', 'pipe'];
+      this.#up === null ? [given, 'pipe', 'ignore'] : ['pipe', 'pipe', 'pipe'];
     const [program = SANDBOX, ...first] = this.#job.background === true ? BEHIND_OTHERS : [SANDBOX];
     const child = spawn(program, [...first, ...args], {
       ...{ cwd, detached: true },
@@ -432,13 +447,18 @@ class RunningJob {
       this.#gone(name === null ? code : name === 'SIGKILL' ? null : 128 + constants.signals[name]);
     });
     const ready = child.stdio[3] as Readable;
-    ready.once('data', () => this.#ready.resolve(true));
+    ready.once('data', () => {
+      this.#job.onStart?.();
+      this.#ready.resolve(true);
+    });
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
     if (isPeakBound) this.#told = text(child.stdio[4] as Readable).catch(() => '');
+    // One that reads nothing has closed it already.
+    child.stdin?.on('error', () => undefined);
     if (this.#up === null) this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
     // Whoever writes to one that has just gone would else end the daemon.
-    else for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on('error', () => undefined);
+    else for (const pipe of [child.stdout, child.stderr]) pipe?.on('error', () => undefined);
     return true;
   }
 
@@ -559,7 +579,8 @@ class RunningJob {
         await pause(clock, 100);
         left = await this.#keeper?.ask('look');
       }
-    }
+    } else if (this.#up === null)
+      this.#leftRunning = (await this.#keeper?.ask('look'))?.members.map((p) => p.name) ?? [];
     const end = await this.#keeper?.ask('end');
     if (end != null) return end.members.length === 0;
     return endByMark(this.#mark, this.#p);
@@ -586,6 +607,22 @@ async function askNew(mark: string, o: KeeperParts, ...orders: Order[]): Promise
 }
 
 /**
+ * The names of the folders of all jobs that run in this process, whichever runner has them. A look for what others left
+ * asks here at each folder, so a job that began after the look did is not taken for one of them.
+ */
+const AT_WORK = new Set<string>();
+/** From before its folder can be found until its end. */
+export async function atWorkIn<T>(folder: string, work: () => Promise<T>): Promise<T> {
+  const name = basename(folder);
+  AT_WORK.add(name);
+  try {
+    return await work();
+  } finally {
+    AT_WORK.delete(name);
+  }
+}
+
+/**
  * Ends what earlier jobs left, by the marks in their notes, and clears their folders away, for nobody has looked through
  * them for secrets. Answers the runs of which something is still alive. `atWork`: the names of the folders of jobs that
  * this daemon has in hand now; nothing here is about them.
@@ -598,7 +635,7 @@ export async function endLeftovers(
   const names = (path: string): Promise<string[]> => readdir(path).catch(() => []);
   for (const run of await names(workspaces))
     for (const job of await names(join(workspaces, run, 'jobs'))) {
-      if (o.atWork?.has(job) === true) continue;
+      if (AT_WORK.has(job) || o.atWork?.has(job) === true) continue;
       const folder = join(workspaces, run, 'jobs', job);
       try {
         const mark = markIn(join(folder, NOTE));

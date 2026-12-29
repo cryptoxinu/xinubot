@@ -6,6 +6,8 @@ import { registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { findServer, isInForce } from '../mcp/rows.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import { Owners } from '../gateway/owners.ts';
 import { mountBotPictures } from '../gateway/routes/bot-pictures.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
@@ -14,10 +16,13 @@ import { mountNewBots } from '../gateway/routes/new-bot.ts';
 import { mountProposals } from '../gateway/routes/proposals.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { pictureDesk } from '../pictures/desk.ts';
+import { switchedOff } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
 import { BotUpdates, type StarterOf, shippedStarter } from '../shipped/bots.ts';
 import { owedHolds } from '../scheduler/holds-owed.ts';
+import { stopLeft } from '../scheduler/left-behind.ts';
 import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
 import { registerFilePreview } from '../tools/files/previews.ts';
@@ -48,6 +53,7 @@ import { RECIPE_FORM } from './recipe.ts';
 import { RightsChange } from './rights-change.ts';
 import { Roster } from './roster.ts';
 import { requireRoom } from './rules-text.ts';
+import { BOT_PICTURE, forgetNotices, takeBack } from './said-picture.ts';
 import { seed } from './seed.ts';
 import { SpaceContexts } from './space-context.ts';
 import { readProviders, readSharing } from './space-files.ts';
@@ -181,9 +187,20 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   home.addCheck('spaces/*/sharing.yaml', readBy(readSharing));
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
   h.extend('devices', (d) => {
-    d.onRevoked((t) => stopRuns(t));
+    // The scheduler ends its private work, and holds what would begin again. A start without it does that later.
+    const endPrivate = (t: Tx): void => {
+      if (h.optional('holds') === null) stopLeft(t, { engine: () => h.port('engine') });
+    };
+    d.onRevoked((t, _, { approvalOnly, isDisowned = false }) => {
+      stopRuns(t);
+      if (!approvalOnly && !isDisowned) endPrivate(t);
+    });
     const holds = () => h.optional('holds') ?? owedHolds(clock);
-    d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
+    d.onDisowned((t, gone) => {
+      const lines = takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone);
+      endPrivate(t);
+      return lines;
+    });
   });
   h.extend('updates', (u) =>
     u.onAgain('bots', async (slugs) => {
@@ -251,16 +268,26 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   });
   tellSilence({ roster });
   onlyTheNewest({ signals: () => h.port('signals') });
+  const owners = new Owners(() => h);
   h.extend('toolRegistry', (r) =>
     r.register(
       botAdmin({
         draft,
+        async draw(blob) {
+          if ((await owners.port('helper')) === null) throw switchedOff('helper');
+          return pictureDesk(h, dir.blobs).desk.photo(blob);
+        },
         ...{ ...makers, store, blobs, redactor, repo: home, edits, proposals, policy },
         ...{ labels: () => h.port('labels'), workspace: () => h.port('workspace') },
       }),
     ),
   );
   registerBotAdminFacts();
+  onNoticeAction(BOT_PICTURE, (t, card, action, c) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
+    takeBack(t, card, (id) => ends.revert(t, id, { kind: 'owner', deviceId: c.deviceId }));
+    return 'final';
+  });
   promptParts({ store, home: repo, roster, models, tools, redactor, ready: () => h.need('bots') });
   const words = fileWords;
   mountBots({
@@ -375,6 +402,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       home.show();
       s.tx((t: Tx) => {
         reconcilePictures(t, blobs());
+        forgetNotices(t);
         seed(t, home, version());
         rights.copy(t, system);
         policy().offerAgain(t);

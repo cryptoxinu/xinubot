@@ -99,7 +99,16 @@ final class PeopleModel {
     _ asked: Asked, _ name: String, _ host: any StageHost
   ) async throws -> ListRead<PeopleAnswer> {
     try await host.readList(name, at: Date.now.millis) {
-      try PersonModel.decoded(await host.read(asked.path))
+      do {
+        return try PersonModel.decoded(await host.read(asked.path))
+      } catch DaemonError.refused(let body)
+        where body.code == .invalidArgument && asked.into != nil
+      {
+        // A Mac of before does not know the word `into`. Its people come without the name that would stand.
+        var plain = asked
+        plain.into = nil
+        return try PersonModel.decoded(await host.read(plain.path))
+      }
     }
   }
 
@@ -120,7 +129,7 @@ final class PersonModel {
     /// Who else they are.
     case picking
     case joining(KnownPerson)
-    case splitting(Set<KnownPerson.Handle>)
+    case splitting(Set<KnownPerson.Share>)
   }
 
   enum Done: Equatable {
@@ -129,7 +138,21 @@ final class PersonModel {
     case split(KnownPerson)
   }
 
-  /// The addresses that the owner has picked for a split, and the record of which they are.
+  /// Only a refusal from the Mac tells us that an edit was not saved.
+  enum Notice: Equatable {
+    case refreshed, notSaved
+
+    var words: String {
+      switch self {
+      case .refreshed:
+        "These details changed. Check the names, addresses and voice before you continue."
+      case .notSaved:
+        "Your edit was not saved because the details changed. Check the names, addresses and voice before trying again."
+      }
+    }
+  }
+
+  /// What the owner has picked for a split, and the record of which it is.
   struct Question: Equatable {
     let picked: [String]
     let state: String?
@@ -147,6 +170,18 @@ final class PersonModel {
     let of: Question
     /// Nil: a Mac of before cannot say it.
     let parts: EntityParts?
+    var usesFormerName = false
+
+    var former: EntityPart? {
+      guard let parts else { return nil }
+      return [parts.picked, parts.rest].first { $0.formerName != nil }
+    }
+
+    var fields: JSONObject {
+      var body: JSONObject = ["handles": .array(of.picked.map(JSONValue.string))]
+      if usesFormerName, let name = former?.formerName { body["useFormerName"] = .string(name) }
+      return body
+    }
   }
 
   private struct Held {
@@ -158,9 +193,17 @@ final class PersonModel {
   }
 
   let space: Slug
-  var step = Step.looking { didSet { if step != oldValue { hasChanged = false } } }
-  /// What the owner was deciding on is something else by now, and the page shows how it is.
-  private(set) var hasChanged = false
+  var step = Step.looking {
+    didSet {
+      if step != oldValue {
+        notice = nil
+        lastPreview = nil
+      }
+    }
+  }
+  private(set) var notice: Notice?
+  /// Whose name stands, of two that the owner gave.
+  private var kept: EntityId?
   private(set) var previewProblem: String?
   private var lastPreview: Preview?
   private var held: Held?
@@ -192,6 +235,7 @@ final class PersonModel {
   func letGo() {
     guard purges != host.purges else { return }
     (purges, held, step, done) = (host.purges, nil, .looking, nil)
+    notice = nil
     (lastPreview, previewProblem, isGone) = (nil, nil, false)
   }
 
@@ -238,23 +282,26 @@ final class PersonModel {
           return
         }
         step = .joining(theirs)
-        if isOther || theirs.state != other.state { hasChanged = true }
+        if isOther || theirs.state != other.state { notice = .refreshed }
       } else {
         step = .picking
       }
     case .splitting(let picked):
       step = Self.splitting(now, picked)
-      if isOther { hasChanged = true }
+      if isOther { notice = .refreshed }
       await readPreview()
     }
   }
 
-  private static func splitting(_ now: KnownPerson, _ picked: Set<KnownPerson.Handle>) -> Step {
-    now.handles.count > 1 ? .splitting(picked.intersection(now.handles)) : .looking
+  private static func splitting(_ now: KnownPerson, _ picked: Set<KnownPerson.Share>) -> Step {
+    now.shares.count > 1 ? .splitting(picked.intersection(now.shares)) : .looking
   }
 
   /// The Mac has done nothing, for these are not the records that the owner saw. The person of this page is the first of them.
   private func show(_ present: [KnownPerson], _ purges: Int) async {
+    defer {
+      if person != nil, host.purges == purges { notice = .notSaved }
+    }
     guard let now = present.first else { return await read() }
     take(now, purges)
     switch step {
@@ -267,22 +314,26 @@ final class PersonModel {
       step = Self.splitting(now, picked)
       await readPreview()
     }
-    if person != nil { hasChanged = true }
   }
 
   // MARK: What a split would make
 
-  /// Nil: none of the addresses are picked, or all of them.
+  /// Nil: nothing is picked, or all of it.
   var question: Question? {
     guard case .splitting(let picked) = step, let person, !picked.isEmpty,
-      picked.count < person.handles.count
+      picked.count < person.shares.count
     else { return nil }
     return Question(
-      picked: person.handles.filter(picked.contains).map(\.value), state: person.state)
+      picked: person.shares.filter(picked.contains).map(\.sent), state: person.state)
   }
 
   /// Only for what is picked now.
   var preview: Preview? { lastPreview?.of == question ? lastPreview : nil }
+
+  func toggleFormerName() {
+    guard preview?.former != nil else { return }
+    lastPreview?.usesFormerName.toggle()
+  }
 
   func readPreview() async {
     guard let question, preview == nil else { return }
@@ -308,26 +359,43 @@ final class PersonModel {
   /// Not before the owner could read what comes of it.
   var canSplit: Bool { preview != nil }
 
-  func toggle(_ handle: KnownPerson.Handle) {
+  func toggle(_ share: KnownPerson.Share) {
     guard case .splitting(let picked) = step else { return }
-    step = .splitting(picked.symmetricDifference([handle]))
+    step = .splitting(picked.symmetricDifference([share]))
+  }
+
+  /// Whose name the owner has picked, of the two before them.
+  var keptName: EntityId? {
+    guard case .joining(let other) = step, let person else { return nil }
+    return [person.entityId, other.entityId].first { $0 == kept }
+  }
+
+  func keepName(of one: EntityId) { kept = one }
+
+  /// Not before the owner has said which of their two names stands.
+  var canJoin: Bool {
+    guard case .joining(let other) = step else { return false }
+    return !other.asksForName || keptName != nil
   }
 
   func join() async throws {
-    guard case .joining(let other) = step, let person = fresh else { return }
+    guard canJoin, case .joining(let other) = step, let person = fresh else { return }
+    var fields: JSONObject = ["from": .string(other.entityId)]
+    if other.asksForName {
+      let name: EntityMergeRequest.Name = keptName == other.entityId ? .from : .into
+      fields["name"] = .string(name.rawValue)
+    }
     try await change {
-      let now = try await say(
-        "merge", ["from": .string(other.entityId)], of: [person, other])
+      let now = try await say("merge", fields, of: [person, other])
       take(now, purges)
       (step, done) = (.looking, .joined)
     }
   }
 
   func split() async throws {
-    guard canSplit, let question, let person = fresh else { return }
-    let values = question.picked.map(JSONValue.string)
+    guard let preview, let person = fresh else { return }
     try await change {
-      let other = try await say("split", ["handles": .array(values)], of: [person])
+      let other = try await say("split", preview.fields, of: [person])
       (step, done) = (.looking, .split(other))
       await read()
     }
@@ -363,7 +431,7 @@ final class PersonModel {
 
   private func change(_ work: @MainActor () async throws -> Void) async throws {
     guard !isBusy else { return }
-    (isBusy, done, hasChanged) = (true, nil, false)
+    (isBusy, done, notice) = (true, nil, nil)
     defer { isBusy = false }
     let asked = host.purges
     do { try await work() } catch DaemonError.refused(let body)
@@ -372,6 +440,7 @@ final class PersonModel {
       await show(Self.people(in: body), asked)
     } catch {
       // It may have happened all the same, so the page shows what is there.
+      lastPreview = nil
       await read()
       throw error
     }

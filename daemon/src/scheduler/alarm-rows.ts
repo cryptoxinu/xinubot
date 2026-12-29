@@ -2,6 +2,9 @@ import type { AlarmView } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { chainOf, rootOf } from './nags.ts';
+import { reminderOf } from './reminder-job.ts';
+import { findAutomation } from './rows.ts';
 
 export type AlarmState = AlarmView['state'];
 /** A row of `alarms`: the one phone that may sound this firing as a real alarm (R-641). */
@@ -44,11 +47,13 @@ export function putAlarm(t: Tx, a: AlarmRow, now: number): void {
   ]);
 }
 
+/** The reason beside `set`: no notice of that phone stands behind the alarm, so nobody relies on it alone. */
+export const BARE = 'bare';
 /**
  * Only what the phone itself has reported lets the others be silent. In every other state the usual reminder stands on all
  * devices, so that there is never a moment in which nobody rings.
  */
-const SOUNDS = `is_wanted = 1 AND state IN ('set', 'rang', 'stopped')
+const SOUNDS = `is_wanted = 1 AND (state IN ('rang', 'stopped') OR (state = 'set' AND reason IS NOT '${BARE}'))
   AND device_id IN (SELECT id FROM devices WHERE ${IN_HAND})`;
 
 /**
@@ -62,3 +67,25 @@ export function alarmed(r: Reader, deviceId: string): (f: { firingId: string; re
 }
 export const soundOf = (r: Reader, firingId: string): AlarmRow | null =>
   alarmsWhere(r, `firing_id = ? AND ${SOUNDS}`, [firingId])[0] ?? null;
+
+/**
+ * Whether the owner has answered what has come: done, put off or removed, there or in one that said it again. A card that only
+ * gave way to a newer one is no answer.
+ */
+export function isAnswered(r: Reader, firingId: string): boolean {
+  const id = reminderOf(firingId);
+  if (id === null) return false;
+  const chain = chainOf(r, id, rootOf(id.key));
+  const own = chain.find((o) => o.key === id.key);
+  // The clock has not brought it yet. It never will when the reminder is over.
+  if (own === undefined) return findAutomation(r, id)?.enabled !== true;
+  if (own.state === 'skipped') return true;
+  const states = r
+    .prepare(
+      `SELECT c.state FROM deliveries d JOIN cards c ON c.id = d.card_id
+       WHERE d.occurrence_id IN (SELECT value FROM json_each(?))`,
+    )
+    .all([JSON.stringify(chain.map((o) => o.id))])
+    .map((c) => String(c['state']));
+  return states.includes('resolved') && !states.includes('open');
+}

@@ -1,4 +1,4 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { NoticeAction, NoticeCard } from '@xinu/proto';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
@@ -14,6 +14,20 @@ export function resolve(t: Tx, cardId: string | null): void {
   if (cardId !== null && isOpen(t, cardId)) t.updateCard(cardId, { state: 'resolved', resolvedBy: null });
 }
 
+/** The open cards of this kind that tell of the tracker, the oldest first. */
+export const openOf = (
+  r: Reader,
+  { space, collection }: Pick<Link, 'space' | 'collection'>,
+  code: string,
+): string[] =>
+  r
+    .prepare(
+      `SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = ?
+         AND EXISTS (SELECT 1 FROM json_each(labels, '$.privateSources') s WHERE s.value = ?) ORDER BY rowid`,
+    )
+    .all([code, sourceOf({ space, slug: collection })])
+    .map((x) => String(x['id']));
+
 /**
  * Where the owner asked for the link, while that chat is there, else where notices of its space go. What a private chat had
  * asked for is told there alone, also when it was put away.
@@ -21,7 +35,14 @@ export function resolve(t: Tx, cardId: string | null): void {
 export function tell(
   t: Tx,
   link: Pick<Link, 'space' | 'collection' | 'threadId'> & Partial<Pick<Link, 'file'>>,
-  w: { code: string; text: string; actions: NoticeAction[]; isFromOutside?: true },
+  w: {
+    code: string;
+    text: string;
+    actions: NoticeAction[];
+    /** With the action `other`: what that button says. */
+    other?: NoticeCard['other'];
+    isFromOutside?: true;
+  },
 ): string | null {
   const { space, collection, threadId, file } = link;
   const isThere =
@@ -36,5 +57,9 @@ export function tell(
   const privateSources = [...from, sourceOf({ space, slug: collection })];
   const untrusted = w.isFromOutside === true;
   const labels = { ...NONE, spaces: [space], private: true, untrusted, privateSources };
-  return putNotice(t, { code: w.code, text: w.text, actions: w.actions, labels, threadId: at });
+  const { code, text, actions, other } = w;
+  return putNotice(t, {
+    ...{ code, text, actions, labels, threadId: at },
+    ...(other === undefined ? {} : { other }),
+  });
 }

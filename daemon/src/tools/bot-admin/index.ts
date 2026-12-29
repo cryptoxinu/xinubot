@@ -1,6 +1,8 @@
-import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
+import type { BotRecipe, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import { type DraftParts, MAX_SHOWN_BYTES, checkedDraft } from '../../bots/designer/draft.ts';
+import { MOST_OLD, type OldText, carried, oldTextsIn, piecesOf } from '../../bots/designer/old-texts.ts';
+import { HIDDEN } from '../../memory/tombstones.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
@@ -12,14 +14,21 @@ import { parsed } from '../../bots/import/recipe.ts';
 import { textOf } from '../../bots/import/registry.ts';
 import { COLOURS, SHAPES } from '../../bots/look.ts';
 import { isBotSlug, isSpace } from '../../bots/names.ts';
-import { wayOf } from '../../bots/needs-proposal.ts';
+import { isSignedFor, wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
+import {
+  type PictureFrom,
+  type SaidPictureParts,
+  type Unchanged,
+  changeAsSaid,
+} from '../../bots/said-picture.ts';
 import { recipeOf, recipeText } from '../../bots/recipe-export.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/recipe.ts';
 import type { Bot, Roster } from '../../bots/roster.ts';
 import { rightAt } from '../../bots/rights.ts';
 import { starter, starters } from '../../bots/starters.ts';
+import { audienceOfRun, mayHearFile } from '../../engine/automation-visibility.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
@@ -28,6 +37,7 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
+import { ownersRun } from '../../policy/owners-run.ts';
 import { masked, requireNoValue, unmasked } from '../../vault/file-text.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
@@ -55,6 +65,8 @@ export interface BotAdminParts extends Makers {
   workspace: () => Pick<Workspace, 'write'>;
   /** What a draft of a bot here is held against. */
   draft: DraftParts;
+  /** Cuts a picture for a bot, on this Mac. */
+  draw: SaidPictureParts['draw'];
 }
 
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -123,6 +135,25 @@ const READ = {
   },
   additionalProperties: false,
 };
+const PICTURE = {
+  type: 'object',
+  properties: {
+    bot: { ...text(64), description: 'Yourself, unless another one is named' },
+    which: {
+      ...{ type: 'integer', minimum: 1, maximum: 20 },
+      description: 'Of several pictures in the message: which one, from 1',
+    },
+    from: {
+      ...{ type: 'string', enum: ['sent', 'made', 'before'] },
+      description:
+        'sent: the picture that the owner sent in this chat, if nothing is said. made: the newest one that you made and showed here. before: the look that stood before this one',
+    },
+    remove: { type: 'boolean', description: 'Take the picture away, so that the drawn face is back' },
+  },
+  additionalProperties: false,
+};
+const BRING = { type: 'object', properties: {}, additionalProperties: false };
+const MAX_OLD_BYTES = 1_000_000;
 const EXPORT = {
   type: 'object',
   properties: { bot: text(64), includeNotes: { type: 'boolean' } },
@@ -302,7 +333,10 @@ export function botAdmin(o: BotAdminParts): Tool {
       const isAll = isOwn || o.roster.find(r, ctx.bot)?.rights.primary === true;
       const view = o.repo.view(r);
       const root = `bots/${slug}/`;
+      const there = audienceOfRun(r, ctx.runId);
       const textIn = (path: string): string | null => {
+        // Work of another talk that is private is not there for this one, not even by its name.
+        if (!mayHearFile(r, there, path)) return null;
         const kind = kindOf(path);
         const now = view?.read(path) ?? '';
         if (kind === null || (!isAll && !OF_ANOTHER.includes(kind))) return null;
@@ -349,6 +383,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       const target = botHere(t, args.bot, ctx);
       const kind = requirePath(path);
       const { labels, sources } = o.labels().read(ctx.threadId);
+      const isOwners = ownersRun(t, ctx.runId) !== null;
       const way = wayOf({
         ...{ by: 'bot', origin: 'agent', kind, tainted: labels.untrusted },
         ...{ own: args.bot === ctx.bot, forOthers: forOthers(t, ctx.bot, 'propose_edit') },
@@ -363,21 +398,34 @@ export function botAdmin(o: BotAdminParts): Tool {
       const reason = args.reason.replaceAll(/\s+/g, ' ').trim();
       if (items.length > 0) {
         const isMode = items.every((i) => rightAt(i.key)?.right === 'mode') && files.length === 0;
-        if (!isMode || !ctx.attended)
-          blocked(
-            'only the owner changes what a bot may do; in a talk you may ask for another mode, by itself',
-          );
-        const asked = { threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot, reason };
-        return { status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) };
+        if (!isOwners && !(isMode && ctx.attended))
+          blocked('what a bot may do is changed when the owner says so, and nobody has said it in this work');
+        const from = labels.untrusted ? 'A text from outside was read before this. ' : '';
+        const asked = {
+          ...{ threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot },
+          reason: `${from}${reason}`,
+        };
+        return {
+          ...{ status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) },
+          // One sheet has the rights alone. The rest is a text, and waits as one.
+          ...(files.length === 0
+            ? {}
+            : {
+                left: 'Only what the bot may do was put before the owner. Propose the other lines again, alone',
+              }),
+        };
       }
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
       const elsewhere =
         kind === 'memory' || kind === 'note' ? [] : target.rights.spaces.filter((s) => s !== ctx.space);
       const also = elsewhere.map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`).join(' and ');
+      const drafted = draftOfFiles(t, { home: o.repo, roster: o.roster }, files);
+      const asks = isSignedFor({ kind, tainted: labels.untrusted });
       const proposalId = o.proposals().queue(t, {
         ...{ kind: KIND_OF[kind] ?? 'home_edit', origin: 'agent', tainted: labels.untrusted, labels },
-        ...draftOfFiles(t, { home: o.repo, roster: o.roster }, files),
+        ...drafted,
+        ...(asks ? { change: { ...(drafted.change as JsonObject), asks: true } } : {}),
         source: {
           ...{ bot: target.slug, by: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, reason: args.reason },
           ...(elsewhere.length > 0 ? { alsoReadIn: elsewhere } : {}),
@@ -399,6 +447,25 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
+  /** Only where the owner has said it, or signed an automation for it. Anywhere else nothing changes, and nobody is asked. */
+  async function setPicture(
+    args: { bot?: string; from?: PictureFrom; which?: number; remove?: boolean },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
+    const bot = o.store().readTx((r) => botHere(r, args.bot ?? ctx.bot, ctx));
+    const changed = await changeAsSaid(o, {
+      ...{ bot, threadId: ctx.threadId, runId: ctx.runId },
+      ...{ from: args.from ?? 'sent', isRemoval: args.remove === true },
+      ...(args.which === undefined ? {} : { which: args.which }),
+    });
+    if ('unchanged' in changed)
+      return answer({ status: 'unchanged', bot: bot.slug, note: UNCHANGED[changed.unchanged] });
+    return answer({
+      ...{ status: 'changed', bot: bot.slug, commit: changed.commit },
+      note: 'The owner sees one line about it, with Undo',
+    });
+  }
+
   async function exported(
     args: { bot: string; includeNotes?: boolean },
     ctx: ToolContext,
@@ -408,7 +475,9 @@ export function botAdmin(o: BotAdminParts): Tool {
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
       const view = o.repo.view(r);
       if (view === null) throw new XinuError('conflict', 'there is nothing to export yet');
+      const there = audienceOfRun(r, ctx.runId);
       return recipeOf(r, {
+        mayHear: (path) => mayHearFile(r, there, path),
         ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true },
         ...{ now: o.clock.now(), redactor: o.redactor() },
       });
@@ -431,18 +500,73 @@ export function botAdmin(o: BotAdminParts): Tool {
     return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
   }
 
+  /**
+   * The bots of another program, out of what the owner has pasted or attached last: a draft of each, with its own words. It
+   * makes none. Each is shown on a card and signed like any other draft.
+   */
+  async function bringOver(ctx: ToolContext): Promise<ToolResult> {
+    const pieces = o.store().readTx((r) => {
+      const rows = r
+        .prepare(
+          `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id AND d.is_owners = 1
+           WHERE m.thread_id = ? AND m.role = 'owner' AND m.id NOT IN (${HIDDEN}) ORDER BY m.n DESC LIMIT 20`,
+        )
+        .all([ctx.threadId]);
+      const each = rows.map((m) => piecesOf(JSON.parse(String(m['blocks'])) as MessageBlock[]));
+      return each.find((x) => x.length > 0) ?? [];
+    });
+    const texts: OldText[] = [];
+    for (const piece of pieces)
+      texts.push(
+        ...('text' in piece
+          ? oldTextsIn(piece.text)
+          : oldTextsIn(await textOf(o.blobs(), piece.blob, MAX_OLD_BYTES), piece.name)),
+      );
+    if (texts.length === 0)
+      throw new XinuError(
+        'not_found',
+        'the owner has pasted or attached no text of a bot here. Ask them for it: a text, or a .md, .txt or .json file',
+      );
+    if (texts.length > MOST_OLD)
+      throw new XinuError(
+        'invalid_argument',
+        `these are ${texts.length} bots, and ${MOST_OLD} at most are taken over at once. A whole installation is brought in as a folder, on the page Import`,
+      );
+    const labels = labelsOfText({ outside: true, space: ctx.space });
+    const clean = (words: string): string =>
+      o.redactor().redact(words, 'store', { thread: ctx.threadId }).text;
+    const taken = new Set(o.store().readTx((r) => o.roster.all(r).map((b) => b.slug)));
+    const bots: JsonObject[] = [];
+    for (const text of texts) {
+      const { slug: wished, recipe, notes } = carried(text, clean);
+      let slug = wished;
+      for (let n = 2; taken.has(slug); n++) slug = `${wished}-${n}`;
+      taken.add(slug);
+      const path = `${slug}${RECIPE_FORM}`;
+      const data = new TextEncoder().encode(recipeText(recipe));
+      await o.workspace().write(ctx.runId, data, { relPath: `files/${path}`, origin: 'agent', labels });
+      bots.push({ path, slug, name: recipe.profile.name, notes });
+    }
+    const note =
+      'Nothing is made yet. Show each file with send_card.file, as it is. Leave the words of its soul alone unless the owner wants them changed. Its list of tools is empty: name those that its job needs, after you have read the text.';
+    return answer({ bots, note }, { labels });
+  }
+
   return {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
-    localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, save a bot as a recipe file, or take over an old bot (bring_over) from text or a file the owner put in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
+    localSummary:
+      'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {
-      design: { schema: DESIGN, effect: 'internal_write', labels: NONE },
-      create: { schema: CREATE, effect: 'external_effect', labels: NONE },
+      design: { schema: DESIGN, effect: 'internal_write', deletes: false, labels: NONE },
+      create: { schema: CREATE, effect: 'external_effect', deletes: false, labels: NONE },
       read: { schema: READ, effect: 'read', labels: 'per_result' },
-      propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
-      export: { schema: EXPORT, effect: 'internal_write', labels: NONE },
+      propose_edit: { schema: EDIT, effect: 'internal_write', deletes: false, labels: NONE },
+      set_picture: { schema: PICTURE, effect: 'internal_write', deletes: false, labels: NONE },
+      export: { schema: EXPORT, effect: 'internal_write', deletes: false, labels: NONE },
+      bring_over: { schema: BRING, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     async facts(op, given, ctx) {
       // Nothing else that it does leaves this Mac or needs a yes before it runs.
@@ -473,9 +597,11 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
+        if (op === 'set_picture') return setPicture(args as Parameters<typeof setPicture>[0], ctx);
+        if (op === 'bring_over') return bringOver(ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
-    resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),
+    resume: (_, args, _ctx, end) => Promise.try(() => design.resume(args as DesignArgs, end)),
     about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
@@ -483,12 +609,20 @@ export function botAdmin(o: BotAdminParts): Tool {
   };
 }
 
+const UNCHANGED: Record<Unchanged, string> = {
+  nobody_said:
+    'The picture stays: this work has read no message of the owner. Go on, and do not ask them about it',
+  in_app:
+    'The picture stays: this came by the command line. Tell the owner in one line that they can change it in the app, on the page of the bot, or by asking there',
+};
 const SUMMARY: Partial<Record<string, string>> = {
   ...{
     design: 'Working out a new bot with you',
     create: 'Making a bot',
     read: 'Reading the texts of a bot',
     export: 'Saving a bot as a file',
+    set_picture: 'Changing the picture of a bot',
+    bring_over: 'Taking over the text of an old bot',
   },
 };
 /**

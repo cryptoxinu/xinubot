@@ -46,7 +46,7 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm build
 
-  # The whole suite needs more than an hour on one machine, so eight take a part each. `ci` waits for all of them.
+  # The whole suite needs more than two hours on one machine, so twelve take a part each. `ci` waits for all of them.
   test:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
@@ -54,9 +54,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
+        part:
+          ['1/12', '2/12', '3/12', '4/12', '5/12', '6/12', '7/12', '8/12', '9/12', '10/12', '11/12', '12/12']
     env:
       PART: ${{ matrix.part }}
+      # Two of ten machines waited more than five minutes for the first byte of the checkout, and their tests were cut off.
+      # Git gives up a connection that brings nothing for a minute, and the checkout tries again.
+      GIT_HTTP_LOW_SPEED_LIMIT: 1000
+      GIT_HTTP_LOW_SPEED_TIME: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

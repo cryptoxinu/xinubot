@@ -9,11 +9,13 @@ import { CALENDAR_TOOL, calendarTool } from '../../tools/calendar/index.ts';
 import { registerCalendarPolicy } from '../../tools/calendar/policy.ts';
 import { dropSpent } from '../../tools/calendar/number.ts';
 import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
+import { forgetAudienceNotices } from '../../tools/contacts/said-audience.ts';
 import { registerBriefSection } from '../../scheduler/brief.ts';
 import { registerBehindKey, registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
+import type { ReadAudience } from '../../tools/contacts/audience-reader.ts';
 import type { ContactsConnector } from '../contacts/index.ts';
 import { mailOf } from '../contacts/who.ts';
 import { wireContacts } from '../contacts/wire.ts';
@@ -46,6 +48,8 @@ declare module '../../host.ts' {
 export function calendarModule(o: {
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
+  /** Only a test gives it: plays the model that reads whether the owner says who somebody is. */
+  readAudience?: ReadAudience;
 }): DaemonModule {
   let undo: CalendarUndo | null = null;
   return {
@@ -77,7 +81,10 @@ export function calendarModule(o: {
       const taking = new CalendarUndo({ clock, store, calendar, log: () => h.log });
       undo = taking;
 
-      const { contacts, people } = wireContacts(h, { http, mask });
+      const { contacts, people } = wireContacts(h, {
+        ...{ http, mask },
+        ...(o.readAudience === undefined ? {} : { readAudience: o.readAudience }),
+      });
 
       bringSuites(() => h.port('connections').ask);
       const parts = { clock, store, calendar, mask, caughtUp: () => undefined };
@@ -120,6 +127,7 @@ export function calendarModule(o: {
           h.store.tx((t) => {
             dropSpent(t, clock.now());
             dropStarts(t, clock.now());
+            forgetAudienceNotices(t);
           });
         }),
       );

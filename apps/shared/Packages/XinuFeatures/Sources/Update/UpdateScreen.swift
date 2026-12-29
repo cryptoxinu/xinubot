@@ -22,6 +22,8 @@ final class UpdateModel {
   private(set) var status: UpdateStatus?
   private(set) var features: [FeatureState] = []
   private var tryStatus: TryStatus?
+  /// How far a version is that the owner agreed to on the computer of another person.
+  private var ready: InstallationReady?
   private(set) var problem: String?
   private var taps = 0
   @ObservationIgnored private let stage: Stage
@@ -48,8 +50,12 @@ final class UpdateModel {
   }
 
   var look: UpdateLook {
-    .now(status, stage.host.link, releases: Self.releases, isPhone: Compat.deviceWord == "phone")
+    let look = UpdateLook.now(
+      status, stage.host.link, releases: Self.releases, isPhone: Compat.deviceWord == "phone")
+    guard let host = workspace?.hostedBy, stage.host.link.isLive else { return look }
+    return look.hosted(by: host, status, ready)
   }
+  private var workspace: Workspace? { stage.host as? Workspace }
 
   /// While the Mac waits for the owner's word it answers nothing of this.
   private var isAtWork: Bool { stage.host.link.isLive && !look.isBusy }
@@ -84,6 +90,11 @@ final class UpdateModel {
   func read() async {
     guard stage.host.isInSight, !Task.isCancelled else { return }
     if let now = try? await stage.host.updateStatus(), !Task.isCancelled { status = now }
+    if let workspace, workspace.hostedBy != nil, stage.host.link.isLive,
+      let now = try? await workspace.installation(), !Task.isCancelled
+    {
+      ready = now.ready
+    }
     if isAtWork, stage.host.isInSight, !Task.isCancelled,
       let now = try? await stage.host.features(), !Task.isCancelled
     {
@@ -108,7 +119,9 @@ final class UpdateModel {
     for looks in 1... {
       guard stage.host.isInSight, !Task.isCancelled else { return }
       await read()
-      let isMoving = status?.state.map(UpdateLook.isMoving) == true || tryOut(nil)?.isMoving == true
+      let isMoving =
+        status?.state.map(UpdateLook.isMoving) == true || tryOut(nil)?.isMoving == true
+        || ready?.state == .saving
       let mayMove = isMoving && looks < Self.quickLooks
       guard (try? await clock.sleep(for: mayMove ? Self.quick : Self.slow)) != nil else { return }
     }

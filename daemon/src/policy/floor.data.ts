@@ -32,6 +32,7 @@ export const FLOOR_CONDITIONS = {
   'floor.answers_invitation': 'This answers an invitation in your name.',
   'floor.leaves_list':
     'This asks a mailing list to take you off, and tells it that somebody reads this mailbox.',
+  'floor.house_guarded': 'This opens a way into your home, or switches on what heats.',
   'floor.whole_series': 'This makes, changes or deletes a whole series.',
   'floor.many_events': 'This is about more than 20 events at once.',
   'floor.no_way_back': 'This cannot be undone from here.',
@@ -40,6 +41,7 @@ export const FLOOR_CONDITIONS = {
   'floor.books_room': 'A room or a thing is booked with this event.',
   'floor.second_one': 'Nobody knows yet whether the first of these was made, and this makes one more.',
   'floor.text': 'This is a text message.',
+  'floor.text_signature': 'Open the app to sign this text.',
   'floor.errand': 'This is the last step of an errand on a site.',
   'floor.crossing': 'This would take something from one space to another.',
   'floor.earlier_copy': 'An earlier copy may have gone.',

@@ -6,40 +6,62 @@ import Testing
 @testable import Look
 
 @Suite struct AvatarTests {
-  /// A black picture has no light eyes. Its frame follows the very same pose as the ordinary face. The body of one that
-  /// is asleep is pale, as `DESIGN.md` says, so what counts as its frame is measured by its own body.
-  @MainActor @Test(arguments: AvatarState.allCases)
-  func thePictureFillsOnlyTheFrame(_ state: AvatarState) throws {
-    let face = BotFace(
-      slug: "mara", name: "Mara", shape: .egg, colour: .teal,
-      picture: String(repeating: "a", count: 64))
-    let black = try #require(ImageRenderer(content: Color.black.frame(width: 80, height: 40)).whole)
-    let pose = Pose.at(state, step: face.shape.step, time: 0.12)
-    func pixels(_ picture: Image?) throws -> [UInt8] {
-      let figure = AvatarFigure(
-        look: face, isAsleep: state == .asleep, pose: pose, picture: picture)
-      let content = figure.frame(width: 100, height: 100).environment(\.colorScheme, .light)
-      let rendered = try #require(ImageRenderer(content: content).whole)
-      let bytes = try #require(rendered.dataProvider?.data)
-      return Array(bytes as Data)
+  private static let teal = BotFace(
+    slug: "mara", name: "Mara", shape: .tent, colour: .teal,
+    picture: String(repeating: "a", count: 64))
+
+  /// Red, green, blue and how solid it is, for each of the pixels.
+  @MainActor private func pixels(_ state: AvatarState, _ side: Int, _ picture: Image?) throws
+    -> [UInt8]
+  {
+    let figure = AvatarFigure(Self.teal, state: state, picture: picture)
+      .frame(width: CGFloat(side), height: CGFloat(side))
+    let bytes = try #require(ImageRenderer(content: figure).whole?.dataProvider?.data) as Data
+    try #require(bytes.count == side * side * 4)
+    return Array(bytes)
+  }
+
+  @MainActor private func black() throws -> Image {
+    let drawn = ImageRenderer(content: Color.black.frame(width: 80, height: 40)).whole
+    return Image(decorative: try #require(drawn), scale: 1)
+  }
+
+  /// The tent has a point at its top and none of a circle's sides. A black picture has no light eyes.
+  @MainActor @Test func thePictureIsRoundWhateverTheShapeIs() throws {
+    let bytes = try pixels(.idle, 100, black())
+    func isSolid(_ x: Int, _ y: Int) -> Bool { bytes[(y * 100 + x) * 4 + 3] > 200 }
+    for (x, y) in [(50, 50), (50, 8), (50, 91), (8, 50), (91, 50), (22, 22), (77, 22)] {
+      #expect(isSolid(x, y), "\(x) \(y)")
     }
-    let actual = try pixels(Image(decorative: black, scale: 1))
-    let fallback = try pixels(nil)
-    let centre = (50 * 100 + 50) * 4
-    try #require(actual.count == 100 * 100 * 4 && fallback.count == actual.count)
-    #expect(actual[3] == 0 && actual[centre + 3] == 255)
-    let body = Int(fallback[centre + 3])
-    let wanted = state == .asleep ? (Tint.Part.asleep.light * 255).rounded() : 255
-    #expect(abs(body - Int(wanted)) <= 1 && fallback != actual)
-    var differs = 0
-    var light = 0
-    for pixel in stride(from: 0, to: actual.count, by: 4) {
-      if (actual[pixel + 3] > 127) != (Int(fallback[pixel + 3]) > body / 2) { differs += 1 }
-      if actual[pixel] > 8 || actual[pixel + 1] > 8 || actual[pixel + 2] > 8 { light += 1 }
+    for (x, y) in [(2, 2), (97, 2), (12, 12), (87, 12), (12, 87), (87, 87)] {
+      #expect(!isSolid(x, y), "\(x) \(y)")
     }
-    #expect(differs < 100)
+    let light = stride(from: 0, to: bytes.count, by: 4).count { bytes[$0] > 90 }
     #expect(light == 0)
-    if state != .idle { #expect(state.word != nil) }
+  }
+
+  /// A picture has no eyes that say what the bot does, so the ring says it, also in a header.
+  @MainActor @Test func everyStateOfAPictureCanBeToldFromTheOthers() throws {
+    let picture = try black()
+    let drawn = try AvatarState.allCases.map { ($0, try pixels($0, 28, picture)) }
+    for (place, one) in drawn.enumerated() {
+      for other in drawn.dropFirst(place + 1) {
+        let differing = stride(from: 0, to: one.1.count, by: 4).count { pixel in
+          (0..<4).contains { abs(Int(one.1[pixel + $0]) - Int(other.1[pixel + $0])) > 24 }
+        }
+        #expect(differing > 20, "\(one.0) and \(other.0): \(differing)")
+      }
+    }
+  }
+
+  /// The small copy is for small places. The drawn face has neither.
+  @MainActor @Test func aSmallPlaceAsksForTheSmallCopy() {
+    let (large, small) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
+    let face = BotFace(slug: "a", name: "A", picture: large, small: small)
+    #expect(Avatar(face, size: 48).pictureToLoad == small)
+    #expect(Avatar(face, size: 184).pictureToLoad == large)
+    #expect(Avatar(BotFace(slug: "a", name: "A", picture: large)).pictureToLoad == large)
+    #expect(Avatar(BotFace(slug: "a", name: "A", small: small)).pictureToLoad == nil)
   }
 
   @Test(arguments: AvatarShape.allCases) func aShapeFillsItsBoxAndHoldsItsEyes(shape: AvatarShape) {

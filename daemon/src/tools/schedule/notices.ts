@@ -10,6 +10,8 @@ import type { ToolContext } from '../types.ts';
 export const REMINDER_MADE = 'reminder_made';
 /** One that a bot thought of while it read something from outside. */
 export const REMINDER_UNASKED = 'reminder_unasked';
+/** From now on a kind of reminder is a real alarm, or is none any more. */
+export const ALARM_KIND = 'alarm_kind';
 export const AUTOMATION_STOPPED = 'automation_stopped';
 /** A bot has put another version in force, or switched one on again, while it read something from outside. */
 export const AUTOMATION_REPLACED = 'automation_replaced';
@@ -61,17 +63,22 @@ type Where = { ctx: Pick<ToolContext, 'threadId' | 'runId'>; labels: Labels };
 
 /**
  * The line of ours that says when it comes and what it will say, with Undo (rule 48, R-689). From outside text it says what
- * was being read. `text`: that of the reminder, so that the owner sees at once what was taken for it.
+ * was being read. `isOrdered`: an alarm, in work that the owner ordered by a message or by signing the routine.
  */
 export function tellMade(
   t: Tx,
   clock: Clock,
   made: ReminderAnswer,
-  o: Where & { text: Json | undefined; source?: string },
+  o: Where & { text: Json | undefined; source?: string; isOrdered?: boolean },
 ): void {
-  const isUnasked = o.source !== undefined;
+  const isUnasked = o.source !== undefined && o.isOrdered !== true;
   const line = typeof o.text === 'string' ? `${made.line} It says: “${o.text.trim()}”.` : made.line;
-  const text = isUnasked ? `${line} Nobody asked for it: it was made while reading ${o.source}.` : line;
+  const text =
+    o.source === undefined
+      ? line
+      : isUnasked
+        ? `${line} Nobody asked for it: it was made while reading ${o.source}.`
+        : `${line} It was made while reading ${o.source}.`;
   const card = putNotice(t, {
     ...{ code: isUnasked ? REMINDER_UNASKED : REMINDER_MADE, text },
     ...(made.other === undefined
@@ -81,6 +88,36 @@ export function tellMade(
   });
   remember(t, clock, made, card);
   if (made.other !== undefined) rememberOther(t, clock, made, card, { change: made.other.change });
+}
+/** What Undo needs of the line about a kind: the very order, to be turned round. */
+export interface KindKept {
+  kind: string;
+  on: boolean;
+  runId: string;
+}
+export function tellKind(
+  t: Tx,
+  clock: Clock,
+  { kind, on, ctx, labels }: Where & Omit<KindKept, 'runId'>,
+): void {
+  const card = putNotice(t, {
+    code: ALARM_KIND,
+    text: on
+      ? `From now on reminders for “${kind}” are real alarms.`
+      : `Reminders for “${kind}” are usual ones again.`,
+    ...{ actions: ['undo', 'ack'], threadId: ctx.threadId, runId: ctx.runId, labels },
+  });
+  if (card === null) return;
+  const kept: KindKept = { kind, on, runId: ctx.runId };
+  t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
+    ...[ALARM_KIND, stream(card), JSON.stringify(kept), clock.now()],
+  ]);
+}
+export function kindBehind(t: Tx, cardId: string): KindKept | null {
+  const row = t
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([ALARM_KIND, stream(cardId)]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as KindKept);
 }
 type About = Where & { s: AutomationId; name: string };
 const DONE = {

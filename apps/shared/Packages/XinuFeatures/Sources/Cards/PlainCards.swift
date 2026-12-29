@@ -18,27 +18,38 @@ public enum TextModule: CardModule {
 
   public static func actions(_ model: TextCard, _ status: CardStatus) -> [CardAction] { [] }
 
-  public static func row(_ model: TextCard, _ context: CardContext) -> some View {
-    words(of: model) { MarkdownView($0, limit: blocksInThread, more: context.open) }
-  }
-
-  public static func detail(_ model: TextCard, _ context: CardContext) -> some View {
-    words(of: model) { MarkdownView($0) }
-  }
-
   @ViewBuilder
-  private static func words(
-    of model: TextCard, _ drawn: (String) -> MarkdownView
-  ) -> some View {
-    if model.markdown.allSatisfy(\.isWhitespace) {
+  public static func row(_ model: TextCard, _ context: CardContext) -> some View {
+    if model.isBlank {
       nothing
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        drawn(model.markdown)
-        if let words = model.wordsForNotes { SaveInNotes(words: words) }
+        MarkdownView(model.markdown, limit: blocksInThread, more: context.open)
+          .contextMenu { menu(model) }
+        if let words = model.wordsForNotes { NotesPill(words: words) }
       }
     }
   }
+
+  @ViewBuilder
+  public static func detail(_ model: TextCard, _ context: CardContext) -> some View {
+    if model.isBlank {
+      nothing
+    } else {
+      VStack(alignment: .leading, spacing: Space.m) {
+        MarkdownView(model.markdown)
+        if let words = model.wordsForNotes {
+          NotesPill(words: words)
+        } else {
+          SaveInNotes(words: model.markdown)
+            .buttonStyle(RowStyle()).font(Letters.small.medium).foregroundStyle(Tint.ink)
+        }
+      }
+    }
+  }
+
+  /// The words are the bot's, as in a message, so the same way out is there.
+  @MainActor static func menu(_ model: TextCard) -> some View { SaveInNotes(words: model.markdown) }
 
   private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
 }
@@ -46,11 +57,12 @@ public enum TextModule: CardModule {
 extension TextCard {
   /// Share the original text, including anything beyond the thread's preview.
   var wordsForNotes: String? { saveIn == .notes ? markdown : nil }
+  fileprivate var isBlank: Bool { markdown.allSatisfy(\.isWhitespace) }
 }
 
-/// Bots write nothing in Notes (R-640). The owner saves it with the share sheet, and nobody tells the app whether they did,
+/// On a card that a bot made for Notes. Bots write nothing there (R-640). The owner saves it with the share sheet, and nobody tells the app whether they did,
 /// so nothing here says that it was saved.
-private struct SaveInNotes: View {
+private struct NotesPill: View {
   let words: String
 
   var body: some View {

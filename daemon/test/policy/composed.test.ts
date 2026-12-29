@@ -84,6 +84,24 @@ test('address.composed', async (t) => {
     assert.deepEqual([p.cards('approval'), p.events('approval.requested')], [[], []]);
   });
 
+  await t.test('an act that the owner signs with its whole address asks', async (t) => {
+    const { p, judge } = await named(t, 'Look at shop.example for me');
+    const use = (risks: Call['risks']): Call =>
+      open(`${OTHER}/${a(200)}`, { effect: 'external_effect', risks });
+    for (const mode of ['ask', 'run_everything']) {
+      forget(p);
+      assert.equal(said(await judge(use([]), BOTH, { mode })), 'tight.use_search');
+      const d = await judge(use(['credential_release']), BOTH, { mode });
+      assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
+      assert.ok(ruleIds(d).includes('floor.credential_release'));
+      // Another reason to sign is no such act, and what is hidden in an address stays a block.
+      assert.equal(said(await judge(use(['new_bot']), BOTH, { mode })), 'tight.use_search');
+      const hidden = use(['credential_release']);
+      if (hidden.address !== undefined) hidden.address.masked = true;
+      assert.equal(said(await judge(hidden, BOTH, { mode })), 'tight.address');
+    }
+  });
+
   await t.test('the parts count together', async (t) => {
     const { p, judge } = await named(t, 'Look at shop.example for me');
     const answer = async (
@@ -310,6 +328,44 @@ test('address.composed', async (t) => {
     ]);
     assert.ok(!JSON.stringify(everything).includes(secret));
   });
+});
+
+test('place.kept: in a talk that holds what lies around the owner, they see what the bot wrote itself', async (t) => {
+  const AROUND: Labels = { ...BOTH, privateSources: ['owner_place'] };
+  const WITH_MAIL: Labels = { ...BOTH, privateSources: ['mail:box', 'owner_place'] };
+  const { p, judge } = await named(t, 'Look at shop.example for me');
+  for (const mode of ['ask', 'run_everything'])
+    for (const more of [{}, reader]) {
+      forget(p);
+      const at = (url: string, given: 'unchanged' | 'site' | 'none', labels = AROUND) =>
+        judge(open(url, { given, ...more }), labels, { mode });
+      for (const given of ['site', 'none'] as const) {
+        const d = await at(`${OTHER}/${a(5)}`, given);
+        assert.deepEqual([d.answer, ruleIds(d).at(-1), d.choices], ['ask', 'tight.place', ['once', 'deny']]);
+      }
+      assert.equal(said(await at(`${OTHER}/${a(5)}`, 'unchanged')), 'allow', 'as a source gave it');
+      assert.equal(said(await at(`${OTHER}/`, 'site')), 'allow', 'nothing in it is of the bot');
+      assert.equal(said(await at(`${NAMED}/${a(128)}`, 'none')), 'allow', 'the owner named that site');
+      assert.equal(said(await at(`${NAMED}/${a(129)}`, 'none')), 'ask');
+      assert.equal(said(await at(`${NAMED}/${a(5)}`, 'none', WITH_MAIL)), 'ask');
+    }
+
+  const search = (more: Partial<Call>): Call => ({
+    ...{ ...read(), tool: 'fixture_search', operation: 'search', target: { query: 'x' } },
+    ...{ sink: { kind: 'listed_search', names: 'a search provider', query: 'x' }, ...more },
+  });
+  for (const mode of ['ask', 'run_everything']) {
+    assert.equal((await judge(search({ tellsPlace: false }), AROUND, { mode })).answer, 'allow');
+    for (const more of [{ tellsPlace: true }, {}]) {
+      const d = await judge(search(more), AROUND, { mode });
+      assert.deepEqual([d.answer, ruleIds(d).at(-1), d.choices], ['ask', 'tight.place', ['once', 'deny']]);
+      assert.equal(
+        (await judge(search(more), BOTH, { mode })).answer,
+        'allow',
+        'any other search never asks',
+      );
+    }
+  }
 });
 
 test('address.named', async (t) => {

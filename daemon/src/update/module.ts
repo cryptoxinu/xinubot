@@ -4,6 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import { offAfterRescue } from '../features/after-rescue.ts';
 import { keepOffWhen } from '../features/switches.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { requireOwn } from '../installation/offered.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { Http } from '../web/http.ts';
@@ -116,6 +117,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       mountUpdate(
         () => updates,
         () => host.settled(['update']),
+        () => requireOwn(host),
         (r) => ({ ...host.optional('botUpdates')?.said(r), ...upkeepIn(host) }),
       );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
@@ -163,16 +165,22 @@ function upkeepIn(host: Host): Pick<UpdateStatus, 'upkeep'> {
 
 /**
  * `settled`: what the last process left has been seen to. Before that the page would show its last word, and a new journal
- * would be taken for an old one. While all is paused the gateway does not wait for this by itself.
+ * would be taken for an old one. While all is paused the gateway does not wait for this by itself. `own`: throws where
+ * the computer is another person's.
  */
 function mountUpdate(
   updates: () => Updates,
   settled: () => Promise<unknown>,
+  own: () => void,
   others: (r: Reader) => Pick<UpdateStatus, 'news' | 'bots' | 'upkeep'>,
 ): void {
   const prepare = async (): Promise<void> => {
     await settled();
     await updates().see();
+  };
+  const ownOnly = (): Promise<void> => {
+    own();
+    return prepare();
   };
   mount<RouteInput, UpdateStatus>('GET /update', {
     async prepare() {
@@ -182,7 +190,7 @@ function mountUpdate(
     handle: (t) => ({ status: 200, response: { ...updates().status(t), ...others(t) } }),
   });
   mount<RouteInput<SignedOperation>, { started: true }>('POST /update/start', {
-    prepare,
+    prepare: ownOnly,
     handle(t, { body }, c) {
       if (c.signed?.kind !== 'release') throw new TypeError('the gateway let another body through');
       updates().accept(t, c.signed, body.authority);
@@ -190,7 +198,7 @@ function mountUpdate(
     },
   });
   mount<RouteInput<SignedOperation>, { started: true }>('POST /update/back', {
-    prepare,
+    prepare: ownOnly,
     handle(t, { body }, c) {
       if (c.signed?.kind !== 'rollback') throw new TypeError('the gateway let another body through');
       updates().acceptBack(t, c.signed, body.authority);

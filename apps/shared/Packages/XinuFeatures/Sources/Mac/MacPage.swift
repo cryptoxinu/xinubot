@@ -20,7 +20,7 @@ struct MacPage: View {
 
   var body: some View {
     let trouble = LinkWords(workspace)
-    SidePage(Self.title, id: "mac") {
+    SidePage(workspace.hostedBy == nil ? Self.title : "Your bot’s computer", id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)
         if trouble == nil { DateRows(dates: soon, now: workspace.now(), isSoon: true, go: go) }
@@ -28,15 +28,23 @@ struct MacPage: View {
         PageCards {
           PageCard(
             "checklist", "Set up",
-            line: roster.setUp.next.map { SetUpWords($0).title } ?? "Done", id: "mac.setup"
+            line: roster.setUp.next.map { SetUpWords($0, host: workspace.hostedBy).title }
+              ?? "Done", id: "mac.setup"
           ) { go(.setUp) }
           PageCard("checkmark.shield", "Rules", line: waiting, id: "mac.waiting") { go(.waiting) }
-          PageCard("list.bullet", "What was done", line: "The log of your Mac", id: "mac.log") {
+          PageCard(
+            "list.bullet", "What was done",
+            line: workspace.hostedBy == nil ? "The log of your Mac" : "The log of your bot",
+            id: "mac.log"
+          ) {
             go(.log)
           }
-          PageCard(
-            "powerplug", "Leave it alone", line: "Power, sleep and a restart", id: "mac.host"
-          ) { go(.surface(HostSurface.page)) }
+          // Power and restarts are for whoever runs the computer.
+          if workspace.hostedBy == nil {
+            PageCard(
+              "powerplug", "Leave it alone", line: "Power, sleep and a restart", id: "mac.host"
+            ) { go(.surface(HostSurface.page)) }
+          }
           PageCard(
             "iphone", "Devices", line: "Who may read and approve", id: "mac.devices"
           ) { go(.device) }
@@ -94,29 +102,38 @@ struct MacPage: View {
     } else if health.value == nil {
       Hero(
         face, state: .waiting, title: Text(health.problem == nil ? "One moment" : "No answer"),
-        line: Text(verbatim: health.problem ?? "Your Mac says how it is."))
+        line: Text(
+          verbatim:
+            health.problem
+            ?? (workspace.hostedBy == nil ? "Your Mac says how it is." : "Your bot says how it is.")
+        ))
     } else if faults.isEmpty {
       Hero(
         face, state: .done, title: Text("Everything works"),
         line: Text(
-          Compat.isPhone
+          Compat.isPhone && workspace.hostedBy == nil
             ? "Your Mac is connected, and what you see here is up to date."
             : "Your bots are connected, and what you see here is up to date."))
     } else if let disk = faults.first(where: { $0.id == "disk" }) {
       Hero(
-        face, state: .needs, title: Text("Your Mac needs room"),
+        face, state: .needs,
+        title: Text(workspace.hostedBy == nil ? "Your Mac needs room" : "Your bot needs room"),
         line: Text(verbatim: disk.line ?? ""))
     } else {
       Hero(
         face, state: .needs,
-        title: Text(faults.contains(where: \.needsMac) ? "Your Mac needs you" : "Something is off"),
+        title: Text(
+          faults.contains(where: \.needsMac) && workspace.hostedBy == nil
+            ? "Your Mac needs you" : "Something is off"),
         line: Text("The rest works."))
     }
   }
 
   // MARK: Its parts
 
-  private var lines: [HealthLine] { (health.value?.components ?? []).map(HealthLine.init) }
+  private var lines: [HealthLine] {
+    (health.value?.components ?? []).map { HealthLine($0, host: workspace.hostedBy) }
+  }
   private var faults: [HealthLine] { lines.filter { !$0.isFine && !$0.isOpen } }
 
   /// Those that need something within two weeks stand first on the page, the next one on top.
@@ -126,7 +143,9 @@ struct MacPage: View {
 
   private var parts: some View {
     VStack(alignment: .leading, spacing: 0) {
-      group("Needs you at the Mac", faults.filter(\.needsMac), "display")
+      group(
+        workspace.hostedBy.map { "Needs \($0)" } ?? "Needs you at the Mac",
+        faults.filter(\.needsMac), "display")
       group("Off right now", faults.filter { !$0.needsMac }, "exclamationmark.circle")
       group("Not known yet", lines.filter(\.isOpen), "questionmark.circle")
       DateRows(dates: later, now: workspace.now(), isSoon: false, go: go)

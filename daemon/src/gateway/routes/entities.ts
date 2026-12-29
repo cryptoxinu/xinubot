@@ -27,26 +27,34 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 const idOf = (q: RouteInput): string => q.params['id'] ?? '';
 const fieldsOf = (p: PersonPart): Omit<EntityPart, 'entityId'> => ({
   ...{ name: p.name, audience: p.audience, audienceConfirmed: p.audienceConfirmed, voicePin: p.voicePin },
-  handles: p.handles.map(({ kind, value, accountId }) => ({
+  handles: p.handles.map(({ kind, value, accountId, old, source }) => ({
     ...{ kind, value },
     ...(accountId === undefined ? {} : { accountId }),
+    ...(source === undefined ? {} : { from: source }),
+    ...(old === undefined ? {} : { old }),
   })),
 });
 /** `state`: what the owner sees of them, to be named when they say something of it. */
 const shown = (r: Reader, people: People, all: readonly Person[], into?: string): EntityPerson[] => {
-  const states = people.states(r, all);
+  const seen = people.shown(r, all);
   const ids = all.map((p) => p.entityId);
   const names = namesOf(r, ids, into);
-  return all.map((p) => ({
-    kind: 'person',
-    ...{ entityId: p.entityId, state: states.get(p.entityId) ?? '' },
-    ...fieldsOf(p),
-    ...names(p.entityId),
-  }));
+  return all.map((p) => {
+    const { state = '', handles = p.handles, bare = [] } = seen.get(p.entityId) ?? {};
+    return {
+      kind: 'person',
+      ...{ entityId: p.entityId, state },
+      ...fieldsOf({ ...p, handles: [...handles] }),
+      ...names(p.entityId),
+      ...(bare.length === 0 ? {} : { withoutAddress: [...bare] }),
+    };
+  });
 };
 const partFrom = (p: PersonPart): EntityPart => ({
   ...(p.entityId === null ? {} : { entityId: p.entityId }),
+  ...(p.formerName === undefined ? {} : { formerName: p.formerName }),
   ...fieldsOf(p),
+  ...(p.isUnsure === true ? { isUnsure: true } : {}),
 });
 
 /**
@@ -105,8 +113,12 @@ export function mountEntities(o: EntityRoutes): void {
     handle(t, q) {
       if (idOf(q) === q.body.from)
         throw new XinuError('invalid_argument', 'these are the same already', { field: 'from' });
-      asSeen(t, o.people(), [idOf(q), q.body.from], q.body.seen);
-      return ok(one(t, o.people().merge(t, idOf(q), q.body.from, 'owner')));
+      const { from, seen, name } = q.body;
+      asSeen(t, o.people(), [idOf(q), from], seen);
+      // An app of before CHANGES 1320 cannot say it, and is served as it was.
+      if (seen !== undefined && name === undefined && o.people().haveTwoNames(t, idOf(q), from))
+        throw new XinuError('invalid_argument', 'say which of the two names stands', { field: 'name' });
+      return ok(one(t, o.people().merge(t, idOf(q), from, 'owner', name)));
     },
   });
   mount<RouteInput<unknown, EntityPartsQuery>, EntityParts>('GET /entities/{id}/parts', {
@@ -117,8 +129,11 @@ export function mountEntities(o: EntityRoutes): void {
   });
   mount<RouteInput<EntitySplitRequest>, EntityPerson>('POST /entities/{id}/split', {
     handle(t, q) {
-      asSeen(t, o.people(), [idOf(q)], q.body.seen);
-      return ok(one(t, o.people().split(t, idOf(q), q.body.handles.map(handleFrom))));
+      const { seen, handles, useFormerName } = q.body;
+      if (useFormerName !== undefined && seen === undefined)
+        throw new XinuError('invalid_argument', 'say which record was shown', { field: 'seen' });
+      asSeen(t, o.people(), [idOf(q)], seen);
+      return ok(one(t, o.people().split(t, idOf(q), handles.map(handleFrom), useFormerName)));
     },
   });
   mount<RouteInput<EntityVoiceRequest>, EntityPerson>('POST /entities/{id}/voice', {

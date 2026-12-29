@@ -1,3 +1,4 @@
+import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Reader, isOwnersTurn, shownAt } from './rows.ts';
@@ -66,13 +67,15 @@ interface Asked {
   answer: unknown;
   isOwners: boolean;
 }
-const IS_ASKED = `c.kind = 'question' AND c.created_by = 'engine' AND json_extract(c.body, '$.options[0]') = '${GO_ON}'`;
-/** A bot's own question can look the same, but the engine did not make it. */
+/** The card `c` asks whether a run shall go on. The question at the end of a task offers "Go on" too, but not "Stop". */
+export const IS_ASKED = `c.kind = 'question' AND c.created_by = 'engine'
+  AND json_extract(c.body, '$.options[0]') = '${GO_ON}' AND json_extract(c.body, '$.options[1]') = '${STOP}'`;
 const ASKED = `SELECT c.id, c.state, json_extract(c.body, '$.answer') AS answer,
     c.resolved_by IS NOT NULL AND ${isOwners('c.resolved_by')} AS is_owners
-  FROM cards c WHERE c.run_id = ? AND ${IS_ASKED} ORDER BY c.rowid DESC LIMIT 1`;
-function askedOf(t: Reader, runId: string): Asked | null {
-  const row = t.prepare(ASKED).get([runId]);
+  FROM cards c WHERE c.id = ? AND ${IS_ASKED}`;
+/** The card that a wait names: another one of the same run says nothing on it. */
+function askedOn(t: Reader, cardId: string): Asked | null {
+  const row = t.prepare(ASKED).get([cardId]);
   if (row === undefined) return null;
   return {
     ...{ id: String(row['id']), state: String(row['state']) },
@@ -82,14 +85,24 @@ function askedOf(t: Reader, runId: string): Asked | null {
 
 /** Asks once whether the run shall go on, and gives the card. */
 export function askToGoOn(t: Tx, run: Run, when: string): string {
-  const asked = askedOf(t, run.id);
-  if (asked?.state === 'open') return asked.id;
-  return t.putCard({
-    ...{ kind: 'question', threadId: run.threadId, runId: run.id, createdBy: 'engine', labels: NONE },
-    body: {
-      prompt: `I was interrupted ${when}. Shall I go on?`,
-      ...{ options: [GO_ON, STOP], allowFreeText: false },
-    },
+  const open = t
+    .prepare(`SELECT c.id FROM cards c WHERE c.run_id = ? AND c.state = 'open' AND ${IS_ASKED}`)
+    .get([run.id]);
+  if (open !== undefined) return String(open['id']);
+  return putQuestion(t, {
+    ...{ kind: AFTER_BREAK, asks: run.id, threadId: run.threadId, runId: run.id, labels: NONE },
+    ...{ prompt: `I was interrupted ${when}. Shall I go on?`, options: [GO_ON, STOP] },
+  });
+}
+const AFTER_BREAK = 'after_break';
+/** In `wire`. The run itself waits for the answer, so nothing is asked any more once it has ended. */
+export function onAfterBreak(): void {
+  onQuestion(AFTER_BREAK, {
+    over: (r, { runId, answer }) =>
+      answer === STOP ||
+      r.prepare('SELECT 1 AS n FROM runs WHERE id = ? AND ended_at IS NULL').get([runId]) !== undefined
+        ? null
+        : 'That work has ended, so I did not go on with it. Say it once more if you still want it.',
   });
 }
 
@@ -99,8 +112,8 @@ export const isAskedToGoOn = (t: Reader, w: { needs: string; ref: string }): boo
   t.prepare(`SELECT 1 AS n FROM cards c WHERE c.id = ? AND ${IS_ASKED}`).get([w.ref]) !== undefined;
 
 /** What ends that wait. A message that lay unread before the card is no answer to it. */
-export function goOnEnd(t: Reader, run: Run): ResumedBy | null {
-  const asked = askedOf(t, run.id);
+export function goOnEnd(t: Reader, run: Run, cardId: string): ResumedBy | null {
+  const asked = askedOn(t, cardId);
   if (asked === null) return 'expired';
   const later = t
     .prepare(
@@ -115,8 +128,13 @@ export function goOnEnd(t: Reader, run: Run): ResumedBy | null {
 }
 
 /** What the owner has said to it. Without a "Stop" it goes on, and with the plan only at a word of theirs. */
-export function wordToGoOn(t: Tx, run: Run, by: ResumedBy, now: number): 'stop' | Run['lane'] {
-  const asked = askedOf(t, run.id);
+export function wordToGoOn(
+  t: Tx,
+  run: Run,
+  o: { cardId: string; by: ResumedBy; now: number },
+): 'stop' | Run['lane'] {
+  const { by, now } = o;
+  const asked = askedOn(t, o.cardId);
   if (by === 'answer' && (asked?.answer === STOP || asked?.state === 'dismissed')) return 'stop';
   if (asked?.state === 'open') t.updateCard(asked.id, { state: 'superseded' });
   if (by === 'answer') return asked?.isOwners === true && asked.answer === GO_ON ? 'runtime' : 'native';

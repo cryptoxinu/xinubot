@@ -30,19 +30,30 @@ export const pathIn = (all: string): string =>
   /in\/[\w.-]+\.(?:xlsx|csv|pdf)/.exec(all)?.[0] ?? assert.fail(all.slice(-500));
 
 /** The owner sends a message with a file from the phone. Gives its run. */
-export async function sends(
+export const sends = (phone: ScriptedDevice, threadId: string, text: string, name: string, bytes: Buffer) =>
+  sendsAll(phone, threadId, text, [[name, bytes]]);
+/** The same with several files. */
+export async function sendsAll(
   phone: ScriptedDevice,
   threadId: string,
   text: string,
-  name: string,
-  bytes: Buffer,
-) {
-  const kept = await phone.raw('POST', '/blobs', new Uint8Array(bytes), {
-    headers: { 'content-type': 'application/octet-stream' },
-  });
-  const { sha256: blob } = kept.body as { sha256: string };
-  const file = { type: 'attachment', blob, name, mediaType: 'application/octet-stream', size: bytes.length };
-  const blocks = [...typed(text), { ...file, inputKind: 'attached' }] as unknown as Json;
-  const { runId } = await phone.change('POST', `/threads/${threadId}/messages`, { blocks });
+  files: readonly (readonly [name: string, bytes: Buffer])[],
+): Promise<string> {
+  const blocks: unknown[] = [...typed(text)];
+  for (const [name, bytes] of files) {
+    const kept = await phone.raw('POST', '/blobs', new Uint8Array(bytes), {
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    const { sha256: blob } = kept.body as { sha256: string };
+    const file = {
+      type: 'attachment',
+      blob,
+      name,
+      mediaType: 'application/octet-stream',
+      size: bytes.length,
+    };
+    blocks.push({ ...file, inputKind: 'attached' });
+  }
+  const { runId } = await phone.change('POST', `/threads/${threadId}/messages`, { blocks: blocks as Json });
   return runId as string;
 }

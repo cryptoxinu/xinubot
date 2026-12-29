@@ -34,20 +34,20 @@ export function originOf(cause: RunCause | undefined, parent?: { origin: RunOrig
 
 /**
  * The one writer of `runs.origin`, in the transaction that makes the run. What stands above it is read from its own row:
- * its parent, or the run whose order it takes up again. One whose row is gone vouches for nothing.
+ * its parent, or the run whose order it takes up again. One whose row is gone vouches for nothing. How far that one had read
+ * by now is kept with it, as it goes on reading.
  */
 export function writeOrigin(t: Pick<Tx, 'prepare'>, runId: string, cause?: RunCause): void {
   const row = t
     .prepare(
-      `SELECT a.origin, coalesce(r.parent_id, nullif(r.root_id, r.id)) AS above FROM runs r
+      `SELECT a.origin, a.input_seq, coalesce(r.parent_id, nullif(r.root_id, r.id)) AS above FROM runs r
        LEFT JOIN runs a ON a.id = coalesce(r.parent_id, nullif(r.root_id, r.id)) WHERE r.id = ?`,
     )
     .get([runId]);
   const isBelow = row === undefined || row['above'] !== null;
   const above = { origin: (row?.['origin'] ?? 'other') as RunOrigin };
-  t.prepare('UPDATE runs SET origin = ?, is_origin_said = 1 WHERE id = ?').run([
-    originOf(cause, isBelow ? above : undefined),
-    runId,
+  t.prepare('UPDATE runs SET origin = ?, is_origin_said = 1, above_read_to = ? WHERE id = ?').run([
+    ...[originOf(cause, isBelow ? above : undefined), row?.['input_seq'] ?? null, runId],
   ]);
 }
 

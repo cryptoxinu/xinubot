@@ -9,6 +9,8 @@ import type { Tool } from '../tools/types.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
+import { hasActed } from './acts.ts';
+import { keepsPending } from './triggers/kinds.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
@@ -35,6 +37,7 @@ import {
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import {
+  type Over,
   type StillTrue,
   awayOf,
   findJob,
@@ -70,6 +73,9 @@ import type { Found, WorkKeys } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
+/** So long code waits for its sandbox when a model has the money to do its work in its place. */
+const HANDED_AFTER_MS = 60 * 60_000;
+const NO_SANDBOX = 'sandbox_unavailable';
 const MOST_NAMES = 3;
 const LONGEST_ANSWER = 20_000;
 const BUDGET_HITS = 2;
@@ -150,7 +156,8 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...kept });
+      const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
     if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
@@ -171,6 +178,8 @@ export class Outcomes {
       const notGiven = cards.length > 0 ? before : [];
       const still = atDelivery(t, f, notGiven);
       if (still.unknown === true && hasRun) {
+        // What is free finds the same again. Any other would do twice what it has done.
+        if (found.state !== undefined && !mayRepeat(f.a)) saveState(this.#p, t, f.s, found.state);
         this.#keptBack(t, f);
         return null;
       }
@@ -210,13 +219,21 @@ export class Outcomes {
     }
     const ids = deliver(this.#p, t, f, cards);
     if (found.over !== undefined) {
-      move(this.#p, t, o.id, 'skipped', { reason: found.over });
-      if (found.over === 'missed') this.#endOnce(t, f);
+      this.#over(t, f, found.over);
       return null;
     }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
+  }
+
+  /** It ends here, and its cards have said what there is to say. */
+  #over(t: Tx, f: Fired, why: Over): void {
+    if (why === 'failed' || why === 'not_known')
+      return this.#badly(t, f, why, { mayAgain: false, isTold: true });
+    const [o] = f.all;
+    if (o !== undefined) move(this.#p, t, o.id, why === 'changed' ? 'gated_out' : 'skipped', { reason: why });
+    if (why === 'missed') this.#endOnce(t, f);
   }
 
   /**
@@ -266,9 +283,11 @@ export class Outcomes {
    */
   notKnown(t: Tx, f: Fired, tried: Tried): boolean {
     const { all } = f;
-    const away = all.filter((o) => awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all');
-    markKnown(t, away);
-    const asked = all.filter((o) => !away.includes(o));
+    const kept = all.filter(
+      (o) => keepsPending(t, f.s, f.a, o.key) || awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all',
+    );
+    markKnown(t, kept);
+    const asked = all.filter((o) => !kept.includes(o));
     const over = markUnknown(t, asked, tried).filter((o) => isUnknownTooLong(o, tried.now));
     if (over.length < all.length) {
       if (over.length === 0) return true;
@@ -280,10 +299,37 @@ export class Outcomes {
     this.#unconfirmed(t, { ...f, all: over });
     return false;
   }
-  #unconfirmed(t: Tx, f: Fired): void {
+  /**
+   * There is no sandbox for its code. That is tried again and again, so this waits for it, and what fires meanwhile is
+   * one with it. False: that is over, and the owner has been told or a model does the work this once.
+   */
+  noSandbox(t: Tx, f: Fired, tried: Tried): boolean {
+    const { now } = tried;
+    // It has nothing to do with the network.
+    const all = markUnknown(t, f.all, { ...tried, isOffline: false });
+    if (hasModel(f.a) && !wasHanded(t, f.s, now)) {
+      if (all.every((o) => now - (o.unknownSince ?? now) < HANDED_AFTER_MS)) return true;
+      this.failed(t, f, NO_SANDBOX, tried);
+      return false;
+    }
+    if (!all.some((o) => isUnknownTooLong(o, now))) return true;
+    this.withoutSandbox(t, f);
+    return false;
+  }
+  /** It waited for its sandbox until it was too late. Nobody would miss a report that they do not know of. */
+  withoutSandbox(t: Tx, f: Fired): void {
     this.tell(
       ...([t, f.s, 'automation_failed'] as const),
-      `“${f.a.name}” did not start: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” did not run: the sandbox of this Mac, in which its code runs, was off for too long. It is tried again at its next time.`,
+    );
+    this.#badly(t, f, NO_SANDBOX, { isTold: true });
+  }
+  #unconfirmed(t: Tx, f: Fired): void {
+    const [o] = f.all;
+    const hasBegun = o !== undefined && findJob(f.a.job?.runner ?? '')?.hasBegun?.(t, o) === true;
+    this.tell(
+      ...([t, f.s, 'automation_failed'] as const),
+      `“${f.a.name}” did not ${hasBegun ? 'go on' : 'start'}: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#badly(t, f, 'not_known', { isTold: true });
@@ -348,16 +394,12 @@ export class Outcomes {
         'automation_failed',
         `To let ${s.bot} update the pipeline, add it to writers in spaces/${s.space}/trackers/pipeline.yaml and confirm the edit.`,
       );
-    if ((a.script === undefined && a.task === undefined) || a.budget.perRunMicro === 0) {
+    if (!hasModel(a)) {
       this.#badly(t, f, reason);
       return null;
     }
-    const at = [stateAccount(s), REPAIR];
-    const last = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at)?.[
-      'position'
-    ];
     const now = this.#p.clock.now();
-    if (last !== undefined && now - Number(last) < REPAIR_EVERY_MS) {
+    if (wasHanded(t, s, now)) {
       move(this.#p, t, o.id, 'failed', { reason });
       patchStored(t, s, { failures: s.failures + 1 });
       this.#holds.add(t, s, 'check_failed');
@@ -365,7 +407,7 @@ export class Outcomes {
     }
     t.prepare(
       'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-    ).run([...[...at, String(now), now]]);
+    ).run([stateAccount(s), REPAIR, String(now), now]);
     const code =
       a.script === undefined ? `The task “${a.task?.name ?? ''}”` : `This script:\n${a.script.source}\n\n`;
     return queueRun(this.#p, t, f, {
@@ -399,6 +441,7 @@ export class Outcomes {
       );
     }
     this.#countFailure(t, s, a.name, isTold);
+    findJob(a.job?.runner ?? '')?.failed?.(t, a.job?.params ?? {});
   }
   /**
    * The code has run, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
@@ -491,7 +534,9 @@ export class Outcomes {
     if (still !== null && (still.isGone || (isAnswered && still.unknown === true))) {
       // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
-      if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      // What it did outside stays done, whatever has changed since.
+      if (still.isGone)
+        return move(this.#p, t, o.id, hasActed(t, e.runId) ? 'done' : 'gated_out', { reason: CHANGED });
       // The run is paid for. Without this the check before it would ask for the same one again.
       if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
@@ -521,10 +566,10 @@ export class Outcomes {
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
-        return this.#well(
-          ...([t, f, results > 0 || leftWaiting(t, e.runId) ? 'done' : 'nothing_to_do'] as const),
-          ...([results, pending] as const),
-        );
+        // An act outside is nothing that the owner could open, so it counts for the state and not as a result unread.
+        if (results > 0 || hasActed(t, e.runId) || leftWaiting(t, e.runId))
+          return this.#well(t, f, 'done', results, pending);
+        return this.#well(t, f, 'nothing_to_do', 0, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.
@@ -596,6 +641,16 @@ export class Outcomes {
   }
 }
 
+/** When its code cannot do the work, a model may do it in its place. */
+const hasModel = (a: Automation): boolean =>
+  (a.script !== undefined || a.task !== undefined) && a.budget.perRunMicro > 0;
+/** That happens once a day. */
+function wasHanded(t: Tx, s: Stored, now: number): boolean {
+  const last = t
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(s), REPAIR])?.['position'];
+  return last !== undefined && now - Number(last) < REPAIR_EVERY_MS;
+}
 /** Why the owner does not get what some work has found. */
 const UNTOLD = {
   part: 'part of what started it is gone since',

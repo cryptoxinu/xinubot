@@ -37,10 +37,14 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
+  /** Something from outside whose bytes this bot has not had before. Whether the owner ordered it, no tool says (R-700). */
+  | 'install'
   | 'bulk_trash'
   | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
+  /** What opens a way into the home or lets something heat there (R-476). */
+  | 'house_guarded'
   | 'unclassified_control';
 export type Setting = 'allow' | 'always_ask' | 'block';
 
@@ -106,6 +110,90 @@ export interface OrderRead {
   part?: string;
 }
 
+/**
+ * What a model has read out of the owner's words in an open app about one act (R-703, R-708). It allows nothing by itself:
+ * code holds it against the words and the act each time that it judges (`owner-order.ts`).
+ */
+export interface OwnOrder {
+  /** The id of the message that orders it. */
+  message: string;
+  /** The owner's words for each who gets it. */
+  receivers: string[];
+  /** Of a payment: the owner's words with the sum, and whether it is the most that it may be. */
+  sum?: string;
+  isMost?: boolean;
+  /** Of an install: the owner's words for each package. A version or manager that they did not name is empty. */
+  packages?: { name: string; version: string; manager: string }[];
+  /** Of what goes to a place and to nobody by name: the names of the places that the owner's words can mean. */
+  places?: string[];
+  /** Their newest words only agree to what the bot had said right before, so the people whom that names count. */
+  isAgreed?: true;
+  /** The order itself is for several such acts: "write to each of them". */
+  isSet?: true;
+  /** Of an act on a server of tools: the names of its arguments that only hold words for people to read there. */
+  notes?: string[];
+  /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
+  figures?: string[];
+  /** Set by the code alone: who it goes to, so that one order sends once. */
+  sentTo?: string[];
+  /** The ordered act actually took something private to its site. */
+  tookPrivate?: true;
+}
+
+/** The use of a login, a card or a code that is kept, stated by the code that holds the item and never by a model (R-708). */
+export interface KeptUse {
+  /** The site it is saved for, and the site at which it would be used, both as `https://name`. */
+  savedFor: string;
+  at: string;
+  /** No other kept item fits there, or the owner has chosen this one for that site before. */
+  isOnly: boolean;
+  /** It is filled in there and nobody is shown or handed the secret. */
+  isFilled: boolean;
+}
+
+/** Where something goes that has no person, and the other places of its kind, by the names that the owner uses. */
+export interface Place {
+  name: string;
+  others: string[];
+}
+
+/** How a site came up: from the owner's words or accounts, by an earlier act there with their yes, or by what was read. */
+export type Reached = 'named by the owner' | 'used before' | 'new';
+
+/** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
+export interface Payment {
+  /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
+  names: string[];
+  /** Everything together, in the smallest unit of the currency. */
+  minor: number;
+  /** ISO 4217. */
+  currency: string;
+}
+
+/** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */
+export interface StandingAct {
+  tool: string;
+  operation: string;
+  account: string | null;
+  /** Every address, name of a channel or number that gets something by it. Empty: nobody does. */
+  people: string[];
+  /** Of an act that goes to a site, pays, installs, signs in or tells something private. Without it the routine asks. */
+  only?: StandingOnly;
+}
+/** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
+export interface StandingOnly {
+  /** The path of the file that starts by itself. */
+  startsFile?: string;
+  /** The name of the site, without `www.`: where it goes, types or signs in. */
+  site?: string;
+  /** The same names, in this currency, and never more than this. */
+  pays?: Payment;
+  /** An empty version is any. */
+  installs?: Installed[];
+  /** What it is about, for the reader of the order. Each time only the bot is compared. */
+  tells?: { bot?: string; what: string };
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -114,11 +202,14 @@ export interface StoredFacts extends EffectFacts {
   /** Of `web_fetch` alone: a call with several addresses, each of which it has judged as an action of its own. */
   eachAddress?: true;
   sink?: Sink;
+  /** Of a search: only an exact `false` says that it names no street from around the owner (R-589, point 7). */
+  tellsPlace?: boolean;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
   typed?: TypedText;
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
+  /** Who is there already, in the conversation that a send answers or in the event that is changed. */
   threadPeople?: string[];
   destination?: string | null;
   /** The entries of `privateSources` that belong to the destination. */
@@ -131,8 +222,24 @@ export interface StoredFacts extends EffectFacts {
   audience?: Audience;
   /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
   order?: OrderRead;
+  /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
+  own?: OwnOrder;
+  kept?: KeptUse;
+  pays?: Payment;
+  /** The packages that it is told to install, where code knows all of them. What those bring along belongs to them. */
+  installs?: Installed[];
+  /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
+  sites?: Place;
+  /** Of an act that tells something private: the bot, or none where a person gets the message, and only the sentences that tell it. */
+  tells?: { bot?: string; what: string };
+  /** Of a draft: the amounts, days and numbers in it that nothing of the owner's backs. */
+  figures?: string[];
+  /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
+  standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
+  sendSignIn?: string;
   /**
    * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
    * How the owner writes is then nothing private to whoever gets it.
@@ -147,6 +254,11 @@ export interface StoredFacts extends EffectFacts {
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
+  /**
+   * Whether something that the owner has is gone after it, by what it does and not by what it is called. Missing: nobody
+   * can say, and then a rule against deleting asks (R-606, point 9).
+   */
+  deletes?: boolean;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -169,6 +281,15 @@ export interface ProposedAction extends StoredFacts {
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }
 
+/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+export interface Installed {
+  /** `npm`, `pip`. */
+  manager: string;
+  name: string;
+  /** The one that would come. */
+  version: string;
+}
+
 export interface Decision {
   answer: 'allow' | 'ask' | 'block';
   /** Only a signed approval of this exact action will do. */
@@ -187,6 +308,39 @@ export interface Decision {
   audience?: Audience;
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
+  own?: OwnOrder;
+  /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
+  isOrdered?: true;
+  /**
+   * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
+   * closed (`asker`). They are asked which one in the chat, and on no card.
+   */
+  which?: Which | 'asker';
+}
+
+/** The owner's words for somebody, and everybody whom they can mean. `places`: it is about where, and not about whom. */
+export interface Which {
+  said: string;
+  people: { name: string; handles: string[] }[];
+  places?: string[];
+}
+/**
+ * Whether the owner has ordered an act in their own proved words (R-708).
+ * `ordered`: by this message of theirs. `not`: their words do not order it, or order something else. `nobody could say`: the lock
+ * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
+ */
+export type OrderAnswer =
+  /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
+  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'not'; which?: Which }
+  | { answer: 'nobody could say' };
+/** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
+export interface OwnerOrder {
+  /**
+   * `act`: as for `Policy.evaluate`; a send has its `intentId`. Never inside a transaction, as a model may be asked, once for each
+   * message and kind of act.
+   */
+  of(act: ProposedAction): Promise<OrderAnswer>;
 }
 
 export type ApprovalOutcome =
@@ -253,6 +407,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.address === undefined ? {} : { address: p.address }),
     ...(p.eachAddress === undefined ? {} : { eachAddress: p.eachAddress }),
     ...(p.sink === undefined ? {} : { sink: p.sink }),
+    ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
@@ -267,10 +422,19 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.plain === undefined ? {} : { plain: p.plain }),
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.deletes === undefined ? {} : { deletes: p.deletes }),
+    ...(p.sendSignIn === undefined ? {} : { sendSignIn: p.sendSignIn }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
+    ...(p.standing === undefined ? {} : { standing: p.standing }),
+    ...(p.kept === undefined ? {} : { kept: p.kept }),
+    ...(p.pays === undefined ? {} : { pays: p.pays }),
+    ...(p.installs === undefined ? {} : { installs: p.installs }),
+    ...(p.sites === undefined ? {} : { sites: p.sites }),
+    ...(p.tells === undefined ? {} : { tells: p.tells }),
+    ...(p.figures === undefined ? {} : { figures: p.figures }),
   };
 }
 
@@ -339,6 +503,8 @@ export interface Correspondents {
   importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
   /** The owner's word. */
   confirm(t: Tx, account: string, handle: string): void;
+  /** The owner takes that word back. What they have written there stays a proof. */
+  unconfirm(t: Tx, account: string, handle: string): void;
 }
 
 /** What the owner's choice comes to for one bot, at this moment. */
@@ -403,7 +569,11 @@ export interface TrustFeed {
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */
 export interface LabelStore {
-  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
+  /**
+   * `by`: what brought it to the run as an input, where no step of a tool stands for it. It is named among the sources also
+   * when the thread had these marks before, so that it can be told what this run has read.
+   */
+  add(t: Tx, threadId: string, l: Labels, stepId: string, by?: string): void;
   read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
   startSession(t: Tx, threadId: string, carried: Labels): void;
 }

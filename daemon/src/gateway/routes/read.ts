@@ -198,10 +198,14 @@ export function mountReads(p: Parts): void {
         numbers('vault.reader', p.intake.readerCounts),
         numbers('vault.catch', p.late.counts),
       ];
-      return ok({
-        components: [...disk, ...modules, ...push, ...vault, ...own.filter((c) => !disk.includes(c))],
-        dates: parts?.dates() ?? [],
-      });
+      const components = [...disk, ...modules, ...push, ...vault, ...own.filter((c) => !disk.includes(c))];
+      // Before the owner has signed whose computer this is, only how each part is (R-247).
+      if (h().optional('installation')?.notice() === 'pending')
+        return ok({
+          components: components.map(({ component, state }) => ({ component, state })),
+          dates: [],
+        });
+      return ok({ components, dates: parts?.dates() ?? [] });
     },
   });
 

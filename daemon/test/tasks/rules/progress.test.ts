@@ -138,6 +138,27 @@ test('progress: an act of which nobody knows closes its step as unknown, is aske
   assert.equal(says(TASK, never ?? NONE, press('Book now')), 'ok');
 });
 
+test('progress: consecutive sends need distinct receipts even when a result comes twice or late', () => {
+  const task = taskOf(step(1, 'Send the summary'), step(2, 'Send the details'));
+  const send = press('Send');
+  const one = after(task, [send, DONE, 'act_1']);
+  assert.equal(states(task, one), 'done, open');
+  assert.equal(reachedAfter(task, one, send, DONE, 'act_1'), null);
+  assert.equal(reachedAfter(task, one, send, DONE), null);
+  const both = reachedAfter(task, one, send, DONE, 'act_2');
+  assert.ok(both);
+  assert.equal(states(task, both), 'done, done');
+  assert.deepEqual(
+    both.steps.map((s) => s.action),
+    ['act_1', 'act_2'],
+  );
+  assert.equal(reachedAfter(task, both, send, DONE, 'act_1'), null);
+  const late = after(task, [send, { is: 'unknown' }, 'act_1'], [send, DONE, 'act_2']);
+  assert.equal(states(task, late), 'unknown, done');
+  const found = reachedAfter(task, late, send, DONE, 'act_1');
+  assert.deepEqual(found?.steps, both.steps);
+});
+
 test('progress: a step is known by its words, so one that comes in the middle of a run moves none of the others', () => {
   const now = after(TASK, [look(KESTREL), DONE], [look(WAYLINE), DONE]);
   const [first, second, third] = TASK.steps;
@@ -168,6 +189,8 @@ test('progress: the word of the bot closes a step that was tried, and makes none
   const [first, second, book] = TASK.steps;
   assert.ok(first !== undefined && second !== undefined && book !== undefined);
   assert.equal(closedByWord(TASK, NONE, first, 'nothing_found'), 'not_tried');
+  const later: Reached = { steps: [], sources: [{ id: 'kestrel', state: 'waiting', rows: 0 }] };
+  assert.equal(closedByWord(TASK, later, first, 'nothing_found'), 'not_tried');
   assert.equal(closedByWord(TASK, NONE, second, 'nothing_found'), 'too_early');
   const read = after(TASK, [look(KESTREL), DONE]);
   // The page came, and what stood on it was a wall.
@@ -191,4 +214,17 @@ test('progress: the word of the bot closes a step that was tried, and makes none
   assert.ok(typeof left === 'object');
   assert.equal(states(TASK, left), 'done, done, closed by_hand');
   assert.deepEqual(left.sources, looked.sources, 'what was read there stays read');
+});
+
+test('progress: a place without an address counts as looked at when a call names it, and never by what looks like it', () => {
+  const task = {
+    ...taskOf(step(1, 'Look at Rondo', 'rondo')),
+    sources: [{ id: 'rondo', label: 'Cars at Rondo', route: 'browser' as const }],
+  };
+  const reads = (p: Proposed): string[] =>
+    (reachedAfter(task, NONE, p, DONE)?.sources ?? []).map((s) => `${s.id} ${s.state}`);
+  assert.deepEqual(reads(look('https://www.rondo-cars.example/lisbon')), ['rondo read']);
+  assert.deepEqual(reads(look(KESTREL)), []);
+  // One with an address is known by that alone.
+  assert.deepEqual(reachedAfter(TASK, NONE, look('https://news.example/kestrel'), DONE)?.sources ?? [], []);
 });

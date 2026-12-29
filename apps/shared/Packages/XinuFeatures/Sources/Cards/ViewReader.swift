@@ -193,10 +193,30 @@ final class ViewReader {
       guard let undo else { return }
       model.changed = nil
       Task { await stage.perform(undo, card: card) }
-    case .ask(let act), .step(let act): Task { await send(act) }
+    case .ask(let act): Task { await send(act) }
+    case .step(let act): Task { [version] in await send(act, version: version) }
     // The rows of other lanes take changes from L90b on.
     case .record: stage.problem = Words.refusal(.unsupported)
     }
+  }
+
+  /// What the app asks before it sends a tap, where the view wants it. A button does no more for it (L41b, rule 40).
+  func question(_ outgoing: KitOutgoing) -> String? {
+    let act: KitAct
+    switch outgoing {
+    case .ask(let it), .step(let it), .record(let it): act = it
+    case .open, .picture, .copy, .undo, .retry: return nil
+    }
+    guard let action = model.view.actions?.first(where: { $0.id == act.action }),
+      action.confirm == true
+    else { return nil }
+    return String(localized: "“\(MarkedText.legible(action.label))”: do this now?")
+  }
+
+  /// The version of the system that drew this page. An entry is for no other one (rule 38).
+  private var version: String? {
+    let page = model.view.sources?.first { $0.name == .system }
+    if case .string(let digest)? = page?.query?["digest"] { return digest } else { return nil }
   }
 
   var undo: ActionEffect? {
@@ -206,13 +226,14 @@ final class ViewReader {
 
   /// Now, where the daemon listens, so that the card can say that the bot is still at the last tap. Else it waits in
   /// the outbox like everything the owner does.
-  private func send(_ act: KitAct) async {
+  private func send(_ act: KitAct, version: String? = nil) async {
     var body: JSONObject = [
       "rev": .integer(Int64(act.rev)), "action": .string(act.action),
       "values": .object(act.values),
     ]
     // Many rows may have one act. The bot is told which of them was tapped.
     body["row"] = act.row.map { .string($0) }
+    body["digest"] = version.map { .string($0) }
     let tap = Mutation(
       kind: .other, route: "POST /views/\(id)/act", body: body,
       expiresAt: Date.now.millis + Self.tapTime, threadId: card.threadId, cardId: card.id)
@@ -226,6 +247,10 @@ final class ViewReader {
       let answer = try await stage.host.now(tap)
       let taken = try JSONDecoder().decode(ViewActAnswer.self, from: JSONEncoder().encode(answer))
       model.said = taken.held.map { Words.held($0.why) }
+      if taken.fired != nil {
+        model.entered(act)
+        model.said = String(localized: "Taken. The page follows in a moment.")
+      }
     } catch DaemonError.refused(let body) where body.code == .conflict {
       // The view changed under the finger. The new one is shown, and nothing was asked. Where it is still the same one
       // it was refused for another reason, and what did not happen is not said.
@@ -233,7 +258,11 @@ final class ViewReader {
         wanted = max(wanted, newest)
       }
       await load(again: true)
-      stage.problem = Words.refusal(max(shown, wanted) > act.rev ? .conflict : .unknown(""))
+      let isOther = body.details?["reason"] == .string("changed_since")
+      stage.problem =
+        body.details?["reason"] == .string("not_now")
+        ? SystemWords.notNow
+        : Words.refusal(isOther || max(shown, wanted) > act.rev ? .conflict : .unknown(""))
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
   }
 
@@ -302,6 +331,7 @@ extension Words {
       return String(localized: "The file “\(name)” could not be read.")
     case .reminders: return String(localized: "Your reminders could not be read.")
     case .calendar: return String(localized: "Your calendar could not be read.")
+    case .system: return String(localized: "Its system could not be read.")
     default: break
     }
     return String(localized: "What it shows could not be read.")

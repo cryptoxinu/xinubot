@@ -113,6 +113,7 @@ const SAFE = /^(?:outsideName|insideQuotes|called)\(/;
 /** What else stands between quote marks there, and why nothing in it can close them. */
 const KNOWN: Record<string, readonly string[]> = {
   'was made safe before': [
+    'connectors/more/chrome.ts label',
     'mcp/extensions/text.ts name',
     'house/describe/own.ts quoted(d.name)',
     'policy/card-words.ts one.length > MAX_WORDS ? `${one.slice(0, MAX_WORDS)}…` : one',
@@ -126,15 +127,20 @@ const KNOWN: Record<string, readonly string[]> = {
     'tools/calendar/card.ts line(aim.calendar)',
     'tools/calendar/card.ts line(aim.title)',
     'tools/tracker/extract.ts plainName(n)',
-    "tools/tracker/extract.ts plainName(names[0] ?? '')",
   ],
   'letters, digits and a few signs are all that it can hold': [
+    // A SQLite full-text prefix, never displayed. earlierOf passes aboutOf tokens, only letters and digits from wordsOf.
+    'skills/learn/corrections.ts w',
+    // Both OAuth header values come from key(), whose alphabet excludes quote marks and whitespace.
+    "connectors/more/request.ts key(c, 'key')",
+    'connectors/more/request.ts token',
     'house/describe/own.ts legacy ? id : outsideName(id)',
     "skills/library.ts name.replace(/[^\\w:/ -]/g, '').slice(0, 80)",
     'skills/proposing.ts title',
     'skills/settings.ts ALLOWED',
     'house/describe/own.ts d.key.header',
     'policy/rules-text.ts name',
+    'gateway/push/words.ts WHILE_CLOSED',
     'policy/disowned.ts key',
     'policy/disowned.ts bot',
     "policy/disowned.ts String(g['bot'])",
@@ -142,6 +148,9 @@ const KNOWN: Record<string, readonly string[]> = {
     'policy/mandates/index.ts m.bot',
     "tools/calendar/card.ts ANSWERS[aim.response ?? 'tentative']",
     'tools/tracker/extract.ts collection',
+    'vault/sinks/request.ts header',
+    "vault/sinks/request.ts into ?? ''",
+    'vault/sinks/request.ts scheme',
   ],
   'the owner wrote it': [
     'house/words.ts alias',
@@ -156,6 +165,8 @@ const KNOWN: Record<string, readonly string[]> = {
   'a program reads it, which has its own way to write a quote mark, or a bot whose own word it is': [
     'house/makers/sonos/player.ts type',
     'connectors/contacts/who.ts asked',
+    // cardFile rejects quotes and line breaks before upload writes the multipart filename.
+    'connectors/more/card-file.ts file.name',
     'connectors/dav/calendar.ts utc(r.start)',
     'connectors/dav/calendar.ts utc(r.end)',
     'connectors/dav/calendar.ts utc(range.start)',

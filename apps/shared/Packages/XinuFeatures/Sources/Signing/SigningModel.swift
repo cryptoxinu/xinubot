@@ -64,6 +64,8 @@ final class SigningModel {
     didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// The uses of this item after this one need no question either. It is off until the owner turns it on.
+  var allowsUsesAfter = false
   /// What has a tick on the sheet and lost it: permissions that end on their date, automations that wait.
   private(set) var leftOut: Set<String> = []
   /// The same for each new term of the sheets.
@@ -270,8 +272,41 @@ final class SigningModel {
     return approval?.actionId
   }
 
+  /// What the owner ordered in the open app is signed without the sheet, over the same checks. They have read none of
+  /// it here, so anything that they could not have known when they ordered leaves it to the card.
+  func signOrdered(while isOpen: @escaping () -> Bool) async -> Bool {
+    stillOpen = isOpen
+    defer { stillOpen = { true } }
+    guard isOpen(), isAsOrdered else { return false }
+    wasReadToTheEnd = true
+    await sign()
+    return isDone
+  }
+
+  /// Nil while the Mac still makes it ready.
+  var orderedIsReady: Bool? {
+    switch content {
+    case .loading: nil
+    case .decision: waitsForDraft ? nil : true
+    default: false
+    }
+  }
+
+  private var isAsOrdered: Bool {
+    guard orderedIsReady == true, case .decision(_, differences: []) = content, choice == .once,
+      let approval, strange.isEmpty,
+      approval.earlier.isEmpty, approval.mayHaveGone == nil, draft?.mayHaveGone == nil,
+      !approval.draftFacts.contains(where: { DraftFacts.isWarning($0.kind) })
+    else { return false }
+    let news: [DraftFlag] = [.youReplied, .threadMoved, .otherDraft]
+    return !approval.draftFlags.contains(where: news.contains)
+  }
+
+  @ObservationIgnored private var stillOpen: () -> Bool = { true }
+
   /// Asked once more between the face and the outbox.
   private func isStillAsked() async throws -> Bool {
+    guard stillOpen() else { return false }
     if hasOwnWords {
       guard workspace.isClean(purges) else { return false }
       if case .owner(.automation(let automation), _, let words, _) = shown {
@@ -370,6 +405,11 @@ final class SigningModel {
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if prepared, case .x = now.target {
+      guard !edited, let terms = now.x, let reviewed = original.x,
+        terms.priceMicro == reviewed.priceMicro
+      else { return nil }
+    }
     if prepared { return .prepared }
     if waitsForDraft, open { return .saved }
     return nil
@@ -732,9 +772,18 @@ final class SigningModel {
     return !wasLive
   }
 
-  /// Whose things a deletion is about, as the owner saw it on the page before.
+  /// Whose things a deletion is about, or the site whose codes are read, as the owner saw it on the page before.
   var account: String? {
-    if case .purge(_, let name) = item.request { name } else { nil }
+    if case .purge(_, let name) = item.request { name } else { codes?.site }
+  }
+  /// The names of what is signed by its ids, as the card has them that offered exactly this.
+  var codes: NoticeCodes? {
+    guard case .owner(.codeSource(let source)) = item.request,
+      case .notice(let notice)? = item.card?.body, let codes = notice.codes,
+      codes.account == source.account, codes.source == source.source,
+      codes.sender == source.sender
+    else { return nil }
+    return codes
   }
 
   /// The word beside the pill that leaves the sheet, whose question goes on waiting. With nothing that waits it is only
@@ -964,10 +1013,19 @@ final class SigningModel {
     guard canSign, isMeant else { return }
     await signing { [workspace, card, covering, termsCover, choice, leftOut] in
       switch self.content {
+      case .decision(let approval, _) where approval.vault != nil:
+        let always = self.allowsUsesAfter ? self.usesAfter : nil
+        // The line has gone since the owner turned it on.
+        if self.allowsUsesAfter, always == nil { throw VaultProblem.changed }
+        let holds = try await workspace.allowUse(
+          approval, always: always, despite: !approval.earlier.isEmpty,
+          reason: UseWords.prompt(approval.content, always: always != nil), thread: card?.threadId,
+          card: card?.id, ifStill: self.isStillAsked)
+        if !holds { self.note = UseWords.stillAsks }
       case .decision(let approval, _):
         try await workspace.decide(
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
-          reason: ActionWords.prompt(approval.content), thread: card?.threadId, card: card?.id,
+          reason: ActionWords.prompt(approval), thread: card?.threadId, card: card?.id,
           ifStill: self.isStillAsked)
       case .renewal(let grants, _):
         guard let card else { return }
@@ -1008,6 +1066,9 @@ final class SigningModel {
       }
     }
   }
+
+  /// What "Always" at the place of this use would sign.
+  var usesAfter: VaultWish? { approval.flatMap(workspace.secrets.alwaysWish) }
 
   /// It is signed and counts, whatever becomes of this: a hook without a key only takes no call yet.
   private func askForKeys(of body: OwnerBody, _ change: String?) async {

@@ -21,6 +21,7 @@ import type { ToTrash } from './tools/files/trash.ts';
 import { emptyTemp, useOwnTemp } from './store/temp.ts';
 import { UpdateFiles } from './update/journal.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
+import { takeOperatorBack } from './update/operator-back.ts';
 import { openRescue, rescueDir } from './update/rescue.ts';
 import type { WebOptions } from './web/module.ts';
 import { type Waits, listenerCopy, turnBack, waitsFor } from './update/listener.ts';
@@ -160,6 +161,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
           await emptyTemp(own, { log });
           if (waits === null) {
             const version = opened().health.appVersion;
+            await takeOperatorBack(opened().client, own.root, { version, now: clock.now() });
             await turnBack(own.root, version);
             await placeRestore(opened().client, own.root, { log, version });
           } else await openListener(waits, log);

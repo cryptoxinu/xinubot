@@ -52,11 +52,51 @@ export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs' | 'made_pictures')
       SELECT 1 FROM messages m WHERE m.id NOT IN ${REFS} AND m.thread_id NOT IN ${REFS} AND ${NEAR}
         AND m.blocks <> '${NOTHING_LEFT}')`;
 
+/**
+ * The changes at a service of which nobody knows what became of them. Without the lines of such a change nobody can look for
+ * it any more, so its action goes with them, and stays as one that is not known (CHANGES 1400).
+ */
+const OPEN_OF_EDITS = `
+  SELECT a.id AS ref FROM actions a JOIN doc_edits e ON e.action_id = a.id
+  WHERE e.id IN ${REFS} AND a.state IN ('dispatched', 'unconfirmed')`;
+/** Edits by which code has written values of these rows of a tracker into a file: with a row, its past or the whole tracker. */
+const EDITS_OF_ROWS = `
+  SELECT e.id FROM doc_edits e WHERE e.records IS NOT NULL AND EXISTS (
+    SELECT 1 FROM json_each(e.records) j WHERE j.value IN ${REFS}
+      OR j.value IN (SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})
+      OR j.value IN (SELECT id FROM records WHERE 'col:' || space || '/' || collection IN ${REFS}))`;
+/** Their runs. The version of the file that such an edit has replaced can say the same as the row. */
+export const RUNS_OF_ROWS = `(SELECT run_id FROM doc_edits WHERE id IN (${EDITS_OF_ROWS}))`;
+
 /** Forgets files. The entries for the search hold the words of the file, and nobody else takes them out. */
 export function forgetFiles(t: Tx, ids: readonly string[]): void {
   const entries = t.prepare(DROP_ENTRIES);
   const file = t.prepare('DELETE FROM doc_files WHERE id = ?');
   for (const id of ids) for (const s of [entries, file]) s.run([id]);
+}
+
+/** An old backup may have only the action of the original edit. Its id alone lasts as long as the repeat. */
+export const REPEATED_ACTION = 'doc_repeated:';
+
+/** Before deleting the later conversation, keep the fact of a repeat with the original. No words or ids of the later one. */
+export function keepRepeats(t: Tx, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  // A backup may predate the send. Only in the current epoch does a missing send time prove it never went out.
+  const used = `SELECT j.value FROM doc_edits e, json_each(e.online, '$.again') j
+                WHERE e.id IN ${REFS}
+                  AND (e.online ->> '$.sentAt' IS NOT NULL OR e.online ->> '$.isFound' = 1
+                    OR EXISTS (SELECT 1 FROM actions a WHERE a.id = e.action_id
+                      AND a.state IN ('dispatched', 'unconfirmed')
+                      AND a.epoch < (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'epoch')))`;
+  const refs = JSON.stringify(ids);
+  t.prepare(
+    `UPDATE doc_edits SET online = json_set(online, '$.isRepeated', json('true'))
+     WHERE online IS NOT NULL AND id IN (${used})`,
+  ).run([refs]);
+  t.prepare(
+    `INSERT OR IGNORE INTO meta (key, value, created_at)
+     SELECT '${REPEATED_ACTION}' || id, '1', created_at FROM actions WHERE id IN (${used})`,
+  ).run([refs]);
 }
 
 /**
@@ -76,7 +116,11 @@ export const documentRows: RowPlace[] = [
       table: 'doc_edits',
       kind: 'document',
     },
-    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: ofRunsThatGo('doc_edits') },
-    remove: 'DELETE FROM doc_edits WHERE id = :key',
+    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'] },
+    goes: `${ofRunsThatGo('doc_edits')} UNION ${EDITS_OF_ROWS} UNION ${OPEN_OF_EDITS}`,
+    remove(t, ids) {
+      keepRepeats(t, ids);
+      t.prepare(`DELETE FROM doc_edits WHERE id IN ${REFS}`).run([JSON.stringify(ids)]);
+    },
   },
 ];

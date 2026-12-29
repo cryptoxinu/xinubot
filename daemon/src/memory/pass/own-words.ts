@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 const LONG_QUOTE_WORDS = 12;
 /** Where a mail begins that was forwarded in what somebody typed. */
 export const FORWARDED =
-  /^[ \t]*(?:-{2,} ?(?:forwarded message|original message|weitergeleitete nachricht|mensaje reenviado)\b.*|begin forwarded message:.*|on .{6,120} wrote:|(?:from|von|de): .+\n(?:.*\n){0,3}?(?:sent|date|to|subject|gesendet|datum|an|betreff|enviado|para|asunto): .+)/imu;
+  /^[ \t]*(?:-{2,} ?(?:forwarded message|original message|weitergeleitete nachricht|mensaje reenviado)\b.*|begin forwarded message:.*|on .{6,120}(?:\n.{0,120})? wrote:|(?:from|von|de): .+\n(?:.*\n){0,3}?(?:sent|date|to|subject|gesendet|datum|an|betreff|enviado|para|asunto): .+)/imu;
 
 const blanked = (text: string, start: number, end: number): string =>
   text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, ' ') + text.slice(end);
@@ -68,14 +68,14 @@ export function sentencesOf(text: string): Sentence[] {
 }
 
 const NEXT = [
-  'but|because|although|though|while|whereas|so|and|aber|pero|mais',
+  'but|because|although|though|while|whereas|so|and|und|aber|pero|mais',
   // "I was there until May now I work here": the time of the one is not that of the other.
   '(?:now|then|before that|after that)\\s+(?:i|we|he|she|it|they|my|our)',
 ].join('|');
 const BEFORE_NEXT = new RegExp(`\\s(?=(?:${NEXT})\\s)`, 'giu');
 /** At the start of a clause: the signs before it and the word that joins it to the one before. */
 export const NEXT_WORD =
-  /^[^\p{L}\p{N}]*(?:(?:but|because|although|though|while|whereas|so|and|aber|pero|mais)\s+)?/iu;
+  /^[^\p{L}\p{N}]*(?:(?:but|because|although|though|while|whereas|so|and|und|aber|pero|mais)\s+)?/iu;
 /** Before "after I lived there" and "then they took me on", and not before "after March 2024". */
 const BEFORE_WHEN =
   /\s(?=(?:after|before|when|where|once|then|nachdem|bevor|als|wo|dann)\s+(?!\d|(?:\p{L}+\s+)?\d{4}))/giu;

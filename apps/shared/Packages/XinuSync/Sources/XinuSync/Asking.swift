@@ -9,6 +9,8 @@ public enum Asked: Sendable, Equatable {
   case said(String, in: ThreadId)
   /// It waits for something that only the owner can do, and only in the app.
   case needsOwner(AppLink)
+  /// The words stand in the field of the talk, and go when the owner taps on Send there.
+  case toSend(ThreadId)
   /// The Mac has the words and the bot is still at work.
   case going(ThreadId)
   /// The Mac was not reached. The words are in the outbox and go by themselves.
@@ -37,9 +39,16 @@ extension Asked {
       return
     }
     guard !run.isActive else { return nil }
-    let words = content.messages[at...].filter { $0.role != .owner && $0.runId == run.id }
-      .flatMap(\.blocks)
-      .compactMap { if case .text(let block) = $0, !block.text.isEmpty { block.text } else { nil } }
+    // This is said aloud. What code notes in the talk, what a guest says there and what the bot wrote down for itself are
+    // no answer of the bot.
+    let words = content.messages[at...]
+      .filter { $0.role == .bot && $0.guest == nil && $0.runId == run.id }.flatMap(\.blocks)
+      .compactMap { block -> String? in
+        guard case .text(let said) = block, said.checkpoint != true, !said.text.isEmpty else {
+          return nil
+        }
+        return said.text
+      }
     self = words.isEmpty ? .ended(thread) : .said(words.joined(separator: "\n\n"), in: thread)
   }
 }
@@ -67,20 +76,30 @@ extension Client {
   /// anything is sent, so they are lost neither without a connection nor when the app ends.
   ///
   /// It answers no card and signs nothing: where the bot needs that, this says so, and the app has to be opened.
+  ///
+  /// `isHanded`: the words were filled in before the owner was asked. They can be theirs, or a mail or a page that an
+  /// automation put there, and the system does not say which. With a lock such words are never proved as an order here:
+  /// they wait in the field for the owner's own tap (R-703).
   public func ask(
-    _ blocks: [MessageBlock], of bot: Slug? = nil, within limit: Duration = askLimit
+    _ blocks: [MessageBlock], of bot: Slug? = nil, isHanded: Bool = false,
+    within limit: Duration = askLimit
   ) async throws -> Asked {
     do {
-      return try await borrow { try await $0.ask(blocks, of: bot, within: limit, while: $1) }
+      return try await borrow {
+        try await $0.ask(blocks, of: bot, isHanded: isHanded, within: limit, while: $1)
+      }
     } catch KeyVaultError.noKeys { return .unpaired }
   }
 
-  /// Puts words into the field of the talk with a bot, below what is there. Only the owner's tap sends them. Nil: there
-  /// is no such talk, and none could be begun.
+  /// Puts words into the field of the talk with a bot, below what is there. Only the owner's tap sends them. `quoted` is
+  /// text from elsewhere and stays marked as that. Nil: there is no such talk, and none could be begun.
   public func capture(
-    _ text: String, for bot: Slug? = nil, within limit: Duration = Workspace.askReach
+    _ text: String, quoted: String? = nil, for bot: Slug? = nil,
+    within limit: Duration = Workspace.askReach
   ) async throws -> AppLink? {
-    try await borrow { try await $0.capture(text, for: bot, within: limit, while: $1) }
+    try await borrow {
+      try await $0.capture(text, quoted: quoted ?? "", for: bot, within: limit, while: $1)
+    }
   }
 
   /// The bots as this device knows them. None while it is locked or belongs to no Mac.
@@ -93,9 +112,16 @@ extension Workspace {
   /// So long a Mac that does not answer is waited for.
   public static let askReach: Duration = .seconds(8)
 
+  /// Without those that the owner has hidden: nothing outside the app names one or writes to it.
   func activeBots() async throws -> [BotRecord] {
-    try await roster().bots.filter { $0.state == .active }
+    let content = try await roster()
+    return content.bots.filter {
+      $0.state == .active && !content.roster.hidden.contains($0.slug)
+    }
   }
+
+  /// The owner's first bot, for what is asked of no other by name. Nil while there is none.
+  public func mainBot() async -> BotRecord? { try? await active(nil) }
 
   private func roster() async throws -> RosterContent {
     for await content in store.observeRoster() { return content }
@@ -109,24 +135,31 @@ extension Workspace {
     return bots.first { $0.slug == bot }
   }
 
-  /// The newest talk with a bot, as a tap on it opens. Without one a new talk is begun, which only the Mac can do.
+  /// The newest talk with a bot in one space, which is the bot's usual one unless the owner has picked another (rule 52).
+  /// Without one a new talk is begun, which only the Mac can do.
   func talk(
-    with bot: BotRecord, in space: Slug? = nil, within limit: Duration,
+    with bot: BotRecord, in picked: Slug? = nil, within limit: Duration,
     while isWanted: @MainActor () -> Bool
   ) async throws -> ThreadId? {
+    guard let space = picked ?? bot.usualSpace, bot.spaces.contains(space) else { return nil }
     let newest = try await roster().threads.first {
-      $0.thread.bot == bot.slug && (space == nil || $0.thread.space == space) && !$0.isAside
+      $0.thread.bot == bot.slug && $0.thread.space == space && !$0.isAside
         && $0.thread.asleepUntil == nil
     }
     if let newest { return newest.id }
-    guard let space = space ?? bot.usualSpace,
-      await isLive(within: limit, while: { isWanted() })
+    guard await isLive(within: limit, while: { isWanted() }),
+      let made = try? await newThread(bot: bot.slug, space: space)
     else { return nil }
-    return try? await newThread(bot: bot.slug, space: space).id
+    // That took a while. The owner may have hidden the bot meanwhile or taken it out of this space.
+    let still = try await activeBots().first { $0.slug == bot.slug }
+    guard made.bot == bot.slug, made.space == space, still?.spaces.contains(space) == true else {
+      return nil
+    }
+    return made.id
   }
 
   func ask(
-    _ blocks: [MessageBlock], of bot: Slug?, within limit: Duration,
+    _ blocks: [MessageBlock], of bot: Slug?, isHanded: Bool = false, within limit: Duration,
     while isWanted: @escaping @MainActor () -> Bool
   ) async throws -> Asked {
     let spent = clock.stopwatch()
@@ -135,8 +168,12 @@ extension Workspace {
     guard let thread = try await talk(with: bot, within: reach, while: isWanted) else {
       return .noTalk
     }
+    if isHanded, lock?.isOn == true {
+      try await fill(blocks, in: thread)
+      return .toSend(thread)
+    }
     let id = UUID()
-    try await send(blocks, in: thread, id: id)
+    try await send(blocks, in: thread, id: id, way: .siri)
     // From here on the words are kept, whatever happens to the wait.
     guard await sent(id, within: min(reach, limit - spent())) else {
       return .waits(thread)
@@ -163,14 +200,25 @@ extension Workspace {
     return await waiting.value ?? .going(thread)
   }
 
+  /// Below what the owner has written there. Text that is marked as somebody else's keeps the mark.
+  private func fill(_ blocks: [MessageBlock], in thread: ThreadId) async throws {
+    let texts = blocks.compactMap { if case .text(let block) = $0 { block } else { nil } }
+    func joined(_ isQuoted: Bool) -> String {
+      texts.filter { ($0.inputKind == .quoted) == isQuoted }.map(\.text).joined(separator: "\n")
+    }
+    try await store.write(joined(false), quoted: joined(true), in: thread)
+    Task { await ownerState.putUnsent(thread) }
+  }
+
   func capture(
-    _ text: String, for bot: Slug?, within limit: Duration, while isWanted: @MainActor () -> Bool
+    _ text: String, quoted: String, for bot: Slug?, within limit: Duration,
+    while isWanted: @MainActor () -> Bool
   ) async throws -> AppLink? {
     guard let bot = try await active(bot),
       let thread = try await talk(with: bot, within: limit, while: isWanted)
     else { return nil }
-    if !text.isEmpty {
-      try await store.write(text, in: thread)
+    if !text.isEmpty || !quoted.isEmpty {
+      try await store.write(text, quoted: quoted, in: thread)
       Task { await ownerState.putUnsent(thread) }
     }
     return .thread(thread)

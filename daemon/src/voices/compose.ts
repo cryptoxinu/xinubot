@@ -13,7 +13,7 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import type { VoiceBook } from './book.ts';
 import { type Claim, type MetricClaims, figuresFor } from './claims.ts';
 import { lengthOf, pickExemplars } from './exemplars.ts';
-import { hasOfSamples, mayKnowSamples } from './from-samples.ts';
+import { hasOfSamples } from './from-samples.ts';
 import { habitWords } from './habits.ts';
 import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
@@ -88,7 +88,9 @@ export interface Composed {
   model: string;
   /** What the owner has changed before showed here. */
   learnt: Lessons['teaches'];
-  /** Nothing in the text is from a sample of the voice, as far as code can tell. */
+  /** The chat already had sample words that may no longer be among the examples for this call. */
+  inherited: boolean;
+  /** Nothing in the text is from the samples seen by this call. */
   isFree: boolean;
   /** Of all that went into the request, the examples and the corrections with it. */
   labels: Labels;
@@ -115,12 +117,14 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
   const ownSource = `voice:${q.resolved.voice}`;
-  const { set, zone, owner, people, isOurs, isKnownHere } = p.store().readTx((r) => ({
+  const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
-    isKnownHere: mayKnowSamples(r, q.threadId, q.resolved.voice, q.labels.privateSources.includes(ownSource)),
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null, p.clock.now()),
   }));
+  // The bot may know something of the samples already: then what it asks for is no proof that a word is not theirs. A draft that
+  // is free of them leaves another mark in the chat (`toldFree`), so this one came with something else, whatever was free since.
+  const isKnownHere = q.labels.privateSources.includes(ownSource);
   const voice = set.voices.get(q.resolved.voice);
   if (voice === undefined) throw new Unlogged('not_found', `there is no voice "${q.resolved.voice}"`);
   const lessons = lessonsFrom(
@@ -142,7 +146,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const [bots = [], own = []] = [ownLast.filter(isOurs), ownLast.filter((t) => !isOurs(t))];
   const isFirst = shape.opens ? excerpt === null : q.ownLast.length === 0 && excerpt?.newest.own !== true;
   // No form of a card fits a language that nobody has written it for.
-  const opensThread = isFirst && isKnown;
+  const opensThread = isFirst && isKnown && shape.ends;
   const audience = q.resolved.each.find((e) => e.voice === voice.slug)?.audience ?? null;
   const exemplars = pickExemplars(voice, task, audience, language);
   const mirror = isFirst ? null : lessons.mirror(mirrorOf(ownLast));
@@ -182,7 +186,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
               opens: openingOf(ownLast[0] ?? '')?.text ?? '',
               closes: closingOf(ownLast[0] ?? '')?.text ?? '',
             }
-        : isFirst && hasEnds(taught.features)
+        : isFirst && shape.ends && hasEnds(taught.features)
           ? 'in_language'
           : 'as_examples',
     owner,
@@ -190,7 +194,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ corrected: corrected(lessons, voice.features, learnt), thread: excerpt?.text ?? null },
   } satisfies Request);
   const prefix = prefixOf(voice, exemplars);
-  const chain = await p.chain('write_out', { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space });
+  const scope = { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space };
+  const chain = await p.chain('write_out', scope);
   const parts: WriterParts = { ...p, budget: q.quiet === true ? () => p.budget().quiet() : p.budget };
   // Accepting an example says that it shows how the owner writes, and not that any provider may read it.
   const labels = [
@@ -230,6 +235,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
   const base = {
     ...{ runId: q.runId, threadId: q.threadId, key: q.key, chain, policy },
+    ...{ behind: () => p.chain('talk', scope), order: ask.brief },
     ...{ prefix, request, withSubject, length, kept, until },
     calls: { left: q.isAskedAgain === true ? MOST_CALLS + 1 : MOST_CALLS, mayRepeat: true },
   };
@@ -289,7 +295,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
-    ...{ learnt: lessons.teaches, isFree, labels },
+    ...{ learnt: lessons.teaches, isFree, inherited: isKnownHere, labels },
   };
 }
 

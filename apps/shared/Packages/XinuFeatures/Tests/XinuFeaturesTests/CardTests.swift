@@ -43,6 +43,7 @@ import XinuSync
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
+  @Test func find() { #expect(check(FindModule.self) == []) }
   @Test func errand() { #expect(check(ErrandModule.self) == []) }
   @Test func call() { #expect(check(CallModule.self) == []) }
   @Test func files() { #expect(check(FilesModule.self) == []) }
@@ -65,7 +66,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
-      .reminder, .errand, .call, .modelPicker,
+      .reminder, .errand, .call, .modelPicker, .find,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -126,6 +127,72 @@ private let makers: [String: [String]] = {
     #expect(!ids(Samples.draft(state: .prepared, action: "act_1", held: true)).contains("send"))
     #expect(ids(Samples.draft(state: .expired), CardStatus(state: .expired)) == ["reopen"])
     #expect(ids(Samples.draft(state: .sending)) == [])
+  }
+
+  /// A rule is turned on, tried or left, and the no to one that nobody asked for says that it has no end.
+  @Test func aRuleForTheHouseIsOfferedAndNotImposed() throws {
+    func titles(_ body: CardRecord.Body) -> [String] {
+      catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.rule()) == ["Turn it on", "Try it now", "Not now"])
+    #expect(
+      titles(Samples.rule(offer: Samples.offerOfRule))
+        == ["Make it", "Try it now", "Do not offer again"])
+    #expect(titles(Samples.rule(version: nil)) == ["Turn it on", "Not now"], "an older server")
+
+    guard case .proposal(let card) = Samples.rule(presence: .told), let rule = card.rule else {
+      throw WrongBody()
+    }
+    let tries = catalog.actions(samples.card(.proposal(card)), CardStatus()).first {
+      $0.id == "try"
+    }
+    guard case .atHome(let mutation) = tries?.effect else { throw WrongBody() }
+    #expect(mutation.route == "POST /house/rules/primary/hall-light/try")
+    #expect(mutation.body["version"] == .integer(1))
+
+    let pieces = RuleText.pieces(rule)
+    #expect(pieces.first == .words("When") && pieces.last == .words("."))
+    #expect(pieces.count == 7)
+    #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
+    let span = rule.spans[4]
+    let other = try #require(span.choices?.last)
+    let change = try #require(RuleText.change(rule, span, to: other))
+    #expect(change.route == "PATCH /house/rules/primary/hall-light")
+    #expect(
+      change.body
+        == ["version": .integer(1), "field": .string("do.0"), "value": .string("on")])
+    let same = try #require(span.choices?.first)
+    #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
+  }
+
+  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
+    func actions(_ body: CardRecord.Body) -> [CardAction] {
+      catalog.actions(samples.card(body), CardStatus())
+    }
+    func titles(_ body: CardRecord.Body) -> [String] {
+      actions(body).map { String(localized: $0.title) }
+    }
+    let door = actions(Samples.opening())
+    #expect(door.map(\.id) == ["no", "open"] && door.map(\.style) == [.main, .plain])
+    guard case .atHome = door.first?.effect, case .openAtHome(let what)? = door.last?.effect else {
+      throw WrongBody()
+    }
+    #expect(what.name == "Front door" && what.reason == "Unlock Front door")
+    #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
+    #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let shut = HouseSetting(ability: .cover, value: .integer(0))
+    let open = HouseSetting(ability: .cover, value: .integer(100))
+    #expect(
+      titles(Samples.opening("Garage door", .garage, now: shut, to: open))
+        == ["Keep closed", "Open once"])
+    let warm = HouseSetting(ability: .target, value: .integer(280))
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
+        == ["Leave it", "Set 28° once"])
+    let off = HouseSetting(ability: .mode, value: .string("disarmed"))
+    #expect(
+      titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])
   }
 
   /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
@@ -417,6 +484,24 @@ private let makers: [String: [String]] = {
     #expect(ids(.notice(bare)) == ["ack"], "without its words it is no button")
   }
 
+  /// The notice can be about somebody else by the time the tap arrives, so it says whom the owner had read of.
+  @Test func aTapAboutWhoeverTriedNamesThatTry() {
+    let tried = NoticeCard(
+      code: "who_tried", text: "Ann asks for money.", actions: [.other, .iKnowThem, .undo, .ack],
+      opens: NoticePlace(place: .attempts, id: "try_1"), other: NoticeOther(label: "Block sender"))
+    let answers = catalog.actions(samples.card(.notice(tried)), CardStatus()).map { action in
+      guard case .answer(let body) = action.effect else { return JSONValue.null }
+      return body.answer
+    }
+    func about(_ action: String) -> JSONValue {
+      .object(["action": .string(action), "about": .string("try_1")])
+    }
+    #expect(
+      answers == [
+        about("other"), about("i_know_them"), about("undo"), .object(["action": .string("ack")]),
+      ])
+  }
+
   @Test func aSheetIsFollowedAndLetGoByItsButtons() {
     let filled = Samples.notice("7 rows.", code: "tracker_filled", [.undo, .follow, .ack])
     #expect(ids(filled) == ["undo", "follow", "ack"])
@@ -433,6 +518,7 @@ private let makers: [String: [String]] = {
     }
     #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
     #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
+    #expect(titles([.iKnowThem, .ack]) == ["I know them", "OK"])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -682,7 +768,7 @@ private let makers: [String: [String]] = {
 
   @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
     let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
-    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
+    #expect(ReminderEdit.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }
 

@@ -167,7 +167,14 @@ export class FakeGraph {
       all = all.filter((_, i) => found[i] === true);
     }
     if (filter !== null) {
-      const is = /^(conversationId|sentDateTime|receivedDateTime) (eq|ge) '?([^']*)'?$/.exec(filter);
+      const by = / and from\/emailAddress\/address eq '((?:[^']|'')*)'$/.exec(filter);
+      if (by !== null) {
+        const address = by[1]?.replaceAll("''", "'").toLowerCase();
+        all = all.filter((m) => personIn(m.from).address.toLowerCase() === address);
+      }
+      const is = /^(conversationId|sentDateTime|receivedDateTime) (eq|ge) '?([^']*)'?$/.exec(
+        filter.slice(0, by?.index),
+      );
       if (is === null) return no(400, 'ErrorInvalidUrlQueryFilter');
       if (is[1] === 'conversationId' && order !== null) return no(400, 'InefficientFilter');
       all = all.filter((m) =>

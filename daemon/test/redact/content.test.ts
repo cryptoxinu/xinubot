@@ -103,7 +103,7 @@ const STEP: Record<keyof StoredStep, Place> = {
 };
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
-  ...{ name: 'form', operation: 'form', args: 'content', left: 'form' },
+  ...{ name: 'form', operation: 'form', args: 'content', left: 'form', asked: 'form', made: 'record' },
 };
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
@@ -144,5 +144,13 @@ test('content.house: the descriptions of a proposed rule are read but its versio
     changes: 'GONE',
     overlaps: ['GONE'],
     version: 3,
+  });
+});
+
+test('content.x: a picture description is read while its origin stays', () => {
+  const picture = { xPicture: { description: 'The garden gate', madeWithAi: true } };
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  assert.deepEqual(inContent(picture, visitor), {
+    xPicture: { description: 'GONE', madeWithAi: true },
   });
 });

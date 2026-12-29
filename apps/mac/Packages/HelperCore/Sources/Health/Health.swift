@@ -1,4 +1,5 @@
 import Foundation
+import Installations
 import XinuProtocol
 
 /// A row of the health window: what it is, how it is, and one sentence for the owner.
@@ -43,12 +44,14 @@ public enum DaemonCondition: Sendable, Equatable {
 
 /// What texting is on this host. Spike E6 has not measured it, so the careful form is shown.
 public enum Texting {
-  public static let isMeasured = false
   public static let sentence =
     "Whether texts can be sent from this Mac has not been measured. Until then you send them yourself."
   public static let button = "Copy and open Messages"
   /// What it is on this Mac, and the button that the chat app here shows for it.
   public static let row = "\(sentence) The button for it here is “\(button)”."
+  /// Once the owner's test text was seen to leave.
+  public static let works =
+    "Xinu Bot reads the texts of this Mac, and sends one after you have signed it."
 }
 
 /// Everything the rows are made of, read before with status calls only.
@@ -64,6 +67,8 @@ public struct HealthInputs: Sendable {
   public var epoch: Int?
   public var daemonEpoch: Int?
   public var permissions: [HelperNamespace] = []
+  /// Texts can be sent from this Mac.
+  public var textsLeave = false
   /// The version under which each permission was last seen to be there, and the version now.
   public var lastGood: [String: String] = [:]
   public var version = ""
@@ -84,6 +89,10 @@ public struct HealthInputs: Sendable {
   public var link: LinkHealth?
   /// The choice of the relay and how it stands with each, as the daemon said it last.
   public var relays: LinkView?
+  /// On the computer of another person: what they call themselves.
+  public var operatorName: String?
+  /// On a computer that carries somebody else as well: how short it is.
+  public var host: HostNotice?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -113,6 +122,20 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   if i.restarted {
     rows.append(.init("host", "restarted", "This Mac restarted.", .notice))
+  }
+  if let name = i.operatorName {
+    rows.append(
+      .init(
+        "installation", "hosted",
+        "This Xinu Bot belongs to another person than this computer. \(name) runs the computer.",
+        .fine))
+  }
+  if let days = i.host?.shortDays.count, days > 0 {
+    rows.append(
+      .init(
+        "installation", "short",
+        "This Mac also carries somebody else’s Xinu Bot, and it was short of memory on \(days == 1 ? "1 day" : "\(days) days") of the last week.",
+        .notice))
   }
   if let memory = i.memory, memory.isShort {
     rows.append(
@@ -211,7 +234,7 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   let component = "permission.\(row.name)"
   let name = namespaceTitle(row.name)
   if row.name == "apple.messages" && row.switchOn && row.permission == .ok {
-    return .init(component, "ok", Texting.row, .fine)
+    return .init(component, "ok", i.textsLeave ? Texting.works : Texting.row, .fine)
   }
   // Nothing is missing for a feature that the owner has not turned on.
   guard row.switchOn else { return nil }
@@ -371,6 +394,7 @@ public func namespaceTitle(_ name: String) -> String {
   case "files": "Folders you choose"
   case "node": "Other Macs"
   case AuthorityVerifier.textGrants: "Texts under a standing permission"
+  case Switches.texting: "Sending texts, with a test text to yourself"
   default: name
   }
 }

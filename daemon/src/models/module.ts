@@ -1,4 +1,7 @@
 import { XinuError } from '../errors.ts';
+import { isHealthOn } from '../health-days/kinds.ts';
+import { isOffered } from '../installation/offered.ts';
+import { isHosted, isPaidFor } from '../installation/payer.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -16,7 +19,7 @@ import { Covering } from './every-model.ts';
 import { Health, modelFaults } from './health.ts';
 import { type ModelFacts, modelFacts } from './facts.ts';
 import { pictureMakers } from './makers.ts';
-import { PolicyFilter } from './policy-filter.ts';
+import { PolicyFilter, ownModelsOf } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
@@ -25,6 +28,7 @@ import type {
   AllowedChain,
   ModelClient,
   ModelControl,
+  ModelRef,
   PictureMakers,
   Prices,
   SecretSource,
@@ -40,6 +44,8 @@ declare module '../host.ts' {
     prices: Prices;
     /** The one filter (R-114). */
     allowedChain: AllowedChain;
+    /** The models that run on this host itself, whether or not the owner has put one into a chain (R-642). */
+    ownModels: () => ModelRef[];
     modelControl: ModelControl;
     /** What kind of model each is, for the part that chooses between them (R-563). */
     modelFacts: ModelFacts;
@@ -90,7 +96,12 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
       const covering = new Covering({ profiles, prices, list });
-      const filter = new PolicyFilter(store, profiles, o.vendorHere, covering);
+      const filter = new PolicyFilter(
+        ...([store, profiles, o.vendorHere, covering] as const),
+        (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
+        () => isOffered(h, 'local_model'),
+        isHealthOn,
+      );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
       const parts = { clock, profiles, breakers, prices, filter, health };
@@ -130,6 +141,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
         parts.also(() => modelFaults(health.list(), profiles.read()), ['models']),
       );
       h.provide('allowedChain', filter.allowed);
+      h.provide('ownModels', () => ownModelsOf(profiles));
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       h.provide('pictureMakers', pictureMakers({ profiles, prices, list }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));

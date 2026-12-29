@@ -50,7 +50,7 @@ export function unanswered(r: Reader, refs: readonly string[]): Question[] {
       ];
     });
 }
-const standing = (r: Reader, ids: readonly string[]): Fact[] =>
+export const standing = (r: Reader, ids: readonly string[]): Fact[] =>
   r
     .prepare(
       `SELECT f.* FROM facts f WHERE f.id IN (SELECT value FROM json_each(?)) AND f.valid_to IS NULL
