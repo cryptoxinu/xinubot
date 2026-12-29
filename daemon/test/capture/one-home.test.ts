@@ -143,11 +143,14 @@ const once = (...homes: (Home | null | undefined)[]): Counts => ({
 });
 
 async function wholeDay(t: TestContext) {
+  // Shortly after midnight nobody knows which day "tomorrow" is, and then code leaves the sentence to the model.
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
   let now: Case = { words: '', home: null };
   const d = await wholeDaemon(
     t,
     modelsOf(() => now),
-    { background: true },
+    { background: true, clockOff: noon.getTime() - Date.now() },
   );
   for (const part of [
     'bots',
