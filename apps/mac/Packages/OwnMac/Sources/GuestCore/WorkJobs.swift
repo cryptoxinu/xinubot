@@ -380,7 +380,7 @@ enum WorkSpawn {
     posix_spawn_file_actions_addopen(
       &ends, 1, output, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
     posix_spawn_file_actions_adddup2(&ends, 1, 2)
-    posix_spawn_file_actions_addchdir_np(&ends, folder)
+    posix_spawn_file_actions_addchdir(&ends, folder)
     // Our own ignored signals and open ends are not for it.
     var all = sigset_t()
     sigfillset(&all)
