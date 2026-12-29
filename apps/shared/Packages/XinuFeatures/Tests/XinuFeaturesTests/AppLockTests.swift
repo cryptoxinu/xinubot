@@ -330,6 +330,77 @@ import XinuVerify
     #expect(try await it.decisions().isEmpty)
   }
 
+  /// Two apps are open: whichever is first signs, and the other finds the card answered.
+  @Test("ordered.two: with two apps open it is signed for once")
+  func twoOpenAppsSignOneCardOnce() async throws {
+    let phone = try await scene()
+    let demo = try await Demo(.empty, beside: phone.demo, pace: .milliseconds(1))
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    try await eventually("the second app is live") { workspace.link.isLive }
+    try await workspace.readLock()
+    let mac = Scene(
+      demo: demo, workspace: workspace,
+      stage: Stage(host: workspace, catalog: Catalog(registrations)))
+    await openApp(phone)
+    await openApp(mac)
+    let card = ordered()
+    try await add(card, to: phone)
+    try await eventually("the card is on both") {
+      try await workspace.store.card(card.id) != nil
+    }
+    let first = signer(phone)
+    first.take([card])
+    await first.settled()
+    try await eventually("answered on both") {
+      try await workspace.store.card(card.id)?.state != .open
+    }
+    // It still holds the card as it was when it came.
+    let second = signer(mac)
+    second.take([card])
+    await second.settled()
+    #expect(try await phone.decisions().count == 1)
+    #expect(phone.stage.signing == nil && mac.stage.signing == nil)
+  }
+
+  private func orderedDraft() -> CardRecord {
+    guard case .draft(var body) = Samples.draft(flags: []) else { fatalError("no draft") }
+    body.ordered = true
+    return Samples().card(.draft(body), id: "crd_draft")
+  }
+
+  @Test("ordered.draft: a message is made ready by the Mac and then signed without a sheet")
+  func anOrderedMessageIsSigned() async throws {
+    let it = try await scene()
+    await openApp(it)
+    let card = orderedDraft()
+    try await add(card, to: it)
+    let signer = signer(it)
+    signer.take([card])
+    await signer.settled()
+    try await eventually("signed") { try await it.decisions().count == 1 }
+    #expect(it.stage.signing == nil)
+    #expect(await it.demo.daemon.seen.count { $0.path.hasSuffix("/prepare") } == 1)
+  }
+
+  /// The Mac would send it to somebody who was not on the card that the owner ordered.
+  @Test("ordered.readers: a message for other people than the card said is not signed")
+  func aMessageForOthersIsForTheOwnerToRead() async throws {
+    let it = try await scene()
+    await openApp(it)
+    await it.demo.daemon.turn {
+      $0.alterPrepared = { $0.target["to"] = .array([.string("someone@else.example")]) }
+    }
+    let card = orderedDraft()
+    try await add(card, to: it)
+    let signer = signer(it)
+    signer.take([card])
+    await signer.settled()
+    #expect(await it.demo.daemon.seen.contains { $0.path.hasSuffix("/prepare") })
+    #expect(try await it.decisions().isEmpty)
+    #expect(try await it.workspace.store.card(card.id)?.state == .open)
+  }
+
   @Test func onlyWhatIsMarkedIsLookedAt() async throws {
     let it = try await scene()
     try await add(ordered(card: "crd_plain", isOrdered: nil), to: it)

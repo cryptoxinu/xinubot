@@ -291,7 +291,8 @@ final class SigningModel {
   }
 
   private var isAsOrdered: Bool {
-    guard orderedIsReady == true, choice == .once, let approval, strange.isEmpty,
+    guard orderedIsReady == true, case .decision(_, differences: []) = content, choice == .once,
+      let approval, strange.isEmpty,
       approval.earlier.isEmpty, approval.mayHaveGone == nil, draft?.mayHaveGone == nil,
       !approval.draftFacts.contains(where: { DraftFacts.isWarning($0.kind) })
     else { return false }

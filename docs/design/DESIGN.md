@@ -520,6 +520,11 @@ These rules keep what a bot sends apart from what the app asks. They come before
 11. **One act needs no sheet:** the owner's own "Unlock" on a lock's own sheet in Rooms (section 16). He has just
     named the thing and the act himself, so that pill asks for Face ID or Touch ID at once. No bot and no text from
     outside can open that sheet or press that pill.
+12. **An open app signs what its owner has just ordered.** The owner opened the app with their face or finger, and ordered
+    this very act in their own words. Then the app in front signs it once, with that look and without a sheet (R-703, R-708).
+    The card shows what became of it. If the recipients changed, a copy may have gone already, an address looks like
+    another, the app is closed or behind, or the signature fails, the card stays with its pill and the sheet comes as always.
+    An app that was opened with the PIN signs nothing by itself.
 
 ## 12. Words
 
