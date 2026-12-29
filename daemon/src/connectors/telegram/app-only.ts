@@ -16,38 +16,62 @@ const ASKING = /(?<![a-z0-9])(?:act|crd|prp)_[0-9A-HJKMNP-TV-Z]{26}/i;
 
 const word = (...of: string[]): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${of.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
-const HEALTH = word(
+/** Whom it is said of. "You" alone is whoever reads it, and stands in most messages. */
+const PERSON = word(
+  ...['i', 'me', 'my', 'mine', 'we', 'us', 'our', 'your', 'he', 'him', 'his', 'she', 'her', 'they', 'their'],
+  ...['ich', 'mir', 'mein\\p{L}*', 'wir', 'unser\\p{L}*', 'er', 'sie', 'ihr\\p{L}*', 'sein\\p{L}*'],
   ...[
-    'diagnos(?:ed|is|e|tiziert)',
-    'prescri(?:bed|ptions?)',
-    'medications?',
-    'antibiotics?',
-    'antidepressants?',
+    'yo',
+    'mi',
+    'mis',
+    'estoy',
+    'soy',
+    'tengo',
+    'está',
+    'su',
+    'je',
+    'j',
+    'mon',
+    'ma',
+    'mes',
+    'suis',
+    'elle',
   ],
-  ...['insulin', 'chemo(?:therapy)?', 'biops(?:y|ies)', 'miscarriage', 'pregnan(?:t|cy)', 'psychiatrist'],
-  ...['blood (?:type|group|pressure|sugar|tests?|results?)', '(?:test|lab|scan) results?', 'allergic to'],
-  ...['cancer', 'hiv', 'diabet(?:es|ic)', 'epilep(?:sy|tic)', 'depression', '\\d+ ?(?:mg|mcg|µg|ml)'],
+);
+/** What is of somebody's health or money. A bare amount is neither: "200 ml" is milk as well. */
+const MATTER = word(
+  ...['diagnos(?:ed|is|e|tiziert)', 'prescri(?:bed|ptions?)', 'medications?', 'antibiotics?'],
+  ...['antidepressants?', 'insulin', 'chemo(?:therapy)?', 'biops(?:y|ies)', 'miscarriage', 'pregnan(?:t|cy)'],
+  ...['psychiatrist', 'blood (?:type|group|pressure|sugar|tests?|results?)', '(?:test|lab|scan) results?'],
+  ...['allergic to', 'cancer', 'hiv', 'diabet(?:es|ic)', 'epilep(?:sy|tic)', 'depression'],
+  ...['\\d+ ?(?:mg|mcg|µg)'],
   ...['my (?:illness|condition|surgery|operation|therapy|therapist|symptoms|pills|allerg(?:y|ies))'],
   ...['schwanger', 'blutdruck', 'medikamente?', 'krebs', 'embarazada', 'alérgic[oa] a', 'enceinte'],
-);
-const MONEY = word(
   ...['salary', 'payslips?', 'overdraft', 'bankrupt(?:cy)?', 'net worth', 'credit score', 'tax returns?'],
   ...['(?:my|our) (?:wages?|income|pension|savings|debts?|mortgage|loans?|investments|portfolio|pay)'],
-  ...[
-    'i (?:earn|make) (?:about |around )?[$€£]?\\d[\\d.,]*',
-    'bank (?:accounts?|balance|statements?|details)',
-  ],
-  ...['(?:account|routing|card) (?:number|no\\.?)', 'iban', 'gehalt', 'kontonummer', 'salario', 'salaire'],
-  // The number of an account itself.
-  '[a-z]{2}\\d{2}(?: ?[a-z0-9]{4}){3,7}(?: ?[a-z0-9]{1,3})?',
+  ...['earn (?:about |around )?[$€£]?\\d[\\d.,]*', 'make (?:about |around )?[$€£]\\d[\\d.,]*'],
+  ...['make (?:about |around )?\\d[\\d.,]*k? (?:an?|per) (?:hour|day|week|month|year)'],
+  ...['bank (?:accounts?|balance|statements?|details)', '(?:account|routing|card) (?:number|no\\.?)', 'iban'],
+  ...['gehalt', 'kontonummer', 'salario', 'salaire'],
 );
+/** One rule for both. That a person is named anywhere in the text is enough: where it is not sure whose it is, it stays. */
+const tellsOfSomebody = (text: string): boolean => MATTER.test(text) && PERSON.test(text);
+
+/** The number of an account itself, whoever's it is. Its two check digits tell it from any other number of that form. */
+const ACCOUNT = /(?<![\p{L}\p{N}])[a-z]{2}\d{2}(?: ?[a-z0-9]{4}){2,7}(?: ?[a-z0-9]{1,3})?(?![\p{L}\p{N}])/giu;
+const isAccount = (found: string): boolean => {
+  const all = found.replaceAll(' ', '').toUpperCase();
+  const digits = `${all.slice(4)}${all.slice(0, 4)}`.replaceAll(/[A-Z]/g, (c) => `${c.charCodeAt(0) - 55}`);
+  return BigInt(digits) % 97n === 1n;
+};
 
 export class AppOnly {
   readonly #stems = new Stems();
 
   /** Whether any of it stands in a text. In doubt it does: the owner can still copy it and send it by hand. */
   holds(r: Reader, text: string): boolean {
-    if (HEALTH.test(text) || MONEY.test(text) || ASKING.test(text)) return true;
+    if (tellsOfSomebody(text) || ASKING.test(text)) return true;
+    if ([...text.matchAll(ACCOUNT)].some(([found]) => isAccount(found))) return true;
     return this.#tellsKept(r, text) || isDigest(r, plain(text)) || isApproval(r, plain(text));
   }
   /** What is kept of the owner's health and money, and what they have called sensitive themselves. */

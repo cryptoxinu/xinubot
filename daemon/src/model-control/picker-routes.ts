@@ -56,7 +56,7 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
 
   mount<RouteInput<ModelAllowRequest>, Json>('POST /models/allow', {
     handle(t, { body: q }, c) {
-      const items = allowItems(t, p.facts(), q, p.clock.now());
+      const items = allowItems(t, p.facts(), q, p.clock.now(), signIns.paidAt(t, q.profile, c.deviceId));
       return ok(items.length === 0 ? {} : { pendingId: p.policy().stage(t, items, c.deviceId).pendingId });
     },
   });

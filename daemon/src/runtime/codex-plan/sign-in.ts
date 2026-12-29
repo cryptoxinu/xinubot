@@ -19,7 +19,8 @@ import { digested, lapseBilling, lastAccount, rememberAccount } from '../claude-
 import type { PlanHolds, PlanSignInKey } from '../claude-plan/holds.ts';
 import { closeSignInCards } from '../claude-plan/sign-in-cards.ts';
 import type { SdkAccount } from '../claude-plan/transport.ts';
-import { type PlanLogins, signedOut } from '../plan-logins.ts';
+import type { PlanLogins } from '../plan-logins.ts';
+import { PlanStarts } from '../plan-starts.ts';
 import { type Kept, dropKept, keptAccounts, readKept, writeKept } from './kept.ts';
 import type { Room } from './limits.ts';
 import { modelsOf } from './models.ts';
@@ -74,71 +75,20 @@ export class SignIns {
   readonly #pending = new Map<string, Pending>();
   readonly #failed = new Map<string, string>();
   readonly #refreshing = new Set<string>();
-  /** How to end each start of the program that has not ended. */
-  readonly #up = new Set<() => Promise<void>>();
-  /** What goes on in the background, and every start that is under way: `stop` waits for them. */
-  readonly #atWork = new Set<Promise<unknown>>();
-  #isOver = false;
+  readonly #starts: PlanStarts<Parameters<StartProgram>[0], Started>;
   readonly #program: ProgramParts;
 
   constructor(p: SignInParts) {
     this.#p = p;
+    this.#starts = new PlanStarts({
+      ...{ start: p.program.start, logins: p.logins, log: p.log, name: 'codex_plan' },
+    });
+    this.start = this.#starts.start;
     this.#program = { ...p.program, start: this.start };
   }
 
   /** The start that everybody uses, so that signing out can end what still works with the sign-in. */
-  readonly start: StartProgram = (o) => this.#busy(this.#start(o));
-
-  /**
-   * Whoever takes the sign-in away ends this start too, also while it is under way: they wait until it is there and gone
-   * again, or it would make the folder anew behind them.
-   */
-  async #start(o: Parameters<StartProgram>[0]): Promise<Started> {
-    if (this.#isOver) throw stopping();
-    const { logins, program } = this.#p;
-    const stop = new AbortController();
-    const under = Promise.withResolvers<Started | null>();
-    let ending: Promise<void> | null = null;
-    const end = (): Promise<void> => {
-      stop.abort();
-      // Only a confirmed shutdown releases the login. Share an attempt, but allow a failed one to be retried.
-      return (ending ??= under.promise
-        .then((s) => s?.end())
-        .then(done, (e: unknown) => {
-          ending = null;
-          throw e;
-        }));
-    };
-    const over = logins.begins(o.account, end, o.isFarewell);
-    this.#up.add(end);
-    const done = (): void => {
-      over();
-      this.#up.delete(end);
-    };
-    let started: Started;
-    try {
-      started = await program.start({ ...o, signal: AbortSignal.any([o.signal, stop.signal]) });
-    } catch (e) {
-      under.resolve(null);
-      done();
-      throw e;
-    }
-    under.resolve(started);
-    // Sign-out marks the account before it waits for a pending login to stop.
-    if (stop.signal.aborted || (!o.isFarewell && logins.isLeaving(o.account))) {
-      await end();
-      throw this.#isOver ? stopping() : signedOut();
-    }
-    void started.child.exited.then(end, end).catch((e: unknown) => this.#p.log().error('codex_plan.end', e));
-    return { ...started, end };
-  }
-
-  #busy<T>(work: Promise<T>): Promise<T> {
-    this.#atWork.add(work);
-    const over = (): void => void this.#atWork.delete(work);
-    work.then(over, over);
-    return work;
-  }
+  readonly start: StartProgram;
 
   #keyOf(account: string): PlanSignInKey {
     const provider = this.#p.providerOf(account);
@@ -354,10 +304,10 @@ export class SignIns {
 
   /** At a start: what a sign-out left open, what has no account any more, and what a restore has signed out. */
   sweep(): Promise<void> {
-    return this.#busy(this.#sweep());
+    return this.#starts.busy(this.#sweep());
   }
   async #sweep(): Promise<void> {
-    if (this.#isOver) return;
+    if (this.#starts.isOver) return;
     const { logins, store } = this.#p;
     await logins.sweep();
     const lost = this.known().filter(
@@ -371,12 +321,8 @@ export class SignIns {
 
   /** Ends everything that is on its way. Nothing is started or written after it. */
   async stop(): Promise<void> {
-    this.#isOver = true;
     for (const p of this.#pending.values()) p.stop.abort();
-    await Promise.all([...this.#up].map((end) => end()));
-    await Promise.all([...this.#pending.values()].map((p) => p.done));
-    // One can begin another, as a list that is asked for again starts the program.
-    while (this.#atWork.size > 0) await Promise.allSettled(this.#atWork);
+    await this.#starts.stop(() => Promise.all([...this.#pending.values()].map((p) => p.done)));
   }
 
   models(account: string): PlanModel[] {
@@ -404,7 +350,7 @@ export class SignIns {
     })()
       .catch((e: unknown) => this.#p.log().error('codex_plan.refresh', e))
       .finally(() => this.#refreshing.delete(account));
-    void this.#busy(work);
+    void this.#starts.busy(work);
   }
 
   room(account: string): { usedPct: number; fullAgainAt?: number } | null {
@@ -457,7 +403,6 @@ const NOT_FOR_YOU = -32600;
 const STILL_IN = 'whoever was signed in here could not be signed out at OpenAI yet; try again in a while';
 const RAN_OUT = 'the code ran out before it was typed; begin again';
 const NOT_DONE = 'the sign-in was not finished on the page of the vendor';
-const stopping = (): XinuError => new XinuError('conflict', 'Xinu Bot is stopping');
 const gone = (): XinuError =>
   new XinuError('provider_error', 'the program ended before the sign-in was done');
 

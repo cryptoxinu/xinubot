@@ -41,7 +41,7 @@ public enum TextModule: CardModule {
         if let words = model.wordsForNotes {
           NotesPill(words: words)
         } else {
-          SaveInNotes(words: model.markdown, isInMenu: false)
+          SaveInNotes(words: model.markdown)
             .buttonStyle(RowStyle()).font(Letters.small.medium).foregroundStyle(Tint.ink)
         }
       }
@@ -66,11 +66,8 @@ private struct NotesPill: View {
   let words: String
 
   var body: some View {
-    VStack(alignment: .trailing, spacing: Space.xs) {
-      SharePill("Save in Notes", symbol: "note.text", id: "text.notes", words: words)
-      Text("Pick Notes in the list that opens.").font(Letters.small).foregroundStyle(Tint.text2)
-    }
-    .frame(maxWidth: .infinity, alignment: .trailing)
+    SharePill("Save in Notes", symbol: "note.text", id: "text.notes", words: words)
+      .frame(maxWidth: .infinity, alignment: .trailing)
   }
 }
 

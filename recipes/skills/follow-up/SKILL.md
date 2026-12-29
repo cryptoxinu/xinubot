@@ -45,7 +45,8 @@ stand in one line below it, with the day on which they are due.
 
 ## 4. The reminder
 
-`draft_message.draft` in the same thread, with the `ref` of the mail as `thread`. Three sentences:
+For the ones they choose, or all that they told you to chase: `draft_message.draft` in the same thread, with the `ref` of
+the mail as `thread`. Three sentences:
 
 1. what it was about, so that nobody has to search;
 2. the one thing that is needed, as a question that can be answered in a line;
@@ -63,5 +64,6 @@ If they want to wait, `schedule.remind` for the day on which it is due.
 
 ## Never
 
+- An open thread alone is no order to write to somebody. The list comes first, unless they told you to chase them.
 - Never say that a reminder went out before the result says so.
-- Never remind several people in one mail, and copy nobody in who was not there before.
+- Unless told, never remind several people in one mail, and copy nobody in who was not there before.

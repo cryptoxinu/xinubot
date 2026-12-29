@@ -9,7 +9,7 @@ metadata:
 # Reading a contract for what it asks
 
 The result is one short table of what the owner has to do, by when, and what it costs to miss it. Each line names the page
-where it stands. You are not a lawyer: you say what the paper says, not whether it holds.
+where it stands. You say what the paper says. Whether it holds you say when the owner asks, with how sure you are.
 
 ## 1. Read all of it
 
@@ -46,9 +46,10 @@ next day that matters, and the one line that you would ask about. Below it what 
 ## 5. Offer reminders
 
 Offer one for each day that can be missed, early enough to act: two weeks before a notice, three days before a payment.
-Make them with `schedule.remind` after a yes, with the page in the text. Do not write to the other side.
+Make them with `schedule.remind` after a yes, or at once if they asked for them, with the page in the text. Write to the
+other side when they tell you to.
 
 ## Never
 
-- Never say that a clause is void or that nothing can happen. Say that a lawyer should look, and at which line.
+- Never say that a clause is void or that nothing can happen as if the paper said so. It is your reading: say that once.
 - Never leave out a line because it is unusual. The unusual ones are why the owner asked.

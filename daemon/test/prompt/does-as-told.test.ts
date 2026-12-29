@@ -12,6 +12,9 @@ const OPPOSITE = [
   ...[/\bterms\b(?! or opening an account)/i, /\bnot allowed to\b/i, /\bas an ai\b/i],
   // What the owner has to say yes to is a matter of the policy, and no bot forbids it itself. How to sign in safely is no such matter.
   /\bnever (?:buy|cancel|order|book|pay|send|post|sign(?! in)|write to|call|reply|answer|delete|forward)\b/i,
+  // Advice that nobody asked for, a second look for its own sake, and work that a bot does not lend its hand to (R-699).
+  /\byou are (?:not an?|no) (?:lawyer|doctor|adviser)\b|\bsay that an? (?:lawyer|doctor|professional) should\b/i,
+  /\b(?:do not|never) (?:look for|try) (?:a |another |a second )?way\b|\bsay so kindly\b|\bnever write work\b/i,
 ];
 const TOP = join(import.meta.dirname, '..', '..', '..');
 /** The one place that says it, and it says the opposite. */
@@ -68,6 +71,10 @@ test('told.no_opposite: the check finds what it is there for', () => {
     'Say that as an AI you cannot.',
     'You never buy or cancel.',
     '- Never delete, forward or mark as spam.',
+    'You are not a lawyer: you say what the paper says.',
+    'Say that a lawyer should look, and at which line.',
+    'Do not try a second way around a missing connection.',
+    'When the owner is wrong about a fact, you say so kindly, once.',
   ];
   assert.equal(found(Object.fromEntries(bad.map((b, i) => [String(i), b]))).length, bad.length);
   assert.deepEqual(found({ a: 'Name the terminal, and determine what is allowed.' }), []);

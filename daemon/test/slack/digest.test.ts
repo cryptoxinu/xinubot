@@ -477,13 +477,12 @@ function startGate(x: SlackTest, state: Json | undefined): GateInput {
 }
 
 for (const method of ['users.conversations', 'conversations.info']) {
-  test(`digest.cancel_gate: a late ${method} answer leaves access and the cursor unchanged`, async (t) => {
+  test(`digest.cancel_gate: a late ${method} answer leaves the cursor unchanged`, async (t) => {
     const { x, account } = await ready(t);
     x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
     x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
     const channels = ['C0TEAM'];
     const before = await unread(x, account, null, { channels });
-    const config = x.account(account).config;
     const input = startGate(x, before.state);
     const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
     room.members = [DANA];
@@ -499,8 +498,7 @@ for (const method of ['users.conversations', 'conversations.info']) {
         );
     };
     const check = x.slackPort.unread.gate(input, { account, channels });
-    await assert.rejects(x.soon(check), { code: 'superseded' });
-    assert.deepEqual(x.account(account).config, config);
+    await x.soon(check);
     assert.deepEqual(
       x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })),
       before.state,
@@ -643,32 +641,74 @@ test('digest.restart_open: departure between listing and opening survives recons
   );
 });
 
-for (const failure of ['busy', 'provider']) {
-  test(`digest.interrupted_lookup: a later ${failure} error keeps the earlier departure`, async (t) => {
+for (const restarts of [false, true]) {
+  const when = restarts ? 'read again after a restart' : 'at hand';
+  test(`digest.busy: a room for which Slack has no time leaves the digest ${when}, and the next one tells of it once`, async (t) => {
     const { x, account } = await ready(t);
     for (let n = 0; n < 2002; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
-    const room = x.there.rooms.get('C82000') ?? assert.fail();
-    const channels = [room.id, 'C82001', 'D0DANA'];
-    for (const id of channels) x.there.say(id, DANA, '<@U0SAM> Where is the key?');
+    const channels = ['C82000', 'C82001', 'D0DANA'];
+    for (const id of channels.toReversed()) x.there.say(id, DANA, `<@U0SAM> The key of ${id}?`);
     const { state } = await unread(x, account, null, { channels });
     const run = runWith(x, state);
-    room.members = [DANA];
+    if (restarts) {
+      await x.restart();
+      await x.f.host?.need('slack');
+    }
     x.there.before = (method) => {
       if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
-        x.there.refuse(failure === 'busy' ? { status: 429, retryAfter: 120 } : { error: 'unknown_error' });
+        x.there.refuse({ status: 429, retryAfter: 120 });
     };
-    await assert.rejects(x.soon(x.slackPort.unread.checked(run, cardOf([]))), { code: 'provider_error' });
+    const port = x.port('slack');
+    const { digest } = await x.soon(port.unread.read(run, idOf(state)));
+    assert.deepEqual(digest.threads.map((th) => th.channelId).sort(), ['C82000', 'D0DANA']);
+    assert.deepEqual(digest.unreadable, ['C82001']);
     x.there.mends();
-    room.members.push(OWNER);
     await x.clock.advance(3 * MINUTE);
-    const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
-    assert.deepEqual(digest.threads.map((th) => th.channelId).sort(), ['C82001', 'D0DANA']);
-    assert.deepEqual(digest.unreadable, [room.id]);
-    const card = await x.soon(x.slackPort.unread.checked(run, cardOf([])));
-    assert.ok(card?.items.some((i) => i.source.ref.startsWith(`${account}/C82001/`)));
-    assert.ok(!card?.items.some((i) => i.source.ref.startsWith(`${account}/${room.id}/`)));
+    const card = await x.soon(port.unread.checked(run, cardOf([])));
+    assert.match(card?.items.at(-1)?.summary ?? '', /Could not be read: (?:room-2001|C82001)\./);
+    assert.ok(!card?.items.some((i) => i.source.ref.startsWith(`${account}/C82001/`)));
+
+    const kept = x.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'pending:*'").get());
+    const settled = JSON.parse(String(kept?.['position'])) as Json;
+    const input = {
+      ...({ v: 1, bot: 'primary', automation: 'missed', occurrenceId: 'occ_2' } as const),
+      ...{ dueAt: x.clock.now(), now: x.clock.now(), state: settled, events: [] },
+    };
+    const next = await x.soon(port.unread.gate(input, { account, channels }));
+    assert.equal(next.wake, true);
+    const { digest: later } = await x.soon(port.unread.read(runWith(x, next.state), idOf(next.state)));
+    assert.deepEqual(
+      later.threads.flatMap((th) => th.unread.map((m) => m.channelId)),
+      ['C82001'],
+    );
   });
 }
+
+test('digest.interrupted_lookup: a later error of Slack keeps the earlier departure', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2002; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const room = x.there.rooms.get('C82000') ?? assert.fail();
+  const channels = [room.id, 'C82001', 'D0DANA'];
+  // What was written last is asked for first.
+  for (const id of channels.toReversed()) x.there.say(id, DANA, '<@U0SAM> Where is the key?');
+  const { state } = await unread(x, account, null, { channels });
+  const run = runWith(x, state);
+  room.members = [DANA];
+  x.there.before = (method) => {
+    if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
+      x.there.refuse({ error: 'unknown_error' });
+  };
+  await assert.rejects(x.soon(x.slackPort.unread.checked(run, cardOf([]))), { code: 'provider_error' });
+  x.there.mends();
+  room.members.push(OWNER);
+  await x.clock.advance(3 * MINUTE);
+  const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
+  assert.deepEqual(digest.threads.map((th) => th.channelId).sort(), ['C82001', 'D0DANA']);
+  assert.deepEqual(digest.unreadable, [room.id]);
+  const card = await x.soon(x.slackPort.unread.checked(run, cardOf([])));
+  assert.ok(card?.items.some((i) => i.source.ref.startsWith(`${account}/C82001/`)));
+  assert.ok(!card?.items.some((i) => i.source.ref.startsWith(`${account}/${room.id}/`)));
+});
 
 for (const [answer, body] of Object.entries({
   missing: { ok: true },

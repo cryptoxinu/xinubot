@@ -19,7 +19,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
   const { g } = await paired(t);
   const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
   assert.deepEqual(names, [
-    ...['store', 'up', 'restore', 'helper', 'host', 'models', 'model-control', 'agent-loop'],
+    ...['store', 'up', 'restore', 'helper', 'installation', 'host', 'models', 'model-control', 'agent-loop'],
     ...['claude-plan', 'codex-plan', 'bots', 'task-rules'],
     ...[
       'core-tools',
@@ -39,6 +39,8 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'browser',
       'credentials',
       'errands',
+      'calls',
+      'call-stops',
       'voices',
       'outbound',
       'computers',
@@ -56,6 +58,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'policy',
       'access',
       'silence',
+      'attention-rules',
       'engine',
       'ledger',
       'purge',

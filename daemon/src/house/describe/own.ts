@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -8,7 +8,16 @@ import type { Tx } from '../../store/index.ts';
 import { SENT_AS } from '../../vault/file-text.ts';
 import { refusedHost } from '../../web/egress/addresses.ts';
 import { shownText } from '../model.ts';
-import { type Description, type Doing, MOST_BODY, checkDescription, sizeOf } from './check.ts';
+import {
+  type Code,
+  type Description,
+  type Doing,
+  MOST_BODY,
+  checkDescription,
+  isObject,
+  sizeOf,
+} from './check.ts';
+import { codeOf } from './code.ts';
 import { faultsOfNear, nearOf } from './near.ts';
 import { outsideName } from '../../policy/outside-name.ts';
 
@@ -62,16 +71,22 @@ export function ownDescription(given: unknown): Description {
   if (isTooLong(given)) fail(['the description is larger than 32 KB']);
   if (holdsUnseen(JSON.stringify(given ?? null)))
     fail(['the description has characters in it that nobody sees']);
-  const file = typeof given === 'object' && given !== null && !Array.isArray(given) ? given : {};
-  const { name: called } = file as { name?: unknown };
+  const file = isObject(given) ? given : {};
+  const { name: called } = file;
   const name = typeof called === 'string' ? shownText(called) : '';
   // What it is for is said by code: a bot that read a page has only the word of the page.
   const can = { reads: [`your things at ${name} and how they are`], asks: [] };
-  const checked = checkDescription({ ...file, can });
-  if ('faults' in checked) return fail(checked.faults);
+  const { code, ...more } = file;
+  const coded = code === undefined ? null : withoutTables(more, code);
+  const checked = checkDescription({ ...(coded?.file ?? file), can }, coded !== null);
+  const all = [...(coded?.faults ?? []), ...('faults' in checked ? checked.faults : [])];
+  if (all.length > 0 || 'faults' in checked) return fail(all);
   // One order, so that the words for the owner stand in the same place of every file.
   const isNear = nearOf(checked.description) !== null;
-  const d = { ...checked.description, ...inOrder(checked.description.key, isNear) };
+  const d: Description = {
+    ...{ ...checked.description, ...inOrder(checked.description.key, isNear) },
+    ...(coded === null ? {} : { code: coded.code }),
+  };
   if (isTooLong(d)) fail(['the description is larger than 32 KB']);
   const faults = [
     ...(d.slug.startsWith(OWN) ? [] : [`slug does not begin with ${OWN}`]),
@@ -85,6 +100,19 @@ export function ownDescription(given: unknown): Description {
     ...Object.entries(d.abilities).flatMap(faultsOfWakes),
   ];
   return faults.length === 0 ? d : fail(faults);
+}
+
+/** With a program there are no tables: of the things only their kind stands there, which is the word of the bot. */
+function withoutTables(file: JsonObject, given: Json): { file: JsonObject; code: Code; faults: string[] } {
+  const things = isObject(file['things']) ? file['things'] : {};
+  const tables = [
+    ...Object.keys(things).flatMap((k) => (k === 'kind' ? [] : [`things.${k}`])),
+    ...(file['abilities'] === undefined ? [] : ['abilities']),
+  ];
+  const faults = tables.map((where) => `${where} is not known beside code`);
+  const code = codeOf(given, things['kind'], faults);
+  const nothing = { request: { method: 'GET', path: '/' }, each: '', id: '', name: '' };
+  return { file: { ...file, things: { ...nothing, ...things }, abilities: {} }, code, faults };
 }
 
 type Key = NonNullable<Description['key']>;
@@ -152,7 +180,21 @@ const requestLine = (what: string, { set, wakes }: Pick<Doing, 'set' | 'wakes'>)
 export const CONNECTORS = 'house/connectors';
 export const connectorFile = (slug: string): string => `${CONNECTORS}/${slug}.json`;
 /** The file of `home/`, which stands in the text that is signed too. */
-export const fileOf = (d: Description): string => `${JSON.stringify(d, null, 2)}\n`;
+export function fileOf(d: Description): string {
+  const file = d.code === undefined ? d : { ...d, things: { kind: d.things.kind }, abilities: undefined };
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+/** What a program may ask for, and what it is. */
+const linesOfCode = ({ reads, asks, sets }: Code): string[] => [
+  ...reads.map((path) => `- Reads your things and how they are: GET ${path}\n`),
+  ...asks.map(({ method, path }) => `- Sets something: ${method} ${path}\n`),
+  'It is a program that the bot wrote. It runs shut off from your files and from every network, and never has your key: ',
+  'it says which of these requests it wants, and no other one is sent. ',
+  'When you set one thing, {thing} is that one. What else a request holds stands in the lines below.\n',
+  ...(sets.length === 0
+    ? []
+    : [`It sets ${sets.join(', ')}. Nothing that needs your signature goes through it.\n`]),
+];
 
 /**
  * What the owner reads and signs: the sentences are made from the file, and the file stands below them. `said`: what a
@@ -168,11 +210,13 @@ function render(d: Description, said: string, isOlder: boolean, legacy: boolean)
     a.set === undefined ? [] : [requestLine(`Sets ${ability}`, a)],
   );
   const near = nearOf(d);
+  const n = d.code === undefined ? sets.length + 1 : d.code.reads.length + d.code.asks.length;
   return [
     `A new connector for the house: ${calledOf(d)}\n`,
-    `It speaks only with ${hostOf(d)}, with ${sets.length + 1} requests:\n`,
-    requestLine('Reads your things and how they are', { set: d.things.request }),
-    ...sets,
+    `It speaks only with ${hostOf(d)}, with ${n} ${n === 1 && d.code !== undefined ? 'request' : 'requests'}:\n`,
+    ...(d.code === undefined
+      ? [requestLine('Reads your things and how they are', { set: d.things.request }), ...sets]
+      : linesOfCode(d.code)),
     ...(isOlder ? [] : linesOfKind(d)),
     ...(near === null ? linesOfKey(d) : linesOfNear(d, near, said, legacy)),
     FILE,

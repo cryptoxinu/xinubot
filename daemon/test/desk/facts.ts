@@ -27,6 +27,8 @@ export const readyFacts = (o: Partial<MacFacts> = {}): MacFacts => ({
   hostOs: '27.0',
   imageOs: '27.0',
   guestOs: '27.0',
+  guestFits: true,
+  hostInUse: false,
   shares: [],
   ...o,
 });

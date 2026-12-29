@@ -45,6 +45,8 @@ interface Need {
   spec: string;
   isOptional: boolean;
   by: string;
+  /** The package of the command or of a list that all this is for. */
+  along?: string;
 }
 
 /** `npm:other@^2` is another package under this name. */
@@ -104,11 +106,11 @@ function isFor(says: unknown, field: string, mine: string): boolean {
   return named.length === 0 || named.includes(mine) || named.includes('any');
 }
 
-function needsOf(v: Version, from: string): Need[] {
+function needsOf(v: Version, from: string, along: string): Need[] {
   const optional = new Set(pairsOf(fieldOf(v.says, 'optionalDependencies')).map(([name]) => name));
   const peers = fieldOf(v.says, 'peerDependenciesMeta');
   const need = ([folder, spec]: [string, string], isOptional: boolean): Need => ({
-    ...{ from, folder, spec, isOptional },
+    ...{ from, folder, spec, isOptional, along },
     by: `${v.name} ${v.version}`,
   });
   return [
@@ -147,7 +149,7 @@ export async function npmTree(
     lists.set(name, mine);
     return mine;
   };
-  const placed = new Map<string, Version>();
+  const placed = new Map<string, Version & Pick<ApprovedPackage, 'along' | 'calledAs'>>();
   const isMet = (name: string, range: string, there: Version): boolean =>
     there.name === name &&
     (range === '' ||
@@ -181,10 +183,15 @@ export async function npmTree(
       const top = `node_modules/${folder}`;
       const path = placed.has(top) ? `${from === '' ? '' : `${from}/`}node_modules/${folder}` : top;
       if (placed.has(path)) throw cannot(`the command asks for two versions of ${folder}`);
-      placed.set(path, v);
+      const { along } = need;
+      placed.set(path, {
+        ...v,
+        ...(along === undefined ? {} : { along }),
+        ...(folder === name ? {} : { calledAs: folder }),
+      });
       if (placed.size > MOST_PACKAGES)
         throw cannot(`more than ${MOST_PACKAGES} packages would come with this`);
-      open.push(...needsOf(v, path));
+      open.push(...needsOf(v, path, along ?? `${v.name} ${v.version}`));
     }
   }
 
@@ -194,7 +201,9 @@ export async function npmTree(
     const one = all.get(key) ?? {
       ...{ manager: 'npm' as const, name: v.name, version: v.version, source: NPM_SOURCE },
       ...{ integrity: v.integrity, published: dayOf(v.published), at: [] as string[] },
+      ...(v.along === undefined ? {} : { along: v.along }),
     };
+    if (v.calledAs !== undefined) one.calledAs ??= v.calledAs;
     one.at.push(path);
     all.set(key, one);
   }

@@ -10,6 +10,7 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { fileJobsModule } from '../../src/file-jobs/module.ts';
 import { systemsModule } from '../../src/systems/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { startLine } from '../calls/support/fake-line.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { playedComputer } from '../support/computer-line.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
@@ -18,12 +19,14 @@ import { playedForms } from '../support/played-forms.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { trashIn } from '../support/open-folder.ts';
+import { untilTold } from '../support/model-lab.ts';
 import { plainRunner } from '../support/plain-runner.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { answersOf } from '../support/teach-day.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
+import { openShops } from './parts/calls.ts';
 import { withTexts, writes } from './parts/drafts.ts';
 import { desk } from './parts/file-jobs.ts';
 import { BOARD, LETTER } from './parts/files.ts';
@@ -46,6 +49,8 @@ const nothing = (): Promise<void> => Promise.resolve();
  */
 export async function world(t: TestContext, version: string, o: WorldOptions): Promise<World> {
   const web = o.web ?? (await startFixtureWeb(t));
+  openShops(web);
+  const line = await startLine(t);
   const sent: string[] = [];
   const over = Promise.withResolvers<void>();
   const does = async (args: JsonObject) => {
@@ -89,6 +94,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
       sees: true,
       forms: true,
       importer: true,
+      phone: line.phone,
       ...o,
       web,
     },
@@ -129,7 +135,17 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   // The sites of the forms are played, for no Chrome runs here.
   Object.assign(d.host.port('browser'), playedForms().browser);
   eyes.folder = dataDir(d.root).blobs;
-  return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
+  return {
+    t,
+    d,
+    version,
+    web,
+    line,
+    heard: listens(d.phone),
+    sent,
+    letGo: () => over.resolve(),
+    ...hands(d),
+  };
 }
 
 /**
@@ -164,9 +180,18 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'attention',
     'browser',
     'errands',
+    'calls',
     'house',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
+  if (ON_MAC.skip) return;
+  // Here the code of a system and the reading of a sheet have the real sandbox. The parts put the clock forward, and a try
+  // of the sandbox that is under way then would run out of its time. One that a busy Mac did not end is made again.
+  assert.equal(await d.host.need('core-shell'), 'ready', latest(d));
+  const ofShell = (): string => d.lines.filter((l) => l.includes('"event":"shell.')).join('');
+  await untilTold('the sandbox', () => d.host.port('sandbox').available(), 180_000).catch((e: unknown) => {
+    throw new Error(`the sandbox does not hold: ${ofShell()}`, { cause: e });
+  });
 }
 
 /** A signature counts for one epoch, so after a restore and after a way back the owner signs what they had set up once more. */
@@ -195,7 +220,9 @@ async function confirms(d: WholeDaemon, { pendingId, diffDigest, policyVersion }
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
 
 /** What the owner does with the phone. */
-function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'heard' | 'sent' | 'letGo'> {
+function hands(
+  d: WholeDaemon,
+): Omit<World, 't' | 'd' | 'version' | 'web' | 'line' | 'heard' | 'sent' | 'letGo'> {
   return {
     async thread(bot = 'primary', space = 'personal') {
       const { thread } = await d.phone.change('POST', '/threads', { bot, space });

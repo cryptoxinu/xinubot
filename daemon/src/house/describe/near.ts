@@ -70,6 +70,7 @@ export function faultsOfNear(d: Description): string[] {
         [`abilities.${ability}.slots`, slots as unknown as JsonObject | undefined],
       ],
     ),
+    ['code', d.code === undefined ? undefined : [...d.code.reads, ...d.code.asks.map((a) => a.path)]],
     ['key', d.key === undefined ? undefined : { header: d.key.header, value: d.key.value }],
   ];
   return [

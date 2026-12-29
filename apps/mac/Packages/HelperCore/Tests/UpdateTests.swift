@@ -56,7 +56,7 @@ private struct Bench {
   let image = Data("a build".utf8)
   var release: ReleaseEntry
 
-  init() throws {
+  init(isHosted: Bool = false) throws {
     host = try TestHost()
     folder = FileManager.default.temporaryDirectory.appending(path: "xinu-\(UUID().uuidString)")
     let tryBuild = folder.appending(path: "try")
@@ -74,7 +74,7 @@ private struct Bench {
         startsAtLogin: { [clock = host.clock] in
           clock.advance(made.sleeps.withLock { $0 })
           return made.startsAtLogin.withLock { $0 }
-        },
+        }, isHosted: isHosted,
         macos: { .init(majorVersion: 27, minorVersion: 1, patchVersion: 0) }))
     desk.changes { change in made.changes.withLock { $0.append(change) } }
     try host.add(phone)
@@ -134,6 +134,32 @@ private struct Bench {
 }
 
 @Suite("update") struct UpdateTests {
+  /// R-254: on the computer of another person the owner agrees to a build, and somebody else puts it in place.
+  @Test("ready.after_signature: only the owner's word for a newer build is kept, and once")
+  func anotherPersonsComputerIsAgreedTo() async throws {
+    let b = try Bench(isHosted: true)
+    defer { b.end() }
+    let agree = { @Sendable (word: OwnerSigned) in
+      await b.why(.systemUpdateAgree, UpdateAgreeParams(authority: word))
+    }
+    #expect(await agree(try b.word(by: b.phone.sign)) == "not_signed")
+    #expect(await agree(try b.word { $0.version = "1.0.0" }) == "not_newer")
+    #expect(b.host.state.now.agreed == nil)
+    let word = try b.word()
+    #expect(await agree(word) == nil)
+    #expect(b.host.state.now.agreed == .init(version: "1.1.0", digest: b.release.sha256))
+    #expect(await agree(word) == "not_signed")
+    // Nothing is put in place from here.
+    #expect(await b.order(try b.word()) == "updater_missing")
+    #expect(await b.install() == "updater_missing")
+    #expect(b.made.changes.withLock { $0.isEmpty })
+
+    let own = try Bench()
+    defer { own.end() }
+    let there = await own.why(.systemUpdateAgree, UpdateAgreeParams(authority: try own.word()))
+    #expect(there != nil && own.host.state.now.agreed == nil)
+  }
+
   @Test func aBuildThatTheOwnerSignedForIsHandedOverAndPlacedOnce() async throws {
     let b = try Bench()
     defer { b.end() }

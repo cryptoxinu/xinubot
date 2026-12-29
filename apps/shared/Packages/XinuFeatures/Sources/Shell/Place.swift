@@ -223,7 +223,8 @@ struct PhoneShell: View {
       case "connection": return .connection
       case "relay": return .ownRelay
       case "device": return .device
-      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultCopy.id: return .vault
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultUnseenSheet.id, VaultCopy.id:
+        return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
       case "access": return .access(nil)
@@ -313,6 +314,8 @@ struct IdeaEditor: ViewModifier {
 /// The page of a place.
 struct PlaceView: View {
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(Client.self) private var client: Client?
+  @Environment(\.isTryOut) private var isTryOut
   let place: Place
   let workspace: Workspace
   let stage: Stage
@@ -345,7 +348,8 @@ struct PlaceView: View {
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper
-      RoomsPage(model: rooms, bot: keeper?.face.name) {
+      // In a try-out the phone goes on telling the real house.
+      RoomsPage(model: rooms, bot: keeper?.face.name, home: isTryOut ? nil : client?.home) {
         guard let keeper else { return }
         Task {
           do { go(.thread(try await roster.talk(with: keeper))) } catch {
@@ -369,7 +373,12 @@ struct PlaceView: View {
       } else {
         VaultPlaceView(workspace: workspace, roster: roster, stage: stage, opened: id, go: go)
       }
-    case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
+    case .vaultAdd:
+      VaultAdd(workspace: workspace) {
+        replace($0.map(Place.vaultItem) ?? .vault)
+      } review: {
+        stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
+      }
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
