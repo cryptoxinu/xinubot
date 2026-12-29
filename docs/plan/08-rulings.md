@@ -11515,3 +11515,25 @@ same reversible-file permission as an edit. Moving between audiences still goes 
 
 *Tests:* `files.rename`, `folder mentions`, `folder choice and signature`, `chosenFolder`,
 `phone.guest_mentions`, `phone.log`, `daemon.google_picked`, `sent`, `sheet.along`.
+
+**R-724. The release stays private.** The source is public. The Apple signature identifies its holder. The source
+repository keeps only a draft for its sole writer. No workflow publishes it or puts signed files or the name into
+logs, artifacts, caches or pages. TestFlight is internal. Only file digests and build provenance may be made public
+about the signed files. This replaces the public offer and anonymous download in R-566 and L86.
+
+After the checks and approval the release operator copies the matching host image and proof to a separate private
+repository with the existing login. A host gets a read-only credential for that repository alone, after review and
+a trial. It needs neither a relay nor a phone to check. No credential is built into a release. Every install still
+needs the owner's signature for that build under R-568. Withdrawal changes the offer. The way back on the Mac stays.
+Whoever receives the signed app can inspect the signing identity. See `docs/operations/private-updates.md`.
+
+**R-735. An update leaves orders in place.** R-707 applies through installation. Use the restart barrier and
+recovery. Resume the same run, never repeat an act of uncertain outcome and give one retry choice when the
+model cannot safely continue. An owner's stop still counts. R-568 still requires the signature for this build.
+
+The host verifies live provenance after the backup and snapshot, just before handing over. Only a timeout or
+temporary service outage may use a proof of the same attempt less than two minutes old, enough for one short
+reconnect. Missing or refused proof always stops the change. Withdrawal of the last available version leaves
+no offer. On another person's computer the operator puts the approved image in place under R-254. A running
+installation confirms its proof again for that act. A heartbeat cannot refresh an approval. The local Setup
+card tests the private reader before replacing it and reminds its operator a week before the recorded expiry.

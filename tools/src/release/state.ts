@@ -23,7 +23,7 @@ export const wanted = {
   build: (version: string, commit: string): Wanted => ({
     ...{ by: ['workflow_dispatch'], branch: tagOf(version), commit },
   }),
-  /** One that has read the published version back as a Mac does. A later one that failed takes nothing from it. */
+  /** One that approved the files of this version. A later one that failed takes nothing from it. */
   proven: (version: string, commit: string): Wanted => ({
     ...wanted.build(version, commit),
     hasPassed: true,
@@ -118,8 +118,7 @@ function runsOf(remote: Remote, of: Wanted): Checks {
 }
 
 /**
- * What is public and was never read back. The run that offers a version makes it public first, so a red one may have done
- * that already. One that a Mac is not offered counts only while its run goes on, since a version that was withdrawn stays.
+ * A private offer must have a successful approval for its tagged commit. One that a Mac is not offered counts only while its run goes on, since a version that was withdrawn stays.
  */
 function unprovenOf(
   { remote, releases, tags }: Pick<Place, 'remote' | 'releases' | 'tags'>,

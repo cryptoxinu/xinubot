@@ -30,7 +30,7 @@ it.
    - Terminal has "Full Disk Access" (System Settings, Privacy & Security), and was quit once afterwards. Without it macOS lets
      nobody keep the data out of Time Machine. Switch it off again when all is done, if you like.
    - If the Mac has other work to do as well, read `shared-mac.md` first.
-2. **Download and look who made it.** Download the four files of the newest release into one new folder: `Xinu-Host.dmg`,
+2. **Download and look who made it.** Sign in as the owner and follow [Private updates](private-updates.md). Download the four files of the checked draft into one private folder: `Xinu-Host.dmg`,
    `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.dmg`. Open Terminal, go to that folder and type this one
    line:
 
@@ -60,6 +60,7 @@ If you want no locked volume, "Step 3 by hand" below does the rest without it.
    - the permissions it lists, one "Grant" click each.
 5. **Look at "Setup" and "Health".** Xinu Host shows what it checked: this user is no administrator, its home folder is
    private, and who the administrators of this Mac are. Read that list and confirm it.
+   Follow [Give one installation read access](private-updates.md) to enable update checks after the trial.
 6. **Lock the screen. Do not sign out.** Xinu Bot keeps working behind the lock.
 7. **Nothing to open.** Your phone and your Mac find this Mac by themselves: no VPN app, no router setting, no account.
    Allow "Local Network" when it is asked; it makes the way at home faster.
@@ -101,7 +102,7 @@ the app in its folder, with `ditto` or `cp -R`: run the installer of that versio
 
 ## The chat app on a Mac
 
-On each Mac that you chat from, download `Xinu-Bot.dmg` from the same release, open it and drag Xinu Bot into Applications.
+On each Mac that you chat from, download `Xinu-Bot.dmg` from the same checked draft, open it and drag Xinu Bot into Applications.
 It starts from there and from nowhere else. macOS checks who made it before it opens the first time. A newer one goes the
 same way: quit the app, then replace it.
 

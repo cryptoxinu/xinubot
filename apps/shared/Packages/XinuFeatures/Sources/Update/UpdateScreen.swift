@@ -78,12 +78,12 @@ final class UpdateModel {
       tryStatus, end: known, runs: status?.current.version, offered: status?.available?.version)
   }
 
-  /// Where the newest Mac app lies. A build that was not told has no button for it.
+  /// The owner signs in to see the Mac drafts. A build that was not told has no button for it.
   static let releases: URL? = {
     guard let place = Bundle.main.object(forInfoDictionaryKey: "XinuRepository") as? String,
       place.wholeMatch(of: /[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+/) != nil
     else { return nil }
-    return URL(string: "https://github.com/\(place)/releases/latest")
+    return URL(string: "https://github.com/\(place)/releases")
   }()
 
   /// What it said last stays while the Mac is away: during an update that is most of the time.

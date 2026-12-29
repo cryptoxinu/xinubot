@@ -147,7 +147,9 @@ private struct Bench {
     #expect(b.host.state.now.agreed == nil)
     let word = try b.word()
     #expect(await agree(word) == nil)
-    #expect(b.host.state.now.agreed == .init(version: "1.1.0", digest: b.release.sha256))
+    #expect(
+      b.host.state.now.agreed
+        == .init(version: "1.1.0", digest: b.release.sha256, commit: b.release.commit))
     #expect(await agree(word) == "not_signed")
     // Nothing is put in place from here.
     #expect(await b.order(try b.word()) == "updater_missing")

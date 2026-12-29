@@ -9,6 +9,7 @@ export type Step =
   | { does: 'merge'; pull: number }
   | { does: 'tag'; version: string; at: string }
   | { does: 'build'; version: string }
+  | { does: 'deliver'; version: string; commit: string; run: number }
   | { does: 'phone'; version: string }
   | { does: 'end'; version: string }
   | { does: 'wait' }
@@ -86,8 +87,8 @@ export function decide(f: Facts, isAnew = false): Answer {
   return beforeTag(now, answer);
 }
 
-/** Whether a run looks at the trials of it, waits for the owner's word or has made it public. */
-const isOffering = ({ offer }: UnderWay): boolean => offer !== undefined && offer.state !== 'red';
+/** Approval alone puts no build on a Mac. A finished run cannot race the desk's decision to abandon a draft. */
+const isOffering = ({ offer }: UnderWay): boolean => offer?.state === 'running' || offer?.state === 'waits';
 /** Signed, and the draft is gone. Only somebody at GitHub can have deleted it. */
 const isDraftGone = (now: UnderWay): boolean =>
   isGreen(now.build) && now.hasDraft !== true && !isOffering(now);
@@ -96,7 +97,7 @@ const isDraftGone = (now: UnderWay): boolean =>
 export const isStuck = (now: UnderWay): boolean =>
   now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged') || isDraftGone(now);
 
-/** What is signed can be let go of too, as long as nothing of it is public: the trials may have found a fault in it. */
+/** What is signed can be let go of too, until the private copy is made: the trials may have found a fault in it. */
 const mayLeave = (now: UnderWay): boolean => !isOffering(now) && (isStuck(now) || isGreen(now.build));
 
 const ends = (version: string): Answer => ({
@@ -108,9 +109,9 @@ const ends = (version: string): Answer => ({
   ],
 });
 
-/** It is public, and the last step has not seen that a Mac gets it. Nothing else goes on before that. */
+/** It is in the private list, and the last step has not seen that a Mac gets it. Nothing else goes on before that. */
 function unproven({ version, offer }: NonNullable<Facts['unproven']>): Answer {
-  const now = `${version} is published, not proven: nobody has seen yet that a Mac gets it.`;
+  const now = `${version} is in the private list but its approval is unconfirmed: nobody has seen yet that a Mac gets it.`;
   const back = `If a Mac still gets another one, take it back: pnpm release withdraw ${version}`;
   if (offer?.state === 'running')
     return { step: { does: 'wait' }, says: [now, `GitHub is on it: ${offer.url}`] };
@@ -272,6 +273,12 @@ function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
       'Go on with a new number: pnpm release anew.',
       ...beside,
     );
+  if (now.offer?.state === 'green' && now.hasDraft)
+    return answer(
+      { does: 'deliver', version, commit: tag, run: now.offer.id },
+      'Approved. The next step copies this build to the private repository.',
+      ...beside,
+    );
   return answer({ does: 'wait' }, ...offerLines(version, now.offer), ...beside);
 }
 
@@ -292,9 +299,9 @@ function offerLines(version: string, offer: Run | undefined): string[] {
   if (offer.state === 'running') return [`GitHub checks it with the trials by hand: ${offer.url}`];
   if (offer.state === 'red')
     return [
-      `It was not offered: ${offer.failed.join(', ') || 'no job says why'}. The log says what is missing: ${offer.url}`,
+      `It was not offered: ${offer.failed.join(', ') || 'no job says why'}. Check the failed step: ${offer.url}`,
       `If a service was away, start the failed jobs again. Else hand the trials in once more: ${finish}`,
       LET_GO,
     ];
-  return [`It was offered, and GitHub does not show it as the newest release yet: ${offer.url}`];
+  return [`The approved draft is missing: ${offer.url}`];
 }
