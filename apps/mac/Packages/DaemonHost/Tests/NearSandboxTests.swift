@@ -19,7 +19,6 @@ import Testing
     if isThisMacOpen {
       let lines = profile.split(separator: "\n").filter { !$0.contains("(deny network-outbound") }
       profile = lines.joined(separator: "\n")
-        .replacing("(require-not (remote tcp4 \"localhost:*\")) ", with: "")
     }
     let plan = LaunchPlan(near: [program], profile: profile, data: scratch.url)
     return try #require(await SystemCommands().run(plan.program, plan.arguments + arguments))

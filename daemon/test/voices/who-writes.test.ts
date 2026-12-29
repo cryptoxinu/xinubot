@@ -37,7 +37,7 @@ test('who_writes.team: a bot of the team writes with the model chosen for it, an
   };
   const d = await wholeDaemon(t, answers, {
     swap: withChannels,
-    without: ['mail', 'slack'],
+    without: ['mail', 'slack', 'apple-messages'],
     signIns: [SECOND],
   });
   const tail = (): string => d.lines.slice(-10).join('');

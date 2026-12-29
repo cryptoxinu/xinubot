@@ -220,7 +220,7 @@ struct DraftNotes: View {
           symbol: "exclamationmark.triangle.fill", text: Text("An earlier copy may have gone"),
           tint: Tint.danger)
       }
-      if let canSend = draft.canSend, canSend != .ok {
+      if let canSend = Self.hindrance(draft) {
         NoteLine(symbol: "paperplane", text: Text(Self.words(canSend, on: draft.byHand)))
       }
       ForEach(Array(DraftJSON.lint(draft.lint).enumerated()), id: \.offset) { _, line in
@@ -255,11 +255,16 @@ struct DraftNotes: View {
       + DraftFacts.others(draft.warnings, beside: draft.facts)
   }
 
+  /// What stands in its way before the owner sends it. After that the card says above what it waits for.
+  static func hindrance(_ draft: DraftCard) -> CanSend? {
+    draft.canSend == .ok || draft.undoUntil != nil ? nil : draft.canSend
+  }
+
   /// Whether there is anything to say, so that nothing leaves an empty space.
   static func has(_ draft: DraftCard) -> Bool {
     !saidByMac(draft).isEmpty || !flags(draft).isEmpty || !draft.earlier.isEmpty
       || draft.noGrant != nil || !draft.voiceReason.isEmpty
-      || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
+      || draft.grantMaySend || hindrance(draft) != nil
       || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
   }
 
@@ -312,7 +317,7 @@ struct DraftNotes: View {
     switch state {
     case .copyOnly where way == .x:
       "Only you can do this on X. The button opens its page, filled in"
-    case .hostLocked: "Your Mac has to be unlocked to send this"
+    case .hostLocked: "Your Mac is locked. Once you send this, it waits until you unlock it"
     case .permissionMissing: "Your Mac needs a permission to send this"
     case .replyWindow: "The time for an answer here has passed"
     case .outOfScope, .noRight: "This account may not write here"

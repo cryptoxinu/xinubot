@@ -1128,7 +1128,81 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["messages"],
-      "properties": { "messages": { "type": "array", "items": { "$ref": "#/$defs/TextMessage" } } }
+      "properties": {
+        "messages": { "type": "array", "items": { "$ref": "#/$defs/TextMessage" } },
+        "lookedBackTo": {
+          "description": "A search that ended before it had seen all: nothing older than this was looked at.",
+          "$ref": "common.json#/$defs/Millis"
+        }
+      }
+    },
+    "TextChatsParams": {
+      "description": "handles: only chats with exactly these people. chat: only this one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit"],
+      "properties": {
+        "handles": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 512 }
+        },
+        "chat": { "type": "string", "maxLength": 512 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+      }
+    },
+    "TextChat": {
+      "description": "own: the chat that the owner has with their own number or address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat", "group", "members", "service", "lastAt", "own"],
+      "properties": {
+        "chat": { "type": "string" },
+        "group": { "type": "boolean" },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "name": { "type": "string" },
+        "service": { "type": "string", "enum": ["imessage", "sms", "rcs", "other"] },
+        "lastAt": { "$ref": "common.json#/$defs/Millis" },
+        "own": { "type": "boolean" }
+      }
+    },
+    "TextChats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chats"],
+      "properties": { "chats": { "type": "array", "items": { "$ref": "#/$defs/TextChat" } } }
+    },
+    "TextState": {
+      "description": "What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reading", "sending"],
+      "properties": {
+        "reading": { "type": "string", "enum": ["ok", "permission_missing", "no_store", "unknown_layout"] },
+        "sending": {
+          "type": "string",
+          "enum": ["ok", "switched_off", "not_proven", "host_locked", "cannot_read"]
+        }
+      }
+    },
+    "TextSentParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "chat"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "chat": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "TextSent": {
+      "description": "What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "type": "string", "enum": ["sent", "waiting", "not_delivered", "not_found"] },
+        "receipt": { "$ref": "entities.json#/$defs/Receipt" }
+      }
     },
     "TextNewResult": {
       "type": "object",
@@ -2971,6 +3045,24 @@
       "changes": false,
       "params": { "$ref": "#/$defs/TextNewParams" },
       "result": { "$ref": "#/$defs/TextNewResult" }
+    },
+    "apple.messages.chats": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/TextChatsParams" },
+      "result": { "$ref": "#/$defs/TextChats" }
+    },
+    "apple.messages.state": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/TextState" }
+    },
+    "apple.messages.sent": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/TextSentParams" },
+      "result": { "$ref": "#/$defs/TextSent" }
     },
     "apple.messages.send": {
       "from": "daemon",

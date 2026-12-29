@@ -67,6 +67,8 @@ export interface Script {
    * no request of the test: each answer did what was asked.
    */
   judge?: true;
+  /** The script answers also what the finders ask about new mail. Without it nothing is said of any mail. */
+  sorts?: true;
 }
 
 /** For a test in which nothing that the owner says is worth keeping: answers the reading of memory, and no other request. */
@@ -74,6 +76,11 @@ export const nothingToKeep = (seen: Seen): Turn | undefined =>
   seen.blocks.some((b) => b.text?.includes('<owner_said>') === true)
     ? { events: [{ text: '{"items":[]}' }, { stop: 'end' }] }
     : undefined;
+
+/** Whether the finders ask which of the things that code has found in new mail are there. */
+export const isSorting = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</mails>') === true);
+const UNSORTED: Turn = { events: [{ text: '{"items":[]}' }, { stop: 'end' }] };
 
 /** Whether the daemon asks what an answer is that may turn the order down (R-547), and what a model says to it. */
 export const isJudge = (seen: Seen): boolean =>
@@ -176,6 +183,8 @@ export class ScriptedProvider {
     const known = this.modelOf(seen);
     if (this.script.judge !== true && isJudge(seen) && known !== undefined)
       return this.#beats(0, judgedAs('done'), seen, known);
+    if (this.script.sorts !== true && isSorting(seen) && known !== undefined)
+      return this.#beats(0, UNSORTED, seen, known);
     this.seen.push(seen);
     const n = ++this.#n;
     const turn = this.script.answer?.(seen) ?? this.#next();
