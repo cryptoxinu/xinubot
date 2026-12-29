@@ -33,7 +33,7 @@ export function askOwnerTool(o: {
   return {
     name: 'ask_owner',
     description:
-      'Ask once and wait. Answers grant no approval. List needs in missing. Use screen_help for help on your computer.',
+      'Ask once and wait. Answers grant no approval. List needs in missing. For computer help use screen_help.',
     load: 'always',
     operations: {
       ask: {

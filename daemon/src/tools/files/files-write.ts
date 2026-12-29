@@ -45,19 +45,24 @@ const SCHEMAS: Record<string, JSONSchema> = {
     },
     ['path', 'edits', 'expectedSha256'],
   ),
-  move: object(
-    {
-      from: path,
-      to: path,
-      pairs: {
-        type: 'array',
-        minItems: 1,
-        maxItems: 100,
-        items: object({ from: path, to: path }, ['from', 'to']),
+  move: {
+    ...object(
+      {
+        from: path,
+        to: path,
+        pairs: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 100,
+          items: object({ from: path, to: path }, ['from', 'to']),
+        },
       },
-    },
-    [],
-  ),
+      [],
+    ),
+    if: { required: ['pairs'] },
+    then: { properties: { from: false, to: false } },
+    else: { required: ['from', 'to'] },
+  },
   trash: object({ paths: { type: 'array', items: path, minItems: 1, maxItems: 100 } }, ['paths']),
 };
 
@@ -160,7 +165,7 @@ export function filesWriteTool(p: FileParts): Tool {
   return {
     name: 'files_write',
     description:
-      'Edit workspace or open folders. Read for sha256 first. Move from/to or pairs of files. Moving into your workspace copies.',
+      'Edit workspace or open folders. Read for sha256. Move from/to or pairs. Moves into workspace make copies.',
     load: 'always',
     operations,
     async run(op, args, ctx): Promise<ToolResult> {

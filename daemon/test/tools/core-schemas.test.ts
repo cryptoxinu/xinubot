@@ -89,6 +89,13 @@ test('schemas: the tools are those of the contract, and take nothing that is not
 
       const least = LEAST[id] ?? assert.fail(id);
       assert.equal(argsFault(schema, least), null, id);
+      if (id === 'files_write.move') {
+        const pairs = [least];
+        assert.equal(argsFault(schema, { pairs }), null);
+        for (const mixed of [{ from: 'x' }, { to: 'y' }, least])
+          assert.notEqual(argsFault(schema, { ...mixed, pairs }), null);
+        assert.match(argsFault(schema, { pairs: [{ from: 'x' }] }) ?? '', /to/);
+      }
       assert.match(argsFault(schema, { ...least, runId: 'x' }) ?? '', /no field "runId"/, id);
       for (const name of Object.keys(least)) {
         const without = Object.fromEntries(Object.entries(least).filter(([k]) => k !== name));

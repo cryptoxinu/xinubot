@@ -183,7 +183,7 @@ export function filesTool(p: FileParts): Tool {
   return {
     name: 'files',
     description:
-      'Read and search text lines, images and folders. Paths can be workspace-relative. List . for open folders.',
+      'Read or search text, images and folders. Paths default to workspace. List . for open folders.',
     load: 'always',
     operations: {
       read: { ...common, schema: object({ path, offset: whole(1), limit: whole(1, 2000) }, ['path']) },
