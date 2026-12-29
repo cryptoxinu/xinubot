@@ -8,6 +8,8 @@ import { idMaker } from '../../ids.ts';
 import { type People, StoredPeople } from '../../memory/people.ts';
 import { registerContactGroups, registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
+import { callParts } from '../../tasks/teach/call-parts.ts';
+import { type ReadAudience, audienceReader } from '../../tools/contacts/audience-reader.ts';
 import { CONTACTS_TOOL, contactsTool } from '../../tools/contacts/index.ts';
 import { PERSON_AUDIENCE, takeBackAudience } from '../../tools/contacts/said-audience.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
@@ -28,7 +30,7 @@ const HOLDS = { service: 'the address book', thing: 'person', asker: 'contacts' 
 /** The owner's address books, and the people of whom they and the mails tell. */
 export function wireContacts(
   h: Host,
-  o: { http: Http; mask: MaskSecrets },
+  o: { http: Http; mask: MaskSecrets; readAudience?: ReadAudience },
 ): { contacts: ContactsConnector; people: People } {
   const { clock } = h;
   const { http, mask } = o;
@@ -48,6 +50,17 @@ export function wireContacts(
     ...{ clock, newId: idMaker(clock), own: ownAddresses },
     divided: whoIsIt({ proposals: () => h.optional('proposals'), choices: audiences }),
   });
+  const reader = o.readAudience ?? audienceReader(callParts(h, 'background'));
+  /** Where nobody can tell, it is what a bot suggests, and the owner is asked. */
+  const readAudience: ReadAudience = async (q) => {
+    if (o.readAudience === undefined && h.optional('modelClient') === null) return null;
+    try {
+      return await reader(q);
+    } catch (e) {
+      h.log.error('contacts.read_audience', e, { run: q.of.runId });
+      return null;
+    }
+  };
   const parts = { clock, store, contacts };
   for (const d of [...contactsDescriptors({ ...parts, backends }), davContacts(parts, dav)])
     registerConnection(d);
@@ -57,6 +70,7 @@ export function wireContacts(
         ...{ store, people, contacts, mask, audiences, proposals: () => h.port('proposals') },
         now: () => clock.now(),
         labels: (threadId) => h.port('labels').read(threadId).labels,
+        readAudience,
       }),
     ),
   );

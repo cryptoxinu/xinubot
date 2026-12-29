@@ -11,7 +11,15 @@ import { namesHandle, sameHandle } from '../voices/addresses.ts';
 import { plain } from '../voices/normalise.ts';
 import { namedLike, takenFor } from '../voices/relations.ts';
 import { note, noted } from './ledger.ts';
-import { type ContactCard, type Holder, addressesOn, canBeOne, meantBy, nameOn } from './people-cards.ts';
+import {
+  type ContactCard,
+  type Holder,
+  addressesOn,
+  canBeOne,
+  isSameName,
+  meantBy,
+  nameOn,
+} from './people-cards.ts';
 import {
   type Entry,
   type KnownHandle,
@@ -41,7 +49,6 @@ import {
   bareOf,
   headOf,
   joinedOf,
-  lessOf,
   nameFor,
   partedOf,
   sourcedOf,
@@ -50,7 +57,17 @@ import {
   withWord,
   withoutWord,
 } from './people-parts.ts';
-import { SELECT, empty, groupOf, groupsOf, keep, labelsIn, lead, recordIn } from './people-store.ts';
+import {
+  SELECT,
+  empty,
+  groupOf,
+  groupsOf,
+  keep,
+  keepLeft,
+  labelsIn,
+  lead,
+  recordIn,
+} from './people-store.ts';
 
 export type { ContactCard } from './people-cards.ts';
 export { handleFrom, isSame } from './people-handles.ts';
@@ -78,6 +95,8 @@ export interface Shown {
   handles: readonly SourcedHandle[];
   /** Those who were joined to them and have no address any more. */
   bare: readonly { entityId: string; name: string }[];
+  /** What others who were joined to them were called, where it cannot be the name that stands. */
+  joinedNames: readonly string[];
 }
 /** Where people are looked for, and where their addresses come from. */
 export interface PeopleContext {
@@ -98,7 +117,10 @@ export interface FromCard {
   person: Person | null;
   /** Addresses of this card that somebody with another name has already, such as the telephone of a household. */
   shared: { handle: string; with: string }[];
-  /** Whom the card may be about as well. Only the owner can say it: their names do not agree, or they said who one of them is. */
+  /**
+   * Whom the card may be about as well. Only the owner can say it: their names do not agree, or they said who one of them is,
+   * or one of that name has no address any more by which code could know them.
+   */
   maybe: Person[];
 }
 type JoinedFn = (t: Tx, ctx: { space: string }, entityId: string, added: Handle[]) => void;
@@ -348,7 +370,9 @@ export class StoredPeople implements People {
     const by = rank(origin) - rank(one.origin);
     // The owner has named them already, and gives another name to one of them only where they say so.
     const isTaken = isMany && origin === 'owner' && isGiven(calledIn(this.#row(t, id)));
-    const isBetter = name !== null && !isTaken && (by > 0 || (by === 0 && isNameless));
+    // The owner may have given the address without a name, and then a book names whoever has it.
+    const isFirst = isNameless && (by === 0 || origin === 'imported');
+    const isBetter = name !== null && !isTaken && (by > 0 || isFirst);
     if (!isBetter && more.length === 0) return;
     const now = isBetter ? origin : one.origin;
     this.#change(t, g, (x) =>
@@ -366,6 +390,31 @@ export class StoredPeople implements People {
   }
 
   ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
+    const found = this.#byAddress(t, ctx, card);
+    const { person, maybe } = found;
+    const name = nameOn(card);
+    if (person === null || name === null) return found;
+    const bare = this.#bareNamed(t, ctx, name).filter(
+      (x) => x.entityId !== person.entityId && !this.areApart(t, x.entityId, person.entityId),
+    );
+    return {
+      ...found,
+      maybe: [...maybe, ...bare.filter((x) => !maybe.some((y) => y.entityId === x.entityId))],
+    };
+  }
+  /** Those of this name whose last address went to somebody else, or whoever they are one with now. No address leads to them. */
+  #bareNamed(r: Reader, ctx: PeopleContext, name: string): Person[] {
+    const ids = r
+      .prepare(
+        `SELECT id, ifnull(own_record ->> '$.name', name) AS name FROM entities WHERE kind = 'person' AND space = ?
+           AND ifnull(own_record -> '$.handles', handles) = '[]' AND name <> '' ORDER BY created_at, id`,
+      )
+      .all([ctx.space])
+      .flatMap((x) => (isSameName(String(x['name']), name) ? [String(x['id'])] : []));
+    const heads = ids.flatMap((id) => this.get(r, ctx, id) ?? []);
+    return [...new Map(heads.map((x) => [x.entityId, x])).values()];
+  }
+  #byAddress(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
     const name = nameOn(card);
     const ref = cardRef(ctx.account ?? 'book', card.id);
     const given = addressesOn(card).filter((h) => !this.#isOwn(t, ctx.space, h));
@@ -591,7 +640,12 @@ export class StoredPeople implements People {
     return new Map(
       this.#groups(r, all).map((g) => {
         const bare = bareOf(g).map((x) => ({ entityId: x.id, name: x.name }));
-        return [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g), bare }];
+        const { name } = wholeOf(g);
+        // What a stranger called themself is nobody's name.
+        const known = g.all.filter((x) => x.origin !== 'untrusted' && !calledBy(x, x.entries).isAddress);
+        const names = known.flatMap((x) => (canBeOne(x.name, name) ? [] : [x.name]));
+        const joinedNames = [...new Set(names)];
+        return [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g), bare, joinedNames }];
       }),
     );
   }
@@ -768,16 +822,6 @@ export function staysWithout(r: Reader, entityId: string, accounts: readonly str
   if (row === undefined) return false;
   const all = row['merged_into'] === null ? groupOf(r, row).all : [recordIn(row)];
   return all.some((x) => leftOf(x, accounts) !== null);
-}
-/** Those of a group who are left, under the id of the first of them. Who they are, and that they are one, stays. */
-function keepLeft(t: Tx, g: Group, gone: readonly string[]): void {
-  const { id } = headOf(g);
-  const left = lessOf(g, gone);
-  const now = left === null ? id : headOf(left).id;
-  for (const one of gone) empty(t, one, one === now ? null : now);
-  if (left === null) return;
-  keep(t, left);
-  if (now !== id) lead(t, id, now);
 }
 /** Accounts are forgotten: takes from every record what only those had, and one that nothing else knows goes whole. */
 export function letGoOfPeople(t: Tx, accounts: readonly string[]): void {

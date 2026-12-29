@@ -14,7 +14,8 @@ import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
 import { forAnswer } from '../cards/ask-owner.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
-import { sayAudience } from './said-audience.ts';
+import type { ReadAudience } from './audience-reader.ts';
+import { type StatedWords, ownersWords, sayAudience } from './said-audience.ts';
 
 export const CONTACTS_TOOL = 'contacts';
 const TIMEOUT_MS = 120_000;
@@ -33,6 +34,8 @@ export interface ContactsParts {
   audiences: (r: Reader, space: string) => readonly string[];
   /** What the conversation has read until now. */
   labels: (threadId: string) => Labels;
+  /** Whether the owner states in their own words who somebody is. */
+  readAudience: ReadAudience;
 }
 interface ProposalArgs {
   entityId: string;
@@ -118,7 +121,7 @@ export function contactsTool(p: ContactsParts): Tool {
       ];
       const more = all.length - shown.length + books.reduce((n, { value }) => n + (value?.more ?? 0), 0);
       return told(t, ctx, shown, {
-        people: shown.map((x) => personFacts(x, of.get(x.entityId))),
+        people: shown.map((x) => ({ ...personFacts(x, of.get(x.entityId)), ...joinedTo(t, x) })),
         ...(more === 0
           ? {}
           : {
@@ -130,7 +133,8 @@ export function contactsTool(p: ContactsParts): Tool {
           ? {}
           : {
               maybeOne: open,
-              maybeOneNote: 'One card has addresses of these. contacts.same_person asks the owner',
+              maybeOneNote:
+                'One card has addresses of these, or one of that name has no address any more. contacts.same_person asks the owner',
             }),
         ...(incomplete.length === 0 ? {} : { incomplete }),
         ...(accounts.length === 0
@@ -139,6 +143,17 @@ export function contactsTool(p: ContactsParts): Tool {
       });
     });
   }
+  /** A name of somebody who was joined to them can be one that the owner means somebody else by. */
+  const joinedTo = (r: Reader, x: Person): JsonObject => {
+    const names = people.shown(r, [x]).get(x.entityId)?.joinedNames ?? [];
+    return names.length === 0
+      ? {}
+      : {
+          joinedNames: [...names],
+          joinedNote:
+            'Others of these names were joined to this person. If one of these names was asked for, say who it leads to before anything is sent',
+        };
+  };
   const told = (r: Reader, ctx: ToolContext, shown: readonly Person[], out: JsonObject): ToolResult => {
     const rows = shown.map((x) => labelsOf(r, x.entityId));
     const labels = rows.reduce((a, b) => unionLabels(a, b), {
@@ -148,7 +163,26 @@ export function contactsTool(p: ContactsParts): Tool {
     return { content: facts(out), origin: labels.untrusted ? 'untrusted' : 'imported', labels };
   };
 
-  function propose(a: ProposalArgs, ctx: ToolContext): ToolResult {
+  /** A bot copies words of the owner, and they can stand in a question. So somebody who wants nothing reads them again. */
+  async function stated(a: ProposalArgs, ctx: ToolContext): Promise<StatedWords | null> {
+    const { ownerWords, audience } = a;
+    if (ownerWords === undefined) return null;
+    const asked = read((r) => {
+      const person = inSpace(r, ctx, a.entityId);
+      if (person.audienceConfirmed || !p.audiences(r, ctx.space).includes(audience)) return null;
+      const found = ownersWords(r, ctx.runId, ownerWords);
+      return found === null ? null : { ...found, name: person.name };
+    });
+    if (asked === null) return null;
+    const { runId, threadId, bot, space, stepId } = ctx;
+    const words = await p.readAudience({
+      ...{ of: { runId, threadId, bot, space }, stepId, labels: own(ctx) },
+      ...{ said: asked.said, name: asked.name, audience },
+    });
+    return words === null ? null : { messageId: asked.messageId, words };
+  }
+  async function propose(a: ProposalArgs, ctx: ToolContext): Promise<ToolResult> {
+    const by = await stated(a, ctx);
     const labels = p.labels(ctx.threadId);
     return ctx.commit((t) => {
       const person = inSpace(t, ctx, a.entityId);
@@ -158,11 +192,8 @@ export function contactsTool(p: ContactsParts): Tool {
       if (person.audienceConfirmed && person.audience === a.audience)
         return { ...said({ done: 'the owner has said so already' }), labels: own(ctx) };
       if (
-        a.ownerWords !== undefined &&
-        sayAudience(t, p, {
-          ...{ runId: ctx.runId, person, audience: a.audience },
-          ...{ ownerWords: a.ownerWords, labels: own(ctx) },
-        })
+        by !== null &&
+        sayAudience(t, p, { runId: ctx.runId, person, audience: a.audience, by, labels: own(ctx) })
       )
         return {
           ...said({ done: 'it holds from now on', note: 'The owner sees one line about it, with Undo' }),
@@ -345,7 +376,7 @@ export function contactsTool(p: ContactsParts): Tool {
         return Promise.resolve(
           read((r) => {
             const person = inSpace(r, ctx, a['entityId'] as string);
-            return told(r, ctx, [person], personFacts(person));
+            return told(r, ctx, [person], { ...personFacts(person), ...joinedTo(r, person) });
           }),
         );
       if (op === 'set_audience_proposal') return propose(args as ProposalArgs, ctx);

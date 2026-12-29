@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Person, PersonPart } from '../../src/memory/people.ts';
+import { letGoOfNames } from '../../src/memory/people-handed.ts';
 import { keepOlderJoins } from '../../src/memory/people-store.ts';
 import { WORK, mail, peopleStart } from '../support/people-start.ts';
 
@@ -84,4 +85,40 @@ test('people.older: where the note is missing the owner reads that nobody can sa
   assert.deepEqual(all(picked), [b, 'Ben', 'friend', 'work-friend', ['b']]);
   lab.p.tx((x) => lab.people.split(x, a, [mail('b')]));
   assert.deepEqual([all(lab.get(a)), all(lab.get(b))], [all(rest), all(picked)]);
+});
+
+test('people.older: an address that went to somebody else before leaves the name of whoever had it, and a join of the owner keeps both', async (t) => {
+  const { p, people, make, get } = await peopleStart(t);
+  const named = (name: string) => p.read((r) => people.find(r, WORK, name).map((x) => x.entityId));
+  const names = (id: string) =>
+    p.read((r) => people.shown(r, [get(id) ?? assert.fail('nobody')]).get(id)?.joinedNames);
+  const lind = make('Nora Lind', [mail('lind')]).entityId;
+  const falk = make('Nora Falk', [mail('falk'), mail('new')]).entityId;
+  const moss = make('Cleo Moss', [mail('moss')]).entityId;
+  // As a daemon of before gave it over: parted, with the name of whoever had it, and joined in one go.
+  const id = p.tx((x) => {
+    const one = people.split(x, falk, [mail('new')]).entityId;
+    x.prepare("UPDATE entities SET name = 'Nora Falk' WHERE id = ?").run([one]);
+    people.merge(x, lind, one, 'owner');
+    return one;
+  });
+  p.tx((x) => people.merge(x, lind, moss, 'owner'));
+  // What a stranger called themself is told to nobody as a name.
+  const desk = make('Prize Desk', [mail('prize')], 'work', 'untrusted').entityId;
+  p.tx((x) => people.merge(x, lind, desk, 'owner'));
+  assert.deepEqual(
+    [named('Falk'), names(lind)],
+    [
+      [lind, falk],
+      ['Nora Falk', 'Cleo Moss'],
+    ],
+  );
+  const done = (): number => p.tx((x) => letGoOfNames(x));
+  assert.deepEqual([done(), done()], [1, 0], 'the next start finds nothing to do');
+  assert.deepEqual([named('Falk'), named('Moss'), names(lind)], [[falk], [lind], ['Cleo Moss']]);
+  assert.equal(get(id)?.entityId, lind);
+  // Somebody who had been one person before, and was parted and joined by hand, has a name of their own.
+  p.tx((x) => people.split(x, lind, [mail('moss')]));
+  p.tx((x) => people.merge(x, falk, moss, 'owner'));
+  assert.deepEqual([done(), named('Moss')], [0, [falk]]);
 });

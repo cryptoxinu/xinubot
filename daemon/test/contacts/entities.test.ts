@@ -96,7 +96,7 @@ test('entities.parts: they are asked for with a list of texts, and for somebody 
   await assert.rejects(parts('ent_00000000000000000000000000', '["+447700900123"]'), codeIs('not_found'));
   const { picked, rest } = await parts(a, '["+447700900123"]');
   assert.deepEqual(picked, {
-    ...{ name: 'Anna Lee', audience: null, audienceConfirmed: false, voicePin: null },
+    ...{ name: '+447700900123', audience: null, audienceConfirmed: false, voicePin: null },
     handles: [{ kind: 'phone', value: '+447700900123', from: 'owner' }],
   });
   assert.equal((rest as JsonObject)['entityId'], a);

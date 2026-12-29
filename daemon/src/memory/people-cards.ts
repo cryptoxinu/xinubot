@@ -44,6 +44,9 @@ export function canBeOne(a: string, b: string): boolean {
   if (x.length === 0 || y.length === 0) return false;
   return x.every((w) => y.includes(w)) || y.every((w) => x.includes(w));
 }
+/** The same words, in whichever order: "Nora Lind" and "Lind, Nora". */
+export const isSameName = (a: string, b: string): boolean =>
+  canBeOne(a, b) && new Set(wordsIn(a)).size === new Set(wordsIn(b)).size;
 /** Whether the name by which somebody is known stands against nothing: nobody has given it whom the owner knows. */
 const isUnnamed = (h: Holder): boolean => h.isStranger || isAddress(h.name.trim());
 
