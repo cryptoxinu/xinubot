@@ -1175,6 +1175,33 @@ public final class Workspace {
         expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
   }
 
+  /// One use of an item of the vault, and `always` for the uses after it, under one Face ID. The signed yes goes the way of
+  /// every other. False: the yes is on its way, and "Always" did not take.
+  public func allowUse(
+    _ approval: VerifiedApproval, always: VaultWish?, despite: Bool = false, reason: String,
+    thread: ThreadId?, card: CardId?, ifStill isAsked: StillAsked = { true }
+  ) async throws -> Bool {
+    let gate = try await gate()
+    let use = try await secrets.allow(approval, always: always, reason: reason)
+    let authority = try gate.allow(approval, despite: despite, with: use.gesture)
+    var choice: OwnerSigned?
+    if let body = use.always { choice = try await sign(body, with: use.gesture) }
+    guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
+    try await outbox.enqueue(
+      Mutation(
+        kind: .decision, route: "POST /actions/\(approval.actionId)/decision",
+        body: [
+          "decision": .string(ApprovalDecision.once.rawValue), "authority": try json(authority),
+          "vaultWrap": try json(use.wrap),
+        ],
+        expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
+    guard let choice else { return true }
+    do {
+      try await secrets.sendChoice(use.item, ["authority": try json(choice)])
+      return true
+    } catch { return false }
+  }
+
   /// Needs no Face ID and works without a connection.
   public func deny(_ action: ActionId, expiresAt: Millis?, thread: ThreadId?, card: CardId?)
     async throws
@@ -1350,6 +1377,7 @@ public final class Workspace {
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
+    case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
     case .export(let export):
       (

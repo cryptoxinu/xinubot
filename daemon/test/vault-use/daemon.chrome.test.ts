@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cards } from '../support/browser-turns.ts';
+import { noChrome } from '../support/chrome-lab.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+import { until } from '../support/scripted-client.ts';
+import { filesIn, finds, withTables } from '../support/spellings.ts';
+import { NAME, PASSWORD, reads, says, signsIn, useLab } from '../support/vault-use-lab.ts';
+
+const LOGIN = `<title>Login</title><form method=post action="/session">
+  <label>Mail <input name=mail type=email autocomplete=username></label>
+  <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`;
+
+test(
+  'daemon.vault_use: one yes signs in at a real page with the kept login, and nobody else ever has it',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    const sent: string[] = [];
+    web.set('/', () => ({ body: isThere ? '<title>Club</title><h1>Your orders</h1>' : LOGIN }));
+    web.set('/session', (_n, r) => {
+      sent.push(r.body);
+      isThere = true;
+      return { body: '<h1>Hello</h1>' };
+    });
+    // Afterwards a tool shows the bot a page that repeats the password.
+    const lab = await useLab(t, [signsIn(), reads(`Your password is ${PASSWORD}.`), says('Done.')], { web });
+    const { d } = lab;
+    await lab.keep();
+    const asked = await d.ask(await d.thread(), 'Sign in to the shop please.');
+    assert.equal(asked, 'needs_owner', lab.heard().slice(-800));
+    assert.equal(sent.length, 0, 'nothing is typed before the yes');
+    const { vault } = lab.card();
+    assert.deepEqual(vault?.fields, ['user', 'password']);
+
+    await lab.allow();
+    const run = String(d.rows('SELECT id FROM runs ORDER BY rowid')[0]?.['id']);
+    // The site shows no name, so the owner looks at the page and says that it is them.
+    await until(() => cards(d, 'sign_in').length > 0, 'the page with who it is');
+    const card = String(cards(d, 'sign_in')[0]?.['id']);
+    await d.phone.change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    d.script.check();
+
+    const forms = sent.map((body) => new URLSearchParams(body));
+    assert.deepEqual(
+      forms.map((f) => [f.get('mail'), f.get('pass')]),
+      [[NAME, PASSWORD]],
+    );
+    assert.match(lab.heard(), /\[vault: Shop\]/);
+
+    // scan.recorded_run: not in what the model was told, not in the log, and in no file or row, however it is written.
+    const seen = new Map([
+      ['a request', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+      ['the log', d.lines.join('')],
+    ]);
+    const rows = withTables(d.root, ({ tables, indexed }) => [
+      ...finds(PASSWORD, tables),
+      ...indexed(PASSWORD),
+    ]);
+    assert.deepEqual([...finds(PASSWORD, seen), ...finds(PASSWORD, filesIn(d.root)), ...rows], []);
+    await d.stop();
+    assert.deepEqual(finds(PASSWORD, filesIn(d.root)), [], 'when all has ended');
+  },
+);

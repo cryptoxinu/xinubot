@@ -78,6 +78,8 @@ const CLOSED: readonly string[] = [
     'POST /secrets/stage/{stageId}/{field}',
     'DELETE /secrets/stage/{stageId}',
     'POST /accounts/{id}/fill',
+    'POST /accounts/{id}/code-source',
+    'DELETE /accounts/{id}/code-source',
   ],
   // The real installation, its files and its pause.
   ...[

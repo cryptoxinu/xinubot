@@ -27,6 +27,7 @@ import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { codesModule } from './credentials/codes-module.ts';
 import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
@@ -84,6 +85,7 @@ import type { ProvenanceCheck } from './update/provenance.ts';
 import { waitsForWord } from './update/release.ts';
 import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
+import { vaultUseModule } from './vault/use/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
 import { voicesModule } from './voices/module.ts';
@@ -123,6 +125,8 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** For tests: whether a bot may use what is in the vault. Else it is as `VAULT_USE` says. */
+  vaultUse?: boolean;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
@@ -203,6 +207,16 @@ export const modules = (o: {
           { module: browserModule({ folder: o.dir.root, ...o.browser }) },
           // While paused it begins nothing, and closes what the last process had under way.
           { module: credentialsModule(), whenPaused: true as const },
+          // The code that a site sends for a sign-in, from where the owner has signed that it may be read (L18b).
+          { module: codesModule(), whenPaused: true as const },
+          // What the owner keeps in the vault, used for them without the bot ever having it (L82a).
+          {
+            module: vaultUseModule({
+              ...(o.vaultUse === undefined ? {} : { isOpen: o.vaultUse }),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
         ]
       : []),
     // Forms on the web that a bot fills in and sends by one signed sheet (L46a).

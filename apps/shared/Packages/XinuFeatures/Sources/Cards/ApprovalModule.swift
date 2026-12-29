@@ -124,7 +124,7 @@ private struct ApprovalRow: View {
     if let place = ActionWords.place(content.target) {
       Text(address: MarkedText.attributed(place.words)).font(Letters.message.medium)
     }
-    if let words = ActionWords.excerpt(approval.payloadText) {
+    if let words = approval.vault.map(UseWords.item) ?? ActionWords.excerpt(approval.payloadText) {
       // One word, such as the account of a sign-in, is a name and not the beginning of a text, so all of it stands here.
       let isName = !words.contains(where: \.isWhitespace)
       HStack(spacing: Space.m) {
@@ -134,6 +134,14 @@ private struct ApprovalRow: View {
       }
       .padding(.top, Space.m)
     }
+    if let words = approval.vault.flatMap(UseWords.elsewhere) {
+      NoteLine(
+        symbol: "exclamationmark.triangle", text: Text(address: MarkedText.attributed(words)),
+        tint: Tint.danger
+      )
+      .padding(.top, Space.m)
+    }
+    if approval.vault != nil, !approval.choices.contains(.once) { problem(UseWords.notNow) }
     if !approval.earlier.isEmpty {
       NoteLine(
         symbol: "exclamationmark.triangle", text: Text("An earlier copy may have gone"),

@@ -1495,6 +1495,58 @@ public struct OwnerSiteFill: Codable, Sendable, Equatable {
   }
 }
 
+/// Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492).
+public struct OwnerCodeSource: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var account: String
+  public var source: String
+  public var sender: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, account: String, source: String, sender: String) {
+    self.v = 1
+    self.kind = "code_source"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.account = account
+    self.source = source
+    self.sender = sender
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, account, source, sender
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "source", "sender"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "code_source", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.source = try values.decode(String.self, forKey: .source)
+    try decoder.require(self.source.utf16.count <= 128, "source")
+    self.sender = try values.decode(String.self, forKey: .sender)
+    try decoder.require(self.sender.utf16.count <= 512, "sender")
+  }
+}
+
 /// A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.
 public struct OwnerLinkRelay: Codable, Sendable, Equatable {
   public let v: Int
@@ -2157,23 +2209,31 @@ public struct ServicePlace: Codable, Sendable, Equatable {
 public struct CommandPlace: Codable, Sendable, Equatable {
   public let kind: String
   public var prefix: [String]
+  public var cwd: String?
+  public var folders: [String]?
 
-  public init(prefix: [String]) {
+  public init(prefix: [String], cwd: String? = nil, folders: [String]? = nil) {
     self.kind = "command"
     self.prefix = prefix
+    self.cwd = cwd
+    self.folders = folders
   }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, prefix
+    case kind, prefix, cwd, folders
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["kind", "prefix"])
+    try decoder.allowOnly(["kind", "prefix", "cwd", "folders"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.kind = try values.decode(String.self, forKey: .kind)
     try decoder.require(self.kind == "command", "kind")
     self.prefix = try values.decode([String].self, forKey: .prefix)
     try decoder.require(self.prefix.count <= 64 && self.prefix.allSatisfy { $0.utf16.count <= 4096 }, "prefix")
+    self.cwd = try values.decodeIfPresent(String.self, forKey: .cwd)
+    try decoder.require(self.cwd == nil || (self.cwd!.utf16.count <= 4096), "cwd")
+    self.folders = try values.decodeIfPresent([String].self, forKey: .folders)
+    try decoder.require(self.folders == nil || (self.folders!.count <= 4 && self.folders!.allSatisfy { $0.utf16.count <= 64 }), "folders")
   }
 }
 
@@ -2666,7 +2726,86 @@ public struct VaultAsker: Codable, Sendable, Equatable {
   }
 }
 
-/// A `VaultAsk` or a `VaultSaid` as it was signed.
+/// The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves.
+public struct VaultOffer: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var item: String
+  public var version: Int
+  public var digest: String
+  public var pub: String
+  public var until: Int
+
+  public init(item: String, version: Int, digest: String, pub: String, until: Int) {
+    self.v = 1
+    self.kind = "vault_offer"
+    self.item = item
+    self.version = version
+    self.digest = digest
+    self.pub = pub
+    self.until = until
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, item, version, digest, pub, until
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "item", "version", "digest", "pub", "until"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "vault_offer", "kind")
+    self.item = try values.decode(String.self, forKey: .item)
+    try decoder.require(self.item.utf16.count <= 128, "item")
+    self.version = try values.decode(Int.self, forKey: .version)
+    try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+    self.pub = try values.decode(String.self, forKey: .pub)
+    try decoder.require(self.pub.utf16.count <= 128, "pub")
+    self.until = try values.decode(Int.self, forKey: .until)
+    try decoder.require((0...9007199254740991).contains(self.until), "until")
+  }
+}
+
+/// The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to.
+public struct VaultUseTarget: Codable, Sendable, Equatable {
+  public var item: String
+  public var version: Int
+  public var fields: [String]
+  public var place: VaultPlace
+  public var account: String?
+
+  public init(item: String, version: Int, fields: [String], place: VaultPlace, account: String? = nil) {
+    self.item = item
+    self.version = version
+    self.fields = fields
+    self.place = place
+    self.account = account
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case item, version, fields, place, account
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["item", "version", "fields", "place", "account"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.item = try values.decode(String.self, forKey: .item)
+    try decoder.require(self.item.utf16.count <= 128, "item")
+    self.version = try values.decode(Int.self, forKey: .version)
+    try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.fields = try values.decode([String].self, forKey: .fields)
+    try decoder.require(self.fields.count <= 20 && self.fields.allSatisfy { $0.utf16.count <= 64 }, "fields")
+    self.place = try values.decode(VaultPlace.self, forKey: .place)
+    self.account = try values.decodeIfPresent(String.self, forKey: .account)
+    try decoder.require(self.account == nil || (self.account!.utf16.count <= 128), "account")
+  }
+}
+
+/// A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed.
 public struct VaultWord: Codable, Sendable, Equatable {
   public var body: String
   public var signature: String
@@ -3221,6 +3360,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case houseNoHeat(OwnerHouseNoHeat)
   case linkRelay(OwnerLinkRelay)
   case siteFill(OwnerSiteFill)
+  case codeSource(OwnerCodeSource)
   case takeover(OwnerTakeover)
   case export(OwnerExport)
   case restart(OwnerRestart)
@@ -3250,6 +3390,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
+    case "code_source": self = .codeSource(try OwnerCodeSource(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
     case "export": self = .export(try OwnerExport(from: decoder))
     case "restart": self = .restart(try OwnerRestart(from: decoder))
@@ -3281,6 +3422,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .houseNoHeat(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
     case .siteFill(let value): try value.encode(to: encoder)
+    case .codeSource(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)
     case .export(let value): try value.encode(to: encoder)
     case .restart(let value): try value.encode(to: encoder)

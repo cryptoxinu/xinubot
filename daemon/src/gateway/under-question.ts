@@ -159,6 +159,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/stage/{stageId}/{field}': 'refused',
   'DELETE /secrets/stage/{stageId}': 'refused',
   'POST /accounts/{id}/fill': 'refused',
+  'POST /accounts/{id}/code-source': 'refused',
+  'DELETE /accounts/{id}/code-source': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
   // The house: what was switched is named. How it is set up waits.

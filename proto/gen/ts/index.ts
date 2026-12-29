@@ -557,6 +557,19 @@ export interface OwnerSiteFill {
   keep: boolean;
 }
 
+/** Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492). */
+export interface OwnerCodeSource {
+  v: 1;
+  kind: "code_source";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  source: string;
+  sender: string;
+}
+
 /** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
 export interface OwnerLinkRelay {
   v: 1;
@@ -719,6 +732,8 @@ export interface ServicePlace {
 export interface CommandPlace {
   kind: "command";
   prefix: string[];
+  cwd?: string;
+  folders?: string[];
 }
 
 /** Where an item of the vault may go (R-317). */
@@ -837,7 +852,27 @@ export interface VaultAsker {
   vaultPub: string;
 }
 
-/** A `VaultAsk` or a `VaultSaid` as it was signed. */
+/** The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves. */
+export interface VaultOffer {
+  v: 1;
+  kind: "vault_offer";
+  item: string;
+  version: number;
+  digest: string;
+  pub: string;
+  until: number;
+}
+
+/** The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to. */
+export interface VaultUseTarget {
+  item: string;
+  version: number;
+  fields: string[];
+  place: VaultPlace;
+  account?: string;
+}
+
+/** A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed. */
 export interface VaultWord {
   body: string;
   signature: string;
@@ -968,7 +1003,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1768,8 +1803,8 @@ export interface VaultChip {
 
 export type VaultChoice = "always" | "ask" | "never";
 
-/** `not_paid`: a purchase that was asked about and not made. */
-export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+/** `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed" | "not_known";
 
 /** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
 export interface VaultUse {
@@ -2967,6 +3002,19 @@ export interface DraftCard {
   earlier: EarlierCopy[];
 }
 
+/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it. */
+export interface VaultUseShown {
+  item: ItemId;
+  version: number;
+  kind: VaultKind;
+  title: string;
+  hint: VaultHint;
+  fields: string[];
+  place: VaultPlace;
+  keptFor?: VaultPlace[];
+  offer?: VaultWord;
+}
+
 /** digestInput is the canonical ActionContent that is hashed. */
 export interface ApprovalCard {
   actionId: ActionId;
@@ -2988,6 +3036,7 @@ export interface ApprovalCard {
   grant?: GrantBody;
   covers: GrantSwitch[];
   selection?: MandateOffer;
+  vault?: VaultUseShown;
 }
 
 export type GrantSwitch = "tainted" | "disclosure";
@@ -3208,7 +3257,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "read_codes";
 
 export interface NoticeCard {
   code: string;
@@ -3216,6 +3265,7 @@ export interface NoticeCard {
   actions: NoticeAction[];
   device?: NoticeDevice;
   raise?: NoticeRaise;
+  codes?: NoticeCodes;
   opens?: NoticePlace;
   other?: NoticeOther;
   chips?: VaultChip[];
@@ -3248,6 +3298,15 @@ export interface NoticeRaisePart {
   limit: "run" | "day" | "month";
   runId?: RunId;
   ceilingMicro: number;
+}
+
+/** What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed. */
+export interface NoticeCodes {
+  account: AccountId;
+  site: string;
+  source: AccountId;
+  sourceName: string;
+  sender: string;
 }
 
 /** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). */
@@ -4696,13 +4755,14 @@ export interface PrepareAnswer {
   grant?: GrantBody;
 }
 
-/** deny carries no signature; task carries its grant too, always the selection that adds a term. */
+/** deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card. */
 export interface DecisionRequest {
   clientOpId: ClientOpId;
   decision: ApprovalDecision;
   authority?: SignedAuthority;
   grant?: SignedAuthority;
   selection?: MandateSelection;
+  vaultWrap?: VaultWrap;
 }
 
 export interface DecisionAnswer {
@@ -6486,6 +6546,12 @@ export interface ConnectionPart {
   edits?: "on" | "off";
 }
 
+export interface CodesFor {
+  account: AccountId;
+  site: string;
+  sender: string;
+}
+
 export interface ConnectionView {
   id: AccountId;
   service: string;
@@ -6509,6 +6575,7 @@ export interface ConnectionView {
   bots: string[];
   can: ConnectionCan;
   canAdd?: string[];
+  codesFor?: CodesFor[];
   hasConversations?: boolean;
   parts?: ConnectionPart[];
   on?: string;
@@ -8659,6 +8726,65 @@ export interface VaultChooseResult {
   items: VaultSettled[];
 }
 
+export interface VaultOfferParams {
+  item: ItemId;
+  version: number;
+  digest: Sha256;
+}
+
+export interface VaultOfferResult {
+  offer: VaultWord;
+}
+
+/** One use of an item. `content` and `payload` (base64) are of the action, whose target is a `VaultUseTarget`. With "Ask me" `authority` is the owner's approval of it and `wrap` the item's key, wrapped by their device for the key of the offer; with "Always" `hostWrap` is the way in of this Mac. `origin` and `root` say where the run comes from and which bot began it. */
+export interface VaultReleaseParams {
+  content: ActionContent;
+  payload: string;
+  envelope: VaultEnvelope;
+  run: RunId;
+  origin: "owner" | "job_fired" | "other";
+  root: string;
+  authority?: SignedAuthority;
+  wrap?: VaultWrap;
+  hostWrap?: VaultWrap;
+  hold?: boolean;
+}
+
+export interface VaultReleasedField {
+  name: string;
+  value: string;
+}
+
+/** The only answer that holds values of the vault for a bot. The daemon hands them to the one place and drops them. */
+export interface VaultReleaseResult {
+  fields: VaultReleasedField[];
+}
+
+/** The code of the sign-in whose password was released for this action in the last 5 minutes. */
+export interface VaultCodeParams {
+  digest: Sha256;
+  run: RunId;
+}
+
+export interface VaultCodeResult {
+  code: string;
+}
+
+/** Texts that a run is about to read. Each value that the run was given is taken out of them (R-319). */
+export interface VaultScrubParams {
+  run: RunId;
+  texts: string[];
+}
+
+export interface VaultScrubResult {
+  texts: string[];
+  found: number;
+}
+
+export interface VaultRunEndParams {
+  run: RunId;
+}
+
 /** Provisional versions, sealed again under new keys for the owner alone. */
 export interface VaultSettleParams {
   items: VaultSettleItem[];
@@ -9481,6 +9607,8 @@ export const ROUTES = {
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /accounts/{id}/code-source": {"method":"POST","path":"/accounts/{id}/code-source","auth":"device","approvalKey":["code_source"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "DELETE /accounts/{id}/code-source": {"method":"DELETE","path":"/accounts/{id}/code-source","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -9554,6 +9682,11 @@ export interface HelperParams {
   "vault.let_in": VaultLetInParams;
   "vault.setup": VaultSetupParams;
   "vault.choose": VaultChooseParams;
+  "vault.offer": VaultOfferParams;
+  "vault.release": VaultReleaseParams;
+  "vault.code": VaultCodeParams;
+  "vault.scrub": VaultScrubParams;
+  "vault.run_end": VaultRunEndParams;
   "vault.settle": VaultSettleParams;
   "cred.stage_begin": StageBeginParams;
   "cred.stage_put": StagePutParams;
@@ -9702,6 +9835,11 @@ export interface HelperResults {
   "vault.let_in": VaultLetInResult;
   "vault.setup": VaultKeysResult;
   "vault.choose": VaultChooseResult;
+  "vault.offer": VaultOfferResult;
+  "vault.release": VaultReleaseResult;
+  "vault.code": VaultCodeResult;
+  "vault.scrub": VaultScrubResult;
+  "vault.run_end": Done;
   "vault.settle": VaultSettleResult;
   "cred.stage_begin": StageBegun;
   "cred.stage_put": Done;

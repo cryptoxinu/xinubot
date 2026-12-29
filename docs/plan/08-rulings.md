@@ -10553,6 +10553,24 @@ until the desk has seen it work with a real account.
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
+**R-670. A use of the vault is never covered by a grant (L82a).** The action of a use has no subject, so no grant, mandate
+or mode can stand for the owner: it is their approval of this one act, or their signed "Always" for this item (R-316).
+Xinu Host takes no grant for the namespace `vault` either, and has no switch for it: the signature is the switch. A run in
+which a command line or a device in question had a word asks each time, whatever was chosen.
+
+**R-671. A sign-in with a kept login goes through the one tool `sign_in` (L82a).** A bot names a connection or a site and
+never an item: code finds the login that is kept for that very origin and for this bot. Where there are two that fit,
+where the page is another one than the last time, or where a login was refused, nothing is typed and the owner signs in by
+hand as before. A login that only one talk may show (R-691) is typed for work that began there and for no other, and a
+notice about it stands there too. A login goes out once in a run. A stop after it was sent leaves "not known", and it is not sent again by
+itself.
+
+**R-672. The key for one use comes from Xinu Host, and its signature says so (L82a).** A device wraps the item's key only
+for a `VaultOffer` whose signature fits the key that stood in the QR code of the pairing, whose digest is that of the
+action it signs, and whose item and version are those on the card. So whoever holds the daemon can put in no key of their
+own. The key lives in memory for five minutes and opens one wrap; after a new start of Xinu Host the owner is asked anew.
+What a run was given is searched for in all that it reads until it ends. When that cannot be done, the text is held back.
+
 **R-689. The whole sentence is surely understood, or it goes to the model.** Code answers some messages before a model is
 asked: reminders, trackers, the house, the models in use. A sentence that is only fixed words was held to this already. One
 with an open place, such as the text of a reminder, was not: whatever stood there was taken as it was, and a second order in

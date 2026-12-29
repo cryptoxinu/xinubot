@@ -2596,6 +2596,26 @@
       },
       "primaryKey": ["device_id"]
     },
+    "vault_uses": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "values": ["owner", "job_fired", "other"], "mark": "metadata" },
+        "place": { "type": "json", "mark": "content" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "under": { "type": "text", "values": ["once", "always"], "mark": "metadata" },
+        "phase": { "type": "text", "values": ["asked", "released", "sent", "over"], "mark": "metadata" },
+        "outcome": { "type": "text", "optional": true, "mark": "metadata" },
+        "held": { "type": "text", "values": ["held", "lost", "ending", "ended"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "vault_files": {
       "columns": {
         "source": { "type": "text", "mark": "metadata" },

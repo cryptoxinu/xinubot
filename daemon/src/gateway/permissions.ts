@@ -164,6 +164,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /accounts/{id}/pause': 'less',
   'POST /accounts/{id}/stage': 'write',
   'POST /accounts/{id}/fill': 'key',
+  'POST /accounts/{id}/code-source': 'key',
+  'DELETE /accounts/{id}/code-source': 'less',
   'GET /usage': 'read',
   'GET /models': 'read',
   'GET /prices': 'read',

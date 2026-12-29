@@ -25,6 +25,7 @@ const CLI: RouteId[] = [
   ] as const),
   ...([
     'POST /accounts/{id}/pause',
+    'DELETE /accounts/{id}/code-source',
     'POST /devices/{id}/revoke',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
@@ -128,7 +129,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 22);
+  assert.equal(own.length, 23);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -195,6 +196,7 @@ const SIGNED: Record<string, JsonObject> = {
       keep: false,
     },
   },
+  code_source: { account: 'acc_1', source: 'acc_2', sender: 'codes@site.example' },
   takeover: {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },

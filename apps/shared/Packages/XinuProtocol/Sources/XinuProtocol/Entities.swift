@@ -201,15 +201,16 @@ public enum VaultChoice: OpenEnum {
   }
 }
 
-/// `not_paid`: a purchase that was asked about and not made.
+/// `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked.
 public enum VaultUseEnd: OpenEnum {
   case done
   case pending
   case notPaid
   case failed
+  case notKnown
   case unknown(String)
 
-  public static let known: [Self] = [.done, .pending, .notPaid, .failed]
+  public static let known: [Self] = [.done, .pending, .notPaid, .failed, .notKnown]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -217,6 +218,7 @@ public enum VaultUseEnd: OpenEnum {
     case "pending": self = .pending
     case "not_paid": self = .notPaid
     case "failed": self = .failed
+    case "not_known": self = .notKnown
     default: self = .unknown(rawValue)
     }
   }
@@ -227,6 +229,7 @@ public enum VaultUseEnd: OpenEnum {
     case .pending: "pending"
     case .notPaid: "not_paid"
     case .failed: "failed"
+    case .notKnown: "not_known"
     case .unknown(let value): value
     }
   }

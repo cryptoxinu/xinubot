@@ -2801,6 +2801,147 @@ public struct VaultChooseResult: Codable, Sendable, Equatable {
   }
 }
 
+public struct VaultOfferParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var digest: Sha256
+
+  public init(item: ItemId, version: Int, digest: Sha256) {
+    self.item = item
+    self.version = version
+    self.digest = digest
+  }
+}
+
+public struct VaultOfferResult: Codable, Sendable, Equatable {
+  public var offer: VaultWord
+
+  public init(offer: VaultWord) {
+    self.offer = offer
+  }
+}
+
+/// One use of an item. `content` and `payload` (base64) are of the action, whose target is a `VaultUseTarget`. With "Ask me" `authority` is the owner's approval of it and `wrap` the item's key, wrapped by their device for the key of the offer; with "Always" `hostWrap` is the way in of this Mac. `origin` and `root` say where the run comes from and which bot began it.
+public struct VaultReleaseParams: Codable, Sendable, Equatable {
+  public var content: ActionContent
+  public var payload: String
+  public var envelope: VaultEnvelope
+  public var run: RunId
+  public var origin: Origin
+  public var root: String
+  public var authority: SignedAuthority?
+  public var wrap: VaultWrap?
+  public var hostWrap: VaultWrap?
+  public var hold: Bool?
+
+  public init(content: ActionContent, payload: String, envelope: VaultEnvelope, run: RunId, origin: Origin, root: String, authority: SignedAuthority? = nil, wrap: VaultWrap? = nil, hostWrap: VaultWrap? = nil, hold: Bool? = nil) {
+    self.content = content
+    self.payload = payload
+    self.envelope = envelope
+    self.run = run
+    self.origin = origin
+    self.root = root
+    self.authority = authority
+    self.wrap = wrap
+    self.hostWrap = hostWrap
+    self.hold = hold
+  }
+
+  public enum Origin: OpenEnum {
+    case owner
+    case jobFired
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .jobFired, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "job_fired": self = .jobFired
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .jobFired: "job_fired"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VaultReleasedField: Codable, Sendable, Equatable {
+  public var name: String
+  public var value: String
+
+  public init(name: String, value: String) {
+    self.name = name
+    self.value = value
+  }
+}
+
+/// The only answer that holds values of the vault for a bot. The daemon hands them to the one place and drops them.
+public struct VaultReleaseResult: Codable, Sendable, Equatable {
+  public var fields: [VaultReleasedField]
+
+  public init(fields: [VaultReleasedField]) {
+    self.fields = fields
+  }
+}
+
+/// The code of the sign-in whose password was released for this action in the last 5 minutes.
+public struct VaultCodeParams: Codable, Sendable, Equatable {
+  public var digest: Sha256
+  public var run: RunId
+
+  public init(digest: Sha256, run: RunId) {
+    self.digest = digest
+    self.run = run
+  }
+}
+
+public struct VaultCodeResult: Codable, Sendable, Equatable {
+  public var code: String
+
+  public init(code: String) {
+    self.code = code
+  }
+}
+
+/// Texts that a run is about to read. Each value that the run was given is taken out of them (R-319).
+public struct VaultScrubParams: Codable, Sendable, Equatable {
+  public var run: RunId
+  public var texts: [String]
+
+  public init(run: RunId, texts: [String]) {
+    self.run = run
+    self.texts = texts
+  }
+}
+
+public struct VaultScrubResult: Codable, Sendable, Equatable {
+  public var texts: [String]
+  public var found: Int
+
+  public init(texts: [String], found: Int) {
+    self.texts = texts
+    self.found = found
+  }
+}
+
+public struct VaultRunEndParams: Codable, Sendable, Equatable {
+  public var run: RunId
+
+  public init(run: RunId) {
+    self.run = run
+  }
+}
+
 /// Provisional versions, sealed again under new keys for the owner alone.
 public struct VaultSettleParams: Codable, Sendable, Equatable {
   public var items: [VaultSettleItem]
@@ -3914,6 +4055,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vaultLetIn = "vault.let_in"
   case vaultSetup = "vault.setup"
   case vaultChoose = "vault.choose"
+  case vaultOffer = "vault.offer"
+  case vaultRelease = "vault.release"
+  case vaultCode = "vault.code"
+  case vaultScrub = "vault.scrub"
+  case vaultRunEnd = "vault.run_end"
   case vaultSettle = "vault.settle"
   case credStageBegin = "cred.stage_begin"
   case credStagePut = "cred.stage_put"

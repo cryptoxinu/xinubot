@@ -1429,7 +1429,7 @@
       }
     },
     "DecisionRequest": {
-      "description": "deny carries no signature; task carries its grant too, always the selection that adds a term.",
+      "description": "deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "decision"],
@@ -1438,7 +1438,8 @@
         "decision": { "$ref": "entities.json#/$defs/ApprovalDecision" },
         "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
         "grant": { "$ref": "signing.json#/$defs/SignedAuthority" },
-        "selection": { "$ref": "signing.json#/$defs/MandateSelection" }
+        "selection": { "$ref": "signing.json#/$defs/MandateSelection" },
+        "vaultWrap": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
     },
     "DecisionAnswer": {
@@ -4402,6 +4403,16 @@
         }
       }
     },
+    "CodesFor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "site", "sender"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "site": { "type": "string" },
+        "sender": { "type": "string" }
+      }
+    },
     "ConnectionView": {
       "type": "object",
       "additionalProperties": false,
@@ -4453,6 +4464,11 @@
         "bots": { "type": "array", "items": { "type": "string" } },
         "can": { "$ref": "#/$defs/ConnectionCan" },
         "canAdd": { "type": "array", "items": { "type": "string" } },
+        "codesFor": {
+          "description": "The sites whose sign-in codes are read here, each from one sender, as the owner has signed it. `DELETE /accounts/{id}/code-source` with `account` ends one.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/CodesFor" }
+        },
         "hasConversations": {
           "description": "The owner says for each of its conversations what bots may do there. They are the choices of this account.",
           "type": "boolean"
@@ -7569,6 +7585,19 @@
       "approvalKey": ["site_fill"],
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "$ref": "#/$defs/FillAnswer" }
+    },
+    "POST /accounts/{id}/code-source": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["code_source"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "DELETE /accounts/{id}/code-source": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
     },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {
