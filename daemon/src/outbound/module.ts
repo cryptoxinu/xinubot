@@ -1,13 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { grantLimit } from '../connectors/shared/send-guard.ts';
-import { onActionState, registerEffect } from '../engine/registry.ts';
+import { onActionState, registerEffect, registerSystemJob } from '../engine/registry.ts';
+import type { Reader } from '../engine/rows.ts';
 import { registerAnswerRef } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFloor, registerGrantLimit } from '../policy/index.ts';
 import { mount } from '../routes.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
-import { registerDraftAnswer, registerSendIfAllowed, registerSettling } from '../voices/ports.ts';
+import { openOf } from '../store/index.ts';
+import {
+  registerDraftAnswer,
+  registerSendAnswer,
+  registerSendIfAllowed,
+  registerSettling,
+} from '../voices/ports.ts';
 import { mountActivity, morningLine } from './activity.ts';
 import { sendEffect } from './effect.ts';
 import { SEND } from './facts.ts';
@@ -18,6 +25,7 @@ import { UndoTime } from './release.ts';
 import { repairDrafts } from './repair.ts';
 import { type ReplyDrafts, startReplyDraft } from './reply-draft.ts';
 import { heldToDraft, sendIfAllowedBy } from './send-if-allowed.ts';
+import { onSent } from './senders.ts';
 import { DraftStates } from './states.ts';
 import { sendTaps } from './undo.ts';
 
@@ -44,11 +52,21 @@ export function outboundModule(): DaemonModule {
       parts = build(h);
     },
     work: () => Promise.try(() => parts?.repair()),
-    stop: () => Promise.try(() => parts?.stop()),
+    stop: async () => parts?.stop(),
   };
 }
 
-function build(h: Host): { repair: () => void; stop: () => void } {
+/** Those that go by themselves once the owner has said who writes. */
+const heldDrafts = (r: Reader): string[] =>
+  r
+    .prepare(
+      `SELECT id FROM drafts WHERE state = 'open' AND action_id IS NULL AND context ->> '$.toGo.held' = 1
+         AND context ->> '$.takenOver' IS NULL ORDER BY id`,
+    )
+    .all()
+    .map((d) => String(d['id']));
+
+function build(h: Host): { repair: () => void; stop: () => Promise<void> } {
   const { clock, log } = h;
   const store = () => h.store;
   const drafts = () => h.port('drafts');
@@ -110,9 +128,31 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   registerDraftAnswer('not_sent', handoffs.end('not_sent'));
   registerSettling(handoffs.settle);
   registerAnswerRef('handoff', (t, id, deviceId) => ({ ...handoffs.words(t, id, deviceId) }));
-  registerSendIfAllowed(
-    sendIfAllowedBy({ store, clock, log, drafts, policy, effects, states, effect, voices, undoTime }),
-  );
+  const sends = sendIfAllowedBy({
+    ...{ store, clock, log, drafts, policy, effects, states, signals, effect, voices, undoTime },
+  });
+  registerSendIfAllowed(sends.ifAllowed);
+  registerSendAnswer(sends.answer);
+  /** One after the other, as two for the same person may be among them. */
+  let released = Promise.resolve();
+  const releaseHeld = (): Promise<void> => {
+    released = released
+      .then(async () => {
+        if (isStopping || h.optional('drafts') === null) return;
+        for (const id of store().readTx(heldDrafts)) if (!isStopping) await sends.release(id);
+      })
+      .catch((e: unknown) => {
+        log.error('outbound.release', e);
+      });
+    return released;
+  };
+  // The owner has answered here, or one of them has gone and the next may. When they answer elsewhere, nobody says so: it is
+  // looked at.
+  onSent((t, { context: c }) => {
+    if (c.asksWho === undefined && c.ownAnswer === undefined && c.toGo?.held !== true) return;
+    openOf(t).afterCommit.push(() => void clock.setTimer(0, () => void releaseHeld()));
+  });
+  registerSystemJob('drafts-held', 'every@5m', releaseHeld);
   h.provide('handoffs', handoffs);
   h.provide('replyDrafts', { start: (t, i) => startReplyDraft(t, h, i) });
 
@@ -124,6 +164,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
       }),
     stop: () => {
       isStopping = true;
+      return released;
     },
   };
 }

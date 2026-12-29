@@ -6,6 +6,7 @@ import { type Grammar, Language, type Verb, type Words, wordsOf } from './gramma
 import { type Ability, type Value, isAct, shownText, stateOf } from './model.ts';
 import { type Meaning, Names } from './names.ts';
 import { settingsOf } from './settings.ts';
+import { isOneThing } from '../runtime/one-thing.ts';
 
 /** One thing that is done to one or more parts. */
 export interface Act {
@@ -670,7 +671,8 @@ function savedName(text: string, g: Grammar): string | null {
     const found = new RegExp(`^${phrase.split(' ').join('\\s+')}:?\\s+(\\S.*)$`, 'isu').exec(plain)?.[1];
     if (found === undefined) continue;
     const name = shownText(found.replace(/[\s.!,]+$/u, '').replace(/^["“'‘]|["”'’]$/gu, ''));
-    return name === '' || name.includes('?') || name.split(' ').length > 5 ? null : name;
+    const isName = name !== '' && !name.includes('?') && name.split(' ').length <= 5 && isOneThing(name);
+    return isName ? name : null;
   }
   return null;
 }

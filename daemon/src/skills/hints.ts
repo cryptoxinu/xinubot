@@ -81,22 +81,19 @@ export const lacksLine = (frozen: Listed, name: string): boolean =>
 
 /**
  * The lines beside a message, made of names and of lines that the index could hold too. `others`: those near the message
- * that the index has no room to say more of.
+ * that the index has no room to say more of. A skill that only seems to be meant is not named: its line is in the index,
+ * and in ordinary talk most of such guesses were wrong, each with the word "load" beside it.
  */
 export function hintText(
   found: readonly Finding[],
   news: News,
   others: readonly { name: string; line: string }[] = [],
 ): string {
-  const names = found.map((f) => f.name).join(', ');
+  const named = found.filter((f) => f.named).map((f) => f.name);
   const lines = [
-    ...(found.length === 0
+    ...(named.length === 0
       ? []
-      : found.some((f) => f.named)
-        ? [`The owner names ${names}: load it before you begin, with ${HOW}.`]
-        : [
-            `Perhaps meant: ${names}. If that is what the owner asks for, load it before you begin, with ${HOW}.`,
-          ]),
+      : [`The owner names ${named.join(', ')}: load it before you begin, with ${HOW}.`]),
     ...news.changed.slice(0, MOST_NEWS).map((s) => `New or changed: ${s.name}: ${s.line}`),
     ...(news.gone.length === 0 ? [] : [`No longer there: ${news.gone.slice(0, MOST_NEWS).join(', ')}`]),
     ...others.map((s) => `Also there: ${s.name}: ${s.line}`),

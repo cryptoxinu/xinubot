@@ -20,7 +20,7 @@ import {
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from './folder-destination.ts';
 import { HostMemory } from './host-memory.ts';
 import { XinuError } from '../../src/errors.ts';
 import { FakeStage, StageRefusal } from './fake-stage.ts';

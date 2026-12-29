@@ -9,7 +9,10 @@ import type { Action } from './types.ts';
 
 const LEASE_SPARE_MS = 30_000;
 
-/** What the owner approved and no run sends (rule 8, third row): a draft's send, and what outlived its run. */
+/**
+ * What no run sends (rule 8, third row): what the owner approved, as a draft's send or what outlived its run, and a draft that
+ * is allowed without them and has waited for their word.
+ */
 export class OwnerDispatch {
   readonly #e: Engine;
   /** Those this process is sending now, or will try again in a while. */
@@ -26,7 +29,7 @@ export class OwnerDispatch {
     const e = this.#e;
     const now = e.clock.now();
     let next: number | null = null;
-    for (const a of e.store.readTx((r) => approvedByOwner(r).filter((x) => this.#isOurs(r, x)))) {
+    for (const a of e.store.readTx((r) => approvedForNoRun(r).filter((x) => this.#isOurs(r, x)))) {
       if (this.#now.has(a.id) || this.#isClosed(a)) continue;
       if (sentByEngine(a)) {
         if (a.undoUntil === undefined) continue; // held, until "Send now"
@@ -111,12 +114,19 @@ export class OwnerDispatch {
   }
 }
 
-const approvedByOwner = (r: Pick<Tx, 'prepare'>): Action[] =>
-  actionsWhere(r, "state = 'approved' AND authorised_by GLOB 'approval:*'");
+/**
+ * Of those that are allowed without the owner, their run sends all but the ones whose time was over as they were allowed: they
+ * have waited for the owner's word. One that can still be taken back stays with its run, and ends with it (R-667).
+ */
+export const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
+  actionsWhere(
+    r,
+    "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until <= created_at)",
+  );
 
 /** Takes the undo time of every send that waits, so that a pause or a start sends nothing by itself (rule 32). */
 export function holdAll(e: Engine, t: Tx): void {
-  for (const a of approvedByOwner(t)) {
+  for (const a of approvedForNoRun(t)) {
     const run = findRun(t, a.runId);
     if (sentByEngine(a) || run === null || !isActive(run.state)) e.effects.holdBack(t, a);
   }

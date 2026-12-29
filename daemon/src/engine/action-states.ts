@@ -9,7 +9,7 @@ import { dropUnknown, noteUnknown } from './health.ts';
 import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import type { Action, ActionStates, Gen, Receipt } from './types.ts';
+import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
 
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
@@ -42,21 +42,29 @@ export class StoredActionStates implements ActionStates {
   }
 
   approve(
-    ...[t, id, by, gen, waits = false]: [
-      ...[t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen],
-      waits?: boolean,
-    ]
+    ...[t, id, by, gen, waits = false]: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]
   ): void {
     FAULT: fault('before_approve_commit');
     const a = readAction(t, id);
-    const signed = by.startsWith('approval:');
+    const signed = byOwner({ authorisedBy: by });
     if (!signed && a.decision.answer !== 'allow')
       throw new XinuError('needs_approval', 'the policy did not allow this action');
-    const undo =
-      (signed || waits) && sentByEngine(a) && !isPaused(t)
-        ? { undo_until: this.#e.clock.now() + undoSeconds(t) * 1000 }
-        : {};
-    this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
+    // Allowed for no run, a draft that has waited for its owner goes at once, and the engine sends it.
+    const isFreed = !signed && gen === null && sentByEngine(a);
+    if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
+    this.#move(t, id, ['proposed'], 'approved', {
+      ...{ gen },
+      set: {
+        authorised_by: by,
+        ...(isFreed ? { undo_until: a.createdAt } : this.#undoOf(t, a, { signed, waits })),
+      },
+    });
+  }
+  /** The time in which a send can be taken back. One of a bot for which there is none is sent by its run at once. */
+  #undoOf(t: Tx, a: Action, { signed, waits }: { signed: boolean; waits: boolean }): { undo_until?: number } {
+    const ms = undoSeconds(t) * 1000;
+    const has = signed || (waits && ms > 0);
+    return has && sentByEngine(a) && !isPaused(t) ? { undo_until: this.#e.clock.now() + ms } : {};
   }
 
   refuse(t: Tx, id: string, reason: string, gen: Gen): void {
@@ -101,9 +109,13 @@ export class StoredActionStates implements ActionStates {
     this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
   }
 
-  /** Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). */
+  /**
+   * Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). What the owner
+   * has not approved has no such card: it is over, and its draft waits as before.
+   */
   hold(t: Tx, id: string): void {
-    this.#setUndo(t, id, null);
+    if (byOwner(readAction(t, id))) this.#setUndo(t, id, null);
+    else this.supersede(t, id, 'run_ended');
   }
 
   /** "Send now": the undo time ends at once. */

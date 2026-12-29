@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ActivityRow, DraftCard, Json } from '@xinu/proto';
+import { approvedForNoRun } from '../../src/engine/owner-dispatch.ts';
 import { morningLine } from '../../src/outbound/activity.ts';
 import type { Case } from '../../src/policy/case.ts';
 import { isWithinReplies } from '../../src/policy/reply-limits.ts';
@@ -86,6 +87,11 @@ test('reply.release: what a bot sends by itself waits the undo time, stands in t
   assert.match(row?.title ?? '', /^Mail to .*mira/i);
   assert.ok(row?.text?.includes(WORDS));
   assert.match(row?.why ?? '', /signed/);
+  assert.deepEqual(
+    x.store.readTx(approvedForNoRun),
+    [],
+    'its run sends it, and nothing sends it without that',
+  );
 
   await passes(x, UNDO_MS - 1);
   assert.equal(x.service.done.length, 0, 'not a moment before');

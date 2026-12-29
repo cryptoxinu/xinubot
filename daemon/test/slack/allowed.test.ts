@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject } from '@xinu/proto';
-import { DANA, LEE } from '../support/fake-slack/index.ts';
+import { DANA, LEE, OWNER } from '../support/fake-slack/index.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { ownTexts } from '../support/own-texts.ts';
 import { pastUndo, signsShortUndo } from '../support/past-undo.ts';
@@ -145,6 +145,33 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
     ['suspended'],
   );
   assert.equal(texts().length, 2);
+});
+
+test('slack.who_writes: a post that names no thread waits while somebody there asks whether a bot writes', async (t) => {
+  const { x, chat, asked, allow, open } = await deskOf(t);
+  const { d, there } = x;
+  const posted = (): number => there.posted.length;
+  await allow();
+  const { thread, ...where } = asked('Where is the key now?');
+  // With nothing but that waiting it goes by the permission.
+  x.next.push(sends(where), says('It is out.'));
+  assert.equal(await d.ask(chat, 'Answer that if you may.'), 'succeeded', whyHere(x));
+  assert.equal(posted(), 2);
+
+  asked('Are you a bot?');
+  x.next.push(sends({ ...where, brief: 'the car is outside' }), says('I go on.'));
+  await d.ask(chat, 'Tell them about the car.');
+  assert.equal(posted(), 2, whyHere(x));
+  assert.match(open().notSent ?? '', /They ask who is writing: “Are you a bot\?”/);
+
+  // The owner answers in the room. Then somebody asks it in a thread of it.
+  there.say('C0TEAM', OWNER, 'It is me.');
+  const { ts } = thread as { ts: string };
+  there.say('C0TEAM', DANA, 'Is this an automated reply?', { thread: ts });
+  x.next.push(sends({ ...where, brief: 'the lamp is in the hall' }), says('I go on.'));
+  await d.ask(chat, 'Tell them about the lamp.');
+  assert.equal(posted(), 2, whyHere(x));
+  assert.match(open().notSent ?? '', /Is this an automated reply\?/);
 });
 
 test('slack.post_once: killed when a post that was allowed has just gone, the next daemon finds it there and posts no second', async (t) => {
