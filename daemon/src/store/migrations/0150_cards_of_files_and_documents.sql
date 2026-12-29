@@ -1,5 +1,5 @@
 -- The cards on which the owner confirms the places to black out and takes over a file (L50b), and the card of a document
--- that a bot composes (L51a). 0092 made `cards` anew without them, so they stand behind it, with every kind there is.
+-- that a bot composes (L51a). 0110 made `cards` anew without them, so they stand behind it, with every kind there is.
 -- Names: docs/plan/07-contracts.md, sections 13.10 and 13.11.
 
 CREATE TABLE cards_next (
@@ -9,7 +9,8 @@ CREATE TABLE cards_next (
   kind TEXT NOT NULL CHECK (kind IN (
     'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
     'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'house', 'mandate', 'reminder',
-    'files', 'errand', 'screen_help', 'secret_form', 'redact_review', 'file_handoff', 'document')),
+    'files', 'errand', 'screen_help', 'secret_form', 'call', 'redact_review', 'file_handoff',
+    'document')),
   state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
   body TEXT NOT NULL CHECK (json_valid(body)),
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),

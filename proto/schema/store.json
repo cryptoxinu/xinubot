@@ -1422,8 +1422,6 @@
         "current": { "type": "integer", "mark": "metadata" },
         "state": { "type": "text", "values": ["draft", "finished", "delivered"], "mark": "metadata" },
         "given_out": { "type": "integer", "optional": true, "mark": "metadata" },
-        "rounds": { "type": "integer", "mark": "metadata" },
-        "spent": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
