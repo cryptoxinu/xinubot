@@ -99,7 +99,7 @@ export function insert(e: Engine, t: Tx, f: Frozen): Action {
     ...{ mediaType: 'application/octet-stream', origin: 'agent', labels: a.labels },
   });
   e.blobs.addRef(t, sha256);
-  const id = e.newId('act');
+  const id = a.id ?? e.newId('act');
   const now = e.clock.now();
   // Target and payload are kept exactly: they are what the owner signs and what goes out.
   t.prepare(

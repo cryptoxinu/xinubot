@@ -1055,7 +1055,11 @@
       "properties": {
         "type": { "const": "ping" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "lookScreen": { "description": "Issued on entering the foreground. Valid only for that uninterrupted foreground session on this stream.", "type": "string", "maxLength": 64 }
+        "lookScreen": {
+          "description": "Issued on entering the foreground. Valid only for that uninterrupted foreground session on this stream.",
+          "type": "string",
+          "maxLength": 64
+        }
       }
     },
     "NoticeShow": {
@@ -1701,14 +1705,93 @@
       "properties": { "sent": { "type": "array", "items": { "$ref": "#/$defs/DeviceTime" } } }
     },
     "HandoffAnswer": {
-      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.",
+      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "participants", "text"],
       "properties": {
         "id": { "type": "string" },
         "participants": { "type": "array", "items": { "type": "string" } },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "url": { "type": "string" }
+      }
+    },
+    "XLookedRequest": {
+      "description": "Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "right": { "$ref": "#/$defs/XLookedRight" }
+      }
+    },
+    "XLookedRight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "there"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "there": { "type": "array", "items": { "$ref": "common.json#/$defs/DraftId" }, "maxItems": 200 },
+        "revs": {
+          "description": "The displayed revision of each marked draft, in the order of there. Required for every nonempty selection.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "maxItems": 200
+        },
+        "reviewId": {
+          "description": "Echo the opaque ID from the displayed page, including for an empty selection. A missing ID cannot confirm a review.",
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "XNewestPost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["postId", "text", "url"],
+      "properties": {
+        "postId": { "type": "string" },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "url": { "type": "string" },
+        "replyToPostId": { "type": "string", "pattern": "^[0-9]{1,20}$", "maxLength": 20, "examples": ["13"] }
+      }
+    },
+    "XOpenDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draftId", "text", "at"],
+      "properties": {
+        "draftId": { "$ref": "common.json#/$defs/DraftId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "replyTo": { "$ref": "signing.json#/$defs/XReplyTo" },
+        "edits": { "type": "string", "maxLength": 20 },
+        "newPost": {
+          "description": "Explicit for a new post. Older pages omit all three destination fields.",
+          "type": "boolean"
+        }
+      }
+    },
+    "XLookedAnswer": {
+      "description": "`posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "looked", "drafts", "url"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "looked": { "type": "boolean" },
+        "posts": { "type": "array", "items": { "$ref": "#/$defs/XNewestPost" } },
+        "why": { "type": "string" },
+        "drafts": { "type": "array", "items": { "$ref": "#/$defs/XOpenDraft" } },
+        "url": { "type": "string" },
+        "reviewId": {
+          "description": "Identifies the account, X identity and restore epoch of this review. Older daemons may omit it.",
+          "type": "string",
+          "maxLength": 128
+        }
       }
     },
     "PrepareRequest": {
@@ -1770,7 +1853,29 @@
           "type": "array",
           "items": { "$ref": "cards.json#/$defs/DraftFact" }
         },
-        "grant": { "$ref": "signing.json#/$defs/GrantBody" }
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" },
+        "series": { "$ref": "#/$defs/PreparedSeries" }
+      }
+    },
+    "PreparedPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "content", "text", "digest"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "content": { "$ref": "signing.json#/$defs/ActionContent" },
+        "text": { "type": "string" },
+        "digest": { "type": "string" }
+      }
+    },
+    "PreparedSeries": {
+      "description": "Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seriesId", "members"],
+      "properties": {
+        "seriesId": { "type": "string" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/PreparedPart" } }
       }
     },
     "DecisionRequest": {
@@ -6712,12 +6817,21 @@
       "additionalProperties": false,
       "required": ["requestId", "part", "partRev", "view", "at"],
       "properties": {
-        "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$", "maxLength": 64, "examples": ["4f6b0d1e-6c1a-4d0e-9a57-2f6f3c1f7a10"] },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "maxLength": 64,
+          "examples": ["4f6b0d1e-6c1a-4d0e-9a57-2f6f3c1f7a10"]
+        },
         "part": { "$ref": "common.json#/$defs/PartId" },
         "partRev": { "type": "integer", "minimum": 0 },
         "view": { "type": "string", "maxLength": 64 },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "lookScreen": { "description": "From the foreground ping at the tap. An absent or superseded value makes the tap stale.", "type": "string", "maxLength": 64 }
+        "lookScreen": {
+          "description": "From the foreground ping at the tap. An absent or superseded value makes the tap stale.",
+          "type": "string",
+          "maxLength": 64
+        }
       }
     },
     "HouseLookAnswer": {
@@ -7656,6 +7770,13 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/x-looked": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/XLookedRequest" },
+      "response": { "$ref": "#/$defs/XLookedAnswer" }
     },
     "GET /usage": {
       "auth": "device",
