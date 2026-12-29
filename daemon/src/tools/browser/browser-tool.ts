@@ -560,9 +560,15 @@ const WORDS: Readonly<Record<string, string>> = {
 };
 const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 MB are uploaded at once');
 /** One act as a site that is watched has to know it (`PressGate`). */
-const watched = (o: OpenTab, a: BrowserAct, now: Judged, url: string, ctx: ToolContext): WatchedPress => ({
+export const watched = (
+  o: Pick<OpenTab, 'id'>,
+  a: BrowserAct,
+  now: Pick<Judged, 'class' | 'facts' | 'raw'>,
+  url: string,
+  ctx: Pick<ToolContext, 'runId' | 'key' | 'stepId'>,
+): WatchedPress => ({
   ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
-  control: now.facts?.name ?? '',
+  ...{ kind: a.kind, control: now.facts?.name ?? '', opensFileChooser: now.facts?.opensFileChooser === true },
   ...(a.kind === 'type'
     ? {
         typed: {

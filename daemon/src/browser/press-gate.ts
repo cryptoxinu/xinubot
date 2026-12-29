@@ -1,6 +1,6 @@
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { ActResult } from './types.ts';
+import type { ActResult, BrowserAct } from './types.ts';
 
 /** One act on a page of a site that is watched, right before the page is given anything. */
 export interface WatchedPress {
@@ -11,7 +11,10 @@ export interface WatchedPress {
   url: string;
   /** What it does to the page: what is typed counts as well, for it is what a later press sends. */
   typed?: { text: string; replace: boolean; stepId: string; field: string; search?: boolean };
+  kind?: BrowserAct['kind'];
   control?: string;
+  /** It opens the choice of files. */
+  opensFileChooser?: boolean;
   /** It only reads or looks something up. */
   isHarmless: boolean;
   /** What stands in the fields around the control. */

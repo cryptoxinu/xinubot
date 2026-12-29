@@ -5,6 +5,8 @@ import { xPressGate } from '../../src/connectors/x/browser.ts';
 import { Claims, digestOfPost } from '../../src/connectors/x/claims.ts';
 import type { FakePost } from '../support/fake-x/index.ts';
 import { until } from '../support/model-lab.ts';
+import { watched } from '../../src/tools/browser/browser-tool.ts';
+import { actOf, control } from '../browser/controls.ts';
 import { type XDesk, isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
 import { COMPOSE, Website, idFrom } from '../support/x-website.ts';
 
@@ -281,11 +283,77 @@ test('x.hold: the page stays on its list of posts, and the new one of the owner 
   assert.deepEqual(holds(x).at(-1), ['browser', 'ended', 'posted']);
 });
 
+for (const first of ['picture', 'text'] as const)
+  test(`x.hold: a picture, a poll, a time and one more post are not the post itself, with the ${first} first`, async (t) => {
+    const x = await xDesk(t);
+    const site = new Website(x);
+    await x.talk([]);
+    const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+    /** As the browser hands it over, for the class and the facts that such a control has there. */
+    const does = (kind: string, name: string, facts: Parameters<typeof control>[1] = {}): string => {
+      const now = { class: 'write', facts: control(name, facts), raw: null } as const;
+      const key = `${kind} ${name}`;
+      site.gate().before(watched({ id: 'one' }, actOf(kind), now, COMPOSE, { runId, key, stepId: key }));
+      return key;
+    };
+    const text = 'The garden is open on Sunday.';
+    const writes = (): void => {
+      const typed = { stepId: 'text', field: 'Post text', text, replace: false };
+      const at = { runId, tab: 'one', url: COMPOSE, fields: [], isHarmless: false };
+      site.gate().before({ ...at, actionId: undefined, typed });
+    };
+    if (first === 'text') writes();
+    const others = [
+      does('click', '', { opensFileChooser: true }),
+      does('upload', ''),
+      ...['Add photos or video', 'Add poll', 'Schedule post', 'Add post'].map((name) => does('click', name)),
+    ];
+    assert.deepEqual([holds(x), others.filter((id) => site.gate().waits(id))], [[], []]);
+    if (first === 'picture') writes();
+    const press = does('click', 'Post');
+    assert.equal(site.after(press), 'unknown');
+    assert.deepEqual(holds(x), [['browser', 'unresolved', null]]);
+    assert.throws(() => site.press(text), isDoubt, 'it is known by its text');
+  });
+
+test('x.hold: each button that sends is claimed, one without a name and a key in the editor too', async (t) => {
+  const x = await xDesk(t);
+  const gate = new Website(x).gate();
+  await x.talk([]);
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  for (const [kind, name] of [
+    ...['Post', 'Post all', 'Reply', 'Tweet', ''].map((n) => ['click', n] as const),
+    ['key', 'Post text'],
+  ] as const) {
+    const actionId = `${kind} ${name}`;
+    const at = { runId, tab: 'one', url: COMPOSE, fields: [actionId], isHarmless: false };
+    gate.before({ ...at, actionId, kind, control: name });
+    assert.ok(gate.waits(actionId), actionId);
+  }
+  assert.equal(holds(x).length, 6);
+});
+
+test('x.hold: two posts of one order are two, and the same one never goes twice', async (t) => {
+  const { d } = await xDesk(t);
+  const book = new Claims(systemClock);
+  const claim = (ref: string, intentId: string, text: string): void =>
+    d.store.tx((tx) => {
+      const like = { intentId, textDigest: digestOfPost(tx, text) };
+      book.claim(tx, { from: 'action', ref }, null, like);
+    });
+  claim('one', 'order', 'The garden is open on Sunday.');
+  d.store.tx((tx) => {
+    book.doubt(tx, { from: 'action', ref: 'one' });
+  });
+  claim('two', 'order', 'There is cake by the gate.');
+  for (const intentId of ['order', 'another'])
+    assert.throws(() => claim(`again ${intentId}`, intentId, 'The garden is  OPEN on Sunday.'), isDoubt);
+});
+
 test('x.hold: a prefilled intent or unreadable compose page still claims the press', async (t) => {
   const x = await xDesk(t);
   const site = new Website(x);
   const s = await x.draft('Open Sunday.');
-  await x.talk([]);
   const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
   const at = { runId, tab: 'one', fields: [], isHarmless: false };
   const url = 'https://pro.x.com/intent/tweet?text=Open+Sunday.';
@@ -296,6 +364,10 @@ test('x.hold: a prefilled intent or unreadable compose page still claims the pre
   site.gate().before({ ...at, url: COMPOSE, actionId: 'empty' });
   assert.equal(site.after('empty'), 'unknown');
   await refused(x.prepare(s), 'duplicate_unresolved');
+  // It may be any post of its own order, and it holds back no other one.
+  const other = await x.draft('There is cake.');
+  await x.prepare(other);
+  site.press('There is tea.');
 });
 
 test('x.review: a different answer to another version waits for the first outcome', async (t) => {

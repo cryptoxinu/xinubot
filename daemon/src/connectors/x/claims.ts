@@ -10,9 +10,9 @@ import type { Row, Store, Tx } from '../../store/index.ts';
 // all come through `claim`, which looks and writes in one transaction before anything leaves.
 
 export type From = 'action' | 'handoff' | 'browser';
-// A compose page with an unreadable editor may contain any text. No digest has this value.
+// The editor could not be read, or a picture stands alone in it. That may be any post of its own order, and no other one.
 export const UNKNOWN_TEXT = 'unknown';
-/** What makes two posts the same one: what they are for, what they say, and what they answer or correct. */
+/** What makes two posts the same one: what they say, or what they answer or correct. One order can be for several. */
 export interface Like {
   intentId: string;
   textDigest: string;
@@ -286,9 +286,8 @@ export class Claims {
     const row = r
       .prepare(
         `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
-           AND (intent_id = :intent OR text_digest = :text OR edits = :edits
-                OR answers IN (SELECT value FROM json_each(:answers))
-                OR text_digest = :unknown OR :text = :unknown)
+           AND (edits = :edits OR answers IN (SELECT value FROM json_each(:answers))
+                OR CASE WHEN :unknown IN (text_digest, :text) THEN intent_id = :intent ELSE text_digest = :text END)
          ORDER BY state = 'unresolved' DESC, opened_at LIMIT 1`,
       )
       .get({

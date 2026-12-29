@@ -74,12 +74,10 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   const sent = rows.flatMap((row): Copy[] => {
     const [sameTarget, sameIntent] = [isThere(row), row['intent_id'] === s.intentId];
     if (!sameTarget && !sameIntent) return [];
-    const isSameText = [row['text_digest'], row['bare']].some(
-      (d) => d !== null && (d === s.textDigest || d === s.bare),
-    );
+    const isSameText = saysSame(s, row['text_digest'], row['bare']);
+    // All posts of an account go to one place, and one order can be for several. One that says something else is no copy.
+    if (!isSameText && s.send?.channel === 'x') return [];
     const same = sameIntent || isSameText;
-    // All posts of an account go to one place, and one that says something else is no copy.
-    if (!same && s.send?.channel === 'x') return [];
     const rule = ruleOf(sameTarget, same, row['done'] === 1);
     return rule === null
       ? []
@@ -87,6 +85,9 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   });
   return withinOneYes([...sent, ...fromOlderData(r, s, { places, named: sent.map((c) => c.id) })]);
 }
+
+const saysSame = (s: SendId, ...digests: unknown[]): boolean =>
+  digests.some((d) => d !== null && (d === s.textDigest || d === s.bare));
 
 /** All of them, however many: what is more than one yes can name stands behind one name, which changes with any of them. */
 function withinOneYes(all: Copy[]): Copy[] {
@@ -151,6 +152,7 @@ function fromOlderData(
       const its = JSON.parse(String(row['places'])) as string[];
       const isThere = its.some((k) => places.includes(k));
       if (!isThere && row['intent_id'] !== s.intentId) return [];
+      if (s.send?.channel === 'x' && !saysSame(s, row['text'], row['bare'])) return [];
       const [text, intent, own] = [row['text'] ?? '', row['intent_id'] ?? '', row['action_id'] ?? ''];
       const of = { named: JSON.stringify(named), places: JSON.stringify(its) };
       const draft = s.send?.channel === 'x' ? String(row['id']) : null;

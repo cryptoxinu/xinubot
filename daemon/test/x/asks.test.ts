@@ -145,6 +145,35 @@ test('x.asks: a routine posts by itself from the account that the owner signed f
   );
 });
 
+test('x.asks: two different posts of one order both go, and the same one again is asked about', async (t) => {
+  const texts = ['The garden is open on Sunday.', 'There is cake by the gate at noon.'] as const;
+  const x = await xDaemon(t, (seen) => {
+    const brief = /^BRIEF .*$/m.exec(textOf(seen))?.[0];
+    const text = texts.find((one) => brief?.includes(one));
+    return text === undefined ? undefined : says(JSON.stringify({ text, missing: [] }));
+  });
+  const { d } = x;
+  const account = await x.connect(undefined, { use: 'read_write' });
+  assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
+  knowsVoice(d);
+  await allows(d, account);
+  const turns = [texts[0], texts[1], texts[0]].map((text) => drafts(account, text, { goes: true }));
+  const { heard } = await x.talk(turns, 'Post both of these.');
+  const cards = d
+    .rows("SELECT body FROM cards WHERE kind = 'draft' ORDER BY rowid")
+    .map((c) => JSON.parse(String(c['body'])) as DraftCard);
+  assert.deepEqual(
+    cards.map((c) => [c.text, c.state]),
+    [
+      [texts[0], 'sent'],
+      [texts[1], 'sent'],
+      [texts[0], 'open'],
+    ],
+    heard,
+  );
+  assert.equal(postings(x.x), 2);
+});
+
 test('x.asks: a post that nothing allows waits for one Send, and there is no second question', async (t) => {
   const x = await xDesk(t);
   knowsVoice(x.d);

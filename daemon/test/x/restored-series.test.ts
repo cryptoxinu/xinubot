@@ -35,11 +35,17 @@ const SECOND = 'Bring a picnic.';
 const SERIES = [FIRST, SECOND].join('\n\n---\n\n');
 const OTHER = 'The gates close at six.';
 
-function copies(d: WholeDaemon, account: string, text: string, now = Date.now()) {
+function copies(
+  d: WholeDaemon,
+  account: string,
+  text: string,
+  now = Date.now(),
+  intentId = 'another-request',
+) {
   return d.store.readTx((r) => {
     const send: XTarget = { channel: 'x', account, attachments: [] };
     const keys = keysUnder(meta(r, 'digest_key') ?? '', send, text);
-    const id = { send, ...keys, bare: keys.textDigest, actionId: null, intentId: 'another-request' };
+    const id = { send, ...keys, bare: keys.textDigest, actionId: null, intentId };
     return earlierCopies(r, id, now);
   });
 }
@@ -51,6 +57,9 @@ test('x.restored_series: another restore keeps the whole draft and each post onc
   d.store.tx(endDrafts);
   d.store.tx(endDrafts);
   assert.deepEqual(copies(d, account, OTHER), []);
+  const [draft] = d.rows('SELECT intent_id FROM drafts WHERE id = ?', s.draftId);
+  const order = String(draft?.['intent_id']);
+  assert.deepEqual(copies(d, account, OTHER, Date.now(), order), [], 'another post of the same order');
   assert.deepEqual(copies(d, 'another-account', SECOND), []);
   assert.deepEqual(
     copies(d, account, SERIES).map((c) => c.id),

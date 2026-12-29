@@ -1,4 +1,4 @@
-import type { PressGate } from '../../browser/press-gate.ts';
+import type { PressGate, WatchedPress } from '../../browser/press-gate.ts';
 import { intentOrNone } from '../../engine/intent.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -13,10 +13,19 @@ const COMPOSE = /^\/(?:compose|(?:compose\/(?:post|tweet)|intent\/(?:tweet|post|
 const AMONG_POSTS = /^\/(?:home\/?|[^/]+\/status\/\d+.*|i\/(?:communities|decks)\/.*)?$/i;
 /** What X calls the editor of a post, wherever it stands. */
 const EDITOR = /^(?:post|tweet) ?text/i;
-/** What puts no text there, though the editor beside it holds one. */
-const OTHER_PRESS = /^(?:un)?follow\b|\b(?:un)?like$|^(?:send|save)\b|\bmessages?\b/i;
+/** What X calls the button that sends it, or a button without a name. A picture, a poll, a time and one more post send nothing. */
+const SENDS = /^(?:(?:post|tweet)(?: all)?|reply)?$/i;
 const POSTS_INTO = /[?&]in_reply_to(?:_status_id)?=(\d{1,20})/;
 const MOST_TABS = 100;
+/** A key in the editor itself can send as well. */
+const isSending = ({
+  kind = 'click',
+  control = '',
+  opensFileChooser,
+}: Pick<WatchedPress, 'kind' | 'control' | 'opensFileChooser'>): boolean =>
+  opensFileChooser !== true &&
+  ((kind === 'key' && EDITOR.test(control)) ||
+    (['click', 'key'].includes(kind) && SENDS.test(control.trim())));
 const handlesIn = (r: Reader): string[] =>
   r
     .prepare("SELECT config ->> '$.x.handle' AS handle FROM accounts WHERE kind = 'x'")
@@ -46,7 +55,7 @@ export function xPressGate(p: {
   const pressed = new Map<string, { tab: string; text: string }>();
   return {
     watches: isOnX,
-    before({ runId, tab, actionId, url, typed, isHarmless, fields, control }) {
+    before({ runId, tab, actionId, url, typed, isHarmless, fields, ...press }) {
       if (written.get(tab)?.url !== url) written.delete(tab);
       const previous = written.get(tab);
       const page = URL.parse(url);
@@ -60,9 +69,9 @@ export function xPressGate(p: {
         note(tab, { url, field, stepId, text: typed.replace ? typed.text : prefix + typed.text });
         return;
       }
-      if (isHarmless || actionId === undefined) return;
+      if (isHarmless || actionId === undefined || !isSending(press)) return;
       const isAmongPosts = AMONG_POSTS.test(path) || EDITOR.test(previous?.field ?? '');
-      if (!compose && (!isAmongPosts || OTHER_PRESS.test(control ?? ''))) return;
+      if (!compose && !isAmongPosts) return;
       const visible = fields.filter((f) => f.trim() !== '');
       // With several populated fields we cannot identify the editor. Earlier typing may have changed.
       if (visible.length > 1) {
