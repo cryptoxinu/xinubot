@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { availableParallelism } from 'node:os';
 import { type TestContext, test } from 'node:test';
 import { type Findings, fillBoth, places, talkBoth } from './cases.ts';
 import { type Pair, twoInstallations } from './installation.ts';
@@ -32,11 +33,16 @@ export const swept = async (_: TestContext, pair: Pair): Promise<Findings> => {
   return (await places(pair)).findings;
 };
 
-/** Three cases at a time, each with two daemons of its own. */
+/**
+ * Each case has two daemons of its own. A hosted Mac has three processors, and with more cases at a time there no daemon
+ * is up within its minute.
+ */
+const AT_ONCE = availableParallelism() > 3 ? 3 : 1;
+
 export const findsAll = (about: string, faults: readonly Fault[], others: readonly Own[] = []): void =>
   void test(
     `isolation.planted, ${about}: each case finds the fault that it is there for`,
-    { concurrency: 3 },
+    { concurrency: AT_ONCE },
     async (t) => {
       await Promise.all([
         ...faults.map(({ plant, what, run, finds }) =>
