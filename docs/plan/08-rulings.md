@@ -10659,6 +10659,75 @@ found no number of the card anywhere.
 `pay.refused`, `always.inside`, `always.asks`, `always.any`, `never.nothing`, `frame.list`, `bank.asks`, `unknown.lookup`,
 `daemon.checkout`, `card.only_here`.
 
+**R-727. A purchase without an answer is looked for in the shop's own list of orders (L83).** It adds to R-706, point 7, and
+is off with `CHECKOUT.open`.
+
+1. **Two places are looked at.** First the mail of that shop, then the page of orders on the shop's own site, with the
+   connection that the bot was signed in with when it paid. `purchases.account_id` remembers it. A guest has no such page, and
+   the card says so.
+2. **Code goes there and only looks.** It opens the shop's page in a tab of its own, follows one link that is named as orders
+   or as the account and stays on that site, and presses nothing. A page that wants a new sign-in is left as it is. It is not
+   opened more often than every four minutes. After ten minutes the owner is told, with "Look again", and code goes on
+   looking by itself, more and more seldom.
+3. **Only one thing there proves a payment:** an order with a number that no other purchase has, this very sum and currency,
+   and the day of the purchase or the day beside it. One that says cancelled, refused, refunded or not paid proves nothing.
+   When two could be it, or another purchase of the same sum was made there in those days, nobody is chosen.
+4. **That it is not there proves nothing.** A shop can be slow, or keep its orders elsewhere. The purchase stays unknown, the
+   card tells the owner what was looked at and what was seen, and nothing is bought again until the owner has said.
+
+*Tests:* `orders.link`, `orders.found`, `orders.not_it`, `orders.absent`, `unknown.orders`, `unknown.lookup`.
+
+**R-728. Files in the vault, values into documents, reading, dates, and what comes from another app (L82, L84, L52b).** Each
+part has its switch, and the line beside the switch says what opens it: `VAULT_FILES`, `VAULT_READ`, `VAULT_EXPIRY` on the Mac;
+`VaultFiles`, `ReadAloud`, `LoginsFile`, `SharesToVault` in the apps; and the build setting `XINU_TRANSFER`. All are off.
+
+1. **A file lies sealed.** Its bytes stand among the other files, closed with a key of their own, and that key is one field of
+   the item. So a backup and a restore carry it without knowing it, who may open the item may open the file, and with the item
+   it can never be opened again. A device seals the scan that the owner keeps before it leaves the device.
+2. **An attachment is looked at before its message is stored.** The words of a picture, a PDF, an office file or a text are
+   read on the Mac, for five seconds at most. With a secret in it the file becomes an item, the message shows its chip, and
+   no index, no description and no model gets it. "Put back" makes it an ordinary attachment again. A file that nobody could
+   read in time goes on as before. Until then its bytes lie under their digest, named by no message; they are erased with the
+   step that seals them, or by the sweep of that day when the Mac stops in between.
+3. **A value goes into a copy of a file.** `vault use` takes `document`: a field of a PDF form, a mark such as {{passport}} in
+   a Word file or a deck, or a cell of a workbook or a table. The owner reads which field goes where, and the file by its
+   digest. The copy is an item of the vault at "Ask me"; the file itself stays as it is, and the bot hears only the name of
+   the copy. "Always" is for files of that name, because what comes of it stays in the vault. To make it, the plain copy lies
+   in the closed folder of the document work for seconds.
+4. **It goes on by mail, to a person.** The filled copy or any file of the vault is the attachment of one mail. The card names
+   the person, the words and the file, and it asks each time. There is no draft of it in a mailbox, since that would lie there
+   open: the card itself is what the owner looks through.
+5. **`show` opens an item for the owner.** One line in the talk opens it on their device after the unlock. No value goes to a
+   bot, and a card can be shown though no model may read one.
+6. **A model reads only what the owner gives to it.** `vault read` asks with a card that names the provider, or "A model on
+   this Mac". "Always" is for that provider and that item. This takes the place of the switch in L84, rules 22 and 28: there
+   is one way to choose, and it stands where the owner is asked. The value is put into the request of that provider alone, right before it leaves, and
+   stands in memory until the work ends. What is stored, shown or given to another model has the name of the item in its
+   place, and so has each of its lines and each of its words with a digit when the model repeats them. What the model says in
+   other words cannot be known. In a chat with words of somebody else the answer is `not_readable`, without a card.
+7. **A device reads a value aloud** with a voice of its own, letter by letter where it is no sentence, after the unlock and only
+   while the item is open. No model and no service has a part in it.
+8. **A thing that runs out is told twice:** seven months ahead for an identity paper, 30 days for a card, 14 days for others,
+   and on the day after. Both are lines of the morning card, and the card of a use says it too. Nothing asks, and a date that
+   code is not sure of is left alone.
+9. **The export of another password manager** is read once, in the memory of the app: a table with a header, and the own files
+   of 1Password and Bitwarden. The owner sees names and sites and unticks what stays out. Each row is one request, begins at
+   "Ask me", and is the next version of a login with the same site and name. What has no field here becomes a note of its own;
+   passkeys and attached files are counted and said to be left out. An export of Apple Passwords and a locked one are refused
+   with the reason. The file is offered for deletion once every ticked row is in the vault.
+10. **The share sheet** has "Put into the vault" on the iPhone. The extension seals the thing itself with the space that was
+   chosen, reads nothing in it and talks to nobody; the app reads it at the next unlock, shows what it found, and removes the
+   sealed envelope once the Mac has it. This differs from L84, rule 7: a file must be able to come along. On the Mac one
+   thing at a time is dropped on the page of the vault, and the owner sees what it is before it goes in.
+11. **The transfer of the app Passwords** needs an extension of ours, else the system does not offer Xinu Bot. It is written,
+   gives no login to anybody, and is only in a build that is made with `XINU_TRANSFER=YES` for trial E12. Such a build is not
+   given to anyone else before that trial has passed.
+
+*Tests:* `attach.sealed`, `attach.sealed_text`, `attach.plain_goes_on`, `scan.sealed_file`, `files.closed`, `sink.document`,
+`sink.document_refused`, `show.on_device`, `read.only_chosen`, `read.asked`, `read.on_plan`, `read.switch`, `expiry.line`,
+`expiry.reads`, `import.same_item`, `import.a_row_that_fails`; in the apps `LoginsFileTests`, `BringOverTests`, `ScanTests`,
+`VaultTests` and `ShareEnvelopeTests`.
+
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
 is removed opens nothing to another. But nobody loses sight of such a thing without being told.
