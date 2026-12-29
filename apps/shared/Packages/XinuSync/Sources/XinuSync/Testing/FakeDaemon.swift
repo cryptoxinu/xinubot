@@ -89,6 +89,8 @@
     public var holds: String?
     /// The same, but the answer is made before it waits.
     public var holdsAnswer: String?
+    /// The next presence write waits for `letGo` as well.
+    var holdsNextPresence = false
     /// How many wait.
     public var waiting: Int { held.count }
     private var held: [CheckedContinuation<Void, Never>] = []
@@ -209,6 +211,7 @@
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
+    private var foreground: [DeviceId: UUID] = [:]
     /// The Macs that wait for their notices, each on a line of its own.
     private var listeners: [UUID: FakeSocket] = [:]
     /// What the apps said that they have, by the id under which it was sent.
@@ -263,7 +266,7 @@
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
-    private var active: [RunId: RunState] = [:]
+    private var active: [RunId: RunStateChanged] = [:]
     private var startedAt: [RunId: Millis] = [:]
     /// What each device said of the owner, in order.
     public private(set) var presence: [StreamPresence] = []
@@ -726,12 +729,11 @@
       until: Millis? = nil, in thread: ThreadId
     ) {
       runs[id] = thread
-      active[id] = state
+      let change = RunStateChanged(
+        runId: id, state: state, reason: reason, needs: needs, until: until)
+      active[id] = change
       startedAt[id] = startedAt[id] ?? now().millis
-      append(
-        .runState(
-          RunStateChanged(runId: id, state: state, reason: reason, needs: needs, until: until)),
-        in: thread)
+      append(.runState(change), in: thread)
       if state == .succeeded { set { $0.hasAsked = true } }
     }
 
@@ -753,7 +755,7 @@
     public func thread(of run: RunId) -> ThreadId? { runs[run] }
 
     private func isActive(_ run: RunId) -> Bool {
-      [.queued, .running, .needsOwner].contains(active[run])
+      [.queued, .running, .needsOwner].contains(active[run]?.state)
     }
 
     // MARK: Requests
@@ -1958,9 +1960,7 @@
 
     private var activeRuns: [SnapshotRun] {
       runs.keys.filter(isActive).sorted().map {
-        SnapshotRun(
-          threadId: runs[$0]!, startedAt: startedAt[$0] ?? 0,
-          run: RunStateChanged(runId: $0, state: active[$0]!))
+        SnapshotRun(threadId: runs[$0]!, startedAt: startedAt[$0] ?? 0, run: active[$0]!)
       }
     }
 
@@ -2122,9 +2122,25 @@
       listeners[line.id] = line
     }
 
-    private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
+    private func join(
+      _ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String
+    ) async {
       guard let hello = try? read(StreamHello.self, Data(text.utf8)) else {
-        if let frame = try? read(StreamPresence.self, Data(text.utf8)) { presence.append(frame) }
+        if let frame = try? read(StreamPresence.self, Data(text.utf8)) {
+          if holdsNextPresence {
+            holdsNextPresence = false
+            await withCheckedContinuation { held.append($0) }
+          }
+          guard sockets[socket.id] != nil, !socket.isClosed else { return }
+          presence.append(frame)
+          // Like PresenceBook, grant a screen only when a socket becomes the foreground.
+          let previous = foreground[socket.device]
+          foreground[socket.device] = frame.presence == .active ? socket.id : nil
+          if frame.presence == .active, previous != socket.id {
+            let screen = UUID().uuidString.lowercased()
+            socket.push(#"{"type":"ping","at":\#(now().millis),"lookScreen":"\#(screen)"}"#)
+          }
+        }
         // A client says this as soon as it is live.
         switch broken {
         case .closes: socket.end(TransportError.closed(4409))

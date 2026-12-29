@@ -25,6 +25,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'reference',
   ],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
+  'asksWho',
   ...['address', 'calendar', 'readers', 'request', 'service', 'sharedBy', 'show'],
   ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent', 'mayHaveGone'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],

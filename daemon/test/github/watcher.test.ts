@@ -28,6 +28,7 @@ const run = (id: number, attempt = 1): GitHubRun => ({
   headRepoId: 11,
   actorId: 7,
   branch: 'feature',
+  event: 'push',
 });
 const pull = (id: number, insider = true): GitHubReview => ({ id, number: id + 10, insider });
 const born = <T extends object>(item: T, at: number) => ({ ...item, createdAt: new Date(at).toISOString() });
@@ -177,6 +178,35 @@ test('github.options: with everyones checks a colleague on a branch counts, and 
     idsOf(githubLook(of, baseline(), { [repo]: { failure } }, start + 100).firings);
   assert.deepEqual(firingsOf(watch), []);
   assert.deepEqual(firingsOf({ ...watch, everyonesChecks: true }), [1, 2]);
+});
+
+test('github.event: on the default branch only what somebody inside has caused counts, and an unknown event is outside', () => {
+  const events = [
+    ...['push', 'schedule', 'merge_group', 'workflow_dispatch', 'pull_request'],
+    ...[
+      'pull_request_target',
+      'issue_comment',
+      'issues',
+      'workflow_run',
+      'pull_request_review',
+      'dynamic',
+      '',
+    ],
+  ];
+  const by = (actorId: number | null, branch: string) => (event: string, i: number) => ({
+    ...{ ...run(i + 1), actorId, branch, event },
+  });
+  const firingsOf = (runs: GitHubRun[], more: Partial<GitHubWatch> = {}) => {
+    const answer = { [repo]: { failure: page(...runs) } };
+    return idsOf(githubLook({ ...watch, ...more }, baseline(), answer, start + 100).firings);
+  };
+  assert.deepEqual(firingsOf(events.map(by(9, 'main'))), [1, 2, 3, 4]);
+  assert.deepEqual(firingsOf(events.map(by(null, 'main'))), [1, 2, 3, 4]);
+  assert.deepEqual(firingsOf(events.map(by(9, 'feature'))), []);
+  // Those of everybody inside are not those of everybody.
+  assert.deepEqual(firingsOf(events.map(by(9, 'main')), { everyonesChecks: true }), [1, 2, 3, 4, 5]);
+  assert.deepEqual(firingsOf(events.map(by(9, 'feature')), { everyonesChecks: true }), [1, 2, 3, 4, 5]);
+  assert.equal(firingsOf(events.map(by(7, 'feature'))).length, events.length);
 });
 
 test('github.stranger: default branch or owner only, with no outside words saved or sent', () => {

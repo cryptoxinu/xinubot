@@ -164,7 +164,10 @@ export function ownMacTool(p: OwnMacParts): Tool {
       ...(a.path === undefined ? {} : { path: a.path }),
     };
     return {
-      ...{ subject: null, risks: [], account: null, machine: OWN_MAC, target, reach: 'own' },
+      ...{ subject: null, account: null, machine: OWN_MAC, target, reach: 'own' },
+      // The code of others comes in by the owner's order or by their yes to that very repository (R-700). Which it is, the
+      // policy judges, and neither full access nor a permission answers it.
+      risks: op === 'open' && repository !== null ? ['install'] : [],
       payload: bytes(lines.join('\n')),
     };
   }

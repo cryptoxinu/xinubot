@@ -8,6 +8,11 @@ const lamps =
   (...names: string[]) =>
   (d: FakeDriver): void =>
     names.forEach((name, i) => d.has(i + 1, { name, kind: 'light', told: { power: 'off', level: 40 } }));
+/** What a plug runs nobody knows, so many of them at once are listed first. */
+const ninePlugs = (d: FakeDriver): void =>
+  [...'abcdefghi'].forEach((x, i) =>
+    d.has(i + 1, { name: `Plug ${x}`, kind: 'plug', told: { power: 'off' } }),
+  );
 const some = (d: FakeDriver): void => {
   d.has(1, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' }, room: 'Kitchen' })
     .has(2, { name: 'Desk lamp', kind: 'light', told: { power: 'on' }, room: 'Study' })
@@ -37,7 +42,6 @@ test('house.talk: talk about the house, a question and a wish with a condition g
     'is the kitchen lamp on?',
     'turn off the kitchen lamp when I leave',
     'the kitchen lamp is ugly',
-    'unlock the front door',
   ])
     assert.equal(h.says(words), false, words);
   assert.deepEqual([h.cards(), acts(h.driver)], [[], []]);
@@ -53,29 +57,39 @@ test('house.talk: "everything off" leaves what must not go off, and names it (ru
 });
 
 test('house.talk: more than eight are listed first, and "Do it" does them (rule 24)', async (t) => {
-  const h = await chatHouse(t, lamps(...Array.from({ length: 9 }, (_, i) => `Lamp ${'abcdefghi'[i]}`)));
-  assert.equal(h.says('turn on all the lights'), true);
+  const h = await chatHouse(t, ninePlugs);
+  assert.equal(h.says('turn on all the plugs'), true);
   await h.clock.advance(10);
   const { id, body } = h.last();
   assert.deepEqual(
     [body.line, body.ask?.kind, body.ask?.parts.length, body.parts.length, body.more],
-    ['Turn on 9 lights?', 'do', 9, 6, 3],
+    ['Turn on 9 plugs?', 'do', 9, 6, 3],
   );
   assert.deepEqual(acts(h.driver), []);
   h.taps(id, { action: 'do' });
   await h.clock.advance(10);
   assert.equal(acts(h.driver).length, 9);
-  assert.deepEqual([h.last().body.line, h.last().body.ask], ['9 lights: on.', undefined]);
+  assert.deepEqual([h.last().body.line, h.last().body.ask], ['9 plugs: on.', undefined]);
+});
+
+test('house.talk: of lights there are never too many, for one tap sets them back (R-709)', async (t) => {
+  const h = await chatHouse(t, lamps(...Array.from({ length: 9 }, (_, i) => `Lamp ${'abcdefghi'[i]}`)));
+  assert.equal(h.says('turn on all the lights'), true);
+  await h.clock.advance(10);
+  assert.equal(acts(h.driver).length, 9);
+  const { body } = h.last();
+  const back = new Set(body.undo?.before.map((b) => b.part));
+  assert.deepEqual([body.line, body.ask, back.size], ['9 lights: on.', undefined, 9]);
 });
 
 test('house.talk: "No" does nothing, and with "Run everything" nothing is asked', async (t) => {
-  const h = await chatHouse(t, lamps(...Array.from({ length: 9 }, (_, i) => `Lamp ${'abcdefghi'[i]}`)));
-  h.says('turn on all the lights');
+  const h = await chatHouse(t, ninePlugs);
+  h.says('turn on all the plugs');
   h.taps(h.last().id, { action: 'no' });
   await h.clock.advance(10);
   assert.deepEqual([h.last().body.line, acts(h.driver).length], ['Nothing was done.', 0]);
   h.runsEverything();
-  h.says('turn on all the lights');
+  h.says('turn on all the plugs');
   await h.clock.advance(10);
   assert.equal(acts(h.driver).length, 9);
 });

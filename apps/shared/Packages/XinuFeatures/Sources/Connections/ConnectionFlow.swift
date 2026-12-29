@@ -324,6 +324,15 @@ final class ConnectionFlow {
     }
   }
 
+  /// Codes for a sign-in at this site are read here no more.
+  func stopCodes(for site: AccountId) async {
+    await run {
+      _ = try await self.host.now(
+        Mutation(kind: .other, route: "DELETE /accounts/\(site)/code-source"))
+      await self.model.load()
+    }
+  }
+
   /// To read again takes the owner's signature. The sheet for it comes when this one is gone.
   func resume(_ part: AccountId? = nil) async {
     guard let id = part ?? id else { return }

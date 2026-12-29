@@ -1953,7 +1953,9 @@
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "optional": true, "mark": "metadata" },
-        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" }
+        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_tries": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
@@ -2381,7 +2383,8 @@
         "withheld": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "own": { "type": "flag", "mark": "metadata" },
-        "reply_to": { "type": "text", "optional": true, "mark": "metadata" }
+        "reply_to": { "type": "text", "optional": true, "mark": "metadata" },
+        "purged": { "type": "flag", "mark": "metadata" }
       },
       "unique": [["account_id", "chat_id", "message_id"]]
     },
@@ -2635,6 +2638,26 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["device_id"]
+    },
+    "vault_uses": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "values": ["owner", "job_fired", "other"], "mark": "metadata" },
+        "place": { "type": "json", "mark": "content" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "under": { "type": "text", "values": ["once", "always"], "mark": "metadata" },
+        "phase": { "type": "text", "values": ["asked", "released", "sent", "over"], "mark": "metadata" },
+        "outcome": { "type": "text", "optional": true, "mark": "metadata" },
+        "held": { "type": "text", "values": ["held", "lost", "ending", "ended"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     },
     "vault_files": {
       "columns": {
@@ -2939,7 +2962,8 @@
         },
         "left_out": { "type": "integer", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "after_silence": { "type": "flag", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -2953,11 +2977,33 @@
       },
       "primaryKey": ["part_id", "day"]
     },
+    "house_cameras": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "picture": { "type": "flag", "mark": "metadata" },
+        "sound": { "type": "flag", "mark": "metadata" },
+        "by_device": { "type": "text", "mark": "metadata" },
+        "changed_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id"]
+    },
+    "house_habits": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "act": { "type": "text", "values": ["on", "off", "open", "closed", "warmth"], "mark": "metadata" },
+        "offered_at": { "type": "integer", "mark": "metadata" },
+        "refused_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id", "act"]
+    },
     "house_presence": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
-        "state": { "type": "text", "values": ["home", "away"], "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away", "unknown"], "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },

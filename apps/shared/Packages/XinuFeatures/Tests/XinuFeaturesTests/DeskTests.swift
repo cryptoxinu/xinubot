@@ -161,7 +161,7 @@ import XinuSync
   /// The first row that reaches into the window, however far above it that one begins.
   @Test func thePlaceInATalkIsItsFirstRowInView() {
     let items = (1...4).map { TimelineItem(row: .moment($0), space: 0) }
-    let rows = RowsInView()
+    let rows = RowsInView(StillTalk())
     #expect(rows.place(in: items) == nil)
     rows.spans = [
       items[0].id: .init(top: -900, bottom: -700), items[1].id: .init(top: -700, bottom: 200),

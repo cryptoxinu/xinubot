@@ -25,6 +25,7 @@ const run = {
   repository: { id: 10 },
   head_repository: { id: 10 },
   head_branch: 'main',
+  event: 'push',
   status: 'completed',
   conclusion: 'failure',
   display_title: 'outside text',
@@ -72,7 +73,15 @@ test('github.read_only: only the signed repositories, GitHub API and fixed GETs'
   const account = { ...c, signal };
   assert.deepEqual(await client.owner(account), { id: 7 });
   assert.deepEqual(await client.repository(account, repo), { id: 10, defaultBranch: 'main' });
-  const item = { id: 30, attempt: 2, workflowId: 20, actorId: 7, headRepoId: 10, branch: 'main' };
+  const item = {
+    id: 30,
+    attempt: 2,
+    workflowId: 20,
+    actorId: 7,
+    headRepoId: 10,
+    branch: 'main',
+    event: 'push',
+  };
   assert.deepEqual((await client.runs(account, repo, 'failure')).page.items, [item]);
   assert.deepEqual((await client.runs(account, repo, 'timed_out')).page.items, [
     { ...item, headRepoId: null, actorId: null },
@@ -505,6 +514,7 @@ const failed = {
   actorId: 7,
   headRepoId: 10,
   branch: 'topic/&status=queued#test',
+  event: 'push',
   createdAt: '2026-12-24T09:00:00Z',
 };
 const green = full.map((row) => ({ ...row, conclusion: 'success', run_number: 6 }));

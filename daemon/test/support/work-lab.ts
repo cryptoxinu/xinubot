@@ -2,6 +2,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { type Manifest, digestOf } from '../../src/access/manifest.ts';
+import { accessModule } from '../../src/access/module.ts';
+import { PRESENT, WORK_MANIFEST } from '../../src/access/rows.ts';
 import { macModule } from '../../src/desk/module.ts';
 import { deskWorkModule } from '../../src/desk/work-module.ts';
 import type { Talk } from '../kept/part.ts';
@@ -40,6 +43,15 @@ export const jobIn = (seen: Seen): string =>
 export const answersIn = (seen: Seen): string =>
   seen.blocks.flatMap((b) => (b.type === 'tool_result' ? [b.body] : [])).join('\n');
 
+/** The present list of what full access turns on, with this work in it. */
+function listsWithWork(folder: string): string {
+  const list: Manifest = { ...PRESENT, on: [...PRESENT.on, ...WORK_MANIFEST.on] };
+  const at = join(folder, 'tmp', 'lists');
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, `${digestOf(list)}.json`), JSON.stringify(list));
+  return at;
+}
+
 type Whole = NonNullable<Parameters<typeof wholeDaemon>[2]>;
 type Swap = NonNullable<Whole['swap']>;
 /** The parts of a whole daemon that make a Mac of the bot's own, in which a test says what each program does. */
@@ -52,6 +64,8 @@ export async function macForWork(t: TestContext, o: WorkLabOptions = {}) {
   const swap: Swap = (m, folder) => {
     work.root = folder;
     if (m.name === 'mac') return macModule({ folder, isWorkOpen: isOpen });
+    // The list of the day of the switch, so that a test can turn full access on for this work, too.
+    if (m.name === 'access' && isOpen) return accessModule({ folder: listsWithWork(folder) });
     if (m.name !== 'desk-work') return m;
     const program = (name: string): Promise<string> => {
       const path = join(folder, 'tmp', name);

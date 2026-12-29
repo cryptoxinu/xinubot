@@ -65,9 +65,19 @@ export function isFree(a: Automation, bot: string, given: readonly { url: string
 
 const effectOf = ({ runner, params }: Job): 'free' | 'tap' | 'asks' =>
   findJob(runner)?.effectOf?.(params) ?? 'asks';
+/** Its code does nothing outside, so it may look once more. A task and a job that is not free may have done something. */
+export const mayRepeat = ({ job, task }: Pick<Automation, 'job' | 'task'>): boolean =>
+  task === undefined && (job === undefined || effectOf(job) === 'free');
 /** It runs without a signature like one that is free, and no bot turns it on: that takes a tap of the owner's (R-478). */
 export const takesTap = (a: Automation, bot: string): boolean =>
   a.job !== undefined && effectOf(a.job) === 'tap' && isFree(a, bot, []);
+
+/**
+ * What stands in force by a tap of the owner's is theirs. So is a job that nobody here knows now, because the part that
+ * brings it is missing: whether it took a tap nobody can say then.
+ */
+export const isOwnersJob = (a: Automation, bot: string): boolean =>
+  takesTap(a, bot) || (a.job !== undefined && findJob(a.job.runner) === null);
 
 /** Why it may not start now. `archived` and `held` wait; what is `disabled` or over does not come back by itself. */
 export type Refusal =

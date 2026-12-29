@@ -343,6 +343,11 @@ good(
     ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
   }),
 );
+good(
+  'owner, codes of one sender',
+  'OwnerBody',
+  owner('code_source', { account: id('acc'), source: id('acc'), sender: 'größe@shop.example' }),
+);
 const [KEY_LOCK, RECOVERY_LOCK] = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`];
 good(
   'owner, an export',
@@ -383,6 +388,39 @@ good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
+);
+good(
+  'owner, a door that is unlocked once',
+  'OwnerBody',
+  owner('house_act', {
+    ...{ part: id('prt'), name: 'Haustür, “front”', ability: 'lock', value: 'unlocked' },
+    ...{ at: NOW, expiresAt: NOW + 30_000 },
+  }),
+);
+good(
+  'owner, a garage door that is opened once',
+  'OwnerBody',
+  owner('house_act', { part: id('prt'), name: 'Garage', ability: 'cover', value: 100, at: NOW }),
+);
+good(
+  'owner, a lock that a routine may open',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Haustür', choice: 'always' }),
+);
+good(
+  'owner, wider limits of the heating',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Heizung', min: 150, max: 260 }),
+);
+good(
+  'owner, the picture of a camera',
+  'OwnerBody',
+  owner('house_camera', { part: id('prt'), name: 'Tür, porch', on: true }),
+);
+good(
+  'owner, the sound of a camera taken back',
+  'OwnerBody',
+  owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
 );
 good(
   'owner, folder',

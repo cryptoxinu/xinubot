@@ -9,6 +9,7 @@ import { XinuError } from '../../src/errors.ts';
 import { CannotDo } from '../../src/tools/outcome.ts';
 import { type OwnMacParts, ownMacTool } from '../../src/tools/own-mac/own-mac.ts';
 import type { ToolContext } from '../../src/tools/types.ts';
+import { turnOn } from '../support/choice.ts';
 import type { FakeWork } from '../support/fake-work.ts';
 import { until } from '../support/model-lab.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
@@ -107,6 +108,25 @@ test('shell.before_run: a repository is one sheet that names it, a copy is made 
     assert.ok(!d.lines.join('').includes(secret));
     assert.ok(!JSON.stringify([x.jobs(), d.rows('SELECT * FROM steps')]).includes(secret));
   }
+});
+
+/** What comes in is the owner's to say (R-700), and what the bot does there by itself is not asked about. */
+test('shell.repository_asks: under full access the code of others still waits for the one yes, and the work of the bot does not', async (t) => {
+  const x = await workLab(t, {
+    [REPO]: [does('open', { project: 'clock', repository: 'example/clock' }), says('It is there.')],
+    [BUILD]: [
+      does('open', { project: 'mine', hosts: ['clock.example'] }),
+      does('run', { project: 'mine', command: 'ok it ticks' }),
+      says('It is built.'),
+    ],
+  });
+  x.work.plays = plain;
+  await turnOn(x.d);
+  assert.equal(await x.d.settled(await sent(x.d, await x.d.thread(), BUILD)), 'succeeded');
+  assert.deepEqual([x.d.rows(cards).length, x.work.jobs.size], [0, 1]);
+
+  assert.equal(await x.d.settled(await sent(x.d, await x.d.thread(), REPO)), 'needs_owner');
+  assert.deepEqual([x.d.rows(cards).length, x.work.jobs.size], [1, 1], 'nothing was fetched before the yes');
 });
 
 test('shell.guest_nowhere_else: without a Mac that may start nothing begins, there or on this one', async (t) => {

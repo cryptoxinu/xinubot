@@ -52,9 +52,12 @@ extension AutomationView {
   /// What a signature would put in force: the newest of it.
   var sheet: AutomationSheet? { waiting ?? again }
 
-  /// Belongs to those that one signature can start together. What the owner stopped by hand is not asked for again.
+  /// Belongs to those that one signature can start together. What the owner stopped by hand is not asked for again, and one
+  /// that opens something at home is signed by itself, on its own text.
   var isAsking: Bool {
-    guard sheet != nil, !holds.contains(where: { $0.cause == "owner" }) else { return false }
+    guard sheet != nil, proposal == nil, !holds.contains(where: { $0.cause == "owner" }) else {
+      return false
+    }
     switch state {
     case .needsApproval: return true
     case .held: return hasChangeWaiting || reasons.contains { $0.end == .approval }

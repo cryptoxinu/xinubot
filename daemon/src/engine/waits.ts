@@ -30,7 +30,10 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   if (unread !== undefined) return 'owner_message';
   // The owner-first wait (R-637 point 5): it goes on when the sign-in comes free (oldest first) or its deadline falls,
   // and the deadline hands it to its chain, never to `out_of_budget` — so it returns `limit` (resume), never `expired`.
-  if (w.needs === 'limit' && w.ref === PLAN_BUSY) return planBusyEnd(t, run, e.clock.now());
+  // It reads "the sign-in is free" by the same queued-owner check the runtime gate began the wait with (the port), so a
+  // still-queued owner message holds the wait rather than flapping it; absent the port, only the row-level owner check.
+  if (w.needs === 'limit' && w.ref === PLAN_BUSY)
+    return planBusyEnd(t, run, e.clock.now(), e.h.optional('planBusyQueued') ?? undefined);
   return (
     answered(e, t, run, w.needs, w.ref) ?? (w.until !== null && w.until <= e.clock.now() ? 'expired' : null)
   );

@@ -25,6 +25,7 @@ const CLI: RouteId[] = [
   ] as const),
   ...([
     'POST /accounts/{id}/pause',
+    'DELETE /accounts/{id}/code-source',
     'POST /devices/{id}/revoke',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
@@ -128,7 +129,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 21);
+  assert.equal(own.length, 28);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -185,6 +186,10 @@ const SIGNED: Record<string, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
+  house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
+  house_camera: { part: 'prt_1', name: 'Porch', on: true },
+  house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
   site_fill: {
     ...{
@@ -195,6 +200,7 @@ const SIGNED: Record<string, JsonObject> = {
       keep: false,
     },
   },
+  code_source: { account: 'acc_1', source: 'acc_2', sender: 'codes@site.example' },
   takeover: {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },

@@ -544,6 +544,62 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** One act that opens a way or lets something heat (R-477): this part, this value, once, within 30 seconds of at. at and expiresAt are in the time of the daemon. name is what the owner read: the daemon refuses it when the part has another name by then. The program that speaks with the device checks all of it once more. */
+export interface OwnerHouseAct {
+  v: 1;
+  kind: "house_act";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  ability: string;
+  value: Json;
+  at: number;
+}
+
+/** What bots and rules may do with this part from now on, where it is more than before (R-478): choice, or the limits of a target in tenths of a degree. One of the two. always stands until the owner takes it back or its device is revoked, whatever expiresAt says of the request. */
+export interface OwnerHouseChoice {
+  v: 1;
+  kind: "house_choice";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  choice?: "always" | "ask";
+  min?: number;
+  max?: number;
+}
+
+/** Whether the picture of this camera may be looked at, by the owner alone and one look at a time. name is what the owner read: the daemon refuses it when the camera has another name by then. It says nothing of sound. off takes the sound along. */
+export interface OwnerHouseCamera {
+  v: 1;
+  kind: "house_camera";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  on: boolean;
+}
+
+/** Whether a look at this camera has sound too. It is good only for a camera whose picture is on already. */
+export interface OwnerHouseCameraSound {
+  v: 1;
+  kind: "house_camera_sound";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  on: boolean;
+}
+
 /** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
 export interface OwnerSiteFill {
   v: 1;
@@ -557,6 +613,19 @@ export interface OwnerSiteFill {
   attempt: string;
   token: string;
   keep: boolean;
+}
+
+/** Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492). */
+export interface OwnerCodeSource {
+  v: 1;
+  kind: "code_source";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  source: string;
+  sender: string;
 }
 
 /** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
@@ -721,6 +790,8 @@ export interface ServicePlace {
 export interface CommandPlace {
   kind: "command";
   prefix: string[];
+  cwd?: string;
+  folders?: string[];
 }
 
 /** Where an item of the vault may go (R-317). */
@@ -839,7 +910,27 @@ export interface VaultAsker {
   vaultPub: string;
 }
 
-/** A `VaultAsk` or a `VaultSaid` as it was signed. */
+/** The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves. */
+export interface VaultOffer {
+  v: 1;
+  kind: "vault_offer";
+  item: string;
+  version: number;
+  digest: string;
+  pub: string;
+  until: number;
+}
+
+/** The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to. */
+export interface VaultUseTarget {
+  item: string;
+  version: number;
+  fields: string[];
+  place: VaultPlace;
+  account?: string;
+}
+
+/** A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed. */
 export interface VaultWord {
   body: string;
   signature: string;
@@ -970,7 +1061,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1770,8 +1861,8 @@ export interface VaultChip {
 
 export type VaultChoice = "always" | "ask" | "never";
 
-/** `not_paid`: a purchase that was asked about and not made. */
-export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+/** `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed" | "not_known";
 
 /** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
 export interface VaultUse {
@@ -2328,7 +2419,7 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
-  plays?: ("next" | "radio" | "together" | "step")[];
+  plays?: ("next" | "radio" | "together" | "step" | "favourite")[];
   loudest?: number;
 }
 
@@ -2354,6 +2445,16 @@ export interface HousePart {
   runs?: string;
   asked?: HouseSetting;
   untried?: boolean;
+  ofAccount?: boolean;
+  built?: boolean;
+  look?: HouseLookable;
+}
+
+/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. */
+export interface HouseLookable {
+  rev: number;
+  picture: boolean;
+  sound: boolean;
 }
 
 export interface HouseRoom {
@@ -2792,6 +2893,15 @@ export interface HouseNow {
   again?: boolean;
 }
 
+/** One piece of a look at a camera, sent live to the device that looks and to no other. look: its id. n: rises by one with each piece of this look. picture: a JPEG in base64. sound: in base64, 16 bits a sample, little-endian, one channel, 16,000 samples a second. over: it has ended, and nothing of this look follows. time: its end time has come. unseen: the device did not say in time that the view is still open. closed: the device closed it or opened another in the same view. device: the app is no longer in front. changed: the camera or a switch of it is another now. camera: it did not answer, or stopped. away: the server is not at home, or what speaks with the camera has ended. */
+export interface HouseFrame {
+  look: string;
+  n: number;
+  picture?: string;
+  sound?: string;
+  over?: "time" | "unseen" | "closed" | "device" | "changed" | "camera" | "away";
+}
+
 /** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
 export interface PlaceAsked {
   askId: string;
@@ -2969,6 +3079,19 @@ export interface DraftCard {
   earlier: EarlierCopy[];
 }
 
+/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it. */
+export interface VaultUseShown {
+  item: ItemId;
+  version: number;
+  kind: VaultKind;
+  title: string;
+  hint: VaultHint;
+  fields: string[];
+  place: VaultPlace;
+  keptFor?: VaultPlace[];
+  offer?: VaultWord;
+}
+
 /** digestInput is the canonical ActionContent that is hashed. */
 export interface ApprovalCard {
   actionId: ActionId;
@@ -2990,6 +3113,7 @@ export interface ApprovalCard {
   grant?: GrantBody;
   covers: GrantSwitch[];
   selection?: MandateOffer;
+  vault?: VaultUseShown;
 }
 
 export type GrantSwitch = "tainted" | "disclosure";
@@ -3135,7 +3259,7 @@ export interface ProposalCard {
   rule?: ProposedRule;
 }
 
-/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. */
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. offer: nobody asked for this rule. Code offers it, because the owner did the same by hand on three days, and this is the sentence that asks. The no on such a card is named "Do not offer again", as that act is not offered a second time. presence: it goes by who is home. untold: no phone of the owner said so when this card was made, so it starts nothing until one does. */
 export interface ProposedRule {
   bot: Slug;
   slug: Slug;
@@ -3146,6 +3270,8 @@ export interface ProposedRule {
   changes: string;
   overlaps: string[];
   isTapEnough: boolean;
+  offer?: string;
+  presence?: "told" | "untold";
 }
 
 /** A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device. */
@@ -3210,7 +3336,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "read_codes";
 
 export interface NoticeCard {
   code: string;
@@ -3218,6 +3344,7 @@ export interface NoticeCard {
   actions: NoticeAction[];
   device?: NoticeDevice;
   raise?: NoticeRaise;
+  codes?: NoticeCodes;
   opens?: NoticePlace;
   other?: NoticeOther;
   chips?: VaultChip[];
@@ -3238,6 +3365,7 @@ export interface SecretFormCard {
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
 export interface NoticeOther {
   label: string;
+  about?: string;
 }
 
 /** The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing. */
@@ -3252,6 +3380,15 @@ export interface NoticeRaisePart {
   limit: "run" | "day" | "month";
   runId?: RunId;
   ceilingMicro: number;
+}
+
+/** What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed. */
+export interface NoticeCodes {
+  account: AccountId;
+  site: string;
+  source: AccountId;
+  sourceName: string;
+  sender: string;
 }
 
 /** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). */
@@ -3380,9 +3517,9 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
-  kind: "which" | "do";
+  kind: "which" | "do" | "sign";
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
@@ -3396,7 +3533,7 @@ export interface HouseAskStep {
   set: HouseSetting[];
 }
 
-/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. */
+/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card. */
 export interface HouseCard {
   line: string;
   parts: HouseCardPart[];
@@ -4439,6 +4576,7 @@ export interface StreamPresence {
 export interface StreamPing {
   type: "ping";
   at: Millis;
+  lookScreen?: string;
 }
 
 /** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
@@ -4700,13 +4838,14 @@ export interface PrepareAnswer {
   grant?: GrantBody;
 }
 
-/** deny carries no signature; task carries its grant too, always the selection that adds a term. */
+/** deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card. */
 export interface DecisionRequest {
   clientOpId: ClientOpId;
   decision: ApprovalDecision;
   authority?: SignedAuthority;
   grant?: SignedAuthority;
   selection?: MandateSelection;
+  vaultWrap?: VaultWrap;
 }
 
 export interface DecisionAnswer {
@@ -6048,6 +6187,7 @@ export interface AutomationView {
   waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
+  proposal?: ProposalId;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];
@@ -6502,6 +6642,12 @@ export interface ConnectionPart {
   edits?: "on" | "off";
 }
 
+export interface CodesFor {
+  account: AccountId;
+  site: string;
+  sender: string;
+}
+
 export interface ConnectionView {
   id: AccountId;
   service: string;
@@ -6525,6 +6671,7 @@ export interface ConnectionView {
   bots: string[];
   can: ConnectionCan;
   canAdd?: string[];
+  codesFor?: CodesFor[];
   hasConversations?: boolean;
   parts?: ConnectionPart[];
   on?: string;
@@ -6990,6 +7137,12 @@ export interface PushRequest {
   pushKey: string;
   runId?: RunId;
   buildExpiresAt?: Millis;
+}
+
+/** The owner has tapped Stop following on the phone, or taken the activity away there. token is the address that the phone gave for it. */
+export interface UnfollowRequest {
+  clientOpId: ClientOpId;
+  token: string;
 }
 
 /** What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data. */
@@ -7508,6 +7661,14 @@ export interface HouseActRequest {
   until?: Millis;
 }
 
+/** One act of the class guarded, as house_act names it. card: the card that asked for it, which then says what came of it. */
+export interface HouseSignedActRequest {
+  clientOpId: ClientOpId;
+  authority: OwnerSigned;
+  card?: CardId;
+  tTap?: Millis;
+}
+
 /** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams. */
 export interface HouseActOutcome {
   part: PartId;
@@ -7570,8 +7731,16 @@ export interface HousePartPatch {
   heats?: boolean;
   notCalled?: string;
   loudest?: number;
+  choice?: "ask" | "never";
+  limits?: HouseTargetLimits;
   leaveAlone?: boolean;
   order?: number;
+}
+
+/** Of a thermostat: between which targets, in tenths of a degree, it is set without a signature. Here only narrower than they were. */
+export interface HouseTargetLimits {
+  min: number;
+  max: number;
 }
 
 export interface HouseRoomPatch {
@@ -7586,10 +7755,10 @@ export interface HouseGroupPatch {
   members?: HouseMember[];
 }
 
-/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. */
 export interface HousePresenceRequest {
   clientOpId: ClientOpId;
-  state: "home" | "away";
+  state: "home" | "away" | "unknown";
   at: Millis;
 }
 
@@ -7599,6 +7768,23 @@ export interface HouseRulePatch {
   version: number;
   field: string;
   value: Json;
+}
+
+/** One tap of the owner on a camera. requestId is good for one look. partRev: the rev that its tile was drawn with. view: the open view on this device. at: the time of the tap by the clock of the daemon, as the app knows it from the pings of the stream; after 10 seconds it is stale. */
+export interface HouseLookRequest {
+  requestId: string;
+  part: PartId;
+  partRev: number;
+  view: string;
+  at: Millis;
+  lookScreen?: string;
+}
+
+/** id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old or no longer on its original screen. replayed: this request was used already. */
+export interface HouseLookAnswer {
+  id?: string;
+  until?: Millis;
+  refused?: "conflict" | "stale" | "replayed";
 }
 
 /** Try it now: the first acts of a rule once. version: as in HouseRulePatch. */
@@ -8686,6 +8872,65 @@ export interface VaultChooseResult {
   items: VaultSettled[];
 }
 
+export interface VaultOfferParams {
+  item: ItemId;
+  version: number;
+  digest: Sha256;
+}
+
+export interface VaultOfferResult {
+  offer: VaultWord;
+}
+
+/** One use of an item. `content` and `payload` (base64) are of the action, whose target is a `VaultUseTarget`. With "Ask me" `authority` is the owner's approval of it and `wrap` the item's key, wrapped by their device for the key of the offer; with "Always" `hostWrap` is the way in of this Mac. `origin` and `root` say where the run comes from and which bot began it. */
+export interface VaultReleaseParams {
+  content: ActionContent;
+  payload: string;
+  envelope: VaultEnvelope;
+  run: RunId;
+  origin: "owner" | "job_fired" | "other";
+  root: string;
+  authority?: SignedAuthority;
+  wrap?: VaultWrap;
+  hostWrap?: VaultWrap;
+  hold?: boolean;
+}
+
+export interface VaultReleasedField {
+  name: string;
+  value: string;
+}
+
+/** The only answer that holds values of the vault for a bot. The daemon hands them to the one place and drops them. */
+export interface VaultReleaseResult {
+  fields: VaultReleasedField[];
+}
+
+/** The code of the sign-in whose password was released for this action in the last 5 minutes. */
+export interface VaultCodeParams {
+  digest: Sha256;
+  run: RunId;
+}
+
+export interface VaultCodeResult {
+  code: string;
+}
+
+/** Texts that a run is about to read. Each value that the run was given is taken out of them (R-319). */
+export interface VaultScrubParams {
+  run: RunId;
+  texts: string[];
+}
+
+export interface VaultScrubResult {
+  texts: string[];
+  found: number;
+}
+
+export interface VaultRunEndParams {
+  run: RunId;
+}
+
 /** Provisional versions, sealed again under new keys for the owner alone. */
 export interface VaultSettleParams {
   items: VaultSettleItem[];
@@ -9249,6 +9494,7 @@ export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
+  | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
 
@@ -9344,6 +9590,7 @@ export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
+  "house.frame": HouseFrame;
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
 }
@@ -9570,6 +9817,7 @@ export const ROUTES = {
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /push/unfollow": {"method":"POST","path":"/push/unfollow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -9602,6 +9850,8 @@ export const ROUTES = {
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /accounts/{id}/code-source": {"method":"POST","path":"/accounts/{id}/code-source","auth":"device","approvalKey":["code_source"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "DELETE /accounts/{id}/code-source": {"method":"DELETE","path":"/accounts/{id}/code-source","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -9610,19 +9860,26 @@ export const ROUTES = {
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/act/signed": {"method":"POST","path":"/house/act/signed","auth":"device","approvalKey":["house_act"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/read": {"method":"POST","path":"/house/read","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/find": {"method":"POST","path":"/house/find","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/look": {"method":"POST","path":"/house/look","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /house/look/{id}/open": {"method":"POST","path":"/house/look/{id}/open","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "DELETE /house/look/{id}": {"method":"DELETE","path":"/house/look/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /house/parts/{id}/camera": {"method":"POST","path":"/house/parts/{id}/camera","auth":"device","approvalKey":["house_camera","house_camera_sound"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/parts/{id}/choice": {"method":"POST","path":"/house/parts/{id}/choice","auth":"device","approvalKey":["house_choice"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rooms/{id}": {"method":"PATCH","path":"/house/rooms/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/groups/{id}": {"method":"PATCH","path":"/house/groups/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /house/groups/{id}": {"method":"DELETE","path":"/house/groups/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/candidates/{id}": {"method":"PATCH","path":"/house/candidates/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
 } as const satisfies Record<string, RouteInfo>;
 
@@ -9675,6 +9932,11 @@ export interface HelperParams {
   "vault.let_in": VaultLetInParams;
   "vault.setup": VaultSetupParams;
   "vault.choose": VaultChooseParams;
+  "vault.offer": VaultOfferParams;
+  "vault.release": VaultReleaseParams;
+  "vault.code": VaultCodeParams;
+  "vault.scrub": VaultScrubParams;
+  "vault.run_end": VaultRunEndParams;
   "vault.settle": VaultSettleParams;
   "cred.stage_begin": StageBeginParams;
   "cred.stage_put": StagePutParams;
@@ -9832,6 +10094,11 @@ export interface HelperResults {
   "vault.let_in": VaultLetInResult;
   "vault.setup": VaultKeysResult;
   "vault.choose": VaultChooseResult;
+  "vault.offer": VaultOfferResult;
+  "vault.release": VaultReleaseResult;
+  "vault.code": VaultCodeResult;
+  "vault.scrub": VaultScrubResult;
+  "vault.run_end": Done;
   "vault.settle": VaultSettleResult;
   "cred.stage_begin": StageBegun;
   "cred.stage_put": Done;

@@ -8,7 +8,8 @@ export interface SlackConfig {
   /** `https://<workspace>.slack.com`, for the links that the owner opens. */
   url?: string;
   reopened?: Record<string, number>;
-  conversations?: { id: string; access: 'none' | 'write'; epoch?: number }[];
+  /** `at`: when posting there was allowed. */
+  conversations?: { id: string; access: 'none' | 'write'; epoch?: number; at?: number }[];
 }
 export type Access = 'none' | 'read' | 'write';
 

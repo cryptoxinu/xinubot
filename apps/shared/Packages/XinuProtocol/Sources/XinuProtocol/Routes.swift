@@ -1831,14 +1831,16 @@ public struct StreamPresence: Codable, Sendable, Equatable {
 public struct StreamPing: Codable, Sendable, Equatable {
   public let type: String
   public var at: Millis
+  public var lookScreen: String?
 
-  public init(at: Millis) {
+  public init(at: Millis, lookScreen: String? = nil) {
     self.type = "ping"
     self.at = at
+    self.lookScreen = lookScreen
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, at
+    case type, at, lookScreen
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1846,6 +1848,7 @@ public struct StreamPing: Codable, Sendable, Equatable {
     self.type = try values.decode(String.self, forKey: .type)
     try decoder.require(self.type == "ping", "type")
     self.at = try values.decode(Millis.self, forKey: .at)
+    self.lookScreen = try values.decodeIfPresent(String.self, forKey: .lookScreen)
   }
 }
 
@@ -2532,20 +2535,22 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// deny carries no signature; task carries its grant too, always the selection that adds a term.
+/// deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card.
 public struct DecisionRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var decision: ApprovalDecision
   public var authority: SignedAuthority?
   public var grant: SignedAuthority?
   public var selection: MandateSelection?
+  public var vaultWrap: VaultWrap?
 
-  public init(clientOpId: ClientOpId, decision: ApprovalDecision, authority: SignedAuthority? = nil, grant: SignedAuthority? = nil, selection: MandateSelection? = nil) {
+  public init(clientOpId: ClientOpId, decision: ApprovalDecision, authority: SignedAuthority? = nil, grant: SignedAuthority? = nil, selection: MandateSelection? = nil, vaultWrap: VaultWrap? = nil) {
     self.clientOpId = clientOpId
     self.decision = decision
     self.authority = authority
     self.grant = grant
     self.selection = selection
+    self.vaultWrap = vaultWrap
   }
 }
 
@@ -6695,11 +6700,12 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var waits: String?
   public var threadId: ThreadId?
   public var last: AutomationLast?
+  public var proposal: ProposalId?
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, proposal: ProposalId? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -6724,6 +6730,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.waits = waits
     self.threadId = threadId
     self.last = last
+    self.proposal = proposal
     self.waiting = waiting
     self.again = again
     self.hooks = hooks
@@ -8245,6 +8252,18 @@ public struct ConnectionPart: Codable, Sendable, Equatable {
   }
 }
 
+public struct CodesFor: Codable, Sendable, Equatable {
+  public var account: AccountId
+  public var site: String
+  public var sender: String
+
+  public init(account: AccountId, site: String, sender: String) {
+    self.account = account
+    self.site = site
+    self.sender = sender
+  }
+}
+
 public struct ConnectionView: Codable, Sendable, Equatable {
   public var id: AccountId
   public var service: String
@@ -8268,6 +8287,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var bots: [String]
   public var can: ConnectionCan
   public var canAdd: [String]?
+  public var codesFor: [CodesFor]?
   public var hasConversations: Bool?
   public var parts: [ConnectionPart]?
   public var on: String?
@@ -8275,7 +8295,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, botsKey: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, botsKey: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, codesFor: [CodesFor]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -8298,6 +8318,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.bots = bots
     self.can = can
     self.canAdd = canAdd
+    self.codesFor = codesFor
     self.hasConversations = hasConversations
     self.parts = parts
     self.on = on
@@ -10192,6 +10213,17 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner has tapped Stop following on the phone, or taken the activity away there. token is the address that the phone gave for it.
+public struct UnfollowRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var token: String
+
+  public init(clientOpId: ClientOpId, token: String) {
+    self.clientOpId = clientOpId
+    self.token = token
+  }
+}
+
 /// What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.
 public struct PushSealed: Codable, Sendable, Equatable {
   public let v: Int
@@ -11639,6 +11671,21 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// One act of the class guarded, as house_act names it. card: the card that asked for it, which then says what came of it.
+public struct HouseSignedActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var authority: OwnerSigned
+  public var card: CardId?
+  public var tTap: Millis?
+
+  public init(clientOpId: ClientOpId, authority: OwnerSigned, card: CardId? = nil, tTap: Millis? = nil) {
+    self.clientOpId = clientOpId
+    self.authority = authority
+    self.card = card
+    self.tTap = tTap
+  }
+}
+
 /// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.
 public struct HouseActOutcome: Codable, Sendable, Equatable {
   public var part: PartId
@@ -11827,10 +11874,12 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
   public var heats: Bool?
   public var notCalled: String?
   public var loudest: Int?
+  public var choice: Choice?
+  public var limits: HouseTargetLimits?
   public var leaveAlone: Bool?
   public var order: Int?
 
-  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, loudest: Int? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
+  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, loudest: Int? = nil, choice: Choice? = nil, limits: HouseTargetLimits? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.room = room
@@ -11839,8 +11888,45 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
     self.heats = heats
     self.notCalled = notCalled
     self.loudest = loudest
+    self.choice = choice
+    self.limits = limits
     self.leaveAlone = leaveAlone
     self.order = order
+  }
+
+  public enum Choice: OpenEnum {
+    case ask
+    case never
+    case unknown(String)
+
+    public static let known: [Self] = [.ask, .never]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ask": self = .ask
+      case "never": self = .never
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ask: "ask"
+      case .never: "never"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Of a thermostat: between which targets, in tenths of a degree, it is set without a signature. Here only narrower than they were.
+public struct HouseTargetLimits: Codable, Sendable, Equatable {
+  public var min: Int
+  public var max: Int
+
+  public init(min: Int, max: Int) {
+    self.min = min
+    self.max = max
   }
 }
 
@@ -11868,7 +11954,7 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
-/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.
 public struct HousePresenceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
@@ -11917,6 +12003,77 @@ public struct HouseRulePatch: Codable, Sendable, Equatable {
     self.version = version
     self.field = field
     self.value = value
+  }
+}
+
+/// One tap of the owner on a camera. requestId is good for one look. partRev: the rev that its tile was drawn with. view: the open view on this device. at: the time of the tap by the clock of the daemon, as the app knows it from the pings of the stream; after 10 seconds it is stale.
+public struct HouseLookRequest: Codable, Sendable, Equatable {
+  public var requestId: String
+  public var part: PartId
+  public var partRev: Int
+  public var view: String
+  public var at: Millis
+  public var lookScreen: String?
+
+  public init(requestId: String, part: PartId, partRev: Int, view: String, at: Millis, lookScreen: String? = nil) {
+    self.requestId = requestId
+    self.part = part
+    self.partRev = partRev
+    self.view = view
+    self.at = at
+    self.lookScreen = lookScreen
+  }
+}
+
+/// id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old or no longer on its original screen. replayed: this request was used already.
+public struct HouseLookAnswer: Codable, Sendable, Equatable {
+  public var id: String?
+  public var until: Millis?
+  public var refused: Refused?
+
+  public init(id: String? = nil, until: Millis? = nil, refused: Refused? = nil) {
+    self.id = id
+    self.until = until
+    self.refused = refused
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, until, refused
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try values.decodeIfPresent(String.self, forKey: .id)
+    self.until = try values.decodeIfPresent(Millis.self, forKey: .until)
+    self.refused = try values.decodeIfPresent(Refused.self, forKey: .refused)
+    try decoder.require([self.id != nil, self.refused != nil].count { $0 } == 1, "not exactly one of id, refused")
+  }
+
+  public enum Refused: OpenEnum {
+    case conflict
+    case stale
+    case replayed
+    case unknown(String)
+
+    public static let known: [Self] = [.conflict, .stale, .replayed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "conflict": self = .conflict
+      case "stale": self = .stale
+      case "replayed": self = .replayed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .conflict: "conflict"
+      case .stale: "stale"
+      case .replayed: "replayed"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -12190,6 +12347,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/push/unfollow", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -12222,6 +12380,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/code-source", auth: .device, approvalKey: ["code_source"], mutation: true, transient: false),
+    Route(method: "DELETE", path: "/accounts/{id}/code-source", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -12230,19 +12390,26 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/devices/{id}/drop-approval", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/house", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/act/signed", auth: .device, approvalKey: ["house_act"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/read", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/find", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/look", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/house/look/{id}/open", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "DELETE", path: "/house/look/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/house/parts/{id}/camera", auth: .device, approvalKey: ["house_camera", "house_camera_sound"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/presence", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rules/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/parts/{id}/no-heat", auth: .device, approvalKey: ["house_no_heat"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/parts/{id}/choice", auth: .device, approvalKey: ["house_choice"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rooms/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/candidates/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
   ]
 }

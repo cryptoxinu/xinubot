@@ -300,7 +300,7 @@ public final class VaultDesk {
   }
 
   /// Opens an item under one gesture. Before the vault is set up the same gesture signs that first.
-  private func opened<T: Sendable>(
+  func opened<T: Sendable>(
     _ item: VaultItem, _ use: GestureUse, takesEarlier: Bool = false, former: String? = nil,
     reason: String,
     _ work: @escaping @Sendable (OwnerKey, VaultEnvelopeAnswer, any OwnerGesture) throws -> T

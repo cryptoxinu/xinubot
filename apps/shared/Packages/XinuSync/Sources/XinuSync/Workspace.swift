@@ -107,6 +107,8 @@ public final class Workspace {
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
+  /// Called on each connection, also after a snapshot, for which the link never says that it was away.
+  @ObservationIgnored public var onLive: (@MainActor @Sendable () async -> Void)?
   /// It never opens again. What was on its way to it may still arrive.
   @ObservationIgnored private(set) var isClosed = false
   /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
@@ -240,6 +242,7 @@ public final class Workspace {
       // Also after a hole or a snapshot, for which the link never says that it was away.
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
+      await engine.whenLive { [weak self] in await self?.onLive?() }
       if let secret {
         await engine.whenLive { [weak engine] in
           guard let engine else { return }
@@ -368,6 +371,7 @@ public final class Workspace {
 
   func close() async {
     isClosed = true
+    onLive = nil
     for task in watching { task.cancel() }
     // What is shown of the vault goes at once, and waits for no answer.
     secrets.close()
@@ -606,6 +610,12 @@ public final class Workspace {
           "environment": .string(environment), "topic": .string(topic),
           "pushKey": .string(key.publicKey),
         ]))
+  }
+
+  /// "Stop following". It is kept here until the Mac has heard it, so it goes also after a lost connection.
+  public func unfollow(token: String) async throws {
+    try await outbox.enqueue(
+      Mutation(kind: .other, route: "POST /push/unfollow", body: ["token": .string(token)]))
   }
 
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
@@ -1175,6 +1185,33 @@ public final class Workspace {
         expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
   }
 
+  /// One use of an item of the vault, and `always` for the uses after it, under one Face ID. The signed yes goes the way of
+  /// every other. False: the yes is on its way, and "Always" did not take.
+  public func allowUse(
+    _ approval: VerifiedApproval, always: VaultWish?, despite: Bool = false, reason: String,
+    thread: ThreadId?, card: CardId?, ifStill isAsked: StillAsked = { true }
+  ) async throws -> Bool {
+    let gate = try await gate()
+    let use = try await secrets.allow(approval, always: always, reason: reason)
+    let authority = try gate.allow(approval, despite: despite, with: use.gesture)
+    var choice: OwnerSigned?
+    if let body = use.always { choice = try await sign(body, with: use.gesture) }
+    guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
+    try await outbox.enqueue(
+      Mutation(
+        kind: .decision, route: "POST /actions/\(approval.actionId)/decision",
+        body: [
+          "decision": .string(ApprovalDecision.once.rawValue), "authority": try json(authority),
+          "vaultWrap": try json(use.wrap),
+        ],
+        expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
+    guard let choice else { return true }
+    do {
+      try await secrets.sendChoice(use.item, ["authority": try json(choice)])
+      return true
+    } catch { return false }
+  }
+
   /// Needs no Face ID and works without a connection.
   public func deny(_ action: ActionId, expiresAt: Millis?, thread: ThreadId?, card: CardId?)
     async throws
@@ -1349,7 +1386,11 @@ public final class Workspace {
     case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
+    case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
+    case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
     case .export(let export):
       (
@@ -1375,6 +1416,8 @@ public final class Workspace {
     case .vaultDevice: ("POST /vault/device", [:])
     case .vaultRekey: ("POST /vault/rekey", [:])
     case .vaultShow: ("POST /vault/show", [:])
+    // `open` signs it at the tap and sends it at once, and no sheet offers it.
+    case .houseAct: throw GateError.notOffered
     // It goes with its terms (`confirm`).
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.

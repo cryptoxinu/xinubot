@@ -84,6 +84,24 @@ test('address.composed', async (t) => {
     assert.deepEqual([p.cards('approval'), p.events('approval.requested')], [[], []]);
   });
 
+  await t.test('an act that the owner signs with its whole address asks', async (t) => {
+    const { p, judge } = await named(t, 'Look at shop.example for me');
+    const use = (risks: Call['risks']): Call =>
+      open(`${OTHER}/${a(200)}`, { effect: 'external_effect', risks });
+    for (const mode of ['ask', 'run_everything']) {
+      forget(p);
+      assert.equal(said(await judge(use([]), BOTH, { mode })), 'tight.use_search');
+      const d = await judge(use(['credential_release']), BOTH, { mode });
+      assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
+      assert.ok(ruleIds(d).includes('floor.credential_release'));
+      // Another reason to sign is no such act, and what is hidden in an address stays a block.
+      assert.equal(said(await judge(use(['new_bot']), BOTH, { mode })), 'tight.use_search');
+      const hidden = use(['credential_release']);
+      if (hidden.address !== undefined) hidden.address.masked = true;
+      assert.equal(said(await judge(hidden, BOTH, { mode })), 'tight.address');
+    }
+  });
+
   await t.test('the parts count together', async (t) => {
     const { p, judge } = await named(t, 'Look at shop.example for me');
     const answer = async (

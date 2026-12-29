@@ -41,7 +41,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   wiki_pages: { in: 'its own space, and its labels' },
   wiki_lines: { in: 'the space of its page' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
-  ...all(['vault_takes', 'vault_kept'], out(null, 'marks of the vault about other rows')),
+  ...all(['vault_takes', 'vault_kept', 'vault_uses'], out(null, 'marks of the vault about other rows')),
   ...all(
     ['vault_keys', 'vault_asks'],
     out(null, 'keys that only a device paired with this installation opens'),
@@ -63,7 +63,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('permissions', 'about the devices and folders of this installation'),
   ),
   ...all(
-    ['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+    [
+      ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups'],
+      ...['house_names', 'house_habits'],
+    ],
     out('permissions', 'how the things of the house are set up here'),
   ),
   ...all(
@@ -122,7 +125,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
+    ['contacts_sent', 'host_state', 'house_cameras', 'house_seen', 'house_state', 'house_presence', 'pushes'],
     out(null, 'the state of this installation'),
   ),
   ...all(

@@ -156,9 +156,11 @@ const ON: OnRow[] = [
   op('memory.search', 'memory.search', 'read', 'L12'),
   op('memory.save', 'memory.save', 'internal_write', 'L12'),
   op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
+  op('memory.risk', 'memory.risk', 'internal_write', 'L42'),
   op('memory.chats', 'session_search.search', 'read', 'L12'),
   op('memory.chat', 'session_search.around', 'read', 'L12'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
+  op('vault.find', 'vault.find', 'read', 'L82b'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -218,6 +220,7 @@ const NEVER: NeverRow[] = [
   { what: 'money', rule: 'R-154' },
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
+  { what: 'vault.use', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.

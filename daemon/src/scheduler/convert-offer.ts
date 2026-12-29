@@ -12,6 +12,7 @@ import { formOf } from './forms.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { type Stored, automationsWhere, findAutomation, patchStored, talkOf } from './rows.ts';
+import { MESSAGE, isRead } from './runs.ts';
 
 const DAY = 24 * 60 * 60_000;
 const LOOKED_AT = 10;
@@ -20,7 +21,6 @@ const OVER_MS = 7 * DAY;
 const COST_MS = 30 * DAY;
 /** An offer that has its answer is not made again before this. */
 const AWAY_MS = 30 * DAY;
-const MESSAGE = 'send_card';
 
 type Better = 'check' | 'code';
 interface Offer {
@@ -89,14 +89,9 @@ function callsOf(p: OfferParts, r: Reader, runId: string): string | null {
   const names = steps.map((x) => ({ tool: String(x['tool']), operation: String(x['operation']) }));
   const reads = names.filter((n) => n.tool !== MESSAGE);
   // One that only writes has no work that code could take.
-  if (reads.length === 0 || !reads.every((n) => isRead(p, n.tool, n.operation))) return null;
+  if (reads.length === 0 || !reads.every((n) => isRead(p.tools().all(), n.tool, n.operation))) return null;
   return steps.every((x) => x['status'] === 'done') ? JSON.stringify(names) : null;
 }
-const isRead = (p: OfferParts, tool: string, operation: string): boolean =>
-  p
-    .tools()
-    .all()
-    .find((x) => x.name === tool)?.operations[operation]?.effect === 'read';
 
 const WHAT: Readonly<Record<Better, string>> = {
   check:
