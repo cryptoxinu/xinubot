@@ -11,7 +11,6 @@ import { textOf } from '../support/loop-lab.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { says, xDaemon } from '../support/x-daemon.ts';
 import {
   type Shown,

@@ -101,7 +101,7 @@ export class LostPosts {
           found.push(`https://x.com/${me.handle}/status/${post.id}`);
         }
       } catch (e) {
-        log().error('x.look_for_lost', e, { account, holds: here.map((h) => h.id) });
+        log().error('x.look_for_lost', e, { account, holds: here.length });
       }
     }
     const [url] = found;
