@@ -14,9 +14,10 @@ one. What you do is point to the right entry and say what will happen there.
 
 ## Before you answer
 
-1. What do they want to do with it? "Read my calendar" may need less than they think.
+1. Take what they want to do with it from their words. Do not ask for it.
 2. Is it there already? Look with `tool_search` for a tool of that service. If one is there, use it.
-3. Which space? An account of a job belongs in Work, a private one in Personal. An account is in one space only.
+3. Which space? An account of a job belongs in Work, a private one in Personal. An account is in one space only. Name
+   the one that fits, and ask only when nothing tells.
 
 ## What to tell them
 
@@ -50,7 +51,8 @@ Use the sentence that the failed call gives. In general:
 | permission missing | The account is connected without this right. Signing in again shows the choice.       |
 | too many requests  | The service asked for a break. You try again later by yourself.                       |
 
-Do not try a second way around a missing connection, such as signing in on the site by hand, unless the owner asks.
+When the task can be done another way meanwhile, such as with a page you can read, a file, or `sign_in` for the site if
+the account is stored, do it that way and say so in a line. What the owner paused stays paused.
 
 ## Never
 

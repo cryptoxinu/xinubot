@@ -34,6 +34,8 @@ export class StandIn {
   next: Call | null = null;
   /** Only a request with this in the words of its user is the talk itself; others ask for a title and the like. */
   mark = 'no mark yet';
+  /** What the talk gets instead of an answer: nothing at all, or this status of the published interface. */
+  instead: 'silence' | { status: number; body: unknown } | null = null;
   #server = createServer((q, a) => {
     const chunks: Buffer[] = [];
     q.on('data', (c: Buffer) => chunks.push(c));
@@ -77,6 +79,13 @@ export class StandIn {
     if (path.includes('countTokens')) return this.#json(a, { totalTokens: 10 });
     if (!path.includes('enerateContent')) return this.#json(a, { models: [] });
     const isTalk = words.includes(this.mark) && !path.includes(TITLES);
+    const { instead } = this;
+    if (isTalk && instead === 'silence') return;
+    if (isTalk && instead !== null && instead !== 'silence') {
+      a.writeHead(instead.status, { 'content-type': 'application/json' });
+      a.end(JSON.stringify(instead.body));
+      return;
+    }
     const call = isTalk ? this.next : null;
     if (call !== null) this.next = null;
     const part =

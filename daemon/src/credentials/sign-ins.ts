@@ -11,6 +11,7 @@ import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
+import { type CodeSources, LOOK_MS } from './codes.ts';
 import type { Dark, Fill, Filled, FlowStep, Opened, Released } from './fill.ts';
 import { linkOf, writeLink } from './link.ts';
 import {
@@ -33,6 +34,8 @@ const AFTER_RELEASE_MS = 300_000;
 /** The helper gives out no more for one signature. */
 const MOST_CODES = 3;
 const MOST_BYTES = 1024;
+/** The answer to the signature waits for so long, and by then its owner has to hear that a code is wanted. */
+const ANSWERED_MS = 80_000;
 
 type From = HelperParams['cred.stage_begin']['from'];
 interface Stage {
@@ -64,6 +67,10 @@ interface Attempt {
   stage: Stage | null;
   stages: string[];
   codes: number;
+  /** What is left here of the code that the owner typed last: enough to know it again, and too little to read it. */
+  typed: string | null;
+  /** The message with the code was looked for, which happens once. */
+  hasLooked: boolean;
   /** A stage for a code is on its way. */
   isStaging: boolean;
   /** The signature that released the login. The code of the same sign-in goes with it. */
@@ -90,6 +97,8 @@ export interface SignInsParts {
   store(): Store;
   helper(): Pick<Helper, 'call'> | null;
   audit(): AuditSink;
+  /** Where the code of a sign-in can be read. Null: nowhere, and the owner types it. */
+  codes(): Pick<CodeSources, 'read' | 'mark' | 'find'> | null;
   fill: Pick<Fill, 'open' | 'again' | 'run'>;
   /** The tab that this card is about, while it waits. */
   tabOf(card: string): OpenTab | null;
@@ -168,6 +177,7 @@ export class SignIns {
         ...{ id, account, card, device, tab, site, address, document, binding: link.binding, stage },
         dark: isDark ? old.dark : (seen as Opened).dark,
         ...{ phase: 'waiting', endsAt, yields: false, stages: [stage.id], codes: 0, isStaging: false },
+        ...{ typed: null, hasLooked: false },
         ...{ signed: null, forCode: null, flow: [], work: null },
         ...{ timer: { cancel: () => undefined }, dropped: Promise.resolve() },
       };
@@ -407,6 +417,14 @@ export class SignIns {
       if (code === 'not_found') return { refused: 'expired' };
       return { refused: code === 'host_locked' ? 'host_locked' : 'denied' };
     }
+    const typed = fields.find(({ name }) => name === 'code')?.value;
+    if (typed !== undefined) a.typed = this.#p.codes()?.mark(typed) ?? null;
+    return this.#given(a, fields);
+  }
+  #given(
+    a: Attempt,
+    fields: readonly { name: LoginField; value: string }[],
+  ): Released | { refused: SignInFailure } {
     const given = fields.map(({ name, value }) => ({ name, value: new TextEncoder().encode(value) }));
     const wipe = (): void => {
       for (const { value } of given) value.fill(0);
@@ -453,12 +471,35 @@ export class SignIns {
       this.#p.store().tx((t) => {
         changeAttempt(t, a.id, { phase: 'code' });
       });
-      [a.phase, a.forCode] = ['code', done];
-      return;
+      a.phase = 'code';
+      const code = await this.#sentCode(a);
+      if (code !== null && !isEnded(a)) {
+        a.codes += 1;
+        this.#p.store().tx((t) => {
+          changeAttempt(t, a.id, { codes: a.codes });
+        });
+        return this.#worked(a, () =>
+          done.code(() => Promise.resolve(this.#given(a, [{ name: 'code', value: code }]))),
+        );
+      }
+      // It may have ended while the message was looked for.
+      if (!isEnded(a)) {
+        a.forCode = done;
+        return;
+      }
     }
     // The site says itself that nobody is signed in: it wants a code that will not come.
     this.#end(a, 'unconfirmed');
     await done.giveUp();
+  }
+
+  /** From where the owner has signed that it may be read. Once: when that one does not work, they are asked. */
+  async #sentCode(a: Attempt): Promise<string | null> {
+    const codes = this.#p.codes();
+    if (codes === null || a.hasLooked) return null;
+    a.hasLooked = true;
+    const until = Math.min(this.#p.clock.now() + LOOK_MS, a.endsAt - AFTER_RELEASE_MS + ANSWERED_MS);
+    return codes.read({ signIn: a.id, account: a.account, until, isOver: () => this.#halted(a) !== null });
   }
 
   // Its one end.
@@ -555,8 +596,9 @@ export class SignIns {
     if (isOk && !hasCard) this.#p.signedIn(t, a.tab);
     if (outcome === 'rejected' && bindingOf(t, a.account) === a.binding) this.#p.refused(t, a.account);
     openOf(t).afterCommit.push(() => {
-      const { forCode, phase, work } = a;
+      const { forCode, phase, work, typed } = a;
       this.#leave(a);
+      if (outcome === 'ok' && typed !== null) this.#learn(a, typed);
       // Whoever is at work in the page sees it at its next step, and gives the tab back.
       if (work === null && ['waiting', 'released'].includes(phase)) this.#p.lighten(a.tab, a.dark);
       if (forCode !== null) a.dropped = Promise.all([a.dropped, this.#giveUp(forCode)]).then(() => undefined);
@@ -564,6 +606,15 @@ export class SignIns {
       if (!isOk && a.tab.covered !== null) a.tab.covered = NO_PAGE;
     });
     return outcome;
+  }
+  /** Nobody waits for it: at the most a card comes later. */
+  #learn({ id, account }: Attempt, typed: string): void {
+    void this.#p
+      .codes()
+      ?.find({ signIn: id, account, typed })
+      .catch((e: unknown) => {
+        this.#p.log.error('credentials.codes', new Error(e instanceof XinuError ? e.code : 'failed'));
+      });
   }
   /** Who was seen is noted for the account that it began with, and with them how to sign in there. */
   #isNoted(t: Tx, a: Attempt, seen: Seen | null): boolean {
@@ -621,6 +672,7 @@ function bindingOf(r: Reader, account: string): number | null {
 /** Its owner has signed, or a field is on its way: no other device takes its place now. */
 const isTaken = (a: Attempt): boolean =>
   !['waiting', 'confirm'].includes(a.phase) || a.stage?.isBusy === true;
+const isEnded = (a: Attempt): boolean => a.phase === 'over';
 /** Why it ended, when that was not well. */
 const endOf = (row: AttemptRow | null): SignInFailure | null =>
   row === null || row.outcome === null || row.outcome === 'ok' ? null : row.outcome;

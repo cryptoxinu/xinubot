@@ -25,6 +25,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'reference',
   ],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
+  'asksWho',
   ...['address', 'calendar', 'readers', 'request', 'service', 'sharedBy', 'show'],
   ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent', 'mayHaveGone'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
@@ -51,6 +52,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
   'within',
   // Of a call to a business: whom, what is said and agreed to there, and where the owner is reached.
   ...['asks', 'business', 'callback', 'mayAgree', 'number', 'opening', 'ordered', 'page', 'tells'],
+  // The page where a login is typed in, the folder of a command, what a rule offers, and an account by its own name.
+  ...['loginUrl', 'cwd', 'offer', 'sourceName'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
@@ -109,6 +112,10 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['becomes', 'mark', 'trial', 'wants'],
   // Of a call to a business: its ids, and the name of a time zone.
   ...['accountId', 'actionId', 'zone'],
+  // Of a look at a camera: its id, and what it shows and lets hear. That is base64, goes to one device and is kept nowhere.
+  ...['look', 'picture', 'sound'],
+  // Of what the vault gives out: made by a key, as `sig` is.
+  'signature',
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

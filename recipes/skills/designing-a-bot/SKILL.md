@@ -13,8 +13,8 @@ The result is a bot with one job, few tools and clear limits, that the owner has
 ## 1. Is there one already?
 
 Look at the bots of this space, which stand in your prompt. When one is near, read it with `bot_admin.export` and look at
-its text. If a sentence more would do, use `bot_admin.propose_edit` on that bot and stop here. Two bots with nearly the
-same job are worse than one.
+its text. If a sentence more would do and they did not ask for a new one, use `bot_admin.propose_edit` on that bot and
+stop here. If they did, make the new one and name the other in a line.
 
 ## 2. Before you ask
 

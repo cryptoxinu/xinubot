@@ -26,15 +26,19 @@ const OF_A_BOT: readonly HomeKind[] = ['soul', 'memory', 'note', 'bot'];
 
 /**
  * The one place that says which change of a file holds at once, which one waits for the owner, and which one nobody
- * makes. What gives a bot more rights waits for a signature in every case: `Edits` splits it off.
+ * makes. What gives a bot more rights waits for a signature in every case: `Edits` splits it off. That something from
+ * outside was read makes a sheet of a change and never a no (R-709).
  */
 export function wayOf(w: Wish): Way {
   if (w.by === 'owner') return 'direct';
   if (w.by === 'disk') return 'proposal';
-  if (!OF_A_BOT.includes(w.kind) || (w.kind === 'bot' && w.tainted)) return 'refused';
+  if (!OF_A_BOT.includes(w.kind)) return 'refused';
   if (w.saves === true && w.own && w.kind === 'note' && !w.tainted) return 'direct';
   return w.own || w.forOthers ? 'proposal' : 'refused';
 }
+
+/** The settings of a bot, in a talk that has read something from outside: a tap is not enough for them. */
+export const isSignedFor = (w: Pick<Wish, 'kind' | 'tainted'>): boolean => w.kind === 'bot' && w.tainted;
 
 const SIGNED: readonly ProposalKind[] = ['rule', 'automation', 'bot', 'recipe', 'extension'];
 /** Files of a skill that are read and not run. */
@@ -47,7 +51,8 @@ const READ_ONLY = /\.(?:md|txt|json|ya?ml|csv)$/i;
 export function needsKey(kind: ProposalKind, change: Json): boolean {
   if (SIGNED.includes(kind)) return true;
   if (kind !== 'skill' && kind !== 'home_edit') return false;
-  // Code has found a script in it, a tool that it asks for anew, or that it would be used more often.
+  // Code has found a script in it, a tool that it asks for anew, that it would be used more often, or settings of a bot
+  // that may come from outside.
   if (isObject(change) && change['asks'] !== undefined) return true;
   return filesIn(change).some(({ path, isGone }) => {
     const of = kindOf(path);

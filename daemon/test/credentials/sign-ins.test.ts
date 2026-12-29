@@ -8,7 +8,7 @@ import { NO_PAGE, type OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import { changeAttempt, endLeft, insertAttempt, outcomeFor } from '../../src/credentials/rows.ts';
-import { SignIns } from '../../src/credentials/sign-ins.ts';
+import { SignIns, type SignInsParts } from '../../src/credentials/sign-ins.ts';
 import { CODES_SPENT, nextOf } from '../../src/credentials/words.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
@@ -92,6 +92,8 @@ function bench(t: TestContext) {
     /** The card that the tab waits for, where a test has real ones. */
     cards: null as Challenges | null,
     cardId: CARD,
+    /** Where the code of a sign-in can be read, where a test has that. */
+    codes: null as ReturnType<SignInsParts['codes']>,
   };
   const light = (): void => void (tab.hold = 'owner_sign_in');
   const over = (o: FillOrder, done: Filled): Filled => {
@@ -128,6 +130,7 @@ function bench(t: TestContext) {
   const signIns = new SignIns({
     ...{ clock, log: s.log, store: () => store, helper: () => helper },
     audit: () => ({ append: (_t, e) => void x.audits.push(e.body) }),
+    codes: () => x.codes,
     fill: {
       open: async () => {
         if ('why' in x.opens) return x.opens;
@@ -1087,4 +1090,61 @@ void test('end.covered: a page on which the owner goes on by hand is never the o
   y.at.sent = () => (y.tab.covered = 'doc-9');
   assert.equal((await y.whole()).ok, true);
   assert.equal(y.tab.covered, 'doc-9');
+});
+
+/** Who reads codes, and what it was asked. */
+function reader(sent: () => Promise<string | null>) {
+  const [asked, found] = [[] as string[], [] as string[]];
+  const codes: NonNullable<ReturnType<SignInsParts['codes']>> = {
+    read: ({ account }) => {
+      asked.push(account);
+      return sent();
+    },
+    mark: (code) => `mark of ${code}`,
+    find: ({ typed }) => {
+      found.push(typed);
+      return Promise.resolve();
+    },
+  };
+  return { asked, found, codes };
+}
+
+void test('code.fill: a code that may be read goes into the page, and the owner is not asked for it', async (t) => {
+  const x = bench(t);
+  x.page = () => x.asksCode();
+  const r = reader(() => {
+    assert.deepEqual(x.rows(), ['code null'], 'only while the site waits for one');
+    return Promise.resolve('482913');
+  });
+  x.codes = r.codes;
+  assert.equal((await x.whole()).ok, true);
+  assert.deepEqual([x.typed.at(-1), r.asked, r.found], [{ code: '482913' }, [ACCOUNT], []]);
+  assert.deepEqual(x.rows(), ['over ok']);
+  isOver(x);
+});
+
+void test('code.fill: one that does not work is looked for no second time, and the owner types the next', async (t) => {
+  const x = bench(t);
+  x.page = () => x.asksCode(1);
+  const r = reader(() => Promise.resolve('000000'));
+  x.codes = r.codes;
+  assert.equal((await x.whole()).why, 'needs_code');
+  const { stageId } = await x.begin('code');
+  assert.equal((await x.signIns.put(stageId, 'code', '482913', DEVICE)).result?.ok, true);
+  assert.deepEqual([r.asked.length, r.found], [1, ['mark of 482913']], 'their own code can be looked up');
+  isOver(x);
+});
+
+void test('code.fill: a stop while the message is looked for types nothing more', async (t) => {
+  const x = bench(t);
+  x.page = () => x.asksCode();
+  const a = await x.begin();
+  const r = reader(async () => {
+    await x.signIns.cancel(a.stageId, DEVICE);
+    return '482913';
+  });
+  x.codes = r.codes;
+  const done = await x.fill(x.body(a, await x.enter(a.stageId)));
+  assert.deepEqual([done.ok, done.why, x.typed.length, x.gaveUp], [false, 'unconfirmed', 1, 1]);
+  isOver(x);
 });

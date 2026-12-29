@@ -69,6 +69,15 @@ export function isTainted(r: Reader, threadId: string): boolean {
   const labels = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId])?.['labels'];
   return (JSON.parse(String(labels ?? '{}')) as { untrusted?: boolean }).untrusted === true;
 }
+/**
+ * Whether the owner is asked before any of it is done: they had announced it as a text for somebody else, or code is not
+ * sure of it and this conversation has read text from outside (R-529, R-709).
+ */
+export const isAskedFirst = (
+  r: Reader,
+  w: { threadId: string; tapped?: boolean },
+  s: { sure: boolean; asks?: boolean },
+): boolean => w.tapped !== true && (s.asks === true || (!s.sure && isTainted(r, w.threadId)));
 
 const MOST_LINES = 3;
 export function receiptOf(

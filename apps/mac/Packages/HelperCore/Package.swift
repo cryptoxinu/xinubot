@@ -11,12 +11,14 @@ let package = Package(
     .library(name: "HelperTestSupport", targets: ["HelperTestSupport"]),
     .library(name: "MediaWork", targets: ["MediaWork"]),
   ],
-  dependencies: [.package(path: "../../../shared/Packages/XinuProtocol")],
+  dependencies: [
+    .package(path: "../../../shared/Packages/XinuProtocol"), .package(path: "../Installations"),
+  ],
   targets: [
     .target(
       name: "HelperCore",
       dependencies: [
-        "HostLine",
+        "HostLine", .product(name: "Installations", package: "Installations"),
         .product(name: "XinuProtocol", package: "XinuProtocol"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuVaultBox", package: "XinuProtocol"),
@@ -29,7 +31,10 @@ let package = Package(
     .target(name: "HelperTestSupport", dependencies: ["HelperCore"], path: "TestSupport"),
     .testTarget(
       name: "HelperCoreTests",
-      dependencies: ["HelperCore", "HelperTestSupport", "MediaWork", "MediaTool"],
+      dependencies: [
+        "HelperCore", "HelperTestSupport", "MediaWork", "MediaTool",
+        .product(name: "Installations", package: "Installations"),
+      ],
       path: "Tests"),
   ]
 )
