@@ -470,6 +470,12 @@ export class Acts {
   /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
   isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
     !part.tells && this.#heardAt(part, state) <= this.#o.clock.now() - OLD_MS;
+  /** Whether a part has said itself, after `since`, that it is as it was asked to be, whoever made it so. */
+  hasSaid(part: PartRow, { ability, value }: Pick<Target, 'ability' | 'value'>, since: number): boolean {
+    const state = stateOf(part.state, ability);
+    if (state === undefined || state.source === 'assumed') return false;
+    return isWhatWasAsked(ability, value, state.value) && this.#heardAt(part, state) > since;
+  }
   #heardAt = ({ id }: Pick<PartRow, 'id'>, { ability, at }: HouseState): number =>
     Math.max(at, this.#heard.get(key(id, ability)) ?? 0);
 
