@@ -131,7 +131,7 @@ function read(root: Node, text: string): ParsedCommand {
     }
     if (words.length > 0) {
       out.commands.push({ words, input, ...(folders.here === '.' ? {} : { directory: folders.here }) });
-      folders.after(words);
+      folders.after(words, () => conditional(node));
     }
   };
   visit(root, null);
@@ -144,6 +144,23 @@ function read(root: Node, text: string): ParsedCommand {
     out.commands.length === 1 &&
     !/&\s*$/.test(text);
   return out;
+}
+
+/** A move on the right of && or ||, or in a conditional body, need not happen at all. */
+function conditional(command: Node): boolean {
+  let child = command;
+  for (let n = child.parent; n !== null; n = n.parent) {
+    if (n.type === 'list' && n.firstNamedChild?.id !== child.id) return true;
+    if (
+      ['if_statement', 'case_statement', 'while_statement', 'for_statement', 'function_definition'].includes(
+        n.type,
+      )
+    )
+      return true;
+    if (n.type === 'subshell' || n.type === 'command_substitution') break;
+    child = n;
+  }
+  return false;
 }
 
 /** A redirect that writes no file: into nothing, or into another open output. */

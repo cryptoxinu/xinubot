@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Labels } from '@xinu/proto';
 import { Quoted, XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
@@ -53,24 +53,36 @@ export async function planJob(
   const strange = p.workspaces.untrusted(ctx.runId).map((path) => join(root, path));
   const runs = new Map<string, Started>();
   const followed = new Set<string>();
+  let workspace: string[] | undefined;
+  const candidates = (name: string): string[] => {
+    workspace ??= [...p.workspaces.look(ctx.runId).keys()].sort();
+    const file = basename(name).toLowerCase();
+    return workspace.filter((s) => basename(s).toLowerCase() === file).map((s) => join(root, s));
+  };
 
   /** Every file that this text starts, and those that a shell script among them starts in turn. */
   const follow = async (files: ScriptStart[], depth: number): Promise<void> => {
     for (const { name, cwd: here } of files) {
       const path = under(here, name);
-      // A dynamic directory is opaque. The sandbox keeps outside files out of reach, without guessing by name.
-      if (path === null) continue;
-      const found = await startedFile(p, path, ctx.runId);
-      if (found === null) continue;
-      if (found.strange) throw untrustedCode(name, found.labels);
-      runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
-      const key = JSON.stringify([found.at.real, here]);
-      if (depth < DEPTH && found.script !== null && !followed.has(key)) {
-        followed.add(key);
-        const nested: ScriptStart[] = [];
-        const child = classify(found.script, parse, { cwd: here, starts: nested });
-        report.opaque ||= child.opaque;
-        await follow(nested, depth + 1);
+      // When only Bash knows the folder, bind every possible file to the same approval. The sandbox keeps
+      // outside candidates unreadable. A namesake elsewhere must not prevent the bot running its own file.
+      for (const candidate of path === null ? candidates(name) : [path]) {
+        const found = await startedFile(p, candidate, ctx.runId);
+        if (found === null) continue;
+        if (found.strange && path !== null) throw untrustedCode(name, found.labels);
+        runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
+        if (found.strange) {
+          if (!strange.includes(found.at.real)) strange.push(found.at.real);
+          continue;
+        }
+        const key = JSON.stringify([found.at.real, here]);
+        if (depth < DEPTH && found.script !== null && !followed.has(key)) {
+          followed.add(key);
+          const nested: ScriptStart[] = [];
+          const child = classify(found.script, parse, { cwd: here, starts: nested });
+          report.opaque ||= child.opaque;
+          await follow(nested, depth + 1);
+        }
       }
     }
   };

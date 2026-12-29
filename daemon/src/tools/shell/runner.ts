@@ -66,6 +66,8 @@ export interface Job {
   stopping?: AbortSignal;
   /** Recheck approved files after the keeper is ready and immediately before launch. */
   beforeStart?: () => Promise<void>;
+  /** The sandbox has actually handed control to the command. */
+  onStart?: () => void;
 }
 export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -393,6 +395,15 @@ class RunningJob {
     // The job cannot change this folder, so the name leads where it should.
     const node = join(folder, 'node');
     if (runtime !== null) symlinkSync(runtime.program, node);
+    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
+    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
+    // It must be there before the job, so that at no moment a job runs which nobody would end.
+    const kept = await KeeperLink.start(this.#mark, this.#p);
+    if (kept === null) throw unavailable();
+    this.#keeper = kept.keeper;
+    // The keeper can take seconds to come up. Use the file origins from the final check in the profile.
+    await this.#job.beforeStart?.();
+    if (signal.aborted || this.#job.stopping?.aborted === true) return false;
     const seen = { ...reach, readFiles: [...reach.readFiles, start, commandFile, node] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
     writeFileSync(
@@ -404,15 +415,6 @@ class RunningJob {
       }),
       { mode: 0o600 },
     );
-    writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
-    writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
-    // It must be there before the job, so that at no moment a job runs which nobody would end.
-    const kept = await KeeperLink.start(this.#mark, this.#p);
-    if (kept === null) throw unavailable();
-    this.#keeper = kept.keeper;
-    // The keeper can take seconds to come up.
-    await this.#job.beforeStart?.();
-    if (signal.aborted || this.#job.stopping?.aborted === true) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
     const isPeakBound = limits.isPeakBound === true && this.#up === null;
@@ -445,7 +447,10 @@ class RunningJob {
       this.#gone(name === null ? code : name === 'SIGKILL' ? null : 128 + constants.signals[name]);
     });
     const ready = child.stdio[3] as Readable;
-    ready.once('data', () => this.#ready.resolve(true));
+    ready.once('data', () => {
+      this.#job.onStart?.();
+      this.#ready.resolve(true);
+    });
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
     if (isPeakBound) this.#told = text(child.stdio[4] as Readable).catch(() => '');

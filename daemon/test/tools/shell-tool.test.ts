@@ -67,16 +67,76 @@ test('shell.directories: the sheet names each script from the directory where it
   x.p.decide(x.actionOf(c).id, 'deny');
 });
 
-test('shell.dynamic_directory: a name in another folder does not decide what a variable selects', async (t) => {
-  const x = await coreTools(t);
+for (const [kind, command] of [
+  ['variable', 'folder=work; cd "$folder" && bash go.sh'],
+  ['conditional', 'if true; then cd work; fi; bash go.sh'],
+  ['list', 'true && cd work; bash go.sh'],
+] as const)
+  test(`shell.dynamic_directory: ${kind} rechecks every possible script at launch`, async (t) => {
+    let changed = false;
+    let started = false;
+    const x: CoreTools = await coreTools(t, {
+      runner: {
+        available: () => Promise.resolve(true),
+        run: async ({ folder, beforeStart }) => {
+          if (!changed) {
+            changed = true;
+            await x.placed(w, 'work/go.sh', 'echo revised', { origin: 'agent' });
+          }
+          await beforeStart?.();
+          started = true;
+          const output = join(folder, 'output');
+          writeFileSync(output, 'revised\n');
+          return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+        },
+        serve: () => Promise.reject(new Error('no server')),
+        isAlive: () => false,
+        leave: () => undefined,
+      },
+    });
+    const w = await x.p.atWork();
+    await x.placed(w, 'go.sh', 'echo other', { origin: 'agent' });
+    await x.placed(w, 'work/go.sh', 'echo ours', { origin: 'agent' });
+    x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+    const c = await run(x, w, command);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    const runs = x.actionOf(c).target['runs'];
+    const reply = await x.answer(w, c);
+    assert.deepEqual([changed, started], [true, false]);
+    refusedWith(reply, 'conflict', /not what it was/);
+    assert.deepEqual(runs, [
+      { path: 'files/go.sh', sha256: sha256(Buffer.from('echo other')) },
+      { path: 'files/work/go.sh', sha256: sha256(Buffer.from('echo ours')) },
+    ]);
+    const again = await run(x, w, command);
+    assert.equal(below(await x.answer(w, again)), 'revised\n');
+    assert.equal(started, true);
+  });
+
+test('shell.dynamic_own: a free job replans its own changes without a sheet', async (t) => {
+  const x: CoreTools = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: async ({ folder, beforeStart, onStart, reach }) => {
+        await x.placed(w, 'work/go.sh', 'echo revised', { origin: 'agent' });
+        await x.placed(w, 'other/go.sh', 'echo unrelated');
+        await beforeStart?.();
+        onStart?.();
+        const output = join(folder, 'output');
+        writeFileSync(output, reach.noRead.includes(x.ws(w, 'other/go.sh')) ? 'replanned\n' : 'old plan\n');
+        return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
   const w = await x.p.atWork();
-  await x.placed(w, 'other/go.sh', 'echo other');
   await x.placed(w, 'work/go.sh', 'echo ours', { origin: 'agent' });
-  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
-  const c = await run(x, w, 'folder=work; cd "$folder" && bash go.sh');
-  assert.equal(c.wait?.needs, 'approval', words(c));
-  assert.deepEqual(x.actionOf(c).target['runs'], []);
-  x.p.decide(x.actionOf(c).id, 'deny');
+  const result = await run(x, w, 'folder=work; cd "$folder" && bash go.sh');
+  assert.equal(result.wait, undefined);
+  assert.equal(below(result), 'replanned\n', words(result));
+  assert.equal(x.p.port('workspace').labelsOf(w.run.id, 'files/other/go.sh').origin, 'untrusted');
 });
 
 test('shell.at_launch: the approved file is read again after the keeper starts', async (t) => {
@@ -88,6 +148,7 @@ test('shell.at_launch: the approved file is read again after the keeper starts',
       run: async ({ folder, beforeStart }) => {
         prepared = true;
         await x.placed(w, 'go.sh', 'echo revised\n', { origin: 'agent' });
+        await x.placed(w, 'incoming.txt', 'A new attachment');
         await beforeStart?.();
         started = true;
         const output = join(folder, 'output');
@@ -107,6 +168,8 @@ test('shell.at_launch: the approved file is read again after the keeper starts',
   const reply = await x.answer(w, c);
   assert.deepEqual([prepared, started], [true, false]);
   refusedWith(reply, 'conflict', /not what it was/);
+  const incoming = x.p.port('workspace').labelsOf(w.run.id, 'files/incoming.txt');
+  assert.deepEqual([incoming.origin, incoming.labels.untrusted], ['untrusted', true]);
 });
 
 test('shell.recheck: a script must still be the one the owner approved', async (t) => {

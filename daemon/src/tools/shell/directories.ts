@@ -20,11 +20,18 @@ export class Directories {
     return child;
   }
 
-  after(words: Word[]): void {
+  after(words: Word[], conditional: () => boolean): void {
     let [first, ...args] = words;
     if (first?.text === 'builtin' || first?.text === 'command') [first, ...args] = args;
     const op = first?.text;
     if (op !== 'cd' && op !== 'pushd' && op !== 'popd') return;
+    // Either the old or the new folder could be current after a branch.
+    if (conditional()) {
+      this.here = null;
+      this.previous = null;
+      this.stack = [];
+      return;
+    }
     if (args[0]?.text === '-L' || args[0]?.text === '--') args.shift();
     const [to] = args;
     const from = this.here;
