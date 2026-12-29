@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { ApprovalCard, CardRecord, JsonObject } from '@xinu/proto';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
@@ -202,17 +202,16 @@ test('alone.asks_killed: the daemon is killed while a question waits, and the an
   assert.equal((await first.ended).signal, 'SIGKILL');
   const second = await d.asProcess();
   await d.phone.resume();
-  // While the second process takes up what the first has left, nobody else can read the file.
-  const isThere = (): boolean => {
-    try {
-      return d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length === 1;
-    } catch (e) {
-      if ((e as { errstr?: string }).errstr === 'database is locked') return false;
-      throw e;
-    }
+  // A daemon in a process of its own keeps its data to itself, so the card is read on the phone.
+  const asked = (): ApprovalCard | undefined => {
+    const cards = (d.phone.applied() as unknown as { payload: { card?: CardRecord } }[]).flatMap(
+      ({ payload: { card } }) => (card?.kind === 'approval' && card.runId === runId ? [card] : []),
+    );
+    const last = cards.at(-1);
+    return last?.state === 'open' ? last.body : undefined;
   };
-  await until('the question is still there', isThere, 60_000);
-  assert.equal(await d.approve(), runId);
+  await d.phone.sync();
+  await d.approve(asked() ?? assert.fail(`the question is gone: ${second.lines().slice(-8).join('\n')}`));
   assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', second.lines().join('\n'));
   await second.helper.call('daemon.shutdown', {});
   await second.ended;
