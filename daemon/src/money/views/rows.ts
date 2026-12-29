@@ -31,7 +31,7 @@ const refused = (reason: string, message: string, field?: string): XinuError =>
 const unsaid = (field: string): XinuError =>
   refused(
     'not_said',
-    `${field} does not stand in the message of the owner. When they said it earlier in this talk, or in other words, give said: their words, exactly as they wrote them. Else leave it out: nothing that was worked out or read elsewhere is written here`,
+    `${field} does not stand in the message of the owner. When they said it earlier in this talk, or in other words, give said: their whole sentence, exactly as they wrote it. Then they are asked on a card. Else leave it out: nothing that was worked out or read elsewhere is written here`,
     field,
   );
 
@@ -329,9 +329,7 @@ function messageOf(r: Reader, w: KeptWrite): { id: string; words: string } | nul
   if (w.said !== undefined) return { id: w.said, words: wordsOf(r, w.said) };
   const asked = w.runId === undefined ? [] : askedBy(r, w.runId).filter((m) => m.isTheirs);
   const last = asked.at(-1);
-  if (last === undefined) return null;
-  const earlier = w.order === undefined || asked.some((m) => m.id === w.order) ? [] : [wordsOf(r, w.order)];
-  return { id: last.id, words: [...earlier, ...asked.map((m) => m.words)].join('\n') };
+  return last === undefined ? null : { id: last.id, words: asked.map((m) => m.words).join('\n') };
 }
 
 /** A payment that is there is known by its mark. For a new one, code makes the mark. */

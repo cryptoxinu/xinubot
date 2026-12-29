@@ -162,7 +162,7 @@ test('rows.direction: which way an amount went is what the bot has read, in what
   assert.deepEqual(x.held('money-transactions'), before, 'nobody has said that of themselves');
 });
 
-test('rows.said_before: what the owner said earlier in the talk counts when the bot gives their words', async (t) => {
+test('rows.said_before: what the owner said earlier in the talk is asked on a card, and their yes writes it', async (t) => {
   const x = await moneyLab(t);
   await x.tell(x.talk, 'I spent twelve fifty euros on lunch');
   await x.tell(x.talk, 'Put that into my payments');
@@ -172,13 +172,21 @@ test('rows.said_before: what the owner said earlier in the talk counts when the 
   });
   const said = 'I spent twelve fifty euros on lunch';
   assert.equal(await x.refused(x.talk, 'upsert', paid(-1_250)), 'policy_blocked: not_said');
+  assert.equal(
+    await x.asks(x.talk, 'upsert', paid(-1_250, { said })),
+    'Shall I add this to Money transactions?\namount: -12.50 EUR\ntext: Lunch with Dana',
+  );
+  assert.deepEqual(x.held('money-transactions'), []);
+  x.replies('Yes');
   await x.use(x.talk, 'upsert', paid(-1_250, { said }));
   assert.deepEqual(
     x.held('money-transactions').map((r) => [r['amount'], r['text']]),
     [[eur(-1_250), 'Lunch with Dana']],
   );
-  // A figure has to stand there all the same.
-  assert.equal(await x.refused(x.talk, 'upsert', paid(-1_350, { said })), 'policy_blocked: not_said');
+  // One yes is one payment, and another amount is another question.
+  await x.use(x.talk, 'upsert', paid(-1_250, { said }));
+  assert.equal(x.held('money-transactions').length, 1);
+  assert.match(await x.asks(x.talk, 'upsert', paid(-1_350, { said })), /-13\.50 EUR/);
 });
 
 test('rows.once: a payment that is written again out of the same message is no second one, a day later either', async (t) => {

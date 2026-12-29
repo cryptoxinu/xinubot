@@ -1,6 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { FORWARDED, ownWords } from '../memory/pass/own-words.ts';
+import { FORWARDED, ownWords, sentencesOf } from '../memory/pass/own-words.ts';
 import { ownWordsIn, picturesIn } from '../runtime/input.ts';
 
 /**
@@ -54,51 +54,39 @@ export interface Order {
   id: string;
   words: string;
   deviceId: string;
+  /** The card on which they said yes to it, when no words of theirs did. */
+  card?: string;
 }
-/** So many of the newest messages of a talk are looked at. */
-const MOST_LOOKED = 200;
-const flat = (text: string): string =>
+const bare = (text: string): string =>
   text
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[‘’‚‛]/g, "'")
-    .replace(/[“”„‟«»]/g, '"')
-    .replace(/\s+/g, ' ')
-    .replace(/^["' ]+|["'.!?… ]+$/g, '');
-const bare = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** Fewer words than this stand in nearly every talk, so they count only when they are the whole of a message. */
-const FEWEST = 3;
-function holds(text: string, part: string): boolean {
-  const [all, some] = [bare(text), bare(part)];
-  return all === some || (some.split(' ').length >= FEWEST && ` ${all} `.includes(` ${some} `));
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+/** Whether these are whole sentences of a text that follow each other, with nothing cut off before or behind them. */
+function areSentencesOf(text: string, quote: string): boolean {
+  const all = sentencesOf(text).map((s) => bare(s.text));
+  return all.some((_, from) => {
+    let words = '';
+    for (const next of all.slice(from)) {
+      words = `${words} ${next}`.trim();
+      if (words === quote) return true;
+      if (words.length > quote.length) return false;
+    }
+    return false;
+  });
 }
 /**
- * The message of the owner in this talk in which these words stand, typed or spoken by themselves (rule 38), or null. The
- * run has to answer a message of theirs: what a page or a mail says is no order, and neither is what a clock starts. What
- * the words mean the model has read. Code only looks that they were said.
+ * The message of the owner that this run answers and in which these words stand as whole sentences, typed or spoken by
+ * themselves (rule 38), or null. What a page or a mail says is no order, neither is what a clock starts, and what the
+ * owner said earlier in the talk was about something else. What the words mean the model has read.
+ * This gives way to the judge of orders (`ownerOrder`) once that has joined.
  */
-export function orderIn(
-  r: Reader,
-  w: { runId: string; threadId: string; space: string },
-  quote: string,
-): Order | null {
-  const wanted = flat(quote);
-  if (!/[\p{L}\p{N}]/u.test(wanted)) return null;
-  if (!askedBy(r, w.runId).some((m) => m.isTheirs && m.words.trim() !== '')) return null;
-  const rows = r
-    .prepare(
-      `SELECT m.id, m.blocks, m.device_id FROM messages m JOIN threads t ON t.id = m.thread_id
-         JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND t.space = ? AND m.role = 'owner' AND d.is_owners = 1 AND d.kind IN ('phone', 'mac')
-       ORDER BY m.n DESC LIMIT ?`,
-    )
-    .all([w.threadId, w.space, MOST_LOOKED]);
-  for (const m of rows) {
-    const words = ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]);
-    if (FORWARDED.test(words) || QUOTATION.test(words) || !holds(flat(words), wanted)) continue;
-    return { id: String(m['id']), words, deviceId: String(m['device_id']) };
-  }
-  return null;
+export function orderIn(r: Reader, runId: string, quote: string): Order | null {
+  const wanted = bare(quote);
+  if (wanted === '') return null;
+  const from = askedBy(r, runId).findLast((m) => m.isTheirs && areSentencesOf(m.words, wanted));
+  return from?.deviceId == null ? null : { id: from.id, words: from.words, deviceId: from.deviceId };
 }
 
 /** What the owner typed or spoke in this message, and nothing that another hand wrote in it. */
@@ -111,10 +99,10 @@ export function wordsOf(r: Reader, messageId: string): string {
 export function askedBy(
   r: Reader,
   runId: string,
-): { id: string; blocks: MessageBlock[]; words: string; isTheirs: boolean }[] {
+): { id: string; blocks: MessageBlock[]; words: string; isTheirs: boolean; deviceId: string | null }[] {
   return r
     .prepare(
-      `SELECT m.id, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, m.device_id, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND m.role = 'owner' ORDER BY m.n`,
     )
     .all([runId])
@@ -124,6 +112,7 @@ export function askedBy(
       return {
         ...{ id: String(m['id']), blocks, words: QUOTATION.test(words) ? '' : words },
         isTheirs: m['is_owners'] === 1 && (m['kind'] === 'phone' || m['kind'] === 'mac'),
+        deviceId: typeof m['device_id'] === 'string' ? m['device_id'] : null,
       };
     });
 }

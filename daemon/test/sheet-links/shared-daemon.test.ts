@@ -14,7 +14,8 @@ import { sheetsWorld } from '../support/sheets-daemon.ts';
 import { type TrackerDay, trackerDay } from '../trackers/support/day.ts';
 
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
-const link = calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step' });
+const link = (said: string) => calls('tracker', { op: 'link', collection: 'pipeline', said });
+const KEEP = 'Keep it in step with the sheet.';
 const EVERY_MS = 2_000;
 const SOON_MS = 60_000;
 const FILE = 'orchard-pipeline';
@@ -62,7 +63,14 @@ test('daemon.sheet_shared: a sheet that the owner shares is followed once they s
   const fill = calls('tracker', { op: 'fill', collection: 'pipeline', source: { fileId: FILE } });
   const d = await trackerDay(
     t,
-    [fill, says('They are in.'), link, says('Please sign.'), link, says('Please sign once more.')],
+    [
+      fill,
+      says('They are in.'),
+      link(KEEP),
+      says('Please sign.'),
+      link('Follow it again, please.'),
+      says('Please sign once more.'),
+    ],
     { web, rules: mayConnect, asksEveryMs: EVERY_MS },
   );
   for (const part of ['connections', 'cloud-files', 'sheet-links'])
@@ -173,7 +181,14 @@ test('daemon.sheet_shared_later: a line that others take out of a sheet that was
   const fill = calls('tracker', { op: 'fill', collection: 'pipeline', source: { fileId: FILE } });
   const d = await trackerDay(
     t,
-    [fill, says('They are in.'), link, says('It is.'), link, says('Please sign.')],
+    [
+      fill,
+      says('They are in.'),
+      link(KEEP),
+      says('It is.'),
+      link('Follow it all the same.'),
+      says('Please sign.'),
+    ],
     {
       ...{ web, rules: mayConnect, asksEveryMs: EVERY_MS },
     },

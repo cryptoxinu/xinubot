@@ -98,7 +98,13 @@ test('both.said: only the words of the owner let a tracker write into its sheet,
     { type: 'text', text: 'What does this ask for?', inputKind: 'typed' },
     { type: 'text', text: args.said, inputKind: 'pasted' },
   ]);
-  assert.equal(await x.refused(x.talk, 'link', args), 'policy_blocked: not_said');
+  assert.match(
+    await x.asks(x.talk, 'link', args),
+    /^Shall I keep Pipeline in step with .* written into the sheet, too\.$/,
+  );
+  assert.equal(x.link()?.goes, 'in');
+  x.replies('No');
+  assert.equal((await x.use(x.talk, 'link', args)).value['status'], 'cancelled');
   assert.equal(x.link()?.goes, 'in');
   await goes(x, args.said);
   assert.equal(x.link()?.goes, 'both');

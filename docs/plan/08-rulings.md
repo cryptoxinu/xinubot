@@ -8400,7 +8400,8 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
    (`which_row`). A row that had only a part of its name gets the rest and does not become two.
 5. **The sign is what the bot has read** (CHANGES 1798): less than zero for what was paid or is owed. Code turns nothing round by a
    list of words. Only of a sentence that a pattern reads and no model does, code says that paid, bought and spent are less than zero.
-   What the owner said earlier in the talk counts when the bot gives their words, and a name may then be another one than in them.
+   What the owner said earlier in the talk goes on a card when the bot gives their words, and their yes writes it. With a whole
+   sentence of the message that the run answers, a name may be another one than in it.
 6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
    it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot

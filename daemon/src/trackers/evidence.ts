@@ -2,7 +2,7 @@ import type { Json, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { compare, parse } from '../documents/decimal.ts';
 import type { Reader } from '../engine/rows.ts';
-import type { BlobStore } from '../store/index.ts';
+import type { BlobStore, Row } from '../store/index.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall, StoredResult } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
@@ -92,14 +92,31 @@ interface Read {
   result: StoredResult;
   at: number;
 }
+/** So many of the newest results of a talk are looked through. */
+const MOST_READ = 100;
 /** What this run was told that can be the place of a value, the newest first. */
-function* resultsOf(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string): Generator<Read> {
-  const steps = r
-    .prepare(
-      `SELECT tool, result_blob, ended_at FROM steps
-       WHERE run_id = ? AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY n DESC`,
-    )
-    .all([runId]);
+const resultsOf = (r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string): Generator<Read> =>
+  readsIn(
+    blobs,
+    r
+      .prepare(
+        `SELECT tool, result_blob, ended_at FROM steps
+         WHERE run_id = ? AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY n DESC`,
+      )
+      .all([runId]),
+  );
+/** The same of every run of a talk. */
+const resultsIn = (r: Reader, blobs: Pick<BlobStore, 'readNow'>, threadId: string): Generator<Read> =>
+  readsIn(
+    blobs,
+    r
+      .prepare(
+        `SELECT s.tool, s.result_blob, s.ended_at FROM steps s JOIN runs x ON x.id = s.run_id
+         WHERE x.thread_id = ? AND s.kind = 'tool' AND s.result_blob IS NOT NULL ORDER BY s.id DESC LIMIT ?`,
+      )
+      .all([threadId, MOST_READ]),
+  );
+function* readsIn(blobs: Pick<BlobStore, 'readNow'>, steps: readonly Row[]): Generator<Read> {
   for (const s of steps) {
     const bytes = blobs.readNow(String(s['result_blob']));
     if (bytes === null) continue;
@@ -112,10 +129,10 @@ function* resultsOf(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string)
 }
 /** Whether this run has read something from outside, out of which a value can be. */
 function hasReadOutside(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string): boolean {
-  for (const { result } of resultsOf(r, blobs, runId))
-    if (result.origin === 'untrusted' || result.labels.untrusted) return true;
+  for (const { result } of resultsOf(r, blobs, runId)) if (isOutside(result)) return true;
   return false;
 }
+const isOutside = (result: StoredResult): boolean => result.origin === 'untrusted' || result.labels.untrusted;
 
 // A legacy row can only be attributed by the exact result that its first revision cited.
 export function originalAccount(
@@ -167,6 +184,40 @@ function whyNot(text: string, c: Collection, f: FieldDef, v: Json): string | nul
 /** Whether the owner's words hold this value. */
 export const standsIn = (words: string, c: Collection, f: FieldDef, v: Json): boolean =>
   whyNot(words, c, f, v) === null;
+/** Whether a text gives this value of whatever kind, as far as code can tell. */
+function gives(text: string, c: Collection, f: FieldDef, v: Json): boolean {
+  if (['number', 'money', 'url'].includes(f.type)) return standsIn(text, c, f, v);
+  const day = dayIn(f, v);
+  return day === null ? folded(text).includes(folded(textOf(v))) : givesDay(text, day);
+}
+/**
+ * The fields whose values do not stand in the words of the owner. `outside`: those of them that something from outside gives
+ * which this talk has read. The owner may never have seen them, whatever they told the bot to do.
+ */
+export function unsaidIn(
+  r: Reader,
+  blobs: Pick<BlobStore, 'readNow'>,
+  w: { threadId: string; words: string; collection: Collection; values: Values },
+): { unsaid: string[]; outside: string[] } {
+  const unsaid = w.collection.schema.fields.flatMap((f) => {
+    const v = w.values[f.name];
+    return isEmpty(v) || f.type === 'person' || gives(w.words, w.collection, f, v) ? [] : [{ f, v }];
+  });
+  const outside = new Set<string>();
+  if (unsaid.length > 0)
+    for (const { result } of resultsIn(r, blobs, w.threadId)) {
+      if (!isOutside(result)) continue;
+      const whole = result.full === undefined ? null : blobs.readNow(result.full);
+      const text =
+        whole === null
+          ? result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n')
+          : new TextDecoder().decode(whole);
+      // An option is chosen by the bot, whatever word a text has.
+      for (const { f, v } of unsaid)
+        if (f.type !== 'select' && gives(text, w.collection, f, v)) outside.add(f.name);
+    }
+  return { unsaid: unsaid.map(({ f }) => f.name), outside: [...outside] };
+}
 const dayIn = (f: FieldDef, v: Json): string | null =>
   f.type === 'date'
     ? textOf(v)
@@ -289,8 +340,7 @@ export function evidenceFor(
   }
   const asked = askedBy(r, runId).filter((m) => m.isTheirs);
   const last = asked.at(-1);
-  const isElse = order !== null && !asked.some((m) => m.id === order.id);
-  const words = [...asked.map((m) => m.words), ...(isElse ? [order.words] : [])].join('\n');
+  const words = asked.map((m) => m.words).join('\n');
   const says = (f: FieldDef, v: Json): boolean => whyNot(words, collection, f, v) === null;
   const strange = labels.untrusted
     ? fields.filter(({ f, v }) => (f.type === 'number' || f.type === 'money') && !says(f, v))

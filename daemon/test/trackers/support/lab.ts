@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { Json, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { Json, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import type { DaemonModule } from '../../../src/host.ts';
+import { NONE } from '../../../src/tools/labels.ts';
 import { registerFacts } from '../../../src/policy/registries.ts';
 import type { StoredCall } from '../../../src/tools/stored.ts';
 import type { Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
@@ -102,6 +103,10 @@ export interface TrackerLab extends MemoryTest {
   use(threadId: string, op: string, args: JsonObject): Promise<ToolResult & Said>;
   /** The error code of such a call, and the field or the reason that it names. */
   refused(threadId: string, op: string, args: JsonObject): Promise<string>;
+  /** What such a call asks the owner on a card, and nothing is done until they answer. */
+  asks(threadId: string, op: string, args: JsonObject): Promise<string>;
+  /** The owner answers the card that is open. The same call then goes on with it, as the run does. */
+  replies(option: string): void;
   /** The owner says this, the bot makes these calls one after the other. Gives what each was told. */
   does(threadId: string, text: string | MessageBlock[], ...c: [tool: string, JsonObject][]): Promise<Said[]>;
   /** The rows in the store, with those that were removed. */
@@ -180,6 +185,10 @@ export async function trackerLab(
       ...{ runId, stepId: `stp_${'0'.repeat(26)}`, threadId, bot, space, attended: true },
       ...{ clock: x.clock, commit: (fn: Parameters<typeof x.tx>[0]) => x.tx(fn) },
       signal: new AbortController().signal,
+      cards: {
+        create: (kind: 'question', body: QuestionCard, labels: Labels = NONE) =>
+          x.tx((tx) => tx.putCard({ kind, body, threadId, runId, labels, createdBy: 'bot' })),
+      },
     };
     const out = await tool.run(op, args, ctx as unknown as ToolContext);
     const text = saidIn(out);
@@ -193,6 +202,19 @@ export async function trackerLab(
       return `${code ?? String(e)}: ${textOf(details?.['reason'] ?? details?.['field'])}`;
     }
     return 'was done';
+  };
+  x.asks = async (threadId, op, args) => {
+    const { value, text } = await x.use(threadId, op, args);
+    assert.equal(value['status'], 'waiting', text);
+    const [card, ...more] = x.openCards('question');
+    assert.deepEqual([card?.id, more], [value['cardId'], []]);
+    return textOf(card?.body['prompt']);
+  };
+  x.replies = (option) => {
+    const [card = assert.fail('nothing is asked')] = x.openCards('question');
+    assert.ok((card.body['options'] as string[]).includes(option));
+    const body = { ...card.body, answer: option } as unknown as QuestionCard;
+    x.tx((tx) => tx.updateCard(card.id, { state: 'resolved', resolvedBy: DEVICE, body }));
   };
   x.does = async (threadId, text, ...c) => {
     await x.tell(

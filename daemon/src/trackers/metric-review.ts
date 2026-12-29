@@ -1,4 +1,4 @@
-import type { JsonObject, RecordMetric } from '@xinu/proto';
+import type { Json, JsonObject, RecordMetric } from '@xinu/proto';
 import type { Proposals } from '../bots/proposals.ts';
 import { readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -294,8 +294,55 @@ export function decideFigure(
 }
 
 /**
+ * What waits for the owner about a figure, and the value that they would approve: the one on its card, else that of the
+ * row. `isFromOutside`: it is no word of theirs, but from a mail, a page or a file.
+ */
+export function offeredOf(
+  t: Tx,
+  queue: Proposals,
+  row: RowOf,
+): { cards: string[]; value: Json | undefined; isFromOutside: boolean } {
+  const cards = t
+    .prepare(
+      `SELECT id FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
+       AND source ->> '$.metric.recordId' = ? AND change ->> 'metricRev' = ? ORDER BY id`,
+    )
+    .all([row.id, row.rev])
+    .map((x) => String(x['id']));
+  const asks = cards.flatMap((id) => {
+    const change = queue.find(t, id)?.change;
+    return isObject(change) && Array.isArray(change['asks']) ? (change['asks'] as unknown as Ask[]) : [];
+  });
+  const ask = asks.find((a) => a.field === 'value');
+  if (ask !== undefined)
+    return { cards, value: ask.after, isFromOutside: ask.origin === 'untrusted' || ask.labels.untrusted };
+  const by = deciders(revisionsOf(t, row.id)).get('value');
+  const isTheirs =
+    by === undefined ||
+    by.origin === 'owner' ||
+    by.evidence.some((e) => e.kind === 'owner' && e.field === 'value');
+  return {
+    ...{ cards, value: row.data['value'] },
+    isFromOutside:
+      !isTheirs && (by.origin === 'untrusted' || by.origin === 'imported' || by.labels.untrusted),
+  };
+}
+
+/** The cards on which a figure waits. One that has none gets its own again. */
+export function waitingCards(
+  t: Tx,
+  queue: Proposals,
+  c: Collection,
+  row: RowOf,
+  from: { runId?: string },
+): string[] {
+  const { cards } = offeredOf(t, queue, row);
+  return cards.length > 0 ? cards : offerFigure(t, queue, c, row, [], from);
+}
+
+/**
  * The owner has said in a talk that this figure is right, as it stands or with what they said beside it. It is approved as
- * by their hand. What waits on a card of it is taken with it. Two cards say two things, so the bot has to ask which.
+ * by their hand. What waits on its one card is taken with it. Of two cards nobody has said which, so they stay as they are.
  */
 export function approveByOrder(
   t: Tx,
@@ -312,12 +359,6 @@ export function approveByOrder(
     )
     .all([row.id, row.rev]);
   const isOther = Object.keys(o.values).length > 0;
-  if (cards.length > 1 && !isOther)
-    throw new XinuError(
-      'conflict',
-      'several values of this figure wait for the owner. Tell them which, and ask which one is right',
-      { reason: 'which_figure' },
-    );
   const p = isOther || cards[0] === undefined ? null : queue.find(t, String(cards[0]['id']));
   if (p === null && !isOther && isApproved(row.data))
     return { id: row.id, rev: row.rev, change: 'unchanged' };

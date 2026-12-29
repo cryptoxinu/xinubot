@@ -239,7 +239,10 @@ export async function sheetLab(
     its().write(lines);
     await x.tell(x.talk, 'Put this list into the pipeline and keep it in step.');
     await x.use(x.talk, 'fill', { collection: 'pipeline', source: PLACE.relPath });
-    await x.use(x.talk, 'link', { collection: 'pipeline', said: 'keep it in step' });
+    await x.use(x.talk, 'link', {
+      collection: 'pipeline',
+      said: 'Put this list into the pipeline and keep it in step.',
+    });
     await x.look();
     assert.equal(x.link()?.state, 'on');
   };

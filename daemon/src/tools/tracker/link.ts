@@ -29,7 +29,8 @@ const GOES = {
 
 /**
  * Rule 1: the owner says that a tracker stays in step with the sheet that it was filled from. The model has read what they
- * want and says it in `goes`. Code looks that they said it, as pasted words or a page may ask for the same.
+ * want and says it in `goes`. Code looks that they said it in the message that is answered, as pasted words or a page may ask
+ * for the same. For other words they are asked on a card (`orAskThem`).
  * `who`: of a sheet that is not followed because others can open it, those who can now.
  */
 export function follow(
@@ -44,7 +45,7 @@ export function follow(
   if (w.order === null)
     throw new XinuError(
       'policy_blocked',
-      'only the owner says that a tracker and a sheet stay the same. If they did in this talk, call again with said: their words, exactly as they wrote them. Else leave it',
+      'only the owner says that a tracker and a sheet stay the same. If they did, call again with said: their whole sentence, exactly as they wrote it. Else leave it',
       { reason: 'not_said' },
     );
   const at = { space: ctx.space, collection: slug, threadId: ctx.threadId, by: ctx.runId };

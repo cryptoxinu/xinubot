@@ -197,10 +197,12 @@ interface Way {
    */
   isGenuine?: boolean;
   /**
-   * The owner has said it in this talk, as `orderIn` has found. Then it is done, also where they wrote something themselves,
-   * and whatever the bot has read before. It has an Undo.
+   * The owner has said it in the message that the run answers, as `orderIn` has found. Then it is done, also where they
+   * wrote something themselves, and whatever the bot has read before. It has an Undo.
    */
   isOrdered?: boolean;
+  /** Fields of an order whose values came from outside and stand in no word of the owner: they go the ordinary way. */
+  unseen?: readonly string[];
   /** All that waits for the owner is one question, with a line for each field. */
   isOneAsk?: boolean;
   /** An ordinary row edit from a device, without a proposal decision. */
@@ -409,7 +411,7 @@ export class RecordStore {
         way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const ofBooking = row !== null && c.slug === TRIPS && way.isGenuine !== true;
       const waits =
-        way.isOrdered !== true &&
+        (way.isOrdered !== true || way.unseen?.includes(field) === true) &&
         (stands ||
           (!isOwner(w.origin) &&
             !isKey &&
@@ -673,7 +675,7 @@ export class RecordStore {
 
 /** For the bot that has not said by whose word it does this. */
 const IF_SAID =
-  'If they told you to in this talk, call again with said: their words, exactly as they wrote them';
+  'If they told you to, call again with said: their whole sentence, exactly as they wrote it. Words from earlier in the talk ask them on a card';
 const isOwner = (o: Origin): boolean => o === 'owner';
 
 /** The data with these values; what is empty is not there. */

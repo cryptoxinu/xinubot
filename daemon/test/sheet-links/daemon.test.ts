@@ -42,7 +42,7 @@ async function followed(t: TestContext) {
   const d = await trackerDay(t, [
     calls('tracker', { op: 'fill', collection: 'pipeline', source: file }),
     says('They are in.'),
-    calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step' }),
+    calls('tracker', { op: 'link', collection: 'pipeline', said: 'Keep it in step with the sheet.' }),
     says('It follows the sheet now.'),
   ]);
   assert.equal(await d.host.need('sheet-links'), 'ready');

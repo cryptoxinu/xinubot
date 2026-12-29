@@ -30,10 +30,12 @@ export const sheet = (changes: Record<number, string> = {}): string =>
     ),
     '',
   ].join('\n');
-const turns = (source: unknown): Turn[] => [
+const IN_FOLDER = 'Keep it in step with the sheet, both ways.';
+const ONLINE = 'Keep it in step, both ways.';
+const turns = (source: unknown, said: string): Turn[] => [
   calls('tracker', { op: 'fill', collection: 'pipeline', source } as JsonObject),
   says('They are in.'),
-  calls('tracker', { op: 'link', collection: 'pipeline', goes: 'both', said: 'Keep it in step' }),
+  calls('tracker', { op: 'link', collection: 'pipeline', goes: 'both', said }),
   says('It goes both ways now.'),
 ];
 
@@ -94,7 +96,7 @@ export async function inFolder(
     utimesSync(file, earlier, earlier);
   };
   writes(lines);
-  const first = turns(file);
+  const first = turns(file, IN_FOLDER);
   const d = await trackerDay(t, more === undefined ? first : (seen) => first.shift() ?? more(seen));
   assert.equal(await d.host.need('sheet-links'), 'ready');
   d.tracker('pipeline');
@@ -102,7 +104,7 @@ export async function inFolder(
   const thread = await d.thread();
   assert.equal(await d.ask(thread, 'Put my list into the pipeline.'), 'succeeded');
   assert.equal(d.told()['written'], 6, JSON.stringify(d.told()));
-  assert.equal(await d.ask(thread, 'Keep it in step with the sheet, both ways.'), 'succeeded');
+  assert.equal(await d.ask(thread, IN_FOLDER), 'succeeded');
   assert.match(d.told()['goes'] as string, /^Both ways\./);
   await until('the first look', () => d.rows('SELECT 1 FROM sheet_base').length === 6, SOON_MS);
   return { d, thread, folder, file, writes, read: () => readFileSync(file, 'utf8') };
@@ -115,7 +117,7 @@ export async function onlineBoth(t: TestContext) {
   const online = world.sheets.add({ id: 'orchard-pipeline', name: 'Orchard pipeline' });
   const rows = Array.from({ length: 6 }, (_, i) => [`Firm ${i + 1}`, `Person ${i + 1}`, 'lead', 'Call']);
   online.page('Firms', [['Company', 'Contact', 'Stage', 'Next step'], ...rows]);
-  const d = await trackerDay(t, turns({ fileId: 'orchard-pipeline' }), {
+  const d = await trackerDay(t, turns({ fileId: 'orchard-pipeline' }, ONLINE), {
     ...{ web, rules: mayConnect, asksEveryMs: 2_000 },
   });
   for (const part of ['connections', 'cloud-files', 'sheet-links'])
@@ -125,7 +127,7 @@ export async function onlineBoth(t: TestContext) {
   const thread = await d.thread();
   assert.equal(await d.ask(thread, 'Put my orchard sheet into the pipeline.'), 'succeeded');
   assert.equal(d.told()['written'], 6, JSON.stringify(d.told()));
-  assert.equal(await d.ask(thread, 'Keep it in step, both ways.'), 'succeeded');
+  assert.equal(await d.ask(thread, ONLINE), 'succeeded');
   await until('the first look', () => d.rows('SELECT 1 FROM sheet_base').length === 6, SOON_MS);
   return { d, thread, online, web };
 }
