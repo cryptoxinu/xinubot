@@ -21,6 +21,20 @@ import Testing
 
   private var small: some View { Color.red.frame(width: 20, height: 18) }
 
+  @Test func onlyThePillGetsTheControlGap() {
+    for font in [Letters.note, Letters.lead.medium, Letters.sentence] {
+      let gap: CGFloat = 20
+      let row = Sentence(gap: gap) {
+        Sentence.words("up to").font(font)
+        small
+      }
+      let expected =
+        size(Text(verbatim: "up to").font(font).fixedSize()).width + gap + size(small).width
+      // Separate words can each round up to a pixel.
+      #expect(abs(size(row.fixedSize()).width - expected) <= 2)
+    }
+  }
+
   @Test func theRoomIsNotSeen() {
     let button = Button {
     } label: {
