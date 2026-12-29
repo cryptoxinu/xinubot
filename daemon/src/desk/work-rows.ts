@@ -1,5 +1,7 @@
 import type { Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
+import { DIGITS } from '../ids.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 
@@ -97,6 +99,12 @@ export const findJob = (r: Reader, id: string): WorkJob | null => {
 export function goesOnIn(r: Reader): { attempt: number; space: string } | null {
   const [job] = openJobs(r).filter((j) => j.state === 'running');
   return job === undefined ? null : { attempt: job.attempt, space: job.space };
+}
+
+/** The folder of a server there: an id of ours that is always the same for this connection. */
+export function folderOf(account: string): string {
+  const bytes = Buffer.from(sha256Hex(`server ${account}`), 'hex').subarray(0, 26);
+  return `dpr_${[...bytes].map((b) => DIGITS[b & 31]).join('')}`;
 }
 
 /** The rows of `desk_projects` and `desk_jobs`. Each word in them goes through the filter of the store. */
@@ -208,6 +216,17 @@ export class WorkRows {
     return this.#store().readTx(openJobs);
   }
 
+  /** The folders of the servers that came with plug-ins, each as long as its connection is there. */
+  servers(): string[] {
+    return this.#store().readTx((r) =>
+      r
+        .prepare(
+          "SELECT id FROM accounts WHERE kind = 'mcp' AND json_extract(config, '$.definition.plugIn') IS NOT NULL",
+        )
+        .all()
+        .map((x) => folderOf(String(x['id']))),
+    );
+  }
   /** Those whose folders stay in the guest, the newest first. */
   projects(): string[] {
     return this.#store().readTx((r) =>

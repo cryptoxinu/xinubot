@@ -68,8 +68,11 @@ export interface Pace {
 }
 /** One job in the account for work of a bot's Mac (L60c). It gets the hosts that the owner's word was for and no other. */
 export interface WorkRequest {
-  runId: string;
+  /** None: it is a server that came with a plug-in, and works for no single run. */
+  runId?: string;
   hosts: readonly string[];
+  /** Hears of each host once that it asked for and does not get. */
+  refused?: (host: string) => void;
 }
 /**
  * The same way out for the bot's own Mac (L60a): every public name on the ports of the web. It comes in by a Unix
@@ -103,6 +106,8 @@ interface Issued {
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
   refuses?: { has(host: string): boolean; as: 'advertising' | 'kept_place'; tell?: (host: string) => void };
+  /** Hears of the hosts that are not among its own. */
+  misses?: (host: string) => void;
   /**
    * The refused hosts that stand in the log already: a page asks for the same one hundreds of times. A program can make up
    * a new name each time, so there is an end to it.
@@ -234,7 +239,11 @@ export class Proxy implements EgressProxy, MachineProxy {
     this.#refuseShut();
     if (this.#p.socket === undefined)
       throw new XinuError('unsupported', "there is no way out for a bot's Mac here");
-    return { client: 'machine_shell', hosts: new Set(s.hosts.map(exactHost)), runId: s.runId };
+    return {
+      ...{ client: 'machine_shell', hosts: new Set(s.hosts.map(exactHost)) },
+      ...(s.runId === undefined ? {} : { runId: s.runId }),
+      ...(s.refused === undefined ? {} : { misses: s.refused }),
+    };
   }
 
   knowsHome(): Promise<boolean> {
@@ -384,7 +393,13 @@ export class Proxy implements EgressProxy, MachineProxy {
     const local = c.localEndpoint === undefined ? null : localEndpoint(c.localEndpoint);
     const isLocal = local !== null && host === hostOf(local.host) && port === local.port;
     if (c.hosts !== null && !isLocal) {
-      if (host === null || !c.hosts.has(host)) return refuse('not_allowed');
+      if (host === null || !c.hosts.has(host)) {
+        if (host !== null && !c.told.has(host) && c.told.size < MOST_TOLD) {
+          c.told.add(host);
+          c.misses?.(host);
+        }
+        return refuse('not_allowed');
+      }
       if (!WEB_PORTS.includes(port)) return refuse('port');
     }
     const o: DialOpts = { ...asker, signal, ...(isLocal ? { localEndpoint: local } : {}) };

@@ -2340,7 +2340,7 @@
       }
     },
     "ExtensionLocalServer": {
-      "description": "A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads.",
+      "description": "A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -2354,8 +2354,7 @@
         "readPaths",
         "writePaths",
         "secrets",
-        "more",
-        "unsupported"
+        "more"
       ],
       "properties": {
         "kind": { "const": "local_server" },
@@ -2369,7 +2368,21 @@
         "writePaths": { "type": "array", "items": { "type": "string" } },
         "secrets": { "type": "array", "items": { "type": "string" } },
         "more": { "type": "array", "items": { "type": "string" } },
-        "unsupported": { "$ref": "#/$defs/ExtensionNotBuilt" }
+        "unsupported": { "$ref": "#/$defs/ExtensionNotBuilt" },
+        "cannot": { "type": "string" },
+        "added": { "$ref": "#/$defs/ExtensionServerAdded" }
+      }
+    },
+    "ExtensionServerAdded": {
+      "description": "`older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "older", "hosts", "refused"],
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "older": { "type": "boolean" },
+        "hosts": { "type": "array", "items": { "type": "string" } },
+        "refused": { "type": "array", "items": { "type": "string" } }
       }
     },
     "ExtensionRemoteServer": {

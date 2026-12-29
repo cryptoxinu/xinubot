@@ -129,7 +129,7 @@ export class Reach {
     const its = idsOf([...definition.readPaths, ...definition.writePaths]);
     const writeRoots = definition.writePaths.map((p) => at(p, 'write'));
     return {
-      ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, definition },
+      ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, account: s.id, definition },
       hold: () => folders().hold(s.space, its, idsOf(definition.writePaths)),
       secrets: secretsOf(definition, c),
       readRoots: definition.readPaths.map((p) => at(p, 'read')),

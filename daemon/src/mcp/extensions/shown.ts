@@ -3,6 +3,7 @@ import type {
   ExtensionItem,
   ExtensionOff,
   ExtensionRepository,
+  ExtensionServerAdded,
   ExtensionShown,
   ExtensionUpdate,
   ExtensionVariable,
@@ -13,6 +14,9 @@ import { WORK } from '../../desk/work-open.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { settingsOf } from '../../skills/settings.ts';
 import { changeOf } from './plug-ins.ts';
+import { whyNotThere } from '../guest-start.ts';
+import { type Server, allServers } from '../rows.ts';
+import { serverText } from './trust.ts';
 import { type PlugIn, allPlugIns, isCurrent, reportOf } from './rows.ts';
 import { CONTAINERS, type TrustItem, type TrustReport } from './types.ts';
 
@@ -21,6 +25,25 @@ const MOST_DIFFERENCES = 300;
 
 /** Whether the owner has turned this skill on, at this digest. */
 type IsOn = (key: string, digest: string) => boolean;
+
+/** The connection of a server that came with a plug-in, by what the plug-in calls it. */
+type AddedAs = (name: string) => ExtensionServerAdded | undefined;
+function addedOf(all: readonly Server[], id: string, digest: string): AddedAs {
+  return (name) => {
+    const its = all.filter(
+      ({ definition: d, account }) =>
+        d.kind === 'local' && d.plugIn?.id === id && d.plugIn.server === name && account.state !== 'removing',
+    );
+    const [s] = its.toReversed();
+    if (s?.definition.kind !== 'local') return undefined;
+    const { networkHosts, plugIn } = s.definition;
+    // Until the newest is signed, the one before it works on.
+    return {
+      ...{ accountId: s.id, older: plugIn?.digest !== digest, hosts: networkHosts },
+      refused: s.refused ?? [],
+    };
+  };
+}
 
 /** `GET /extensions`: each plug-in once, as it is installed, or as it waits for the owner. */
 export function shownPlugIns(
@@ -34,6 +57,7 @@ export function shownPlugIns(
     const item = settings.get(key);
     return item?.trust === 'in_force' && item.value?.enabled === true && item.value.digest === digest;
   };
+  const servers = WORK.open ? allServers(r) : [];
   const open = new Map((proposals?.open(r, 'extension') ?? []).map((p) => [changeOf(p).id, p] as const));
   return [...new Set(all.map((p) => p.id))].flatMap((id): ExtensionShown[] => {
     const mine = all.filter((p) => p.id === id);
@@ -50,7 +74,7 @@ export function shownPlugIns(
         ...{ id, digest: one.digest, state: one.state, importId: one.importId, since: one.createdAt },
         ...(report === null
           ? { name: id, items: [], unsupported: [], skipped: [] }
-          : wordsOf(report, isOnNow, found)),
+          : wordsOf(report, isOnNow, addedOf(servers, id, one.digest), found)),
         ...(previous === undefined ? {} : { previousDigest: previous.digest }),
         ...(asked === undefined ? {} : { proposalId: asked.id }),
         ...(update === null ? {} : { update }),
@@ -66,12 +90,12 @@ function pinned({ url, commit, subdir }: ExtensionCommit): ExtensionRepository {
 }
 
 type Words = Omit<ExtensionShown, 'id' | 'digest' | 'state' | 'importId' | 'since'> & { files: number };
-function wordsOf(report: TrustReport, isOn: IsOn, found?: ExtensionOff['found']): Words {
+function wordsOf(report: TrustReport, isOn: IsOn, addedAs: AddedAs, found?: ExtensionOff['found']): Words {
   const { name, files, items, unsupported, skipped, git, variables } = report;
   const source = found === 'import_again' && git !== undefined ? pinned(git) : report.source;
   const { version, description, author, homepage, license } = report;
   return {
-    ...{ name, files, items: items.map((i) => itemOf(i, isOn)), unsupported, skipped },
+    ...{ name, files, items: items.map((i) => itemOf(i, isOn, addedAs)), unsupported, skipped },
     ...(version === undefined ? {} : { version }),
     ...(description === undefined ? {} : { description }),
     ...(author === undefined ? {} : { author }),
@@ -83,10 +107,19 @@ function wordsOf(report: TrustReport, isOn: IsOn, found?: ExtensionOff['found'])
     ...(variables === undefined ? {} : { variables: variablesOf(variables) }),
   };
 }
-function itemOf(i: TrustItem, isOn: IsOn): ExtensionItem {
+function itemOf(i: TrustItem, isOn: IsOn, addedAs: AddedAs): ExtensionItem {
   if (i.kind === 'skill') return { ...i, enabled: isOn(i.key, i.digest) };
   // What the apps say in the place of a switch.
   if (i.kind === 'script' && WORK.open) return i;
+  if (i.kind === 'local_server' && WORK.open) {
+    const cannot = whyNotThere(i.commandLine[0] ?? '');
+    const added = addedAs(i.name);
+    return {
+      ...{ ...i, text: serverText() },
+      ...(cannot === null ? {} : { cannot }),
+      ...(added === undefined ? {} : { added }),
+    };
+  }
   return i.kind === 'remote_server' ? i : { ...i, unsupported: { kind: 'not_built', lane: CONTAINERS } };
 }
 const variablesOf = (all: JsonObject): ExtensionVariable[] =>
@@ -106,7 +139,7 @@ function updateOf(
   const ids = next.items.map((i) => i.id);
   return {
     way: told?.source.kind === 'previous' ? 'back' : 'update',
-    ...{ proposalId: asked.id, importId, digest, ...wordsOf(next, now.isOn) },
+    ...{ proposalId: asked.id, importId, digest, ...wordsOf(next, now.isOn, () => undefined) },
     added: ids.filter((id) => !was.has(id)),
     changed: next.items.filter((i) => was.has(i.id) && was.get(i.id) !== JSON.stringify(i)).map((i) => i.id),
     gone: [...was.keys()].filter((id) => !ids.includes(id)),

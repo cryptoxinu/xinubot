@@ -69,6 +69,8 @@ function lab(
     log: { error: (what: string) => void told.push(what), info: () => undefined },
     proxy: () =>
       more.proxy ?? { issue: () => Promise.reject(new Error('no network')), revoke: () => undefined },
+    there: () => null,
+    onRefused: (s, host) => void told.push(`refused ${s} ${host}`),
     onChanged: (s) => void told.push(`changed ${s}`),
     onStopped: (s, why) => void told.push(`${why} ${s}`),
     audit: (s, what) => void told.push(`${what} ${s}`),
@@ -81,7 +83,7 @@ function lab(
         { isSecret, folder: { folderId: 'f', relPath: '' } },
       )[0]?.definition as LocalServer;
       return Promise.resolve({
-        ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },
+        ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', account: 'acc_1', definition },
         ...{ owner: { layers: [], data: join(root, 'data') } },
         hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
         ...about,

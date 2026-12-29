@@ -724,6 +724,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ExtensionNotBuilt": ExtensionNotBuilt.self,
   "ExtensionScript": ExtensionScript.self,
   "ExtensionLocalServer": ExtensionLocalServer.self,
+  "ExtensionServerAdded": ExtensionServerAdded.self,
   "ExtensionRemoteServer": ExtensionRemoteServer.self,
   "ExtensionUnsupported": ExtensionUnsupported.self,
   "ExtensionSkipped": ExtensionSkipped.self,

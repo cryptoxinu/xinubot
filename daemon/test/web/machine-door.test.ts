@@ -130,6 +130,18 @@ test('shell.guest_hosts: a job reaches the hosts of its project and no other, an
   assert.equal(await status(next, job, 'site.example:443'), 407);
 });
 
+test('shell.guest_refused: a server of a plug-in is told of by each place once that it may not reach', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const refused: string[] = [];
+  const job = await x.proxy.issueToWork({ hosts: ['site.example'], refused: (host) => refused.push(host) });
+  const status = async (to: string): Promise<number> => (await tunnel(t, x.socket, job, to)).status;
+  for (const to of ['other.example:443', 'other.example:443', 'third.example:443'])
+    assert.equal(await status(to), 403);
+  assert.equal(await status('site.example:443'), 200);
+  assert.deepEqual(refused, ['other.example', 'third.example']);
+});
+
 test('relay.no_port: what a crash left in its place goes, and what is no socket stays and stops it', async (t) => {
   const x = lab(t);
   writeFileSync(x.socket, 'a file of somebody');

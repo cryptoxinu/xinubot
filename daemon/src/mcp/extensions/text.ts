@@ -143,7 +143,12 @@ export function installText(
         : 'Programs of its skills. They do not run before the bot has a Mac of its own:',
       of('script'),
     ),
-    ...list('Programs with tools. They do not run yet:', of('local_server')),
+    ...list(
+      WORK.open
+        ? "Programs with tools. Each runs in the bot's own Mac alone, once you add its tools by a signature of its own:"
+        : 'Programs with tools. They do not run yet:',
+      of('local_server'),
+    ),
     ...list('Servers on the web. This connects none of them:', of('remote_server')),
     ...list(
       'Values that you would fill in. Nothing asks for them yet:',

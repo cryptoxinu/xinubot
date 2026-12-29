@@ -4175,7 +4175,7 @@ public struct ExtensionScript: Codable, Sendable, Equatable {
   }
 }
 
-/// A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads.
+/// A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has.
 public struct ExtensionLocalServer: Codable, Sendable, Equatable {
   public let kind: String
   public var id: String
@@ -4188,9 +4188,11 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
   public var writePaths: [String]
   public var secrets: [String]
   public var more: [String]
-  public var unsupported: ExtensionNotBuilt
+  public var unsupported: ExtensionNotBuilt?
+  public var cannot: String?
+  public var added: ExtensionServerAdded?
 
-  public init(id: String, text: String, name: String, commandLine: [String], hosts: [String], readPaths: [String], writePaths: [String], secrets: [String], more: [String], unsupported: ExtensionNotBuilt) {
+  public init(id: String, text: String, name: String, commandLine: [String], hosts: [String], readPaths: [String], writePaths: [String], secrets: [String], more: [String], unsupported: ExtensionNotBuilt? = nil, cannot: String? = nil, added: ExtensionServerAdded? = nil) {
     self.kind = "local_server"
     self.id = id
     self.text = text
@@ -4203,10 +4205,12 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
     self.secrets = secrets
     self.more = more
     self.unsupported = unsupported
+    self.cannot = cannot
+    self.added = added
   }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, id, text, state, name, commandLine, hosts, readPaths, writePaths, secrets, more, unsupported
+    case kind, id, text, state, name, commandLine, hosts, readPaths, writePaths, secrets, more, unsupported, cannot, added
   }
 
   public init(from decoder: any Decoder) throws {
@@ -4224,7 +4228,24 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
     self.writePaths = try values.decode([String].self, forKey: .writePaths)
     self.secrets = try values.decode([String].self, forKey: .secrets)
     self.more = try values.decode([String].self, forKey: .more)
-    self.unsupported = try values.decode(ExtensionNotBuilt.self, forKey: .unsupported)
+    self.unsupported = try values.decodeIfPresent(ExtensionNotBuilt.self, forKey: .unsupported)
+    self.cannot = try values.decodeIfPresent(String.self, forKey: .cannot)
+    self.added = try values.decodeIfPresent(ExtensionServerAdded.self, forKey: .added)
+  }
+}
+
+/// `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not.
+public struct ExtensionServerAdded: Codable, Sendable, Equatable {
+  public var accountId: AccountId
+  public var older: Bool
+  public var hosts: [String]
+  public var refused: [String]
+
+  public init(accountId: AccountId, older: Bool, hosts: [String], refused: [String]) {
+    self.accountId = accountId
+    self.older = older
+    self.hosts = hosts
+    self.refused = refused
   }
 }
 

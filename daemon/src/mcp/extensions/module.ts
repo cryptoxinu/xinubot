@@ -16,6 +16,7 @@ import type { Store } from '../../store/index.ts';
 import type { Folders } from '../../tools/paths/folders.ts';
 import { Http } from '../../web/http.ts';
 import { ServerIds } from '../begin.ts';
+import type { PlugInServers } from '../from-plug-in.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
 import { requireNoKey } from './git/address.ts';
 import { GitFetcher } from './git/fetch.ts';
@@ -75,6 +76,13 @@ function blobOf(body: JsonObject): string | null {
   return files?.kind === 'archive' ? files.blob : null;
 }
 
+declare module '../../host.ts' {
+  interface PortMap {
+    /** The servers that came with the plug-ins that are installed (R-729). */
+    plugInServers: PlugInServers;
+  }
+}
+
 /** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
 export function extensionsModule(o: {
   /** The data folder. */
@@ -90,6 +98,7 @@ export function extensionsModule(o: {
     core: false,
     // Only what is always there. The others can be off, and Xinu Bot starts without them: what needs one says so.
     requires: ['policy', 'audit', 'quotas', 'redactor', 'blobs'],
+    wants: ['mcpHub'],
     wire(h) {
       const store = (): Store => h.store;
       const folders = (): Folders => h.optional('folders') ?? notNow('folders');
@@ -104,6 +113,7 @@ export function extensionsModule(o: {
         ...{ blobs: () => h.port('blobs'), folders },
         ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
         clean,
+        disconnect: (t, id) => h.optional('mcpHub')?.withoutPlugIn(t, id),
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
         git: new GitFetcher(
           new Http({
@@ -114,6 +124,7 @@ export function extensionsModule(o: {
         ),
       });
       plugIns = made;
+      h.provide('plugInServers', made);
       const importer: Importer = {
         kind: 'extension',
         // It can wait for a server on the web.

@@ -4409,7 +4409,7 @@ export interface ExtensionScript {
   unsupported?: ExtensionNotBuilt;
 }
 
-/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
+/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. Without `unsupported` the owner can add its tools, and it runs in the bot's own Mac alone (R-729). `cannot`: why it cannot run there. `added`: the connection that it has. */
 export interface ExtensionLocalServer {
   kind: "local_server";
   id: string;
@@ -4422,7 +4422,17 @@ export interface ExtensionLocalServer {
   writePaths: string[];
   secrets: string[];
   more: string[];
-  unsupported: ExtensionNotBuilt;
+  unsupported?: ExtensionNotBuilt;
+  cannot?: string;
+  added?: ExtensionServerAdded;
+}
+
+/** `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not. */
+export interface ExtensionServerAdded {
+  accountId: AccountId;
+  older: boolean;
+  hosts: string[];
+  refused: string[];
 }
 
 /** A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value. */
@@ -9134,6 +9144,7 @@ export interface ReceivedTypes {
   "ExtensionNotBuilt": ExtensionNotBuilt;
   "ExtensionScript": ExtensionScript;
   "ExtensionLocalServer": ExtensionLocalServer;
+  "ExtensionServerAdded": ExtensionServerAdded;
   "ExtensionRemoteServer": ExtensionRemoteServer;
   "ExtensionUnsupported": ExtensionUnsupported;
   "ExtensionSkipped": ExtensionSkipped;

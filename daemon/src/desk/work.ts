@@ -8,7 +8,7 @@ import type { NewId } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { MachineProxy } from '../web/egress/proxy.ts';
+import type { MachineProxy, WorkRequest } from '../web/egress/proxy.ts';
 import { askGuest } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
 import {
@@ -64,6 +64,29 @@ export interface WorkAsk {
   hears?: boolean;
   agent?: 'codex' | 'claude';
 }
+/** A program that stays there and is talked to: a server that came with a plug-in (R-729). */
+export interface ServerAsk {
+  space: string;
+  /** The folder of this server alone. It stays there between its starts. */
+  folder: string;
+  hosts: readonly string[];
+  argv: string[];
+  /** What it reads first. It can hold secrets, so it is in no argument, no row and no log. */
+  first: Uint8Array;
+  /** Its files are of strangers and come for the first time, so a copy of that Mac is made before. */
+  isNew: boolean;
+  /** Lays its files there, once that Mac is awake. */
+  brings: (attempt: number) => Promise<void>;
+  refused: (host: string) => void;
+  /** That Mac goes away under it, or everything is paused. */
+  onLost: () => void;
+}
+/** One that runs. */
+export interface ServerJob {
+  look(from: number): Promise<VmJobSeen>;
+  say(data: Uint8Array): Promise<void>;
+  end(): Promise<void>;
+}
 export interface Going {
   signal: AbortSignal;
   progress(line: string): void;
@@ -89,6 +112,8 @@ export class MacWork {
   readonly #ways = new Set<string>();
   #timer: { cancel(): void } | null = null;
   #unhold: (() => void) | null = null;
+  /** The servers of plug-ins that run, by their job. They have no row, since each ends with this daemon. */
+  readonly #servers = new Map<string, { attempt: number; onLost: () => void }>();
   /** The guest that was told to stay when this daemon ends. */
   #staysIn: number | null = null;
   #isClosed = false;
@@ -110,6 +135,7 @@ export class MacWork {
     this.#timer?.cancel();
     this.#unhold?.();
     for (const id of this.#waiting.keys()) this.#wake(id);
+    for (const { onLost } of [...this.#servers.values()]) onLost();
   }
 
   /**
@@ -160,18 +186,73 @@ export class MacWork {
         'host_busy',
         `${MOST_JOBS} things run in the bot's Mac already. Stop one, or wait for one`,
       );
+    await this.#opens(attempt, a.project.id);
+    g.signal.throwIfAborted();
+    return this.#begin(a, attempt);
+  }
+  /** Before each start: whatever is not named here ends there, and its folder goes. */
+  async #opens(attempt: number, folder: string): Promise<void> {
     const { closed } = await askGuest(this.#p.helper(), 'vm.work_begin', {
       attempt,
-      jobs: going.map((j) => j.id),
-      projects: [...new Set([a.project.id, ...this.rows.projects()])].slice(0, 500),
+      jobs: [...this.rows.going().map((j) => j.id), ...this.#servers.keys()],
+      projects: [...new Set([folder, ...this.rows.servers(), ...this.rows.projects()])].slice(0, 500),
     });
     if (!closed)
       throw new XinuError(
         'sandbox_unavailable',
         "the place for work in the bot's Mac is not closed as it should be, so nothing runs there",
       );
-    g.signal.throwIfAborted();
-    return this.#begin(a, attempt);
+  }
+
+  /** Starts a server of a plug-in. It ends with `end`, with its Mac, at a Pause and with this daemon. */
+  async serve(a: ServerAsk, signal: AbortSignal): Promise<ServerJob> {
+    const letGo = this.#p.life().hold();
+    try {
+      const { attempt } = await this.ready(a.space, { signal, progress: () => undefined }, a.isNew);
+      const mine = this.#line.then(() => this.#serves(a, attempt, signal));
+      this.#line = mine.catch(() => undefined);
+      return await mine;
+    } finally {
+      letGo();
+    }
+  }
+  async #serves(a: ServerAsk, attempt: number, signal: AbortSignal): Promise<ServerJob> {
+    signal.throwIfAborted();
+    await this.#opens(attempt, a.folder);
+    await a.brings(attempt);
+    signal.throwIfAborted();
+    const job = this.#p.newId('djb');
+    const way = await this.#wayTo({ hosts: a.hosts, refused: a.refused });
+    this.#servers.set(job, { attempt, onLost: a.onLost });
+    this.#holdMac();
+    const end = async (): Promise<void> => {
+      if (!this.#servers.delete(job)) return;
+      if (way !== null) this.#p.ways()?.revoke(way.id);
+      this.#rest();
+      if (this.#p.life().attempt?.id !== attempt) return;
+      try {
+        await askGuest(this.#p.helper(), 'vm.job_end', { attempt, job });
+      } catch (error) {
+        // The next `vm.work_begin` does not name it, and that ends it as well.
+        this.#p.log().error('desk.server_end', error, { job });
+      }
+    };
+    try {
+      await this.#send({
+        ...{ attempt, job, project: a.folder, argv: a.argv, talks: true },
+        ...{ seconds: 60 * MOST_MINUTES, diskBytes: DISK_BYTES },
+        ...(way === null ? {} : { way: { username: way.username, password: way.password } }),
+      });
+      await this.#say(attempt, job, a.first, false);
+    } catch (error) {
+      await end();
+      throw error;
+    }
+    return {
+      look: (from) => this.#seen({ attempt, id: job }, from, MOST_OUTPUT),
+      say: (data) => this.#say(attempt, job, data, false),
+      end,
+    };
   }
 
   async #begin(a: WorkAsk, attempt: number): Promise<WorkJob> {
@@ -269,7 +350,7 @@ export class MacWork {
     const raw = Buffer.from(data, 'base64');
     return { text: plain(raw), from, next: from + raw.byteLength, bytes };
   }
-  #seen(j: WorkJob, from: number, most: number): Promise<VmJobSeen> {
+  #seen(j: Pick<WorkJob, 'attempt' | 'id'>, from: number, most: number): Promise<VmJobSeen> {
     const { attempt, state } = this.#p.life();
     if (attempt?.id !== j.attempt) throw new XinuError('not_found', "its output went with the bot's Mac");
     if (state !== 'awake') throw new XinuError('node_offline', "the bot's Mac stands still now");
@@ -296,6 +377,7 @@ export class MacWork {
   /** At a Pause the guest stands still or goes, and nothing in it goes on after that by itself (rule 47). */
   pauseAll(): void {
     for (const j of this.rows.going()) void this.stop(j.id, 'paused', false);
+    for (const { onLost } of [...this.#servers.values()]) onLost();
   }
 
   #over(j: WorkJob, e: JobEnd, isSilent = false): void {
@@ -362,12 +444,14 @@ export class MacWork {
 
   // -- Its way out, and the Mac around it
 
-  async #wayFor(a: WorkAsk): Promise<Awaited<ReturnType<Ways['issueToWork']>> | null> {
-    const { hosts } = a.project;
-    if (hosts.length === 0) return null;
+  #wayFor(a: WorkAsk): Promise<Awaited<ReturnType<Ways['issueToWork']>> | null> {
+    return this.#wayTo({ runId: a.runId, hosts: a.project.hosts });
+  }
+  async #wayTo(s: WorkRequest): Promise<Awaited<ReturnType<Ways['issueToWork']>> | null> {
+    if (s.hosts.length === 0 && s.refused === undefined) return null;
     const ways = this.#p.ways();
     if (ways === null) throw new XinuError('tool_failed', 'the way to the web is not open');
-    return ways.issueToWork({ runId: a.runId, hosts });
+    return ways.issueToWork(s);
   }
   /** After a start of the daemon: the job holds its credential still. */
   async #goOn(j: WorkJob): Promise<void> {
@@ -385,11 +469,16 @@ export class MacWork {
   }
   #rest(): void {
     if (this.rows.going().length > 0) return;
+    // For these alone the guest does not stay without a daemon.
+    this.#staysNot();
+    if (this.#servers.size > 0) return;
+    this.#unhold?.();
+    this.#unhold = null;
+  }
+  #staysNot(): void {
     const { attempt } = this.#p.life();
     if (attempt !== null && attempt.id === this.#staysIn) void this.#stay(attempt.id, 0);
     this.#staysIn = null;
-    this.#unhold?.();
-    this.#unhold = null;
   }
   /** Said once for each guest, and once more by the next daemon: that ends the time that the last one had left it. */
   async #stays(attempt: number): Promise<void> {

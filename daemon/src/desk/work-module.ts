@@ -13,6 +13,7 @@ import { WorkAgent, type AgentParts } from './work-agent.ts';
 import { WorkHands } from './work-hands.ts';
 import { WORK } from './work-open.ts';
 import { mountOnce } from './work-routes.ts';
+import { type ServersThere, WorkServers } from './work-servers.ts';
 import { endedWords } from './work-words.ts';
 import { MacWork } from './work.ts';
 
@@ -20,6 +21,8 @@ declare module '../host.ts' {
   interface PortMap {
     /** Programs in the account for work of the bot's own Mac (L60c). */
     ownMacWork: MacWork;
+    /** Runs the servers that came with plug-ins there (R-729). Not there before the switch. */
+    macServers: ServersThere;
   }
 }
 
@@ -70,6 +73,8 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
         allowance: () => h.optional('downloads'),
         room: () => h.port('quotas').assertRoom('files'),
       });
+      if (isOpen)
+        h.provide('macServers', new WorkServers({ clock: h.clock, log: () => h.log, work: made, hands }));
       const agent = new WorkAgent({
         ...{ folder: o.folder, work: made, hands },
         ...(o.program === undefined ? {} : { program: o.program }),
