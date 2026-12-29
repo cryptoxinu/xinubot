@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
+import { putCall } from './support/before-0292.ts';
 
 const all = (db: DatabaseSync, sql: string): Record<string, unknown>[] =>
   db
@@ -123,5 +125,60 @@ test('calls.migration_late: a home that has every later migration and not this o
     assert.ok(allowed(db, 'kind').includes('call'));
     assert.deepEqual(all(db, 'SELECT * FROM calls'), []);
     assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+  });
+});
+
+test('calls.migration_ends: a home that had calls before opens with each of them, and only then knows the two new ends', (t) => {
+  const shipped = shippedMigrations();
+  const mine = shipped.findIndex((m) => m.version === 292);
+  // Homes have run it. If it differs by one letter, none of them starts any more.
+  assert.equal(
+    createHash('sha256')
+      .update(shipped.find((m) => m.version === 110)?.sql ?? '')
+      .digest('hex'),
+    'ef4732c0032559275463b3e26aa46d79599443b952993ee79580b1021b6df0ec',
+  );
+  const around = (db: DatabaseSync): unknown[] => [
+    all(db, 'SELECT rowid AS at, * FROM calls ORDER BY rowid'),
+    all(db, 'PRAGMA table_xinfo(calls)'),
+    all(db, 'PRAGMA foreign_key_list(calls)'),
+    all(
+      db,
+      `SELECT type, name, sql FROM sqlite_schema WHERE tbl_name = 'calls' AND type IN ('index', 'trigger') ORDER BY name`,
+    ),
+  ];
+  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  const thread = old.thread();
+  const ends = [null, 'done', 'busy', 'no_answer', 'failed', 'not_called', 'closed', 'unknown'];
+  const states = 'preparing offered signed checked dialling connected done failed unknown closed'.split(' ');
+  const before = old.raw((db) => {
+    let n = 0;
+    for (const state of states)
+      for (const outcome of ends) {
+        n += 1;
+        // Not in the order of the ids, so that the order of the rows is seen to be kept for itself.
+        putCall(db, (n * 37) % 1009, { thread, state, outcome, dialled: states.indexOf(state) > 3 });
+      }
+    db.exec('DELETE FROM calls WHERE rowid % 11 = 0');
+    for (const end of ['cut', 'voicemail'])
+      assert.throws(() => putCall(db, 5000, { thread, state: 'done', outcome: end, dialled: true }), /CHECK/);
+    return around(db);
+  });
+  assert.ok((before[0] as unknown[]).length > 70);
+
+  tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) }).raw((db) => {
+    assert.deepEqual(around(db), before);
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+    assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    assert.deepEqual(all(db, "SELECT name FROM sqlite_schema WHERE sql LIKE '%calls_next%'"), []);
+    // A call that was dialled before is still never dialled again.
+    for (const change of ['dialling_at = NULL', 'dialling_at = 9', "state = 'signed'"])
+      assert.throws(() => db.exec(`UPDATE calls SET ${change} WHERE state = 'done'`), /was dialled/, change);
+    for (const [i, end] of ['cut', 'voicemail'].entries())
+      putCall(db, 5000 + i, { thread, state: 'done', outcome: end, dialled: true });
+    assert.throws(
+      () => putCall(db, 6000, { thread, state: 'done', outcome: 'something', dialled: true }),
+      /CHECK/,
+    );
   });
 });

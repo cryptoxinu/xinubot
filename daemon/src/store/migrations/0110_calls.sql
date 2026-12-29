@@ -62,8 +62,7 @@ CREATE TABLE calls (
   dialling_at INTEGER,
   service_id TEXT,
   reservation_id TEXT,
-  outcome TEXT CHECK (outcome IN (
-    'done', 'cut', 'voicemail', 'busy', 'no_answer', 'failed', 'not_called', 'closed', 'unknown')),
+  outcome TEXT CHECK (outcome IN ('done', 'busy', 'no_answer', 'failed', 'not_called', 'closed', 'unknown')),
   seconds INTEGER,
   cost_micro INTEGER,
   look_ups INTEGER NOT NULL DEFAULT 0,
