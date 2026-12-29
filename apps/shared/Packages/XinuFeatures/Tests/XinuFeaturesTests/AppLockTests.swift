@@ -234,7 +234,12 @@ import XinuVerify
 
   @Test func noEmptyTalkIsLeftWhereTheFaceWasNotShown() async throws {
     let it = try await scene(.talks)
-    let id = try #require(try await first("poppy", it.workspace))
+    var rosters = it.workspace.store.observeRoster().makeAsyncIterator()
+    var talk: ThreadId?
+    while talk == nil, let now = await rosters.next() {
+      talk = now.threads.first { $0.thread.bot == "poppy" }?.id
+    }
+    let id = try #require(talk)
     let model = ThreadModel(id, workspace: it.workspace)
     let task = Task { await model.follow() }
     defer { task.cancel() }
