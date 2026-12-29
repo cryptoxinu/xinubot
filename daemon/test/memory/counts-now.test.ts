@@ -210,7 +210,15 @@ test('settled.own_health: what holds one at a time counts at once when the owner
   // One line tells it, with an undo.
   const [line] = s.notices();
   s.store.tx((tx) => unsettle(tx, s.ledger, line?.id ?? ''));
-  assert.equal(one(s, 'Ines Okoro').validTo, null);
+  // Undo restores a copy alongside the replacement. The original stays in the history.
+  assert.deepEqual(
+    s
+      .facts('valid_to IS NULL')
+      .map((f) => f.value)
+      .sort(),
+    ['Dr Hollander', 'Ines Okoro'],
+  );
+  assert.equal(s.cards().length, 1);
 
   const weighs = (value: string, more: JsonObject = {}): JsonObject => grave('weight', value, more);
   const w = await lab(
