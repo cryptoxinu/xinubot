@@ -38,10 +38,12 @@ async function played(t: TestContext) {
     zone: ZONE,
   });
   const { d } = x;
-  assert.equal(await d.host.need('ways'), 'ready', d.lines.slice(-8).join(''));
+  const path = '/ways?space=personal';
+  const opened = await d.phone.raw('GET', path);
+  assert.equal(opened.status, 200, 'The paired phone can open GET /ways');
+  assert.ok(opened.signed);
   const latest = (): string => d.lines.slice(-8).join('');
-  const page = async (): Promise<WaysAnswer> =>
-    (await d.phone.call('GET', '/ways?space=personal')) as unknown as WaysAnswer;
+  const page = async (): Promise<WaysAnswer> => (await d.phone.call('GET', path)) as unknown as WaysAnswer;
   const act = (body: JsonObject): Promise<JsonObject> =>
     d.phone.change('POST', '/ways', { space: 'personal', ...body });
   /** The bot proposes a meeting, and the owner signs the card or puts it away. */

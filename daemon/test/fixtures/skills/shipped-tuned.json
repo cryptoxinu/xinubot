@@ -618,5 +618,121 @@
   {
     "say": "show me where the shed key is",
     "find": null
+  },
+  {
+    "say": "a short overview when I get up please",
+    "find": "morning-card"
+  },
+  {
+    "say": "every morning tell me what counts today",
+    "find": "morning-card"
+  },
+  {
+    "say": "what do I have to know about today",
+    "find": "morning-card"
+  },
+  {
+    "say": "make me a daily briefing at breakfast",
+    "find": "morning-card"
+  },
+  {
+    "say": "my jottings from the call, sort out who does what",
+    "find": "notes-to-actions"
+  },
+  {
+    "say": "get the to-dos out of this protocol",
+    "find": "notes-to-actions"
+  },
+  {
+    "say": "list the decisions from the board minutes",
+    "find": "notes-to-actions"
+  },
+  {
+    "say": "make tasks from what we said in the workshop",
+    "find": "notes-to-actions"
+  },
+  {
+    "say": "I need a new vacuum cleaner, which one",
+    "find": "compare-and-buy"
+  },
+  {
+    "say": "is 300 a good price for this chair",
+    "find": "compare-and-buy"
+  },
+  {
+    "say": "look for a cheaper offer of the same bike",
+    "find": "compare-and-buy"
+  },
+  {
+    "say": "help me choose between these two phones",
+    "find": "compare-and-buy"
+  },
+  {
+    "say": "we want to go to the sea for a week in august",
+    "find": "trip-planning"
+  },
+  {
+    "say": "make a plan for four days in rome",
+    "find": "trip-planning"
+  },
+  {
+    "say": "help me organise our honeymoon trip",
+    "find": "trip-planning"
+  },
+  {
+    "say": "work out a route through scotland for us",
+    "find": "trip-planning"
+  },
+  {
+    "say": "my phone number is on some address site, make it go away",
+    "find": "data-sellers"
+  },
+  {
+    "say": "those data brokers should delete what they have on me",
+    "find": "data-sellers"
+  },
+  {
+    "say": "remove me from people search pages",
+    "find": "data-sellers"
+  },
+  {
+    "say": "stop companies from selling my address",
+    "find": "data-sellers"
+  },
+  {
+    "say": "you cost me a lot lately, how come",
+    "find": "use-and-health"
+  },
+  {
+    "say": "did something break on your end last night",
+    "find": "use-and-health"
+  },
+  {
+    "say": "the nightly job did not come, what happened to it",
+    "find": "use-and-health"
+  },
+  {
+    "say": "where does all my credit go",
+    "find": "use-and-health"
+  },
+  {
+    "say": "learn from this article how to do my invoices",
+    "find": "learn-from-a-page"
+  },
+  {
+    "say": "read the manual I gave you and do it like that from now on",
+    "find": "learn-from-a-page"
+  },
+  {
+    "say": "take over the method from this chapter",
+    "find": "learn-from-a-page"
+  },
+  {
+    "say": "work the way this guide describes",
+    "find": "learn-from-a-page"
+  },
+  {
+    "say": "/learn garden.example/watering",
+    "find": "learn-from-a-page"
   }
 ]
