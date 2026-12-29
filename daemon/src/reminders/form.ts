@@ -66,7 +66,9 @@ export type ReminderChange =
   | { end: 'occurrence' | 'all' }
   | { done: true }
   /** One that its condition kept away comes all the same. */
-  | { anyway: true };
+  | { anyway: true }
+  /** The owner's yes to a real alarm that a bot thought of (R-641). */
+  | { alarm: true };
 
 /** What code makes of a sentence with every word of it accounted for. */
 export type Reading =

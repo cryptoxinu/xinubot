@@ -281,6 +281,22 @@ function txOf(o: Open): Tx {
   return t;
 }
 
+/** For a copy that nobody else has open: takes content out of it as a purge does. No event is written and nothing cleaned. */
+export function inCopy<T>(db: SqlDriver, fn: (t: Tx) => T): T {
+  const refuse = (): never => fail('unsupported', 'a copy is only emptied');
+  const o: Open = {
+    ...{ db, clock: { now: () => 0, elapsed: () => 0, setTimer: refuse } },
+    redactor: { redact: refuse, redactJson: refuse, withoutWithheld: refuse, forget: refuse } as never,
+    ...{ newId: refuse, events: [], states: [], inboxTouched: false, afterCommit: [], afterRollback: [] },
+    ...{ live: true, reading: false },
+  };
+  try {
+    return db.transaction(() => fn(txOf(o)));
+  } finally {
+    o.live = false;
+  }
+}
+
 class SqliteStore implements OpenedStore {
   readonly #db: SqlDriver;
   readonly #o: StoreOptions;

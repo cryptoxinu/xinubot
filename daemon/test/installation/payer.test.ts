@@ -19,7 +19,7 @@ const mine = async (d: WholeDaemon): Promise<ModelSignIn> =>
 /** Whether anything of the person may go there now. */
 const mayAnswer = (d: WholeDaemon): boolean =>
   d.host.port('allowedChain')([{ provider: 'fake', model: 'main', profile: ACCOUNT }], {
-    ...{ spaces: ['personal'], dataClass: 'personal', private: false },
+    ...{ spaces: ['personal'], dataClass: 'personal', private: false, health: false },
   }).length === 1;
 const allow = (d: WholeDaemon, more: Record<string, string> = {}) =>
   d.phone.change('POST', '/models/allow', { profile: ACCOUNT, spaces: ['personal'], ...more });

@@ -27,6 +27,8 @@ interface Kept {
   rev: string;
   at: number;
   state: AlarmReport['state'];
+  /** No usual notice of this phone stands behind it. */
+  bare?: boolean;
 }
 
 /** A device that sets the usual reminders, as the app does in a wake. */
@@ -77,6 +79,8 @@ export class AlarmPhone extends HoldingDevice {
   can: AlarmStateRequest['can'] = 'allowed';
   /** Whether the notice extension can read the list of the system. */
   canRead = true;
+  /** Whether the system takes the usual notices of this phone. */
+  hasNotices = true;
   /** What the system says to the next alarms. */
   takes: true | 'limit' | 'failed' = true;
   /** Every alarm that was ever set. */
@@ -92,15 +96,18 @@ export class AlarmPhone extends HoldingDevice {
   #compare(): void {
     for (const [id, k] of this.record) {
       if (k.state !== 'setting' && k.state !== 'set') continue;
-      if (this.system.has(id)) k.state = 'set';
+      // Without the permission none has rung, whatever the system says.
+      if (this.can !== 'allowed') k.state = 'gone';
+      else if (this.system.has(id)) k.state = 'set';
       else k.state = k.state === 'set' && k.at <= this.now() ? 'rang' : 'gone';
     }
   }
   statement(): AlarmStateRequest {
     this.#compare();
     this.n = Math.max(this.now(), this.n + 1);
-    const alarms = [...this.record].map(([firingId, { command, rev, state }]) => ({
+    const alarms = [...this.record].map(([firingId, { command, rev, state, bare }]) => ({
       ...{ firingId, command, rev, state },
+      ...(state === 'set' && bare === true ? { bare } : {}),
       ...(state === 'refused' ? { reason: 'limit' as const } : {}),
     }));
     return {
@@ -139,12 +146,18 @@ export class AlarmPhone extends HoldingDevice {
         return this.can === 'allowed' && k?.state === 'set' && k.rev === rev && !going.has(firingId);
       };
       await this.list(isAlarm);
+      for (const [id, k] of this.record) {
+        if (k.state !== 'set') {
+          // The usual one is back. After its time only this is left.
+          if (k.at > this.now()) this.net.delete(id);
+        } else this.#putNet(id, k);
+      }
       at('listed');
       for (const { firingId, command } of clear) {
         if (!this.isNew(firingId, command)) continue;
         this.#take(firingId);
         const k = this.record.get(firingId);
-        if (k !== undefined) Object.assign(k, { command, state: 'gone' });
+        if (k !== undefined) Object.assign(k, { command, state: k.at > this.now() ? 'gone' : 'stopped' });
         this.known = Math.max(this.known, command);
       }
       at('cleared');
@@ -164,7 +177,7 @@ export class AlarmPhone extends HoldingDevice {
         at('set');
         kept.state = 'set';
         at('kept');
-        this.net.set(firingId, due + NET_MS);
+        this.#putNet(firingId, kept);
         this.notices.delete(firingId);
         at('swapped');
       }
@@ -174,6 +187,11 @@ export class AlarmPhone extends HoldingDevice {
     } catch (e) {
       if (!(e instanceof Killed)) throw e;
     }
+  }
+  #putNet(firingId: string, k: Kept): void {
+    k.bare = !this.hasNotices;
+    if (this.hasNotices) this.net.set(firingId, k.at + NET_MS);
+    else this.net.delete(firingId);
   }
   #take(firingId: string): void {
     this.system.delete(firingId);
@@ -200,7 +218,8 @@ export class AlarmPhone extends HoldingDevice {
   isLoud(firingId: string, body: PushBody, level: string): boolean {
     if (level === 'passive') return false;
     const k = this.record.get(firingId);
-    if (k === undefined || k.command < (body.alarm ?? 0) || k.at > this.now()) return true;
+    if (k === undefined || k.command !== body.alarm || k.at > this.now()) return true;
+    if (k.state === 'set' && k.bare === true) return true;
     if (k.state === 'setting') return !(this.canRead && this.system.has(firingId));
     return !['set', 'rang', 'stopped'].includes(k.state);
   }

@@ -148,6 +148,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   house_state: { value: DEVICE },
   house_log: { value_from: DEVICE, value_to: DEVICE, cause: 'the id of who did it' },
   house_days: { counts: DEVICE, meter_sum: DEVICE },
+  health_days: { value: 'a number that the phone counted, where no text can be' },
 };
 
 const namesIn = (

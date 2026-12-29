@@ -628,6 +628,20 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerPlace": {
+      "description": "For one question of the owner the phone that signs may say roughly where it is (R-589). It holds for this phone until it is taken back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "owner_place" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 }
+      }
+    },
     "OwnerHouseAct": {
       "description": "One act that opens a way or lets something heat (R-477): this part, this value, once, within 30 seconds of at. at and expiresAt are in the time of the daemon. name is what the owner read: the daemon refuses it when the part has another name by then. The program that speaks with the device checks all of it once more.",
       "type": "object",
@@ -774,6 +788,27 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "url": { "type": "string", "maxLength": 256 },
         "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
+      }
+    },
+    "OwnerHealthKinds": {
+      "description": "Which numbers a day the phone may read of Apple Health and send to the owner's own host (R-642). Another list is a new body. from: the owner asks for the days since then once more, although they were deleted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "revision", "kinds"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "health_kinds" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "kinds": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["steps", "sleep", "pulse", "training"] },
+          "maxItems": 4
+        },
+        "from": { "type": "string", "maxLength": 10 }
       }
     },
     "OwnerTakeover": {
@@ -1623,10 +1658,12 @@
         { "$ref": "#/$defs/OwnerHouseCamera" },
         { "$ref": "#/$defs/OwnerHouseCameraSound" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
+        { "$ref": "#/$defs/OwnerHealthKinds" },
         { "$ref": "#/$defs/OwnerSiteFill" },
         { "$ref": "#/$defs/OwnerCodeSource" },
         { "$ref": "#/$defs/OwnerTakeover" },
         { "$ref": "#/$defs/OwnerExport" },
+        { "$ref": "#/$defs/OwnerPlace" },
         { "$ref": "#/$defs/OwnerRestart" },
         { "$ref": "#/$defs/OwnerVaultSetup" },
         { "$ref": "#/$defs/OwnerVaultChoice" },

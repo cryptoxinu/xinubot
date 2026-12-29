@@ -246,13 +246,14 @@ test('apart.purge: the search before a purge names no permission of another devi
         .all([id])
         .map((d) => `mdr:${String(d['id'])}`),
     ]);
-  // Of a kind that nobody knows, only a device from which nothing is kept is told.
-  const refs = [...of(mine), ...of(shared), 'xyz_1'];
-  assert.equal(refs.length, 7);
+  const known = [...of(mine), ...of(shared)];
+  assert.equal(known.length, 6);
+  // Even the device that sees both talks hears nothing of an unknown kind.
+  const refs = [...known, 'xyz_1'];
   const store = null as never;
   const seenBy = ({ deviceId }: Signer): string[] =>
     p.read((r) =>
       refs.filter(shownTo(r, { store, root: '', deviceId, now: 0, digest: () => '', kept: new Set() })),
     );
-  assert.deepEqual([seenBy(mac), seenBy(p.phone)], [of(shared), refs]);
+  assert.deepEqual([seenBy(mac), seenBy(p.phone)], [of(shared), known]);
 });
