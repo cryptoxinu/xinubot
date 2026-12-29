@@ -20,6 +20,7 @@ const [SOONEST_MS, LATEST_MS] = [25, 1000];
 const MOST_FAILED = 5;
 
 export interface ThereAsk {
+  runId?: string;
   /** The connection that it belongs to. */
   account: string;
   space: string;
@@ -55,6 +56,7 @@ export class WorkServers implements ServersThere {
     const job = await work.serve(
       {
         ...{ space, folder, hosts, argv, first, isNew, refused },
+        ...(a.runId === undefined ? {} : { runId: a.runId }),
         async brings(attempt) {
           if (a.needsNode)
             await hands.program({ attempt, project: folder, name: 'node', from: process.execPath });

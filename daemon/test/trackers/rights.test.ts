@@ -441,3 +441,20 @@ test('schema.file: an edit on the disk waits for the owner, and a broken file le
   const [list] = await x.does(fresh, 'Which trackers are there?', ['tracker', { op: 'list' }]);
   assert.equal(list?.labels?.untrusted, true);
 });
+
+test('rights.table: an aim gives no new writer to a template, private or shared', async (t) => {
+  const x = await trackerLab(t);
+  x.bot('ada');
+  const thread = x.chat({ bot: 'ada' });
+  await x.tell(thread, 'I want 4 trips and 4 accounts');
+  const args = { counts: 'entries', goal: 4, words: { number: '4' } };
+  assert.equal(await x.refused(thread, 'aim', { ...args, collection: 'money-accounts' }), 'not_found: ');
+  assert.equal(await x.refused(thread, 'aim', { ...args, collection: 'trips' }), 'was done');
+  const found = x.store.readTx((r) => r.prepare('SELECT slug, schema FROM collections').all());
+  assert.deepEqual(
+    found.map((row) => row['slug']),
+    ['trips'],
+  );
+  const schema = JSON.parse(String(found[0]?.['schema'])) as JsonObject;
+  assert.deepEqual(schema['writers'], ['primary', 'travel']);
+});

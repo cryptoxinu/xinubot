@@ -7805,13 +7805,15 @@ public struct AutomationLast: Codable, Sendable, Equatable {
   public var reason: String?
   public var runId: RunId?
   public var standIns: [String]?
+  public var did: [String]?
 
-  public init(at: Millis, state: String, reason: String? = nil, runId: RunId? = nil, standIns: [String]? = nil) {
+  public init(at: Millis, state: String, reason: String? = nil, runId: RunId? = nil, standIns: [String]? = nil, did: [String]? = nil) {
     self.at = at
     self.state = state
     self.reason = reason
     self.runId = runId
     self.standIns = standIns
+    self.did = did
   }
 }
 

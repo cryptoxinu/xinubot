@@ -50,6 +50,11 @@ export interface MacSourceParts {
   files: { readonly isBusy: boolean; cut(by: 'owner' | 'away'): void };
 }
 
+interface HandBack {
+  gen: number;
+  confirmed?: () => void;
+}
+
 /** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it. A bot has no hands in it yet. */
 export class MacSource implements ComputerSource {
   readonly source = 'mac';
@@ -66,7 +71,7 @@ export class MacSource implements ComputerSource {
   /** Something may have been typed since the owner took it, so a field may hold it still, also after a rest or a silence. */
   #isTyped = false;
   /** The number of a hand-back that nobody inside has confirmed yet. It is said once more when somebody is there. */
-  #owed: number | null = null;
+  #owed: HandBack | null = null;
   #retry: { cancel(): void } | null = null;
   /** The guest whose screen that is, awake or not. */
   #guest: number | null = null;
@@ -173,18 +178,19 @@ export class MacSource implements ComputerSource {
       });
   }
   /** The gate has accepted hand-back. The guest may still be waiting to hear it. */
-  async #giveBack(there: There, gen: number, delay = 1000): Promise<void> {
-    const current = (): boolean => !this.#isClosed && this.#there === there && this.#owed === gen;
+  async #giveBack(there: There, owed: HandBack, delay = 1000): Promise<void> {
+    const current = (): boolean => !this.#isClosed && this.#there === there && this.#owed === owed;
     if (!current()) return;
     this.#retry?.cancel();
     try {
-      await this.#p.node.freeze(there.id, gen, false);
+      await this.#p.node.freeze(there.id, owed.gen, false);
+      if (current()) owed.confirmed?.();
     } catch (error) {
       this.#p.log().error('desk.thaw', error);
       if (current())
         this.#retry = this.#p.clock.setTimer(
           delay,
-          () => void this.#giveBack(there, gen, Math.min(delay * 2, 30000)),
+          () => void this.#giveBack(there, owed, Math.min(delay * 2, 30000)),
         );
       return;
     }
@@ -337,16 +343,17 @@ export class MacSource implements ComputerSource {
     this.#settle();
     if (this.#there !== null) await this.#p.node.freeze(this.#there.id, gen, true);
   }
-  async thaw(id: ComputerId, gen: number): Promise<void> {
+  async thaw(id: ComputerId, gen: number, confirmed?: () => void): Promise<void> {
     this.#one(id);
-    if (this.#frozen === null || this.#frozen.gen > gen) return;
+    // After a daemon restart only the gate remembers the outstanding hand-back.
+    if (this.#frozen === null ? confirmed === undefined : this.#frozen.gen > gen) return;
     this.#frozen = null;
     this.#isTyped = false;
-    this.#owed = gen;
+    this.#owed = { gen, ...(confirmed === undefined ? {} : { confirmed }) };
     this.#tell();
     this.#settle();
     if (this.#there === null) return;
-    await this.#giveBack(this.#there, gen);
+    await this.#giveBack(this.#there, this.#owed);
   }
   /** The screen of a Mac has no part that could be given alone, so every take of it is signed (rule 25). */
   allowed(): boolean {

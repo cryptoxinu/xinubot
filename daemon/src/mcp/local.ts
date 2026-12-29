@@ -1,6 +1,7 @@
 import { mkdir, realpath, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -28,6 +29,7 @@ export interface LocalSpec extends Pick<
   'copy' | 'secrets' | 'readRoots' | 'writeRoots' | 'owner'
 > {
   space: string;
+  runId?: string;
   /** Its connection. */
   account: string;
   definition: LocalServer;
@@ -100,6 +102,8 @@ export class LocalServers {
   readonly #starting = new Map<string, AbortController>();
   /** On their way down, each until nothing of it is left. */
   readonly #leaving = new Map<Running, string>();
+  readonly #stopping = new Map<string, Promise<void>>();
+  readonly #replacements = new Map<AbortController, string>();
   #isClosed = false;
 
   constructor(p: LocalParts) {
@@ -164,6 +168,12 @@ export class LocalServers {
     work: Promise<void>,
   ): Promise<{ held: Held; isNew: boolean }> {
     for (;;) {
+      const stopping = this.#stopping.get(server);
+      const leaving = this.#exits(server);
+      if (stopping !== undefined || leaving.length > 0) {
+        await this.#waitForExit(server, stopping ?? Promise.all(leaving), signal);
+        continue;
+      }
       const key = keyNow();
       const known = this.#running.get(server);
       if (known?.key === key) {
@@ -178,12 +188,15 @@ export class LocalServers {
         await untilAborted(Promise.all(known.works), signal);
         continue;
       }
-      const before = known === undefined ? undefined : this.stop(server, 'other_key');
+      if (known !== undefined) {
+        await this.#waitForExit(server, this.stop(server, 'other_key'), signal);
+        continue;
+      }
       // It has the place from now on, so that nobody starts another one meanwhile.
       const up = Promise.withResolvers<Running>();
       const held: Held = { ...{ key, binding, isTried, up: up.promise }, works: new Set([work]) };
       this.#running.set(server, held);
-      up.resolve(this.#start(server, spec, held, before));
+      up.resolve(this.#start(server, spec, held));
       up.promise.catch(() => this.#drop(server, held));
       return { held, isNew: true };
     }
@@ -192,17 +205,32 @@ export class LocalServers {
     if (this.#running.get(server) === held) this.#running.delete(server);
   }
 
-  /** `before`: the end of the one whose place it takes. */
-  async #start(
-    server: string,
-    spec: () => Promise<LocalSpec>,
-    held: Held,
-    before?: Promise<void>,
-  ): Promise<Running> {
+  #exits(server: string): Promise<void>[] {
+    return [...this.#leaving].filter(([, of]) => of === server).map(([x]) => x.gone);
+  }
+  /** Only this caller times out. The server keeps its place until its end is confirmed. */
+  async #waitForExit(server: string, end: Promise<unknown>, signal: AbortSignal): Promise<void> {
+    // A second Stop also cancels anyone who asked to start between the two stops.
+    const waiting = new AbortController();
+    this.#replacements.set(waiting, server);
+    try {
+      const exit = untilAborted(end, AbortSignal.any([signal, waiting.signal]));
+      await withDeadline(
+        this.#p.clock,
+        WAIT_MS,
+        exit,
+        () => new NotSent('lease_limit', 'The previous server is still stopping. Try again in a moment.'),
+      );
+    } finally {
+      this.#replacements.delete(waiting);
+      waiting.abort();
+    }
+  }
+
+  async #start(server: string, spec: () => Promise<LocalSpec>, held: Held): Promise<Running> {
     const end = new AbortController();
     this.#starting.set(server, end);
     try {
-      await before;
       return await this.#launch(server, spec, held, end);
     } finally {
       if (this.#starting.get(server) === end) this.#starting.delete(server);
@@ -317,6 +345,7 @@ export class LocalServers {
     const { definition: d, account, space, copy, secrets } = s;
     const ask = {
       ...{ account, space, copy, isNew, hosts: hostsThere(d), argv: startThere(d), needsNode: needsNode(d) },
+      ...(s.runId === undefined ? {} : { runId: s.runId }),
       first: new TextEncoder().encode(surroundings({ ...d.env, ...secrets })),
       refused: (host: string) => this.#p.onRefused(server, host),
     };
@@ -406,7 +435,15 @@ export class LocalServers {
   }
 
   /** Ends it with everything it has started. Whatever it was asked ends first. */
-  async stop(server: string, reason: string): Promise<void> {
+  stop(server: string, reason: string): Promise<void> {
+    for (const [waiting, name] of this.#replacements) if (name === server) waiting.abort();
+    const known = this.#stopping.get(server);
+    if (known !== undefined) return known;
+    const end = this.#stop(server, reason).finally(() => this.#stopping.delete(server));
+    this.#stopping.set(server, end);
+    return end;
+  }
+  async #stop(server: string, reason: string): Promise<void> {
     this.#starting.get(server)?.abort();
     await this.#running.get(server)?.up.catch(() => undefined);
     const r = this.#up.get(server);
@@ -415,7 +452,7 @@ export class LocalServers {
       this.#p.audit(server, 'stop', { reason });
       await r.child.kill();
     }
-    await Promise.all([...this.#leaving].filter(([, of]) => of === server).map(([x]) => x.gone));
+    await Promise.all(this.#exits(server));
   }
   /** The owner has looked at it: it may be tried again at once. */
   forgive(server: string): void {

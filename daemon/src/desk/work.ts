@@ -17,6 +17,7 @@ import {
   type Project,
   type StopReason,
   checkRoom,
+  serverWaits,
   type WorkJob,
   type WorkKind,
   WorkRows,
@@ -70,6 +71,7 @@ export interface WorkAsk {
 }
 /** A program that stays there and is talked to: a server that came with a plug-in (R-729). */
 export interface ServerAsk {
+  runId?: string;
   space: string;
   /** The folder of this server alone. It stays there between its starts. */
   folder: string;
@@ -268,7 +270,11 @@ export class MacWork {
 
   /** Starts a server of a plug-in. It ends with `end`, with its Mac, at a Pause and with this daemon. */
   async serve(a: ServerAsk, signal: AbortSignal): Promise<ServerJob> {
-    const { attempt } = await this.ready(a.space, { signal, progress: () => undefined }, a.isNew);
+    signal.throwIfAborted();
+    if (a.runId !== undefined) this.#p.life().wanted(a.runId);
+    else if (serverWaits(this.#p.store(), this.#p.clock))
+      throw new XinuError('conflict', "The owner shut down the bot's Mac. Start it before reconnecting.");
+    const { attempt } = await this.#awake(a.space, { signal, progress: () => undefined }, a.isNew);
     const letGo = this.#p.life().hold();
     try {
       const mine = this.#line.then(() => this.#serves(a, attempt, signal));

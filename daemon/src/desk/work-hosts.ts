@@ -57,7 +57,7 @@ const wrong = (field: string, why: string): never => {
 
 /** `owner/name` is one of GitHub. Everything else is a whole https address. */
 export function repositoryOf(given: string): Repository {
-  const text = /^[\w.-]+\/[\w.-]+$/.test(given) ? `https://github.com/${given}` : given;
+  const text = /^[\w.-]+\/[\w.-]+\/*$/.test(given) ? `https://github.com/${given}` : given;
   const url = URL.canParse(text) ? new URL(text) : wrong('repository', 'is no address: use https://…');
   if (url.protocol !== 'https:' || url.port !== '') wrong('repository', 'is fetched by https alone');
   if (url.username !== '' || url.password !== '')

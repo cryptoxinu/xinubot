@@ -371,7 +371,7 @@ export function contactsTool(p: ContactsParts): Tool {
       },
       get: { ...reads, schema: object({ entityId: id }, ['entityId']) },
       set_audience_proposal: {
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
         schema: object(
           {
             ...{ entityId: id, audience: words, reason: words },
@@ -385,7 +385,7 @@ export function contactsTool(p: ContactsParts): Tool {
         ),
       },
       same_person: {
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
         schema: {
           ...object({ a: id, b: id }, ['a', 'b']),
           description: 'Two that the owner calls one person. The owner confirms it with one tap',

@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { serverWaits } from '../desk/work-rows.ts';
 import { ConnectionError } from '../connections/oauth.ts';
 import { isDead, probe } from '../connections/probe.ts';
 import { changeRow, findRow, stateOf } from '../connections/rows.ts';
@@ -756,7 +757,14 @@ export class McpHub implements DeferredSource, HubPart {
       if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
       // A crash can have come between the signature and the first connection.
       const isOff = s.account.paused || stateOf(s.account).reason === 'interrupted';
-      if ((isReady(s) || isUnread(s)) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
+      if (isOff || !(isReady(s) || isUnread(s))) continue;
+      if (
+        s.definition.kind === 'local' &&
+        s.definition.plugIn !== undefined &&
+        serverWaits(this.#p.store(), this.#p.clock)
+      )
+        continue;
+      this.#begin(() => this.#connect(s.id, 'host'));
     }
   }
   /** Rule 8. What was signed is these files and no others. */

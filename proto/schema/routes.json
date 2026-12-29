@@ -4313,6 +4313,11 @@
           "description": "Who worked in the place of the chosen model, and why.",
           "type": "array",
           "items": { "type": "string" }
+        },
+        "did": {
+          "description": "What it did outside, in sentences of the daemon: the kind of each act, and who got it.",
+          "type": "array",
+          "items": { "type": "string" }
         }
       }
     },

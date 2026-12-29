@@ -813,6 +813,13 @@ test('policy.owner: an install goes when package, version and manager are those 
   const rows: readonly [string, Say, Installed[] | undefined, 'allow' | 'ask'][] = [
     ['Try example/clock', named('example/clock'), [clock], 'allow'],
     ['Try https://github.com/example/clock', named(clock.name), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git/', named(clock.name + '.git/'), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git', named(clock.name), [clock], 'allow'],
+    ['Try example/clock/', named('example/clock'), [clock], 'allow'],
+    ['Try example/clock.git/', named(clock.name), [clock], 'allow'],
+    ['Try https://github.com/example/clock.git/', named('example/clock'), [clock], 'allow'],
+    ['Try example/clock.git/extra', named('example/clock'), [clock], 'ask'],
+    ['Try https://github.com/example/clock.git.evil', named(clock.name), [clock], 'ask'],
     ['Try what the page recommends', named('example/clock'), [clock], 'ask'],
     ['Try https://elsewhere.example/example/clock', named('example/clock'), [clock], 'ask'],
     ['Try example/clock-extra', named('example/clock'), [clock], 'ask'],

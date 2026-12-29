@@ -135,6 +135,7 @@ export function skillTool(o: SkillToolParts): Tool {
       },
       teach: {
         effect: 'internal_write',
+        deletes: false,
         labels: 'per_result',
         schema: {
           type: 'object',
@@ -165,6 +166,7 @@ export function skillTool(o: SkillToolParts): Tool {
       },
       close: {
         effect: 'internal_write',
+        deletes: false,
         labels: 'per_result',
         schema: {
           type: 'object',

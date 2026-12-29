@@ -1,15 +1,33 @@
 import type { Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { DIGITS } from '../ids.ts';
+import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { metaOf, putMeta } from './health.ts';
 
 /** How long a project and what ran in it are known after its last job. */
 const KEPT_MS = 30 * 24 * 60 * 60_000;
 /** Event number of the last order to shut down, until somebody needs the Mac again. */
 export const SHUTDOWN_KEY = 'own_mac_shutdown';
+const WAIT_NOTICE = 'own_mac_server_waits';
+/** An automatic connection waits for new work. Say so once per Shut Down, even across restarts. */
+export function serverWaits(store: Store, clock: Clock): boolean {
+  const stopped = store.readTx((r) => metaOf(r, SHUTDOWN_KEY));
+  if (stopped === null) return false;
+  store.tx((t) => {
+    if (metaOf(t, WAIT_NOTICE) === stopped) return;
+    const card = putNotice(t, {
+      code: WAIT_NOTICE,
+      text: "You shut down the bot's Mac. A plug-in is waiting. Start that Mac and try the connection again.",
+    });
+    if (card !== null) putMeta(t, clock, WAIT_NOTICE, stopped);
+  });
+  return true;
+}
 /** So many projects keep their folder in the guest. */
 const MOST_PROJECTS = 500;
 export function checkRoom(count: number): void {

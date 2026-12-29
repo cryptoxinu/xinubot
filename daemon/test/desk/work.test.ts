@@ -5,6 +5,7 @@ import { type TestContext, test } from 'node:test';
 import { PRESENT, WORK_MANIFEST } from '../../src/access/rows.ts';
 import { wordsOfRow } from '../../src/access/words.ts';
 import { WORK } from '../../src/desk/work-open.ts';
+import { repositoryOf } from '../../src/desk/work-hosts.ts';
 import { XinuError } from '../../src/errors.ts';
 import { CannotDo } from '../../src/tools/outcome.ts';
 import { type OwnMacParts, ownMacTool } from '../../src/tools/own-mac/own-mac.ts';
@@ -28,6 +29,13 @@ const plain: FakeWork['plays'] = function (this: void, j) {
   if (said.startsWith('ok '))
     Object.assign(j, { state: 'over', endedBy: 'exit', exitCode: 0, out: said.slice(3) });
 };
+
+test('work.review: the short repository address accepts the same endings as the full address', () => {
+  const full = repositoryOf('https://github.com/example/clock.git/');
+  assert.equal(full.url, 'https://github.com/example/clock');
+  assert.doesNotThrow(() => repositoryOf('example/clock.git/'));
+  assert.deepEqual(repositoryOf('example/clock.git/'), full);
+});
 
 test('daemon.guest_shell: a program is built and run in the bot’s own Mac and its file comes back, without one question', async (t) => {
   const x = await workLab(t, {

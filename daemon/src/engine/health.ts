@@ -3,7 +3,7 @@ import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
 import { actionsWhere, isBlanked } from './rows.ts';
-import type { Action, Labels, Unsure } from './types.ts';
+import { type Action, type Labels, type Unsure, strayedIn } from './types.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
@@ -154,12 +154,22 @@ export function noteUnsure(t: Tx, a: Action, { text, no }: Pick<Unsure, 'text' |
     });
 }
 
-const FOUND = {
-  whole: 'was done after all. Xinu Bot was not sure at first and has looked it up.',
-  part: 'was done only in part. Xinu Bot was not sure at first and has looked it up. It does not do the rest by itself, so look at it before you go on.',
-  none: 'was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
-  gone: 'was done after all, and what it made has been deleted since. Xinu Bot was not sure at first and has looked it up.',
+const LIMIT = {
+  text: 'It compared the text alone and not how it looks, so look at that yourself.',
+  cells: 'It compared the cells alone and not how they look, so look at that yourself.',
+  own: 'Nobody can say whether something beside them was changed, so look at that yourself.',
 } as const;
+const FOUND = {
+  whole: 'was done after all.',
+  text: 'was done after all, as far as its text shows.',
+  cells: 'was done after all, as far as its cells show.',
+  own: 'was done after all, as far as its own places show.',
+  part: 'was done only in part.',
+  none: 'was not done.',
+  gone: 'was done after all, and what it made has been deleted since.',
+} as const;
+/** As much of the places that a change hit as a card of one sentence can carry. */
+const MOST_ON_CARD = 600;
 /** Older calendar notices kept the action only in the Undo cursor. Newer ones outlive that cursor. */
 export function calendarUndoId(t: Tx, a: Action): string | null {
   if (a.tool !== 'calendar' || a.account === undefined) return null;
@@ -181,6 +191,22 @@ const isTold = (t: Tx, a: Action): boolean =>
     )
     .get([a.id]) !== undefined ||
   (a.state === 'confirmed' && calendarUndoId(t, a) !== null);
+/** What the look found and, separately, how much it could compare. */
+function foundIn(a: Action): { how: keyof typeof FOUND; text: string } {
+  const { part, gone, compared } = a.receipt?.ref ?? {};
+  const of = compared === 'text' || compared === 'cells' || compared === 'own' ? compared : 'whole';
+  const how = a.state !== 'confirmed' ? 'none' : part === true ? 'part' : gone === true ? 'gone' : of;
+  const lines = [FOUND[how], 'Xinu Bot was not sure at first and has looked it up.'];
+  if (how === 'none') lines.push('It does not do it again by itself.');
+  else {
+    if (how === 'part') {
+      lines.push('It does not do the rest by itself.');
+      if (of === 'own') lines.push('It compared its own places alone.');
+    }
+    if (of !== 'whole' && how !== 'gone') lines.push(LIMIT[of]);
+  }
+  return { how, text: lines.join(' ') };
+}
 /**
  * How a look-up ended for a run that is over, or waits for the owner: the last word of its bot was that nobody knows it
  * yet (rule 15). There is one such card for an action.
@@ -188,18 +214,18 @@ const isTold = (t: Tx, a: Action): boolean =>
 export function noteFound(t: Tx, a: Action): void {
   if (isBlanked(a) || isTold(t, a)) return;
   const { online, name } = a.target;
-  const { part, gone } = (a.receipt?.ref ?? {}) as { part?: unknown; gone?: unknown };
-  const how = a.state !== 'confirmed' ? 'none' : part === true ? 'part' : gone === true ? 'gone' : 'whole';
+  const { how, text } = foundIn(a);
   const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
   // The name of a file is text of whoever gave it.
   const isNamed = online === true && typeof name === 'string' && name !== '';
   const about = isNamed ? `"${insideQuotes(name.slice(0, 120))}"` : findSpec(a.tool, a.operation)?.about;
   const what = about === undefined ? 'This' : `A change to ${about}`;
+  const strayed = strayedIn(a).map((x) => `${x.slice(0, MOST_ON_CARD)}.`);
   putNotice(t, {
-    code: how === 'whole' || how === 'gone' ? 'outcome_done' : 'outcome_not_done',
+    code: how === 'none' || how === 'part' ? 'outcome_not_done' : 'outcome_done',
     ...{ actionId: a.id, runId: a.runId },
-    ...{ text: `${what} ${FOUND[how]}`, actions: UNKNOWN_ACTIONS },
-    ...(isNamed ? { labels: a.labels } : {}),
+    ...{ text: [`${what} ${text}`, ...strayed].join(' '), actions: UNKNOWN_ACTIONS },
+    ...(isNamed || strayed.length > 0 ? { labels: a.labels } : {}),
     ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),
   });
 }

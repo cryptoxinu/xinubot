@@ -32,16 +32,14 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
     trigger: every(`${soon.getUTCMinutes()} ${soon.getUTCHours()} * * *`, 'UTC'),
   });
   // As it ships: gathered on weekdays before the morning card, which alone speaks of it.
-  const made = await app.put(
+  await app.on(
     automation({
       ...{ slug: 'slack', name: 'Slack', prompt: 'Make the digest.', tools: ['slack'] },
       ...{ trigger: every('25 7 * * 1-5'), gate: { builtin: 'slack.unread', params: {} } },
       delivery: { space: 'personal', notify: 'brief' },
     }),
   );
-  if (!made.free) await app.enable(made.ref);
-  const morning = await app.put(card);
-  if (!morning.free) await app.enable(morning.ref);
+  await app.on(card);
   const item = (title: string, room: string, ts: string): JsonObject => ({
     ...{ title, summary: 'In one line.', source: { kind: 'slack', ref: `${account}/${room}/${ts}` } },
     ...{ asksOwner: true, actions: ['open', 'dismiss'] },

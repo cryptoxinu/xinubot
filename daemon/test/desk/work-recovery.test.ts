@@ -36,6 +36,33 @@ async function opened(t: TestContext) {
   return { ...x, mac, project, start, thread };
 }
 
+test('work.review: automatic plug-in retries leave Shut Down in force and explain it once', async (t) => {
+  const x = await opened(t);
+  await x.d.mac.call('daemon.mac_stop', { force: true });
+  const starts = x.vm.starts.length;
+  await x.d.stop();
+  const next = await workLab(t, {}, { left: { vm: x.vm, work: x.work, root: x.d.root } });
+  const mac = next.d.host.port('ownMacWork');
+  const server = {
+    space: 'personal',
+    folder: x.project.id,
+    hosts: [],
+    argv: ['server'],
+    first: new Uint8Array(),
+    isNew: true,
+    brings: () => Promise.resolve(),
+    refused: () => undefined,
+    onLost: () => undefined,
+  };
+  for (let n = 0; n < 2; n++) await assert.rejects(mac.serve(server, g.signal), /shut down/i);
+  assert.equal(next.vm.starts.length, starts);
+  assert.equal(next.d.rows("SELECT 1 FROM cards WHERE body ->> '$.code' = 'own_mac_server_waits'").length, 1);
+  await assert.rejects(mac.ready(x.project.space, { ...g, runId: x.project.runId }), { code: 'conflict' });
+  await next.d.mac.call('daemon.mac_start', { space: 'personal' });
+  const running = await mac.serve(server, g.signal);
+  await running.end();
+});
+
 test('work.final: Shut Down interrupts a repeatable job even across a daemon restart', async (t) => {
   const x = await opened(t);
   await set(x.d, 'mac:personal:always_ready', { memoryMb: 4096, quietHour: 4 });
