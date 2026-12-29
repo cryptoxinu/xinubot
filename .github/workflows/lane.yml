@@ -139,17 +139,17 @@ jobs:
       PART: ${{ matrix.part }}
     steps:
       # Fetching one commit took 461s in part 6 of train 28. Retry a stalled transfer
-      # in a fresh directory. The last attempt has the rest of the job budget.
+      # in a fresh directory, up to two retries of 90 seconds each.
       - name: Check out the public commit
         run: |
           set -eu
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          for limit in 90s 120s 0; do
-            repo="$dir/$limit"
+          for attempt in 1 2 3; do
+            repo="$dir/$attempt"
             git init --quiet "$repo"
             git -C "$repo" remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-            if timeout -k 10s "$limit" git -C "$repo" fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"; then
+            if timeout -k 10s 90s git -C "$repo" fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"; then
               git -C "$repo" update-ref "refs/remotes/origin/$GITHUB_REF_NAME" "$GITHUB_SHA"
               mv "$repo/.git" .
               git switch --quiet -c "$GITHUB_REF_NAME" --track "origin/$GITHUB_REF_NAME"

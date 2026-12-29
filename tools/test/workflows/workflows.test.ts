@@ -989,12 +989,13 @@ test(
       GITHUB_SHA: sha,
       GITHUB_REF_NAME: 'lane/desk-build',
     });
-    const simulate = `attempt=0
+    const simulate = `calls=0
 timeout() {
-    attempt=$((attempt + 1))
-    if [ "$attempt" = 1 ]; then [ "$3" = 90s ] || exit 99; return 124; fi
-    shift 3
-    "$@"
+  calls=$((calls + 1))
+  [ "$3" = 90s ] || exit 99
+  if [ "$calls" -lt 3 ]; then return 124; fi
+  shift 3
+  "$@"
 }
 `;
     const result = spawnSync('bash', ['-c', simulate + script], { cwd: dir, env, encoding: 'utf8' });
@@ -1005,11 +1006,14 @@ timeout() {
     assert.equal(read('rev-list', '--count', 'HEAD'), '1');
     assert.equal(read('tag'), '');
     assert.equal(readFileSync(join(dir, 'proof'), 'utf8'), 'pinned');
-    const failed = spawnSync('bash', ['-c', 'timeout() { return 124; }\n' + script], {
+    const stalled = 'timeout() { echo stalled; return 124; }\n';
+    const failed = spawnSync('bash', ['-c', stalled + script], {
       cwd: scratchDir(t),
       env,
+      encoding: 'utf8',
     });
     assert.equal(failed.status, 1);
+    assert.equal(failed.stdout.trim(), 'stalled\nstalled\nstalled');
   },
 );
 
