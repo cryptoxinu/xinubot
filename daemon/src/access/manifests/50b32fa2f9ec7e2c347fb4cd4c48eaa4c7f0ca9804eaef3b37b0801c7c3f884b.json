@@ -533,6 +533,15 @@
       "lane": "W36"
     },
     {
+      "rowId": "health.read",
+      "kind": "operation",
+      "tool": "health_numbers",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L25e"
+    },
+    {
       "rowId": "mail.search",
       "kind": "operation",
       "tool": "mail",
@@ -864,6 +873,15 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L27b"
+    },
+    {
+      "rowId": "plug_ins.add",
+      "kind": "operation",
+      "tool": "plug_in",
+      "operation": "add",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L28b"
     },
     {
       "rowId": "bots.read",

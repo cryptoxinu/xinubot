@@ -177,14 +177,14 @@ test('rows.said_before: what the owner said earlier in the talk is asked on a ca
     'Shall I add this to Money transactions?\namount: -12.50 EUR\ntext: Lunch with Dana',
   );
   assert.deepEqual(x.held('money-transactions'), []);
-  x.replies('Yes');
-  await x.use(x.talk, 'upsert', paid(-1_250, { said }));
+  const card = x.replies('Yes');
+  await x.use(x.talk, 'upsert', paid(-1_250, { said }), card);
   assert.deepEqual(
     x.held('money-transactions').map((r) => [r['amount'], r['text']]),
     [[eur(-1_250), 'Lunch with Dana']],
   );
   // One yes is one payment, and another amount is another question.
-  await x.use(x.talk, 'upsert', paid(-1_250, { said }));
+  await x.use(x.talk, 'upsert', paid(-1_250, { said }), card);
   assert.equal(x.held('money-transactions').length, 1);
   assert.match(await x.asks(x.talk, 'upsert', paid(-1_350, { said })), /-13\.50 EUR/);
 });

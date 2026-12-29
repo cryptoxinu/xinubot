@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import { audienceOfAutomation, audienceOfRun } from '../../engine/automation-visibility.ts';
+import { XinuError } from '../../errors.ts';
 import type { AddressCame } from '../../policy/onward.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Citations } from '../../web/citations.ts';

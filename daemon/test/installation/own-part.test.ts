@@ -86,6 +86,7 @@ test('local_model.off: neither the door nor the filter lets a model on the compu
           spaces: ['personal'],
           dataClass: 'public',
           private: false,
+          health: false,
         })
         .join();
     assert.match(said(false), /another person's/);

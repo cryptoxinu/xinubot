@@ -130,6 +130,9 @@ const KNOWN: Record<string, readonly string[]> = {
   'letters, digits and a few signs are all that it can hold': [
     // A SQLite full-text prefix, never displayed. earlierOf passes aboutOf tokens, only letters and digits from wordsOf.
     'skills/learn/corrections.ts w',
+    // Both OAuth header values come from key(), whose alphabet excludes quote marks and whitespace.
+    "connectors/more/request.ts key(c, 'key')",
+    'connectors/more/request.ts token',
     'house/describe/own.ts legacy ? id : outsideName(id)',
     "skills/library.ts name.replace(/[^\\w:/ -]/g, '').slice(0, 80)",
     'skills/proposing.ts title',
@@ -160,6 +163,8 @@ const KNOWN: Record<string, readonly string[]> = {
   'a program reads it, which has its own way to write a quote mark, or a bot whose own word it is': [
     'house/makers/sonos/player.ts type',
     'connectors/contacts/who.ts asked',
+    // cardFile rejects quotes and line breaks before upload writes the multipart filename.
+    'connectors/more/card-file.ts file.name',
     'connectors/dav/calendar.ts utc(r.start)',
     'connectors/dav/calendar.ts utc(r.end)',
     'connectors/dav/calendar.ts utc(range.start)',

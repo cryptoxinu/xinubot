@@ -196,6 +196,8 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case vaultShow = "vault_show"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
+  case healthKinds = "health_kinds"
+  case ownerPlace = "owner_place"
   case codeSource = "code_source"
 }
 

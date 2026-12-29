@@ -73,6 +73,9 @@ struct PurgeList: Decodable, Equatable, Sendable {
       "What you have sent stays with those who got it, and in your Sent folder."
     case "own_mac":
       "The disk of the bot's own Mac was not searched. You can delete that Mac with all its copies in Xinu Host, at the Mac it runs on."
+    case "apple_health": "What is in Apple Health on your iPhone stays there."
+    case "silent_devices":
+      "A device that is off or away still has what it showed, until it connects again."
     case "provider_logs": "What a provider of a model has kept stays there."
     default: "Some other places were not searched."
     }

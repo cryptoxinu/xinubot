@@ -42,12 +42,12 @@ test('orders.booking: a booking goes when the owner says so, with one line and a
   const args = { collection: 'trips', recordId: id, reason: 'They have cancelled it.' };
   assert.equal(await x.refused(talk, 'remove', args), 'policy_blocked: booking');
   // Words that they have not written, and a part of a sentence of theirs, do nothing by themselves.
-  const cut = { ...args, said: 'take it off my trip' };
-  assert.match(await x.asks(talk, 'remove', cut), /^Shall I remove .*Sun Cars.* from Trips\?$/);
-  assert.equal(x.segments().length, 1);
-  x.replies('No');
-  for (const said of [cut.said, 'Delete my car, please'])
-    assert.equal((await x.use(talk, 'remove', { ...args, said })).value['status'], 'cancelled', said);
+  for (const said of ['take it off my trip', 'Delete my car, please']) {
+    const request = { ...args, said };
+    assert.match(await x.asks(talk, 'remove', request), /^Shall I remove .*Sun Cars.* from Trips\?$/);
+    assert.equal(x.segments().length, 1);
+    assert.equal((await x.use(talk, 'remove', request, x.replies('No'))).value['status'], 'cancelled', said);
+  }
   assert.equal(x.segments().length, 1);
 
   const said = 'I have cancelled the rented car, so take it off my trip.';
@@ -204,12 +204,14 @@ test('orders.earlier: a yes to something else, or a part of "do not", approves n
   const remove = { collection: 'pipeline', recordId: id, reason: 'They said yes.', said: 'Yes.' };
   assert.equal(await x.asks(talk, 'remove', remove), 'Shall I remove Birch from Pipeline?');
   assert.equal(x.row(id).deletedAt, null);
-  x.replies('Yes');
-  await x.use(talk, 'remove', remove);
+  await x.use(talk, 'remove', remove, x.replies('Yes'));
   assert.notEqual(x.row(id).deletedAt, null);
   const [line] = lines(x);
   assert.equal(line?.text, 'Removed from Pipeline: Birch.');
   undoes(x, line?.id ?? '');
+  assert.equal(x.row(id).deletedAt, null);
+  // After Undo, a new call with the same question still needs its own answer.
+  assert.equal(await x.asks(talk, 'remove', remove), 'Shall I remove Birch from Pipeline?');
   assert.equal(x.row(id).deletedAt, null);
 });
 
@@ -248,8 +250,7 @@ test('orders.unseen: what a page says goes on a card, though the owner has told 
   assert.ok(asked.includes(`text: ${text}`), asked);
   const row = () => x.records('answers')[0]?.data ?? assert.fail();
   assert.notEqual(row()['status'], 'approved');
-  x.replies('Yes');
-  await x.use(talk, 'upsert', approve);
+  await x.use(talk, 'upsert', approve, x.replies('Yes'));
   assert.deepEqual([row()['status'], row()['text'], typeof row()['as_of']], ['approved', text, 'string']);
 });
 
