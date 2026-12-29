@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 import XinuProtocol
 
 /// Where the owner was in a talk that they had scrolled up in. An id and two numbers, so that it may outlive the lock.
@@ -11,6 +12,8 @@ struct ReadingPlace: Equatable, Sendable {
   let reach: Int
 }
 
+extension ScrollHandle: TalkScroller {}
+
 /// Which rows of a talk are in view. No view is drawn from it, so it may change with every frame.
 @MainActor final class RowsInView {
   struct Span: Equatable {
@@ -18,8 +21,15 @@ struct ReadingPlace: Equatable, Sendable {
     let bottom: CGFloat
     /// From the start of the talk, however far it is scrolled.
     var at: CGFloat = 0
+    /// The line of a day or an hour can go when older messages come, and says nothing then.
+    var stays = true
+    /// With which page of older messages this was laid out.
+    var page = 0
+
+    func isInView(_ room: CGFloat) -> Bool { stays && bottom > 0 && top < room }
   }
 
+  let line: KeptPlace
   var spans: [String: Span] = [:]
   /// How far the talk is scrolled, as `ScrollPosition` counts it.
   var offset: CGFloat = 0
@@ -28,7 +38,8 @@ struct ReadingPlace: Equatable, Sendable {
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]
-  private var watched: (row: String, tell: @MainActor () -> Void)?
+
+  init(_ scroller: any TalkScroller) { line = KeptPlace(scroller) }
 
   /// The place in a talk of these rows.
   func place(in items: [TimelineItem]) -> ReadingPlace? {
@@ -40,30 +51,14 @@ struct ReadingPlace: Equatable, Sendable {
     return nil
   }
 
-  /// The first of these rows that is in view, by its place in the talk.
-  func row(in items: [TimelineItem], room: CGFloat) -> KeptPlace.Row? {
-    for item in items {
-      if let span = spans[item.id], span.bottom > 0, span.top < room {
-        return KeptPlace.Row(id: item.id, at: span.at)
-      }
-    }
-    return nil
+  /// The rows in view that are still there after a page.
+  func inView(room: CGFloat) -> [String: Span] {
+    spans.filter { $0.value.isInView(room) }
   }
-
-  /// Where this row lies now. Nil while it still says where it lay before the last scroll.
-  func settled(_ row: String) -> KeptPlace.Row? {
-    guard let span = spans[row], abs(span.at - span.top - offset) < 1 else { return nil }
-    return KeptPlace.Row(id: row, at: span.at)
-  }
-
-  /// Tells each time this row has moved. One row at a time.
-  func watch(_ row: String, _ tell: @escaping @MainActor () -> Void) { watched = (row, tell) }
-
-  func unwatch() { watched = nil }
 
   func moved(_ row: String, to span: Span) {
     spans[row] = span
-    if let watched, watched.row == row { watched.tell() }
+    line.heard(row, span)
   }
 
   /// A new talk may already be open. An ended pairing, though, has forgotten every talk.
@@ -113,29 +108,16 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 }
 
 extension View {
-  /// Says where this row lies in the talk, when somebody wants to know.
-  func told(as row: String, to rows: RowsInView?) -> some View {
-    modifier(ToldRow(row: row, rows: rows))
-  }
-}
-
-private struct ToldRow: ViewModifier {
-  let row: String
-  let rows: RowsInView?
-
-  func body(content: Content) -> some View {
-    if let rows {
-      content
-        .onGeometryChange(for: RowsInView.Span.self) { geometry in
-          let frame = geometry.frame(in: .scrollView)
-          return RowsInView.Span(
-            top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
-        } action: {
-          rows.moved(row, to: $0)
-        }
-        .onDisappear { rows.remove(row) }
-    } else {
-      content
+  /// Says where this row lies in the talk.
+  func told(as row: String, stays: Bool, page: Int, to rows: RowsInView) -> some View {
+    onGeometryChange(for: RowsInView.Span.self) { geometry in
+      let frame = geometry.frame(in: .scrollView)
+      return RowsInView.Span(
+        top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY, stays: stays,
+        page: page)
+    } action: {
+      rows.moved(row, to: $0)
     }
+    .onDisappear { rows.remove(row) }
   }
 }

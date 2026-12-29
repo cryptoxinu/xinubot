@@ -140,7 +140,7 @@ interface NodeHere {
   paired: Paired | null;
   parts: Map<string, PartHere>;
   /** The devices of a bridge that the bridge itself does not reach. */
-  gone: Set<string>;
+  gone: Map<string, number>;
   /** The library listens to it: what it is, it has said, and it says each change. Nothing else makes its word fresh. */
   isLive: boolean;
   /** All of it was read a moment ago, as it was added. */
@@ -616,7 +616,7 @@ export class MatterDriver implements HouseDriver {
     network.subscriptionStatusChanged.on(active);
     const now = this.#o.clock.now();
     const here: NodeHere = {
-      ...{ id, node, parts: new Map(), gone: new Set(), own: new Map(), paired: null },
+      ...{ id, node, parts: new Map(), gone: new Map(), own: new Map(), paired: null },
       ...{ isLive: false, isNew, isAwaited: !isNew, turns: 0, timers: new Set() },
       ...{ reach: 'ok', since: now, heardAt: isNew ? now : (storage.heard.get(id) ?? null) },
       off: () => {
@@ -642,6 +642,7 @@ export class MatterDriver implements HouseDriver {
   #describe({ id, node, parts, gone }: NodeHere): Paired {
     const { things } = this.#o;
     const before = new Map(parts);
+    const [wasGone, now] = [new Map(gone), this.#o.clock.now()];
     parts.clear();
     gone.clear();
     const device = (
@@ -656,7 +657,7 @@ export class MatterDriver implements HouseDriver {
       const found = thingsOf(views);
       const room = roomOf([viewOf(about), ...views]);
       const isCut = (): boolean => viewOf(about).state(cluster)?.['reachable'] === false;
-      if (isCut()) gone.add(deviceId);
+      if (isCut()) gone.set(deviceId, wasGone.get(deviceId) ?? now);
       return {
         ...{ id: deviceId, kind: found[0]?.kind ?? 'other' },
         ...(says.maker === undefined ? {} : { maker: says.maker }),
@@ -731,7 +732,7 @@ export class MatterDriver implements HouseDriver {
   }
 
   #redescribe(here: NodeHere): void {
-    const [before, gone] = [here.paired, new Set(here.gone)];
+    const [before, gone] = [here.paired, new Map(here.gone)];
     const paired = (here.paired = this.#describe(here));
     // What can be reached again says anew how it is, also when that is what it said before.
     for (const p of here.parts.values()) if (gone.has(p.device) && !here.gone.has(p.device)) p.told.clear();
@@ -787,10 +788,17 @@ export class MatterDriver implements HouseDriver {
   }
 
   #reachOf(here: NodeHere, device: PairedDevice['id']): Reach {
-    const { state: own, since } = here.own.get(device) ?? { state: here.reach, since: here.since };
-    const state = own === 'ok' && here.gone.has(device) ? 'no_answer' : own;
+    const own = here.own.get(device) ?? { state: here.reach, since: here.since };
+    const goneAt = own.state === 'ok' ? here.gone.get(device) : undefined;
+    const { state, since } = goneAt === undefined ? own : { state: 'no_answer' as const, since: goneAt };
+    // The library notices late that a device is silent, and nobody knows how it was in between.
+    const heardAt = here.isLive || here.isNew ? null : here.heardAt;
     const isAwaited = here.isAwaited && (state === 'ok' || state === 'sleeping');
-    return { device, state, since, ...(isAwaited ? { isAwaited } : {}) };
+    return {
+      ...{ device, state, since },
+      ...(heardAt === null ? {} : { heardAt }),
+      ...(isAwaited ? { isAwaited } : {}),
+    };
   }
   /** Changes how a node is reached, and tells it of each device for which that is another now. `isSaid`: of all. */
   #turn(here: NodeHere, change: () => void, isSaid = false): void {
@@ -938,12 +946,12 @@ export class MatterDriver implements HouseDriver {
     id: string,
     ability: Ability,
     value: Value,
-    { signal, quiet }: { signal: AbortSignal; quiet?: boolean },
+    { signal, quiet, isSigned = false }: { signal: AbortSignal; quiet?: boolean; isSigned?: boolean },
   ): Promise<ActResult> {
     const { here, part } = this.#part(id);
     const ended = (result: ActResult['result']): ActResult => ({ result, at: this.#o.clock.now() });
     // `xinud` has refused it already. Nothing that needs a signature leaves this program without one.
-    if (classOf(part.thing.kind, ability, value, {}) === 'guarded') return ended('refused');
+    if (!isSigned && classOf(part.thing.kind, ability, value, {}) === 'guarded') return ended('refused');
     const ask = askOf(part.thing, ability, value, quiet);
     if (ask === null) return ended('refused');
     const endpoint = [...here.node.endpoints].find((e) => e.number === ask.endpoint);

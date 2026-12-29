@@ -69,7 +69,10 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
               people: [{ handle: chat, kind: 'to' as const }],
             },
           }),
-      unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map((m) => m.text),
+      unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map(({ id, text }) => ({
+        id,
+        text,
+      })),
     };
   },
   async ownLast(account: VoiceAccount, to: string[]): Promise<string[]> {

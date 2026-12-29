@@ -7,7 +7,7 @@ import { originOfPart } from '../bots/text-origin.ts';
 import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
 import { Strangers } from '../engine/in-question.ts';
-import { onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
+import { onRunOver, onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
@@ -49,6 +49,7 @@ import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { refsOf } from './retrieve/together.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
+import { keepSaid } from './risks.ts';
 import { keepRound } from './rounds.ts';
 import { type Listeners, Memory, type MemoryService } from './service.ts';
 import { sheet } from './sheet.ts';
@@ -406,6 +407,9 @@ function build(h: Host, o: MemoryOptions) {
       ledger.forgotten(t, refs);
     });
     p.onDone((t) => void readFiles(t));
+  });
+  onRunOver((t, runId, { state }) => {
+    keepSaid(t, { ledger, now: clock.now() }, runId, state === 'succeeded');
   });
   const reviewed = (): ReviewParts => ({
     ...{ home: home(), roster: h.port('roster'), proposals: h.port('proposals'), ledger },

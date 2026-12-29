@@ -11,6 +11,7 @@ import {
   StorageService,
 } from '@matter/general';
 import { Endpoint, type EndpointType, ServerNode } from '@matter/node';
+import { DeviceCommissioner } from '@matter/protocol';
 import { ManualPairingCodeCodec } from '@matter/types';
 import type { Hub } from './hub.ts';
 import { DeviceNetwork, type Manners } from './net.ts';
@@ -146,6 +147,14 @@ export class MatterDevice {
   }
   get square(): string {
     return this.node.state.commissioning.pairingCodes.qrPairingCode;
+  }
+  /**
+   * The home app that has it opens it for one more, as iOS does by itself at the end of its own pages. The code is the one of
+   * this new window, in the form in which the system gives it to an app.
+   */
+  async opensForOneMore(): Promise<string> {
+    await this.node.env.get(DeviceCommissioner).allowBasicCommissioning();
+    return this.square;
   }
   get controllers(): number {
     return Object.keys(this.node.state.commissioning.fabrics).length;

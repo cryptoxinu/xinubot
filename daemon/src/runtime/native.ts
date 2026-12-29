@@ -731,8 +731,8 @@ export class NativeRuntime implements AgentRuntime {
   // -- A model that turns the order down (R-547, point 8)
 
   /**
-   * Null: the answer counts. `again`: the same step goes to the next model, once in a run, and that reads nothing of the
-   * refusal.
+   * Null: the answer counts. `again`: the same step goes to the next model that has not turned it down, until none of the
+   * owner's chain is left, and that reads nothing of the refusal.
    */
   async *#judged(
     turn: Turn,
@@ -755,9 +755,8 @@ export class NativeRuntime implements AgentRuntime {
   #hasWorked(): boolean {
     return this.#last !== null && !this.#hasDeclined(this.#last);
   }
-  /** It goes on once, and only when somebody can be asked now. */
+  /** Only when somebody of the chain is left who can be asked now. */
   #mayGoOn(turn: Turn): boolean {
-    if (this.#declined.length !== 1) return false;
     const policy = this.#policy(turn);
     const rest = this.#here().spec.chain.filter((r) => !this.#hasDeclined(r));
     const { chain } = checked(this.#p.allowed(), rest, policy);

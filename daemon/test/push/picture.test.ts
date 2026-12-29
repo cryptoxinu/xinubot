@@ -41,7 +41,8 @@ test('push: only the box names the bot and its current picture, even on a retry'
   assert.ok(!JSON.stringify(out.headers).includes(picture));
 
   const replacement = 'cd'.repeat(32);
-  current = { ...bot, look: { shape: 'egg', colour: 'leaf', picture: replacement } };
+  // Where there is a small copy the notice takes that.
+  current = { ...bot, look: { shape: 'egg', colour: 'leaf', picture, small: replacement } };
   await x.g.clock.advance(5000);
   assert.equal((await x.told(2))[1]?.picture, replacement);
   current = { ...bot, look: { shape: 'egg', colour: 'leaf' } };

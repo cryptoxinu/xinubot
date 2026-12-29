@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels, ProposedRule } from '@xinu/proto';
+import type { Json, JsonObject, Labels, OwnerSigned, ProposedRule } from '@xinu/proto';
 import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -6,6 +6,13 @@ import { Registry } from '../registry.ts';
 import type { EngineContent, Tx } from '../store/index.ts';
 import type { Automation, AutomationId, Trigger, TriggerKind } from './automation.ts';
 import type { Occurrence, Stored } from './rows.ts';
+
+/** Who wants a version of an automation, and in which run. */
+export interface Proposer {
+  by: 'owner' | 'bot';
+  labels: Labels;
+  runId?: string;
+}
 
 /** What a check, a script and a job are given. */
 export interface GateInput {
@@ -69,6 +76,10 @@ export interface JobOutput {
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
+export interface Lack {
+  line: string;
+  signs: boolean;
+}
 export interface JobParts {
   /**
    * Throws `invalid_argument` for parameters it cannot work with. `at`: where it would run, when that is known, and `a`: the
@@ -83,10 +94,21 @@ export interface JobParts {
   effectOf?(params: JsonObject): 'free' | 'tap' | 'asks';
   /** What it does, for the sheet that the owner signs. */
   describe?(params: JsonObject, r?: Reader): Span[];
-  /** Of a rule: what the card of its proposal shows beside that. */
-  ruleOf?(r: Reader, a: Automation, at: { bot: string; version: number; threadId?: string }): ProposedRule;
-  /** Throws when work with these labels may not propose it, before any card is made. */
-  mayPropose?(params: JsonObject, labels: Labels): void;
+  /** Of a rule: what the card of its proposal shows beside that. `offer`: the sentence with which code offers it. */
+  ruleOf?(
+    r: Reader,
+    a: Automation,
+    at: { bot: string; version: number; threadId?: string; offer?: string },
+  ): ProposedRule;
+  /** In the transaction in which the owner turns it on with their signature. `sheet`: all of the text that they signed. */
+  signed?(t: Tx, id: AutomationId, params: JsonObject, by: { authority: OwnerSigned; sheet: string }): void;
+  /**
+   * What a version with these parameters cannot do now, in a line for the owner. Null: nothing. `signs`: a signature on its
+   * own text would allow it. One on a list of routines gives no such right, so none goes on by that.
+   */
+  lacks?(r: Reader, id: AutomationId, params: JsonObject): Lack | null;
+  /** Throws when whoever wants it may not propose it, before any card is made. */
+  mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
   /** Of a firing that had begun and does not go on: what is not safe because of that. Null: nothing. */
@@ -105,9 +127,16 @@ export interface JobParts {
    * owner has not asked for that, or it has ended. The right to run comes from here and from nothing in the file.
    */
   made?(r: Reader, params: JsonObject): Automation | null;
+  /** Nobody can see that it was begun, for all it does is reckon in the sandbox. So one that found none begins again later. */
+  onlyCode?: true;
   /** It says itself when it is over. Any other that a time starts once is over after that. */
   endsItself?: true;
 }
+/**
+ * The owner said no to what a job had offered by itself. `about`: as the offer named it. By the name of the job, and given
+ * to the scheduler where it is put together: a no counts for good also in a start in which that job is not there.
+ */
+export type OffersRefused = Readonly<Record<string, (t: Tx, about: string, now: number) => void>>;
 export type JobRunner = (i: JobInput, params: JsonObject, signal: AbortSignal) => Promise<JobOutput>;
 export interface Job extends JobParts {
   run: JobRunner;
@@ -216,6 +245,9 @@ export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isAnyHour = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.anyHour === true;
+/** Without a sandbox nothing of it was done. A task or another job may have done a part of its work before it needed one. */
+export const isOnlyCode = (a: Automation): boolean =>
+  a.script !== undefined || a.prompt !== undefined || findJob(a.job?.runner ?? '')?.onlyCode === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
 const firedByOf = (t: Trigger): FiredBy[] =>
   t.kind === 'group'

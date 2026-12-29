@@ -54,7 +54,12 @@ both('thread.excerpt: the newest whole, without secrets, and who wrote it', asyn
   assert.deepEqual(after.answer, e.answer);
   // What nobody has answered yet, which a question about who writes is looked for in.
   assert.equal(e.unanswered.length, 1);
-  assert.match(e.unanswered[0] ?? '', /^Eleven\./);
+  assert.match(e.unanswered[0]?.text ?? '', /^Eleven\./);
+  // Who wrote it, and where they want the answer.
+  assert.deepEqual(
+    e.unanswered.map(({ id, from }) => [id, from]),
+    [['m-3', ['dana@firm.example', 'dana@firm-mail.example']]],
+  );
   assert.deepEqual(after.unanswered, []);
   assert.deepEqual(await inTime(x, targets.answersTo(thread)), ['dana@firm-mail.example']);
   // Whichever mail of the thread is named, the newest one says it.
