@@ -552,7 +552,7 @@ public final class Client {
   /// A push that shows nothing: it takes notices away that were answered on another device.
   public func tookBack(_ body: PushBody) async {
     guard body.kind == PushReader.withdraw else { return }
-    await platform.notifier.withdraw(body.ids ?? [])
+    await platform.notifier.withdraw(answered: body.ids ?? [])
     await platform.notifier.withdraw(body.held ?? [])
     if let badge = body.badge { await platform.notifier.setBadge(badge) }
   }

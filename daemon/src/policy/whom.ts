@@ -22,6 +22,8 @@ interface Known extends Meant {
   isPerson: boolean;
   /** The owner, one of their address books or their own word named them. */
   isOurs: boolean;
+  /** A group of texts: whoever is in it can give it another name. */
+  isRenamed?: true;
 }
 
 const plain = (text: string): string =>
@@ -61,7 +63,18 @@ const channelsOf = (c: Case): Known[] =>
     .map(({ handle, name }) => ({
       ...{ id: handle, name, names: [name], handles: [handleOf(handle)] },
       ...{ isPerson: false, isOurs: true },
+      ...(c.send?.channel === 'text' ? { isRenamed: true as const } : {}),
     }));
+
+/** The group of texts that an act writes into, and its name. Slack and mail say in the act itself who gets it. */
+export function groupOf(c: Case): { id: string; name: string | null; members: string[] } | null {
+  if (c.send?.channel !== 'text' || c.send.participants.length < 2) return null;
+  const { account, chat, participants } = c.send;
+  const id = handleOf(chat);
+  const all = namesRule(findAccount(c.t, account)?.kind ?? '')?.(c.t, account) ?? [];
+  const name = all.find((x) => handleOf(x.handle) === id)?.name ?? null;
+  return { id, name, members: participants.map(handleOf) };
+}
 
 /** The people of one act, as the owner knows them. Read once for each judgement. */
 export class Whom {
@@ -88,36 +101,43 @@ export class Whom {
   /** Everybody for whom these words of the owner can stand. One: it is they. More: only the owner knows. */
   meantBy(words: string): Meant[] {
     const named = this.#named(words);
-    const found = named.length > 0 ? named : this.#related(words);
-    // Two cards with an address in common are one person.
-    const people: Meant[] = [];
-    for (const { id, name, handles } of found)
-      if (!people.some((p) => p.handles.some((h) => handles.includes(h)))) people.push({ id, name, handles });
-    return people;
+    return onceEach(named.length > 0 ? named : this.#related(words));
+  }
+  /** Where nobody has the last name that they gave: whoever has the first name. The owner has not named them. */
+  nearTo(words: string): Meant[] {
+    const around = withoutOwned(words);
+    return onceEach(this.#all.filter((e) => isFirstNameIn(e, around) && this.#isTheirs(e)));
   }
 
   /** The whole name counts before a part of it, and that before a name inside of longer words, as in "my friend Anna". */
   #named(words: string): Known[] {
     const wanted = plain(words);
-    // "Anna's sister" is not Anna.
-    const around = words.replaceAll(/[\p{L}\p{N}]+['’]s(?!\p{L})/gu, '|');
+    const bare = withoutArticle(wanted);
+    const around = withoutOwned(words);
     const has = (e: Known, fits: (name: string) => boolean): boolean => e.names.some(fits);
+    let found: Known[] = [];
     for (const fits of [
       (e: Known) => has(e, (n) => plain(n) === wanted),
       (e: Known) => has(e, (n) => holds(n, wanted)),
-      (e: Known) => has(e, (n) => holds(around, n)),
-      (e: Known) =>
-        e.isPerson && has(e, (n) => holds(around, plain(n.replace(TITLE, '')).split(' ')[0] ?? '')),
+      (e: Known) => has(e, (n) => holds(around, n)) && hasLastName(e, around),
+      (e: Known) => isFirstNameIn(e, around) && hasLastName(e, around),
     ]) {
-      const found = this.#all.filter((e) => fits(e) && this.#isTheirs(e));
-      if (found.length > 0) return found;
+      const had = found;
+      const here = this.#all.filter((e) => fits(e) && !had.includes(e) && this.#isTheirs(e));
+      // Whom they have only written to once has given themself that name: they never stand alone for one of the owner's own.
+      found = had.length === 0 ? here : [...had, ...here.filter((e) => e.isOurs)];
+      if (found.some((e) => e.isOurs)) break;
     }
-    return [];
+    // A group can have been given the very name of another one, so each that could be called so counts.
+    const alike = found.some((e) => e.isRenamed)
+      ? this.#all.filter((e) => e.isRenamed && !found.includes(e) && has(e, (n) => holds(n, bare)))
+      : [];
+    return [...found, ...alike];
   }
 
   /** "My landlord", as the owner once told: "Karl Berg, relation, landlord" or "owner, spouse, Maya". */
   #related(words: string): Known[] {
-    const said = plain(words).replace(/^(?:my|our|the) /, '');
+    const said = withoutArticle(plain(words));
     if (said === '') return [];
     const facts = this.#c.t
       .prepare(
@@ -141,6 +161,46 @@ export class Whom {
       this.#c.recipients.some((p) => e.handles.includes(p.handle) && isKnown(this.#c.t, p.account, p.handle))
     );
   }
+}
+
+/** Two cards with an address in common are one person. */
+function onceEach(found: readonly Known[]): Meant[] {
+  const people: Meant[] = [];
+  for (const { id, name, handles } of found)
+    if (!people.some((p) => p.handles.some((h) => handles.includes(h)))) people.push({ id, name, handles });
+  return people;
+}
+
+/** "Anna's sister" is not Anna. */
+const withoutOwned = (words: string): string => words.replaceAll(/[\p{L}\p{N}]+['’]s(?!\p{L})/gu, '|');
+const withoutArticle = (said: string): string => said.replace(/^(?:my|our|the) /, '');
+const firstOf = (name: string): string => plain(name.replace(TITLE, '')).split(' ')[0] ?? '';
+const isFirstNameIn = (e: Known, around: string): boolean =>
+  e.isPerson && e.names.some((n) => holds(around, firstOf(n)));
+/**
+ * Whether a last name that the owner gave is one of this person: as it stands on a card, by its first letter, or in an
+ * address. Without one the first name is enough.
+ */
+function hasLastName(e: Known, around: string): boolean {
+  if (!e.isPerson) return true;
+  const said = plain(around).split(' ');
+  return e.names.some((n) => {
+    const at = said.indexOf(firstOf(n));
+    if (at === -1) return false;
+    const after = said.slice(at + 1);
+    return after.length === 0 || [after[0] ?? '', after.at(-1) ?? ''].some((last) => isOf(e, last));
+  });
+}
+
+function isOf(e: Known, last: string): boolean {
+  const isPart = (own: string): boolean =>
+    own === last || (Math.min(own.length, last.length) === 1 && own[0] === last[0]);
+  const inAddress = e.handles.some((h) =>
+    plain(h)
+      .split(' ')
+      .some((x) => x.includes(last)),
+  );
+  return (last.length > 2 && inAddress) || e.names.some((x) => plain(x).split(' ').slice(1).some(isPart));
 }
 
 /** "Sister" and "brother" are both kept as `sibling`, so of a kind with many only its own word says who is meant. */

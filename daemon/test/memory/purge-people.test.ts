@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { putNotice } from '../../src/engine/health.ts';
 import { type ContactCard, StoredPeople, handleFrom } from '../../src/memory/people.ts';
+import { triesModule } from '../../src/tries/module.ts';
 import { columnsWith, traces } from '../support/canary.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
@@ -18,6 +19,7 @@ const card = (id: string, name: string, ...emails: string[]): ContactCard => ({
 async function begun(t: TestContext) {
   const ledger = new FakeLedger();
   const x = await memoryStart(t, {
+    modules: [triesModule()],
     extend: (h) => {
       ledger.extend(h);
     },
@@ -186,4 +188,108 @@ test('purge.people: what the button of a card needs goes with the card, and that
       .map((r) => r['stream']),
     [`card:${stays}`],
   );
+});
+
+/** What a routine may do without a question, for these people. */
+function ordered(x: MemoryTest, slug: string, account: string | null, ...addresses: string[]): void {
+  x.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO automations (bot, slug, own_id, file_sha, version, approved_version, approved_digest, enabled, priority,
+         provenance, unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro, created_at)
+       VALUES ('primary', ?, ?, 'x', 1, 1, 'plan', 1, 'normal', 'user', 0, 0, 0, '[]', 'work', 0, 0, 0)`,
+    ).run([slug, slug]);
+    tx.prepare(
+      `INSERT INTO standing_orders (bot, automation, own_id, digest, tool, operation, account, people, key_id, message_id,
+         created_at) VALUES ('primary', ?1, ?1, 'plan', 'mail', 'send', ?2, ?3, 'key', '', 0)`,
+    ).run([slug, account, JSON.stringify(addresses.map((a) => `${a}@post.example`))]);
+  });
+}
+const orders = (x: MemoryTest): string[] =>
+  x.store.readTx((r) =>
+    r
+      .prepare('SELECT automation, people FROM standing_orders ORDER BY automation')
+      .all()
+      .map((o) => `${String(o['automation'])} ${String(o['people'])}`),
+  );
+const told = (x: MemoryTest): number =>
+  x.count("SELECT count(*) FROM cards WHERE json_extract(body, '$.code') = 'order_ended'");
+
+test('purge.people: an order that pays a forgotten person ends, and one that pays somebody else stays', async (t) => {
+  const { x, knows } = await begun(t);
+  const dana = knows('Dana Quokkatown', 'Quokkatown');
+  x.chat();
+  for (const [slug, name] of [
+    ['hers', 'Dana Quokkatown'],
+    ['other', 'City Power'],
+  ] as const) {
+    ordered(x, slug, null);
+    x.store.tx((tx) =>
+      tx
+        .prepare('UPDATE standing_orders SET only_this = ? WHERE automation = ?')
+        .run([JSON.stringify({ pays: { names: [name], minor: 100, currency: 'EUR' } }), slug]),
+    );
+  }
+  await forget(x, dana);
+  assert.deepEqual(orders(x), ['other []']);
+  assert.ok(
+    !JSON.stringify(x.store.readTx((r) => r.prepare('SELECT * FROM standing_orders').all())).includes(
+      'Quokka',
+    ),
+  );
+});
+
+test('purge.people: a forgotten person goes out of what the routines may do, and an order for nobody else ends', async (t) => {
+  const { x, knows } = await begun(t);
+  const dana = knows('Dana Quokkatown', 'Quokkatown');
+  knows('Ben Holt', 'ben');
+  x.chat();
+  ordered(x, 'both', null, 'ben', 'quokkatown');
+  ordered(x, 'other', null, 'ben');
+  await forget(x, dana);
+  assert.deepEqual(orders(x), ['both ["ben@post.example"]', 'other ["ben@post.example"]']);
+  assert.equal(told(x), 0, 'each still has somebody');
+
+  const again = knows('Dana Quokkatown', 'quokkatown');
+  ordered(x, 'alone', null, 'quokkatown');
+  ordered(x, 'alone-too', null, 'quokkatown');
+  await forget(x, again);
+  // Never one with nobody in it, which would be an order for an act that names nobody.
+  assert.deepEqual(orders(x), ['both ["ben@post.example"]', 'other ["ben@post.example"]']);
+  assert.equal(told(x), 1, 'one line for both');
+  assert.deepEqual(columnsWith(x), []);
+});
+
+test('purge.people: with an account goes what the routines were ordered to do by it', async (t) => {
+  const { x } = await begun(t);
+  ordered(x, 'theirs', ACCOUNT, 'ben');
+  ordered(x, 'mine', OTHER, 'ben');
+  await forget(x, `from:${ACCOUNT}`);
+  assert.deepEqual(orders(x), ['mine ["ben@post.example"]']);
+});
+
+test('purge.people: whoever was blocked stays blocked once they are forgotten, and no address of theirs is left', async (t) => {
+  const { x, knows } = await begun(t);
+  const dana = knows('Dana Quokkatown', 'quokkatown');
+  const port = x.port('ownerAttempts');
+  const line = x.tx((tx) => {
+    const said = { who: 'Dana Quokkatown', address: 'quokkatown@post.example', done: 'Nothing was done.' };
+    const id = port.note(tx, { ...said, kind: 'imitator', way: 'mail' });
+    port.block(tx, id, true);
+    return id;
+  });
+  const isBlocked = (address: string): boolean =>
+    x.store.readTx((r) => port.isBlocked(r, 'mail', `${address}@post.example`));
+  await forget(x, dana, line);
+  assert.deepEqual([isBlocked('quokkatown'), isBlocked('ben')], [true, false]);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+});
+
+test('purge.people: no forget touches the PIN, so none locks the owner out or opens their app', async (t) => {
+  const { x, knows } = await begun(t);
+  x.tx((tx) => {
+    tx.prepare("INSERT INTO owner_pin (id, salt, hash, created_at) VALUES (1, 'salt', 'hash', 0)").run();
+  });
+  await forget(x, knows('Dana Reed', 'dana'), `from:${ACCOUNT}`);
+  assert.equal(x.count("SELECT count(*) FROM owner_pin WHERE salt = 'salt' AND hash = 'hash'"), 1);
 });

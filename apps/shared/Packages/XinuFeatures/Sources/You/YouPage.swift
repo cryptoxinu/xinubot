@@ -125,9 +125,17 @@ struct YouPage: View {
             ) { go(.surface(HostedSurface.page)) }
           }
           if !isTryOut {
+            PageCard("heart", "From your phone", line: fromPhone, id: "you.from_phone") {
+              go(.fromPhone)
+            }
             PageCard(
               Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
             ) { go(.mac) }
+            if workspace.nearMe.isPossible {
+              PageCard(
+                "location", "Near me", line: NearMeWords(workspace.nearMe).card, id: "you.near_me"
+              ) { go(.nearMe) }
+            }
             PageCard(
               Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
               line: String(localized: workspace.approving.short),
@@ -177,6 +185,11 @@ struct YouPage: View {
     case 1: "1 thing waits"
     case let count: "\(count) things wait"
     }
+  }
+
+  private var fromPhone: String {
+    guard workspace.healthDays.state != nil else { return "Not known yet" }
+    return workspace.healthDays.isOn ? "Numbers a day from Health" : "Nothing yet"
   }
 
   private var mac: String {

@@ -1,5 +1,10 @@
 import type { CardRecord, Json, JsonObject, MessageBlock, MessageRecord } from '@xinu/proto';
-import { audienceOfRun, showsAutomationLimit, showsFileOf } from '../engine/automation-visibility.ts';
+import {
+  audienceOfRun,
+  mayHear,
+  showsAutomationLimit,
+  showsFileOf,
+} from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
@@ -129,6 +134,17 @@ export class Visibility {
     if (this.all) return true;
     const thread = this.threadOf(ref, id);
     return thread === null || this.thread(thread);
+  }
+
+  /** A record of what a message asked for belongs to its talk and to the work that read it. */
+  messageWork(id: string): boolean {
+    const msg = this.#r.prepare('SELECT thread_id, run_id FROM messages WHERE id = ?').get([id]);
+    return (
+      msg !== undefined &&
+      this.thread(String(msg['thread_id'])) &&
+      (typeof msg['run_id'] !== 'string' ||
+        mayHear({ device: this.#deviceId }, audienceOfRun(this.#r, msg['run_id'])))
+    );
   }
 
   /** The question is stored first. Only its committed run, visible to this device, may be stopped from it. */

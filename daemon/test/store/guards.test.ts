@@ -179,6 +179,45 @@ test('store.reserved: of a message a module changes only the run that read it, a
   s.store.tx((tx) => tx.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run());
 });
 
+test('store.reserved: only words that came while the app was closed get an answer, and any other mark stays', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const marks = [undefined, 'session:s1', 'closed:siri', 'closed:mail', 'held:s1', 'denied:siri'];
+  const ids = marks.map((proof, i) =>
+    s.store.tx((tx) => {
+      const said = { deviceId: DEVICE, clientOpId: `op-${i}`, threadId, blocks: typed(`word ${i}`) };
+      return tx.acceptOwnerMessage({ ...said, ...(proof === undefined ? {} : { proof }) }).messageId;
+    }),
+  );
+  const answer = (i: number, proof: 'held:s2:siri' | 'denied:mail'): void =>
+    s.store.tx((tx) => tx.answerClosed(ids[i] ?? '', proof));
+  answer(2, 'held:s2:siri');
+  answer(3, 'denied:mail');
+  // Also not a second time: a no stays a no.
+  for (const i of ids.keys())
+    assert.throws(() => answer(i, 'held:s2:siri'), codeIs('conflict'), String(marks[i]));
+  assert.deepEqual(
+    s.store.readTx((r) =>
+      r
+        .prepare('SELECT proof FROM messages ORDER BY n')
+        .all()
+        .map((m) => m['proof']),
+    ),
+    [null, 'session:s1', 'held:s2:siri', 'denied:mail', 'held:s1', 'denied:siri'],
+  );
+});
+
+test('store.reserved: what the owner has called theirs they can still take back', (t) => {
+  const s = tempStore(t);
+  const said = { deviceId: DEVICE, clientOpId: 'op', threadId: s.thread(), blocks: typed('word') };
+  const id = s.store.tx((tx) => tx.acceptOwnerMessage({ ...said, proof: 'closed:siri' }).messageId);
+  s.store.tx((tx) => {
+    tx.answerClosed(id, 'held:s2:siri');
+    tx.answerClosed(id, 'denied:siri');
+  });
+  assert.throws(() => s.store.tx((tx) => tx.answerClosed(id, 'over:siri')), codeIs('conflict'));
+});
+
 test('store.read: nothing writes while a read is under way, so it sees one version', (t) => {
   const s = tempStore(t);
   s.thread();

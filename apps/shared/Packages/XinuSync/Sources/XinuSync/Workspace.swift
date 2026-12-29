@@ -44,6 +44,8 @@ public final class Workspace {
   public let outbox: any Outbox
   public let live: LiveTexts
   public let connection: Connection
+  /// The owner's own numbers of Apple Health, and the switch for them.
+  public let healthDays: HealthDays
   public let news: News
   /// What still holds everything back after the owner's last word on a pause, in the words of the Mac. Nil: nothing.
   public private(set) var stillHeld: String?
@@ -51,6 +53,8 @@ public final class Workspace {
   public let house: HouseFeed
   /// What is said in the calls that run now.
   public let calls: CallFeed
+  /// Whether this phone may say roughly where it is.
+  public let nearMe: NearMe
   /// How far the files of waiting messages are.
   public let shares: UploadShares
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
@@ -218,9 +222,14 @@ public final class Workspace {
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, calls: calls,
       uploads: uploads,
-      whereabouts: platform.whereabouts, notes: platform.notes, clock: clock,
+      notes: platform.notes, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
+    nearMe = NearMe(
+      // A try-out hears nothing of where the owner is.
+      whereabouts: isTryOut ? nil : platform.whereabouts, engine: engine,
+      deviceId: identity.deviceId,
+      kept: identity.nearMe)
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
@@ -228,6 +237,8 @@ public final class Workspace {
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
+    healthDays = HealthDays(
+      engine: engine, store: store, outbox: outbox, reader: platform.health, now: now)
     secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
   }
 
@@ -260,6 +271,7 @@ public final class Workspace {
           await secret.give(to: engine)
         }
       }
+      if nearMe.isPossible { await openNearMe() }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
       await engine.whenLive { [weak self] in await self?.lookForHost() }
@@ -272,6 +284,7 @@ public final class Workspace {
       noticePermission = await notices.permission()
     }
     await connection.open()
+    await healthDays.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -335,6 +348,13 @@ public final class Workspace {
     if isInFront { await touched() }
   }
 
+  private func openNearMe() async {
+    nearMe.keep = { [weak self] isOn in try self?.change { $0.nearMe = isOn } }
+    nearMe.isInFront = { [weak self] in self?.isAttended == true }
+    await engine.whenLive { [weak nearMe] in await nearMe?.settle() }
+    await engine.whenPlaceIsAsked { [weak nearMe] in await nearMe?.answer($0, at: $1) }
+  }
+
   /// Whether the item was on the Mac, or refused there, before the limit.
   func sent(_ id: UUID, within limit: Duration) async -> Bool {
     let id = id.uuidString.lowercased()
@@ -394,6 +414,7 @@ public final class Workspace {
     // The page of a site waits for a login that this device will not type any more.
     if let openSignIn { await dropSignIn(openSignIn) }
     connection.close()
+    healthDays.close()
     idling?.cancel()
     earlier?.close()
     registering?.cancel()
@@ -558,6 +579,7 @@ public final class Workspace {
       try? await clock.sleep(for: Self.idleAfter)
       guard !Task.isCancelled else { return }
       self?.isAttended = false
+      self?.nearMe.withdraw()
       await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
@@ -568,6 +590,7 @@ public final class Workspace {
     secrets.left()
     idling?.cancel()
     isAttended = false
+    nearMe.withdraw()
     await engine.set(presence: .idle)
   }
 
@@ -1342,6 +1365,12 @@ public final class Workspace {
     for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
       fields["authority"] = try json(authority)
+      if route.path == Self.placeRoute {
+        try await nearMe.signing {
+          _ = try await now(Mutation(kind: .other, route: route.path, body: fields))
+        }
+        continue
+      }
       if case .limit = asked, let card { fields["card"] = .string(card) }
       do {
         let answer = try await now(
@@ -1427,6 +1456,8 @@ public final class Workspace {
     return filled
   }
 
+  private static let placeRoute = "PUT /owner-place"
+
   /// `isHosted`: on the computer of another person the owner agrees to a version, and that person puts it in place.
   static func route(of body: OwnerBody, isHosted: Bool = false) throws
     -> (path: String, body: JSONObject)
@@ -1447,6 +1478,8 @@ public final class Workspace {
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .healthKinds: ("PUT /health-days/kinds", [:])
+    case .ownerPlace: (placeRoute, [:])
     case .export(let export):
       (
         "POST /exports",
@@ -1478,7 +1511,7 @@ public final class Workspace {
     // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     // The lock of the app sends these itself, a PIN with the digits that are not in the body.
-    case .unlock, .lock, .pin, .letBack, .unlockKey: throw GateError.notOffered
+    case .unlock, .lock, .pin: throw GateError.notOffered
     // It goes over the view's own line, on which the control then stays.
     case .takeover: throw GateError.notOffered
     case .release: (isHosted ? "POST /installation/ready" : "POST /update/start", [:])

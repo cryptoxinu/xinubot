@@ -5,7 +5,7 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// From a folder, an archive or a link to a plug-in that waits for the signature. Nothing is installed here.
+/// From a link, a folder or an archive to a plug-in that waits for the signature. Nothing is installed here.
 @MainActor @Observable
 final class AddPlugInModel {
   enum Step: Equatable {
@@ -14,6 +14,8 @@ final class AddPlugInModel {
     case sending
     case reading
     case list(PlugInCatalogue)
+    /// The link can mean more than one thing, and only the owner knows which.
+    case which([PlugInMeaning])
     case failed(String)
     /// It is among the others now, and waits.
     case done(String)
@@ -21,77 +23,140 @@ final class AddPlugInModel {
 
   private(set) var step = Step.choosing
   var link = ""
-  /// Asked for only when the link does not say it.
+  /// One that the owner wants instead of the newest.
   var version = ""
+  /// Why no chat with a bot could be begun.
+  private(set) var problem: String?
+  private(set) var isAsking = false
   let workspace: Workspace
-  @ObservationIgnored private let pause: Duration
+  @ObservationIgnored private let importing: PlugInImport
   /// What the list that is shown was read from.
   @ObservationIgnored private var files: JSONValue?
-  @ObservationIgnored private var importId: String?
+  /// The work that goes on, and which one it is. What an earlier one still says is for nobody.
+  @ObservationIgnored private var work: Task<Void, Never>?
+  @ObservationIgnored private var attempt = 0
 
-  init(_ workspace: Workspace, pause: Duration = .milliseconds(500)) {
+  init(
+    _ workspace: Workspace, pause: Duration = .milliseconds(500),
+    patience: Duration = PlugInImport.patience
+  ) {
     self.workspace = workspace
-    self.pause = pause
+    importing = PlugInImport(workspace, pause: pause, patience: patience)
   }
 
   var isWorking: Bool { step == .sending || step == .reading }
 
+  // MARK: What is asked for
+
   /// A folder goes as an archive. A list of plug-ins comes the same way as one of them, so nobody is asked which it is.
   func take(_ picked: URL) async {
-    guard !isWorking else { return }
-    step = .sending
-    do {
-      let sha = try await workspace.handOver(picked)
+    await begin(.sending) { mine in
+      let sha = try await self.workspace.handOver(picked)
       let archive = JSONValue.object(["kind": .string("archive"), "blob": .string(sha)])
-      files = archive
-      do { try await run(archive) } catch let failure as PlugInFailure {
+      try self.goesOn(mine)
+      self.files = archive
+      self.step = .reading
+      do { return try await self.importing.run(archive) } catch let failure as PlugInFailure {
         // It is no plug-in itself. When it is no list either, the first answer is the one that helps.
-        do { try await run(Self.catalogue(archive)) } catch is PlugInFailure { throw failure }
+        do { return try await self.importing.run(Self.catalogue(archive)) } catch is PlugInFailure {
+          throw failure
+        }
       }
-    } catch { fail(error) }
-  }
-
-  /// What the link says, with the version that was typed beside it. Nil: something is missing.
-  var wish: PlugInLink? { PlugInLink(link)?.at(version) }
-  /// The link is one of a repository and says no version of it.
-  var needsVersion: Bool { PlugInLink(link).map { $0.isOpen } ?? false }
-
-  func fetch() async {
-    guard !isWorking, let source = wish?.source else { return }
-    await bring(source)
-  }
-
-  func take(entry: PlugInCatalogue.Entry) async {
-    guard !isWorking, let files else { return }
-    await bring(Self.catalogue(files, entry: entry.name))
-  }
-
-  /// The Mac gives up where it is. What was read until then is nowhere.
-  func stop() async {
-    guard step == .reading, let importId else { return }
-    do {
-      try await workspace.now(Mutation(kind: .other, route: "POST /imports/\(importId)/stop"))
-    } catch { fail(error) }
-  }
-
-  func back() { if !isWorking { step = .choosing } }
-
-  private func bring(_ source: JSONValue) async {
-    do { try await run(source) } catch { fail(error) }
-  }
-
-  private func run(_ source: JSONValue) async throws {
-    step = .reading
-    defer { importId = nil }
-    let report = try await PlugInImport(workspace, pause: pause).run(source) { importId = $0 }
-    switch report {
-    case .plugIn(let id, _): step = .done(id)
-    case .catalogue(let list): step = .list(list)
     }
   }
 
-  private func fail(_ error: any Error) {
-    step = error is CancellationError ? .choosing : .failed(PlugInWords.problem(error))
+  /// The link as it was pasted. The Mac reads it, and takes the newest version unless one was typed.
+  var wish: JSONValue? {
+    let typed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard PlugInLink.isOne(typed) else { return nil }
+    let version = version.trimmingCharacters(in: .whitespacesAndNewlines)
+    var source: JSONObject = ["kind": .string("link"), "link": .string(typed)]
+    if !version.isEmpty { source["version"] = .string(version) }
+    return .object(source)
+  }
+
+  func fetch() async {
+    guard let wish else { return }
+    await bring(wish)
+  }
+
+  func take(_ meaning: PlugInMeaning) async { await bring(meaning.source) }
+
+  func take(entry: PlugInCatalogue.Entry) async {
+    if let source = entry.source {
+      await bring(source)
+    } else if let files {
+      await bring(Self.catalogue(files, entry: entry.name))
+    }
+  }
+
+  /// A new chat with the owner's first bot, with the words that only the owner sends.
+  func ask() async -> Wish? {
+    guard !isAsking, !isWorking else { return nil }
+    isAsking = true
+    defer { isAsking = false }
+    problem = nil
+    let typed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let bot = await workspace.mainBot(), let space = bot.usualSpace else {
+      problem = PlugInWords.noBot
+      return nil
+    }
+    do {
+      let chat = try await workspace.newThread(bot: bot.slug, space: space)
+      return Wish(bot: bot.slug, thread: chat.id, words: PlugInWords.asks(for: typed))
+    } catch {
+      problem = Words.problem(error)
+      return nil
+    }
+  }
+
+  // MARK: Its end
+
+  /// The Mac gives up where it is. What it still says of it comes too late.
+  func stop() { end(at: .failed(PlugInWords.stopped)) }
+
+  /// The page is gone. The link stays, for whoever comes back to it.
+  func leave() { end(at: .choosing) }
+
+  func back() { if !isWorking { step = .choosing } }
+
+  private func end(at step: Step) {
+    guard isWorking else { return }
+    attempt += 1
+    self.step = step
+    work?.cancel()
+    work = nil
+  }
+
+  private func bring(_ source: JSONValue) async {
+    await begin(.reading) { _ in try await self.importing.run(source) }
+  }
+
+  private func begin(
+    _ first: Step, _ find: @escaping @MainActor (Int) async throws -> PlugInImport.Report
+  ) async {
+    guard !isWorking else { return }
+    attempt += 1
+    let mine = attempt
+    step = first
+    let work = Task {
+      let end: Step
+      do {
+        end =
+          switch try await find(mine) {
+          case .plugIn(let id, _): .done(id)
+          case .catalogue(let list): .list(list)
+          case .which(let meanings): .which(meanings)
+          }
+      } catch { end = .failed(PlugInWords.problem(error)) }
+      if self.attempt == mine { self.step = end }
+    }
+    self.work = work
+    await work.value
+  }
+
+  private func goesOn(_ mine: Int) throws {
+    if attempt != mine { throw CancellationError() }
   }
 
   private static func catalogue(_ files: JSONValue, entry: String? = nil) -> JSONValue {
@@ -101,56 +166,15 @@ final class AddPlugInModel {
   }
 }
 
-/// A repository on the web as somebody copies its address, also from the page of a version or of a folder in it.
-struct PlugInLink: Equatable {
-  var url: String
-  var commit: String?
-  var version: String?
-  var subdir: String?
-
-  /// Nil when it is no address of the web. What the daemon would refuse, it refuses in its own words.
-  init?(_ words: String) {
+/// Whether something typed can be the link of a plug-in. What it means only the Mac says, which can look there.
+enum PlugInLink {
+  static func isOne(_ words: String) -> Bool {
     let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !typed.isEmpty, !typed.contains(where: \.isWhitespace) else { return nil }
-    let whole = typed.contains("://") ? typed : "https://\(typed)"
-    guard let parts = URLComponents(string: whole), parts.scheme?.lowercased() == "https",
-      parts.host?.contains(".") == true
-    else { return nil }
-    url = whole
-    let path = parts.path.split(separator: "/").map(String.init)
-    guard path.count >= 2 else { return nil }
-    // GitHub has the version behind /tree/, and GitLab behind /-/tree/.
-    guard let at = path.firstIndex(where: { ["tree", "commit", "releases"].contains($0) }),
-      at >= 2, path.count > at + 1, let end = whole.range(of: "/" + path[at] + "/")
-    else { return }
-    let name = path[at] == "releases" ? path.dropFirst(at + 2).first : path[at + 1]
-    guard let name, path[at] != "releases" || path[at + 1] == "tag" else { return }
-    url = String(whole[..<end.lowerBound])
-    if url.hasSuffix("/-") { url = String(url.dropLast(2)) }
-    if name.wholeMatch(of: /[0-9a-f]{40}/) != nil { commit = name } else { version = name }
-    let rest = path.dropFirst(at + 2)
-    if path[at] == "tree", !rest.isEmpty { subdir = rest.joined(separator: "/") }
-  }
-
-  /// It says neither a version nor a commit.
-  var isOpen: Bool { commit == nil && version == nil }
-
-  func at(_ typed: String) -> Self? {
-    guard isOpen else { return self }
-    let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !name.isEmpty else { return nil }
-    var one = self
-    if name.wholeMatch(of: /[0-9a-f]{40}/) != nil { one.commit = name } else { one.version = name }
-    return one
-  }
-
-  /// Nil: nobody could say what would come.
-  var source: JSONValue? {
-    guard !isOpen else { return nil }
-    var source: JSONObject = ["kind": .string("git"), "url": .string(url)]
-    source["commit"] = commit.map(JSONValue.string)
-    source["version"] = version.map(JSONValue.string)
-    source["subdir"] = subdir.map(JSONValue.string)
-    return .object(source)
+    guard !typed.isEmpty, !typed.contains(where: \.isWhitespace) else { return false }
+    let parts = URLComponents(string: typed.contains("://") ? typed : "https://\(typed)")
+    guard let parts, parts.scheme?.lowercased() == "https", parts.host?.contains(".") == true else {
+      return false
+    }
+    return parts.path.split(separator: "/").count >= 2
   }
 }

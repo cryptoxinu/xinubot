@@ -31,12 +31,8 @@ const CLOSED: readonly string[] = [
     // How the owner opens their apps, and who tried.
     'GET /lock',
     'POST /lock/unlock',
-    'POST /lock/used',
-    'POST /lock/end',
     'POST /lock/settings',
     'POST /lock/pin',
-    'POST /lock/let-back',
-    'POST /lock/device-code',
     'POST /lock/face-failed',
     'GET /lock/requests',
     'POST /lock/requests/{id}',
@@ -52,7 +48,14 @@ const CLOSED: readonly string[] = [
     'GET /alarms',
     'POST /alarms',
     'POST /alarms/state',
+    // Health is not in a copy, and no phone sends it there.
+    'GET /health-days',
+    'POST /health-days',
+    'PUT /health-days/kinds',
+    'POST /health-days/off',
   ],
+  // Where the owner is.
+  ...['GET /owner-place', 'PUT /owner-place', 'DELETE /owner-place'],
   // What is secret, and the accounts.
   ...[
     'POST /automations/{bot}/{slug}/hooks/{hook}/key',

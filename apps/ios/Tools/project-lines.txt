@@ -169,7 +169,9 @@ INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs t
 INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.";
 INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone hears you while you talk to your bots. Your words become text on this phone, and the sound stays on it. Only when you take over a phone call that a bot is in does your voice go into that call.";
 INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and signs what you approve.";
-INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "When you ask for the weather or for a place near you, your bot needs to know where you are. This phone says it for that one question. When you say in Rooms that you are home, it remembers that place and keeps it to itself.";
+INFOPLIST_KEY_NSHealthShareUsageDescription = "Four numbers a day, if you switch it on: steps, sleep, resting pulse and training. They go to your own Mac, and no model in a cloud ever sees them.";
+INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Xinu Bot writes nothing into Apple Health. It only reads the numbers that you switch on.";
+INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "When you ask for the weather or for a place near you, this phone tells your Mac about where you are, for that one question. Your Mac gives the rough area to the weather service Open-Meteo or to the map OpenStreetMap, never with your name. When you say in Rooms that you are home, this phone remembers that place and keeps it to itself.";
 INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "With “When I am home” turned on in Rooms, this phone notices when you leave and come home, also while the app is closed. Your server hears only “home” or “away”, never where you are.";
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To reach your Mac directly when you are at home. Without this it works through a relay.";
 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -416,6 +418,7 @@ revealArchiveInOrganizer = "YES">
 <key>CFBundleDisplayName</key>
 <string>Xinu Bot</string>
 <string>XPC!</string>
+<string>A notice makes no second sound when the real alarm for the same reminder rings on this phone.</string>
 <key>NSExtension</key>
 <key>NSExtensionPointIdentifier</key>
 <string>com.apple.usernotifications.service</string>
@@ -450,6 +453,7 @@ revealArchiveInOrganizer = "YES">
 # Config/*.entitlements
 <key>aps-environment</key>
 <string>$(XINU_PUSH_ENVIRONMENT)</string>
+<key>com.apple.developer.healthkit</key>
 <key>com.apple.developer.usernotifications.time-sensitive</key>
 <true/>
 <key>keychain-access-groups</key>

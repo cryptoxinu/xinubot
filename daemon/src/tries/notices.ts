@@ -1,38 +1,55 @@
 import type { NoticeCard } from '@xinu/proto';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
+import { openFirst } from '../gateway/open-thread.ts';
+import type { Host } from '../host.ts';
 import type { Tx } from '../store/index.ts';
 
-/** One open notice for each of the two, which counts, and never a second beside it. */
-export type NoticeCode = 'while_closed' | 'who_tried';
-const PLACE = { while_closed: 'closed_requests', who_tried: 'attempts' } as const;
+/** One open notice for each of them, which counts, and never a second beside it. */
+export type NoticeCode = 'while_closed' | 'who_tried' | 'routines_go_on';
+const PLACE = { while_closed: 'closed_requests', who_tried: 'attempts', routines_go_on: 'routines' } as const;
 
 /** On the button of a notice about somebody who can be blocked, and on it once they are. */
 export const [BLOCK, UNBLOCK] = ['Block sender', 'Unblock'] as const;
 
-const openCard = (r: Reader, code: NoticeCode): { id: string; at: number; body: string } | null => {
+/** The newest of its kind. `isPutAway`: the owner has said "Got it". */
+export function lastNotice(
+  r: Reader,
+  code: string,
+): { id: string; at: number; body: string; isOpen: boolean; isPutAway: boolean } | null {
   const row = r
     .prepare(
-      `SELECT id, created_at, body FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?
-       ORDER BY id DESC LIMIT 1`,
+      `SELECT id, created_at, body, state, resolved_by FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
+       ORDER BY state = 'open' DESC, rowid DESC LIMIT 1`,
     )
     .get([code]);
-  return row === undefined
-    ? null
-    : { id: String(row['id']), at: Number(row['created_at']), body: String(row['body']) };
-};
+  if (row === undefined) return null;
+  const isOpen = row['state'] === 'open';
+  return {
+    ...{ id: String(row['id']), at: Number(row['created_at']), body: String(row['body']) },
+    ...{ isOpen, isPutAway: !isOpen && row['resolved_by'] !== null },
+  };
+}
+
+/** A notice that must not be lost: where every talk is put away or private, it begins one that each device shows. */
+export function putSure(t: Tx, h: Host, n: Parameters<typeof putNotice>[1]): void {
+  if (noticeThread(t) === null) openFirst(t, h);
+  putNotice(t, n);
+}
 
 /** What the owner is asked stands in it, so only a talk of theirs shows it, and no space of a bot has it. */
-const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] };
+export const LABELS = { spaces: [], private: true, untrusted: true, privateSources: [] };
 
 /** Null: nothing is left to tell, and the notice goes. `since`: one that is older makes way for a new one, which is heard. */
 export function tell(
   t: Tx,
+  h: Host,
   code: NoticeCode,
   text: string | null,
   { id, button, since = 0 }: { id?: string; button?: string; since?: number } = {},
 ): void {
-  const there = openCard(t, code);
+  const last = lastNotice(t, code);
+  const there = last?.isOpen === true ? last : null;
   if (text === null) {
     if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
     return;
@@ -44,12 +61,12 @@ export function tell(
     ...(button === undefined ? {} : { other: { label: button } }),
   };
   if (there !== null && there.at >= since) {
-    const { text: was } = JSON.parse(there.body) as NoticeCard;
-    if (was !== text) t.updateCard(there.id, { body: { code, text, ...said } });
+    const { text: was, opens: showed } = JSON.parse(there.body) as NoticeCard;
+    if (was !== text || showed?.id !== id) t.updateCard(there.id, { body: { code, text, ...said } });
     return;
   }
   if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
-  putNotice(t, { code, text, ...said, labels: LABELS });
+  putSure(t, h, { code, text, ...said, labels: LABELS });
 }
 
 const MOST = 200;

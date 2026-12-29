@@ -7,7 +7,7 @@ import { factsIn } from '../web/results.ts';
 import { LookupDesk } from './desk.ts';
 import type { LookupParts } from './parts.ts';
 import { PlaceFinder } from './places/finder.ts';
-import { PLACES_TOOL, placesTool, websitesIn } from './places/tool.ts';
+import { PLACES_TOOL, placesTool, streetsIn, websitesIn } from './places/tool.ts';
 import { type Service, openDescriptors } from './services.ts';
 import { forecastPort } from './weather/forecast.ts';
 import { WEATHER_TOOL, weatherTool } from './weather/tool.ts';
@@ -50,8 +50,10 @@ export function lookupsModule(): DaemonModule {
       registerFacts(WEATHER_TOOL, '*', ['sink']);
       registerFacts(PLACES_TOOL, '*', ['sink']);
       registerLinks(WEATHER_TOOL, () => [], { opens: false });
-      registerLinks(PLACES_TOOL, ({ result }) =>
-        websitesIn(factsIn(result)).map((url) => ({ url, from: 'search' })),
+      registerLinks(
+        PLACES_TOOL,
+        ({ result }) => websitesIn(factsIn(result)).map((url) => ({ url, from: 'search' })),
+        { streetsOf: ({ result }) => streetsIn(factsIn(result)) },
       );
     },
   };

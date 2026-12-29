@@ -21,6 +21,8 @@ enum OwnerWords {
     case .proposal: "Keep this suggestion"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
+    case .purge(let purge) where purge.refs == [HealthDaysWords.all]:
+      "Delete the numbers from Apple Health"
     case .purge(let purge):
       isAllOfAccounts(purge)
         ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
@@ -50,6 +52,8 @@ enum OwnerWords {
     case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
+    case .healthKinds: "Read these numbers from Apple Health"
+    case .ownerPlace: "Let this phone say roughly where you are"
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -79,8 +83,6 @@ enum OwnerWords {
     case .unlock: "Open Xinu Bot"
     case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
     case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
-    case .letBack: "Let a locked device open Xinu Bot again"
-    case .unlockKey: "Let the code of this device open Xinu Bot"
     }
   }
 
@@ -108,6 +110,8 @@ enum OwnerWords {
     case .siteFill: "Sign in"
     case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
+    case .healthKinds: "Read them"
+    case .ownerPlace: "Allow"
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -130,8 +134,6 @@ enum OwnerWords {
     case .unlock: "Open"
     case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
     case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
-    case .letBack: "Let it back in"
-    case .unlockKey: "Allow"
     }
   }
 
@@ -165,6 +167,11 @@ enum OwnerWords {
         [("Counts for", SpendingLimit(key: limit.limit).line)]
       case .proposal: []
       case .automation: []
+      case .purge(let purge) where purge.refs == [HealthDaysWords.all]:
+        [
+          ("What goes", "Every number on your Mac, and each answer that was made with one"),
+          ("Stays", "What is in Apple Health on your iPhone"), ("Undo", "Not possible"),
+        ]
       case .purge(let purge):
         isAllOfAccounts(purge)
           ? [
@@ -227,6 +234,18 @@ enum OwnerWords {
           ),
           ("The bill comes on day", relay.billDay.map(String.init)),
         ]
+      case .healthKinds(let health):
+        [
+          (
+            "What is read",
+            HealthDaysWords.list(health.kinds.map { HealthKind(rawValue: $0.rawValue) })
+          ),
+          ("How much", "One number a day for each, and no single measurement"),
+          ("Older days too", health.from.map { "All since \(HealthDaysWords.day($0))" }),
+          ("Goes to", "Your own Mac"),
+          ("Who sees it", "You, and a model that runs on your own Mac. No model in a cloud"),
+        ]
+      case .ownerPlace: NearMeWords.signed
       case .export(let export):
         [
           (
@@ -311,16 +330,13 @@ enum OwnerWords {
           ("Undo", "Not possible"),
         ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
-      case .unlock, .pin, .unlockKey: []
+      case .unlock, .pin: []
       case .lock(let lock):
         lock.isOn
           ? [
             ("Closes by itself", "After \(lock.idleMinutes) min without use"),
-            ("Also asks for your PIN", lock.alsoPin ? "Yes" : "No"),
-            ("The code of the device opens it", lock.passcode ? "Yes" : "No"),
             ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
           ] : [("From then on", "Each act asks for a signature of its own")]
-      case .letBack(let back): [("The device", back.lockedDevice)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }

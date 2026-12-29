@@ -42,6 +42,7 @@ import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
 import { brokenItems, hostMayApprove } from './signed-items.ts';
 import { endedRuns, followActions } from './transitions.ts';
+import { forgetInOrders } from './standing-purge.ts';
 import { StoredTrustFeed } from './trust-feed.ts';
 import { verifier } from './verify.ts';
 
@@ -134,10 +135,8 @@ export function policyModule(o: {
   };
 }
 
-function build(
-  h: Host,
-  { dir, readOrder: given, readOwner, secondLook: givenLook }: Parameters<typeof policyModule>[0],
-) {
+function build(h: Host, given: Parameters<typeof policyModule>[0]) {
+  const { dir } = given;
   const { clock, log } = h;
   const store = (): Host['store'] => h.store;
   const labels = () => h.port('labels');
@@ -157,15 +156,15 @@ function build(
   });
   const checks = { clock, audit, log, labels, ...where };
   const call = callParts(h, 'background');
-  const readOrder = given ?? orderReader(call);
-  const look = givenLook ?? secondLook(call, { store, choice: () => h.optional('modelChoice') });
-  const readsOwner = readOwner ?? ownerReader(call);
+  const readOrder = given.readOrder ?? orderReader(call);
+  const readOwner = given.readOwner ?? ownerReader(call);
+  const look = given.secondLook ?? secondLook(call, { store, choice: () => h.optional('modelChoice') });
   const hasModel = (): boolean => h.optional('modelClient') !== null;
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
-    readOrder: () => (given !== undefined || hasModel() ? readOrder : null),
-    secondLook: () => (givenLook !== undefined || hasModel() ? look : null),
-    readOwner: () => (readOwner !== undefined || hasModel() ? readsOwner : null),
+    readOrder: () => (given.readOrder !== undefined || hasModel() ? readOrder : null),
+    readOwner: () => (given.readOwner !== undefined || hasModel() ? readOwner : null),
+    secondLook: () => (given.secondLook !== undefined || hasModel() ? look : null),
   });
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },
@@ -247,6 +246,7 @@ function build(
   h.extend('revocationLedger', (l) => {
     for (const thing of STOPPED_THINGS) l.onStopped(thing, (t, line) => mandates.replay(t, thing, line));
   });
+  h.extend('purger', (p) => p.onRecord(forgetInOrders));
   h.extend('devices', (d) => {
     d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds));
     d.onDisowned((t, gone) => {

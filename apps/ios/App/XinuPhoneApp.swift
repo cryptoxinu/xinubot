@@ -102,7 +102,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main),
-        whereabouts: PhoneWhereabouts(), alarms: alarms,
+        whereabouts: PhoneWhereabouts(), alarms: alarms, health: PhoneHealth(),
         home: HomeWatch(
           region: PhoneRegion(), records: KeychainHomeRecords(service: PhoneKeychain.service))),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))

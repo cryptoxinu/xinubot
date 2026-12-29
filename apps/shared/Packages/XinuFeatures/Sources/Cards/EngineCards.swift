@@ -514,6 +514,7 @@ public enum NoticeModule: CardModule {
         return open(WikiSurface.route(space))
       }
       return open(WikiPageSurface.route(page, in: space))
+    case .routines: return open(RoutinesSurface.route())
     case .closedRequests, .attempts, .unknown: return nil
     }
   }

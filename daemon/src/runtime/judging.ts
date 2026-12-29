@@ -2,6 +2,8 @@ import type { Run, RunContext } from '../engine/types.ts';
 import type { ContextPolicy, ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { ofHealthRun } from '../tools/labels.ts';
 import type { AnswerParts } from './answer.ts';
 import type { Verdict } from './context.ts';
 import { doneSince, isExcused, judge, lastOrder, noteDecline, orderIn } from './declined.ts';
@@ -30,10 +32,12 @@ export interface JudgeParts extends AnswerParts {
 }
 /** Whom to ask what an answer in this talk is: the cheapest models of the bot that may see the context. */
 export async function judgesOf(
-  p: Pick<JudgeParts, 'labels' | 'allowed' | 'resolveModels'>,
+  p: Pick<JudgeParts, 'labels' | 'allowed' | 'resolveModels' | 'store'>,
   run: Run,
 ): Promise<{ chain: ModelRef[]; policy: ContextPolicy }> {
-  const policy = contextPolicy(p.labels.read(run.threadId).labels, run.space);
+  // The talk may have gone on since, and what is judged is what this run has said.
+  const own = p.store().readTx((r) => ofHealthRun(r, run.id));
+  const policy = contextPolicy(unionLabels(p.labels.read(run.threadId).labels, own), run.space);
   return { chain: checked(p.allowed(), await p.resolveModels('background', run), policy).chain, policy };
 }
 

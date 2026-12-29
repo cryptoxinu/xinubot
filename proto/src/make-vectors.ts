@@ -332,15 +332,9 @@ good(
 good(
   'owner, how the app locks',
   'OwnerBody',
-  owner('lock', { isOn: true, idleMinutes: 15, alsoPin: false, passcode: true, pausesStanding: false }),
+  owner('lock', { isOn: true, idleMinutes: 15, pausesStanding: false }),
 );
 good('owner, a new PIN', 'OwnerBody', owner('pin', { purpose: 'set' }));
-good('owner, a locked device opens again', 'OwnerBody', owner('let_back', { lockedDevice: id('dev') }));
-good(
-  'owner, the code of the device opens',
-  'OwnerBody',
-  owner('unlock_key', { pub: pointOf(other.publicKey) }),
-);
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, what the one who runs the computer could do',
@@ -364,6 +358,17 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+good(
+  'owner, two numbers of Health',
+  'OwnerBody',
+  owner('health_kinds', { revision: 1, kinds: ['steps', 'sleep'] }),
+);
+good(
+  'owner, numbers of Health from an older day',
+  'OwnerBody',
+  owner('health_kinds', { revision: 4, kinds: ['pulse'], from: '2027-01-19' }),
+);
+good('owner, where the phone is, for one question', 'OwnerBody', owner('owner_place'));
 const takeover = {
   computer: 'cmp_browser_personal',
   takeId: 'take-1',

@@ -39,23 +39,6 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     writeMeta(t, 'owner_nonces', { ...Object.fromEntries(kept), [nonceOf(s, body)]: body.expiresAt }, now);
   }
 
-  /**
-   * The same check of a body that was signed with the key which the code of the device opens (R-703). That key is good for
-   * `unlock` alone: whoever knows the code of a phone can approve nothing with it.
-   */
-  verifyCode(
-    t: Pick<Tx, 'prepare'>,
-    s: OwnerSigned,
-    device: { id: string; kind: DeviceKind; codePub: string },
-  ): Extract<OwnerBody, { kind: 'unlock' }> {
-    const body = readBody(s, ['unlock']);
-    if (!verifySignature(s.body, s.signature, device.codePub))
-      throw new XinuError('bad_signature', 'the signature does not fit the body');
-    requireTheirs(t, device);
-    this.#requireNow(t, s, body, device.id);
-    return body;
-  }
-
   /** The same without spending the nonce: for a route that has slow work to do before its transaction. */
   verify<K extends Kind>(
     t: Pick<Tx, 'prepare'>,
@@ -79,7 +62,7 @@ export class OwnerSignedBodies implements OwnerSignedCheck {
     }
     // One device lets in another as before: that one is asked about too, and goes with it.
     if (body.kind !== 'device') requireTheirs(t, { id: String(row['id']), kind: row['kind'] as DeviceKind });
-    if (row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
+    if (body.kind !== 'unlock' && row['host_installed'] === 1 && this.#host()?.allowed() !== true) {
       throw new XinuError('policy_blocked', 'approving on the Mac that runs Xinu Host is switched off');
     }
     this.#requireNow(t, s, body, String(row['id']));

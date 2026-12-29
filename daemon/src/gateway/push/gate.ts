@@ -54,6 +54,8 @@ const WORTH_KNOWING = new Set([
   // Days before anything stops, so that there is time to make room.
   'disk_filling',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // Somebody has set a PIN or changed how the apps open. It was the owner, or they have to know.
+  'lock_changed',
   // A message that waited for the owner's answer does not go after all.
   'draft_not_sent',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).

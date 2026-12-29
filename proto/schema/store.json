@@ -691,21 +691,7 @@
         "id": { "type": "text", "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
         "pub": { "type": "text", "mark": "metadata" },
-        "opened_by": {
-          "type": "text",
-          "values": ["face", "code", "pin", "face_and_pin", "code_and_pin"],
-          "mark": "metadata"
-        },
         "epoch": { "type": "integer", "mark": "metadata" },
-        "started_at": { "type": "integer", "mark": "metadata" },
-        "used_at": { "type": "integer", "mark": "metadata" },
-        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "why": {
-          "type": "text",
-          "values": ["closed", "idle", "revoked", "newer", "locked"],
-          "optional": true,
-          "mark": "metadata"
-        },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -714,14 +700,8 @@
       "columns": {
         "device_id": { "type": "text", "mark": "metadata" },
         "proves": { "type": "flag", "mark": "metadata" },
-        "code_pub": { "type": "text", "optional": true, "mark": "metadata" },
         "wrong_pins": { "type": "integer", "mark": "metadata" },
         "last_wrong_at": {
-          "type": "integer",
-          "optional": true,
-          "mark": "metadata"
-        },
-        "locked_at": {
           "type": "integer",
           "optional": true,
           "mark": "metadata"
@@ -733,8 +713,8 @@
     "owner_pin": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },
-        "salt": { "type": "text", "mark": "content" },
-        "hash": { "type": "text", "mark": "content" },
+        "salt": { "type": "text", "mark": "metadata" },
+        "hash": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -766,6 +746,7 @@
         "operation": { "type": "text", "mark": "metadata" },
         "account": { "type": "text", "optional": true, "mark": "metadata" },
         "people": { "type": "json", "mark": "content" },
+        "only_this": { "type": "json", "mark": "content" },
         "key_id": { "type": "text", "mark": "metadata" },
         "message_id": { "type": "text", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -775,10 +756,10 @@
     "blocked_ways": {
       "columns": {
         "way": { "type": "text", "mark": "metadata" },
-        "address": { "type": "text", "mark": "content" },
+        "digest": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["way", "address"]
+      "primaryKey": ["way", "digest"]
     },
     "device_deeds": {
       "columns": {
@@ -3162,6 +3143,25 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "health_days": {
+      "columns": {
+        "kind": { "type": "text", "values": ["steps", "sleep", "pulse", "training"], "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "value": { "type": "integer", "optional": true, "mark": "content" },
+        "unit": { "type": "text", "values": ["count", "minutes", "bpm"], "mark": "metadata" },
+        "read_at": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["kind", "day"]
+    },
+    "health_runs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
     },
     "house_cameras": {
       "columns": {

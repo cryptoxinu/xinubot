@@ -230,7 +230,12 @@ export function onWhoAnswer(o: WhoAsksParts): void {
     // The card has named them, and they asked in one conversation: nobody else gets it, and nowhere else.
     if (askedIn === undefined || placeOf(askedIn.thread) !== kept['place'] || peopleIn(people) !== kept['to'])
       throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
-    const id = answerOf(t, d, people, askedIn, { ...kept, card: card.id, text: answer.trim() });
+    const id = answerOf(t, d, people, askedIn, {
+      ...kept,
+      card: card.id,
+      text: answer.trim(),
+      proved: c.provedAnswer,
+    });
     openOf(t).afterCommit.push(() => o.send(id));
   });
 
@@ -261,6 +266,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
       ...(isSame && conversation !== undefined ? { conversation } : {}),
       ...(isSame && subject !== undefined ? { subject } : {}),
       ownAnswer: {
+        ...(kept['proved'] === true ? { proved: true as const } : {}),
         ...{ card, asked: String(kept['asked']), place: String(kept['place']), epoch: epochOf(t) },
       },
     };

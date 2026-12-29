@@ -27,7 +27,7 @@ async function lab(t: TestContext, ordered = true, isReached = true): Promise<La
     // What has more or fewer fields than were asked for is no answer.
     const answer = {
       ordered: ordered ? 'yes' : 'no',
-      is_set: false,
+      is_set: text.includes(ASKS_TWICE),
       time: 'now',
       message: id,
       receivers: [],

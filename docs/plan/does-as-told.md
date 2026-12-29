@@ -117,6 +117,7 @@ permission that they signed says that it covers text from outside.
 | A package for a command | The act states what is really put in after resolving: manager, own name and version, with what comes along. The owner's order for exactly that (the port `ownerOrder`), or their yes to that list on one card. Without the port it is the card. No permission, mode or full access answers it (`floor.install`) |
 | A connection | Offered only in a run that the owner began; the card says what was read before, and the taps are theirs |
 | A plug-in, a tool server, its tools and changes of them | A sheet with the digest, signed on a device of the owner |
+| A link to a plug-in that a bot brings (`plug_in`) | The same sheet, which installs nothing before the tap and says who named the link. Only in a run of the owner, and once for the same link until another message of theirs asks again (`link.planted`, `link.alone`) |
 | A skill, a taught task, a change of a bot | A proposal that the owner accepts |
 | A new bot, a mandate, a system | A sheet or card of the owner |
 | Work that begins by itself with a model or a tool | The sheet, each time, also after a change |

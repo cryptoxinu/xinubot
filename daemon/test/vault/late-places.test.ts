@@ -89,6 +89,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   call_lines_now: ['text'],
   call_ins: ['number', 'caller', 'note'],
   call_promises: ['what', 'event'],
+  owner_attempts: ['who', 'address', 'asked'],
+  standing_orders: ['people', 'only_this'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -152,6 +154,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   house_state: { value: DEVICE },
   house_log: { value_from: DEVICE, value_to: DEVICE, cause: 'the id of who did it' },
   house_days: { counts: DEVICE, meter_sum: DEVICE },
+  health_days: { value: 'a number that the phone counted, where no text can be' },
 };
 
 const namesIn = (
@@ -192,6 +195,7 @@ test('late.places: the code of the late catch names each table of the first list
     'withdraw-house.ts',
     'withdraw-errands.ts',
     'withdraw-calls.ts',
+    'withdraw-lock.ts',
     'space-scan.ts',
   ]
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))
