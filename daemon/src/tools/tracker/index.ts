@@ -596,6 +596,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
   ): void {
     tell(t, c, { ...w, ctx, canFollow: false });
   }
+  /** It names the figure as it is told from now on. */
+  const approvedLine = (c: Collection, data: Values): string =>
+    `Approved in ${nameOf(c.slug)}: ${titleOf(c, data)}, ${[data['value'], data['unit']].flatMap((v) => (isEmpty(v) ? [] : [shown(v)])).join(' ')}.`;
   function changedLine(t: Tx, c: Collection, id: string): string | null {
     const [row, last] = [findRow(t, id), revisionsOf(t, id).at(-1)];
     if (row === null || last === undefined) return null;
@@ -652,7 +655,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const record = approveByOrder(t, o.proposals(), o.records(), c, row, {
       ...{ values: there === null ? {} : others, deviceId: order.deviceId, owner, today, changeId },
     });
-    const text = record.change === 'unchanged' ? null : changedLine(t, c, record.id);
+    const wasApproved = there !== null && isApproved(there.data);
+    const text =
+      record.change === 'unchanged'
+        ? null
+        : wasApproved
+          ? changedLine(t, c, record.id)
+          : approvedLine(c, findRow(t, record.id)?.data ?? row.data);
     if (text !== null) tellOrder(t, c, ctx, { text, changeId, labels: unionLabels(labels, row.labels) });
     return answer(
       {

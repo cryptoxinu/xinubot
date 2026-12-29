@@ -105,16 +105,26 @@ test('orders.approved: a figure is approved by a word of the owner, and correcte
   await x.tell(talk, 'That figure is right, mark it as approved.');
   const approve = { collection, key, values: { status: 'approved' } };
   assert.equal(await x.refused(talk, 'upsert', approve), 'policy_blocked: owner_only');
-  await x.use(talk, 'upsert', { ...approve, said: 'mark it as approved' });
+  const approves = () => x.use(talk, 'upsert', { ...approve, said: 'mark it as approved' });
+  await approves();
   const { data } = x.row(id);
   assert.deepEqual([data['status'], data['value']], ['approved', 3.9]);
   assert.equal(x.port('metricClaims').approved('work')[0]?.value, 3.9);
   assert.deepEqual(x.openCards('proposal'), [], 'nobody is asked again');
-  assert.match(lines(x).at(-1)?.text ?? '', /^Changed in Company metrics, .*approved/);
+  assert.equal(lines(x).at(-1)?.text, 'Approved in Company metrics: revenue, December 2026, 3.9 EUR m.');
+  undoes(x, lines(x).at(-1)?.id ?? '');
+  assert.notEqual(x.row(id).data['status'], 'approved');
+  assert.deepEqual(x.port('metricClaims').approved('work'), []);
+  assert.equal(x.openCards('proposal').length, 1, 'it waits for them again');
+  await approves();
 
   await x.tell(talk, 'No, it has to be 4.1');
   const correct = (value: number) => ({ collection, key, values: { value }, said: 'it has to be 4.1' });
   assert.equal(await x.refused(talk, 'upsert', correct(4.2)), 'invalid_argument: value');
   await x.use(talk, 'upsert', correct(4.1));
   assert.deepEqual([x.row(id).data['value'], x.row(id).data['status']], [4.1, 'approved']);
+  const last = lines(x).at(-1);
+  assert.match(last?.text ?? '', /^Changed in Company metrics, revenue, December 2026: value: 3\.9 → 4\.1/);
+  undoes(x, last?.id ?? '');
+  assert.deepEqual([x.row(id).data['value'], x.row(id).data['status']], [3.9, 'approved']);
 });
