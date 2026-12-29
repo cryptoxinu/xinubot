@@ -31,14 +31,16 @@ const ok = (response: HealthState): { status: number; response: HealthState } =>
 export function mountHealthDays({ store, clock, engine }: Parts): void {
   mount<RouteInput<unknown, HealthDaysQuery>, HealthDaysAnswer>('GET /health-days', {
     handle(t, { query }) {
-      const today = dayIn(clock.now(), ownerZone(t));
+      const zone = ownerZone(t);
+      const today = dayIn(clock.now(), zone);
       const to = query.to ?? today;
       const from = query.from ?? plus(to, 1 - SHOWN_DAYS);
       if (from > to || plus(from, KEPT_DAYS) <= to)
         throw new XinuError('invalid_argument', `at most ${KEPT_DAYS} days, from the first to the last`);
       const state = stateOf(t);
-      const days = daysIn(t, { from, to });
-      const said = state.kinds.map((kind) => ({ kind, text: saidOf(kind, days, today) }));
+      const read = daysIn(t, { from, to });
+      const said = state.kinds.map((kind) => ({ kind, text: saidOf(kind, read, { today, zone }) }));
+      const days = read.map(({ kind, day, value }) => ({ kind, day, value }));
       return { status: 200, response: { state, from, to, days, said } };
     },
   });

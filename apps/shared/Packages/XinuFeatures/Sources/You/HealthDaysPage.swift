@@ -129,9 +129,9 @@ struct HealthDaysSection: View {
   /// Offered as long as the Mac has some, so also right after the switch was turned off.
   private var delete: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if !health.isOn {
-        note("It is off. What came until now is still on your Mac, and nobody uses it.")
-      }
+      note(
+        health.isOn
+          ? HealthDaysWords.stays : "It is off. What came until now is still on your Mac, and nobody uses it.")
       WordButton("Delete the numbers", .danger, id: "health_days.delete") {
         stage.surface = SurfaceRoute(
           surface: PurgeSurface.id, parameters: ["refs": HealthDaysWords.all])

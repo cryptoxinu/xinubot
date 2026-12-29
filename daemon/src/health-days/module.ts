@@ -21,7 +21,7 @@ declare module '../host.ts' {
 const COMPARED_DAYS = 30;
 const OFF = 'Apple Health is switched off here now, so I say nothing from it.';
 const ALONE =
-  'Only a model on your own host may read these numbers, and none can go on now. So this is all I can say.';
+  'Only a model on your own host may read these numbers, and none can go on now. So this is all I can say. Whatever else you asked for is left out here: ask for it without these numbers, and any model answers.';
 
 /** Four numbers a day from the owner's phone, off until they switch it on (R-642). */
 export function healthDaysModule(): DaemonModule {
@@ -49,9 +49,10 @@ export function healthDaysModule(): DaemonModule {
           )
           .get([run.rootId, NUMBERS_TOOL]);
         if (hasAsked === undefined) return HEALTH_STAYS;
-        const today = dayIn(h.clock.now(), ownerZone(r));
+        const zone = ownerZone(r);
+        const today = dayIn(h.clock.now(), zone);
         const days = daysIn(r, { from: plus(today, -COMPARED_DAYS), to: today });
-        return [...kinds.map((kind) => saidOf(kind, days, today)), '', ALONE].join('\n');
+        return [...kinds.map((kind) => saidOf(kind, days, { today, zone })), '', ALONE].join('\n');
       });
     },
   };

@@ -1,10 +1,10 @@
 import type { HealthKind, Labels } from '@xinu/proto';
-import { ownerZone } from '../engine/zone.ts';
+import { clockTime, ownerZone } from '../engine/zone.ts';
 import { dayIn } from '../memory/dates.ts';
 import type { Store } from '../store/index.ts';
 import { HEALTH, NONE } from '../tools/labels.ts';
 import type { Tool, Unsupported } from '../tools/types.ts';
-import { daysIn } from './days.ts';
+import { daysIn, isWhole } from './days.ts';
 import { firstDay, kindsNow, plus } from './kinds.ts';
 
 export const NUMBERS_TOOL = 'health_numbers';
@@ -41,7 +41,7 @@ export function numbersTool(store: () => Store): Tool {
   return {
     name: NUMBERS_TOOL,
     description:
-      "The owner's own numbers of each day from Apple Health: steps, sleep, resting pulse, training. A day without a value means that nothing came from Health, never zero. Give no medical advice and no warning. The numbers are saved nowhere and sent to nobody.",
+      "The owner's own numbers of each day from Apple Health: steps, sleep, resting pulse, training. A day without a value means that nothing came from Health, never zero. A day with `asOf` was read at that hour, before it was over: say so, and take it into no average. Give no medical advice and no warning. The numbers are saved nowhere and sent to nobody.",
     localSummary: "The owner's steps, sleep, resting pulse and training of each day, from Apple Health.",
     load: 'deferred',
     operations: {
@@ -70,9 +70,10 @@ export function numbersTool(store: () => Store): Tool {
         if (on.length === 0) return 'off';
         const asked = kinds.filter((k) => on.includes(k));
         if (asked.length === 0) return 'kind';
-        const to = dayIn(ctx.clock.now(), ownerZone(r));
+        const zone = ownerZone(r);
+        const to = dayIn(ctx.clock.now(), zone);
         const from = [plus(to, 1 - days), firstDay(r) ?? ''].sort().at(-1) ?? to;
-        return { from, to, rows: daysIn(r, { kinds: asked, from, to }), asked };
+        return { from, to, rows: daysIn(r, { kinds: asked, from, to }), asked, zone };
       });
       if (typeof found === 'string') return Promise.resolve(cannot(found));
       const facts = {
@@ -87,7 +88,12 @@ export function numbersTool(store: () => Store): Tool {
             kind,
             ...(mine.length === 0
               ? { note: 'nothing came from Health' }
-              : { days: mine.map(({ day, value }) => ({ day, value })) }),
+              : {
+                  days: mine.map((d) => ({
+                    ...{ day: d.day, value: d.value },
+                    ...(isWhole(d, found.zone) ? {} : { asOf: clockTime(d.readAt, found.zone) }),
+                  })),
+                }),
           };
         }),
       };

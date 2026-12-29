@@ -49,6 +49,9 @@ enum HealthDaysWords {
 
   static let promise =
     "One number a day goes to your own Mac, and no single measurement. No model in a cloud ever gets it. A model that runs on your Mac may, and without one Xinu Bot answers with the plain number."
+  /// Beside the button that deletes them.
+  static let stays =
+    "If you take the permission back in Health, no new numbers come. Those of the days before stay on your Mac until you delete them here."
   static let kept = "The numbers are in no backup, neither of your Mac nor of your iPhone."
   /// Said on every visit, for the app has no way to find out.
   static let silence =

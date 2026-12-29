@@ -1,4 +1,6 @@
-import type { HealthDay, HealthKind, OwnDay } from '@xinu/proto';
+import type { HealthKind, OwnDay } from '@xinu/proto';
+import { clockTime } from '../engine/zone.ts';
+import { type ReadDay, isWhole } from './days.ts';
 import { plus } from './kinds.ts';
 
 const NAMES: Readonly<Record<HealthKind, string>> = {
@@ -26,14 +28,25 @@ function dayWords(day: OwnDay, today: OwnDay): string {
   return `on ${DATE.format(new Date(`${day}T00:00:00Z`))}`;
 }
 
-/** One sentence about one number: the last day that has it, and the average of the seven days before. No advice, ever. */
-export function saidOf(kind: HealthKind, days: readonly HealthDay[], today: OwnDay): string {
+/**
+ * One sentence about one number: the last day that has it, and the average of the seven days before. A day that was read
+ * before its end is told with the hour, and is in no average. No advice, ever.
+ */
+export function saidOf(
+  kind: HealthKind,
+  days: readonly ReadDay[],
+  { today, zone }: { today: OwnDay; zone: string },
+): string {
   const mine = days.filter((d) => d.kind === kind);
   const last = mine.at(-1);
   if (last === undefined) return `${NAMES[kind]}: nothing came from Health.`;
   const since = plus(last.day, -COMPARED_DAYS);
-  const before = mine.filter((d) => d.day >= since && d.day < last.day).map((d) => d.value);
-  const said = `${NAMES[kind]}: ${amount(kind, last.value)} ${dayWords(last.day, today)}`;
+  const before = mine
+    .filter((d) => d.day >= since && d.day < last.day && isWhole(d, zone))
+    .map((d) => d.value);
+  const soFar = last.day === today ? ' so far' : '';
+  const hour = isWhole(last, zone) ? '' : `${soFar}, as of ${clockTime(last.readAt, zone)}`;
+  const said = `${NAMES[kind]}: ${amount(kind, last.value)} ${dayWords(last.day, today)}${hour}`;
   if (before.length === 0) return `${said}.`;
   const average = Math.round(before.reduce((a, b) => a + b, 0) / before.length);
   const of = before.length === COMPARED_DAYS ? 'the 7 days before' : `${before.length} of the 7 days before`;

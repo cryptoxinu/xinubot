@@ -13,6 +13,23 @@ import { firstDay, kindsNow, plus, stale, stateOf, tell } from './kinds.ts';
 
 export const KEPT_DAYS = 400;
 
+/** A day with the time at which the phone read it, which may lie before its end. */
+export interface ReadDay extends HealthDay {
+  readAt: number;
+}
+/** The night of a day is over at six in the evening, as the phone counts it. */
+const NIGHT_ENDS = '18:00';
+
+/** Whether it was read after its end. Else the number is only what there was at that hour. */
+export function isWhole({ kind, day, readAt }: ReadDay, zone: string): boolean {
+  const date = Temporal.PlainDate.from(day);
+  const end =
+    kind === 'sleep'
+      ? date.toZonedDateTime({ timeZone: zone, plainTime: NIGHT_ENDS })
+      : date.add({ days: 1 }).toZonedDateTime(zone);
+  return readAt >= end.epochMilliseconds;
+}
+
 /** The unit of each, and the most that a day can have. What lies above it was not read of one day. */
 const OF_A_DAY: Readonly<Record<HealthKind, { unit: string; most: number }>> = {
   steps: { unit: 'count', most: 200_000 },
@@ -73,14 +90,17 @@ export function takeDays(t: Tx, report: HealthDaysReport, o: { deviceId: string;
 export function daysIn(
   r: Pick<SqlDriver, 'prepare'>,
   q: { kinds?: readonly HealthKind[]; from: OwnDay; to: OwnDay },
-): HealthDay[] {
+): ReadDay[] {
   const kinds = kindsNow(r).filter((k) => q.kinds?.includes(k) ?? true);
   const first = firstDay(r) ?? q.from;
   return r
     .prepare(
-      `SELECT kind, day, value FROM health_days WHERE value IS NOT NULL AND day >= ? AND day <= ?
+      `SELECT kind, day, value, read_at FROM health_days WHERE value IS NOT NULL AND day >= ? AND day <= ?
          AND kind IN (SELECT value FROM json_each(?)) ORDER BY kind, day`,
     )
     .all([first > q.from ? first : q.from, q.to, JSON.stringify(kinds)])
-    .map((x) => ({ kind: x['kind'] as HealthKind, day: String(x['day']), value: Number(x['value']) }));
+    .map((x) => ({
+      ...{ kind: x['kind'] as HealthKind, day: String(x['day']), value: Number(x['value']) },
+      readAt: Number(x['read_at']),
+    }));
 }

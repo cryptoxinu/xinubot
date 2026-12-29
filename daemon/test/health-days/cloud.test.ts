@@ -33,6 +33,7 @@ test('health.signed_cloud: two providers with every signature there is get no re
   const [said = ''] = botSaid(d, thread);
   assert.match(said, /Steps: 48,213 yesterday\. The average of 3 of the 7 days before is 4,003\./);
   assert.match(said, /Only a model on your own host may read these numbers/);
+  assert.match(said, /Whatever else you asked for is left out here/);
   assert.equal(
     d.script.seen.length,
     1,

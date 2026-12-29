@@ -37,6 +37,7 @@ import XinuSync
   @Test func itPromisesNothingThatIOSDoesNotTell() {
     #expect(HealthDaysWords.silence.contains("does not tell"))
     #expect(HealthDaysWords.promise.contains("No model in a cloud"))
+    #expect(HealthDaysWords.stays.contains("stay on your Mac until you delete them"))
     #expect(HealthDaysWords.day("2027-01-19").contains("19"))
     #expect(HealthDaysWords.day("no day") == "no day")
   }
