@@ -178,15 +178,17 @@ test('daemon.rule_next: a restart in the middle of a skip does not skip again, a
   await until('the skip has gone out', () => skips() === 1);
   const cause = String(log()[0]?.['cause']);
   // The answer is lost once the rule has been cut off, so only the start after this one can tell of it.
-  const close = Scheduler.prototype.close;
-  t.mock.method(Scheduler.prototype, 'close', function (this: Scheduler) {
-    const closed = close.call(this);
-    delete gate.reply;
-    held.reject(new XinuError('house_no_answer', 'The answer was lost.'));
-    return closed;
-  });
-  const again = await restart(cause);
+  const { mock } = t.mock.method(Scheduler.prototype, 'close');
+  const restarting = restart(cause);
+  await until('the scheduler has aborted its work', () => mock.callCount() > 0);
+  delete gate.reply;
+  held.reject(new XinuError('house_no_answer', 'The answer was lost.'));
+  const again = await restarting;
   assert.deepEqual([skips(), lead.at], [1, 1], String(d.lines.at(-1)));
+  assert.deepEqual(
+    log(again).map((row) => row['result']),
+    ['no_answer', 'no_answer'],
+  );
   const [card] = again.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
   assert.match(String(card?.['body']), /Arrival music.*did not answer/);
 });

@@ -311,6 +311,7 @@ test('daemon.house_speakers: a room that a play turned down is named, and "Undo"
 for (const [how, moves] of [
   ['plays with another room by then', 'group'],
   ['was set to something else since', 'volume'],
+  ['was set back to the lowered level by the owner', 'same'],
   ['leaves the group while the music stops', 'late'],
   ['was turned by hand since, which nothing here has heard', 'hand'],
 ] as const)
@@ -327,8 +328,11 @@ for (const [how, moves] of [
       h.sonos.joins(bath, living);
       await h.looks(bath);
       await until('the tile says so', () => h.media(bath).with?.[0] === h.part(living).id);
-    } else if (moves === 'volume') assert.equal((await h.taps(bath, { volume: 40 }))?.result, 'confirmed');
-    else if (moves === 'hand') bath.volume = 30;
+    } else if (moves === 'volume' || moves === 'same') {
+      assert.equal((await h.taps(bath, { volume: 40 }))?.result, 'confirmed');
+      // The level alone cannot tell Undo that the owner chose it after the room was turned down.
+      if (moves === 'same') assert.equal((await h.taps(bath, { volume: 50 }))?.result, 'confirmed');
+    } else if (moves === 'hand') bath.volume = 30;
     else {
       const answer = h.sonos.answer.bind(h.sonos);
       h.sonos.answer = (ref, action, body) => {
@@ -340,8 +344,9 @@ for (const [how, moves] of [
     await h.undoes();
     await until('the music is still', () => kitchen.play === 'PAUSED_PLAYBACK');
     const line = 'Set back as it was. Bath speaker keeps the volume that it has now.';
-    await until('the card says so', () => h.lines().at(-1) === line);
+    await until('Undo has finished', () => h.lines().at(-1)?.startsWith('Set back') === true);
     assert.equal(bath.volume, moves === 'volume' ? 40 : moves === 'hand' ? 30 : 50);
+    assert.equal(h.lines().at(-1), line);
   });
 
 test('daemon.house_speakers: the level that the owner has set stays when they only start the music, and "louder" goes up from it', async (t) => {

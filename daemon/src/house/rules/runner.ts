@@ -134,7 +134,8 @@ export class Runs {
     cutOff: (r, o) => {
       const its = { bot: o.bot, automation: o.slug };
       const opened = this.#opened(r, o.id).flatMap((x) => this.#openedNotice(r, its, x));
-      const left = [...this.#unsaid(r, o.id).filter(isWatched), ...this.#cutSkips(r, o.id)];
+      const rule = ruleIn(inForce(this.#p.host().p, r, o));
+      const left = [...this.#unsaid(r, o.id).filter(isWatched), ...this.#cutSkips(r, o.id, o.key, rule)];
       const told = [...opened, ...(left.length === 0 ? [] : this.#toldOf(r, its, left))];
       return told.length === 0 ? null : report(told);
     },
@@ -160,7 +161,6 @@ export class Runs {
     const rule = params as unknown as HouseRule;
     const cause: Cause = `rule:${i.occurrenceId}`;
     const first = firstOf(i.key);
-    const acts = first === null ? rule.do : (rule.then?.do ?? []);
     const asked = first === null && isByHand(i.key);
     // One that a restart cut off goes on. What it did already was right to do.
     const hasBegun = store().readTx((r) => idsOf(r, [cause]) !== null);
@@ -174,7 +174,9 @@ export class Runs {
     }
 
     const start = clock.now();
-    const failed: Happened[] = hasBegun ? store().readTx((r) => this.#cutSkips(r, i.occurrenceId)) : [];
+    const failed: Happened[] = hasBegun
+      ? store().readTx((r) => this.#cutSkips(r, i.occurrenceId, i.key, rule))
+      : [];
     // Done, and with something that the owner hears: a room beside it was silent or was turned down.
     const noted: Happened[] = [];
     let skips: string[] = [];
@@ -185,7 +187,7 @@ export class Runs {
       const only: ReadonlySet<string> | null = again;
       const started = store().tx((t) => {
         if (!this.#stands(t, i, params)) return null;
-        const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
+        const all = this.#targets(t, i.key, rule);
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
         skips = all.filter(isNext).map((x) => x.part);
         const open = this.#open(t, mine, { cause, first, skips });
@@ -271,11 +273,19 @@ export class Runs {
       });
   }
 
-  /** A skip that a restart cut off is not asked for again, so nothing else will say that its answer never came. */
-  #cutSkips(r: Reader, occurrence: string): Happened[] {
-    const cut = this.#unsaid(r, occurrence).filter(isNext);
-    const rooms = cut.map((h) => h.part.id);
-    return hasSkipped(r, `rule:${occurrence}`, rooms) ? cut : [];
+  #targets(r: Reader, key: string, rule: HouseRule): Target[] {
+    const acts = firstOf(key) === null ? rule.do : (rule.then?.do ?? []);
+    return allTargets(acts, rule.except ?? [], houseOf(this.#p.house, r));
+  }
+
+  /** The log holds the expected playback state. Only the rule says whether it asked for the next title. */
+  #cutSkips(r: Reader, occurrence: string, key: string, rule: HouseRule | null): Happened[] {
+    if (rule === null) return [];
+    const rooms = this.#targets(r, key, rule)
+      .filter(isNext)
+      .map((x) => x.part);
+    if (rooms.length === 0 || !hasSkipped(r, `rule:${occurrence}`, rooms)) return [];
+    return this.#unsaid(r, occurrence).filter((h) => h.ability === 'media' && rooms.includes(h.part.id));
   }
 
   /** What this start has opened, by the word of the thing itself. */
