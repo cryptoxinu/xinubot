@@ -17,6 +17,11 @@ export interface Proposer {
   labels: Labels;
   /** Where the wish came from, in words that code writes. */
   source: string;
+  /**
+   * Set by code alone, for a sheet whose one work is to answer a conversation (R-731): then what others write there is what
+   * its term is for, as with people who write first, and the sheet is not offered with that turned off.
+   */
+  answers?: true;
 }
 
 /** How long a "Not now" holds for the bot in this space, unless the owner speaks before (rule 18). */
@@ -35,7 +40,7 @@ export function propose(
 ): { pendingId: string; cardId: string } {
   if (draft.pendingId !== undefined || draft.everyday === true)
     throw new XinuError('invalid_argument', 'a bot proposes a mandate for one piece of work');
-  const want = groupsNamed(t, asked(draft));
+  const want = groupsNamed(t, asked(draft, from.answers === true));
   const mine = draftsWhere(t, "bot = ? AND space = ? AND why IN ('new', 'more') AND run_id IS NOT NULL", [
     ...[draft.bot, draft.space],
   ]);
@@ -78,11 +83,12 @@ function isRefused(p: MandateParts, t: Tx, mine: readonly Draft[], runId: string
  * What holds while outside content is there begins turned off, except for a term whose work is to answer such content,
  * and telling something private always does (R-156, point 3). The owner may turn either on.
  */
-function asked(draft: MandateDraft): Want {
+function asked(draft: MandateDraft, isToAnswer: boolean): Want {
   const switches = new Set<GrantSwitch>();
   const add = (draft.add ?? []).map((x): TermDraft => {
     const { coversTainted = false, coversDisclosure = false, ...rest } = x;
-    const answers = coversTainted && x.subject.kind === 'wrote_first';
+    const isForThem = x.subject.kind === 'wrote_first' || (isToAnswer && x.subject.kind === 'conversation');
+    const answers = coversTainted && isForThem;
     if (coversTainted && !answers) switches.add('tainted');
     if (coversDisclosure) switches.add('disclosure');
     return { ...rest, ...(answers ? { coversTainted: true } : {}) };
