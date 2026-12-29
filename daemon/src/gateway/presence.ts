@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Clock } from '../ports.ts';
 import type { Presence } from './ports.ts';
 
@@ -8,6 +9,8 @@ export class PresenceBook implements Presence {
   /** For each device its open sockets, and since when each one has said `active`. */
   readonly #open = new Map<string, Map<object, number | null>>();
   readonly #away: ((deviceId: string) => void)[] = [];
+  /** Only an explicit active frame grants a screen. Device presence can outlive that socket. */
+  readonly #front = new Map<string, { socket: object; life: AbortController; id: string }>();
 
   constructor(o: { clock: () => Clock; canApprove: (deviceId: string) => boolean }) {
     this.#clock = o.clock;
@@ -25,14 +28,26 @@ export class PresenceBook implements Presence {
     this.#open.set(deviceId, sockets);
   }
 
-  /** A device has one state: the newest frame counts, whichever of its sockets brought it. */
-  set(deviceId: string, socket: object, active: boolean): void {
+  /** The newest frame counts. Only a new foreground session gets a new screen id. */
+  set(deviceId: string, socket: object, active: boolean): string | undefined {
     const sockets = this.#open.get(deviceId);
     if (sockets?.has(socket) !== true) return;
     const was = this.#since(deviceId);
     for (const s of sockets.keys()) sockets.set(s, null);
     if (active) sockets.set(socket, was ?? this.#clock().now());
     else if (was !== null) this.#left(deviceId);
+    const previous = this.#front.get(deviceId);
+    if (active && previous?.socket === socket) return;
+    const id = active ? randomUUID() : undefined;
+    if (id !== undefined) this.#front.set(deviceId, { socket, life: new AbortController(), id });
+    else this.#front.delete(deviceId);
+    previous?.life.abort();
+    return id;
+  }
+
+  foreground(deviceId: string, socket: object): { id: string; signal: AbortSignal } | undefined {
+    const front = this.#front.get(deviceId);
+    return front?.socket === socket ? { id: front.id, signal: front.life.signal } : undefined;
   }
 
   closed(deviceId: string, socket: object): void {
@@ -43,9 +58,13 @@ export class PresenceBook implements Presence {
     if (sockets.size === 0) this.#open.delete(deviceId);
     // Active until the end of its last socket.
     const other = sockets.keys().next().value;
-    if (typeof since !== 'number') return;
-    if (other === undefined) this.#left(deviceId);
-    else sockets.set(other, since);
+    if (typeof since === 'number' && other !== undefined) sockets.set(other, since);
+    const front = this.#front.get(deviceId);
+    if (front?.socket === socket) {
+      this.#front.delete(deviceId);
+      front.life.abort();
+    }
+    if (typeof since === 'number' && other === undefined) this.#left(deviceId);
   }
 
   #left(deviceId: string): void {

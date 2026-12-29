@@ -1,4 +1,4 @@
-import type { Labels, ReminderAnswer, ReminderChange } from '@xinu/proto';
+import type { Json, Labels, ReminderAnswer, ReminderChange } from '@xinu/proto';
 import { putNotice } from '../../engine/health.ts';
 import type { Clock } from '../../ports.ts';
 import type { AutomationId } from '../../scheduler/automation.ts';
@@ -62,22 +62,23 @@ export function otherBehind(t: Tx, cardId: string): OtherKept | null {
 type Where = { ctx: Pick<ToolContext, 'threadId' | 'runId'>; labels: Labels };
 
 /**
- * The line of ours that says when it comes, with Undo (rule 48). From outside text it says what was being read.
- * `isOrdered`: an alarm, in work that the owner ordered by a message or by signing the routine.
+ * The line of ours that says when it comes and what it will say, with Undo (rule 48, R-689). From outside text it says what
+ * was being read. `isOrdered`: an alarm, in work that the owner ordered by a message or by signing the routine.
  */
 export function tellMade(
   t: Tx,
   clock: Clock,
   made: ReminderAnswer,
-  o: Where & { source?: string; isOrdered?: boolean },
+  o: Where & { text: Json | undefined; source?: string; isOrdered?: boolean },
 ): void {
   const isUnasked = o.source !== undefined && o.isOrdered !== true;
+  const line = typeof o.text === 'string' ? `${made.line} It says: “${o.text.trim()}”.` : made.line;
   const text =
     o.source === undefined
-      ? made.line
+      ? line
       : isUnasked
-        ? `${made.line} Nobody asked for it: it was made while reading ${o.source}.`
-        : `${made.line} It was made while reading ${o.source}.`;
+        ? `${line} Nobody asked for it: it was made while reading ${o.source}.`
+        : `${line} It was made while reading ${o.source}.`;
   const card = putNotice(t, {
     ...{ code: isUnasked ? REMINDER_UNASKED : REMINDER_MADE, text },
     ...(made.other === undefined

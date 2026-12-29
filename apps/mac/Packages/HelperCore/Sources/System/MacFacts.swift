@@ -16,6 +16,8 @@ public protocol MacFacts: Sendable {
   func freeDiskBytes() -> Int
   /// What the whole start disk has free, when the data shares it from a volume of its own. Nil when it does not.
   func freeOutsideBytes() -> Int?
+  /// How much the disk holds of which the last of the two speaks, less what macOS keeps for other volumes.
+  func diskBytes() -> Int?
   /// The volume that the setup made for the data, and how it is. Nil when it made none.
   func volume() -> DataVolume.State?
   /// Nil when the Mac did not say.
@@ -82,11 +84,21 @@ public struct ThisMac: MacFacts {
   }
 
   public func freeOutsideBytes() -> Int? {
+    outside()?.free
+  }
+
+  public func diskBytes() -> Int? {
+    if let outside = outside() { return outside.size }
+    return Self.facts(of: place.path(percentEncoded: false)).map(Self.size)
+  }
+
+  /// The start disk, when the data shares it from a volume of its own.
+  private func outside() -> (free: Int, size: Int)? {
     guard let data = Self.volume(of: place.path(percentEncoded: false)),
       let start = Self.volume(of: "/System/Volumes/Data"),
       data.device != start.device, data.disk == start.disk
     else { return nil }
-    return start.free
+    return (Self.free(start.facts), Self.size(start.facts))
   }
 
   public func volume() -> DataVolume.State? { DataVolume()?.state() }
@@ -99,15 +111,18 @@ public struct ThisMac: MacFacts {
   private static func free(_ facts: statfs) -> Int {
     Int(clamping: facts.f_bavail) * Int(facts.f_bsize)
   }
+  private static func size(_ facts: statfs) -> Int {
+    Int(clamping: facts.f_blocks) * Int(facts.f_bsize)
+  }
 
   /// `disk` is the container that volumes share: `/dev/disk3` of `/dev/disk3s5`.
-  private static func volume(of path: String) -> (device: String, disk: Substring, free: Int)? {
+  private static func volume(of path: String) -> (device: String, disk: Substring, facts: statfs)? {
     guard let facts = Self.facts(of: path) else { return nil }
     let device = withUnsafeBytes(of: facts.f_mntfromname) {
       String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
     }
     guard let disk = device.prefixMatch(of: #/\/dev\/disk[0-9]+/#)?.output else { return nil }
-    return (device, disk, free(facts))
+    return (device, disk, facts)
   }
 
   public func memory() -> HostMemory? {

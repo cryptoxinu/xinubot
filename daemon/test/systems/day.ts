@@ -7,7 +7,7 @@ import { systemsModule } from '../../src/systems/module.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { calls } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { plainRunner } from '../support/plain-runner.ts';
+import { onPlain } from '../support/plain-runner.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { type Sample, asArgs } from './samples.ts';
@@ -43,7 +43,7 @@ export async function systemDay(
     ...{ web, ...o },
     swap: (m, root) =>
       m.name === 'systems'
-        ? (o.swapSystems?.(root) ?? systemsModule({ dir: { root }, sandbox: plainRunner }))
+        ? (o.swapSystems?.(root) ?? onPlain((sandbox) => systemsModule({ dir: { root }, sandbox })))
         : (o.swap?.(m, root) ?? m),
   });
   x = d;
@@ -70,6 +70,13 @@ export async function systemDay(
         .map((c) => ({ id: String(c['id']), text: String(c['text']), state: String(c['state']) })),
     asked: (): number => d.rows("SELECT id FROM cards WHERE kind = 'approval'").length,
     runs: (more = '') => d.rows(`SELECT * FROM system_runs ${more} ORDER BY created_at, rowid`),
+    /** Which runs failed, and why, for the message of a test. */
+    failed: (): string =>
+      JSON.stringify(
+        d.rows(
+          "SELECT rowid, step, reason, log, due_at, created_at FROM system_runs WHERE result = 'failed'",
+        ),
+      ) + logOf(d),
     stored: (slug: string) => d.rows('SELECT * FROM systems WHERE slug = ?', slug)[0],
     one: async (slug: string): Promise<SystemAnswer> =>
       (await d.phone.call('GET', `/systems/primary/${slug}`)) as unknown as SystemAnswer,

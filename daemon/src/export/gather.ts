@@ -5,6 +5,7 @@ import { type Finder, finderOf } from '../memory/purge/texts.ts';
 import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { promptOf } from '../pictures/make/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
@@ -149,6 +150,7 @@ export class Content {
     const threads = this.chats.length + this.earlierChats.length;
     const messages = this.earlierChats.reduce((n, c) => n + c.messages, here);
     if (o.commit !== null) this.#readNotes({ git: o.git, commit: o.commit, works: o.works });
+    this.#picturesOfBots(o.works);
     const facts = this.#facts(true).length;
     this.#countMixed();
     this.counts = {
@@ -299,6 +301,9 @@ export class Content {
           this.#skip('other_spaces', id);
           return [];
         }
+        // A picture that a model has made says with what words, beside its file.
+        const prompt = card.kind === 'file' ? promptOf(this.#r, id) : null;
+        if (prompt !== null) words.lines.push(`Made by a model: ${prompt}`);
         const { title, lines, table } = words;
         const name = card.kind === 'file' ? card.body.name : '';
         const all = [title, name, ...lines, ...(table?.columns ?? []), ...(table?.rows.flat() ?? [])].join(
@@ -340,6 +345,20 @@ export class Content {
     };
     this.files.set(sha256, file);
     return [file];
+  }
+  /** The pictures that the owner gave the bots of this space. No message names one that was chosen on the page of a bot. */
+  #picturesOfBots(works: Works): void {
+    const rows = this.#r
+      .prepare(
+        `SELECT substr(key, length('bot_picture:') + 1) AS bot, value, created_at FROM meta
+         WHERE key GLOB 'bot_picture:*' ORDER BY key`,
+      )
+      .all();
+    for (const row of rows) {
+      const bot = text(row['bot']);
+      if (works[bot]?.includes(this.#who.space) !== true) continue;
+      this.#file(text(row['value']), `Picture of ${bot}.jpg`, Number(row['created_at']), false);
+    }
   }
   #whole(): FileOut[] {
     return [...this.files.values()].filter((f) => f.path !== null);

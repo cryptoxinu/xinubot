@@ -86,6 +86,8 @@ export class AppleStandIn {
   away = 0;
   /** The abilities that a person has ticked on the page. */
   ticked: string[] = [];
+  /** The names that a person has put into the app group. */
+  readonly grouped = new Set<string>();
   /** Apple does not call the profiles of a name invalid when it gets another ability. */
   isForgetful = false;
   isUnsigned = false;
@@ -146,6 +148,14 @@ export class AppleStandIn {
   }
   #ended(): void {
     if (!this.isForgetful) for (const p of this.of('profiles')) p.attributes['profileState'] = 'INVALID';
+  }
+
+  /** What a person chooses and saves beside "App Groups" on the page of one name. */
+  group(id: string): void {
+    this.grouped.add(id);
+    for (const p of this.of('profiles'))
+      if (JSON.stringify(p.relationships?.['bundleId'] ?? '').includes(`"${id}"`))
+        p.attributes['profileState'] = 'INVALID';
   }
 
   #who(q: IncomingMessage): boolean | null {
@@ -237,10 +247,12 @@ export class AppleStandIn {
             ? ['com.apple.developer.usernotifications.time-sensitive']
             : []),
         ].join(' ') || 'none';
+      const id = [data.relationships?.['bundleId']?.data ?? []].flat()[0]?.id ?? '';
+      const group = this.grouped.has(id) ? '<string>group.io.github.someone.thebot</string> ' : '';
       data.attributes = {
         ...data.attributes,
         ...{ profileState: 'ACTIVE' },
-        profileContent: Buffer.from(`${String(data.attributes['name'])} ${words}`).toString('base64'),
+        profileContent: Buffer.from(`${group}${String(data.attributes['name'])} ${words}`).toString('base64'),
       };
     }
     if (data.type === 'bundleIdCapabilities') this.#ended();

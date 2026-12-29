@@ -87,6 +87,7 @@ struct MacCommands: Commands {
     case .newWindow:
       if let openView { openView() } else if let one = desk.ownWindow { own.open(one) }
       return
+    case .find, .findNext: if !desk.isOwnInFront { showMain() }
     default: showMain()
     }
     switch command {
@@ -104,6 +105,9 @@ struct MacCommands: Commands {
     case .sidebar: desk.toggleSidebar()
     case .computer: if isComputerOpen { desk.closePanel() } else { toggleComputer?() }
     case .closePanel: desk.closePanel()
+    case .pinBot: desk.pinOpenBot()
+    case .botUp: desk.moveOpenBot(-1)
+    case .botDown: desk.moveOpenBot(1)
     case .inbox: desk.go(.inbox)
     case .rooms: desk.go(to: .rooms)
     case .write: desk.write()

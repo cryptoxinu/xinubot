@@ -22,7 +22,6 @@ export interface BotConfig {
   /** Empty while the owner has the bot disconnected in Telegram. */
   connectionId: string;
   rights: string[];
-  /** 0: no text is kept once a message has started what waited for it. */
   keepDays: number;
 }
 /** What a row begins with. */

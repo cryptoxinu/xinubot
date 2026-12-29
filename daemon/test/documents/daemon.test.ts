@@ -27,6 +27,7 @@ import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { PlainRunner } from './support/runner.ts';
 import { calls, pathIn, seen, sends, then, uses, watch } from './support/talk.ts';
+import { onPlain } from '../support/plain-runner.ts';
 
 /** The March orders with a subtotal in the middle of what a careless reader adds up. */
 const ORDERS = oneSheet([
@@ -55,7 +56,9 @@ async function started(
     // The real sandbox where there is one.
     swap: (m, folder) =>
       m.name === 'documents'
-        ? documentsModule({ folder, ...(runner === undefined ? ON_ANY : { sandbox: runner }) })
+        ? runner === undefined
+          ? documentsModule({ folder, ...ON_ANY })
+          : onPlain((sandbox) => documentsModule({ folder, sandbox }), runner)
         : onOneDisk(m, folder),
   });
   watch(d.script);

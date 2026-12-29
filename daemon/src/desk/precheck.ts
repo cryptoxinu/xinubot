@@ -1,7 +1,16 @@
 import type { ErrorCode } from '@xinu/proto';
 import { GB, roomFor } from './room.ts';
 import { HOST_LEAST_MB, sizeFor } from './size.ts';
-import type { CheckName, MacCheck, MacDisk, MacOp, MacPlace, MacPrecheck, ShareKind } from './types.ts';
+import type {
+  CheckName,
+  MacCheck,
+  MacDisk,
+  MacOp,
+  MacPlace,
+  MacPrecheck,
+  MacSize,
+  ShareKind,
+} from './types.ts';
 
 /** What is known of the host, the guest and the owner's word before a guest is made or started. */
 export interface MacFacts {
@@ -22,10 +31,14 @@ export interface MacFacts {
   hostMemoryMb: number;
   place: MacPlace;
   disk: MacDisk;
-  /** As in "27.0". `imageOs`: Apple's restore image. Null: nobody could say. */
+  /** As in "27.0". `imageOs`: Apple's newest restore image that this Mac can run. Null: nobody could say. */
   hostOs: string;
   imageOs: string | null;
   guestOs: string | null;
+  /** Xinu Host lets that one start here. */
+  guestFits: boolean;
+  /** Another installation on this host is at work, or needs the room (R-246). */
+  hostInUse: boolean;
   /** What the configuration of the guest shares with the host. */
   shares: readonly ShareKind[];
 }
@@ -150,8 +163,14 @@ const PLACES: Readonly<Record<'volume' | 'start_disk', string>> = {
   start_disk: 'on the start disk',
 };
 
+/** What a guest may have here. One that stands keeps the disk that it was made with, however long new ones are. */
+export function sizeOn(f: MacFacts, wantedMb?: number): MacSize | null {
+  const size = sizeFor(f.hostMemoryMb, wantedMb);
+  return size === null ? null : { ...size, diskBytes: f.disk.length ?? size.diskBytes };
+}
+
 function disk(op: MacOp, f: MacFacts): MacCheck {
-  const size = sizeFor(f.hostMemoryMb);
+  const size = sizeOn(f);
   // What a guest of no size needs is not known, and `memory` says why.
   if (size === null) return pass('disk');
   const room = roomFor(op, f.disk, size);
@@ -187,16 +206,25 @@ export function compareOs(a: string, b: string): number {
   return 0;
 }
 
-/** Apple supports no guest that is newer than its host. */
+/**
+ * Which macOS runs in a guest here Apple's framework knows, and Xinu Host asks it: it also runs one that is newer than this
+ * Mac's. Only of a macOS that updated itself inside it says nothing, and Xinu Host compares the versions (L60 rule 4).
+ */
 function os(op: MacOp, f: MacFacts): MacCheck {
-  const inside = op === 'create' ? f.imageOs : f.guestOs;
-  if (inside !== null && compareOs(inside, f.hostOs) <= 0) return pass('os');
-  return fail(
-    'os',
-    'unsupported',
-    inside === null ? 'a macOS nobody could name' : `macOS ${inside} for the guest`,
-    `at most macOS ${f.hostOs}, as on this Mac`,
-  );
+  if (op === 'create')
+    return f.imageOs !== null
+      ? pass('os')
+      : fail('os', 'unsupported', 'no macOS from Apple yet', 'one that this Mac can run as a guest');
+  if (f.guestOs === null)
+    return fail('os', 'unsupported', 'a macOS nobody could name', 'the one it was made with');
+  return f.guestFits
+    ? pass('os')
+    : fail(
+        'os',
+        'unsupported',
+        `macOS ${f.guestOs} in the guest`,
+        `at most macOS ${f.hostOs}, as on this Mac, or the one it was made with`,
+      );
 }
 
 const shares = (f: MacFacts): MacCheck =>

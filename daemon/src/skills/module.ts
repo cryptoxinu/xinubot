@@ -146,7 +146,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
 
       const tools = [
         skillTool({
-          ...{ library: made, store },
+          library: made,
           tasks: () => h.optional('tasks'),
           isTask: (bot, name) =>
             h.store.readTx((r) => h.port('homeRepo').view(r)?.read(taskFile(bot, name)) ?? null) !== null,

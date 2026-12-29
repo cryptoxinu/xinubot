@@ -7,6 +7,7 @@ import type { Lost } from '../models/errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import { PER_REQUEST, type Pictures } from '../pictures/types.ts';
 import { automationForbidsTools } from '../policy/settings.ts';
+import { prefixTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -101,6 +102,8 @@ export interface NativeParts extends CompactionParts {
 const AFTER_REFUSAL = 0.75;
 /** Of the room for a message, what the owner is told, as another may be made of longer characters. */
 const TOLD_ROOM = 0.9;
+/** Characters. With less than this the message is not what is too long. */
+const LEAST_ROOM = 200;
 /** Without the owner's own words in front, notes and the recent end get no more than what is left. */
 const START = ['log', 'owner', 'recent'] as const;
 
@@ -522,8 +525,8 @@ export class NativeRuntime implements AgentRuntime {
   }
   /** Limits in tokens of the provider, as tokens of the estimate. */
   #limits(turn: Turn, m: ModelInfo): ContextLimits {
-    const l = contextLimits(m, turn.kind);
     const ratio = this.#ratios.get(modelKey(m)) ?? 1;
+    const l = contextLimits(m, turn.kind, prefixTokens(this.#here().prefix) * ratio);
     const of = (n: number): number => Math.floor(n / ratio);
     return {
       ...{ output: l.output, betweenTurns: of(l.betweenTurns), withinRun: of(l.withinRun) },
@@ -535,7 +538,7 @@ export class NativeRuntime implements AgentRuntime {
   #measure(turn: Turn, info: ModelInfo, next: readonly Entry[] = turn.next) {
     const { prefix } = this.#here();
     const limits = this.#limits(turn, info);
-    const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
+    const fixed = prefixTokens(prefix);
     const volatile = tokensOf(withVolatile([], turn.volatile));
     const free = Math.max(0, limits.request - fixed - volatile);
     const all = [...this.#history, ...next];
@@ -603,6 +606,12 @@ export class NativeRuntime implements AgentRuntime {
     const letters = plainText(blocks).length;
     const room = Math.max(...known.map((r) => this.#measure(turn, this.#info(turn.known, r)).free));
     const maxChars = roundDown((room * TOLD_ROOM * letters) / Math.max(1, own));
+    // The texts that stand before every message fill the window alone, so no shorter message would help.
+    if (maxChars < LEAST_ROOM) {
+      const names = [...new Set(known.map((r) => r.model))].join(' and ');
+      const message = `What this bot is told before every message is too long for ${names}, whatever you write. Choose a model that reads more at once, or shorten the bot's instructions, rules or memory.`;
+      return failed({ code, message, retryable: false, details: { ownText: true } });
+    }
     const message = `This message is too long for the models that are allowed here. It may have at most about ${maxChars.toLocaleString('en-US')} characters.`;
     return failed({ code, message, retryable: false, details: { maxChars } });
   }
@@ -732,8 +741,8 @@ export class NativeRuntime implements AgentRuntime {
   // -- A model that turns the order down (R-547, point 8)
 
   /**
-   * Null: the answer counts. `again`: the same step goes to the next model, once in a run, and that reads nothing of the
-   * refusal.
+   * Null: the answer counts. `again`: the same step goes to the next model that has not turned it down, until none of the
+   * owner's chain is left, and that reads nothing of the refusal.
    */
   async *#judged(
     turn: Turn,
@@ -756,9 +765,8 @@ export class NativeRuntime implements AgentRuntime {
   #hasWorked(): boolean {
     return this.#last !== null && !this.#hasDeclined(this.#last);
   }
-  /** It goes on once, and only when somebody can be asked now. */
+  /** Only when somebody of the chain is left who can be asked now. */
   #mayGoOn(turn: Turn): boolean {
-    if (this.#declined.length !== 1) return false;
     const policy = this.#policy(turn);
     const rest = [...this.#here().spec.chain, ...this.#ownFor(policy)].filter((r) => !this.#hasDeclined(r));
     const { chain } = checked(this.#p.allowed(), rest, policy);

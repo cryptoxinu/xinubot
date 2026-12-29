@@ -68,8 +68,8 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 - **L25a.** Design tokens and screen states; the full inbox; memory review and search; people records; rules and grants,
   opened at one rule by "Change this rule"; voices with edit history; usage, pace, credit and limits; the bot editor
   with archive and removal; audit search; the full health screen with "Dates".
-- **In the first version (R-589):** the owner's own picture for a bot (R-340), cut to the bot's shape; its state
-  is said by the pose of the frame and the word.
+- **In the first version (R-589):** the owner's own picture for a bot (R-340), in a circle; its state is
+  said by the ring around it and the word.
 - **L25b.** Tracker tables and trip view; the full metrics table and its drafts; the automation editor; the task board;
   live-view polish and the list of open tabs. The tracker table, the trip view and the task board are drawn with the
   kit of `08-rulings.md`, section 27 (`table`, `timeline`, `board` of `XinuKit`, L90); this slice adds their own
@@ -254,8 +254,9 @@ works. No screen is a list of labels with switches.
 
 ### L25c: optional surfaces
 44. A surface is on from the moment he uses it, and there is no switch for it in settings: placing a widget, tapping
-    "Follow", sharing to Xinu Bot. Before that the app group holds nothing of it. Taking the widget away, "Stop
-    following" and "Forget what was shared" delete its data; the app asks the system which widgets are placed at
+    "Follow", sharing to Xinu Bot. Before that the app group holds nothing of it but the public key that the share
+    page seals to (`CHANGES.md`, entry 1346). Taking the widget away, "Stop
+    following", and "Delete" or "Delete all" at what was shared, delete its data; the app asks the system which widgets are placed at
     each start and deletes the files of one that is gone.
 45. A Live Activity starts on the phone when the owner taps "Follow" on a running task, never by push, so the title does
     not pass through Apple. The app registers its token with `kind: live_activity` and `runId`. L09b's sender pushes
@@ -267,7 +268,7 @@ works. No screen is a list of labels with switches.
     file is older than 6 hours. The small widget shows the bots that need the owner, or "Nothing needs you". A widget
     never shows content, only names and the kind of thing that waits: no count, no draft, no question, no sum.
     **The widget of a kept view** (R-420, kinds `view.small` and `view.medium`) is the one that is placed by the
-    owner for one view: it shows the view's title and its bot's avatar, and nothing else while the phone is locked
+    owner for one view, which got "Show in Widgets" in the menu of the view first: it shows the view's title and its bot's avatar, and nothing else while the phone is locked
     or previews are off for this device. Whether it may show the view's lead with previews on is the owner's to
     rule (`CHANGES.md`, entry 297); until then it does not. A tick on it is the owner's `record` (R-413).
 48. The share extension never talks to the host, holds no signing key and cannot read the store. It seals one envelope

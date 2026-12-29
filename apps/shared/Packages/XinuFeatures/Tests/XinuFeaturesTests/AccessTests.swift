@@ -191,6 +191,7 @@ import XinuSync
   @Test func fullAccessLeadsWithWhatCanHappenBeforeYouSeeIt() throws {
     let page = try #require(FullAccessWords(sending))
     let lead = page.consequences.joined(separator: " ")
+    #expect(page.place == "For every bot")
     #expect(lead.contains("people you’ve written to"))
     #expect(lead.contains("without your review"))
     #expect(lead.contains("can’t recall"))
@@ -198,35 +199,68 @@ import XinuSync
     #expect(lead.contains("change files"))
     #expect(lead.contains("run programs"))
     #expect(page.risks.count == 3)
-    #expect(page.risks.contains { $0.contains("Outside text") })
-    #expect(page.risks.contains { $0.contains("all your permissions") })
-    #expect(page.risks.contains { $0.contains("promises") })
+    #expect(page.risks.contains { $0.contains("from outside can trick a bot") })
+    #expect(page.risks.contains { $0.contains("anything that you can do on your Mac") })
+    #expect(page.risks.contains { $0.contains("promise") })
     #expect(!page.risks.contains { $0.contains("Accepted risk") })
     #expect(page.turnOff.contains("What bots may do") && page.turnOff.contains("Ask first again"))
-
-    // BR8-17: all three warnings, both lists and the exact settings still stand on the open sheet.
-    let signed = AddedHyphens.look(at: WholeChange(text: Samples.access), size: .large)
-    let shown = AddedHyphens.look(
-      at: WholeChange(text: Samples.access, fullAccess: true), size: .large)
-    #expect(signed.texts > Samples.access.split(separator: "\n").count)
-    // A line on what the owner's own choices keep off, then a heading for the signed risks.
-    #expect(shown.texts == signed.texts + 2 && shown.cut == 0)
   }
 
-  /// An older daemon has one list for what asks and what is off, so the sheet says above it which is which.
-  @Test func theOneListOfAnOlderDaemonStillSaysWhatIsOff() {
-    let old = Samples.access.replacing("What still asks you first:", with: ChangeWords.offOrAsks)
-      .replacing("What stays off:\n", with: "")
-    let signed = AddedHyphens.look(at: WholeChange(text: old), size: .large)
-    let shown = AddedHyphens.look(at: WholeChange(text: old, fullAccess: true), size: .large)
-    #expect(shown.texts == signed.texts + 6 && shown.cut == 0)
+  /// The owner reads what asks and what stays off on the page itself, whichever list the daemon has it in.
+  @Test func whatStillAsksIsOnThePage() throws {
+    let old = Samples.access.replacing(
+      "What still asks you first:", with: "What stays off, or still asks:"
+    )
+    .replacing("What stays off:\n", with: "")
+    for text in [Samples.access, old] {
+      let last = try #require(FullAccessWords(text)?.consequences.last)
+      #expect(
+        last
+          == "You are still asked before a bot deletes anything for good or gets more rights. No bot can spend real money. What you set to “Always ask” or “Never” stays that way."
+      )
+    }
+    // Nothing is promised that the signed text does not say.
+    let without = Samples.access.replacing("• Spending real money\n", with: "")
+    #expect(FullAccessWords(without)?.consequences.last?.contains("real money") == false)
+  }
+
+  /// About a page and a half of a phone, before anything is unfolded. All that is signed stands behind the two folds.
+  @Test func theSheetIsShortAndLeavesNothingOut() throws {
+    let closed = page(Samples.access)
+    #expect(height(closed) < 1.5 * 852)
+    let shut = AddedHyphens.look(at: closed, size: .large)
+    let open = AddedHyphens.look(at: page(Samples.access, opensFolds: true), size: .large)
+    let lines = Samples.access.split(separator: "\n").count
+    // Each line in words and once more letter by letter; the two settings only so.
+    #expect(open.texts - shut.texts >= 2 * lines - 2 && open.cut == 0)
+    for text in [Samples.access, Samples.newAccess, Self.everyModel, "a: \n\nb\n"] {
+      #expect(ExactText.lines(text).joined(separator: "\n") == text)
+    }
+  }
+
+  private func page(_ change: String, opensFolds: Bool = false) -> some View {
+    let policy = OwnerPolicy(
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
+      diffDigest: sha256Hex(change), policyVersion: 3)
+    return VStack(alignment: .leading, spacing: 0) {
+      OwnerPage(request: .policy(policy), change: change, warning: nil, opensFolds: opensFolds)
+    }
+    .padding(.horizontal, Space.page)
+  }
+
+  private func height(_ view: some View) -> CGFloat {
+    var size = CGSize.zero
+    ImageRenderer(content: view.frame(width: 393)).render { found, _ in size = found }
+    return size.height
   }
 
   /// The list of this version has nothing on it that reaches other people.
   @Test func aChoiceToSendPromisesNoMessageThatCannotGoOut() throws {
     let lead = try #require(FullAccessWords(Samples.access)).consequences.joined(separator: " ")
-    #expect(lead.contains("Messages to people you’ve written to are set to “send”"))
-    #expect(lead.contains("once you sign for a version that can send"))
+    #expect(
+      lead.contains(
+        "Messages to people you’ve written to are set to “send”. That counts once you sign for a version that can send."
+      ))
     #expect(!lead.contains("without your review") && !lead.contains("can’t recall"))
   }
 
@@ -247,9 +281,15 @@ import XinuSync
 
   @Test func whatElseLetsABotReachOthersIsSaidFirstAndInTheWordsOfTheDaemon() throws {
     let said = try shared().noneSends
+    // In short on the page, and whole behind it. What the app does not know letter by letter it does not shorten.
     let page = try #require(FullAccessWords(Samples.access))
-    #expect(page.consequences.first == said)
-    #expect(try #require(FullAccessWords(Samples.newAccess)).consequences.first == said)
+    #expect(page.consequences.contains(FullAccessWords.noneSends))
+    #expect(!page.consequences.contains(said) && Samples.access.contains("\n\(said)\n"))
+    for part in [
+      "sends no messages", "a permission you signed", "work without asking", "are there",
+    ] {
+      #expect(FullAccessWords.noneSends.contains(part), "\(part)")
+    }
     #expect(RuleWords.noneSends == said, "the page of full access says the same")
     #expect(GrantWords.sends == (try shared().grantSends), "and so does the sheet of a permission")
     for part in [
@@ -270,8 +310,10 @@ import XinuSync
     .joined(separator: "\n")
     let page = try #require(FullAccessWords(text))
     let before = try #require(FullAccessWords(Samples.access))
-    #expect(page.consequences.first == other)
-    #expect(page.consequences.dropFirst() == before.consequences.dropFirst())
+    #expect(page.consequences.contains(other))
+    #expect(
+      page.consequences.filter { $0 != other }
+        == before.consequences.filter { $0 != FullAccessWords.noneSends })
     #expect(page.risks == before.risks)
   }
 
@@ -288,7 +330,7 @@ import XinuSync
     let lead = try #require(FullAccessWords(change)).consequences
     #expect(lead.first == "In this version full access lets no bot send by itself.")
     #expect(lead.contains("Messages to people you’ve written to are set to “show me first”."))
-    #expect(lead.contains("Public posts are set to “send”."))
+    #expect(lead.contains { $0.hasPrefix("Public posts are set to “send”.") })
     #expect(!lead.contains { $0.contains("You review") || $0.contains("without your review") })
   }
 
@@ -298,8 +340,8 @@ import XinuSync
       (sending, "If that check misses something, a message could still reach people you set to"),
     ] {
       let risks = try #require(FullAccessWords(text)).risks
-      let outside = try #require(risks.first { $0.contains("Outside text") })
-      #expect(outside.contains("changing files"))
+      let outside = try #require(risks.first { $0.contains("from outside can trick a bot") })
+      #expect(outside.contains("changing your files") && outside.contains("for at least 7 days"))
       #expect(outside.contains("asks before it sends") == (text == sending))
       #expect(outside.contains(reach) && outside.contains("people you set to “send”"))
     }
@@ -310,11 +352,8 @@ import XinuSync
   /// A daemon that does not say that nothing is sent keeps the wider warning.
   @Test func anOlderDaemonKeepsTheWiderWarning() throws {
     let lead = try #require(FullAccessWords(sending)).consequences
-    #expect(
-      Array(lead.prefix(2)) == [
-        "Messages to people you’ve written to can go out without your review.",
-        "You can’t recall a sent message.",
-      ])
+    #expect(lead.contains("Messages to people you’ve written to can go out without your review."))
+    #expect(lead.contains("You can’t recall a sent message."))
     #expect(!lead.contains { $0.contains("lets no bot send") })
   }
 
@@ -337,7 +376,7 @@ import XinuSync
   @Test func fullAccessDoesNotAssumeWhoCanReceiveMessages() throws {
     let choice = try #require(sending.components(separatedBy: "thing_setting send.").first)
     let lead = try #require(FullAccessWords(choice)).consequences.joined(separator: " ")
-    #expect(lead.contains("existing message choices"))
+    #expect(lead.contains("Your choices about messages still count."))
     #expect(!lead.contains("without your review"))
     let show = choice + #"thing_setting send.known: "send" -> "show""#
     let review = try #require(FullAccessWords(show)).consequences.joined(separator: " ")
@@ -350,15 +389,14 @@ import XinuSync
     let alone = try #require(
       Samples.access.components(separatedBy: "thing_setting send.").first)
     for text in [Samples.access, alone] {
-      let first = try #require(FullAccessWords(text)?.consequences.first)
-      #expect(first == RuleWords.noneSends)
+      #expect(FullAccessWords(text)?.consequences.contains(FullAccessWords.noneSends) == true)
     }
   }
 
   @Test func aNewWebPermissionDoesNotAnnounceFilesProgramsOrSending() throws {
     let page = try #require(FullAccessWords(Samples.newAccess))
-    #expect(page.consequences.count == 1 && page.risks.isEmpty)
-    #expect(page.consequences[0] == RuleWords.noneSends)
+    #expect(page.news == ["Search the web and read pages"] && page.risks.isEmpty)
+    #expect(page.consequences == [FullAccessWords.noneSends])
   }
 
   /// The mode comes first: a bot that only looks things up changes nothing, whatever is signed.
@@ -368,22 +406,21 @@ import XinuSync
     let every = Samples.access.replacing(
       "What this turns on:", with: "\(line)\nWhat this turns on:")
     let all = try #require(FullAccessWords(every))
-    #expect(all.title == "Bots can do more without asking")
     #expect(all.consequences.contains("Poppy only looks things up. \(does)"))
     #expect(does.contains("still goes to where it looks") && !does.contains("sends nothing"))
     let one = every.replacing(
       "thing_setting full_access:", with: "thing_setting poppy.full_access:")
     let page = try #require(FullAccessWords(one))
-    #expect(page.title == "This bot still only looks things up")
-    #expect(page.consequences.first == "Nothing changes until you give this bot another mode.")
-    #expect(!page.consequences.contains { $0.hasPrefix("This bot can") })
-    #expect(page.consequences.contains { $0.hasPrefix("Then this bot can change files") })
+    #expect(page.place == "For Poppy" && page.turnOff.contains("open Poppy’s page"))
+    #expect(page.consequences.first == "Nothing changes until you give Poppy another mode.")
+    #expect(!page.consequences.contains { $0.hasPrefix("Poppy can") })
+    #expect(page.consequences.contains { $0.hasPrefix("Then Poppy can change files") })
     // Without the line of the daemon nothing is held back.
     let free = try #require(
       FullAccessWords(
         Samples.access.replacing(
           "thing_setting full_access:", with: "thing_setting poppy.full_access:")))
-    #expect(free.title == "This bot can do more without asking")
+    #expect(free.consequences.first?.hasPrefix("Poppy can change files") == true)
   }
 
   @Test func aBotThatOnlyLooksThingsUpHasNothingTurnedOn() async throws {
@@ -518,8 +555,9 @@ import XinuSync
 
   // MARK: Pictures
 
-  private func expectAlike(_ name: String, _ view: some View) {
-    let problems = LookPicture.check(view.padding(.vertical, Space.l), name)
+  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ view: some View) {
+    let problems = LookPicture.check(
+      view.padding(.vertical, Space.l), LookSizes.name(name, size), size: size)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -543,44 +581,131 @@ import XinuSync
     later, up to 30 dollars for a million tokens, within your limit of 100 dollars a day.
     """
 
-  /// Every line that gets signed is on the page as it opens, whatever the daemon says beside it (BR8-17).
+  /// Every sentence that gets signed is on the page as it opens, whatever the daemon says beside it. The exact text is one
+  /// tap away, and stands open where it has no sentences.
   @Test(arguments: [
-    "thing_setting mac_approval_on_host: not set -> \"on\"\nAccepted risk 20: a program that runs as you can approve.",
-    "denial prp_9: \"on\" -> \"off\" (loosens)\nTake back: never send mail to mara@example.com.",
-    "provider_entry work/openai: not set -> {\"model\":\"m\"} (loosens)",
-    "- limit month = 5\n+ limit month = 500",
-    Self.everyModel, Self.byUse, Self.dearest,
+    (
+      "thing_setting mac_approval_on_host: not set -> \"allow\"\nAccepted risk 20: a program that runs as you can approve.",
+      1
+    ),
+    (
+      "denial prp_9: \"on\" -> \"off\" (loosens)\nTake back: never send mail to mara@example.com.",
+      1
+    ),
+    ("provider_entry work/openai: not set -> {\"model\":\"m\"} (loosens)", 0),
+    ("- limit month = 5\n+ limit month = 500", 0),
+    (Self.everyModel, 3), (Self.byUse, 2), (Self.dearest, 3),
   ])
-  func theExactTextIsOnThePage(text: String) {
-    func texts(_ view: some View) -> Int {
-      AddedHyphens.look(at: VStack(alignment: .leading) { view }, size: .large).texts
-    }
-    func page(_ change: String?) -> OwnerPage {
-      OwnerPage(
-        request: .policy(
-          OwnerPolicy(
-            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
-            diffDigest: sha256Hex(text), policyVersion: 3)),
-        change: change, words: ["In short"], warning: nil)
-    }
-    // A page of changed lines has a heading, and one that lets a bot do more says so in a line of its own.
-    let own =
-      texts(WholeChange(text: text)) + (ChangeWords.isDiff(text) ? 1 : 0)
-      + (ChangeWords.loosens(text) ? 1 : 0)
-    #expect(own > text.split(separator: "\n").count, "each line, and what stands over them")
-    #expect(texts(page(text)) == texts(page(nil)) + own)
+  func theSignedSentencesAreOnThePage(text: String, sentences: Int) {
+    let shut = AddedHyphens.look(at: page(text), size: .large)
+    let open = AddedHyphens.look(at: page(text, opensFolds: true), size: .large)
+    let lines = text.split(separator: "\n").count
+    #expect(shut.texts > max(sentences, sentences == 0 ? lines : 0) && shut.cut == 0)
+    // The heading of the exact text, and each of its lines.
+    #expect(open.texts - shut.texts == (sentences == 0 ? 0 : lines + 1))
+    #expect(ChangeWords.saysItself(text) == (sentences > 0))
   }
 
-  @Test func theSheetOfFullAccess() {
-    let body = OwnerBody.policy(
-      OwnerPolicy(
-        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(Samples.access), policyVersion: 3))
+  @Test func theSheetOfADoorThatBotsMayOpen() {
+    let body = { (choice: OwnerHouseChoice.Choice?, min: Int?, max: Int?, name: String) in
+      OwnerBody.houseChoice(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: "", name: name, choice: choice,
+          min: min, max: max))
+    }
     expectAlike(
-      "access-sheet",
-      VStack(alignment: .leading, spacing: 0) {
-        OwnerPage(request: body, change: Samples.access, warning: nil)
+      "house-choice-sheet", .large,
+      VStack(alignment: .leading, spacing: Space.xxl) {
+        OwnerPage(
+          request: body(.always, nil, nil, "Front door"), change: nil, warning: nil)
+        OwnerPage(request: body(.ask, nil, nil, "Front door"), change: nil, warning: nil)
+        OwnerPage(request: body(nil, 160, 280, "Heating"), change: nil, warning: nil)
       }
       .padding(.horizontal, Space.page))
+  }
+
+  /// The question names the act and the place, and the button the same act. All of it comes out of the signed line.
+  @Test(arguments: [
+    (Self.everyModel, "Let Claude answer in Personal", "Let it answer"),
+    (Self.byUse, "Let models.example.com answer in Personal", "Let it answer"),
+    (
+      "provider_entry work/openai: {\"a\":1} -> null\nOpenai answers in Work no more.",
+      "Stop using Openai in Work", "Stop using it"
+    ),
+    (
+      "bot_permission mara.mode: not set -> \"run_everything\" (loosens)\nThe bot mara works.",
+      "Let Mara work without asking", "Let it work"
+    ),
+    (
+      "thing_setting mara/work/calendar.create: not set -> \"allow\" (loosens)\nThe bot mara may.",
+      "Let Mara create an event in Work without asking", "Let it do this"
+    ),
+    (
+      "thing_setting */*/shell.run: \"allow\" -> \"block\"\nEvery bot may never use shell.run.",
+      "Never let a bot run a command", "Never allow it"
+    ),
+    (
+      "thing_setting mail:acc_1:sends: not set -> true (loosens)\nMail may go out.",
+      "Let mail go out from this account", "Let it go out"
+    ),
+    ("- limit month = 5\n+ limit month = 500", "Change what your bots may do", "Change this"),
+  ])
+  func theQuestionNamesTheActAndThePlace(text: String, title: String, act: String) {
+    let change = RuleChange(text)
+    #expect(change.title == title && change.act == act)
+    #expect((change.takeBack != nil) == (text.contains("(loosens)")))
+    #expect(!"\(title) \(act)".contains("Confirm"))
+  }
+
+  /// A title never speaks for a part of what is signed.
+  @Test func aMixedChangeHasAGeneralQuestion() {
+    let mode = "bot_permission mara.mode: not set -> \"run_everything\" (loosens)"
+    let mail = "thing_setting mail:acc_1:sends: not set -> true (loosens)"
+    let mine = "provider_entry personal/claude: not set -> {} (loosens)"
+    let work = "provider_entry work/claude: not set -> {} (loosens)"
+    #expect(RuleChange("\(mode)\nA\n\(mail)\nB") == .other)
+    #expect(RuleChange("Changed in a file\n\(mode)") == .other)
+    #expect(RuleChange("\(mine)\n\(work)").title == "Let Claude answer in Personal and Work")
+    // An arrow in the value itself leaves open where the new one begins.
+    #expect(RuleChange("bot_permission a.mode: \" -> x\" -> \"ask\"") == .other)
+  }
+
+  @Test func whatWasAndWhatIsNow() {
+    #expect(
+      ChangeWords.turns(Samples.diff) == [
+        ChangeWords.Turn(
+          was: ["Prefers a window seat"],
+          now: ["Prefers an aisle seat", "Takes only hand luggage on short trips"])
+      ])
+    for text in [
+      Samples.ruleDiff, "--- a\n+++ b\n-x\n+y", "@@ -1 +1 @@\n-x\n+y", "-x\n y\n+z", "",
+    ] {
+      #expect(ChangeWords.turns(text) == nil, "\(text)")
+    }
+  }
+
+  @Test func placesAreSaidAsPeopleNameThem() {
+    #expect(PlainPlace.site("https://shop.example/") == "shop.example")
+    // What is not usual stays in sight.
+    #expect(PlainPlace.site("http://shop.example") == "http://shop.example")
+    for odd in ["me@shop.example", "shop.example:8443", "xn--pple-43d.example"] {
+      #expect(PlainPlace.site("https://\(odd)") == odd)
+    }
+    #expect(PlainPlace.folder("/Users/me/Documents/Taxes") == "Documents › Taxes")
+    #expect(
+      PlainPlace.folder("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Plans")
+        == "iCloud Drive › Plans")
+    #expect(PlainPlace.folder("/Volumes/Disk/Work") == "Disk › Work")
+    #expect(PlainPlace.folder("/") == "/" && PlainPlace.folder("/Users/me") == "Users › me")
+    #expect(PlainPlace.file("workspaces/oven/plan.txt") == "plan.txt in oven")
+    #expect(PlainPlace.file("plan.txt") == "plan.txt")
+  }
+
+  @Test(arguments: LookSizes.all) func theSheetOfFullAccess(size: DynamicTypeSize) {
+    expectAlike("access-sheet", size, page(Samples.access))
+  }
+
+  @Test func whatStandsBehindTheFolds() {
+    expectAlike("access-sheet-open", .large, page(Samples.access, opensFolds: true))
   }
 }

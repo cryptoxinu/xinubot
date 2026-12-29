@@ -88,7 +88,8 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
       throw new XinuError('conflict', 'that time is over by now', { reason: 'too_late' });
     // The tap is the owner's word for it.
     const from: Asked = { ...asked, provenance: 'user', deviceId: c.deviceId };
-    tellMade(t, p.clock, p.reminders.put(t, a, from, { by: 'free' }), { ctx, labels: asked.labels });
+    const said = { ctx, labels: asked.labels, text: a.job?.params['text'] };
+    tellMade(t, p.clock, p.reminders.put(t, a, from, { by: 'free' }), said);
     p.pulse();
   });
 

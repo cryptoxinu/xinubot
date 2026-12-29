@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -22,6 +23,7 @@ import { ClaudePlanRuntime } from '../claude-plan/runtime.ts';
 import { signedTrains } from '../claude-plan/trains.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
@@ -69,7 +71,18 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       // The same leave engine as the Claude plan (R-637): one engine, no rule of its own for Codex. Its crash recovery
       // runs at start (in `work`), not here — the store is not read while the modules are wired. A marked held turn
       // counts as used and one without the mark is given back (point 9).
-      planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      // Owner-first (point 5): a run the owner did not start waits while the owner has a message QUEUED in another thread
+      // on a sign-in of the same company, before that queued turn has stamped its plan_account. The one shared check
+      // (`planQueuedBusyIn`) resolves the queued run the owner's own way; the engine ends the wait by the very same check,
+      // so the two never disagree and a queued message cannot flap the wait.
+      const queuedOwnerOn = (account: string, exceptRunId: string): boolean =>
+        h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId));
+      planLeaves = new PlanLeaves({
+        store: () => h.store,
+        clock,
+        queuedBusy: queuedOwnerOn,
+        isHosted: () => isHosted(h),
+      });
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),

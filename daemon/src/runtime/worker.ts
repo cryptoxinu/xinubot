@@ -9,7 +9,7 @@ import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
-import { timeWords } from '../model-control/labels.ts';
+import { listed, timeWords } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
 import { ONLY_AT_ONCE } from '../models/plan-door.ts';
@@ -71,6 +71,8 @@ export interface WorkerParts extends OpeningParts {
   handlers: TurnHandlers;
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
+  /** The code of what switched it off. */
+  codeOff: (module: string) => ErrorBody['code'] | undefined;
   deltas: () => DeltaSink | null;
   pickModels: PickModels;
   /** Tells the owner when another model answers than theirs. */
@@ -144,7 +146,8 @@ export class Worker implements RunWorker {
       this.#p.log().error('runtime.run', e, { run: run.id });
       const known = e instanceof XinuError;
       return this.#ended(ctx, screen, {
-        code: known ? e.code : 'provider_error',
+        // Without the bots every turn breaks somewhere, and the model is not to blame for it.
+        code: known ? e.code : (this.#p.codeOff('bots') ?? 'provider_error'),
         message: known ? e.message : errorFields(e).error,
         retryable: false,
         ...(known && e.details !== undefined ? { details: e.details } : {}),
@@ -614,8 +617,7 @@ export class Worker implements RunWorker {
   #turnedDown(ctx: RunContext, screen: Screen | null, refs: readonly ModelRef[]): RunOutcome {
     const choice = this.#p.choice();
     if (choice !== null) ctx.commit((t) => choice.turnedDown(t, ctx.run, refs));
-    else if (!this.#hasTold(ctx.run))
-      screen?.say(`${refs.map((r) => r.model).join(' and ')} turned this down.`);
+    else if (!this.#hasTold(ctx.run)) screen?.say(`${listed(refs.map((r) => r.model))} turned this down.`);
     return { state: 'failed', reason: DECLINED };
   }
 
@@ -859,6 +861,8 @@ const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
   provider_quota: 'This could not be finished, because the credit at the provider is used up.',
   price_unknown: 'This could not be finished, because the price of the model is not known.',
   unsupported: 'This could not be finished, because this build cannot run it.',
+  disk_low:
+    'This could not be finished, because the disk of the Mac that Xinu Bot runs on is nearly full. Make some room there, then ask again.',
 };
 
 /** Hands the runtime what has come for a run, and marks it read when the runtime has kept it. */

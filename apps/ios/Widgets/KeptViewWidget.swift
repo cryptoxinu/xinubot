@@ -9,9 +9,9 @@ struct KeptViewSmall: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(
       kind: "view.small", intent: KeptViewChoice.self, provider: KeptViewProvider()
-    ) { KeptViewPage(shown: $0) }
+    ) { KeptViewPage(shown: $0, isWide: false) }
     .configurationDisplayName("Kept View")
-    .description("Opens a view that you kept.")
+    .description("Opens a view that you gave to the widgets.")
     .supportedFamilies([.systemSmall])
   }
 }
@@ -20,9 +20,9 @@ struct KeptViewMedium: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(
       kind: "view.medium", intent: KeptViewChoice.self, provider: KeptViewProvider()
-    ) { KeptViewPage(shown: $0) }
+    ) { KeptViewPage(shown: $0, isWide: true) }
     .configurationDisplayName("Kept View")
-    .description("Opens a view that you kept.")
+    .description("Opens a view that you gave to the widgets.")
     .supportedFamilies([.systemMedium])
   }
 }
@@ -51,8 +51,11 @@ struct KeptViewQuery: EntityQuery {
     return shown?.content.views.map { KeptViewEntity(id: $0.id, title: $0.title) } ?? []
   }
 
+  /// One that is gone keeps its place in the widget, so that no other view takes it.
   func entities(for identifiers: [String]) async throws -> [KeptViewEntity] {
-    all.filter { identifiers.contains($0.id) }
+    identifiers.map { id in
+      all.first { $0.id == id } ?? KeptViewEntity(id: id, title: "Not in the widgets any more")
+    }
   }
   func suggestedEntities() async throws -> [KeptViewEntity] { all }
 }
@@ -61,7 +64,9 @@ struct KeptViewProvider: AppIntentTimelineProvider {
   typealias Entry = Shown<ShownViews>
 
   func placeholder(in context: Context) -> Entry { Entry(date: .now, content: nil) }
-  func snapshot(for choice: KeptViewChoice, in context: Context) async -> Entry { read(choice) }
+  func snapshot(for choice: KeptViewChoice, in context: Context) async -> Entry {
+    context.isPreview ? .example(ShownViews.example) : read(choice)
+  }
   func timeline(for choice: KeptViewChoice, in context: Context) async -> Timeline<Entry> {
     FileProvider<ShownViews>.timeline(read(choice))
   }
@@ -80,23 +85,16 @@ struct KeptViewProvider: AppIntentTimelineProvider {
 
 private struct KeptViewPage: View {
   let shown: Shown<ShownViews>
+  let isWide: Bool
 
   var body: some View {
-    WidgetPage(shown: shown) { content in
-      if let view = content.views.first {
-        VStack(alignment: .leading, spacing: Space.s) {
-          AvatarFigure(view.bot.face, state: .idle)
-            .frame(width: Size.Avatar.header, height: Size.Avatar.header)
-            .accessibilityLabel(view.bot.name)
-          Text(view.title).font(Letters.row).foregroundStyle(Tint.ink)
-        }
-      } else {
-        Text("You have kept no such view").font(Letters.second).foregroundStyle(Tint.text2)
-      }
-    }
-    .widgetURL(
-      shown.content?.content.views.first.flatMap {
-        URL(string: "xinubot://thread/\($0.thread)/card/\($0.card)")
-      })
+    WidgetFace(shown.content, now: shown.date) { KeptViewFace($0, isWide: isWide) }
+      .containerBackground(Tint.canvas, for: .widget)
+      .widgetURL(link)
+  }
+
+  private var link: URL? {
+    guard let view = shown.content?.content.views.first, !view.card.isEmpty else { return nil }
+    return URL(string: "xinubot://thread/\(view.thread)/card/\(view.card)")
   }
 }

@@ -14,13 +14,14 @@ struct DetailPage: View {
         VaultFace(service: flow.name)
         HeroWords(
           title: Text(address: row.label),
-          line: Text(verbatim: "\(flow.name) · \(Words.space(row.space))").exactly())
+          line: Text(verbatim: place(row)).exactly())
         Say(ConnectionWords.state(row, flow), colour: Tint.ink)
         if row.pendingId != nil, row.words == .working {
           Say(ConnectionWords.toolsWait, font: Letters.second)
         }
         if let note = row.note { NoteLines(note: note, place: row.noteWhere) }
         if row.words != .removing { facts(row) }
+        if let codes = row.codesFor, row.words != .removing { CodeRows(flow: flow, codes: codes) }
         if flow.showsChats { ChatRows(flow: flow) }
       } else {
         ComingRows("Loading this connection")
@@ -28,6 +29,12 @@ struct DetailPage: View {
     } buttons: {
       if let row = flow.row, row.words != .removing { DetailActs(flow: flow, row: row) }
     }
+  }
+
+  /// A site at which nobody was seen yet has only its own name.
+  private func place(_ row: ConnectionView) -> String {
+    let space = Words.space(row.space)
+    return row.isSite && row.label == flow.name ? space : "\(flow.name) · \(space)"
   }
 
   @ViewBuilder private func facts(_ row: ConnectionView) -> some View {
@@ -173,7 +180,11 @@ private struct DetailActs: View {
       } else if row.words == .needsYou || endsSoon {
         Help(flow: flow, act: .signIn)
       }
-      if row.settings != nil, !row.paused, row.words == .working {
+      if row.isSite {
+        if row.botsKey != nil {
+          BigPill("Choose who may use it", .pale, id: "connection.bots") { flow.show(.bots) }
+        }
+      } else if row.settings != nil, !row.paused, row.words == .working {
         if row.pendingId != nil {
           BigPill("Look at its tools", id: "connection.tools") { await flow.lookAtTools() }
         } else {
@@ -192,15 +203,24 @@ private struct DetailActs: View {
           }
           .frame(maxWidth: .infinity)
         } else {
-          Pill("Check now", .pale, id: "connection.check") { Task { await flow.check() } }
-            .frame(maxWidth: .infinity)
+          // Only its page can tell whether somebody is still signed in at a site.
+          if !row.isSite {
+            Pill("Check now", .pale, id: "connection.check") { Task { await flow.check() } }
+              .frame(maxWidth: .infinity)
+          }
           Pill("Pause", .pale, id: "connection.pause") { Task { await flow.pause() } }
             .frame(maxWidth: .infinity)
         }
       }
+      if row.isSite, flow.model.site != nil {
+        WordButton("Add another account", id: "connection.another") {
+          flow.show(.service(AddSite.service))
+        }
+      }
       ButtonRow {
         switch flow.service?.signIn {
-        case .oauth where !endsSoon && row.words != .needsYou:
+        case .oauth where !endsSoon && row.words != .needsYou,
+          .liveView where row.isSite && !row.paused && row.words != .needsYou:
           WordButton("Sign in again", id: "connection.sign_in") { Task { await flow.signIn() } }
             .frame(maxWidth: .infinity)
         case .key where row.words != .needsYou:
@@ -238,6 +258,7 @@ extension ConnectionWords {
     case .paused:
       let why = row.reason == "issuer_changed" ? flow.sentence("issuer_changed") : "Paused."
       return "\(why) \(resuming(flow.name))"
+    case .notFinished where row.isSite && row.reason == nil: return SiteWords.nobody
     case .notFinished: return row.reason.map { flow.sentence($0) } ?? notFinished
     case .needsYou: return flow.sentence(row.reason ?? "expired")
     case .working, .unknown:
@@ -245,6 +266,7 @@ extension ConnectionWords {
         return ahead(flow.name, day(end))
       }
       if row.reason == "catching_up" { return "Catching up." }
+      if row.isSite { return SiteWords.signedIn }
       let works = works(flow.name, row.parts)
       return row.lastSync.map { "\(works) Last looked \(Words.at(Date(millis: $0), now: now))." }
         ?? works

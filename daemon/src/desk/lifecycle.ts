@@ -13,9 +13,9 @@ import type {
   MachineStatus,
   Stage,
 } from './ports.ts';
-import { type MacFacts, NO_HOME, precheck, standingChecks } from './precheck.ts';
+import { type MacFacts, NO_HOME, precheck, sizeOn, standingChecks } from './precheck.ts';
 import { MAKING_LEAST, VOLUME_LEAST, roomFor } from './room.ts';
-import { mostMemory, sizeFor } from './size.ts';
+import { mostMemory } from './size.ts';
 import type { MacOp, MacPrecheck, MacSize } from './types.ts';
 
 /** An attempt that is not ready by then has failed. */
@@ -102,6 +102,8 @@ interface Attempt {
 const refuse = (code: ErrorCode, why: string): Refusal => ({ ok: false, code, why });
 const HOMELESS: Refusal = refuse('tool_failed', `${NO_HOME[0]}; it needs ${NO_HOME[1]}`);
 const SHORT: Refusal = refuse('host_busy', 'the memory of this Mac is short');
+/** Whose installation it is belongs to nobody but them. */
+const IN_USE = 'another installation on this computer needs the room';
 const NOT_SIGNED: Refusal = refuse('policy_blocked', 'switched off; it needs your signature');
 const GOING: Refusal = refuse('host_busy', 'it is shutting down; try again in a minute');
 const firstFault = (table: MacPrecheck): Refusal => {
@@ -583,13 +585,19 @@ export class MacLife {
   }
 
   async #take(op: MacOp, facts: MacFacts): Promise<({ ok: true } & Reservation) | Refusal> {
+    if (facts.hostInUse) {
+      // A place that is held would keep the room from those who are at work.
+      this.letGo();
+      return refuse('host_busy', IN_USE);
+    }
     const size = this.#sizeOn(op, facts);
     const room = size === null ? null : roomFor(op, facts.disk, size);
     if (size === null || room?.kind !== 'fits')
       return refuse('disk_low', 'its copies hold too much of the disk');
     const { volume } = facts.disk;
     const need = {
-      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth, besideBytes: room.beside },
+      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth },
+      ...{ keptBytes: room.kept, besideBytes: room.beside },
       isKept: op === 'start' && this.#keeper !== null,
       ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
     };
@@ -611,7 +619,7 @@ export class MacLife {
 
   /** Making one takes the smallest, whatever the owner chose for later. */
   #sizeOn(op: MacOp, facts: MacFacts): MacSize | null {
-    return sizeFor(facts.hostMemoryMb, op === 'start' ? (this.#keeper?.memoryMb ?? undefined) : undefined);
+    return sizeOn(facts, op === 'start' ? (this.#keeper?.memoryMb ?? undefined) : undefined);
   }
 
   /** Never one that was there before, also after the clock was set back. */
@@ -696,6 +704,8 @@ export class MacLife {
     const least = of.state === 'making' ? MAKING_LEAST : VOLUME_LEAST;
     if (said.volumeFree !== undefined && said.volumeFree < least)
       void this.leave('the volume of its disk is nearly full');
+    // One that is being made goes on to its end: it took its place while nobody else was at work, and would begin anew.
+    else if (said.hostInUse === true && of.state !== 'making') void this.leave(IN_USE);
   }
 
   /** Nobody answers for it, so it gets no way out any more. Its place stays taken until somebody says that it is gone. */

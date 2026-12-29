@@ -37,6 +37,10 @@ public struct Identity: Codable, Sendable, Equatable {
   public var link: LinkView?
   /// The Mac that this one came back from, for as long as it may wake up and work beside it.
   public var earlier: EarlierPairing?
+  /// The bots are on the computer of another person, and the owner has not signed yet that they know what that means.
+  public var awaitsNotice: Bool?
+  /// How the one who runs that computer calls themselves. Nil: it is the owner's own.
+  public var hostedBy: String?
 
   public init(
     place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef,
@@ -54,6 +58,7 @@ public struct Identity: Codable, Sendable, Equatable {
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
     case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, nearMe
+    case awaitsNotice, hostedBy
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -82,6 +87,8 @@ public struct Identity: Codable, Sendable, Equatable {
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
     link = try values.decodeIfPresent(LinkView.self, forKey: .link)
     earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
+    awaitsNotice = try values.decodeIfPresent(Bool.self, forKey: .awaitsNotice)
+    hostedBy = try values.decodeIfPresent(String.self, forKey: .hostedBy)
   }
 
   public var pairing: PairingId { keys.pairing }

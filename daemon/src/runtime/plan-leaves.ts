@@ -19,8 +19,12 @@
  * automation, then a mandate, then all of the owner's own work; when its share is used up no wider one steps in (point 7).
  */
 import { randomUUID } from 'node:crypto';
+import type { SignInCard } from '@xinu/proto';
+import { putNotice } from '../engine/health.ts';
 import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
+import { beginPlanWait, dropPlanWait, ownerBusyOn } from '../engine/plan-busy.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 
@@ -72,7 +76,102 @@ interface Leave {
   turnsADay: number;
 }
 
+const NO_LEAVE_HERE = 'on the computer of another person a plan answers its owner and does no work by itself';
 const HELD_OR_USED = "('held', 'used')";
+
+/** The stable code of the one card that tells the owner work-without-them on a plan sign-in has stopped. */
+const STOPPED_CODE = (account: string): string => `plan_leave_stopped:${account}`;
+/**
+ * How a leave came to its end, in the owner's words, for the card. Only the two ends the owner is NOT present for carry
+ * a cause and so a notice: the vendor refusing the plan, and the startup sweep finding a sign-in gone while the daemon
+ * was off. The ends the owner makes himself in the app — signing the account out, swapping another in, ending the
+ * mandate — pass no cause: the answer or sheet there already tells him the leave went with it, so no notice follows (R-637
+ * desk 2026-12-27).
+ */
+export type EndCause = 'vendor' | 'sign_in';
+const WHY: Readonly<Record<EndCause, string>> = {
+  vendor: 'the plan would not cover it',
+  sign_in: 'this plan sign-in is gone',
+};
+/** The sentence folded into an open sign-in card (exception b) rather than posting a card of its own. */
+const ALSO_STOPPED =
+  ' Work Xinu Bot did for you on this plan without you has stopped too; sign a new leave to let it run again.';
+
+/**
+ * Tell the owner, once for a sign-in, that work Xinu Bot did for them on this plan without them has stopped and how to
+ * let it run again (points 10, 14). Only one message stands for a sign-in at a time, however many causes end its leaves,
+ * so a swap that also lapses the billing does not pile a second on the first (Q2 "no second card"). If a sign-in card for
+ * the same account is already open — the owner is being asked to sign in again at that very moment — that card carries
+ * the sentence and no separate notice is posted (exception b). Written in the caller's transaction, the same one that
+ * ends the leave, so the message never outlives an end that was rolled back.
+ */
+export function notePlanLeaveStopped(t: Tx, account: string, cause: EndCause): void {
+  // Exception (b): an open sign-in card for this account carries the sentence instead of a notice of its own.
+  const signIn = t
+    .prepare(
+      "SELECT id, body FROM cards WHERE kind = 'sign_in' AND state = 'open' AND json_extract(body, '$.accountId') = ? ORDER BY id LIMIT 1",
+    )
+    .get([account]);
+  if (signIn !== undefined) {
+    const body = JSON.parse(String(signIn['body'])) as SignInCard;
+    if (!body.reason.includes(ALSO_STOPPED.trim()))
+      t.updateCard(String(signIn['id']), { body: { ...body, reason: body.reason + ALSO_STOPPED } });
+    return;
+  }
+  const open = t
+    .prepare(
+      "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? LIMIT 1",
+    )
+    .get([STOPPED_CODE(account)]);
+  if (open !== undefined) return;
+  putNotice(t, {
+    code: STOPPED_CODE(account),
+    text: `Work Xinu Bot did for you on this plan without you has stopped, because ${WHY[cause]}. Sign a new leave on this sign-in to let it run again.`,
+  });
+}
+
+/**
+ * End the live leaves a cause reaches — of one sign-in, of one mandate, or narrowed to one scope — and, when `cause`
+ * says the owner should hear of it and a leave truly ended, tell them once for each sign-in whose leaves ended (points
+ * 10, 14). Returns those sign-ins. All in the caller's transaction, so the end and its one card stand or fall together.
+ */
+export function endPlanLeavesIn(
+  t: Tx,
+  o: {
+    by: 'owner' | 'vendor' | 'sign_in';
+    now: number;
+    account?: string;
+    mandateId?: string;
+    work?: string;
+    /** The one notice's cause; left out for an owner-made end on the sheet, which needs none. */
+    cause?: EndCause;
+  },
+): string[] {
+  const clauses = ['ended_at IS NULL'];
+  const where: (string | number)[] = [];
+  for (const [col, val] of [
+    ['account_id', o.account],
+    ['mandate_id', o.mandateId],
+    ['work', o.work],
+  ] as const)
+    if (val !== undefined) {
+      clauses.push(`${col} = ?`);
+      where.push(val);
+    }
+  const sql = clauses.join(' AND ');
+  const accounts = [
+    ...new Set(
+      t
+        .prepare(`SELECT DISTINCT account_id AS a FROM plan_leaves WHERE ${sql}`)
+        .all(where)
+        .map((r) => String(r['a'])),
+    ),
+  ];
+  if (accounts.length === 0) return [];
+  t.prepare(`UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE ${sql}`).run([o.now, o.by, ...where]);
+  if (o.cause !== undefined) for (const a of accounts) notePlanLeaveStopped(t, a, o.cause);
+  return accounts;
+}
 
 /**
  * The purge of an account reaches the leaves and turns that name it (R-637). A held turn is settled first, the engine's
@@ -96,15 +195,41 @@ export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: numbe
   // The rows stay for the count and the record, but name the account no more.
   t.prepare(`UPDATE plan_turns SET account_id = '' WHERE ${inAccounts}`).run([ids]);
   t.prepare(`UPDATE plan_leaves SET account_id = '' WHERE ${inAccounts}`).run([ids]);
+  // A wait names the sign-in it waits for and nothing else; with the sign-in gone the wait is void, so it goes whole. The
+  // run that waited no longer has a wait row, so the plan-busy check ends its wait with `limit` and it falls to its chain
+  // (R-637 point 5).
+  t.prepare(`DELETE FROM plan_waits WHERE ${inAccounts}`).run([ids]);
+  // The sign-in a run's lane choice resolved to is the purged account's name; it is moot once the sign-in is gone and must
+  // not survive, so it is blanked (as a native-lane run's is), by the column `runs.plan_account`.
+  t.prepare(`UPDATE runs SET plan_account = NULL WHERE plan_account IN (SELECT value FROM json_each(?))`).run(
+    [ids],
+  );
 }
 
 export class PlanLeaves {
   readonly #store: () => Store;
   readonly #clock: Clock;
+  readonly #isHosted: () => boolean;
+  readonly #queuedBusy: ((account: string, exceptRunId: string) => boolean) | undefined;
 
-  constructor(deps: { store: () => Store; clock: Clock }) {
+  constructor(deps: {
+    store: () => Store;
+    clock: Clock;
+    /**
+     * Whether an attended owner run is QUEUED (not yet started, so no `plan_account` is stamped yet) whose model, as the
+     * planner resolves it now, would go to a plan of the same company as the asking account — so a run the owner did not
+     * start waits rather than take the sign-in out from under the owner's own next message (R-637 point 5). Resolved by
+     * the planner (which needs other ports), so it is injected; where it is not wired the queued case is simply not
+     * counted. Unsure which account of the company → counted (the error is a short wait the deadline still ends).
+     */
+    queuedBusy?: (account: string, exceptRunId: string) => boolean;
+    /** On the computer of another person no leave counts (R-248), also one that came along with a copy. */
+    isHosted?: () => boolean;
+  }) {
     this.#store = deps.store;
     this.#clock = deps.clock;
+    this.#queuedBusy = deps.queuedBusy;
+    this.#isHosted = deps.isHosted ?? (() => false);
   }
 
   /**
@@ -119,8 +244,33 @@ export class PlanLeaves {
   }
 
   /**
-   * The same for work that has no run yet, as the sheet of a routine names it before the owner signs: whether its turns
-   * may draw on this sign-in at all, whatever today has used. The caller vouches that the work is the owner's own.
+   * Whether the owner is working or waiting on this sign-in now, so a run the owner did not start must wait rather than
+   * draw on it (R-637 point 5). Read-only; `runId` is the asking run, which never counts against itself. Covers a run on
+   * its way or running on the sign-in (the SQL `ownerBusyOn`), AND — through the injected `queuedBusy` — an attended
+   * owner run still QUEUED whose model the planner would now send to a plan of the same company, so an owner's just-typed
+   * message in another thread holds the sign-in before its own run has even started.
+   */
+  ownerBusy(account: string, runId: string): boolean {
+    return (
+      this.#store().readTx((r) => ownerBusyOn(r, account, runId)) ||
+      (this.#queuedBusy?.(account, runId) ?? false)
+    );
+  }
+
+  /** Marks that a run first waited on a sign-in, keeping the earliest time, and returns the time its deadline counts
+   * from (R-637 point 5). A later wait of the same run keeps the first time, so the deadline is never renewed. */
+  beginWait(runId: string, account: string): number {
+    return this.#store().tx((t) => beginPlanWait(t, runId, account, this.#clock.now()));
+  }
+
+  /** The run goes on or falls to its chain, so it will not wait again: its wait mark is dropped (R-637 point 5). */
+  dropWait(runId: string): void {
+    this.#store().tx((t) => dropPlanWait(t, runId));
+  }
+
+  /**
+   * Whether the owner's signed work may draw on this sign-in at all, for work that has no run yet, as the sheet of a
+   * routine names it before the owner signs: whatever today has used. The caller vouches that the work is the owner's own.
    */
   coversWork(r: Reader, work: Work, account?: string): boolean {
     for (const cand of this.#candidates(work)) {
@@ -292,24 +442,40 @@ export class PlanLeaves {
 
   /**
    * A leave is taken back. The owner did it on a device, the vendor said no, or the sign-in was removed or became another
-   * account (points 10, 14). Ends every live leave of the sign-in, or only those of one scope.
+   * account (points 10, 14). Ends every live leave of the sign-in, or only those of one scope. A notice follows only when
+   * the caller passes a `cause` — the vendor refusal does; a swap or an owner-made end on the sheet does not, since the
+   * owner is right there and the answer there tells him the leave went with it.
    */
-  end(account: string, by: 'owner' | 'vendor' | 'sign_in', work?: string): void {
-    this.#store().tx((t) => {
-      const where = work === undefined ? '' : ' AND work = ?';
-      const params =
-        work === undefined ? [this.#clock.now(), by, account] : [this.#clock.now(), by, account, work];
-      t.prepare(
-        `UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE account_id = ? AND ended_at IS NULL${where}`,
-      ).run(params);
-    });
+  end(account: string, by: 'owner' | 'vendor' | 'sign_in', work?: string, cause?: EndCause): void {
+    // The vendor refusing is always a stop the owner is not present for, so it notices of its own; the owner's own ends
+    // (`owner`) are silent. Only `sign_in` is told apart by the caller: a swap passes no cause (silent), the startup
+    // sweep passes `sign_in` (notices). So a caller need name a cause only for the sweep.
+    const how = cause ?? (by === 'vendor' ? 'vendor' : undefined);
+    this.#store().tx((t) =>
+      endPlanLeavesIn(t, {
+        ...{ by, now: this.#clock.now(), account },
+        ...(work === undefined ? {} : { work }),
+        ...(how === undefined ? {} : { cause: how }),
+      }),
+    );
   }
 
-  /** A leave that hangs on a mandate ends with it (point 3), in the mandate's own transaction. */
+  /** A leave that hangs on a mandate ends with it (point 3), in the mandate's own transaction. The owner ends the mandate
+   * himself on the sheet, which tells him the leave went too, so no notice follows (desk 2026-12-27). */
   endForMandate(t: Tx, mandateId: string): void {
-    t.prepare(
-      "UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner' WHERE mandate_id = ? AND ended_at IS NULL",
-    ).run([this.#clock.now(), mandateId]);
+    endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), mandateId });
+  }
+
+  /**
+   * A leave scoped to one automation (work `<bot>/<slug>`) ends when that automation goes or is re-made under the same
+   * slug without the owner's word (A2). The owner signed the leave for the work the automation was when he tapped it; a
+   * removal, or a bot's own free edit that replaces it, is not that work, so the leave must not carry into it — it ends
+   * (pauses) until the owner signs anew. Silent: either the owner did it himself (the sheet tells him) or no run the
+   * owner attends is present to notice, and the end is written in the scheduler's own transaction. A blanket `all` leave
+   * or a mandate's leave is untouched; only this automation's own scope ends. Idempotent.
+   */
+  endForAutomation(t: Tx, bot: string, slug: string): void {
+    endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), work: `${bot}/${slug}` });
   }
 
   /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */
@@ -320,6 +486,7 @@ export class PlanLeaves {
     turnsPerDay: number;
     mandateId?: string;
   }): string {
+    if (this.#isHosted()) throw new XinuError('unsupported', NO_LEAVE_HERE);
     return this.#store().tx((t) => {
       const id = `pll_${randomUUID()}`;
       const now = this.#clock.now();
@@ -401,6 +568,7 @@ export class PlanLeaves {
 
   /** Every live leave of a scope (any sign-in, or one), for the account-less gate. */
   #leavesFor(r: Reader, cand: Candidate, account?: string): (Leave & { accountId: string })[] {
+    if (this.#isHosted()) return [];
     const where = account === undefined ? cand.where : `account_id = ? AND ${cand.where}`;
     const params = account === undefined ? cand.params : [account, ...cand.params];
     return r

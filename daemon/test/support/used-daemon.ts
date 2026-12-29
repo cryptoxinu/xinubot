@@ -66,6 +66,8 @@ export async function usedDaemon(
     /** What the model does beyond that, for what is asked in `before`. */
     turns?: Turn[];
     forms?: true;
+    /** A phone line that is not real, and the web that its calls are proved on. */
+    calls?: Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'phone' | 'web'>;
   } = {},
 ): Promise<UsedDaemon> {
   const disk = join(dirname(tempRoot(t)), 'disk');
@@ -76,6 +78,7 @@ export async function usedDaemon(
   const d = await wholeDaemon(t, turns, {
     ...{ tools: [post], backup: { root: disk, key: JSON.stringify(key) }, appVersion: '1.2.0' },
     ...(o.forms === undefined ? {} : { forms: o.forms }),
+    ...o.calls,
   });
   const thread = await d.thread();
   const text = 'a list that the owner has sent\n';
@@ -135,12 +138,14 @@ export interface Tried {
 export const onNewMac = (
   t: TestContext,
   mac: NewMac,
-  turns: Turn[],
+  turns: Parameters<typeof wholeDaemon>[1],
   tools: Tool[] = [],
+  calls: Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'phone' | 'web'> = {},
 ): Promise<WholeDaemon> =>
   wholeDaemon(t, turns, {
     ...{ tools, backup: { root: mac.backup.root, key: mac.secrets['backup.key'] ?? '' } },
     again: { root: mac.root, secrets: mac.secrets },
+    ...calls,
   });
 
 /** The owner's phone again, with the key that it had. It hands in what it knows and takes a snapshot. */
@@ -173,6 +178,9 @@ export async function resume(phone: ScriptedDevice): Promise<JsonObject> {
   return resumeUnread(phone);
 }
 
+/** One start on a hosted computer takes some seconds. A hang is then said with its last lines, and not as a test that ran too long. */
+const START_MS = 90_000;
+
 /** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
 export async function tryRestore(
   t: TestContext,
@@ -188,7 +196,12 @@ export async function tryRestore(
   let over = false;
   void run.ended.then(() => (over = true));
   let status: Tried['status'] = null;
+  const end = performance.now() + START_MS;
   while (!over) {
+    if (performance.now() > end) {
+      run.child.kill('SIGKILL');
+      throw new Error(`a start did not end its restore: ${run.lines().slice(-6).join('\n')}`);
+    }
     if (!run.lines().some((l) => l.includes('"step":"work"'))) {
       await setTimeout(20);
       continue;

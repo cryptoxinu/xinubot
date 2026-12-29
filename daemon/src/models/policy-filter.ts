@@ -19,6 +19,8 @@ interface Entry {
   models: unknown;
   /** By the id of the profile: that every model of it may be used, within what is said there (R-563). */
   everyModel: unknown;
+  /** By the id of the profile: who pays, in an installation on the computer of another person (R-248). */
+  paidBy: unknown;
   signed: boolean;
   /** When the owner read the vendor's terms; for an entry that does not say it, when it was put in force. */
   at: number;
@@ -39,7 +41,7 @@ const readEntries = (r: Reader): Map<string, Entry> =>
         key,
         {
           ...{ dataClasses: v?.dataClasses, kind: v?.kind, trains: v?.trains, profiles: v?.profiles },
-          ...{ socket: v?.socket, models: v?.models, everyModel: v?.everyModel },
+          ...{ socket: v?.socket, models: v?.models, everyModel: v?.everyModel, paidBy: v?.paidBy },
           ...{ signed: trust === 'in_force', at: readOn(v?.checkedAt) ?? since },
         },
       ];
@@ -67,6 +69,9 @@ const NOT_COVERED: Readonly<Record<Uncovered, string>> = {
   own_terms: ', whose conditions may differ, for anything but public data',
 };
 
+/** Whether the person has said whose account a sign-in is, where that has to be said (R-248). */
+type PaidFor = (r: Reader, entry: { paidBy: unknown; signed: boolean }, profile: string) => boolean;
+
 const isPublic = (p: ContextPolicy): boolean => p.dataClass === 'public' && !p.private;
 
 /**
@@ -82,6 +87,7 @@ function refusal(
   p: ContextPolicy,
   at: { socket: string | null } | null,
   covering: Pick<Covering, 'why'>,
+  isPaidFor: PaidFor,
 ): string | null {
   if (p.dataClass === 'restricted') return 'restricted data goes to no provider';
   if (p.spaces.length === 0) return 'the spaces of the context are not known';
@@ -105,6 +111,8 @@ function refusal(
       return `${space} is kept on this Mac, and ${provider} is not`;
     if (profile !== undefined && !mayUse(e, space, profile))
       return `${space} has not allowed the profile ${profile} of ${provider}`;
+    if (profile !== undefined && !isPaidFor(r, e, profile))
+      return `nobody has confirmed whose account the sign-in at ${provider} is, and who pays for it`;
   }
   return null;
 }
@@ -143,6 +151,8 @@ export class PolicyFilter {
   readonly #vendorHere: (address: string) => boolean;
   readonly #covering: Pick<Covering, 'why'>;
   readonly #isHealthOn: (r: Reader) => boolean;
+  readonly #isPaidFor: PaidFor;
+  readonly #isLocalOffered: () => boolean;
 
   constructor(
     store: () => Store,
@@ -150,12 +160,18 @@ export class PolicyFilter {
     vendorHere: (address: string) => boolean = () => false,
     /** Without it a yes for every model of a sign-in covers none. */
     covering: Pick<Covering, 'why'> = { why: () => 'no_yes' },
+    /** Asked of each sign-in. At a computer of the own nobody has to say it. */
+    isPaidFor: PaidFor = () => true,
+    /** False on the computer of another person, whose ports and memory are not for this (R-250). */
+    isLocalOffered: () => boolean = () => true,
     /** Whether the owner's signature for the numbers from Apple Health counts now. Without it no model gets one. */
     isHealthOn: (r: Reader) => boolean = () => false,
   ) {
     this.#store = store;
     this.#profiles = profiles;
     this.#covering = covering;
+    this.#isPaidFor = isPaidFor;
+    this.#isLocalOffered = isLocalOffered;
     this.#vendorHere = vendorHere;
     this.#isHealthOn = isHealthOn;
   }
@@ -170,6 +186,10 @@ export class PolicyFilter {
     return onThisMachine(p.baseUrl) && !this.#vendorHere(p.baseUrl);
   }
 
+  #isHere(p: Profile | null): boolean {
+    return this.#isOpenPort(p) || (p?.kind === 'endpoint' && p.socket !== undefined);
+  }
+
   /** One reason or null for each entry. An entry without a profile is asked about the one that it means. */
   #refusals(chain: readonly ModelRef[], p: ContextPolicy): (string | null)[] {
     const profiles = chain.map((ref) => this.#profiles.find(ref));
@@ -181,11 +201,13 @@ export class PolicyFilter {
         const { provider, model } = ref;
         // Before any entry is read: no signature, promise, mode or access opens another way (R-642).
         if (isClosed || (p.health && !isOwnModel(found, model))) return NO_CLOUD;
+        if (this.#isHere(found) && !this.#isLocalOffered())
+          return `${provider} runs on this computer, which is another person's`;
         if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);
         const profile = ref.profile ?? found?.profile;
         const at = found === null ? null : { socket: (found.kind === 'endpoint' && found.socket) || null };
         const asked = { provider, model, ...(profile === undefined ? {} : { profile }) };
-        return refusal(r, entries, asked, p, at, this.#covering);
+        return refusal(r, entries, asked, p, at, this.#covering, this.#isPaidFor);
       });
     });
   }

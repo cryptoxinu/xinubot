@@ -20,6 +20,7 @@ import { type Outcome, called, cardOf, refused, targetOf } from './outcome.ts';
 import { type JsonBlob, type MadeCard, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Tools } from './registry.ts';
 import type { Called, LabelStore, Operation, ToolResult, ToolWait, Unsupported } from './types.ts';
+import type { VaultUsePort } from '../vault/use/port.ts';
 import { askedOf, noteWish } from './wish/rows.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
@@ -57,6 +58,7 @@ export interface RecordParts {
   labels: LabelStore;
   tools: Pick<Tools, 'all'>;
   newId: (p: IdPrefix) => string;
+  vaultUse?: () => Pick<VaultUsePort, 'holds'> | null;
 }
 
 /** The cards that wait for the owner. One of them that nobody waits for takes no answer. */
@@ -205,13 +207,15 @@ export class StepRecords {
    */
   together(at: At, op: Operation, fn: (t: Tx) => ToolResult): ToolResult {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
+    // Xinu Host looks for what this work was given only after this transaction, and then `close` writes the rest.
+    const isUnread = this.#p.vaultUse?.()?.holds(at.ctx.run) === true;
     let given: ToolResult | null = null;
     at.ctx.commit((t) => {
       const { out, flags } = this.#cleaned(at, op, fn(t));
       const { wait } = out;
       const kept =
         wait === undefined
-          ? { ...this.over(at), result: resultOf(out, flags) }
+          ? { ...this.over(at), result: resultOf(isUnread ? { ...out, content: UNREAD } : out, flags) }
           : { ...this.of(at), ...waitOf(at, wait) };
       const own = wait === undefined ? flags : unionLabels(labels, flags);
       this.replace(t, at, { ...kept, ...lateOf(at) }, own);
@@ -348,6 +352,12 @@ function waitOf(at: At, wait: ToolWait): Pick<StoredCall, 'wait' | 'asked'> {
   const all = card === undefined || asked.at(-1) === card ? asked : [...asked, card];
   return { wait, ...(all.length === 0 ? {} : { asked: all }) };
 }
+const UNREAD: Outcome['content'] = [
+  {
+    type: 'text',
+    text: '[it was done; its result was held back, as a login of the owner was used in this work]',
+  },
+];
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

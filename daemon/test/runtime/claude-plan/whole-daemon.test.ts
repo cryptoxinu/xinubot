@@ -24,6 +24,8 @@ import type { Step } from '../../support/plan-daemon.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import { filler } from '../../support/loop-lab.ts';
 import { Eyes, copied } from '../../pictures/support/eyes.ts';
+import { automationApp } from '../../support/automation-app.ts';
+import { WHY, automation } from '../../support/automations.ts';
 import { SECOND, SEES, fails, fixed, lines, main, says, second } from '../../support/two-models.ts';
 import { imagesIn } from '../../pictures/support/whole.ts';
 import { accountId } from '../../support/sign-in.ts';
@@ -732,17 +734,17 @@ test('BR8-7: an older turn finishing does not clear a newer lost-login card', as
 
 // audit N13: a provider signed "does not train" may receive a private result; it must not be withheld.
 test('audit N13: a private result is allowed for a provider signed as not training', async (t) => {
-  const vault = fakeTool('vault', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
-  const d = await planDaemon(t, [callsTool('vault', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
-    tools: [vault],
+  const diary = fakeTool('diary', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
+  const d = await planDaemon(t, [callsTool('diary', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
+    tools: [diary],
   });
-  const state = await d.ask(await d.thread(), 'Peek the vault.');
+  const state = await d.ask(await d.thread(), 'Peek into the diary.');
   assert.equal(
     state,
     'succeeded',
     `the provider_entry is signed trains:no, so a private read is allowed; got ${state}`,
   );
-  assert.equal(vault.ran.length, 1);
+  assert.equal(diary.ran.length, 1);
 });
 
 // N25 (LN-17): a history grown past the between-turns threshold is shortened by L05's compactor before the plan
@@ -1023,5 +1025,146 @@ test('EN-18: a restart after a tool ran resumes, answers once, and does not run 
     handoverOf(d2.probe.sessions[0] as ProbeSession),
     /used a tool/,
     'the tool that ran before the crash stays in the record handed to the resumed child',
+  );
+});
+
+// ----- R-637 kill batch: a scheduled routine that really sends on the plan, killed at each boundary. -----
+// The one sweep at core start (reconcilePlanTurns) reads the stored mark alone and decides: a turn marked sent counts
+// `used` and its run is never run again by itself (no double-send, no double-charge); a turn reserved but never marked
+// is given back (`released`), so a clean retry sends exactly once. A turn already settled (the answer was stored) needs
+// nothing. The runs here are routines (origin owner, unattended), the work a signed leave lets onto the plan.
+
+/** The newest run a routine began by itself. */
+const routineRun = (d: PlanDaemon): string | undefined => {
+  const row = d.rows('SELECT id FROM runs WHERE automation IS NOT NULL ORDER BY created_at DESC LIMIT 1')[0];
+  return row === undefined ? undefined : String(row['id']);
+};
+/** The plan turns of a run, oldest first, each as its settled state and whether its prompt was marked as sent. */
+const planTurns = (d: PlanDaemon, run: string): { state: string; marked: boolean }[] =>
+  d
+    .rows('SELECT state, marked_at FROM plan_turns WHERE run_id = ? ORDER BY rowid', run)
+    .map((r) => ({ state: String(r['state']), marked: r['marked_at'] !== null }));
+/** Signs a leave for all of this sign-in's work, turns on a routine that asks the plan, and fires it once. */
+const firesRoutine = async (d: PlanDaemon): Promise<{ run: string; account: string }> => {
+  await d.host.need('scheduler');
+  const account = planSignIn(d);
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    account,
+    work: 'all',
+    turnsPerDay: 10,
+  });
+  const app = automationApp(d.phone);
+  await app.on(automation({ slug: 'shop', prompt: 'Look at the shop.', why: WHY }));
+  await app.run('shop');
+  await until('the routine has a run', () => routineRun(d) !== undefined);
+  return { run: routineRun(d) as string, account };
+};
+
+test('kill.marked: a routine killed after its plan prompt was marked ends once, counts the turn used, sends nothing twice', async (t) => {
+  const stall = heldTurn(t);
+  const d = await planDaemon(t, [stall.step]);
+  const { run } = await firesRoutine(d);
+  await inFlight(d); // the prompt was pushed, so the durable mark is already written
+  assert.deepEqual(planTurns(d, run), [{ state: 'held', marked: true }], 'marked and in flight at the crash');
+  const d2 = await restart(t, d, [answers('From the plan.')], { afterSnapshot: stall.release });
+  assert.equal(await d2.settled(run), 'failed', d2.lines.slice(-12).join(''));
+  assert.deepEqual(
+    planTurns(d2, run),
+    [{ state: 'used', marked: true }],
+    'the marked turn counts used, exactly once',
+  );
+  assert.equal(
+    d2.probe.sessions.flatMap((s) => s.pushed).length,
+    0,
+    'the recovered daemon never asks the plan again for a prompt that was already marked as sent',
+  );
+});
+
+test('kill.stored: a routine whose answer was already stored is untouched by a restart, its turn used once', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')]);
+  const { run } = await firesRoutine(d);
+  const end = await d.settled(run);
+  assert.ok(['succeeded', 'nothing_to_do'].includes(end), `${end}: ${d.lines.slice(-12).join('')}`);
+  assert.deepEqual(planTurns(d, run), [{ state: 'used', marked: true }], 'its one turn settled used');
+  const d2 = await restart(t, d, [answers('asked again?')]);
+  assert.equal(
+    String(d2.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state']),
+    end,
+    'left as it ended',
+  );
+  assert.deepEqual(
+    planTurns(d2, run),
+    [{ state: 'used', marked: true }],
+    'the settled turn stays used, not re-counted',
+  );
+  assert.equal(d2.probe.sessions.flatMap((s) => s.pushed).length, 0, 'a done run is never asked again');
+});
+
+test('kill.idle_day: a leave with no request in a whole day reserves and counts nothing', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')]);
+  await d.host.need('scheduler');
+  const account = planSignIn(d);
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    account,
+    work: 'all',
+    turnsPerDay: 10,
+  });
+  await d.waited(24 * 60 * 60_000);
+  assert.equal(
+    Number(d.rows('SELECT count(*) AS n FROM plan_turns WHERE account_id = ?', account)[0]?.['n']),
+    0,
+    'a leave alone reserves nothing',
+  );
+  assert.equal(d.probe.sessions.flatMap((s) => s.pushed).length, 0, 'the plan was never asked');
+});
+
+test('kill.two_runs: a crash keeps the day’s one spent turn spent, so a second ask gets no turn (no double count)', async (t) => {
+  const stall = heldTurn(t);
+  const d = await planDaemon(t, [stall.step]);
+  await d.host.need('scheduler');
+  const account = planSignIn(d);
+  // One turn for the whole day: the first routine to send spends it, and nobody else may.
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    account,
+    work: 'all',
+    turnsPerDay: 1,
+  });
+  const app = automationApp(d.phone);
+  await app.on(automation({ slug: 'shop', prompt: 'Look at the shop.', why: WHY }));
+  await app.run('shop');
+  await until('the routine has a run', () => routineRun(d) !== undefined);
+  const shop = routineRun(d) as string;
+  await inFlight(d); // the day’s one turn is marked as sent
+  assert.deepEqual(
+    planTurns(d, shop),
+    [{ state: 'held', marked: true }],
+    'the one turn is held and marked at the crash',
+  );
+
+  const d2 = await restart(t, d, [answers('too late')], { afterSnapshot: stall.release });
+  assert.equal(await d2.settled(shop), 'failed', d2.lines.slice(-12).join(''));
+  assert.deepEqual(
+    planTurns(d2, shop),
+    [{ state: 'used', marked: true }],
+    'the marked turn counts used, exactly once, across the crash',
+  );
+
+  // The day’s single turn, spent before the crash, is still spent after it. A fresh ask on the account -- a second step,
+  // as a second run competing for the last turn would make -- is refused `share_used`, so it would send nothing.
+  const second = new PlanLeaves({ store: () => d2.store, clock: d2.host.clock }).reserve({
+    runId: shop,
+    stepId: 'stp_2',
+    attempt: 0,
+    account,
+    attended: false,
+  });
+  assert.ok(
+    'refused' in second && second.refused === 'share_used',
+    `a second ask gets no turn; got ${JSON.stringify(second)}`,
+  );
+  assert.equal(
+    d2.probe.sessions.flatMap((s) => s.pushed).length,
+    0,
+    'the recovered daemon asks the plan for nothing',
   );
 });

@@ -258,6 +258,7 @@ export function gatewayModule(o: {
         push: (d) => serving?.streams.push(d),
         restart: (d) => serving?.streams.restart(d),
         house: (key, make) => serving?.streams.house(key, make),
+        lookScreen: (deviceId) => serving?.streams.lookScreen(deviceId),
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
@@ -294,8 +295,12 @@ export function gatewayModule(o: {
       mountPlace(place, placePermission);
       mountNotes(notes);
     },
-    /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
+    /**
+     * What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). What a part has
+     * still to take back comes before any part works.
+     */
     reconcile() {
+      host.store.tx((t) => newcomers.payTakingBack(t));
       offers.settle();
       devices.dropLate();
       return Promise.resolve();

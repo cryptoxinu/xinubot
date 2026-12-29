@@ -6,6 +6,7 @@
   import XinuDemo
   import XinuFeatures
   import XinuPlatform
+  import XinuShared
   import XinuSync
 
   /// Reads from the environment how a UI test or a screenshot wants the app to start. No release build has it.
@@ -29,6 +30,8 @@
     let busyTouches: Int
     /// The microphone hears these words. Without them there is no button to talk.
     let hears: String?
+    /// Something was shared from another app and waits.
+    let hasShared: Bool
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -43,7 +46,8 @@
         opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
         picks: environment["XINU_PICKS"].flatMap(Int.init) ?? 3,
         busyTouches: environment["XINU_BUSY"].flatMap(Int.init) ?? 0,
-        hears: environment["XINU_HEARS"])
+        hears: environment["XINU_HEARS"],
+        hasShared: environment["XINU_SHARED"] == "1")
     }()
   }
 
@@ -58,6 +62,7 @@
           .environment(\.avatarsHoldStill, start.isStill)
       } else if let demo {
         AppView(client: demo.client, scanner: demo.scanner)
+          .modifier(DemoShared(demo: demo, isThere: start.hasShared))
           .preferredColorScheme(start.isDark ? .dark : .light)
           .environment(\.opensAtStart, start.opens)
           .environment(
@@ -66,7 +71,9 @@
           .environment(\.avatarsHoldStill, start.isStill)
           .environment(\.talkGear, demo.gear(hearing: start.hears))
           .task { await demo.pair(upTo: start.opens) }
-          .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }
+          .overlay(alignment: .top) {
+            if start.showsFacts { DemoFacts(demo, looksForSound: start.hears != nil) }
+          }
           .background { if start.busyTouches > 0 { BusyAtTouches(count: start.busyTouches) } }
       } else {
         Color.clear.task {
@@ -79,6 +86,55 @@
             pace: start.pace, clock: QuickClock(times: start.hurry))
         }
       }
+    }
+  }
+
+  /// Seals a photo, an address and a few words as the share page does it, and asks about them as the app does.
+  private struct DemoShared: ViewModifier {
+    private static let name = "demo.shared"
+    let demo: Demo
+    let isThere: Bool
+    @State private var desk: ShareDesk
+    private let folder: SharedFolder
+
+    init(demo: Demo, isThere: Bool) {
+      self.demo = demo
+      self.isThere = isThere
+      let folder = SharedFolder(root: .temporaryDirectory.appending(path: Self.name))
+      self.folder = folder
+      _desk = State(
+        initialValue: ShareDesk(
+          client: demo.client, folder: folder, identities: demo.identities, keys: demo.vault,
+          defaults: UserDefaults(suiteName: Self.name) ?? .standard))
+    }
+
+    func body(content: Content) -> some View {
+      content.modifier(ShareLayer(desk: desk, client: demo.client))
+        .task {
+          guard isThere else { return }
+          try? FileManager.default.removeItem(at: folder.root)
+          UserDefaults.standard.removePersistentDomain(forName: Self.name)
+          try? FileManager.default.createDirectory(
+            at: folder.root, withIntermediateDirectories: true)
+          while await demo.client.bots().isEmpty || folder.shareAddress() == nil {
+            await desk.look()
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+          }
+          try? seal()
+          await desk.look()
+        }
+    }
+
+    private func seal() throws {
+      guard let address = folder.shareAddress(),
+        let link = URL(string: "https://market.example/stalls/saturday")
+      else { return }
+      let writer = try folder.outbox.begin(to: address.key, on: address.device)
+      let photo = FileManager.default.temporaryDirectory.appending(path: "Market.jpeg")
+      try DemoPictures.photo(1).write(to: photo)
+      try writer.add(file: photo, name: "Market.jpeg", type: "image/jpeg")
+      try writer.add(link)
+      try writer.finish(comment: "Can we go here on Saturday?")
     }
   }
 

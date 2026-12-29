@@ -80,15 +80,36 @@ struct SheetHeading: View {
 /// What only somebody who knows the program can read, behind one tap. Whatever stands in it is told above in plain words.
 struct TechnicalDetails<Content: View>: View {
   let id: String
+  var isOpen = false
   @ViewBuilder let content: Content
-  @State private var isOpen = false
+
+  var body: some View {
+    SheetFold("Technical details", hide: "Hide the technical details", id: id, isOpen: isOpen) {
+      content
+    }
+  }
+}
+
+/// More of what is told above in short, behind one tap.
+struct SheetFold<Content: View>: View {
+  let show, hide: LocalizedStringKey
+  let id: String
+  @State private var isOpen: Bool
+  private let content: Content
+
+  init(
+    _ show: LocalizedStringKey, hide: LocalizedStringKey, id: String, isOpen: Bool = false,
+    @ViewBuilder content: () -> Content
+  ) {
+    (self.show, self.hide, self.id) = (show, hide, id)
+    _isOpen = State(initialValue: isOpen)
+    self.content = content()
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      QuietAction(to: Text(isOpen ? "Hide the technical details" : "Technical details"), id: id) {
-        isOpen.toggle()
-      }
-      .frame(minHeight: Size.touch)
+      QuietAction(to: Text(isOpen ? hide : show), id: id) { isOpen.toggle() }
+        .frame(minHeight: Size.touch)
       if isOpen { content }
     }
     .padding(.top, Space.s)

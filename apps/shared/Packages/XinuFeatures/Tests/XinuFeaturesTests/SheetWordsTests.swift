@@ -83,6 +83,52 @@ import XinuProtocol
     #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
   }
 
+  /// What the owner lets happen without a signature from now on. Each sheet says who may do it, and what stays closed.
+  @Test func thePillsOfWhatBotsMayOpen() {
+    func choice(
+      _ choice: OwnerHouseChoice.Choice?, _ min: Int? = nil, _ max: Int? = nil
+    ) -> OwnerBody {
+      .houseChoice(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Front door",
+          choice: choice, min: min, max: max))
+    }
+    #expect(OwnerWords.title(choice(.always)) == "Let your bots work Front door")
+    #expect(OwnerWords.act(choice(.always)) == "Allow")
+    #expect(OwnerWords.fields(choice(.always)).contains { $0.name == "Never" })
+    #expect(OwnerWords.title(choice(.ask)) == "Let your bots ask to work Front door")
+    #expect(OwnerWords.act(choice(.ask)) == "Let them ask")
+    let wider = choice(nil, 160, 285)
+    #expect(OwnerWords.title(wider) == "Let Front door be set between 16° and 28.5°")
+    #expect(OwnerWords.act(wider) == "Allow")
+    #expect(OwnerWords.fields(wider).contains { $0.name == "Beyond that" })
+  }
+
+  /// The sheet for the picture says that the sound stays off, and both name the other people.
+  @Test func thePillsOfACamera() {
+    let picture = { (on: Bool) in
+      OwnerBody.houseCamera(
+        OwnerHouseCamera(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Porch", on: on))
+    }
+    let sound = { (on: Bool) in
+      OwnerBody.houseCameraSound(
+        OwnerHouseCameraSound(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Porch", on: on))
+    }
+    #expect(OwnerWords.title(picture(true)) == "Switch on the picture of Porch")
+    #expect(OwnerWords.title(sound(false)) == "Switch off the sound of Porch")
+    #expect(OwnerWords.act(sound(true)) == "Switch on")
+    #expect(
+      OwnerWords.fields(picture(true)).first { $0.name == "Sound" }?.value.hasPrefix("Stays off")
+        == true)
+    for sheet in [picture(true), sound(true)] {
+      let words = OwnerWords.fields(sheet).first { $0.name == "Other people" }?.value
+      #expect(words?.hasPrefix("Other people may be seen and heard here.") == true)
+    }
+    #expect(!OwnerWords.fields(picture(false)).contains { $0.name == "Other people" })
+  }
+
   /// The owner signs for one page, so its whole address stands there and not only the name of the site.
   @Test func thePillsOfASignIn() {
     let login = { (keep: Bool, host: String) in
@@ -99,7 +145,7 @@ import XinuProtocol
     #expect(OwnerWords.title(login(false, alike)) == "Sign in to \(alike)")
     #expect(
       OwnerWords.fields(login(true, plain)).map(\.value) == [
-        "https://accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
+        "accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
       ])
     #expect(OwnerWords.fields(login(false, plain)).last?.value == "No")
   }
@@ -111,7 +157,8 @@ import XinuProtocol
     }
     let new = relay("https://relay.example/")
     #expect(OwnerWords.act(new) == "Use this relay")
-    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    #expect(OwnerWords.fields(new).first?.value == "relay.example")
+    #expect(OwnerWords.technical(new).map(\.value) == ["https://relay.example/"])
     let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
     #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")

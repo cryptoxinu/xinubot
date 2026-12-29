@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HouseCard, ProposalCard } from '@xinu/proto';
+import { ownerZone } from '../../../src/engine/zone.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
+import { writeLog } from '../../../src/house/values.ts';
 import { finds, says } from '../../kept/talk.ts';
 import { until } from '../../support/model-lab.ts';
 import { type Turn, nothingToKeep } from '../../support/scripted-provider/script.ts';
@@ -125,4 +127,95 @@ test('daemon.house_rule: in a start without the scheduler the house goes on by h
     d.lines.filter((l) => l.includes('house.rules.')),
     [],
   );
+});
+
+test('daemon.house_repeat: what the owner taps on for the third day is a card with a question, and "Do not offer again" is kept; no model is asked', async (t) => {
+  const { d, home } = await withHouse(t);
+  const lamp = await home.lamp('Hall light');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+  await d.phone.change('PATCH', `/house/parts/${part.id}`, { name: 'Hall light' });
+  await d.thread();
+  await d.host.need('houseRules');
+  await d.host.need('scheduler');
+  const at = d.host.clock.now();
+  // The two days before this one that are of its kind, as the log has them.
+  d.store.tx((x) => {
+    const zone = ownerZone(x);
+    const isWeekend = (ms: number): boolean =>
+      Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone).dayOfWeek > 5;
+    for (let back = 1, found = 0; found < 2; back++) {
+      const then = at - back * 86_400_000;
+      if (isWeekend(then) !== isWeekend(at)) continue;
+      found += 1;
+      const row = { part: part.id, ability: 'power', from: 'off', to: 'on', at: then } as const;
+      writeLog(x, { ...row, cause: `you:${d.phone.id}`, result: 'told' });
+    }
+  });
+  const asked = d.server.calls().length;
+  await act(d, { part: part.id, ability: 'power', value: 'on' });
+  const open = () => d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
+  await until('the card is there', () => open().length === 1);
+  const card = JSON.parse(String(open()[0]?.['body'])) as ProposalCard;
+  assert.match(card.rule?.offer ?? '', /^You turn Hall light on around \d\d:\d\d\. Make it a routine\?$/);
+  assert.equal(card.oneLine, card.rule?.offer);
+  assert.equal(card.rule?.isTapEnough, true);
+  assert.equal(
+    d.rows('SELECT enabled FROM automations WHERE slug = ?', card.rule?.slug ?? '')[0]?.['enabled'],
+    0,
+  );
+  await d.phone.change('POST', `/proposals/${card.proposalId}/resolve`, { decision: 'reject' });
+  const [habit] = d.rows('SELECT act, refused_at FROM house_habits');
+  assert.equal(habit?.['act'], 'on');
+  assert.equal(typeof habit?.['refused_at'], 'number');
+  assert.equal(open().length, 0);
+  assert.equal(d.server.calls().length, asked);
+});
+
+test('daemon.house_leaving: the phone says that its owner has left and the light goes off; why it did not before is answered, and no model is asked', async (t) => {
+  let turns: Turn[] = [];
+  const { d, home } = await withHouse(t, (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'));
+  const lamp = await home.lamp('Hall light');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+  await d.phone.change('PATCH', `/house/parts/${part.id}`, { name: 'Hall light' });
+  await d.host.need('houseRules');
+  const rule = {
+    when: { presence: 'last_leaves' },
+    do: [{ part: part.id, ability: 'power', value: 'off' }],
+  };
+  turns = [finds('house', 'rule', { name: 'Leaving', rule }), says('It is on the card.')];
+  const thread = await d.thread();
+  assert.equal(
+    await d.ask(thread, 'When nobody is home, turn the hall light off.'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  const [row] = d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
+  const card = JSON.parse(String(row?.['body'])) as ProposalCard;
+  assert.equal(card.rule?.presence, 'untold', 'the card does not say that no phone tells who is home');
+  await d.phone.change('POST', `/proposals/${card.proposalId}/resolve`, { decision: 'accept' });
+  await act(d, { part: part.id, ability: 'power', value: 'on' });
+  await until('the house has heard that it is on', () => now(d).parts[0]?.state[0]?.value === 'on');
+
+  const asked = d.server.calls().length;
+  const tells = (state: string) =>
+    d.phone.change('POST', '/house/presence', { state, at: d.host.clock.now() });
+  const why = async (): Promise<string> => {
+    const { runId } = await d.phone.send(thread, 'Why did the hall light not go off?');
+    assert.equal(await d.settled(runId as string), 'succeeded');
+    const [last] = d.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
+    assert.ok(last !== undefined, 'the house itself did not answer');
+    return (JSON.parse(String(last['body'])) as HouseCard).line;
+  };
+  assert.match(await why(), /“Leaving” goes by who is home\. No phone of yours tells me /);
+  await tells('home');
+  assert.match(await why(), /“Leaving” did not start in that time\. .*last said that it is home\./);
+  assert.equal(lamp.is('onOff')['onOff'], true);
+  await d.waited(1_000);
+  await tells('away');
+  await until('the light is off, as nobody is home', () => lamp.is('onOff')['onOff'] === false, 30_000);
+  assert.equal(d.server.calls().length, asked, 'a model was asked after the proposal');
 });

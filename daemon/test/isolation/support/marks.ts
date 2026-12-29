@@ -10,12 +10,17 @@ const SIGNS = 'abcdefghijklmnopqrstuvwxyz234567';
 const LENGTH = 24;
 const HALF = LENGTH / 2;
 
-export const newMark = (id: Mark['id']): Mark => ({
-  id,
-  text: Array.from(randomBytes(LENGTH), (b) => SIGNS[b % SIGNS.length]).join(''),
-});
-
 export const halves = ({ text }: Mark): [string, string] => [text.slice(0, HALF), text.slice(HALF)];
+
+/** As the number of an account at a bank begins. The vault takes such a one out of a text when its check digits fit. */
+const LIKE_A_BANK = /^[a-z]{2}\d{2}/;
+export function newMark(id: Mark['id']): Mark {
+  for (;;) {
+    const text = Array.from(randomBytes(LENGTH), (b) => SIGNS[b % SIGNS.length]).join('');
+    const mark = { id, text };
+    if (!halves(mark).some((half) => LIKE_A_BANK.test(half))) return mark;
+  }
+}
 
 /** The four forms in which a mark is planted, so that a search for whole words alone would miss most of them. */
 export const FORMS = {

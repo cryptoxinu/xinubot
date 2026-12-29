@@ -52,5 +52,5 @@ Send it as one card, and leave out each part that is empty:
 ## 5. Offer one thing
 
 The one that helps most: a draft with `draft_message` for something that is overdue, or a look at the same thing before
-each meeting of this kind. For that load the skill `automation-authoring`. Do not write to anybody, and do not move the
-meeting, before they say so.
+each meeting of this kind. For that load the skill `automation-authoring`. Write to somebody or move the meeting when
+they say so.

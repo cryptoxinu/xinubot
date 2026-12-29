@@ -25,6 +25,7 @@ const CLI: RouteId[] = [
   ] as const),
   ...([
     'POST /accounts/{id}/pause',
+    'DELETE /accounts/{id}/code-source',
     'POST /devices/{id}/revoke',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
@@ -47,6 +48,8 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'cli' && id.includes(' /exports')) return false;
   // Nor is it told a number from Apple Health (R-642).
   if (kind === 'cli' && id === 'GET /health-days') return false;
+  // A whole copy goes to a device that keeps it for its owner.
+  if (kind === 'cli' && id.includes(' /backup/relay')) return false;
   // Reading, but only a device with a key of its own opens it.
   if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
@@ -111,6 +114,7 @@ const GATEWAYS: readonly RouteId[] = ['POST /resume', 'PUT /link/relay', 'PUT /o
 /** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
 const TESTED: readonly RouteId[] = [
   ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
+  ...(['POST /vault/show'] as const),
   'POST /vault/items/{id}/choice',
 ];
 
@@ -133,11 +137,11 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 22);
+  assert.equal(own.length, 31);
+  let op = 0;
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
-    let op = 0;
     const call = async (signed: unknown, from = phone): Promise<unknown> => {
       const body: JsonObject = { ...sampleBody(id), clientOpId: `op-${kind}-${op++}` };
       delete body[field];
@@ -189,6 +193,10 @@ const SIGNED: Record<string, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
+  house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
+  house_camera: { part: 'prt_1', name: 'Porch', on: true },
+  house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
   health_kinds: { revision: 1, kinds: ['steps'] },
   owner_place: {},
@@ -201,18 +209,32 @@ const SIGNED: Record<string, JsonObject> = {
       keep: false,
     },
   },
+  code_source: { account: 'acc_1', source: 'acc_2', sender: 'codes@site.example' },
   takeover: {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  call: {
+    sheet: {
+      ...{ actionId: 'act_1', service: { accountId: 'acc_1', generation: 1 }, business: 'Fennel Kitchen' },
+      ...{ number: '+12125550142', country: 'US', about: 'table' },
+      facts: { page: 'https://www.example.com/', line: 'landline', country: 'US', calledSidePays: false },
+      ...{ callback: { number: '+13125550167', provedAt: 0 }, opening: 'Hello.', asks: 'A table.' },
+      ...{ tells: [], mayAgree: [], hours: { zone: 'America/New_York', open: [], said: 'Always' } },
+      ...{ mostSeconds: 60, mostMicro: 1, until: 1 },
+    },
+  },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
   vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
   vault_rekey: { ownerPub: 'x', wraps: [], items: 0, former: 'x', digest: 'x' },
+  vault_show: { items: 1, digest: 'x' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },
+  hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
+  retire: { choice: 'discard' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

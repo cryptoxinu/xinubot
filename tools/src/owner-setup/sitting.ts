@@ -24,6 +24,9 @@ const NAMES = {
   client: { name: 'Xinu Bot Mac', platform: 'MAC_OS', end: 'client' },
 } as const;
 type Name = keyof typeof NAMES;
+/** The app, its page in the share menu and its widgets read one folder, which Apple calls an app group. */
+const GROUPED = ['phone', 'share', 'widgets'] as const;
+const groupOf = (prefix: string): string => `group.${prefix}`;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -51,6 +54,7 @@ async function names(o: Outside, apple: Apple, prefix: string): Promise<Record<N
     there.set(key, same);
   }
   const out: Partial<Record<Name, Item>> = {};
+  const alone: Item[] = [];
   for (const [key, n] of Object.entries(NAMES) as [Name, (typeof NAMES)[Name]][]) {
     const old = there.get(key);
     const { name, platform } = n;
@@ -58,15 +62,33 @@ async function names(o: Outside, apple: Apple, prefix: string): Promise<Record<N
       old ?? (await apple.create('bundleIds', { identifier: `${prefix}.${n.end}`, name, platform }));
     o.say(`  ${name}: ${old === undefined ? 'registered' : 'was there from an earlier try'}`);
     if (key === 'phone') await abilities(o, apple, item);
+    if (GROUPED.some((g) => g === key) && !(await abilitiesOf(apple, item)).includes('APP_GROUPS')) {
+      try {
+        await apple.create('bundleIdCapabilities', { capabilityType: 'APP_GROUPS' }, { bundleId: item });
+      } catch (e) {
+        // The page that opens for the group has the same tick.
+        if (!(e instanceof AppleRefused) || e.status === 403) throw e;
+      }
+      alone.push(item);
+    }
     out[key] = item;
+  }
+  // Who starts this again after that is asked only for what a profile turns out to lack.
+  if (alone.length > 0) {
+    o.say('  By hand, for Apple lets no program do it:');
+    registerGroup(o, prefix);
+    for (const item of alone) await joinGroup(o, item, prefix);
   }
   return out as Record<Name, Item>;
 }
 
-async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
-  const has = (await apple.list(`bundleIds/${phone.id}/bundleIdCapabilities`)).map((c) =>
+const abilitiesOf = async (apple: Apple, id: Item): Promise<string[]> =>
+  (await apple.list(`bundleIds/${id.id}/bundleIdCapabilities`)).map((c) =>
     text(c.attributes['capabilityType']),
   );
+
+async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
+  const has = await abilitiesOf(apple, phone);
   const add = (capabilityType: string): Promise<Item> =>
     apple.create('bundleIdCapabilities', { capabilityType }, { bundleId: phone });
   if (!has.includes('PUSH_NOTIFICATIONS')) await add('PUSH_NOTIFICATIONS');
@@ -93,6 +115,30 @@ async function tick(o: Outside, phone: Item): Promise<void> {
     '  On the page that opened tick "Time Sensitive Notifications", then press Save, and Confirm if asked.',
   );
   await o.ask('  Press Return when it is saved. ');
+}
+
+function registerGroup(o: Outside, prefix: string): void {
+  o.open({ page: `${PORTAL}/identifiers/list/applicationGroup` });
+  o.say(
+    `  On the page that opened look for ${groupOf(prefix)}. Is it not there? Then +, App Groups, Continue;`,
+  );
+  o.say(`  Description "Xinu Bot", Identifier ${groupOf(prefix)}, Continue, Register.`);
+}
+
+async function joinGroup(o: Outside, id: Item, prefix: string): Promise<void> {
+  o.open({ page: `${PORTAL}/identifiers/bundleId/edit/${id.id}` });
+  o.say(
+    `  On the page of "${text(id.attributes['name'])}" tick "App Groups" unless it is, press Configure beside it,`,
+  );
+  o.say(`  choose ${groupOf(prefix)}, Continue, Save, and Confirm if asked.`);
+  await o.ask('  Press Return when it lies in the group. ');
+}
+
+/** What a profile has to hold, and how a person gives it to the name at Apple. */
+interface Need {
+  word: string;
+  label: string;
+  byHand: (id: Item) => Promise<void>;
 }
 
 interface Certificate {
@@ -237,17 +283,19 @@ const isWhole = (p: Item): boolean => p.attributes['profileState'] !== 'INVALID'
 async function profile(
   o: Outside,
   apple: Apple,
-  p: { name: string; type: string; id: Item; signer: Signer; needs?: readonly string[] },
+  p: { name: string; type: string; id: Item; signer: Signer; needs?: readonly Need[] },
 ): Promise<string> {
   const base = `${p.name} ${text(p.signer.item.attributes['serialNumber']).slice(-8) || p.signer.item.id}`;
   const nameOf = (n: number): string => (n === 1 ? base : `${base} ${n}`);
   const called = async (n: number): Promise<Item | undefined> =>
     (await apple.list('profiles', { name: nameOf(n) })).find((x) => x.attributes['name'] === nameOf(n));
-  const lacks = (x: Item): string[] => {
+  const lacks = (x: Item): Need[] => {
     const paper = Buffer.from(content(x), 'base64');
-    return (p.needs ?? []).filter((what) => !paper.includes(what));
+    return (p.needs ?? []).filter((need) => !paper.includes(need.word));
   };
-  const isGood = (x: Item): boolean => isWhole(x) && lacks(x).length === 0;
+  const hasHealth = (x: Item): boolean =>
+    p.name !== NAMES.phone.name || Buffer.from(content(x), 'base64').includes(HEALTH);
+  const isGood = (x: Item): boolean => isWhole(x) && hasHealth(x) && lacks(x).length === 0;
 
   let n = 0;
   let last: Item | undefined;
@@ -256,8 +304,8 @@ async function profile(
     [last, n] = [next, n + 1];
   }
   for (let isSure = true; n < PROFILES;) {
-    if (last !== undefined && isWhole(last) && lacks(last).includes(TIME_SENSITIVE))
-      isSure = await ticked(o, p, async () => called(n));
+    if (last !== undefined && isWhole(last) && lacks(last).length > 0)
+      isSure = await ticked(o, p, lacks(last), async () => called(n));
     n++;
     last = await apple.create(
       'profiles',
@@ -276,18 +324,21 @@ async function profile(
     if (last === undefined)
       throw new Error(`Apple made a profile for "${p.name}" that is not valid. Start again in some minutes`);
     if (isGood(last)) return content(last);
-    if (!isSure)
-      throw new Error(`"${p.name}" lacks "Time Sensitive Notifications": tick it at Apple, then start again`);
-    if (!lacks(last).includes(TIME_SENSITIVE))
+    if (!hasHealth(last))
       throw new Error(`Apple made a profile for "${p.name}" without HealthKit. Start again in some minutes`);
+    if (!isSure)
+      throw new Error(`"${p.name}" lacks ${labels(lacks(last))}: tick it at Apple, then start again`);
   }
   throw new Error(`There are too many profiles called "${base}". Nothing is broken; tell us`);
 }
+
+const labels = (needs: readonly Need[]): string => needs.map((need) => `"${need.label}"`).join(' and ');
 
 /** Asks for the tick until Apple calls the profile from before it invalid. False: Apple never did. */
 async function ticked(
   o: Outside,
   p: { name: string; id: Item },
+  missing: readonly Need[],
   before: () => Promise<Item | undefined>,
 ): Promise<boolean> {
   const isPast = async (): Promise<true | undefined> => {
@@ -296,8 +347,8 @@ async function ticked(
   };
   if ((await isPast()) === true) return true;
   for (let asked = 0; asked < TICKS; asked++) {
-    o.say(`  At Apple "${p.name}" still lacks the tick.`);
-    await tick(o, p.id);
+    o.say(`  At Apple "${p.name}" still lacks ${labels(missing)}.`);
+    for (const need of missing) await need.byHand(p.id);
     if ((await wait(o, isPast, { most: 30_000 })) === true) return true;
   }
   return false;
@@ -347,24 +398,30 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   const left = await testers(apple, app);
   const store = { type: 'IOS_APP_STORE', signer: phone };
   const direct = { type: 'MAC_APP_DIRECT', signer: host };
+  const onTime: Need = {
+    ...{ word: TIME_SENSITIVE, label: 'Time Sensitive Notifications' },
+    byHand: (id) => tick(o, id),
+  };
+  const group: Need = {
+    ...{ word: `<string>${groupOf(prefix)}</string>`, label: 'App Groups' },
+    byHand: async (id) => {
+      registerGroup(o, prefix);
+      await joinGroup(o, id, prefix);
+    },
+  };
   const papers = {
     phone: await profile(o, apple, {
       ...store,
       name: NAMES.phone.name,
       id: ids.phone,
-      needs: [HEALTH, TIME_SENSITIVE],
+      needs: [onTime, group],
     }),
+    share: await profile(o, apple, { ...store, name: NAMES.share.name, id: ids.share, needs: [group] }),
+    widgets: await profile(o, apple, { ...store, name: NAMES.widgets.name, id: ids.widgets, needs: [group] }),
     notices: await profile(o, apple, { ...store, name: NAMES.notices.name, id: ids.notices }),
-    share: await profile(o, apple, { ...store, name: NAMES.share.name, id: ids.share }),
-    widgets: await profile(o, apple, { ...store, name: NAMES.widgets.name, id: ids.widgets }),
     host: await profile(o, apple, { ...direct, name: NAMES.host.name, id: ids.host }),
     client: await profile(o, apple, { ...direct, name: NAMES.client.name, id: ids.client }),
   };
-  // No key of Apple's interface makes the app group that these two share with the app. Until a person has made it, their
-  // profiles do not name it, and the variable XINU_SURFACES keeps both parts out of the build.
-  o.say(
-    '  Share menu and widgets: their profiles are made, and name no app group yet. Both stay off until then.',
-  );
   const [team, other] = [teamOf(phone.certificate), teamOf(host.certificate)];
   if (team === '' || team !== other) throw new Error('The two certificates do not name one team');
   const [ios, mac] = [phone, host].map((s) => packed(o.folder, s.certificate, s.request));
