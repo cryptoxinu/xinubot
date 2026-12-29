@@ -152,11 +152,9 @@ async function answer(
         requests.push(request);
         const best = requests.length === 1 ? fallback : '180 EUR';
         const gives = text.includes('instead') && typeof best === 'string';
+        const budgets = JSON.parse(/<budgets>\n(.*)\n/.exec(request)?.[1] ?? '[]') as string[];
         return Object.fromEntries(
-          JSON.parse(/<budgets>\n(.*)\n/.exec(request)?.[1] ?? '[]').map((name: string) => [
-            name,
-            { is: gives ? 'gives' : 'other', value: gives ? best : null },
-          ]),
+          budgets.map((name) => [name, { is: gives ? 'gives' : 'other', value: gives ? best : null }]),
         );
       }
       const names = /<names>\n([^]*?)\n<\/names>/.exec(request)?.[1];

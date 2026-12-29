@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { shownKey } from '../../src/memory/predicates.ts';
 import { type CaptureLab, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 
 /** What is in force, as its key and value read. */
@@ -134,7 +135,13 @@ test('beside.one_message: two of a kind in one message are two rows, and one tha
   await s.say(chat, 'I had 5 mg Quokkaril, it is 10 mg Quokkaril now');
   assert.deepEqual(values(s).slice(2), ['5 mg', '10 mg']);
   const { items } = await s.find('How much Quokkaril do I take?');
-  assert.deepEqual(items.map((i) => i.value).sort(), ['10 mg', '5 mg']);
+  // Automatic recall includes the other medicine too. Each dose must still belong to the right one.
+  assert.deepEqual(items.map((i) => `${shownKey(i.predicate ?? '')}: ${i.value}`).sort(), [
+    'medication/quokkaril: 10 mg',
+    'medication/quokkaril: 5 mg',
+    'medication/ramipril: 10 mg in the evening',
+    'medication/ramipril: 5 mg in the morning',
+  ]);
 });
 
 test('beside.named: an amount stands beside the medicine until the owner says that it is a new dose of it', async (t) => {

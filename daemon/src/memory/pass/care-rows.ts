@@ -32,7 +32,7 @@ import {
   saysDose,
 } from './care.ts';
 import type { Decision } from './decide.ts';
-import { isBorneOut } from './evidence.ts';
+import { bears, isBorneOut } from './evidence.ts';
 import { isOneSubject } from './matter.ts';
 import { thingsOf } from './pointed.ts';
 
@@ -117,7 +117,7 @@ function careSaid(t: Tx, ledger: Ledger, g: Group, all: readonly OfCare[], m: Sa
       continue;
     }
     const theirs = planOf(scene(d), other);
-    if (mine.do !== 'act' || asText(mine) !== asText(theirs)) {
+    if (mine.do !== 'act' || theirs.do !== 'act' || asText(mine.act) !== asText(theirs.act)) {
       open.push({ d, plan: mine }, { d, plan: theirs });
       continue;
     }
@@ -142,11 +142,18 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const { t, ledger, g, m } = s;
   const said = open.filter(({ plan }) => plan.do !== 'nothing');
   if (said.length === 0) return null;
-  const acts = new Map<string, Proposal>();
-  for (const { plan } of said)
-    for (const act of plan.do === 'act' ? [plan.act] : plan.do === 'ask' ? plan.acts : [])
-      if (changes(t, ledger, act) && !acts.has(act.label)) acts.set(act.label, act);
-  const shown = [...acts.values()].slice(0, MOST_BUTTONS);
+  // When two changes read alike (for example, two medicines known only to another bot),
+  // ask for the name in chat. Never let one button silently pick the first row.
+  const acts = new Map<string, Proposal | null>();
+  for (const { plan } of said) {
+    for (const act of actsOf(plan)) {
+      if (!changes(t, ledger, act)) continue;
+      const old = acts.get(act.label);
+      if (old === undefined) acts.set(act.label, act);
+      else if (old !== null && asText(old) !== asText(act)) acts.set(act.label, null);
+    }
+  }
+  const shown = [...acts.values()].filter((act) => act !== null).slice(0, MOST_BUTTONS);
   const over = [...new Set(shown.flatMap((a) => a.over))];
   const words = [...new Set(said.map(({ d }) => d.words.value))].join(' ').slice(0, 500);
   // Keep the sentence separate from the list of medicines. Its kind still lets a question find that side
@@ -159,7 +166,16 @@ function ask(s: Scene, open: readonly { d: OfCare; plan: Plan }[]): Result | nul
   const predicate = `${SAID_OF}_${valueKey(words)}${single && kind ? '/' + kind : ''}`;
   const sentence = {
     ...{ ...first.words, value: words, predicate },
-    of: standing(t, over),
+    // The open card joins the two sides for recall. Tie a sentence to an old dose for
+    // forgetting only if it ends that dose or actually repeats it.
+    of: standing(t, over).filter((row) => {
+      const doses = amountsIn(row.value);
+      return (
+        doses.length === 0 ||
+        shown.some((a) => a.fact === null && a.over.includes(row.id)) ||
+        doses.some((dose) => bears(words, dose))
+      );
+    }),
   };
   const kept = keep(t, ledger, g, sentence, m);
   if (kept === null || g.threadId === '') return kept;
@@ -211,10 +227,8 @@ function isThere(t: Tx, ledger: Ledger, fact: NewFact): boolean {
     row !== null && isTheirWord(row) && !ledger.isHidden(t, row.id) && ledger.same(t, row.value, fact.value)
   );
 }
-const asText = (p: Plan): string =>
-  JSON.stringify(
-    p.do === 'act' ? [p.act.over, p.act.fact?.predicate, p.act.fact?.value, p.act.fact?.validTo] : p.do,
-  );
+const asText = ({ fact, over }: Act): string =>
+  JSON.stringify([over, fact?.subject, fact?.predicate, fact?.value, fact?.validTo]);
 
 /** What a statement comes to beside what is known. It picks a row only where no second one can be meant. */
 function planOf(s: Scene, c: Care): Plan {
@@ -277,10 +291,10 @@ function planFor(s: Scene, c: Care, rows: readonly Fact[]): Plan {
       return { do: 'act', act: writes(s, c) };
     }
     // The statement repeats a single dose, not an instruction to stop the others.
-    if (c.schedule !== '' && exact.length === 1) return { do: 'act', act: again(s, is, []) };
+    if (c.schedule !== '' && exact.length === 1) return { do: 'act', act: again(s, c, is, []) };
     const rivals = before.filter((f) => f.id !== is.id);
-    if (c.how !== 'all' || isBare || rivals.length === 0) return { do: 'act', act: again(s, is, []) };
-    const act = again(s, is, rivals);
+    if (c.how !== 'all' || isBare || rivals.length === 0) return { do: 'act', act: again(s, c, is, []) };
+    const act = again(s, c, is, rivals);
     const isTied = (f: Fact): boolean => tiesOf(t, [f.id]).some((x) => [x.older, x.newer].includes(is.id));
     return rivals.every(isTied) ? { do: 'act', act } : { do: 'ask', acts: [act] };
   }
@@ -328,7 +342,7 @@ function writes(s: Scene, c: Care, instead?: Fact, isAlso = false): Proposal {
   return {
     fact: {
       ...{ ...fact, kind, scope, space, sensitive, instead: instead.id },
-      knownTo: scope.startsWith('space:') ? fact.knownTo : null,
+      ...audienceOf(s, c, instead, fact),
     },
     over: [instead.id],
     label: isKnown
@@ -337,15 +351,32 @@ function writes(s: Scene, c: Care, instead?: Fact, isAlso = false): Proposal {
   };
 }
 const WHOLE = { at: null, place: null };
+/** An amount alone does not share a name or time of day supplied only by the earlier row. */
+function audienceOf(
+  { g, m }: Scene,
+  c: Care,
+  row: Fact,
+  fact: NewFact,
+): Pick<NewFact, 'knownTo' | 'knownBy'> {
+  const { knownTo, knownBy } = row;
+  const was = doseOf(row);
+  if (
+    knownTo !== null &&
+    !knownTo.includes(g.bot) &&
+    (!isNamed(c, m.words) || (!c.amount && was.amount !== '') || (!c.schedule && was.schedule !== ''))
+  )
+    return { knownTo, knownBy };
+  return { knownTo: row.scope.startsWith('space:') ? fact.knownTo : null, knownBy: fact.knownBy };
+}
 /** It says what a row says already. */
-function again(s: Scene, row: Fact, rivals: readonly Fact[]): Proposal {
+function again(s: Scene, c: Care, row: Fact, rivals: readonly Fact[]): Proposal {
   const { t, ledger, g, m, d } = s;
   const { kind, scope, space, subject, predicate, value, sensitive } = row;
   const base = { ...d.base, subject, predicate, value };
   const fact = { ...factOf(t, ledger, g, base, m), kind, scope, space, sensitive, alone: true as const };
   const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([row], g.bot);
   const label = isKnown ? `${capital(thing)}: only ${inWords(doseOf(row))}` : capital(thing);
-  return { fact, over: rivals.map((f) => f.id), label };
+  return { fact: { ...fact, ...audienceOf(s, c, row, fact) }, over: rivals.map((f) => f.id), label };
 }
 /** `among`: where another one has the same name, the dose tells them apart. */
 function ends({ g }: Scene, rows: readonly Fact[], among: readonly Fact[]): Proposal {

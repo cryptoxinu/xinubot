@@ -228,6 +228,22 @@ test('dose.once: a new amount takes the place of the old one when the owner says
   assert.equal(s.notices().at(-1)?.body['text'], 'Changed: the medication known to another bot.');
 });
 
+test('dose.audience: a change in another chat does not share the time of day kept from the first one', async (t) => {
+  const s = captureLab(t);
+  const dose = (value: string): JsonObject => item({ predicate: 'medication', value, sensitive: true });
+  s.writer = says(dose('5 mg Quokkaril in the morning'));
+  await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril in the morning');
+  s.writer = says(dose('10 mg Quokkaril'));
+  await s.say(s.chat({ bot: 'two' }), 'I take 10 mg Quokkaril now');
+  await s.say(s.chat({ bot: 'two' }), 'I take 10 mg Quokkaril now');
+  const rows = s.facts('valid_to IS NULL');
+  assert.deepEqual(
+    rows.map((f) => [f.value, f.knownTo]),
+    [['10 mg in the morning', ['one']]],
+  );
+  assert.doesNotMatch(JSON.stringify(s.notices()), /morning/);
+});
+
 test('dose.which: an amount that can be of two medicines is asked about, and the card tells no other bot what they are', async (t) => {
   const dose = (value: string): JsonObject => item({ predicate: 'medication', value, sensitive: true });
   for (const bot of ['two', 'one']) {
@@ -239,7 +255,9 @@ test('dose.which: an amount that can be of two medicines is asked about, and the
     assert.deepEqual(values(s), ['5 mg', '50 mg', 'The dose is 10 mg now']);
     const [card] = s.cards();
     if (bot === 'two') {
-      assert.ok(card !== undefined && !JSON.stringify(card).includes('Quokkaril'));
+      assert.ok(card);
+      assert.doesNotMatch(JSON.stringify(card), /quokkaril|wombatol/i);
+      assert.deepEqual(card.body['options'], ['I’ll tell you in chat', 'No, change nothing']);
       continue;
     }
     assert.deepEqual(card?.body['options'], [
