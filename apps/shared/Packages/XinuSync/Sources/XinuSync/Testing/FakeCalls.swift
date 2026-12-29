@@ -12,6 +12,10 @@
     public var texts: [ActionId: CallText] = [:]
     /// The next app that asks to speak is refused with these words.
     public var refuses: String?
+    /// What the owner asked for in calls that went on.
+    public internal(set) var asked: [CallAnswer] = []
+    /// It takes what is asked in a call, and nothing comes of it.
+    public var isSlow = false
     /// All that the apps sent on their lines of sound, but for the beats.
     public internal(set) var heard: [CallSoundAsk] = []
     var ears: [UUID: Ear] = [:]
@@ -45,6 +49,22 @@
         return try json(JSONObject())
       }
       throw refusal(.notFound)
+    }
+
+    /// What the owner does in a call that goes on. False: this card is no such call.
+    func inCall(_ card: CardRecord, _ answer: JSONValue?) throws -> Bool {
+      guard case .call(var call) = card.body, call.step == .calling, call.live != nil, let answer
+      else { return false }
+      let asked = try read(CallAnswer.self, json(answer))
+      phone.asked.append(asked)
+      guard !phone.isSlow else { return true }
+      switch asked {
+      case .take: (call.live?.owner, call.live?.by) = (.called, .phone)
+      case .handBack: (call.live?.owner, call.live?.by) = (nil, nil)
+      default: return true
+      }
+      update(card.id) { [call] in $0.body = .call(call) }
+      return true
     }
 
     // MARK: The page of the calls
@@ -130,7 +150,8 @@
 
     // MARK: A call that runs
 
-    /// One more line, or a line that has changed, as the daemon tells it on the stream. `isLost`: this device was away.
+    /// One more line, or a line that has changed, as the daemon tells it on the stream. At the end it tells all of the text
+    /// from its beginning, and keeps it only where the owner wants that. `isLost`: this device was away.
     public func says(
       _ line: CallLine, in call: ActionId, over: Bool = false, isLost: Bool = false
     ) {
@@ -144,6 +165,8 @@
       text.lines.removeAll { $0.n == line.n }
       text.lines.append(line)
       text.isOver = over
+      let told = over ? text.lines : [line]
+      if over, !text.isKept { text.lines = [] }
       phone.texts[call] = text
       guard !isLost else { return }
       say(
@@ -151,7 +174,8 @@
           at: now().millis,
           payload: .callNow(
             CallNow(
-              callId: call, before: before, rev: line.rev, lines: [line], over: over ? true : nil)))
+              callId: call, before: over ? 0 : before, rev: line.rev, lines: told,
+              over: over ? true : nil)))
       )
     }
 
@@ -189,6 +213,7 @@
       phone.heard.append(ask)
       switch ask {
       case .take:
+        guard !phone.isSlow else { return }
         if let words = phone.refuses {
           phone.refuses = nil
           return tell(socket.id, .refused(CallSoundRefused(message: words)))

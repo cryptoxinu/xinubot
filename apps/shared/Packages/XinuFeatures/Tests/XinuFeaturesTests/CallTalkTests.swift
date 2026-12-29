@@ -37,7 +37,7 @@ import XinuSync
 
   private func scene(
     _ body: CardRecord.Body? = nil, audio: FakeAudio = FakeAudio(),
-    held: Duration = .milliseconds(2400)
+    held: Duration = .milliseconds(2400), patience: Duration = .seconds(60)
   ) async throws -> Scene {
     let (demo, workspace) = try await open(.empty)
     let card = samples.card(body ?? samples.callOn())
@@ -49,7 +49,9 @@ import XinuSync
     try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
     let gear = CallGear(sound: sound, audio: audio, microphone: audio, openSettings: {})
     return Scene(
-      demo: demo, talk: CallTalk(Self.id, host: workspace, gear: gear, held: held), card: card.id)
+      demo: demo,
+      talk: CallTalk(Self.id, host: workspace, gear: gear, held: held, patience: patience),
+      card: card.id)
   }
 
   private func line(
@@ -101,7 +103,106 @@ import XinuSync
     #expect(scene.talk.lines.isEmpty)
   }
 
+  /// It was not kept, so nobody can read it afterwards. The last word of the Mac has all of it.
+  @Test func theLastTextIsWholeForWhoeverMissedALine() async throws {
+    let scene = try await scene()
+    let daemon = scene.demo.daemon
+    try await scene.live()
+    await daemon.says(line(1, "one"), in: Self.id)
+    try await eventually("the first") { scene.talk.lines.count == 1 }
+    await daemon.says(line(1, "won", .them, .said), in: Self.id, isLost: true)
+    await daemon.says(line(2, "two"), in: Self.id, isLost: true)
+    await daemon.says(line(3, "thr", .them, .cut), in: Self.id, over: true)
+    try await eventually("whole") { scene.talk.lines.map(\.text) == ["won", "two", "thr"] }
+    #expect(scene.talk.isOver && scene.talk.lines.last?.state == .cut)
+  }
+
+  /// This device was away at the end. What it had may have been said otherwise, and nobody can tell it now.
+  @Test func aTextWhoseEndWasMissedIsNotShownAsIfItWereWhole() async throws {
+    let scene = try await scene()
+    let daemon = scene.demo.daemon
+    try await scene.live()
+    await daemon.says(line(1, "Seven is", .them, .hearing), in: Self.id)
+    try await eventually("the first") { scene.talk.lines.count == 1 }
+    await daemon.says(line(1, "Seven is full"), in: Self.id, over: true, isLost: true)
+    let over = samples.callThatWent
+    await daemon.update(scene.card) { $0.body = over }
+    try await eventually("over") { scene.talk.isOver }
+    #expect(scene.talk.lines.allSatisfy { $0.state != .hearing }, "nobody hears it any more")
+    try await eventually("gone") { scene.talk.lines.isEmpty }
+  }
+
+  // MARK: What the owner asks for
+
+  @Test func aTelephoneThatIsNotAnsweredIsSaidSoAndRingsAgain() async throws {
+    let scene = try await scene()
+    let talk = scene.talk
+    try await scene.live()
+    for _ in 1...2 {
+      #expect(await talk.tell(.take(CallTake()), as: .ring))
+      try await eventually("it rings") {
+        talk.stand(isLinked: true)?.speaker == .phoneRings && talk.asking == nil
+      }
+      let nobody = samples.callOn()
+      await scene.demo.daemon.update(scene.card) { $0.body = nobody }
+      try await eventually("said so") { talk.problem?.contains("not answered") == true }
+      #expect(talk.stand(isLinked: true)?.speaker == .bot)
+      talk.problem = nil
+    }
+    #expect(await scene.demo.daemon.phone.asked.count == 2)
+  }
+
+  @Test func whatTheMacDoesNotTakeIsNotCalledDone() async throws {
+    let scene = try await scene()
+    try await scene.live()
+    await scene.demo.daemon.turn {
+      $0.refusals["/cards/"] = ErrorBody(
+        code: .conflict, message: "there is no call now", retryable: false)
+    }
+    for (answer, act) in [
+      (CallAnswer.take(CallTake()), CallAct.ring),
+      (.whisper(CallWhisper(text: "outside is fine")), .whisper("outside is fine")),
+      (.hangUp(CallHangUp()), .hangUp),
+    ] {
+      scene.talk.problem = nil
+      #expect(await !scene.talk.tell(answer, as: act))
+      #expect(scene.talk.problem != nil && scene.talk.asking == nil)
+    }
+    await scene.demo.daemon.turn { $0.refusals = [:] }
+    #expect(await scene.talk.tell(.whisper(CallWhisper(text: "yes")), as: .whisper("yes")))
+    #expect(await scene.demo.daemon.phone.asked.count == 1)
+  }
+
+  /// The Mac has taken it, and nothing has come of it yet.
+  @Test func whatIsAskedForStandsThereUntilItIsDone() async throws {
+    let scene = try await scene(patience: .milliseconds(300))
+    let talk = scene.talk
+    try await scene.live()
+    await scene.demo.daemon.turn { $0.phone.isSlow = true }
+    #expect(await talk.tell(.take(CallTake()), as: .ring))
+    #expect(talk.stand(isLinked: true)?.asking == .ring && talk.problem == nil)
+    #expect(await !talk.tell(.take(CallTake()), as: .ring), "asked for once")
+    try await eventually("said so") { talk.asking == nil && talk.problem != nil }
+  }
+
   // MARK: Taking over
+
+  /// The line answers nothing. The owner does not wait before it for ever, and the bot speaks on.
+  @Test func aLineThatLetsNobodyInIsSaidSo() async throws {
+    let scene = try await scene(patience: .milliseconds(300))
+    try await scene.live()
+    scene.talk.listen()
+    try await eventually("it hears") { scene.talk.sound == .hears }
+    await scene.demo.daemon.turn { $0.phone.isSlow = true }
+    await scene.talk.takeOver()
+    #expect(scene.talk.sound == .taking)
+    try await eventually("said so") { scene.talk.problem != nil }
+    try await eventually("the microphone is off") { sound.state == .hears }
+    #expect(scene.talk.sound == .hears)
+    await scene.demo.daemon.turn { $0.phone.isSlow = false }
+    scene.talk.problem = nil
+    try await scene.speaks()
+  }
 
   @Test func theOwnerTakesOverTwiceAndTheBotGoesOnInBetween() async throws {
     let scene = try await scene()

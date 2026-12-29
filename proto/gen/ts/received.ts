@@ -3108,6 +3108,7 @@ export interface CallText {
   callId: ActionId;
   rev: number;
   lines: CallLine[];
+  more?: boolean;
   isKept: boolean;
   isOver: boolean;
 }

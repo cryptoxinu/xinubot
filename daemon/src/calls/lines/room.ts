@@ -1,7 +1,7 @@
 import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import type { LineNews, LineSound, VoiceUsed } from '../line.ts';
-import { FIRST } from '../line.ts';
+import { FIRST, UNHEARD } from '../line.ts';
 import type { Mouth, Used } from '../voices/mouth.ts';
 import type { Ear, EarOrder, Spoken } from '../voices/port.ts';
 import type { Media } from './carrier.ts';
@@ -18,7 +18,14 @@ const APP_PIECE = 3 * PIECE;
 const APP_BYTES = bytesOf(2000);
 /** Asks the owner to press a key, so that no machine of theirs takes a call over. */
 const ASKS_MS = 6000;
-const NOTE_MS = 8000;
+const NOTE_MS = 7000;
+/** So long the words of a sentence may take once it was said, and so long the last ones are waited for at the end. */
+const WRITES_MS = 8000;
+const LAST_WORDS_MS = 2000;
+/** What has no words after this long was no speech. */
+const NOISE_MS = 3000;
+/** Between the tries to have somebody who writes it down. */
+const WAITS_MS = [500, 1000, 2000];
 const NEWS_KEPT = 5000;
 
 type News = LineNews extends infer N
@@ -46,79 +53,175 @@ export interface RoomOrder {
 }
 export type How = 'done' | 'cut' | 'busy' | 'no_answer' | 'failed';
 
-/** What one side says, written down. */
+/** One sentence, from its first sound until its words are whole. */
+interface Sentence {
+  key: string;
+  at: number;
+  early: boolean;
+  text: string;
+  endedAt: number | null;
+}
+
+interface SideOrder {
+  who: 'them' | 'owner';
+  names: readonly string[];
+  /** Another one for each sentence of the call, whoever says it. */
+  key: () => string;
+  tells: (news: News) => void;
+  paused: () => void;
+  /** Whether the bot has said nothing yet. */
+  isEarly: () => boolean;
+}
+
+/** What one side says, written down. Nothing of it gets lost without a mark: where words are missing the line says so. */
 class Side {
   readonly #p: RoomParts;
-  readonly #who: 'them' | 'owner';
-  readonly #tells: (news: News) => void;
-  readonly #ear: Promise<Ear | null>;
+  readonly #o: SideOrder;
   readonly pauses: Pauses;
-  #n = 0;
-  #now = { key: '', at: 0, early: false };
-  /** When the last words came, on the clock of the sound. */
+  #ear: Promise<Ear | null>;
+  /** Which connection it is. What an earlier one still says counts no more. */
+  #turn = 0;
+  /** So often in a row a connection was lost at once. */
+  #losses = 0;
+  /** Those whose words are not whole yet, the oldest first. */
+  #open: Sentence[] = [];
+  #isClosed = false;
+  #whole: (() => void) | null = null;
+  /** Since the last words came, on the clock of the sound. */
   wordless = 0;
 
-  constructor(
-    p: RoomParts,
-    o: {
-      who: 'them' | 'owner';
-      names: readonly string[];
-      tells: (news: News) => void;
-      paused: () => void;
-      /** Whether the bot has said nothing yet. */
-      isEarly: () => boolean;
-    },
-  ) {
+  constructor(p: RoomParts, o: SideOrder) {
     this.#p = p;
-    this.#who = o.who;
-    this.#tells = o.tells;
-    this.#ear = this.#open(o.names);
-    const to = (fn: (ear: Ear) => void): void =>
-      void this.#ear.then((ear) => {
-        if (ear !== null) fn(ear);
-      });
+    this.#o = o;
+    this.#ear = this.#connect(0);
     this.pauses = new Pauses({
-      begins: () => {
-        this.#n += 1;
-        this.#now = { key: `${o.who}-${String(this.#n)}`, at: p.clock.now(), early: o.isEarly() };
-        to((e) => e.begins());
-      },
+      begins: () => this.#begins(),
       hears: (pcm) => {
         this.wordless += msOf(pcm.length);
-        to((e) => e.hears(pcm));
+        this.#to((e) => e.hears(pcm));
       },
       ends: () => {
-        to((e) => e.ends());
+        const last = this.#open.at(-1);
+        this.#to(
+          (e) => e.ends(),
+          () => last !== undefined && this.#endsSentence(last),
+        );
         o.paused();
       },
     });
   }
-  /** A connection that is lost is opened once more, and the text goes on with the next sentence. */
-  async #open(names: readonly string[]): Promise<Ear | null> {
-    /** The sentence that is being written, which can still be under way when the next one has begun. */
-    let writing: { key: string; at: number; early: boolean } | null = null;
-    const o: EarOrder = {
-      names,
-      heard: (text, isWhole) => {
-        this.wordless = 0;
-        writing ??= this.#now;
-        const { key, at, early } = writing;
-        if (isWhole) writing = null;
-        const news = { is: 'heard' as const, who: this.#who, key, text, whole: isWhole, at };
-        this.#tells(early ? { ...news, early } : news);
-      },
-      lost: () => this.#p.log('ear_lost'),
-    };
-    const once = (): Promise<Ear | null> => this.#p.ear(o).catch(() => null);
-    const ear = (await once()) ?? (await once());
-    if (ear === null) this.#p.log('no_ear');
-    return ear;
+  /** `then`: also where nobody can write it down. */
+  #to(fn: (ear: Ear) => void, then: () => void = () => undefined): void {
+    void this.#ear.then((ear) => {
+      if (ear !== null) fn(ear);
+      then();
+    });
   }
-  close(): void {
+  #begins(): void {
+    const { key, isEarly } = this.#o;
+    this.#open.push({ key: key(), at: this.#p.clock.now(), early: isEarly(), text: '', endedAt: null });
+    this.#to((e) => e.begins());
+  }
+  /** Its sound is over, and its last words are on their way. */
+  #endsSentence(s: Sentence): void {
+    s.endedAt = this.#p.clock.now();
+    void this.#ear.then((ear) => {
+      if (ear !== null) return void this.#p.clock.setTimer(WRITES_MS, () => this.#breaks(s, false));
+      this.#breaks(s, true);
+      // Nobody could be reached before, and perhaps now.
+      if (!this.#isClosed) this.#again();
+    });
+  }
+  /** What is not whole by now stays as it is, and says that it is not sure. `isHeard`: that something was said is certain. */
+  #breaks(s: Sentence, isHeard: boolean): void {
+    if (!this.#open.includes(s)) return;
+    this.#open = this.#open.filter((x) => x !== s);
+    if (s.text !== '' || isHeard) this.#tells(s, { text: s.text === '' ? UNHEARD : s.text, broken: true });
+    if (this.#open.length === 0) this.#whole?.();
+  }
+  #tells({ key, at, early }: Sentence, o: { text: string; whole?: boolean; broken?: true }): void {
+    const news = { is: 'heard' as const, who: this.#o.who, key, at, text: o.text, whole: o.whole ?? true };
+    this.#o.tells({
+      ...news,
+      ...(o.broken === true ? { broken: true } : {}),
+      ...(early ? { early: true } : {}),
+    });
+  }
+
+  async #connect(wait: number): Promise<Ear | null> {
+    this.#turn += 1;
+    const turn = this.#turn;
+    const { clock, ear, log } = this.#p;
+    const o: EarOrder = {
+      names: this.#o.names,
+      heard: (text, isWhole) => {
+        if (turn === this.#turn) this.#heard(text, isWhole);
+      },
+      lost: () => {
+        if (turn === this.#turn && !this.#isClosed) this.#lost();
+      },
+    };
+    for (const ms of [wait, ...WAITS_MS]) {
+      if (ms > 0) await pause(clock, ms);
+      if (this.#isClosed || turn !== this.#turn) return null;
+      const made = await ear(o).catch(() => null);
+      if (made !== null) {
+        if (!this.#isClosed && turn === this.#turn) return made;
+        made.close();
+        return null;
+      }
+    }
+    log('no_ear');
+    return null;
+  }
+  #heard(text: string, isWhole: boolean): void {
+    const now = this.#p.clock.now();
+    // A noise is a sentence without words, and the words of the next one are not its.
+    while (this.#open.length > 1 && isNoise(this.#open[0], now)) this.#open.shift();
+    const [s] = this.#open;
+    if (s === undefined) return;
+    if (text !== '') {
+      this.#losses = 0;
+      this.wordless = 0;
+      s.text = text;
+    }
+    if (!isWhole) return void (text !== '' && this.#tells(s, { text, whole: false }));
+    if (text === '') return this.#breaks(s, false);
+    this.#open.shift();
+    this.#tells(s, { text });
+    if (this.#open.length === 0) this.#whole?.();
+  }
+  /** The connection is gone, and with it what was not written down yet. The text goes on with whatever is said next. */
+  #lost(): void {
+    this.#p.log('ear_lost');
+    for (const s of [...this.#open]) this.#breaks(s, true);
+    this.#again();
+    if (this.pauses.isOpen) this.#begins();
+  }
+  #again(): void {
+    this.#ear = this.#connect(Math.min(500 * this.#losses, 4000));
+    this.#losses += 1;
+  }
+
+  /** The owner stops in the middle of a word, as nothing more of them is heard here. */
+  rests(): void {
     this.pauses.end();
+  }
+  /** Resolves once the last words are written down. `isNow`: nobody waits for them. */
+  async close(isNow: boolean): Promise<void> {
+    this.pauses.end();
+    if (!isNow && this.#open.length > 0) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      this.#whole = resolve;
+      await Promise.race([promise, pause(this.#p.clock, LAST_WORDS_MS)]);
+    }
+    this.#isClosed = true;
+    for (const s of [...this.#open]) this.#breaks(s, false);
     void this.#ear.then((e) => e?.close());
   }
 }
+const isNoise = (s: Sentence | undefined, now: number): boolean =>
+  s?.text === '' && s.endedAt !== null && now - s.endedAt > NOISE_MS;
 
 /**
  * One call in this process: who hears whom, what is said, and what the talk is told of it. The other side, the bot, the
@@ -150,6 +253,9 @@ export class Room {
   #from: number | null = null;
   #over: { how: How; seconds: number } | null = null;
   #isAtLimit = false;
+  #sentences = 0;
+  /** The last words of those who have spoken, on their way. */
+  readonly #last: Promise<void>[] = [];
   #note: Promise<string | null> | null = null;
 
   constructor(p: RoomParts, o: RoomOrder) {
@@ -208,7 +314,8 @@ export class Room {
     const side =
       this.#them?.side ??
       new Side(this.#p, {
-        ...{ who: 'them', names: this.#o.names, tells: (n) => this.#heard(n) },
+        ...{ who: 'them', names: this.#o.names, key: () => this.#key('them') },
+        tells: (n) => this.#heard(n),
         paused: () => this.#greeted(),
         isEarly: () => !this.#isBegun,
       });
@@ -354,7 +461,7 @@ export class Room {
     if (phone === null || (media !== undefined && phone.media !== media)) return;
     this.#phone = null;
     phone.asks.abort();
-    phone.side.close();
+    this.#last.push(phone.side.close(false));
     this.#tell({ is: 'owner', on: false });
   }
   /** The telephone that was rung for them is not there any more, whether or not they had answered it. */
@@ -364,9 +471,15 @@ export class Room {
   }
   #ownerSide(): Side {
     return new Side(this.#p, {
-      ...{ who: 'owner', names: this.#o.names, tells: (n) => this.#tell(n), paused: () => undefined },
+      ...{ who: 'owner', names: this.#o.names, key: () => this.#key('owner') },
+      ...{ tells: (n) => this.#tell(n), paused: () => undefined },
       isEarly: () => false,
     });
+  }
+  /** The owner can come more than once, and by another way each time. No two sentences have one name. */
+  #key(who: 'them' | 'owner'): string {
+    this.#sentences += 1;
+    return `${who}-${String(this.#sentences)}`;
   }
   #ownerSays(pcm: Uint8Array, side: Side, from: App | null): void {
     this.#them?.media.play(pcm);
@@ -392,15 +505,21 @@ export class Room {
         if (on) {
           this.#speaker = app;
           this.#appSide ??= this.#ownerSide();
-        } else if (this.#speaker === app) this.#speaker = null;
+        } else this.#appRests(app);
         return Promise.resolve();
       },
       close: () => {
-        if (this.#speaker === app) this.#speaker = null;
+        this.#appRests(app);
         app.end();
         this.#apps.delete(app);
       },
     };
+  }
+
+  #appRests(app: App): void {
+    if (this.#speaker !== app) return;
+    this.#speaker = null;
+    this.#appSide?.rests();
   }
 
   // -- The end
@@ -422,12 +541,14 @@ export class Room {
     const before = how === 'busy' || how === 'no_answer' ? how : 'failed';
     this.#over = { how: this.#from === null ? before : isLost ? 'cut' : 'done', seconds };
     this.#greeting?.cancel();
-    this.#them?.side.close();
-    this.#appSide?.close();
+    const isNow = asks === null;
+    for (const side of [this.#them?.side, this.#appSide])
+      if (side != null) this.#last.push(side.close(isNow));
     this.ownerLeaves();
     for (const app of this.#apps) app.end();
     this.#apps.clear();
-    this.#note = seconds === 0 || asks === null ? Promise.resolve(null) : this.#writes(asks);
+    this.#note =
+      seconds === 0 || isNow ? Promise.resolve(null) : Promise.all(this.#last).then(() => this.#writes(asks));
     void this.#note.finally(() => {
       this.#stop.abort();
       this.#p.mouth.close();
@@ -437,7 +558,10 @@ export class Room {
   }
   async #writes(asks: (lines: string) => string): Promise<string | null> {
     const lines = this.#news.flatMap((x) => {
-      if (x.is === 'heard' && x.whole) return [`${x.who === 'them' ? 'They' : 'The owner'}: ${x.text}`];
+      if (x.is === 'heard' && x.whole)
+        return [
+          `${x.who === 'them' ? 'They' : 'The owner'}: ${x.text}${x.broken === true ? ' (not heard to its end)' : ''}`,
+        ];
       return x.is === 'spoken' && x.text !== '' ? [`You: ${x.text}`] : [];
     });
     if (lines.length < 2) return null;

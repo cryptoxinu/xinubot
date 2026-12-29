@@ -114,7 +114,6 @@ export interface Said {
   at: number;
 }
 const MOST_TEXT = 4000;
-const MOST_LINES = 2000;
 
 /** Writes a line, or what it is now. Nothing is written of a call whose words were purged, or that is over. */
 export function putLine(t: Tx, callId: string, s: Said, now: number): void {
@@ -133,7 +132,6 @@ export function putLine(t: Tx, callId: string, s: Said, now: number): void {
     const n = Number(
       t.prepare('SELECT count(*) AS n FROM call_lines_now WHERE call_id = ?').get([callId])?.['n'] ?? 0,
     );
-    if (n >= MOST_LINES) return;
     t.prepare(
       `INSERT INTO call_lines_now (call_id, n, rev, line_key, who, text, state, at, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -158,23 +156,36 @@ export function linesAfter(r: Reader, talk: TalkRow, after: number): CallLine[] 
     .map(lineOf);
 }
 
-/** Ends the talk. Its lines go, and are kept only where the owner wants that. */
+/**
+ * Ends the talk. Its lines go, and are kept only where the owner wants that. What was still being heard then is not sure,
+ * and says so. Gives all lines as they are now at the end, so that every app has the same last text.
+ */
 export function endTalk(
   t: Tx,
   callId: string,
   o: { keeps: boolean; costs: CallCosts | null; now: number },
-): void {
+): CallLine[] {
   const talk = findTalk(t, callId);
-  if (talk === null || talk.endedAt !== null) return;
+  if (talk === null || talk.endedAt !== null) return [];
+  let { rev } = talk;
+  for (const { n, state } of linesAfter(t, talk, 0)) {
+    if (state !== 'hearing') continue;
+    rev += 1;
+    t.prepare("UPDATE call_lines_now SET state = 'cut', rev = ? WHERE call_id = ? AND n = ?").run([
+      ...[rev, callId, n],
+    ]);
+  }
+  const all = linesAfter(t, talk, 0);
   if (o.keeps)
     t.prepare(
       `INSERT INTO call_lines (call_id, n, rev, line_key, who, text, state, at, created_at)
-       SELECT call_id, n, rev, line_key, who, text, iif(state = 'hearing', 'said', state), at, created_at
+       SELECT call_id, n, rev, line_key, who, text, state, at, created_at
        FROM call_lines_now WHERE call_id = ? AND text <> ''`,
     ).run([callId]);
   t.prepare('DELETE FROM call_lines_now WHERE call_id = ?').run([callId]);
   t.prepare(
     `UPDATE call_talks SET ended_at = ?, is_kept = ?, needs = NULL, needs_until = NULL, owner = NULL, owner_by = NULL,
-       waits = 0, costs = ? WHERE call_id = ?`,
-  ).run([o.now, Number(o.keeps), o.costs === null ? null : JSON.stringify(o.costs), callId]);
+       waits = 0, costs = ?, rev = ? WHERE call_id = ?`,
+  ).run([o.now, Number(o.keeps), o.costs === null ? null : JSON.stringify(o.costs), rev, callId]);
+  return all;
 }

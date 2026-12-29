@@ -252,7 +252,7 @@ export function gatewayModule(o: {
         push: (d) => serving?.streams.push(d),
         restart: (d) => serving?.streams.restart(d),
         house: (key, make) => serving?.streams.house(key, make),
-        call: (threadId, now) => serving?.streams.call(threadId, now),
+        call: (threadId, now, o) => serving?.streams.call(threadId, now, o),
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });

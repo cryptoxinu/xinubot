@@ -14,13 +14,15 @@ public struct CallText: Codable, Sendable, Equatable {
   public var callId: ActionId
   public var rev: Int
   public var lines: [CallLine]
+  public var more: Bool?
   public var isKept: Bool
   public var isOver: Bool
 
-  public init(callId: ActionId, rev: Int, lines: [CallLine], isKept: Bool, isOver: Bool) {
+  public init(callId: ActionId, rev: Int, lines: [CallLine], more: Bool? = nil, isKept: Bool, isOver: Bool) {
     self.callId = callId
     self.rev = rev
     self.lines = lines
+    self.more = more
     self.isKept = isKept
     self.isOver = isOver
   }

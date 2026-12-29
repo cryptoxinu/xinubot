@@ -85,7 +85,7 @@ export function openai(open: OpenWire): VoiceMaker {
         } else if (m['type'] === 'conversation.item.input_audio_transcription.completed') {
           known.delete(id);
           const { transcript } = m;
-          if (typeof transcript === 'string' && transcript.trim() !== '') o.heard(transcript.trim(), true);
+          o.heard(typeof transcript === 'string' ? transcript.trim() : '', true);
         }
       });
       return {

@@ -1,4 +1,12 @@
-import type { AnsweringSheet, AnsweringWish, CallAnswer, CallNeed, Labels, OwnerSigned } from '@xinu/proto';
+import type {
+  AnsweringSheet,
+  AnsweringWish,
+  CallAnswer,
+  CallLine,
+  CallNeed,
+  Labels,
+  OwnerSigned,
+} from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import type { TimeRange } from '../../connectors/calendar/time.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
@@ -10,7 +18,17 @@ import { provedCallback } from '../callback.ts';
 import { AFTER_MS } from '../card.ts';
 import { chosenOf } from '../choice.ts';
 import { cameOf, noteOf } from '../came.ts';
-import { type Over, type Running, breakOff, catchUp, follow, leave, ownerEnds, running } from '../follow.ts';
+import {
+  type Over,
+  type Running,
+  breakOff,
+  catchUp,
+  follow,
+  lastWords,
+  leave,
+  ownerEnds,
+  running,
+} from '../follow.ts';
 import { LineClosed, type Phone, type Ringing } from '../line.ts';
 import { type Connected, asked, closed, connected } from '../look.ts';
 import { whyOf } from '../make.ts';
@@ -423,6 +441,8 @@ export class Answers implements AnsweredCalls {
     const came = cameOf({ ...news, seconds }, live, end, 'in');
     const heard = came.isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
     if (this.#stop.signal.aborted) return;
+    await lastWords(p, { phone, id: c.serviceId, callId: c.id }, this.#stop.signal);
+    if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
     this.#over(c, came.isTalk ? 'done' : 'failed', {
       ...{ costMicro: spent.micro, seconds, ...(costs === undefined ? {} : { costs }) },
@@ -444,6 +464,7 @@ export class Answers implements AnsweredCalls {
     },
   ): void {
     const p = this.#p;
+    let last: CallLine[] = [];
     p.store().tx((t) => {
       const now = p.clock.now();
       const before = findIn(t, c.id);
@@ -457,14 +478,14 @@ export class Answers implements AnsweredCalls {
       const over = moveIn(t, c.id, RUNS, patch, now);
       if (over === null) return;
       const isPurged = findTalk(t, c.id)?.endedAt !== null;
-      endTalk(t, c.id, { keeps: chosenOf(t).keepText, costs: o.costs ?? null, now });
+      last = endTalk(t, c.id, { keeps: chosenOf(t).keepText, costs: o.costs ?? null, now });
       endWanted(t, c.id);
       // One that had hung up before it was taken has no card, and is no news.
       if (over.cardId === null) return;
       drawIn(p, t, over);
       if (over.caller.kind !== 'spam' && !isPurged) tellAnswered(t, over);
     });
-    this.#o.lines.tell(c.id);
+    this.#o.lines.over(c.id, last);
     p.followed();
   }
 

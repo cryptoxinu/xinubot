@@ -232,7 +232,9 @@ enum CallWords {
     let who = who(line.who, call)
     return switch line.state {
     case .hearing: "\(who), still speaking: \(line.text)"
-    case .cut: "\(who), interrupted: \(line.text)"
+    case .cut:
+      line.who == .them
+        ? "\(who), not heard to the end: \(line.text)" : "\(who), interrupted: \(line.text)"
     default: "\(who): \(line.text)"
     }
   }

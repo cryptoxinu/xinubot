@@ -29,7 +29,7 @@ export interface Ear {
   close(): void;
 }
 export interface EarOrder {
-  /** All of the sentence as it is known now. `isWhole`: nothing of it changes any more. */
+  /** All of the sentence as it is known now. `isWhole`: nothing of it changes any more; without a word it was a noise. */
   heard(text: string, isWhole: boolean): void;
   /** The connection was lost. */
   lost(): void;

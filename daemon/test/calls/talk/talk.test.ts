@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { CallLine, CallText } from '@xinu/proto';
+import type { CallLine, CallNow, CallText } from '@xinu/proto';
 import { until } from '../../support/model-lab.ts';
 import { type Office, dialled, office, soon } from '../support/office.ts';
 import { SoundApp } from '../support/sound-app.ts';
@@ -376,6 +376,111 @@ test('talk.interrupted: while they speak the bot is silent, and only then it thi
   assert.equal(cut?.state, 'cut');
 });
 
+/** What an app that reads along has, from the stream alone, by the rule of `call.now`. */
+function follows(x: Talking): { lines(): CallLine[]; gaps: number; isOver: boolean } {
+  const mine = {
+    gaps: 0,
+    isOver: false,
+    lines(): CallLine[] {
+      const all = new Map<number, CallLine>();
+      let rev = 0;
+      [mine.gaps, mine.isOver] = [0, false];
+      for (const { frame } of x.d.phone.frames('call.now')) {
+        const now = frame['payload'] as unknown as CallNow;
+        if (now.callId !== x.callId) continue;
+        if (now.before === 0) all.clear();
+        else if (now.before > rev) mine.gaps += 1;
+        for (const l of now.lines) if (l.rev >= (all.get(l.n)?.rev ?? 0)) all.set(l.n, l);
+        rev = now.rev;
+        mine.isOver = now.over === true;
+      }
+      return [...all.values()].sort((a, b) => a.n - b.n);
+    },
+  };
+  return mine;
+}
+const plain = (lines: readonly CallLine[]): string[] => lines.map((l) => `${l.who} ${l.state}: ${l.text}`);
+
+test('talk.stream: whoever looks on has each line as it is said, and the whole text at the end though none is kept', async (t) => {
+  const x = await talking(t);
+  x.line.thinks = () => ({});
+  await x.d.phone.connect();
+  const app = follows(x);
+  x.line.they('We have', { whole: false, key: 'one' });
+  await soon('it comes while it is said', () =>
+    Promise.resolve(plain(app.lines()).includes('them hearing: We have')),
+  );
+  x.line.they('We have a table.', { key: 'one' });
+  await soon('it is whole', () =>
+    Promise.resolve(plain(app.lines()).includes('them said: We have a table.')),
+  );
+  assert.equal(app.gaps, 0);
+  assert.equal(app.isOver, false);
+  // It is no event, so nothing of it is stored twice.
+  assert.equal(x.d.rows("SELECT 1 FROM events WHERE payload LIKE '%have a table%'").length, 0);
+
+  // The connection is lost, a line is said meanwhile, and the call ends in the middle of another one.
+  x.d.phone.drop();
+  x.line.they('Or two.', { key: 'two' });
+  await soon('it is written', async () => (await x.lines()).includes('them: Or two.'));
+  await x.d.phone.connect();
+  x.line.they('And at', { whole: false, key: 'three' });
+  await soon('it comes', () => Promise.resolve(plain(app.lines()).includes('them hearing: And at')));
+  assert.ok(app.gaps > 0, 'the app is told that it has missed something');
+  x.line.now().isOver = true;
+  x.line.tells({ is: 'tone' });
+  await x.over();
+  await soon('the last text', () => Promise.resolve(app.lines().length > 0 && app.isOver));
+  const last = plain(app.lines());
+  assert.deepEqual(last.slice(-3), ['them said: We have a table.', 'them said: Or two.', 'them cut: And at']);
+  assert.ok(last.length > 3, 'also what the bot had said');
+  assert.deepEqual((await x.text()).lines, [], 'nothing of it is kept');
+});
+
+test('talk.long: of a very long call no line is left out, live, read and at the end', async (t) => {
+  const x = await talking(t, { keeps: true });
+  x.line.thinks = () => ({ waits: true });
+  await x.d.phone.connect();
+  const app = follows(x);
+  const many = 2300;
+  for (let n = 0; n < many; n += 1) x.line.they(`Line ${String(n)}.`, { key: `k${String(n)}` });
+  const reads = async (): Promise<Map<number, CallLine>> => {
+    const mine = new Map<number, CallLine>();
+    for (let after = 0, more = true; more;) {
+      const part = await x.text(after);
+      assert.ok(part.lines.length <= 2000);
+      for (const l of part.lines) mine.set(l.n, l);
+      [after, more] = [part.rev, part.more === true];
+    }
+    return mine;
+  };
+  const theirs = (all: Iterable<CallLine>): number => [...all].filter((l) => l.who === 'them').length;
+  await soon('all are written', async () => theirs((await reads()).values()) === many);
+  x.line.now().isOver = true;
+  x.line.tells({ is: 'tone' });
+  await x.over();
+  await soon('the last text', () => Promise.resolve(theirs(app.lines()) === many && app.isOver));
+  assert.equal(theirs((await reads()).values()), many, 'and as many are kept');
+});
+
+test('talk.unheard: what nobody could write down is marked, and the bot asks for it once more', async (t) => {
+  const x = await talking(t);
+  x.line.thinks = () => assert.fail('there is nothing to think about');
+  x.line.tells({ ...{ is: 'heard', who: 'them', key: 'a', text: '…' }, ...{ whole: true, broken: true } });
+  await x.says(/didn't catch that/);
+  assert.deepEqual(
+    (await x.text()).lines.filter((l) => l.who === 'them').map((l) => l.state),
+    ['cut'],
+  );
+  for (const key of ['b', 'c']) {
+    const before = x.line.now().said.length;
+    x.line.tells({ ...{ is: 'heard', who: 'them', key, text: '…' }, ...{ whole: true, broken: true } });
+    await until('it says something', () => x.line.now().said.length > before);
+  }
+  const { body } = await x.over();
+  assert.match((body.left ?? []).join(), /could not be understood/);
+});
+
 test('talk.text: an app that was away reads what it missed, with no gap and no line twice', async (t) => {
   const x = await talking(t, { keeps: true });
   x.line.thinks = () => ({});
@@ -398,8 +503,6 @@ test('talk.text: an app that was away reads what it missed, with no gap and no l
   assert.deepEqual([...mine.values()].map((l) => l.text).slice(1), ['One two.', 'Three.']);
   assert.deepEqual([...mine.values()], (await x.text()).lines);
   assert.deepEqual((await x.text(rev)).lines, []);
-  // It is told as it happens too, and that is no event, so nothing of it is stored twice.
-  assert.equal(x.d.rows("SELECT 1 FROM events WHERE payload LIKE '%One two.%'").length, 0);
 });
 
 test('talk.text_off: without the setting no word stays once the call is over', async (t) => {

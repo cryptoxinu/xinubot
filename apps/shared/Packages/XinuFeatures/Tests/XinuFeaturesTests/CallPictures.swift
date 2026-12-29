@@ -82,6 +82,21 @@ import XinuVerify
     expectAlike(page(stand), "call-mine", size)
   }
 
+  @Test(arguments: Self.sizes) func theOwnerSpeaksOnAnotherDevice(size: DynamicTypeSize) {
+    let live = samples.callOn { ($0.owner, $0.by) = (.on, .app) }
+    let stand = CallStand(
+      call: card(live), lines: samples.callLines.suffix(2) + [], speaker: .elsewhere)
+    expectAlike(page(stand), "call-elsewhere", size)
+  }
+
+  @Test(arguments: Self.sizes) func whatWasAskedForIsOnItsWay(size: DynamicTypeSize) {
+    let unsure = CallLine(
+      n: 9, rev: 9, who: .them, text: "We could do half past", state: .cut, at: Self.now.millis)
+    let stand = CallStand(
+      call: card(samples.callOn()), lines: samples.callLines.suffix(2) + [unsure], asking: .ring)
+    expectAlike(page(stand), "call-asked", size, hasField: true)
+  }
+
   @Test(arguments: Self.sizes) func withoutAConnectionOrAMicrophone(size: DynamicTypeSize) {
     let stand = CallStand(
       call: card(samples.callOn()), lines: Array(samples.callLines.prefix(1)), isLinked: false,

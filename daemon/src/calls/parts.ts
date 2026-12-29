@@ -22,7 +22,7 @@ export interface CallParts {
   ledger: () => Pick<Revocations, 'stopped'>;
   fetchPage: () => FetchPage | null;
   /** To the apps that are open now. Null: nobody looks. */
-  deltas: () => { call(threadId: string, now: CallNow): void } | null;
+  deltas: () => { call(threadId: string, now: CallNow, o?: 'always'): void } | null;
   /** The lock screens that follow a call are brought up to date. */
   followed: () => void;
 }

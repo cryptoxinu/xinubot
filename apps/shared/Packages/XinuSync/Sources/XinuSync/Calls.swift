@@ -92,6 +92,8 @@ public protocol CallsHost: AnyObject {
   func offer(_ wish: AnsweringWish) async throws -> AnsweringOffer
   func endLine() async throws -> CallsView
   func endAnswering() async throws -> CallsView
+  /// Takes a live, verified link, or fails.
+  func now(_ mutation: Mutation) async throws -> JSONValue
 }
 
 extension Workspace: CallsHost {

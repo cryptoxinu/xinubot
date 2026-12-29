@@ -1748,6 +1748,7 @@
     }
 
     private func answered(_ card: CardRecord, _ answer: JSONValue?, _ device: String) throws {
+      if try inCall(card, answer) { return }
       if case .question(let question) = card.body {
         guard case .object(let fields)? = answer, fields.count == 1 else {
           throw refusal(.invalidArgument)

@@ -1,7 +1,7 @@
 import type { CallAgreed, CallNeed } from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import { asked } from '../look.ts';
-import { FIRST, type LineNews, type LineSound, type Phone, type Thought } from '../line.ts';
+import { FIRST, type LineNews, type LineSound, type Phone, type Thought, UNHEARD } from '../line.ts';
 import type { CallParts } from '../parts.ts';
 import * as hears from './hears.ts';
 import { type TalkRow, findTalk, linesAfter, putLine, setTalk } from './lines.ts';
@@ -109,6 +109,8 @@ export class Talk {
   #owesFirst = false;
   /** Somebody has spoken, and no menu. */
   #hasTalked = false;
+  /** So often in a row nothing of what they said was understood. */
+  #unheard = 0;
   /** So many orders to ring the owner are on their way. What is told of a telephone before that is not of this one. */
   #rings = 0;
   #ownerFrom: number | null = null;
@@ -387,6 +389,8 @@ export class Talk {
     this.#patience = hears.asksToWait(text);
     this.#hasTalked ||= !isMenu && !this.#patience;
     if (this.#end.wantsNoCalls) return this.#say(words.NO_MORE_CALLS, { ends: true });
+    if (text === UNHEARD) return this.#notHeard();
+    this.#unheard = 0;
     if (hears.asksOutright(text)) return this.#need('who');
     if (this.#o.way === 'in' && hears.isUrgent(text)) return this.#need('urgent');
     if (hears.wantsOwner(text, this.#o.name)) return this.#need('asked');
@@ -405,6 +409,14 @@ export class Talk {
     this.#think();
   }
 
+  /** Nobody could write down what they said. After the third time there is nobody to talk with. */
+  #notHeard(): void {
+    if (this.#needs !== null) return;
+    this.#unheard += 1;
+    if (this.#unheard < 3) return this.#say(words.NOT_HEARD);
+    this.#settle([], ['What they said could not be understood any more.']);
+    this.#say(words.PASSES, { ends: true });
+  }
   #hush(): void {
     const { key } = this.#speaking ?? { key: '' };
     this.#isBegun = true;
@@ -527,7 +539,13 @@ export class Talk {
     if (lines === null) return null;
     return {
       ...{ actionId: this.#o.callId, brief: this.#o.brief(), whispers: [...this.#whispers] },
-      lines: lines.flatMap(({ who, text }) => (who === 'note' ? [] : [{ who, text }])),
+      lines: lines.flatMap(({ who, text, state }) => {
+        if (who === 'note' || text === '') return [];
+        if (state !== 'cut') return [{ who, text }];
+        return [
+          { who, text: `${text} (${who === 'bot' ? 'they did not hear the rest' : 'not heard to its end'})` },
+        ];
+      }),
       ...(not === undefined ? {} : { not }),
       ...(this.#fillers > 0 ? { isLate: true as const } : {}),
     };
@@ -754,7 +772,7 @@ export function writeNews(p: CallParts, callId: string, all: readonly LineNews[]
             key: `${x.who}:${x.key}`,
             who: x.who,
             text: x.text,
-            state: x.whole ? 'said' : 'hearing',
+            state: x.broken === true ? 'cut' : x.whole ? 'said' : 'hearing',
             at: x.at,
           },
           now,

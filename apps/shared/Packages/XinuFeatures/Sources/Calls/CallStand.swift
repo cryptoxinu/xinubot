@@ -27,6 +27,8 @@ struct CallStand: Equatable {
   var isHeard = false
   var ringsPhone = false
   var isRefused = false
+  /// Asked for, and not carried out yet.
+  var asking: CallAct?
   var problem: String?
 }
 
@@ -47,7 +49,7 @@ extension CallTalk {
     return CallStand(
       call: call, lines: lines, speaker: speaker, isLive: isLive, isLinked: isLinked,
       canHear: canHear, isHeard: sound.isOn, ringsPhone: ringsPhone, isRefused: isRefused,
-      problem: problem)
+      asking: asking, problem: problem)
   }
 }
 

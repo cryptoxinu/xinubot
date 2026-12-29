@@ -83522,7 +83522,7 @@ return errors === 0;
 }
 
 const checkCallText = validate1976;
-const schema693 = {"type":"object","additionalProperties":false,"required":["callId","rev","lines","isKept","isOver"],"properties":{"callId":{"$ref":"#/$defs/ActionId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"lines":{"type":"array","items":{"$ref":"#/$defs/CallLine"},"maxItems":2000},"isKept":{"type":"boolean"},"isOver":{"type":"boolean"}}};
+const schema693 = {"type":"object","additionalProperties":false,"required":["callId","rev","lines","isKept","isOver"],"properties":{"callId":{"$ref":"#/$defs/ActionId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"lines":{"type":"array","items":{"$ref":"#/$defs/CallLine"},"maxItems":2000},"more":{"type":"boolean"},"isKept":{"type":"boolean"},"isOver":{"type":"boolean"}}};
 
 function validate1976(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -83537,7 +83537,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "callId") || (key0 === "rev")) || (key0 === "lines")) || (key0 === "isKept")) || (key0 === "isOver"))){
+if(!((((((key0 === "callId") || (key0 === "rev")) || (key0 === "lines")) || (key0 === "more")) || (key0 === "isKept")) || (key0 === "isOver"))){
 validate1976.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -83619,10 +83619,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.isKept !== undefined){
+if(data.more !== undefined){
 const _errs8 = errors;
-if(typeof data.isKept !== "boolean"){
-validate1976.errors = [{instancePath:instancePath+"/isKept",schemaPath:"#/properties/isKept/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.more !== "boolean"){
+validate1976.errors = [{instancePath:instancePath+"/more",schemaPath:"#/properties/more/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs8 === errors;
@@ -83631,16 +83631,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.isOver !== undefined){
+if(data.isKept !== undefined){
 const _errs10 = errors;
-if(typeof data.isOver !== "boolean"){
-validate1976.errors = [{instancePath:instancePath+"/isOver",schemaPath:"#/properties/isOver/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.isKept !== "boolean"){
+validate1976.errors = [{instancePath:instancePath+"/isKept",schemaPath:"#/properties/isKept/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.isOver !== undefined){
+const _errs12 = errors;
+if(typeof data.isOver !== "boolean"){
+validate1976.errors = [{instancePath:instancePath+"/isOver",schemaPath:"#/properties/isOver/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

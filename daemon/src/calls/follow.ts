@@ -5,6 +5,7 @@ import { asked } from './look.ts';
 import type { Rates } from './money.ts';
 import type { CallParts } from './parts.ts';
 import type { Talk } from './talk/talk.ts';
+import { findTalk } from './talk/lines.ts';
 import { writeNews } from './talk/talk.ts';
 
 const ASK_MS = 10_000;
@@ -171,6 +172,17 @@ function counter(
   };
 }
 
+/** What was said right before the end is written down only after it. */
+export async function lastWords(
+  p: CallParts,
+  o: { phone: Phone; id: string | null; callId: string },
+  signal: AbortSignal,
+): Promise<void> {
+  const { phone, id, callId } = o;
+  if (id === null) return;
+  const after = p.store().readTx((r) => findTalk(r, callId)?.cursor ?? 0);
+  await catchUp(p, { phone, id, callId, after }, signal);
+}
 /** After a start: what was said while nobody here listened. The one who talked is gone, so nothing answers it. */
 export async function catchUp(
   p: CallParts,

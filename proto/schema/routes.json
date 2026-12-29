@@ -24,6 +24,10 @@
           "items": { "$ref": "entities.json#/$defs/CallLine" },
           "maxItems": 2000
         },
+        "more": {
+          "description": "There are more of them than fit: read again after this rev.",
+          "type": "boolean"
+        },
         "isKept": { "type": "boolean" },
         "isOver": { "type": "boolean" }
       }

@@ -83,6 +83,8 @@ export type LineNews = { n: number; at: number } & (
       key: string;
       text: string;
       whole: boolean;
+      /** With `whole`: it broke off, and this is as much as was understood. `UNHEARD`: nothing was. */
+      broken?: true;
       /** They began it before the first words of the bot. Its text can come after those, and interrupts nothing. */
       early?: true;
     }
@@ -111,6 +113,8 @@ export interface TakeOrder {
   mostMicro: number;
   recording: 'off';
 }
+/** In the place of words that nobody could write down. */
+export const UNHEARD = '…';
 /** The key of the first sentences, which the service has spoken by itself as soon as somebody was there. */
 export const FIRST = 'first';
 

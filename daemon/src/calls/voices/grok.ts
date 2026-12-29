@@ -87,7 +87,7 @@ export function grok(open: OpenWire, clock: Clock): VoiceMaker {
         const all = isWhole ? said : `${sure} ${said}`.trim();
         if (isWhole) sure = '';
         else if (m['is_final'] === true) sure = all;
-        if (all !== '') o.heard(all, isWhole);
+        if (all !== '' || isWhole) o.heard(all, isWhole);
       });
       return {
         begins: () => undefined,

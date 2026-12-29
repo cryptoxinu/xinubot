@@ -251,10 +251,13 @@ export class Streams implements DeltaSink {
     for (const client of apps) client.latest(`house ${key}`, text);
   }
 
-  call(threadId: string, now: CallNow): void {
+  /** `always`: a slow stream gets it too, as nobody can read it later. */
+  call(threadId: string, now: CallNow, o?: 'always'): void {
     const text = JSON.stringify({ type: 'call.now', payload: now, at: this.#h.clock.now() });
     this.#each((client, seen) => {
-      if (isApp(client.device.kind) && seen.thread(threadId)) client.delta(text);
+      if (!isApp(client.device.kind) || !seen.thread(threadId)) return;
+      if (o === 'always') client.restart(text);
+      else client.delta(text);
     });
   }
 

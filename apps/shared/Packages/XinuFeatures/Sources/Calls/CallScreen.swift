@@ -189,17 +189,29 @@ struct CallView: View {
     case .silence: talk.silence()
     case .settings: talk.openSettings()
     case .handBack:
-      if talk.sound == .speaks { talk.handBack() } else { say(.handBack(CallHandBack())) }
-    case .ring: say(.take(CallTake()))
-    case .hangUp: say(.hangUp(CallHangUp()))
-    case .undo(let promise): say(.undo(CallUndo(promise: promise)))
-    case .whisper(let words):
-      say(.whisper(CallWhisper(text: words)))
-      stage.done = DoneLine("Your bot was told")
+      if talk.sound == .speaks {
+        talk.handBack()
+      } else {
+        Task { await talk.tell(.handBack(CallHandBack()), as: act) }
+      }
+    case .ring: Task { await talk.tell(.take(CallTake()), as: act) }
+    case .hangUp:
+      // Without a connection it goes out as soon as there is one.
+      guard workspace.link.isLive else { return later(.hangUp(CallHangUp())) }
+      Task { await talk.tell(.hangUp(CallHangUp()), as: act) }
+    case .undo(let promise): later(.undo(CallUndo(promise: promise)))
+    case .whisper(let said):
+      Task {
+        if await talk.tell(.whisper(CallWhisper(text: said)), as: act) {
+          stage.done = DoneLine("Your bot was told")
+        } else if words.isEmpty {
+          words = said
+        }
+      }
     }
   }
 
-  private func say(_ answer: CallAnswer) {
+  private func later(_ answer: CallAnswer) {
     let (stage, card) = (stage, talk.record)
     Task { await stage.perform(CallModule.answer(answer), card: card) }
   }

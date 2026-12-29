@@ -32,6 +32,8 @@ final class CallTalk {
   private(set) var isRefused = false
   /// They chose to have their telephone rung instead of speaking in the app.
   private(set) var ringsPhone = false
+  /// What the owner has asked for and the Mac has not carried out yet.
+  private(set) var asking: CallAct?
   var problem: String?
 
   @ObservationIgnored let host: any CallsHost
@@ -55,6 +57,10 @@ final class CallTalk {
   /// The owner wants to speak, and the line has not let them in yet.
   @ObservationIgnored private var wantsToSpeak = false
   @ObservationIgnored private var lostAt: ContinuousClock.Instant?
+  @ObservationIgnored private var entering: Task<Void, Never>?
+  @ObservationIgnored private var showing: Task<Void, Never>?
+  /// All of the text came once more at the end of the call. A text that is not kept can be read at no other time.
+  @ObservationIgnored private var hasLast = false
 
   private static let waits: [Duration] = [
     .milliseconds(200), .milliseconds(500), .seconds(1), .seconds(2), .seconds(4),
@@ -62,14 +68,18 @@ final class CallTalk {
   private static let beat: Duration = .milliseconds(900)
   /// The Mac holds the place of the owner for so long after their line was lost. Later the bot has gone on.
   private let held: Duration
+  /// For so long the owner waits to be let onto the line, or for the card to show what they asked for.
+  private let patience: Duration
   /// More than this is too old to be said.
   private static let mostWaiting = 12
 
   init(
     _ id: ActionId, host: any CallsHost, gear: CallGear?,
-    held: Duration = .milliseconds(2400), clock: any Clock<Duration> = ContinuousClock()
+    held: Duration = .milliseconds(2400), patience: Duration = .seconds(8),
+    clock: any Clock<Duration> = ContinuousClock()
   ) {
     self.held = held
+    self.patience = patience
     self.id = id
     self.host = host
     self.gear = gear
@@ -115,29 +125,52 @@ final class CallTalk {
     reading = []
     if sound != .speaks, sound != .taking { silence() }
     // What was not kept is not kept here either, and what was kept is read again.
-    if isOver { (lines, rev) = ([], 0) }
+    if isOver { forgetsText() }
   }
 
+  private func forgetsText() { (lines, rev, hasLast) = ([], 0, false) }
+
   private func shows(_ new: CardRecord?) {
-    let hadText = call?.hasText == true
+    let (hadText, owner) = (call?.hasText == true, call?.live?.owner)
     let isGone = new == nil && record != nil
     (record, isLoaded) = (new, true)
     // It was removed, or its words were.
-    if isGone || hadText && call?.hasText != true { (lines, rev) = ([], 0) }
-    guard let call, call.step == .over else { return }
-    isOver = true
-    silence()
+    if isGone || hadText && call?.hasText != true { forgetsText() }
+    guard let call else { return asked(nil) }
+    guard call.step == .over else { return shows(owner: owner, now: call.live) }
+    asked(nil)
+    ends()
+    guard !hasLast, reading.count < 4 else { return }
+    // The last text comes on another way than the card. When it does not come, the Mac says what there is.
+    reading.append(
+      Task { [weak self, clock] in
+        try? await clock.sleep(for: Self.waits[3])
+        guard !Task.isCancelled, let self, !self.hasLast else { return }
+        await self.read()
+      })
+  }
+
+  private func shows(owner before: CallLive.Owner?, now live: CallLive?) {
+    guard let live, live.owner != before else { return }
+    if asking == .ring || asking == .handBack { asked(nil) }
+    // On their way into the call through the app, they need no telephone.
+    guard before == .called, live.owner == nil, sound != .taking, sound != .speaks else { return }
+    problem = "Your phone was not answered, so your bot goes on. You can let it ring again."
   }
 
   private func hear(_ news: CallNews) async {
     switch news {
     case .linked: await read()
     case .now(let now) where now.callId == id:
+      // All of it from its beginning: at the end of a call, and after the Mac has started anew.
+      if now.before == 0 { forgetsText() }
       // Something came that this device did not hear.
       if now.before > rev { return await read() }
       take(now.lines)
       rev = max(rev, now.rev)
-      if now.over == true { ends() }
+      guard now.over == true else { return }
+      hasLast = true
+      ends()
     case .now: break
     }
   }
@@ -146,15 +179,23 @@ final class CallTalk {
     var tries = 0
     while !Task.isCancelled {
       do {
-        let text = try await host.text(ofCall: id, after: rev)
+        let from = rev
+        let text = try await host.text(ofCall: id, after: from)
+        // Something newer came on the stream meanwhile.
+        if hasLast { return }
+        if rev != from { continue }
         // The numbers of a Mac that was restored begin again.
         if text.rev < rev {
-          (lines, rev) = ([], 0)
+          forgetsText()
           continue
         }
         take(text.lines)
         rev = text.rev
-        if text.isOver { ends() }
+        if text.more == true { continue }
+        guard text.isOver else { return }
+        // It was not kept, and its end did not reach this device: what stands here may have been said otherwise.
+        if !text.isKept { lines = [] }
+        ends()
         return
       } catch DaemonError.refused(_) { return } catch {
         // Without a link the next one says so, and it is read then.
@@ -174,7 +215,51 @@ final class CallTalk {
 
   private func ends() {
     isOver = true
+    // Nobody hears the rest of these any more.
+    for at in lines.indices where lines[at].state == .hearing { lines[at].state = .cut }
     silence()
+  }
+
+  // MARK: What the owner asks of the Mac
+
+  /// Goes to the Mac now or not at all, as a wish in a call is worth nothing later. True: the Mac has taken it.
+  func tell(_ answer: CallAnswer, as act: CallAct) async -> Bool {
+    let isLine = [.ring, .handBack, .hangUp].contains(act)
+    guard let record, !isLine || asking == nil || act == .hangUp else { return false }
+    let owner = call?.live?.owner
+    if isLine { asked(act) }
+    do {
+      _ = try await host.now(
+        Mutation(
+          kind: act == .hangUp ? .cancel : .answer, route: "POST /cards/\(record.id)/answer",
+          body: ["answer": answer.json], threadId: record.threadId, cardId: record.id))
+    } catch {
+      if asking == act { asked(nil) }
+      if !(error is CancellationError) { problem = Words.problem(error) }
+      return false
+    }
+    guard isLine, asking == act else { return true }
+    if !isLive || act != .hangUp && call?.live?.owner != owner {
+      asked(nil)
+    } else {
+      waitsForCard()
+    }
+    return true
+  }
+
+  private func asked(_ act: CallAct?) {
+    showing?.cancel()
+    (showing, asking) = (nil, act)
+  }
+
+  /// The Mac took it, and the card says so in a moment.
+  private func waitsForCard() {
+    showing = Task { [weak self, clock, patience] in
+      try? await clock.sleep(for: patience)
+      guard !Task.isCancelled, let self else { return }
+      self.asking = nil
+      self.problem = "Your Mac has not done it yet. You can try again."
+    }
   }
 
   // MARK: The sound
@@ -193,6 +278,7 @@ final class CallTalk {
     wantsToSpeak = true
     let isOpen = sound == .hears
     sound = .taking
+    waitsForLine()
     // A phone that is locked in this moment stays on the line.
     host.line(isOn: true)
     guard await opensMicrophone(gear) else { return }
@@ -204,7 +290,7 @@ final class CallTalk {
     guard sound == .speaks || sound == .taking else { return }
     say(.give(CallSoundGive()))
     stopsSpeaking()
-    sound = hearing == nil ? .off : .hears
+    sound = hearing == nil ? .off : wire != nil && isLetIn ? .hears : .opening
     Task { [gear, isOn = sound.isOn] in
       if isOn { try? await gear?.sound.listen() } else { await gear?.sound.end() }
     }
@@ -228,8 +314,21 @@ final class CallTalk {
     }
   }
 
+  /// Nobody waits before a line that lets no one in.
+  private func waitsForLine() {
+    entering?.cancel()
+    entering = Task { [weak self, clock, patience] in
+      try? await clock.sleep(for: patience)
+      guard !Task.isCancelled, let self, self.sound == .taking else { return }
+      self.problem = "You could not be put on the line, so your bot goes on. You can try again."
+      self.handBack()
+    }
+  }
+
   private func stopsSpeaking() {
     wantsToSpeak = false
+    entering?.cancel()
+    entering = nil
     speaking?.cancel()
     interrupting?.cancel()
     (speaking, interrupting) = (nil, nil)
@@ -306,7 +405,10 @@ final class CallTalk {
   private func lost() {
     (asks, wire) = (nil, nil)
     lostAt = lostAt ?? .now
-    if sound == .speaks { sound = .taking }
+    if sound == .speaks {
+      sound = .taking
+      waitsForLine()
+    }
     if sound == .hears { sound = .opening }
   }
 
@@ -371,6 +473,7 @@ final class CallTalk {
           say(.give(CallSoundGive()))
           return true
         }
+        entering?.cancel()
         sound = .speaks
       } else if sound == .speaks {
         // Another device of the owner took it over, or they gave it back there.

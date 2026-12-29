@@ -127,6 +127,22 @@ struct CallFoot: View {
   }
 
   @ViewBuilder private var main: some View {
+    if stand.asking != nil, stand.speaker != .here {
+      Pill("One moment", symbol: "phone", size: .large, id: "call.asking") {}.disabled(true)
+    } else {
+      buttons
+    }
+  }
+
+  private var handBack: some View {
+    Pill(
+      "Hand back to your bot", symbol: "arrow.uturn.backward",
+      stand.speaker == .here || !stand.canHear ? .main : .pale, size: .large, id: "call.hand_back"
+    ) { act(.handBack) }
+    .disabled(!stand.isLinked)
+  }
+
+  @ViewBuilder private var buttons: some View {
     switch stand.speaker {
     case .bot:
       Pill(
@@ -138,11 +154,14 @@ struct CallFoot: View {
       Pill("One moment", symbol: "mic", size: .large, id: "call.taking") {}.disabled(true)
     case .phoneRings:
       Pill("Your phone rings", symbol: "phone", size: .large, id: "call.rings") {}.disabled(true)
-    case .here, .elsewhere, .onPhone:
-      Pill(
-        "Hand back to your bot", symbol: "arrow.uturn.backward", size: .large, id: "call.hand_back"
-      ) { act(.handBack) }
-      .disabled(!stand.isLinked)
+    case .here: handBack
+    case .elsewhere, .onPhone:
+      // They pick up here what they began on another device.
+      if stand.canHear {
+        Pill("Speak here", symbol: "mic", size: .large, id: "call.take_over") { act(.takeOver) }
+          .disabled(!stand.isLinked)
+      }
+      handBack
     }
   }
 
@@ -182,9 +201,11 @@ struct CallMore: View {
           .disabled(!stand.isLinked)
         }
       }
-      Pill("Hang up", symbol: "phone.down", .danger, size: .large, id: "call.hang_up") {
-        act(.hangUp)
-      }
+      Pill(
+        stand.asking == .hangUp ? "Hanging up" : "Hang up", symbol: "phone.down", .danger,
+        size: .large, id: "call.hang_up"
+      ) { act(.hangUp) }
+      .disabled(stand.asking == .hangUp)
     }
   }
 }

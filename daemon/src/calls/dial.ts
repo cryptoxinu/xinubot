@@ -1,4 +1,4 @@
-import type { CallCard, CallCosts, CallOutcome, CallSheet } from '@xinu/proto';
+import type { CallCard, CallCosts, CallLine, CallOutcome, CallSheet } from '@xinu/proto';
 import { pause } from '../clock.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
@@ -15,6 +15,7 @@ import {
   breakOff,
   catchUp,
   follow,
+  lastWords,
   leave,
   ownerEnds,
   running,
@@ -447,6 +448,8 @@ export class Dialler {
     };
     const { costs, ...spent } = await spentOn({ phone, rates }, took, (work) => this.#ask(work));
     const heard = came.isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
+    if (!this.#stop.signal.aborted)
+      await lastWords(p, { phone, id: c.serviceId ?? null, callId: c.id }, this.#stop.signal);
     FAULT: await faultAt('before_call_end');
     if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
@@ -493,6 +496,7 @@ export class Dialler {
   ): Call | null {
     const p = this.#p;
     const { wantsNoCalls, costs, note, ...patch } = o;
+    let last: CallLine[] = [];
     const over = p.store().tx((t: Tx) => {
       const now = p.clock.now();
       // The wish is kept whatever has become of the call meanwhile.
@@ -500,11 +504,11 @@ export class Dialler {
       // Nothing is written about a call whose words were purged.
       const over = move(t, c.id, { from, to, now }, isThere(t, c.id) ? { ...patch, note } : patch);
       if (over === null) return null;
-      endTalk(t, c.id, { keeps: isThere(t, c.id) && chosenOf(t).keepText, costs: costs ?? null, now });
+      last = endTalk(t, c.id, { keeps: isThere(t, c.id) && chosenOf(t).keepText, costs: costs ?? null, now });
       endWanted(t, c.id);
       return drawCard(p, t, over);
     });
-    this.#lines.tell(c.id);
+    this.#lines.over(c.id, last);
     p.followed();
     return over;
   }

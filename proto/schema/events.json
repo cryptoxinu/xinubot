@@ -10,7 +10,7 @@
       "properties": {
         "callId": { "$ref": "common.json#/$defs/ActionId" },
         "before": {
-          "description": "All changes after this one, up to rev, are in lines. Who has had less reads `GET /calls/{id}/text`.",
+          "description": "All changes after this one, up to rev, are in lines. Who has had less reads `GET /calls/{id}/text`. 0: the text begins anew, and nothing of before holds.",
           "type": "integer",
           "minimum": 0
         },

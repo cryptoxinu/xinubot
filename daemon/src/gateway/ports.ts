@@ -383,7 +383,7 @@ export interface DeltaSink {
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
   /** What has just been said in a call, to every app that may see its thread. It is stored nowhere on this way. */
-  call(threadId: string, now: CallNow): void;
+  call(threadId: string, now: CallNow, o?: 'always'): void;
 }
 /**
  * How a call stands that a phone follows by a run of its own (R-697). It stands in for that run on the lock screen and

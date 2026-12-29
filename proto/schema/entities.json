@@ -17,7 +17,7 @@
         },
         "text": { "type": "string", "maxLength": 4000 },
         "state": {
-          "description": "hearing: it can still change. cut: the bot was interrupted, and this is what was heard of it.",
+          "description": "hearing: it can still change. cut: it broke off, and this is as much as is known. Of the bot: it was interrupted, and they heard no more.",
           "type": "string",
           "enum": ["hearing", "said", "cut"]
         },
