@@ -245,7 +245,7 @@ test('lines.voicemail: a machine answers, so the name and the number are left af
   await telnyx.tells('call.machine.greeting.ended', { call_control_id: c.id, result: 'beep_detected' });
   await until(`it is over, after ${x.d.lines.slice(-5).join('')}`, () => x.body()['step'] === 'over');
   assert.equal(x.body()['outcome'], 'voicemail');
-  assert.match(String(x.body()['said']), /A machine took a message/);
+  assert.match(JSON.stringify(x.body()['said']), /A machine took a message/);
   assert.match(voices.read.at(-1) ?? '', /my number is \(312\) 555-0167\..*goodbye\.$/);
   assert.equal(voices.asked.filter((q) => !q.startsWith('A telephone call is over')).length, 0);
   assert.ok(c.actions.includes('hangup'));
