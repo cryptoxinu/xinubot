@@ -190,8 +190,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       'task-lookup',
       ...['calls', 'call-stops'],
       // They read the mailboxes and the calendars, and a try-out has neither.
-      ...['finders', 'ways', 'wiki'],
-      ...['telegram', 'apple-notes', 'slack', 'github-notices', 'x'],
+      'finders',
+      ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices', 'x'],
       // They read the owner's mail and pages at night, and ask for the next way to reach an account.
       ...['wiki', 'ways'],
       // Whose app is open, and who has tried to get in, only the real daemon knows.
@@ -202,11 +202,9 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
       'systems',
       // They open files of the owner, hand some out, or ask somebody else.
-      ...['importer', 'export', 'second-opinion', 'computers'],
+      ...['importer', 'export', 'second-opinion', 'computers', 'transcripts'],
       // No number from Apple Health is in a copy.
       'health-days',
-      // Only the real installation pairs devices, opens their apps and records who tried to reach them.
-      ...['tries', 'unlock'],
       // They are about the real installation. Whose computer it is, who pays there and how busy it is the real daemon knows:
       // a try-out is asked for through its gateway, thinks through its door, and is ended by it.
       ...['up', 'restore', 'backup', 'update', 'shipped', 'try', 'host', 'installation'],

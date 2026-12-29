@@ -67,6 +67,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },
+  'daemon/src/engine/owner-dispatch.ts': {
+    'a.undoUntil <= a.createdAt': 'whether this action was due immediately, with no time to undo it',
+  },
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
@@ -91,6 +94,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
+  },
+  'daemon/src/mcp/extensions/leans.ts': {
+    'b.created_at >=': 'the run and the automation were created in different tables with no shared sequence',
   },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',

@@ -95,7 +95,7 @@ const untrustedCode = (name: string, labels: Labels | undefined): XinuError =>
   new Quoted(
     new XinuError(
       'unsupported',
-      `${name} came from outside, and code of others is not run on this Mac before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
+      `${name} came from outside, and what comes from outside is not started as it is before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
       { notYet: 'strangers' },
     ),
     labels,

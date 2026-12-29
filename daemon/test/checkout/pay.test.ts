@@ -416,7 +416,7 @@ test('unknown.orders: the shop’s own page of orders settles it, and an order t
       spam: false,
       from: { handle: { value: 'orders@example.com' } },
     };
-    const previous = looks;
+    const previous: number = looks;
     const mail = {
       accounts: () => [{}],
       at: (_account: unknown, read: (b: object, c: object) => unknown) =>

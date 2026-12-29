@@ -377,6 +377,8 @@ public enum NoticeModule: CardModule {
   static let ownMacPace = "own_mac_pace"
   /// The connection to the model broke before the answer was complete. The tap sends the same order again.
   static let connectionBroke = "connection_broke"
+  /// Tries of others share this notice, so a tap says which of them the owner had before them.
+  static let whoTried = "who_tried"
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
   static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
@@ -433,6 +435,7 @@ public enum NoticeModule: CardModule {
         case .lookAgain: "Look again"
         case .notThere: "It is not there"
         case .notDone: "It was not done"
+        case .iKnowThem: "I know them"
         case .notMe, .readCodes, .unknown: nil
         }
       return title.map {
@@ -443,11 +446,17 @@ public enum NoticeModule: CardModule {
             : action == main && !ofConnections.contains(model.code) && !opensPage(model)
               && model.codes == nil
               ? .main : .plain,
-          effect: .answer(CardAnswerBody(action: action.rawValue)),
+          effect: .answer(CardAnswerBody(action: action.rawValue, about(model, action))),
           confirm: action == .stopHere ? "End this job? What is done stays done." : nil,
-          afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
+          afterAnswer: (model.code == filesChanged && [.undo, .undoAll].contains(action))
+            || (model.code == whoTried && action == .undo))
       }
     }
+  }
+
+  private static func about(_ model: NoticeCard, _ action: NoticeAction) -> JSONObject {
+    guard model.code == whoTried, action != .ack, let id = model.opens?.id else { return [:] }
+    return ["about": .string(id)]
   }
 
   /// One tap signs all that stands in the way of the work. The button names one amount, and the sheet each of several.

@@ -22,6 +22,9 @@ async function runPlain(
 ): ReturnType<SandboxRunner['run']> {
   const began = performance.now();
   const output = join(job.folder, 'output');
+  await job.beforeStart?.();
+  if (signal.aborted || job.stopping?.aborted === true)
+    return { status: 'cancelled', output, durationMs: 0, used: { memoryBytes: 0, cpuMs: 0 } };
   const file = openSync(output, 'w');
   try {
     const env = { ...job.env, PATH: `${job.env['PATH'] ?? ''}:${dirname(process.execPath)}` };
@@ -35,7 +38,10 @@ async function runPlain(
       },
     });
     child.stdin?.on('error', () => undefined);
-    child.stdin?.end(job.input);
+    child.once('spawn', () => {
+      job.onStart?.();
+      child.stdin?.end(job.input);
+    });
     const [exitCode] = (await once(child, 'close')) as [number | null];
     const durationMs = performance.now() - began;
     return {

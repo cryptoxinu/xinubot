@@ -24,7 +24,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["phones"],
-      "properties": { "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 } }
+      "properties": {
+        "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 }
+      }
     },
     "LimitRaise": {
       "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
@@ -1302,6 +1304,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "rev",
         "isOn",
         "idleMinutes",
         "pausesStanding",
@@ -1311,6 +1314,7 @@
         "goesOn"
       ],
       "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
         "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 0 },
         "pausesStanding": { "type": "boolean" },
@@ -1401,7 +1405,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["block", "unblock", "revoke", "change_pin", "stop"]
+            "enum": ["block", "unblock", "i_know_them", "i_do_not_know_them", "revoke", "change_pin", "stop"]
           },
           "maxItems": 8
         }
@@ -1426,6 +1430,16 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "blocked": { "type": "boolean" }
+      }
+    },
+    "KnownRequest": {
+      "description": "Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "known"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "known": { "type": "boolean" }
       }
     },
     "FaceFailedRequest": {
@@ -8583,6 +8597,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/BlockRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /lock/attempts/{id}/known": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/KnownRequest" },
       "response": { "x-json": true }
     },
     "POST /pause": {
