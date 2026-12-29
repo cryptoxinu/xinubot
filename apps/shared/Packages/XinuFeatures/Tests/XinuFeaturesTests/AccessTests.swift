@@ -670,7 +670,10 @@ import XinuSync
     #expect(PlainPlace.site("https://shop.example/") == "shop.example")
     // What is not usual stays in sight.
     #expect(PlainPlace.site("http://shop.example") == "http://shop.example")
-    for odd in ["me@shop.example", "shop.example:8443", "xn--pple-43d.example"] {
+    for odd in [
+      "me@shop.example", "shop.example:8443", "xn--pple-43d.example", "shop.example/sign-in/",
+      "shop.example/?next=/",
+    ] {
       #expect(PlainPlace.site("https://\(odd)") == odd)
     }
     #expect(PlainPlace.folder("/Users/me/Documents/Taxes") == "Documents › Taxes")
