@@ -259,6 +259,8 @@ export interface StoredFacts extends EffectFacts {
 }
 
 export interface ProposedAction extends StoredFacts {
+  /** Static screen content for the order reader alone. It is not stored with the action. */
+  windowText?: string;
   runId: string;
   stepId: string;
   actionId?: string;

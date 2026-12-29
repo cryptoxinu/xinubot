@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { VmElement } from '@xinu/proto';
 import { type Seen, digestOf, outlineOf, saysLittle, under } from '../../../src/desk/sight.ts';
 import { weightIn } from '../../../src/desk/presses.ts';
+import { readSend } from '../../../src/tools/computer/send.ts';
 import { type ActArgs, keysIn, stepOf } from '../../../src/tools/computer/step.ts';
 import { TEXT_EDIT, thing } from '../../support/fake-guest.ts';
 
@@ -137,4 +138,35 @@ test('hands.drop: the drop control is identified even if another one moves into 
   const [drag] = acts({ step: 'drag', ref: '7.1', toRef: '7.3' });
   assert.equal(Reflect.get(drag!, 'toRef'), 3);
   assert.equal(stepOf(WINDOW, { step: 'click', x: 20, y: 15 }).target?.ref, 1);
+});
+
+test('hands.form: one form must account for every destination, attachment and filled field', () => {
+  const send = stepOf(WINDOW, { step: 'click', ref: '7.1' });
+  const { sight } = WINDOW;
+  const details = { kind: 'send' as const, what: 'Send', to: ['Anna'], text: 'Hello' };
+  const fields = [
+    thing('text', 'To:'),
+    thing('field', 'To', { value: 'Anna' }),
+    thing('field', 'Cc'),
+    thing('field', 'Subject', { value: 'Greetings' }),
+    thing('pop-up', 'From', { value: 'Work' }),
+    thing('text area', 'Body', { value: 'Hello' }),
+  ];
+  const form = { ...sight, elements: fields };
+  assert.deepEqual(readSend(sight, form, send, details), { subject: 'Greetings', from: 'Work' });
+  assert.equal(readSend(sight, { ...form, cut: true }, send, details), null);
+  assert.equal(readSend(sight, form, send, { ...details, account: 'Personal' }), null);
+  for (const extra of [
+    thing('row', 'Another recipient'),
+    thing('link', ''),
+    thing('image', 'another.pdf'),
+    thing('field', '', { value: 'unidentified' }),
+    thing('password field', 'Secret', { states: ['secret'] }),
+    thing('field', 'Bcc', { value: 'Anna' }),
+  ]) {
+    assert.equal(readSend(sight, { ...form, elements: [...fields, extra] }, send, details), null, extra.role);
+  }
+  // Neither the subject nor an earlier message proves the destination.
+  const noTo = [...fields.slice(2), thing('text', 'Greetings')];
+  assert.equal(readSend(sight, { ...form, elements: noTo }, send, { ...details, to: ['Greetings'] }), null);
 });

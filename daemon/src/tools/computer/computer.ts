@@ -20,6 +20,7 @@ import { nameInWorkspace } from '../files/parts.ts';
 import { requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
+import { readSend, type MailHeaders } from './send.ts';
 import { ACT, type ActArgs, type Outside, type Step, stepOf } from './step.ts';
 
 export const COMPUTER_TOOL = 'computer';
@@ -151,7 +152,9 @@ export function computerTool(p: ComputerToolParts): Tool {
       .filter((e) => !e.states.includes('secret'))
       .flatMap((e) => [e.value, ...(e.states.includes('editable') ? [] : [e.label])])
       .filter(Boolean);
-    const desktopRead = isOwnMac(idOf(space)) && matchesSend(seen, form, step, details);
+    const headers = isOwnMac(idOf(space)) ? readSend(seen, form, step, details) : null;
+    const desktopRead = headers !== null;
+    const from = headers?.from ?? account;
     const missing: string[] = [];
     if (
       kind === 'send' ||
@@ -161,10 +164,14 @@ export function computerTool(p: ComputerToolParts): Tool {
       text !== undefined ||
       attachments.length
     ) {
-      if (!account || !values.includes(account)) missing.push('the account');
+      if (!from || !values.includes(from)) missing.push('the account');
       if (!to.length || to.some((x) => !values.includes(x))) missing.push('the recipients');
       if (text === undefined || !values.includes(text) || form.cut) missing.push('the full contents');
-      if (args.outside?.attachments === undefined || form.cut || attachments.some((x) => !values.includes(x)))
+      if (
+        (!desktopRead && args.outside?.attachments === undefined) ||
+        form.cut ||
+        attachments.some((x) => !values.includes(x))
+      )
         missing.push('the files');
     }
     if (!desktopRead && kind === 'send' && isOwnMac(idOf(space)) && missing.length === 0)
@@ -173,7 +180,7 @@ export function computerTool(p: ComputerToolParts): Tool {
       view: viewOf(form),
       kind,
       ...(missing.length > 0 && form.picture !== undefined ? { screenPicture: form.picture } : {}),
-      ...(account === undefined ? {} : { from: account }),
+      ...(headers ?? (account === undefined ? {} : { from: account })),
       ...{ app: program, nodeId: idOf(space), recipients: to },
       ...(text === undefined ? {} : { text }),
       ...{ attachments, deletes: kind === 'delete' ? [what] : [], control: step.words.slice(0, 500) },
@@ -186,7 +193,7 @@ export function computerTool(p: ComputerToolParts): Tool {
         : []),
       `In ${app?.name ?? program}, ${JSON.stringify(window)}: ${what}`,
       `The step: ${step.words}`,
-      ...(account === undefined ? [] : [`From: ${account}`]),
+      ...(from === undefined ? [] : [`From: ${from}`]),
       ...(attachments.length === 0 ? [] : [`Files: ${attachments.join(', ')}`]),
       ...(to.length === 0 ? [] : [`To: ${to.join(', ')}`]),
       ...(text === undefined ? [] : [text]),
@@ -207,7 +214,16 @@ export function computerTool(p: ComputerToolParts): Tool {
       program,
       target,
       payload: new TextEncoder().encode(lines.join('\n')),
-      ...(desktopRead ? { desktopRead: true as const } : {}),
+      // Static labels and history come from the original look. They never prove a field in the live form.
+      ...(desktopRead
+        ? {
+            desktopRead: true as const,
+            windowText: seen.elements
+              .filter((e) => e.role === 'text' && !e.states.includes('secret'))
+              .map((e) => e.value ?? e.label)
+              .join('\n'),
+          }
+        : {}),
     };
   };
   const openingOf = (program: string, space: string): Commit => ({
@@ -218,9 +234,13 @@ export function computerTool(p: ComputerToolParts): Tool {
     },
     payload: new TextEncoder().encode(`Open ${program} in ${called} and use it for this task`),
   });
-  const factsOf = ({ program, target, payload, desktopRead }: Commit, space: string): ActionFacts => ({
+  const factsOf = (
+    { program, target, payload, desktopRead, windowText }: Commit,
+    space: string,
+  ): ActionFacts => ({
     ...(isOwnMac(idOf(space)) ? { asksEachTime: true as const } : {}),
     ...(desktopRead === true ? { desktopRead } : {}),
+    ...(windowText ? { windowText } : {}),
     ...{ subject: null, risks: ['desktop_commit'], machine: idOf(space), account: null, payload },
     ...{ target: target as unknown as JsonObject, apps: program === '' ? [] : [program] },
     // By the name that the program shows. The same words to the same person a second time are noticed by it.
@@ -551,52 +571,9 @@ export function computerTool(p: ComputerToolParts): Tool {
 interface Commit {
   desktopRead?: true;
   program: string;
-  target: DesktopCommit & { view?: string; from?: string; kind?: Weight; screenPicture?: string };
+  windowText?: string;
+  target: DesktopCommit & MailHeaders & { view?: string; kind?: Weight; screenPicture?: string };
   payload: Uint8Array;
-}
-
-// Each field counts once. An address in the message, a button label or a second, unaccounted-for
-// recipient cannot stand in for a readable destination. The owner reader judges the meaning of the fields.
-function matchesSend(seen: VmSight, form: VmSight, step: Step, details: Outside): boolean {
-  const { kind, to = [], text, account, attachments = [] } = details;
-  if (
-    kind !== 'send' ||
-    !step.isPress ||
-    !step.element?.label.trim() ||
-    form.cut ||
-    form.number !== seen.number ||
-    form.window !== seen.window ||
-    !form.app?.id.trim() ||
-    isGuarded(form.app.id) ||
-    !form.app.name.trim() ||
-    seen.app === undefined ||
-    form.app.id !== seen.app.id ||
-    form.app.name !== seen.app.name ||
-    !text?.trim() ||
-    !to.length ||
-    to.some((x) => !x.trim())
-  )
-    return false;
-  const fields = form.elements.filter((e) => e.role !== 'button');
-  if (fields.some((e) => e.states.includes('secret'))) return false;
-  const take = (value: string, roles: string[]): boolean => {
-    const index = fields.findIndex((e) => {
-      if (!roles.includes(e.role)) return false;
-      if (e.role === 'field' || e.role === 'text area' || e.states.includes('editable'))
-        return e.value === value;
-      return (e.value ?? e.label) === value;
-    });
-    if (index < 0) return false;
-    fields.splice(index, 1);
-    return true;
-  };
-  return (
-    take(text, ['text area', 'field']) &&
-    to.every((who) => take(who, ['field', 'combo box', 'row', 'link'])) &&
-    (account === undefined || take(account, ['field', 'pop-up', 'combo box'])) &&
-    attachments.every((file) => take(file, ['row', 'link', 'image'])) &&
-    fields.every((e) => e.states.includes('editable') && !e.value)
-  );
 }
 
 const SECRET =

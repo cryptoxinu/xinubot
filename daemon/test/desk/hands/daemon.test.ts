@@ -512,6 +512,10 @@ test('hands.recover: after an uncertain click the next outside call looks again 
 
 for (const how of [
   'ordered',
+  'mail with subject and sender',
+  'mail with Bcc',
+  'contradictory subject',
+  'chat with history',
   'different words',
   'different recipient',
   'unclear',
@@ -527,13 +531,26 @@ for (const how of [
       LOCK.open = wasOpen;
     });
     const outside = { kind: 'send', what: 'Send the message', to: ['Ilse Brandt'], text: TEXT };
+    const chat = how === 'chat with history';
+    const program = chat ? { ...MAIL, id: 'com.example.chat', name: 'Talk' } : MAIL;
+    const mail = how.startsWith('mail') || how === 'contradictory subject' || how === 'changed after reading';
+    const subject = how === 'contradictory subject' ? 'Meeting cancelled' : 'Meeting time';
+    const history = 'Yesterday we met at noon.';
     const questions: string[] = [];
     const x = await lab(t, [() => mac('see'), act('click', 'Send', { outside }), () => says('Checked.')], {
       order(body) {
         questions.push(body);
-        if (how === 'changed after reading') x.guest.front.things[1]!.value = 'Another draft';
+        const things = x.guest.front.things;
+        if (how === 'changed after reading')
+          things.find((e) => e.role === 'text area')!.value = 'Another draft';
+        if (chat) things.push(thing('text', 'A new message came in.'));
         const message = /id: (\S+) \(new\)/.exec(body)?.[1] ?? '';
-        const ordered = how === 'unclear' ? 'cannot_say' : how === 'different words' ? 'no' : 'yes';
+        const ordered =
+          how === 'unclear'
+            ? 'cannot_say'
+            : how === 'different words' || how === 'contradictory subject'
+              ? 'no'
+              : 'yes';
         return says(
           JSON.stringify({ ordered, message, receivers: ['Ilse Brandt'], time: 'now', is_set: false }),
         );
@@ -541,27 +558,52 @@ for (const how of [
     });
     const { d, guest } = x;
     writes(guest);
-    guest.front.app = MAIL;
-    guest.front.things[1]!.value = TEXT;
+    guest.front.app = program;
+    const things = guest.front.things;
+    things[1]!.value = TEXT;
+    if (mail) {
+      things.splice(
+        1,
+        0,
+        thing('text', 'To:'),
+        thing('field', 'Cc:'),
+        thing('field', 'Bcc:', how === 'mail with Bcc' ? { value: 'Someone else' } : {}),
+        thing('text', 'Subject:'),
+        thing('field', 'Subject:', { value: subject }),
+        thing('pop-up', 'From:', { value: 'Personal' }),
+      );
+    }
+    if (chat) {
+      guest.front.window = 'Talk with Ilse Brandt';
+      things.splice(0, 1, thing('link', 'Ilse Brandt'), thing('text', history), thing('text', 'Just now'));
+    }
     if (how === 'extra recipient') guest.front.things.push(thing('field', 'Cc', { value: 'Another person' }));
     if (how === 'wrong field') guest.front.things[0] = thing('button', 'Ilse Brandt');
     const app = new OpenApp(d.phone, () => d.host.clock.now());
     await app.open();
     const words = how === 'different words' ? 'We meet at noon.' : TEXT;
     const who = how === 'different recipient' ? 'Maria Berg' : 'Ilse Brandt';
-    const { runId } = await app.say(await d.thread(), `In Post send ${who} “${words}”`);
+    const { runId } = await app.say(await d.thread(), `In ${program.name} send ${who} “${words}”`);
     await reachesDesktop(x);
-    const went = how === 'ordered' || how === 'changed after reading';
+    const sent = how === 'ordered' || how === 'mail with subject and sender' || chat;
+    const went = sent || how === 'changed after reading';
     assert.equal(
       await d.settled(String(runId)),
       went ? 'succeeded' : 'needs_owner',
       d.lines.slice(-8).join(''),
     );
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, went ? 0 : 1);
-    assert.deepEqual(guest.steps, how === 'ordered' ? ['click Send'] : []);
-    assert.equal(questions.length, how === 'extra recipient' || how === 'wrong field' ? 0 : 1);
+    assert.deepEqual(guest.steps, sent ? ['click Send'] : []);
+    const unread = how === 'extra recipient' || how === 'wrong field' || how === 'mail with Bcc';
+    assert.equal(questions.length, unread ? 0 : 1);
     for (const body of questions) {
-      for (const actual of [MAIL.id, 'Ilse Brandt', TEXT]) assert.ok(body.includes(actual), actual);
+      for (const actual of [program.id, 'Ilse Brandt', TEXT]) assert.ok(body.includes(actual), actual);
+      if (mail) {
+        assert.ok(body.includes(`"subject":"${subject}"`));
+        assert.match(body, /"from":"Personal"/);
+        assert.ok(body.includes('Subject:'));
+      }
+      if (chat) assert.ok(body.includes(`<window_text>\n${history}`));
       assert.ok(!body.includes('screenPicture'));
     }
     if (went) {

@@ -349,6 +349,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
       ...{ now: c.now, zone: ownerZone(t) },
       ...{ tool: p.tool, operation: p.operation, target, deletes: deletes(asking) },
+      ...(p.desktopRead === true && p.windowText ? { windowText: p.windowText } : {}),
       people: people.map((address) => ({
         ...{ address, name: whom?.nameOf(address) ?? null },
         ...(isThere.has(address) ? { isThere: true as const } : {}),

@@ -10839,8 +10839,11 @@ opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wi
    One deadline covers the whole input. The guest reports how many characters went in.
 3. **What asks.** Sending, paying, deleting for good, signing in and agreeing to something in the owner's name carry
    `outside`. For a send, the guest reads the program, recipients and complete message in the form of the control.
-   When these match what the owner ordered in the open app, `ownerOrder` (R-708) lets it go. Otherwise one sheet
-   shows the program, step, recipients and words. It names anything unreadable and shows the window when available.
+   The reader sees the sender and subject by name. The bot may choose a subject the owner left open. Labels and
+   earlier messages are content only. An extra recipient or file, an unreadable or unknown filled field, a secret
+   or a cut form needs a sheet. When the send matches the order in the open app, `ownerOrder` (R-708) lets it go.
+   Otherwise one sheet shows the program, step, recipients and words. It names anything unreadable and shows the
+   window when available.
    The guest checks the same form again before sending, including the account and files.
    Without `outside`, only a step that could commit something goes to a small model, once. A step of weight or no
    answer in time brings up one sheet. Ordinary editing, focusing, menus, scrolling and switching tabs need no model.
