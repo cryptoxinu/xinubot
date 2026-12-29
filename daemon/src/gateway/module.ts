@@ -288,8 +288,12 @@ export function gatewayModule(o: {
       mountPlace(place);
       mountNotes(notes);
     },
-    /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
+    /**
+     * What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). What a part has
+     * still to take back comes before any part works.
+     */
     reconcile() {
+      host.store.tx((t) => newcomers.payTakingBack(t));
       offers.settle();
       devices.dropLate();
       return Promise.resolve();

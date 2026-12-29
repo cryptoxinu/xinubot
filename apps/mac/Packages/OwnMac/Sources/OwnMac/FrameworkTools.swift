@@ -6,8 +6,6 @@ import Virtualization
 
 /// Apple's image, its installer and the first start, all through the framework's public calls.
 @MainActor public final class FrameworkTools: MakingTools {
-  /// The length of the guest's disk, 50 GiB. It is a sparse file (R-222, L60 rule 5).
-  static let diskBytes = 53_687_091_200
   /// Of an image. The daemon keeps 27 GB free for it, and what it needs beyond that must not take the place of others.
   static let mostBytes = 30_000_000_000
   /// Seconds before a download is taken up again, longer each time.
@@ -25,12 +23,10 @@ import Virtualization
       (done: CheckedContinuation<AppleImage?, any Error>) in
       VZMacOSRestoreImage.fetchLatestSupported { result in
         done.resume(
-          with: result.map { image in
-            guard image.isSupported, let need = image.mostFeaturefulSupportedConfiguration else {
-              return nil
-            }
-            return AppleImage(
-              url: image.url, os: Self.words(image.operatingSystemVersion), needs: Self.least(need))
+          with: result.map { image -> AppleImage? in
+            AppleImage(
+              url: image.url, os: Self.words(image.operatingSystemVersion),
+              needs: Self.supported(image).map(Self.least))
           })
       }
     }
@@ -53,6 +49,16 @@ import Virtualization
     let os: String
   }
 
+  /// How this Mac runs the image. Nil: it does not, as the framework says of the image or of the Mac that it needs.
+  private nonisolated static func supported(
+    _ image: VZMacOSRestoreImage
+  ) -> VZMacOSConfigurationRequirements? {
+    guard image.isSupported, let need = image.mostFeaturefulSupportedConfiguration,
+      need.hardwareModel.isSupported
+    else { return nil }
+    return need
+  }
+
   private nonisolated static func least(_ need: VZMacOSConfigurationRequirements) -> GuestSize {
     GuestSize(
       memoryMb: need.minimumSupportedMemorySize >> 20,
@@ -64,9 +70,7 @@ import Virtualization
       VZMacOSRestoreImage.load(from: image) { result in
         done.resume(
           with: result.flatMap { image in
-            guard let need = image.mostFeaturefulSupportedConfiguration else {
-              return .failure(MakingFault.noImage)
-            }
+            guard let need = Self.supported(image) else { return .failure(MakingFault.refused) }
             return .success(
               Needs(
                 model: need.hardwareModel.dataRepresentation,
@@ -78,7 +82,7 @@ import Virtualization
   }
 
   public func install(
-    _ image: URL, into set: URL, size: GuestSize, _ percent: @escaping Percent
+    _ image: URL, into set: URL, size: GuestSize, diskBytes: Int, _ percent: @escaping Percent
   ) async throws -> String {
     // It reads the image with Apple's own check of it.
     let needs = try await needs(of: image)
@@ -95,7 +99,7 @@ import Virtualization
     _ = try VZMacAuxiliaryStorage(
       creatingStorageAt: set.appending(path: GuestFolder.startStorage), hardwareModel: model,
       options: [])
-    try Self.makeDisk(set.appending(path: GuestFolder.disk))
+    try Self.makeDisk(set.appending(path: GuestFolder.disk), diskBytes)
     let made = try FrameworkMachine(
       set: set, helper: nil, size: size,
       // How it ends the installer says.
@@ -104,12 +108,13 @@ import Virtualization
     return needs.os
   }
 
-  static func makeDisk(_ file: URL) throws {
+  /// A sparse file (R-222, L60 rule 5).
+  static func makeDisk(_ file: URL, _ bytes: Int) throws {
     let disk = open(
       file.path(percentEncoded: false), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
     guard disk >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     defer { close(disk) }
-    guard ftruncate(disk, off_t(diskBytes)) == 0 else {
+    guard ftruncate(disk, off_t(bytes)) == 0 else {
       throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
   }

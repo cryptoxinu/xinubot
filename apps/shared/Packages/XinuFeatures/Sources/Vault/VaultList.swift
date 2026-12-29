@@ -119,10 +119,15 @@ struct VaultRows: View {
             .padding(.top, Space.page)
         }
       } else if content.items.isEmpty {
-        nothing(
-          "Nothing in the vault yet",
-          "Passwords, cards and codes that you give a bot are kept here. You decide what bots may use."
-        )
+        if content.elsewhere > 0 || content.unseen != nil || content.notYours != nil {
+          nothing(
+            "Nothing to show here", "What is in your vault can’t be seen on this device.")
+        } else {
+          nothing(
+            "Nothing in the vault yet",
+            "Passwords, cards and codes that you give a bot are kept here. You decide what bots may use."
+          )
+        }
         Pill("Add something", id: "vault.first", action: add).frame(maxWidth: .infinity)
           .padding(.top, Space.page)
       } else if found.isEmpty {
@@ -137,6 +142,11 @@ struct VaultRows: View {
         }
       }
       if state == .read {
+        if search.isEmpty, content.elsewhere > 0 {
+          NoteLine(symbol: "eye.slash", text: Text(verbatim: Self.elsewhere(content.elsewhere)))
+            .padding(.horizontal, Space.page).padding(.top, Space.l)
+            .accessibilityIdentifier("vault.elsewhere")
+        }
         if let openers {
           page(
             "key.horizontal", "Who can open it", "Your devices and your recovery key",
@@ -151,6 +161,13 @@ struct VaultRows: View {
         }
       }
     }
+  }
+
+  /// Which device it is, and what the things are, stays there.
+  static func elsewhere(_ count: Int) -> String {
+    count == 1
+      ? "One more can be seen only on another of your devices. It came from a private chat there."
+      : "\(count) more can be seen only on another of your devices. They came from private chats there."
   }
 
   private func page(
@@ -247,6 +264,8 @@ struct VaultPlaceView: View {
             VaultAdd(workspace: workspace) {
               opened = $0
               isAdding = false
+            } review: {
+              stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
             }
           } else if let opened {
             VaultItemPage(id: opened, workspace: workspace, bots: roster.faces) {

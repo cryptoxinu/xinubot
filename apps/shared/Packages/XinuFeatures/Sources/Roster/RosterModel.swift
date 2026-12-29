@@ -171,7 +171,7 @@ public final class RosterModel {
 
   private static let order: [CardKind] = [
     .approval, .challenge, .signIn, .screenHelp, .question, .secretForm, .files, .draft, .reminder,
-    .digest, .proposal, .mandate, .errand, .grantRenewal, .notice,
+    .digest, .proposal, .mandate, .errand, .call, .grantRenewal, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count
@@ -304,6 +304,11 @@ public final class RosterModel {
       roster.pinned.removeAll { $0 == bot }
       if on { roster.pinned.append(bot) }
     }
+  }
+
+  func place(_ bot: Slug, at target: Slug) async {
+    guard canPlace(bot, at: target) else { return }
+    await change { $0.place(bot, at: target) }
   }
 
   func hide(_ bot: Slug, _ on: Bool) async {

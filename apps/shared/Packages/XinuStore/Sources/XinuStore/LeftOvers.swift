@@ -124,7 +124,7 @@ private func readLeftOvers(_ db: Database) throws -> [LeftOver] {
     LeftOver(source: .message($0.id), text: UnsentText($0.blocks), sentAt: $0.createdAt)
   }
   // A quick question has no talk yet, and its panel still shows it.
-  for thread in threads where !QuickQuestion.isOnlyHere(thread) {
+  for thread in threads where !QuickQuestion.isOnlyHere(thread) && !Dictated.isPlace(thread) {
     let text = try composer(thread, db).text
     if !text.isEmpty { left.append(LeftOver(source: .unsent(thread), text: text, sentAt: nil)) }
   }

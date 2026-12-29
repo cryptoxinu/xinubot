@@ -97,7 +97,10 @@ export function settleCards(t: Tx, clock: Clock): void {
   for (const { a, of } of wanting) {
     const told = a.connection?.told;
     if (told?.of === of) continue;
-    const body = { accountId: a.id, reason: reasonOn(of), name: nameOf(a), ...endOf(a, of) };
+    const body = {
+      ...{ accountId: a.id, reason: reasonOn(of), name: nameOf(a), of: 'connection' as const },
+      ...endOf(a, of),
+    };
     if (isOpen(t, told?.card ?? null)) {
       t.updateCard(told?.card ?? '', { body });
       tell(t, clock, a, of, told?.card ?? null);

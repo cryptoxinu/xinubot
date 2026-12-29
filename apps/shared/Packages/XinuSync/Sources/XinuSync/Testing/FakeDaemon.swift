@@ -121,6 +121,8 @@
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
+    /// The pages of sites at which the owner signs a bot in.
+    public var sites = FakeSites()
     /// It came back from a backup. While nobody has read this, no resume is taken.
     public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
@@ -921,6 +923,8 @@
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
+      case _ where Self.isOfSites(method, words):
+        return try answerSites(method, words, fields, device)
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
@@ -1129,6 +1133,7 @@
       where words == ["trackers", "work", "company-metrics", "records"]:
         let request = try read(TrackerEditRequest.self, body)
         return try decideFigure(request.op, by: device)
+      case ("calls", "sign"): return try signCall(words[1], fields, device)
       case ("trackers", "records") where words.count == 4:
         return try editTracker(words, read(TrackerEditRequest.self, body).op)
       case ("records", "undo"):
@@ -1221,6 +1226,10 @@
           let done = try byHand(card, draft, answer, device)
         {
           return done
+        }
+        if case .signIn(let ask) = card.body, ask.of == .site {
+          answered(site: card, fields["answer"], by: device)
+          break
         }
         try answered(card, fields["answer"], device)
       case ("cards", "notify"):
@@ -1375,6 +1384,17 @@
         }
         try room.rekey(signed)
         append(.vaultOpeners(VaultOpeners(change: .newKey)), in: nil)
+      case ("vault", "show"):
+        guard case .vaultShow(let signed) = try owner(fields, [.vaultShow], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try showUnseen(signed)
+      case ("vault", "throw-away"):
+        let said = try read(VaultThrowAwayRequest.self, body)
+        guard
+          VaultUnseen(items: said.items, digest: said.digest) == FakeVault.counted(room.notYours)
+        else { throw refusal(.conflict) }
+        room.notYours = []
       case ("vault", "put-back") where chipped[words[2]] == nil:
         try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
         append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
@@ -1405,7 +1425,7 @@
           }
           resolve(id, by: device)
         }
-        if let words = request.words { say(words, chip, device, request.clientOpId) }
+        if let words = request.words, let chip { say(words, chip, device, request.clientOpId) }
         return try json(answer)
       case ("devices", "drop-approval"):
         let request = try read(DropApprovalRequest.self, body)
