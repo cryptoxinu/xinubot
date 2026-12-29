@@ -25,7 +25,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
 import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
-import { cloudFilesModule } from './connections/files/module.ts';
+import { GOOGLE_PICKED, cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
@@ -134,7 +134,7 @@ export const modules = (o: {
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
   /** Only a test gives it: the services that the build knows, and where our own document is published. */
-  connections?: { directory?: unknown; document?: string };
+  connections?: { directory?: unknown; document?: string; googlePicked?: true };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
   /** Only a test gives it: what is known of the things outside that end one day. */
@@ -242,6 +242,7 @@ export const modules = (o: {
           {
             module: cloudFilesModule({
               ...{ folder: o.dir.root },
+              ...((o.connections?.googlePicked ?? GOOGLE_PICKED.open) && { picks: true }),
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
