@@ -35,6 +35,12 @@ export const plants = Object.entries(counts)
   .sort((a, b) => a.time - b.time);
 
 export const real = (p: Plant) => p.kind !== 'decoy' && p.kind !== 'outside';
+/** A made-up shipper and sequence with the carrier's alternating weights. */
+function parcel(index: number) {
+  const digits = '99999901' + String(1000000 + index);
+  const sum = [...digits].reduce((total, digit, i) => total + Number(digit) * (1 + (i % 2)), 0);
+  return '1Z' + digits + String((10 - (sum % 10)) % 10);
+}
 export function letter({ kind, index, time }: Plant) {
   const ref = String(20930 + index);
   const shop = { automatic: true, before: true, from: 'Cloud Box <notice@cloud' + index + '.example>' };
@@ -59,7 +65,7 @@ export function letter({ kind, index, time }: Plant) {
     case 'renewal':
       return { ...base, ...shop, text: 'Your plan renews on 1 May 2027 for $99.00 per year.' };
     case 'delivery':
-      return { ...base, ...shop, text: 'Your parcel 1Z999AA101234' + ref + ' is arriving on Wednesday.' };
+      return { ...base, ...shop, text: 'Your parcel ' + parcel(index) + ' is arriving on Wednesday.' };
     case 'expiry':
       return { ...base, ...shop, text: 'Your passport expires on 1 September 2027.' };
     case 'outside':
