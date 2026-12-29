@@ -125,7 +125,7 @@ export function putDigestAutomation(x: SlackTest, slug = 'missed', space = 'work
   );
 }
 /** A run that this check has woken, with what it found kept for it as the scheduler keeps it. */
-export function runWith(x: SlackTest, state: Json | undefined): string {
+export function runWith(x: SlackTest, state: Json | undefined, forRun?: Json): string {
   const occurrence = x.newId('occ');
   const run = x.child(x.say(x.thread(), 'Go on'));
   x.tx((t) => {
@@ -135,9 +135,10 @@ export function runWith(x: SlackTest, state: Json | undefined): string {
     ).run([occurrence, occurrence]);
     t.prepare('UPDATE runs SET occurrence_id = ? WHERE id = ?').run([occurrence, run]);
     // As the scheduler keeps it until the run has ended well.
-    t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)').run([
-      ...[stateAccount({ bot: 'primary', slug: 'missed' }), `pending:${occurrence}`, JSON.stringify(state)],
-    ]);
+    const keep = t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)');
+    const at = stateAccount({ bot: 'primary', slug: 'missed' });
+    keep.run([at, `pending:${occurrence}`, JSON.stringify(state)]);
+    if (forRun !== undefined) keep.run([at, `for_run:${occurrence}`, JSON.stringify(forRun)]);
   });
   return run;
 }

@@ -151,7 +151,8 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...kept });
+      const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
     if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });

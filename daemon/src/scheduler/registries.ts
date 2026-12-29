@@ -33,6 +33,11 @@ export interface GateOutput {
   isAll?: true;
   /** Of a script at most 64 KB, of a check of ours at most 1 MB. */
   state?: Json;
+  /**
+   * Of a check of ours: what its run reads of it, and nobody after that. It goes when the run is over. One of more than 1 MB
+   * is not kept, so whoever reads it finds it out anew.
+   */
+  forRun?: Json;
   /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
   labels?: Labels;
 }

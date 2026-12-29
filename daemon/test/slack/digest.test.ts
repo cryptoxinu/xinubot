@@ -240,6 +240,48 @@ test('digest.crash: the digest of a run is there again after the daemon was kill
   );
 });
 
+test('digest.kept: after a restart a run has its digest without reading a room again, and a room that was left is not in it', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('D0DANA', DANA, 'Where is the key?');
+  x.there.say('C0TEAM', KIM, '<@U0SAM> What about the offer?');
+  const { state, forRun } = await unread(x, account);
+  const run = runWith(x, state, forRun);
+  const before = await x.soon(x.slackPort.unread.read(run, idOf(state)));
+  await x.restart();
+  await x.f.host?.need('slack');
+  const port = x.port('slack');
+  const from = x.there.asked.length;
+  assert.deepEqual(await x.soon(port.unread.read(run, idOf(state))), before);
+  const card = await x.soon(port.unread.checked(run, cardOf([])));
+  assert.ok(card?.items.some((i) => i.source.ref.startsWith(`${account}/D0DANA/`)));
+  const read = () =>
+    x.there.asked.slice(from).filter((a) => /^conversations\.(?:history|replies)$/.test(a.method));
+  assert.deepEqual(read(), []);
+
+  const left = () =>
+    x.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'for_run:*'").all()).length;
+  assert.equal(left(), 1);
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA];
+  const { digest } = await x.soon(port.unread.read(run, idOf(state)));
+  assert.deepEqual([digest.threads.map((th) => th.channelId), digest.unreadable], [['D0DANA'], [room.id]]);
+  assert.equal(left(), 0, 'nothing of what was written there stays');
+});
+
+test('digest.forget: with the account goes what a run has of it', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('D0DANA', DANA, 'Where is the key?');
+  const { state, forRun } = await unread(x, account);
+  runWith(x, state, forRun);
+  const words = () =>
+    x.read((r) => r.prepare("SELECT 1 AS n FROM cursors WHERE position LIKE '%Where is the key%'").all()).length;
+  assert.equal(words(), 1);
+  x.tx((tx) => {
+    x.slackPort.unread.forget(tx, account);
+  });
+  assert.equal(words(), 0);
+});
+
 test('digest.gate: a check of another space, of no account or of a wrong conversation is refused in words', async (t) => {
   const { x, account } = await ready(t);
   putDigestAutomation(x, 'elsewhere', 'personal');
