@@ -58,6 +58,14 @@ export function mediaSaid(text: string, view: HouseView, speakers: ReadonlySet<s
       found.push({ wish, place: place.parts, isEverywhere: place.isEverywhere, isLoose: false });
     }
   }
+  // "Set the volume in the kitchen to 80": the place stands before the number.
+  for (let at = 1; found.length === 0 && at < words.length - 1; at++)
+    for (let end = at + 1; end < words.length; end++) {
+      const place = placeOf(words.slice(at, end), names, l, speakers);
+      const wish = place === null ? null : volumeOf([...words.slice(0, at), ...words.slice(end)], l);
+      if (place === null || wish === null || place.isBare) continue;
+      found.push({ wish, place: place.parts, isEverywhere: place.isEverywhere, isLoose: false });
+    }
   // Of two readings the one that takes the longer name for a place comes first, and they mostly mean the same.
   const ways = new Set(found.map((f) => JSON.stringify(f)));
   return ways.size === 1 ? (found[0] ?? null) : null;

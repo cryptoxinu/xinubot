@@ -36,6 +36,8 @@ export interface Firing {
   dueAt?: number;
   /** It is over before it began, for this reason: it gets its row and no work. */
   over?: string;
+  /** It stands for itself, whatever waits: what the owner typed is one entry, and the next one is another. */
+  alone?: true;
 }
 export type Fired = 'created' | 'folded' | 'repeat' | 'skipped';
 

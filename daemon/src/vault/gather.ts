@@ -1,4 +1,5 @@
 import { LINK, isPasswordWord } from './cues.ts';
+import { edgeOf, isTwofold, shorter } from './edges.ts';
 import { spokenDigits } from './forms.ts';
 import { type Found, type FoundBy, type Kind, KINDS, isSecretField } from './kinds.ts';
 import { MOST_FINDS, limited } from './limit.ts';
@@ -23,8 +24,10 @@ export interface Gathered {
   person?: string;
   /** The item that this puts right, or a piece of which it is. */
   corrects?: string;
-  /** Several words without quotes: `password` may be too long, or `longer` beside it the right one. */
+  /** Nobody can say where it begins or ends: its own field has the shorter reading, and `longer` the other one. */
   isDoubtful?: true;
+  /** By what the longer one of two readings is more: signs at its end, or anything else. */
+  edge?: 'sign' | 'words';
   /** What could be a value and waits for somebody who reads it. It is no thing, and compared with none. */
   isHeld?: true;
   /** Other people's words gave it, so it replaces nothing by itself (R-529). */
@@ -42,7 +45,7 @@ interface Piece extends Place {
   by: FoundBy;
   doubt?: NonNullable<Found['doubt']>;
 }
-/** The longer reading of a password in words, beside the shorter one in `password`. It is tried after it. */
+/** The longer reading of a value in doubt, beside the shorter one in its own field. It is tried after it. */
 export const LONGER = 'longer';
 
 /** The name of what waits for the reader, or was never read. */
@@ -107,10 +110,13 @@ function things(pieces: readonly Piece[], kept: (p: Piece) => string): Gathered[
     const full =
       open?.fields.some((f) => f.name === name || (name === 'user' && f.name === 'password')) ?? true;
     const { doubt } = p;
-    const fields = [
-      { ...place, end: doubt?.first === undefined ? end : start + doubt.first, name, secret: isSecret },
-    ];
-    if (doubt?.first !== undefined) fields.push({ ...place, name: LONGER, secret: true });
+    const isTwo = isTwofold(doubt);
+    const short = {
+      start: start + (doubt?.skip ?? 0),
+      end: doubt?.first === undefined ? end : start + doubt.first,
+    };
+    const fields = [{ ...place, ...short, name, secret: isSecret }];
+    if (isTwo) fields.push({ ...place, name: LONGER, secret: true });
     let mine = open;
     if (mine !== undefined && (!full || isList(kind, name))) {
       mine.fields.push(...fields);
@@ -121,10 +127,11 @@ function things(pieces: readonly Piece[], kept: (p: Piece) => string): Gathered[
       lastOf.set(kind, mine);
     }
     if (doubt !== undefined) mine.isDoubtful = true;
+    if (doubt !== undefined && isTwo) mine.edge = mine.edge === 'words' ? 'words' : edgeOf(value, doubt);
     if (!isSecret) continue;
     byValue.set(value, mine);
     // Once more in its shorter reading, it is the same thing as well.
-    if (doubt?.first !== undefined) byValue.set(value.slice(0, doubt.first), mine);
+    if (doubt !== undefined && isTwo) byValue.set(shorter(value, doubt), mine);
   }
   return out;
 }
@@ -381,7 +388,7 @@ function repeats(texts: readonly string[], pieces: readonly Piece[]): Piece[] {
     if (!isSecretField(p.kind, p.field) || value.length < SHORTEST_REPEAT || isPlain(value)) continue;
     if (!values.has(value)) values.set(value, p);
     const { doubt, ...plain } = p;
-    const short = value.slice(0, doubt?.first ?? 0);
+    const short = doubt !== undefined && isTwofold(doubt) ? shorter(value, doubt) : '';
     if (short.length >= SHORTEST_REPEAT && !isPlain(short) && !values.has(short)) values.set(short, plain);
   }
   return texts.flatMap((text, block) => {

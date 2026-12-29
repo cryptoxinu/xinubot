@@ -176,7 +176,8 @@ const KEPT_SECRET: Rows = {
     [[bot('Which password should I save for the guest network?')], 'come on in', 'come on in'],
     [[bot('What is the PIN?')], '0420', '0420'],
     [[bot('And what do you say when the alarm company calls?')], 'blue heron', 'blue heron'],
-    [[bot('What is your member number at the pool?')], '30 118', '30 118'],
+    // It counted as a secret until December 28: the number of a member opens nothing by itself.
+    [[bot('What is your member number at the pool?')], '30 118'],
     [
       ['save the login for the parking app', bot('What is the password?')],
       'same as my dogs name, waffles',
@@ -244,7 +245,8 @@ const KEPT_SECRET: Rows = {
     [[], `set ${TOKEN_A} in the script and run it`, TOKEN_A],
     [[], j('passport is L8', '940 2217 valid until 2031'), j('L8', '940 2217')],
     [[], 'the giftcard for the bookshop says 6060 7714 2093', '6060 7714 2093'],
-    [[], 'airline number for the miles is SK 771 402 9', 'SK 771 402 9'],
+    // It counted as a secret until December 28: the number of a member opens nothing by itself.
+    [[], 'airline number for the miles is SK 771 402 9'],
     [
       [],
       'From: Lindgren Rentals\nDear guest,\nyour apartment is ready from 15:00. The key safe left of the door opens with 2094. Breakfast is served until 10:30.\nKind regards',
@@ -519,7 +521,8 @@ const STUDY_SECRET: Rows = {
     ],
     [[bot('Was ist das Passwort für den Drucker?')], 'Tintenfisch', 'Tintenfisch'],
     [[bot('What do I have to say at the door?')], 'open sesame', 'open sesame'],
-    [[bot('What is the membership number?')], '7741 20', '7741 20'],
+    // It counted as a secret until December 28: the number of a member opens nothing by itself.
+    [[bot('What is the membership number?')], '7741 20'],
     [['i want you to remember my locker code', bot('Sure. What is it?')], '20 4 16', '20 4 16'],
     [
       [bot('What is the passphrase of the key?')],
