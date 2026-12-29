@@ -21,6 +21,8 @@ export function attended(o: {
   const tools: string[] = [];
   const prompts: string[] = [];
   const account = accountId('');
+  // The initial loopback provider already has a cached catalogue keyed by provider and account.
+  const slug = 'claude-plan';
   let sweep: (() => Promise<void>) | undefined;
   const transport: SubscriptionTransport = {
     open(options) {
@@ -47,7 +49,7 @@ export function attended(o: {
         dataDir: root,
         loginRoot: o.loginRoot,
         transport,
-        subscriptionProvider: 'fake',
+        subscriptionProvider: slug,
         ...(o.executable ? { executable: o.executable } : {}),
         baseEnv: { PATH: process.env['PATH'], HOME: root, TMPDIR: process.env['TMPDIR'] },
       });
@@ -66,7 +68,7 @@ export function attended(o: {
       await (sweep ?? assert.fail('plan was not started'))();
       const model =
         modelsOfPlan(SHIPPED, 'claude').find((m) => m.id === o.model) ?? assert.fail('unknown plan model');
-      const provider = { slug: 'fake', kind: 'plan_login', runtime: 'claude', models: [model] };
+      const provider = { slug, kind: 'plan_login', runtime: 'claude', models: [model] };
       d.store.tx((tx) =>
         tx
           .prepare('UPDATE accounts SET config = ? WHERE id = ?')
@@ -77,7 +79,7 @@ export function attended(o: {
       assert.equal(door.signIn(account).step, 'signed_in');
       const at = d.host.clock.now();
       const value = {
-        slug: 'fake',
+        slug,
         kind: 'model',
         dataClasses: ['public', 'personal'],
         trains: 'no',
@@ -85,12 +87,12 @@ export function attended(o: {
         profiles: { [account]: true },
         billing: { plan: true, overage: false, account, at },
       };
-      d.store.tx((tx) => signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at }));
+      d.store.tx((tx) => signed(tx, { kind: 'provider_entry', key: 'personal/' + slug, value, at }));
       assert.equal(signedBilling(() => d.store)(account).planOnly, true, 'No signed plan-only statement');
     },
     async choose(d: WholeDaemon, id: string) {
       // A fresh fixture starts with the native stand-in as its default. Pin this talk to the plan account alone.
-      const ref = { provider: 'fake', model: o.model, profile: account };
+      const ref = { provider: slug, model: o.model, profile: account };
       assert.equal(d.host.port('modelControl').runtimeOf(ref), 'claude');
       await d.phone.change('POST', '/models/choice', {
         role: 'talk',
