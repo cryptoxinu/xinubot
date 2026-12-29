@@ -214,7 +214,9 @@ export function sameInternet(web: FixtureWeb, folder: string): NodeJS.ProcessEnv
     const [address] = typeof found === 'function' ? found(1) : found;
     return [...web.net.places].flatMap(([place, here]) => {
       const [at, port] = place.split(':');
-      return at === address && port !== undefined ? [[name, at, Number(port), here]] : [];
+      // The names of the examples are known there. Every other one that lies at the site itself is told.
+      const isTold = port !== undefined || !/(^|\.)example\.(com|org|net)$/.test(name);
+      return at === address && isTold ? [[name, at, Number(port ?? 443), here]] : [];
     });
   });
   way.search = new URLSearchParams({

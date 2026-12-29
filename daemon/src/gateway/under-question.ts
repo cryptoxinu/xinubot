@@ -57,6 +57,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
+  'POST /accounts/{id}/x-looked': 'refused',
   'POST /grants/{id}/revoke': 'named',
   // Nothing of it could be put back: to open a folder again takes the owner's signature.
   'POST /folders/{id}/close': 'refused',
@@ -117,6 +118,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/edge': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',

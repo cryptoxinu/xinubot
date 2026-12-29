@@ -305,6 +305,8 @@ public final class Stage {
   public var page: CardId?
   /// The same for a screen that is no card.
   public var pageSurface: SurfaceRoute?
+  /// A kept view opened from a screen. It gets the same place as from Home.
+  public var pageView: ViewId?
   /// A rule to change. The shell of the app takes it from here and gives it a place.
   public var rule: RuleAsk?
   public var link: LinkPrompt?
@@ -398,7 +400,9 @@ public final class Stage {
     case .openAtHome(let opening):
       if let card { try await host.open(opening, for: card.id) }
     case .openInMessages(let rev):
-      if let card { try await openInMessages(card, rev: rev) }
+      if let card { try await open(card, rev: rev, in: .messages) }
+    case .openOnX(let rev):
+      if let card { try await open(card, rev: rev, in: .x) }
     case .copy(let words):
       Compat.copy(words)
       done = DoneLine("Copied")

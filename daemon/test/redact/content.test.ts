@@ -146,3 +146,11 @@ test('content.house: the descriptions of a proposed rule are read but its versio
     version: 3,
   });
 });
+
+test('content.x: a picture description is read while its origin stays', () => {
+  const picture = { xPicture: { description: 'The garden gate', madeWithAi: true } };
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  assert.deepEqual(inContent(picture, visitor), {
+    xPicture: { description: 'GONE', madeWithAi: true },
+  });
+});

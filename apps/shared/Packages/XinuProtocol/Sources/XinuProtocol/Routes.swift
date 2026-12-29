@@ -2493,18 +2493,20 @@ public struct ViewActRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+/// Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits.
 public struct ViewActAnswer: Codable, Sendable, Equatable {
   public var messageId: MessageId?
   public var runId: RunId?
   public var seq: Int?
   public var held: ViewHeld?
+  public var fired: String?
 
-  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil, fired: String? = nil) {
     self.messageId = messageId
     self.runId = runId
     self.seq = seq
     self.held = held
+    self.fired = fired
   }
 }
 
@@ -2630,16 +2632,100 @@ public struct CardNotifyAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.
+/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name.
 public struct HandoffAnswer: Codable, Sendable, Equatable {
   public var id: String
   public var participants: [String]
   public var text: String
+  public var url: String?
 
-  public init(id: String, participants: [String], text: String) {
+  public init(id: String, participants: [String], text: String, url: String? = nil) {
     self.id = id
     self.participants = participants
     self.text = text
+    self.url = url
+  }
+}
+
+/// Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already.
+public struct XLookedRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var right: XLookedRight?
+
+  public init(clientOpId: ClientOpId, right: XLookedRight? = nil) {
+    self.clientOpId = clientOpId
+    self.right = right
+  }
+}
+
+public struct XLookedRight: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var there: [DraftId]
+  public var revs: [Int]?
+  public var reviewId: String?
+
+  public init(epoch: Int, there: [DraftId], revs: [Int]? = nil, reviewId: String? = nil) {
+    self.epoch = epoch
+    self.there = there
+    self.revs = revs
+    self.reviewId = reviewId
+  }
+}
+
+public struct XNewestPost: Codable, Sendable, Equatable {
+  public var postId: String
+  public var text: String
+  public var at: Millis?
+  public var url: String
+  public var replyToPostId: String?
+
+  public init(postId: String, text: String, at: Millis? = nil, url: String, replyToPostId: String? = nil) {
+    self.postId = postId
+    self.text = text
+    self.at = at
+    self.url = url
+    self.replyToPostId = replyToPostId
+  }
+}
+
+public struct XOpenDraft: Codable, Sendable, Equatable {
+  public var draftId: DraftId
+  public var rev: Int?
+  public var text: String
+  public var at: Millis
+  public var replyTo: XReplyTo?
+  public var edits: String?
+  public var newPost: Bool?
+
+  public init(draftId: DraftId, rev: Int? = nil, text: String, at: Millis, replyTo: XReplyTo? = nil, edits: String? = nil, newPost: Bool? = nil) {
+    self.draftId = draftId
+    self.rev = rev
+    self.text = text
+    self.at = at
+    self.replyTo = replyTo
+    self.edits = edits
+    self.newPost = newPost
+  }
+}
+
+/// `posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`.
+public struct XLookedAnswer: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var looked: Bool
+  public var posts: [XNewestPost]?
+  public var why: String?
+  public var drafts: [XOpenDraft]
+  public var url: String
+  public var reviewId: String?
+
+  public init(epoch: Int, looked: Bool, posts: [XNewestPost]? = nil, why: String? = nil, drafts: [XOpenDraft], url: String, reviewId: String? = nil) {
+    self.epoch = epoch
+    self.looked = looked
+    self.posts = posts
+    self.why = why
+    self.drafts = drafts
+    self.url = url
+    self.reviewId = reviewId
   }
 }
 
@@ -2678,8 +2764,9 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var warnings: [String]?
   public var facts: [DraftFact]?
   public var grant: GrantBody?
+  public var series: PreparedSeries?
 
-  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, facts: [DraftFact]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, facts: [DraftFact]? = nil, grant: GrantBody? = nil, series: PreparedSeries? = nil) {
     self.actionId = actionId
     self.content = content
     self.text = text
@@ -2698,6 +2785,32 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.warnings = warnings
     self.facts = facts
     self.grant = grant
+    self.series = series
+  }
+}
+
+public struct PreparedPart: Codable, Sendable, Equatable {
+  public var actionId: ActionId
+  public var content: ActionContent
+  public var text: String
+  public var digest: String
+
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String) {
+    self.actionId = actionId
+    self.content = content
+    self.text = text
+    self.digest = digest
+  }
+}
+
+/// Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first.
+public struct PreparedSeries: Codable, Sendable, Equatable {
+  public var seriesId: String
+  public var members: [PreparedPart]
+
+  public init(seriesId: String, members: [PreparedPart]) {
+    self.seriesId = seriesId
+    self.members = members
   }
 }
 
@@ -6353,6 +6466,42 @@ public struct SystemBook: Codable, Sendable, Equatable {
   }
 }
 
+/// A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back.
+public struct SystemPagePlace: Codable, Sendable, Equatable {
+  public var name: String
+  public var title: String
+  public var step: String
+  public var viewId: ViewId?
+  public var removed: Bool?
+  public var writtenAt: Millis?
+
+  public init(name: String, title: String, step: String, viewId: ViewId? = nil, removed: Bool? = nil, writtenAt: Millis? = nil) {
+    self.name = name
+    self.title = title
+    self.step = step
+    self.viewId = viewId
+    self.removed = removed
+    self.writtenAt = writtenAt
+  }
+}
+
+/// One page as the version in force has drawn it last.
+public struct SystemPage: Codable, Sendable, Equatable {
+  public var name: String
+  public var title: String
+  public var digest: Sha256
+  public var writtenAt: Millis?
+  public var view: KitView?
+
+  public init(name: String, title: String, digest: Sha256, writtenAt: Millis? = nil, view: KitView? = nil) {
+    self.name = name
+    self.title = title
+    self.digest = digest
+    self.writtenAt = writtenAt
+    self.view = view
+  }
+}
+
 /// A system that a bot has built (L41).
 public struct SystemView: Codable, Sendable, Equatable {
   public var bot: Slug
@@ -6370,11 +6519,13 @@ public struct SystemView: Codable, Sendable, Equatable {
   public var inputs: [String]
   public var steps: [SystemStep]
   public var book: SystemBook?
+  public var pages: [SystemPagePlace]?
+  public var closedBooks: [SystemBook]?
   public var canRollBack: Bool
   public var threadId: ThreadId?
   public var removedAt: Millis?
 
-  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, pages: [SystemPagePlace]? = nil, closedBooks: [SystemBook]? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -6390,6 +6541,8 @@ public struct SystemView: Codable, Sendable, Equatable {
     self.inputs = inputs
     self.steps = steps
     self.book = book
+    self.pages = pages
+    self.closedBooks = closedBooks
     self.canRollBack = canRollBack
     self.threadId = threadId
     self.removedAt = removedAt
@@ -6556,10 +6709,12 @@ public struct SystemAnswer: Codable, Sendable, Equatable {
 public struct SystemStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
+  public var evenSo: Bool?
 
-  public init(clientOpId: ClientOpId, state: State) {
+  public init(clientOpId: ClientOpId, state: State, evenSo: Bool? = nil) {
     self.clientOpId = clientOpId
     self.state = state
+    self.evenSo = evenSo
   }
 
   public enum State: OpenEnum {
@@ -10628,6 +10783,58 @@ public struct VaultUseRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Which of the two readings of a value is right, for the value that this message or card gave. It holds no value, and can be said again the other way.
+public struct VaultEdgeRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+  public var reads: Reads
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil, reads: Reads) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+    self.reads = reads
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId, reads
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.reads = try values.decode(Reads.self, forKey: .reads)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+
+  public enum Reads: OpenEnum {
+    case shorter
+    case longer
+    case unknown(String)
+
+    public static let known: [Self] = [.shorter, .longer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "shorter": self = .shorter
+      case "longer": self = .longer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .shorter: "shorter"
+      case .longer: "longer"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
   public var runId: RunId?
 
@@ -12482,6 +12689,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/systems/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/steps/{step}/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/systems/{bot}/{slug}/pages/{page}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations/ready", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/automations/ready/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -12508,6 +12716,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/accounts/{id}/oauth/finish", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/accounts/{id}/reauth", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/accounts/{id}/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/x-looked", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "GET", path: "/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/models", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/prices", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -12573,6 +12782,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/use", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/edge", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/vault/items", auth: .device, approvalKey: nil, mutation: false, transient: false),

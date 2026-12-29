@@ -85,6 +85,16 @@
         "doubtful": {
           "type": "boolean",
           "description": "The password stood in words without quotes, so it may end sooner, or behind the words that were taken. A field `longer` holds the longer reading when there are two."
+        },
+        "edge": {
+          "type": "string",
+          "enum": ["sign", "words"],
+          "description": "There are two readings of the value, and by what the longer one is more: signs at its end, or words or signs around it."
+        },
+        "reads": {
+          "type": "string",
+          "enum": ["shorter", "longer"],
+          "description": "Which of the two the owner said is right. Then nothing is in doubt any more, and the other one is not tried."
         }
       }
     },

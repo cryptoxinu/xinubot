@@ -26,13 +26,13 @@ async function late(x: VaultLab, reader: FakeReader, thread: string, text: strin
 const kept = (x: VaultLab) => x.items().filter((i) => i.state !== 'removed');
 const HULU = 'my hulu one is marigold and lunch was great';
 
-test('reader.late: a message waits two seconds and no longer, and what is open stays back until it is read', async (t) => {
+test('reader.late: a message waits two seconds and no longer, and what looks like a secret stays back until it is read', async (t) => {
   const reader = new FakeReader();
   const x = await vaultLab(t, { reader });
   const thread = x.g.thread();
   const m = await late(x, reader, thread, HULU);
-  // What could be the value is no word that a model may read before somebody has looked.
-  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Held back]');
+  // The rest of the message is there from the start.
+  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Held back] and lunch was great');
   assert.deepEqual(
     kept(x).map((i) => i.title),
     ['Held back'],
@@ -42,7 +42,7 @@ test('reader.late: a message waits two seconds and no longer, and what is open s
   // Three seconds later the answer comes, and the message is what it had been in time.
   await x.g.clock.advance(3_000);
   m.answer('marigold');
-  await until('it is put right', () => x.text(m.messageId).includes('lunch'));
+  await until('it is put right', () => x.text(m.messageId).includes('[vault: Hulu]'));
   assert.equal(x.text(m.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
   await until('the item that was held is gone', () => kept(x)[0]?.title === 'Hulu');
   assert.deepEqual(
@@ -71,7 +71,7 @@ test('reader.late: without an answer the part stays in the vault, and one tap pu
   const m = await late(x, reader, x.g.thread(), HULU);
   m.answer(null);
   await x.g.clock.advance(10_000);
-  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Held back]');
+  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Held back] and lunch was great');
   const [item] = x.items();
   await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { messageId: m.messageId });
   assert.equal(x.text(m.messageId), HULU);
@@ -179,22 +179,24 @@ async function undo(x: VaultLab, title: string, messageId: string): Promise<void
   const item = kept(x).find((i) => i.title === title);
   await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { messageId });
 }
-/** Nobody would name it as a secret, and until it is read, nobody knows. */
+/** Nobody would name it as a secret, and only who reads it knows. */
 const BRICKS = 'is my netflix still on? i left 3300 on the desk for you';
 
-test('reader.late: without an answer only what is named as a secret stays held, and Undo has no limit (LC-4)', async (t) => {
+test('reader.late: what only may be a value goes on as it was written, and what is named as a secret stays held without a limit (LC-4)', async (t) => {
   const reader = new FakeReader();
   const x = await vaultLab(t, { reader });
   const thread = x.g.thread();
   const n = await late(x, reader, thread, BRICKS);
-  assert.match(x.text(n.messageId), /Held back/);
+  assert.equal(x.text(n.messageId), BRICKS);
+  assert.deepEqual(kept(x), []);
   n.answer(null);
-  await until('what is not named comes back', () => x.text(n.messageId) === BRICKS);
+  await x.g.clock.advance(1_000);
+  assert.equal(x.text(n.messageId), BRICKS);
 
   const h = await late(x, reader, thread, HULU);
   h.answer(null);
   await x.g.clock.advance(3 * 60 * 60_000);
-  assert.equal(x.text(h.messageId), 'my hulu one is [vault: Held back]');
+  assert.equal(x.text(h.messageId), 'my hulu one is [vault: Held back] and lunch was great');
   await undo(x, 'Held back', h.messageId);
   assert.equal(x.text(h.messageId), HULU);
   assert.deepEqual(kept(x), []);
@@ -225,7 +227,9 @@ test('reader.late: a daemon that ended meanwhile reads again what is held, or pu
   const x = await vaultLab(t, { reader });
   const thread = x.g.thread();
   const secret = await late(x, reader, thread, HULU);
-  const none = await late(x, reader, thread, BRICKS);
+  // The one before it is still being read, so this one waits for nobody.
+  const none = await x.say(thread, BRICKS);
+  assert.equal(x.text(none.messageId), BRICKS);
   await x.g.stop();
   reader.answer = ({ text }) => (text.includes('hulu') ? 'marigold' : 'NONE');
   await x.g.restart();
@@ -233,6 +237,25 @@ test('reader.late: a daemon that ended meanwhile reads again what is held, or pu
   assert.equal(x.text(secret.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
   assert.equal(x.text(none.messageId), BRICKS);
   assert.ok(!x.database().includes('marigold'));
+});
+
+test('reader.late: what went on in plain words is taken out when the answer comes, and the next message does not wait', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const text = 'is my netflix still on? the one for it goes 3300';
+  const m = await late(x, reader, thread, text);
+  assert.equal(x.text(m.messageId), text);
+  const next = await x.say(thread, 'the usual gate, is it open on sunday?');
+  assert.equal(x.text(next.messageId), 'the usual gate, is it open on sunday?');
+  m.answer('3300');
+  await until('it is out of the message', () => /goes \[vault: [^\]]+\]$/.test(x.text(m.messageId)));
+  assert.ok(!x.database().includes('3300'));
+  // From here on a message waits for its own answer again.
+  await until('the next one is settled', () => reader.asked.length === 2);
+  reader.answer = () => 'marigold';
+  const third = await x.say(thread, HULU);
+  assert.equal(x.text(third.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
 });
 
 test('reader.late: the owner has stopped the run, and no other one begins (LC-7)', async (t) => {

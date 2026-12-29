@@ -153,14 +153,6 @@ test('intake.order_behind: an order is no second secret, for code and for what t
     }
 });
 
-test('reader.places: words in the sentence after a new password wait for the reader, and no longer than it', () => {
-  const text = 'I have a new password for the shop. It is purple monkey dishwasher.';
-  const said = (how: 'late' | 'unread'): string[] =>
-    held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));
-  assert.ok(said('late').includes('purple monkey dishwasher'), said('late').join());
-  assert.deepEqual(said('unread'), []);
-});
-
 test('intake.next_sentence: the same in two messages', () => {
   const after = (before: string, text: string): string[] =>
     recognise(text, contextOf(before, [])).map((f) => text.slice(f.start, f.end));

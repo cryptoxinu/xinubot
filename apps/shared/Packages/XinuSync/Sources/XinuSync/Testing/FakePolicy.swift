@@ -30,6 +30,8 @@
       var selection: MandateOffer?
       let covers: [GrantSwitch]
       let earlier: [String]
+      /// Of a draft that goes out as several posts: one yes names them all, in their order.
+      var series: PreparedSeries?
 
       init(_ card: ApprovalCard, run: RunId?) {
         (runId, digest, epoch) = (run, sha256Hex(card.digestInput), card.epoch)
@@ -43,6 +45,7 @@
         (policyVersion, expiresAt) = (answer.policyVersion, answer.expiresAt)
         (choices, grant, covers) = (answer.choices, answer.grant, answer.covers)
         earlier = answer.earlier.map(\.id)
+        series = answer.series
       }
     }
 
@@ -72,6 +75,9 @@
       guard request.decision != .deny else { return nil }
       if request.decision == .task, offer.runId.map(isActive) != true {
         throw Refusal(.conflict, "the task has ended")
+      }
+      if let series = offer.series {
+        return try decide(series, offer, request, by: device, epoch: epoch, at: now)
       }
       guard let authority = request.authority, authority.kind == .approval,
         case .approval(let body)? = try? parseSignedBody(authority.body, expected: [.approval])
@@ -105,6 +111,29 @@
       else { throw Refusal(.approvalMismatch, "the grant is missing") }
       (minted.scope, minted.runId) = (.task, offer.runId)
       try take(signed, as: minted, covers: offer.covers, by: device, at: now)
+      return nil
+    }
+
+    /// As `#series` in `daemon/src/policy/decision.ts`: allowed once and as it is, or not at all.
+    private mutating func decide(
+      _ series: PreparedSeries, _ offer: Offer, _ request: DecisionRequest, by device: DeviceId,
+      epoch: Int, at now: Millis
+    ) throws -> MandateBody? {
+      guard request.decision == .once, request.grant == nil, request.selection == nil,
+        let authority = request.authority, authority.kind == .approval,
+        case .series(let body)? = try? parseSignedBody(
+          authority.body, expected: [.approvalSeries])
+      else { throw Refusal(.approvalMismatch, "no approval of a series") }
+      try check(authority.body, authority.signature, by: authority.keyId, of: device)
+      guard body.deviceId == device else { throw Refusal(.badSignature) }
+      let members = series.members.map { SeriesMember(actionId: $0.actionId, digest: $0.digest) }
+      guard body.seriesId == series.seriesId, body.members == members, body.epoch == offer.epoch,
+        body.policyVersion == offer.policyVersion, body.expiresAt <= offer.expiresAt,
+        Set(body.despite ?? []) == Set(offer.earlier)
+      else { throw Refusal(.approvalMismatch, "for another series") }
+      guard offer.epoch == epoch else { throw Refusal(.staleEpoch) }
+      guard body.expiresAt > now else { throw Refusal(.approvalExpired) }
+      try use(body.nonce)
       return nil
     }
 
