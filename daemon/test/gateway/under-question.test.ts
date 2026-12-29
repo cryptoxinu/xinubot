@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, RouteId } from '@xinu/proto';
+import { mountOrders } from '../../src/connectors/apple-messages/order-routes.ts';
+import type { Helper } from '../../src/helper/client.ts';
 import { WHILE_ASKED, type Way, wayOf } from '../../src/gateway/under-question.ts';
-import { ACK, cardOf, letIn, withThread } from '../support/newcomers.ts';
+import { ACK, NOT_ME, cardOf, inbox, letIn, withThread } from '../support/newcomers.ts';
 import { ALL } from '../support/routes.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 
@@ -43,6 +45,7 @@ test('under_question.table: each route that changes something has its way while 
     'POST /runtime/install/{runtime}',
   ]);
   for (const id of [
+    'POST /text-orders/{id}/sign',
     'POST /limits/raise',
     'POST /policy/confirm',
     'POST /mandates/pending',
@@ -122,4 +125,40 @@ test('under_question.deeds: what a device did meanwhile is noted without its wor
   assert.deepEqual(deeds(), []);
   await mac.change('POST', '/threads', { bot: 'primary', space: 'work' });
   assert.deepEqual(deeds(), []);
+});
+
+test('under_question.texts: a paused Mac can withdraw its own order while the owner is being asked', async (t) => {
+  const calls: unknown[] = [];
+  const p = await withThread(t, {
+    wire(h) {
+      const call = (method: string, params: unknown) => {
+        calls.push({ method, params });
+        return Promise.resolve({});
+      };
+      h.provide('helper', { call } as unknown as Helper);
+      mountOrders(h);
+    },
+  });
+  const mac = await letIn(p, p.phone, 'mac');
+  // A change of device status puts its order into 'ending' before Host has answered.
+  p.g.host.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO text_orders(id,work,revision,account,space,device_id,message_id,state,renewal,expires_at,created_at)
+       VALUES ('mine','scores',1,'a','work',?,'m','ending',0,1,0),('other','scores',1,'a','work',?,'n','ending',0,1,0)`,
+    ).run([mac.id, p.phone.id]);
+  });
+  await p.phone.change('POST', '/pause');
+  const path = '/text-orders/mine/revoke';
+  await assert.rejects(p.phone.change('POST', path), { code: 'not_found' });
+  await assert.rejects(mac.change('POST', path, {}, { epoch: 0 }), { code: 'stale_epoch' });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await mac.change('POST', path), { active: false });
+  assert.deepEqual(calls, [{ method: 'apple.messages.end_order', params: { orderId: 'mine', all: false } }]);
+  assert.deepEqual(p.g.rows('SELECT id, state FROM text_orders ORDER BY id'), [
+    { id: 'mine', state: 'ended' },
+    { id: 'other', state: 'ending' },
+  ]);
+  await p.phone.answer(cardOf(p, mac), NOT_ME);
+  assert.match(JSON.stringify(await inbox(p.phone)), /It stopped one text order/);
+  await assert.rejects(mac.change('POST', path), { code: 'device_revoked' });
 });

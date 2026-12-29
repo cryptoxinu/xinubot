@@ -253,3 +253,16 @@ test('texts.work: a routine keeps its signed day during renewal and a brake ends
   await x.revoke(order.orderId);
   assert.deepEqual(await x.read(), []);
 });
+
+test('texts.work: pending confirmation hides orders but the originating app can end both through the renewal', async (t) => {
+  const { x, pending } = await renewal(t);
+  x.p.tx((tx) => {
+    tx.prepare("UPDATE devices SET let_in_by='dev_other', vouched_at=NULL WHERE id=?").run([
+      x.p.phone.deviceId,
+    ]);
+  });
+  assert.deepEqual(await x.read(), []);
+  await assert.rejects(x.sign(pending), { code: 'not_found' });
+  assert.deepEqual(await x.revoke(pending.orderId), { active: false });
+  assert.deepEqual(x.calls, ['apple.messages.order', 'apple.messages.end_order', 'apple.messages.end_order']);
+});

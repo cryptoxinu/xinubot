@@ -23,20 +23,17 @@ import { routines } from './routine-orders.ts';
 const gone = (): never => {
   throw new XinuError('not_found', 'no such text order on this device');
 };
-function visible(r: Reader, c: CallContext): boolean {
-  return (
-    TEXT_WORK.open &&
-    c.epoch === epochOf(r) &&
-    (c.kind === 'mac' || c.kind === 'phone') &&
-    r
-      .prepare(
-        "SELECT 1 FROM devices WHERE id=? AND state='enrolled' AND is_owners=1 AND disowned_at IS NULL",
-      )
-      .get([c.deviceId]) !== undefined
-  );
+function allowed(r: Reader, c: CallContext, access: 'view' | 'revoke'): boolean {
+  if (c.epoch !== epochOf(r) || (c.kind !== 'mac' && c.kind !== 'phone')) return false;
+  const app = r
+    .prepare("SELECT is_owners FROM devices WHERE id=? AND state='enrolled' AND disowned_at IS NULL")
+    .get([c.deviceId]);
+  // Withdrawing an order by id gives nothing back, even when confirmation is still pending.
+  return app !== undefined && (access === 'revoke' || (TEXT_WORK.open && app['is_owners'] === 1));
 }
+
 export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList {
-  if (!visible(r, c)) return { orders: [] };
+  if (!allowed(r, c, 'view')) return { orders: [] };
   const orders = r
     .prepare(
       `SELECT state,body,renewal FROM text_orders WHERE device_id=? AND body IS NOT NULL
@@ -53,7 +50,7 @@ export function listOrders(r: Reader, c: CallContext, now: number): TextWorkList
 }
 
 function pending(r: Reader, c: CallContext, id: string, signed: SignedTextWork, now: number): TextWorkOrder {
-  if (!visible(r, c) || !isLockOn(r) || isPaused(r)) return gone();
+  if (!allowed(r, c, 'view') || !isLockOn(r) || isPaused(r)) return gone();
   const row = r
     .prepare(
       `SELECT x.body,k.pub FROM text_orders x JOIN approval_keys k ON k.device_id=x.device_id
@@ -77,11 +74,13 @@ function finish(t: Tx, id: string): void {
 }
 
 /** An end is durable before contacting Host. A failure is retried even after restart. */
-export async function retire(h: Host, work?: string): Promise<void> {
+async function retire(h: Host, only?: { work: string; deviceId: string }): Promise<void> {
   const ids = h.store.readTx((r) =>
     r
-      .prepare("SELECT id FROM text_orders WHERE state='ending' AND (?1 IS NULL OR work=?1)")
-      .all([work ?? null]),
+      .prepare(
+        "SELECT id FROM text_orders WHERE state='ending' AND (?1 IS NULL OR (work=?1 AND device_id=?2))",
+      )
+      .all([only?.work ?? null, only?.deviceId ?? null]),
   );
   for (const row of ids) {
     const orderId = String(row['id']);
@@ -138,23 +137,27 @@ export function mountOrders(h: Host): void {
   mount<RouteInput<Operation>, TextWorkResult>('POST /text-orders/{id}/revoke', {
     async prepare(q, c) {
       const work = h.store.tx((t) => {
-        if (!visible(t, c)) return gone();
+        if (!allowed(t, c, 'revoke')) return gone();
         const row = t
           .prepare('SELECT work FROM text_orders WHERE id=? AND device_id=?')
           .get([q.params['id'] ?? '', c.deviceId]);
         if (row === undefined) return gone();
         const key = String(row['work']);
-        t.prepare("UPDATE text_orders SET state='ending' WHERE work=? AND state<>'ended'").run([key]);
+        t.prepare(
+          "UPDATE text_orders SET state='ending' WHERE work=? AND device_id=? AND state<>'ended'",
+        ).run([key, c.deviceId]);
         return key;
       });
-      await retire(h, work);
+      await retire(h, { work, deviceId: c.deviceId });
       return work;
     },
     handle(t, _, c, work) {
       if (
-        !visible(t, c) ||
+        !allowed(t, c, 'revoke') ||
         typeof work !== 'string' ||
-        t.prepare("SELECT 1 FROM text_orders WHERE work=? AND state<>'ended'").get([work]) !== undefined
+        t
+          .prepare("SELECT 1 FROM text_orders WHERE work=? AND device_id=? AND state<>'ended'")
+          .get([work, c.deviceId]) !== undefined
       )
         throw new XinuError('conflict', 'Host has not confirmed the end of this order');
       return { status: 200, response: { active: false } };

@@ -43,6 +43,7 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
     all,
   );
   const ended = how('POST /grants/{id}/revoke').length;
+  const texts = how('POST /text-orders/{id}/revoke').length;
   const lessened = many(
     `SELECT count(*) AS n FROM mandates WHERE id IN (SELECT value FROM json_each(?1))
        AND device_id NOT IN (SELECT value FROM json_each(?2))`,
@@ -98,6 +99,7 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
       () =>
         `It ended ${count(ended, 'thing', 'things')} that you had allowed without asking. You are asked again.`,
     ),
+    ...said(texts, () => `It stopped ${count(texts, 'text order', 'text orders')} on that device.`),
     ...said(
       lessened,
       () =>
