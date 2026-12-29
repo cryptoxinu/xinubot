@@ -10797,7 +10797,7 @@ part has its switch, and the line beside the switch says what opens it: `VAULT_F
    gives no login to anybody, and is only in a build that is made with `XINU_TRANSFER=YES` for trial E12. Such a build is not
    given to anyone else before that trial has passed.
 
-*Tests:* `attach.sealed`, `attach.sealed_text`, `attach.plain_goes_on`, `scan.sealed_file`, `files.closed`, `sink.document`,
+*Tests:* `attach.sealed`, `attach.sealed_text`, `attach.all_or_none`, `attach.plain_goes_on`, `scan.sealed_file`, `files.closed`, `sink.document`,
 `sink.document_refused`, `show.on_device`, `read.only_chosen`, `read.asked`, `read.on_plan`, `read.switch`, `expiry.line`,
 `expiry.reads`, `import.same_item`, `import.a_row_that_fails`; in the apps `LoginsFileTests`, `BringOverTests`, `ScanTests`,
 `VaultTests` and `ShareEnvelopeTests`.

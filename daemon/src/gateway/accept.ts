@@ -105,9 +105,15 @@ export class OwnerWords {
       return taken;
     } catch (e) {
       looked?.release();
-      await this.#intake.undo(taken);
+      await this.#unseal(taken);
       throw e;
     }
+  }
+
+  /** What was sealed for a message that is not stored: of its words, and of each of its files. */
+  async #unseal(taken: Taken | undefined): Promise<void> {
+    await this.#intake.undo(taken);
+    for (const f of taken?.files ?? []) await this.#intake.undo(f.taken);
   }
 
   /** The files of a message, looked at before anything of it is stored. One with a secret in it goes into the vault. */
@@ -227,8 +233,7 @@ export class OwnerWords {
     if (e === undefined || this.retry(e, taken) === null) place?.done();
     this.#plans.get(taken)?.release();
     try {
-      await this.#intake.undo(taken);
-      for (const f of taken.files ?? []) await this.#intake.undo(f.taken);
+      await this.#unseal(taken);
     } catch (e) {
       place?.done();
       throw e;
