@@ -431,6 +431,8 @@ export class Outcomes {
     const wasHeldBack = e.state === 'cancelled' && e.reason === 'held';
     if (a.brief === true && OVER_RUN.includes(e.state) && !wasHeldBack) this.#morning(t, f, cards, sections);
     const results = a.brief === true ? 1 : cards.length;
+    // The owner has a card about this firing, also when code alone wrote it.
+    const isShown = isPlain || a.brief === true;
     switch (e.state) {
       case 'succeeded':
       case 'nothing_to_do':
@@ -453,13 +455,14 @@ export class Outcomes {
       case 'failed':
         if (e.reason === NO_MODEL) {
           const text = `“${a.name}” could not be done: no model has answered for a day. It is tried again at its next time.`;
-          if (s.failures === 0 && a.trigger.kind !== 'once') this.tell(t, s, 'automation_failed', text);
+          if (s.failures === 0 && a.trigger.kind !== 'once' && a.brief !== true)
+            this.tell(t, s, 'automation_failed', text);
         }
         return this.#badly(t, f, e.reason === '' ? e.state : e.reason, {
-          isTold: isPlain || e.reason === NO_MODEL,
+          isTold: isShown || e.reason === NO_MODEL,
         });
       case 'outcome_unknown':
-        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { mayAgain: false, isTold: isPlain });
+        return this.#badly(t, f, e.reason === '' ? e.state : e.reason, { mayAgain: false, isTold: isShown });
       case 'queued':
       case 'running':
       case 'needs_owner':
