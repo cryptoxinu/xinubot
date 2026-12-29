@@ -208,7 +208,10 @@ export class XSender implements Sender {
     const like = likeOf(target, a.intentId ?? '', a.textDigest ?? '');
     if (target.replyTo !== undefined) {
       const { postId, author } = target.replyTo;
-      const post = this.#p.seen.get(target.account, postId)?.post ?? (await x.api.current(c, postId, g));
+      // The owner typed into a notification. A correction during the undo period needs a new answer.
+      const typed = a.authorisedBy?.startsWith('answer:') === true;
+      const cached = typed ? undefined : this.#p.seen.get(target.account, postId)?.post;
+      const post = cached ?? (await x.api.current(c, postId, g));
       like.versions = post.versions;
       const answer = this.#p.drafting.shown(post, q.me);
       if (answer.postId !== postId || answer.author !== author) {

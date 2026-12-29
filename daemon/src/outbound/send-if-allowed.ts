@@ -26,6 +26,7 @@ import { putNotice } from '../engine/health.ts';
 import { grantMaySend } from '../voices/grant-may-send.ts';
 import { type SentOrNot, type ToSend, type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
+import { publicPost } from '../voices/who-waits.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
@@ -49,6 +50,9 @@ export interface SendIfParts {
   signals: () => Pick<EngineSignals, 'decided'>;
   effect: EffectSpec;
 }
+
+// X takes one answer. There is no second message to release and no reason to keep paying to read the post.
+const waitsForReply = (d: Draft): boolean => d.channel !== 'x' || d.context.asksWho === undefined;
 
 /** So long a message waits for the owner's word on who writes. What it says can be of its day. */
 const WAITS_MS = 24 * 60 * 60_000;
@@ -227,6 +231,8 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (d?.state !== 'open' || d.actionId !== null || d.context.takenOver === true || isOwners(d)) return;
       const { toGo } = d.context;
       if (toGo?.held !== true) return;
+      // Includes drafts held by an earlier version.
+      if (!waitsForReply(d)) return tell(draftId, d.rev, undefined, false);
       if (clock.now() - toGo.since > WAITS_MS)
         return giveUp(d, { notSent: heldBack('It has waited for your answer for a day.') });
       // The run that wrote it is over, as a rule, so it is judged for that run and sent by the engine.
@@ -311,6 +317,11 @@ export function sendIfAllowedBy(o: SendIfParts): {
       ...([clock, () => builder.build(account, recipients, subject, thread)] as const),
       () => new XinuError('timeout', 'the service did not answer in time'),
     );
+    if (before.channel === 'x') {
+      const post = o.store().readTx((r) => publicPost(r, before));
+      if (post === undefined || post.key !== own.post || !sameJson(target, before.target))
+        return { card: { notSent: answerHeld('approval_mismatch') } };
+    }
     const noted = change(seen.noted, (t, d) => {
       if (!sameJson(target, d.target))
         o.drafts().save(t, { ...d, target: target as unknown as Draft['target'], rev: d.rev + 1 });
@@ -362,7 +373,9 @@ export function sendIfAllowedBy(o: SendIfParts): {
         const context = {
           ...without(d.context, 'toGo', ...(card === undefined ? [] : (['canSend', 'copies'] as const))),
           ...card,
-          ...(isHeld && toGo !== undefined ? { toGo: { ...toGo, held: true as const } } : {}),
+          ...(isHeld && waitsForReply(d) && toGo !== undefined
+            ? { toGo: { ...toGo, held: true as const } }
+            : {}),
         };
         if (!isDeepStrictEqual(context, d.context)) o.drafts().save(t, { ...d, context });
       });

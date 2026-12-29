@@ -270,6 +270,8 @@ export interface AskedIn {
 /** What the owner has typed on the card of that question. By digests, as the words stand on the cards. */
 export interface OwnAnswer {
   card: string;
+  /** The sender, author and version shown on a public question. */
+  post?: string;
   /** The question, and the conversation in which it stands. */
   asked: string;
   place: string;

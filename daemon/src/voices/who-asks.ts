@@ -18,7 +18,7 @@ import { type StoredDrafts, isHeld } from './drafts.ts';
 import type { Editor } from './editing.ts';
 import type { Waiting } from './ports.ts';
 import type { AskedIn, Draft, DraftContext, Excerpt, Recipient, ThreadRef, Unanswered } from './types.ts';
-import { digest, placeOf, sayWhatWaits, waitsAt } from './who-waits.ts';
+import { digest, placeOf, publicPost, sayWhatWaits, waitsAt } from './who-waits.ts';
 import { without } from './without.ts';
 
 /*
@@ -177,13 +177,17 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
   const [place, asked, to] = [placeOf(askedIn.thread), digest(asksWho), peopleIn(people)];
   if (isAnswered(t, d, clock.now())) return;
   const open = openAsked(t, WHO_WRITES).filter((q) => q.kept['place'] === place);
-  const same = open.find((q) => q.kept['asked'] === asked && q.kept['to'] === to);
+  const post = publicPost(t, d);
+  if (isPost(askedIn.thread) && post === undefined) return;
+  const same = open.find(
+    (q) => q.kept['asked'] === asked && q.kept['to'] === to && q.kept['post'] === post?.key,
+  );
   const names = people.map((p) => outsideName(p.name ?? p.handle, 60));
   if (same !== undefined) return sayWhatWaits(t, askedIn);
   const { prompt, options } = whoWritesCard(asksWho, {
     to: names.join(', '),
     waits: waitsAt(t, place),
-    isPost: isPost(askedIn.thread),
+    ...(post === undefined ? {} : { post }),
   });
   for (const { cardId } of open) takeBack(t, cardId);
   putQuestion(
@@ -191,7 +195,7 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
     {
       ...{ kind: WHO_WRITES, prompt, options, allowFreeText: true, threadId: d.threadId },
       labels: unionLabels(drafts.labelsOf(t, d), { ...NONE, private: true, untrusted: true }),
-      kept: { draftId: d.id, place, asked, to },
+      kept: { draftId: d.id, place, asked, to, ...(post === undefined ? {} : { post: post.key }) },
     },
     clock.now(),
   );
@@ -248,12 +252,27 @@ export function onWhoAnswer(o: WhoAsksParts): void {
     if (isTheirs === undefined)
       throw new XinuError('policy_blocked', 'only the owner answers this, in the app on a device of theirs');
     const d = drafts.read(t, kept['draftId'] as string);
-    if (answer === TAKE_OVER) return takeOver(t, d);
+    if (answer === TAKE_OVER && d.channel !== 'x') return takeOver(t, d);
     const people = answeredTo(d.context);
     const { askedIn } = d.context;
     // The card has named them, and they asked in one conversation: nobody else gets it, and nowhere else.
     if (askedIn === undefined || placeOf(askedIn.thread) !== kept['place'] || peopleIn(people) !== kept['to'])
       throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
+    if (isPost(askedIn.thread) || kept['post'] !== undefined) {
+      const post = publicPost(t, d);
+      if (
+        post === undefined ||
+        post.key !== kept['post'] ||
+        d.context.asksWho === undefined ||
+        digest(d.context.asksWho) !== kept['asked'] ||
+        !isDeepStrictEqual(askedIn.thread, d.context.thread)
+      )
+        throw new XinuError(
+          'conflict',
+          'the post changed since this question was shown. Read it again before answering',
+        );
+    }
+    if (answer === TAKE_OVER) return takeOver(t, d);
     const id = answerOf(t, d, people, askedIn, { ...kept, card: card.id, text: answer.trim() });
     openOf(t).afterCommit.push(() => o.send(id));
   });
@@ -297,6 +316,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
       ...(isSame && shown !== undefined ? { shown } : {}),
       ownAnswer: {
         ...{ card, asked: String(kept['asked']), place: String(kept['place']), epoch: epochOf(t) },
+        ...(typeof kept['post'] === 'string' ? { post: kept['post'] } : {}),
       },
     };
     const about = without(
