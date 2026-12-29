@@ -94,7 +94,7 @@ final class Trial: NSObject, NSApplicationDelegate {
     var end = rusage()
     getrusage(RUSAGE_SELF, &end)
     print(
-      "E21 three queries cpu_ms=\(1000 * (clock()-before)/CLOCKS_PER_SEC) peak_growth=\(end.ru_maxrss-start.ru_maxrss)"
+      "E21 three queries cpu_ms=\(1000 * Double(clock() - before) / Double(CLOCKS_PER_SEC)) peak_growth=\(end.ru_maxrss-start.ru_maxrss)"
     )
     if incoming == nil { try FileManager.default.removeItem(at: store) }
   }
