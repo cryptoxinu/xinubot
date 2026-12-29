@@ -26,6 +26,20 @@ enum MentionedFile: Sendable {
     }
   }
 
+  var details: String {
+    let count: Int
+    switch self {
+    case .saved(let file): count = file.size
+    case .shared(let file): count = file.size
+    }
+    let when = Date(millis: time).formatted(date: .abbreviated, time: .standard)
+    return "\(when) · \(count.formatted()) bytes"
+  }
+
+  static func page(_ files: [MentionedFile], _ page: Int) -> [MentionedFile] {
+    Array(files.dropFirst(page * 9).prefix(9))
+  }
+
   func source(thread: ThreadId) -> String {
     switch self {
     case .saved(let file):
@@ -79,6 +93,7 @@ struct FileMentions: View {
   let query: String
   let choose: (MentionedFile) -> Void
   @State private var matches: [MentionedFile] = []
+  @State private var page = 0
   @State private var note: String?
 
   var body: some View {
@@ -86,15 +101,23 @@ struct FileMentions: View {
       if !matches.isEmpty {
         ScrollView(.horizontal) {
           HStack(spacing: Space.s) {
-            ForEach(matches.indices, id: \.self) { index in
-              let match = matches[index]
+            if page > 0 {
+              Pill("Previous", .pale, size: .small, id: "composer.previous") { page -= 1 }
+                .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
+            }
+            let visible = MentionedFile.page(matches, page)
+            ForEach(visible.indices, id: \.self) { index in
+              let match = visible[index]
               let source = match.source(thread: thread)
               Pill(.pale, size: .small, id: "composer.file.\(index)") {
                 choose(match)
               } words: {
                 HStack(spacing: Space.xs) {
                   Image(systemName: "doc").accessibilityHidden(true)
-                  Text(verbatim: match.name).exactly()
+                  VStack(alignment: .leading) {
+                    Text(verbatim: match.name).exactly()
+                    Text(verbatim: match.details).font(Letters.small).foregroundStyle(Tint.text2)
+                  }
                   Text(verbatim: source).foregroundStyle(Tint.text2)
                   if !Compat.isPhone { Text(verbatim: "⌥⌘\(index + 1)") }
                 }
@@ -102,10 +125,14 @@ struct FileMentions: View {
               .keyboardShortcut(
                 KeyEquivalent(Character(String(index + 1))), modifiers: [.option, .command]
               )
-              .accessibilityLabel(Text("Attach \(match.name) from \(source)"))
+              .accessibilityLabel(Text("Attach \(match.name) from \(source), \(match.details)"))
+            }
+            if matches.count > (page + 1) * 9 {
+              Pill("More files", .pale, size: .small, id: "composer.more") { page += 1 }
+                .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
             }
           }
-        }.scrollIndicators(.hidden).scrollClipDisabled().overWords()
+        }.id(page).scrollIndicators(.hidden).scrollClipDisabled().overWords()
       }
       if let note { Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.text2) }
     }.task { await find() }
@@ -118,12 +145,12 @@ struct FileMentions: View {
       ReadPath.path("/library/files", ["space": space, "q": words]))
     guard !Task.isCancelled else { return }
     let here = (saved?.files ?? []).filter { $0.space == space }.map(MentionedFile.saved)
-    matches = Array(here.prefix(9))
+    matches = here
     let shared: FolderFilesPage? = try? await workspace.load(
       ReadPath.path("/folders", ["space": space, "q": words]))
     guard !Task.isCancelled else { return }
     let all = here + (shared?.files ?? []).map(MentionedFile.shared)
-    matches = Array(all.sorted { $0.time > $1.time }.prefix(9))
+    matches = all.sorted { $0.time > $1.time }
     if saved == nil || shared == nil { note = "Some files could not be reached." }
   }
 }

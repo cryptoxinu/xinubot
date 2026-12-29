@@ -52,6 +52,28 @@ final class LogReader {
     await more()
   }
 
+  var nextSend: Millis? { sent.compactMap(\.undoUntil).min() }
+
+  /// Re-read the pages on screen without clearing the list when a receipt arrives.
+  func refreshSent() async {
+    guard kind == "sent" else { return }
+    let mine = question
+    let replacement = LogReader(workspace: workspace)
+    await replacement.look(for: query ?? "", kind: "sent")
+    while replacement.problem == nil, !replacement.isAtTheStart,
+      replacement.sent.count < sent.count, !Task.isCancelled
+    {
+      let before = replacement.sent.count
+      await replacement.more()
+      if replacement.sent.count == before { break }
+    }
+    guard !Task.isCancelled, question == mine else { return }
+    problem = replacement.problem
+    guard problem == nil else { return }
+    sent = replacement.sent
+    isAtTheStart = replacement.isAtTheStart
+  }
+
   func more() async {
     guard !isBusy, !isAtTheStart else { return }
     isBusy = true

@@ -5,6 +5,7 @@ import XinuProtocol
 @MainActor @Observable
 public final class News {
   /// The parts of the Mac, and the rows of "Set up".
+  public private(set) var sent = 0
   public private(set) var health = 0
   public private(set) var spending = 0
   /// Permissions, changes that wait for a signature, and the owner's files.
@@ -141,7 +142,10 @@ public final class News {
         if let from = task.fromBot { library.tasksByBot[from, default: 0] += 1 }
         if let to = task.toBot, to != task.fromBot { library.tasksByBot[to, default: 0] += 1 }
       case .taskSaved(let change): library.abilitiesByBot[change.bot, default: 0] += 1
-      case .purgeApplied: library.purges += 1
+      case .actionState: sent += 1
+      case .purgeApplied:
+        sent += 1
+        library.purges += 1
       case .messageCreated(let new):
         if new.message.blocks.contains(where: { if case .attachment = $0 { true } else { false } })
         {
@@ -150,11 +154,13 @@ public final class News {
       case .messageBlock(let change):
         if case .attachment = change.block { library.fileChanged(in: event.threadId) }
       case .cardCreated(let new):
+        sent += 1
         if case .file = new.card.body { library.fileChanged(in: new.card.threadId) }
         if case .notice(let notice) = new.card.body, notice.code == "update_available" {
           updates += 1
         }
       case .cardUpdated(let change):
+        sent += 1
         if case .file = change.card.body { library.fileChanged(in: change.card.threadId) }
       case .cardSeen(let change):
         if case .file = change.card.body { library.fileChanged(in: change.card.threadId) }

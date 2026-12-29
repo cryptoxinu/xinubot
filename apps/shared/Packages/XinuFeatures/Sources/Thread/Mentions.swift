@@ -100,8 +100,10 @@ enum Mentions {
   }
 
   static func fileQuery(_ draft: UnsentText) -> String? {
-    guard !draft.ranges.contains(where: { $0.kind == .pasted || $0.kind == .quoted }),
-      let at = begun(in: draft.text), !draft.text[at...].hasPrefix("@[")
+    guard let at = begun(in: draft.text), !draft.text[at...].hasPrefix("@["),
+      !draft.ranges.contains(where: {
+        ($0.kind == .pasted || $0.kind == .quoted) && $0.end > at.utf16Offset(in: draft.text)
+      })
     else { return nil }
     return String(draft.text[draft.text.index(after: at)...])
   }

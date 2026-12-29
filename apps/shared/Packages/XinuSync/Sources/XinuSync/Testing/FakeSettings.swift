@@ -150,7 +150,8 @@
 
     public var auditPage = 200
     public var sent: [SentItem] = []
-    public var sharedFiles: [String: Data] = [:]
+    public var sharedFiles:
+      [String: (space: Slug, folder: FolderId, version: String, bytes: Data)] = [:]
 
     public mutating func note(_ kind: String, _ body: JSONObject = [:], at: Millis? = nil) {
       let (n, before) = (audit.count + 1, audit.last?.hash ?? "")
@@ -229,9 +230,12 @@
         return try json(
           HealthAnswer(components: settings.faults + fine, dates: settings.dates))
       case ["folders"]:
-        if let file = query("file"), let data = settings.sharedFiles[file],
-          let offset = query("offset").flatMap(Int.init)
-        {
+        if let file = query("file") {
+          guard let entry = settings.sharedFiles[file], entry.space == query("space"),
+            entry.folder == query("folderId"), entry.version == query("version"),
+            let offset = query("offset").flatMap(Int.init), (0...entry.bytes.count).contains(offset)
+          else { throw refusal(.notFound) }
+          let data = entry.bytes
           return try json(
             FolderFilesPage(
               files: [], chunk: data.dropFirst(offset).prefix(2).base64EncodedString()))

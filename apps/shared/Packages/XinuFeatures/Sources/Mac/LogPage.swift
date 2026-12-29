@@ -53,7 +53,17 @@ struct LogPage: View {
     }
     .onChange(of: kind) { look() }
     .onChange(of: words) { if words.isEmpty { look() } }
-    .rereads(workspace, stage) { if reader.isEmpty { await begin() } }
+    .rereads(workspace, stage, on: kind == "sent" ? workspace.news.sent + workspace.news.jumps : 0)
+    {
+      if reader.isEmpty { await begin() } else if kind == "sent" { await reader.refreshSent() }
+    }
+    .task(id: reader.nextSend) {
+      guard let until = reader.nextSend else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(max(0, until - workspace.now().millis) + 150))
+      } catch { return }
+      if workspace.link.isLive { await reader.refreshSent() }
+    }
   }
 
   private func look() { Task { await begin() } }

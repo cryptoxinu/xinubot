@@ -9,6 +9,8 @@ import XinuProtocol
       Mentions.fileQuery(UnsentText(text: text, ranges: spans, attachments: []))
     }
     #expect(query("Read @") == "")
+    #expect(query("Pasted @May", [TextSpan(start: 0, end: 6, kind: .pasted)]) == "May")
+    #expect(query("Text @May", [TextSpan(start: 6, end: 9, kind: .quoted)]) == nil)
     #expect(query("Check @May totals.pdf") == "May totals.pdf")
     #expect(query("a@example.org") == nil)
     #expect(query("@[maps] ") == nil)
