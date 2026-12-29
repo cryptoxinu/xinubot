@@ -3,12 +3,13 @@ import { forgetOld } from '../attention/log.ts';
 import { putNotice } from '../engine/health.ts';
 import { beganAll } from '../engine/links.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
-import { HOLDS_UP } from '../gateway/push/gate.ts';
+import { HOLDS_UP, QUESTIONS_WAIT } from '../gateway/push/gate.ts';
 import type { AttentionItem } from '../gateway/push/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
+import { isFurther } from './questions.ts';
 import { isAnyHour, isOnTime, recheck } from './registries.ts';
 import { judge } from './right.ts';
 import { type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
@@ -86,22 +87,26 @@ const toldOfLate = (r: Reader, { bot, slug }: AutomationId, now: number): number
       .get([bot, slug, now - DAY_MS])?.['n'] ?? 0,
   );
 
-/** The routine whose work stands still until this is answered, also when a helper of it asks. */
-function heldUp(p: Parts, r: Reader, item: AttentionItem): Automation | null {
-  if (!HOLDS_UP.has(item.kind)) return null;
+/** The routine whose work stands still until this is answered, also when a helper of it asks, or a notice speaks for it. */
+function heldUp(p: Parts, r: Reader, item: AttentionItem): Behind | null {
+  const isOne = HOLDS_UP.has(item.kind);
+  if (!isOne && item.class !== QUESTIONS_WAIT) return null;
   const runId = r.prepare('SELECT run_id FROM cards WHERE id = ?').get([item.id])?.['run_id'];
   const run = typeof runId === 'string' ? findRun(r, runId) : null;
   if (run === null) return null;
   const { bot, automation: slug } = beganAll(r, run);
   const s = slug === undefined ? null : findAutomation(r, { bot, slug });
   // Nothing is in force without the owner, so one that a bot has made is theirs, too.
-  return s === null ? null : inForce(p, r, s);
+  const a = s === null ? null : inForce(p, r, s);
+  if (s === null || a === null) return null;
+  const more = isOne && isFurther(r, s, item.id) ? { isFurther: true } : {};
+  return { notify: a.delivery.notify, isTheirs: false, holdsUp: true, ...more };
 }
 
 export const workBehind = (p: Parts): Work => ({
   behind(r, item): Behind | null {
     const waits = heldUp(p, r, item);
-    if (waits !== null) return { notify: waits.delivery.notify, isTheirs: false, holdsUp: true };
+    if (waits !== null) return waits;
     const id = automationOf(r, item);
     const s = id === null ? null : findAutomation(r, id);
     const a = s === null ? null : inForce(p, r, s);

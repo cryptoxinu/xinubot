@@ -6,8 +6,11 @@ import type { Store, Tx } from '../store/index.ts';
 
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 
-/** `last`: the last of its day that speaks before the cap. The push says so. `less`: the owner has said so (L91a). */
-type Reason = 'exempt' | 'ceiling' | 'brief' | 'quiet' | 'cap' | 'last' | 'less';
+/**
+ * `last`: the last of its day that speaks before the cap. The push says so. `less`: the owner has said so (L91a).
+ * `gathered`: one notice speaks for it and for the others like it.
+ */
+type Reason = 'exempt' | 'ceiling' | 'brief' | 'quiet' | 'cap' | 'last' | 'less' | 'gathered';
 export interface Decision {
   item: AttentionItem;
   asked: AttentionChannel;

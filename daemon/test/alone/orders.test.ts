@@ -204,6 +204,17 @@ test('alone.helper_asks: the question of a bot that was given a part of an order
   const isTold = (): boolean =>
     d.rows("SELECT 1 AS n FROM messages WHERE role = 'bot' AND blocks LIKE '%Ada is done%'").length > 0;
   await until('the talk hears of it', isTold).catch(() => assert.fail(x.why()));
+  const morning = async (): Promise<number> =>
+    (await x.heard()).filter((p) => p.body.includes('came while it was quiet')).length;
+  const zone = (at: number): number => new Date(at).getHours();
+  for (let n = 0; zone(d.host.clock.now()) !== 7 && n < 24; n += 1) {
+    assert.equal(await morning(), 0, 'the night is quiet');
+    assert.ok(!(await x.heard()).some((p) => p.body.includes('Ada is done')));
+    await d.waited(HOUR);
+  }
+  await d.waited(HOUR);
+  await x.hears((p) => p.body.includes('came while it was quiet'));
+  assert.equal(await morning(), 1);
 });
 
 test('alone.asks_killed: the daemon is killed while a question waits, and the answer goes on where the work stood', async (t) => {

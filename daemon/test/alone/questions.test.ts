@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import type { Automation } from '../../src/scheduler/automation.ts';
+import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
+import type { Versions } from '../../src/scheduler/versions.ts';
+import { FOR_ANSWER } from '../../src/tools/cards/answer-time.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { WHY, automation, every } from '../support/automations.ts';
+import { calls, says, textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+import { Feed } from '../support/triggers-lab.ts';
+import { type Alone, alone } from './lab.ts';
+
+// What a routine asks while the app is closed (R-707): nothing of it is lost because there is more of it, many make one sound,
+// and a question ends with the work that it was asked for.
+
+const ID = { bot: 'primary', slug: 'shop' };
+const shop = (o: Partial<Automation> = {}): Automation =>
+  automation({ prompt: 'Look at the shop.', why: WHY, trigger: every('0 9 * * *'), ...o });
+const asks = (prompt: string, more: Record<string, Json> = {}): Turn =>
+  calls({ name: 'ask_owner', args: { op: 'ask', prompt, ...more } });
+const isAnswered = (seen: Seen): boolean => /status\W+answered/.test(textOf(seen));
+const isNotAsked = (seen: Seen): boolean => textOf(seen).includes('not_asked');
+const begins = (seen: Seen): boolean => !seen.blocks.some((b) => b.type === 'tool_result');
+
+function desk(x: Alone) {
+  const { d } = x;
+  const runs = () => d.rows("SELECT id, state, needs FROM runs WHERE source = 'automation' ORDER BY id");
+  const open = (kind: string) =>
+    d.rows('SELECT id, run_id, body FROM cards WHERE kind = ? AND state = ? ORDER BY rowid', kind, 'open');
+  return {
+    ...{ runs, open },
+    /** Something starts it, and its run rests in this state. */
+    async fires(key: string, state: string): Promise<string> {
+      const { length } = runs();
+      d.store.tx((tx) => d.host.port('fire')(tx, ID, { key, labels: NO_LABELS }));
+      await until(`${key} is ${state}`, () => runs()[length]?.['state'] === state, 60_000).catch(() =>
+        assert.fail(x.why()),
+      );
+      return String(runs()[length]?.['id']);
+    },
+    lines: (code: string): string[] =>
+      d
+        .rows(
+          "SELECT body ->> '$.text' AS text FROM cards WHERE kind = 'notice' AND body ->> '$.code' = ?",
+          code,
+        )
+        .map((c) => String(c['text'])),
+    pushed: async (kind: string, like = ''): Promise<string[]> =>
+      (await x.heard()).filter((p) => p.kind === kind && p.body.includes(like)).map((p) => p.body),
+    /** Nothing waits to be sent any more. */
+    sent: (): Promise<void> =>
+      until('all went out', () => d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0),
+    versions: (): Versions => d.host.port('automations') as Versions,
+  };
+}
+
+test('alone.side_by_side: another question stands beside the first, only the same one is replaced, and the first answer still counts', async (t) => {
+  let day = 0;
+  const box = fakeTool(
+    'box',
+    {
+      find: {
+        effect: 'internal_write',
+        does: (_, ctx) => {
+          const body = {
+            ...{ findId: 'fnd_1', request: 'the plan', for: 'work', candidates: [], more: 0, looked: [] },
+            waits: true,
+          };
+          ctx.cards.create('files', body as unknown as Json);
+          return words('Which one is it?', { wait: FOR_ANSWER });
+        },
+      },
+    },
+    { resume: () => Promise.resolve(words('It was put away.')) },
+  );
+  const x = await alone(
+    t,
+    (seen) => {
+      if (isAnswered(seen)) return says(textOf(seen).includes('The market') ? 'From the market.' : 'Hm.');
+      if (!begins(seen)) return says('Done.');
+      return ++day === 1
+        ? asks('Which shop?', { options: ['The market', 'The mill'] })
+        : calls({ name: 'box', args: { op: 'find' } });
+    },
+    { tools: [box] },
+  );
+  await automationApp(x.d.phone).on(shop({ tools: ['box'] }));
+  x.d.phone.close();
+  const { fires, open, runs } = desk(x);
+  const first = await fires('n:1', 'needs_owner');
+  const second = await fires('n:2', 'needs_owner');
+  assert.deepEqual([open('question').length, open('files').length], [1, 1], x.why());
+  await fires('n:3', 'needs_owner');
+  await until('the same one is replaced', () => open('files').length === 1);
+  assert.deepEqual(
+    runs().map((r) => r['state']),
+    ['needs_owner', 'cancelled', 'needs_owner'],
+  );
+  assert.equal(x.run(second).reason, 'newer');
+  const [asked] = open('question');
+  assert.equal(asked?.['run_id'], first);
+  await x.d.phone.answer(String(asked?.['id']), { option: 'The market' });
+  assert.equal(await x.d.settled(first, 'needs_owner'), 'succeeded', x.why());
+  assert.match(
+    JSON.stringify(x.d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", first)),
+    /From the market\./,
+  );
+});
+
+test('alone.many_questions: of two dozen mails each keeps its question, also over a restart, and the phone hears two sounds', async (t) => {
+  const MANY = 24;
+  let n = 0;
+  const x = await alone(
+    t,
+    (seen) =>
+      isAnswered(seen)
+        ? says(/text\W+For (\d+)/.exec(textOf(seen))?.[0] ?? 'Hm.')
+        : begins(seen)
+          ? asks(`What for ${++n}?`)
+          : isNotAsked(seen)
+            ? asks(`What for ${n}?`, { another: true })
+            : says('Done.'),
+    { rules: () => registerTriggerSource('registered:places', new Feed()) },
+  );
+  const { d } = x;
+  const a = shop({
+    trigger: {
+      ...{ kind: 'event_source', source: { type: 'registered', name: 'places', params: {} } },
+      ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
+    },
+  });
+  const at = desk(x);
+  d.store.tx((tx) => {
+    const { ref } = at.versions().propose(tx, a, { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] });
+    at.versions().enable(tx, [ref], 'enable', { deviceId: d.phone.id });
+  });
+  d.phone.close();
+  const ids: string[] = [];
+  for (let k = 1; k <= MANY; k += 1) ids.push(await at.fires(`mail-${k}`, 'needs_owner'));
+  const waits = (): number => at.runs().filter((r) => r['state'] === 'needs_owner').length;
+  assert.deepEqual([at.open('question').length, waits()], [MANY, MANY]);
+  const whole = `has ${MANY} questions for you`;
+  await until('one line counts them', () => at.lines('automation_questions').join().includes(whole));
+  await at.sent();
+  assert.deepEqual(await at.pushed('question'), ['What for 1?']);
+  assert.equal((await at.pushed('notice', 'for you')).length, 1);
+  assert.equal(at.lines('automation_questions').length, 1);
+
+  await x.restarts(1000);
+  const later = desk(x);
+  assert.equal(later.open('question').length, MANY, 'each is kept');
+  for (const k of [1, MANY]) {
+    const id = ids[k - 1] ?? '';
+    const card = later.open('question').find((c) => c['run_id'] === id);
+    await x.d.phone.answer(String(card?.['id']), { text: `For ${k}` });
+    assert.equal(await x.d.settled(id, 'needs_owner'), 'succeeded', x.why());
+    const said = JSON.stringify(x.d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", id));
+    assert.match(said, new RegExp(`For ${k}\\b`));
+  }
+  await until('it says how many are left', () =>
+    later.lines('automation_questions').join().includes(`has ${MANY - 2} questions`),
+  );
+  await later.sent();
+  assert.equal((await later.pushed('notice', 'for you')).length, 1, 'and that makes no sound');
+});
+
+test('alone.outdated: a question ends with the work it was asked for, one line says so, and another time of it changes nothing', async (t) => {
+  let n = 0;
+  const x = await alone(t, (seen) => (begins(seen) ? asks(`Which shop, ${++n}?`) : says('Done.')));
+  const { d } = x;
+  const app = automationApp(d.phone);
+  const at = desk(x);
+  await app.on(shop());
+  const first = await at.fires('n:1', 'needs_owner');
+  await app.on(shop({ trigger: every('0 10 * * *'), budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
+  const second = await at.fires('n:2', 'nothing_to_do');
+  assert.equal(x.run(first).state, 'needs_owner', 'the same work at another time');
+  assert.notEqual(second, first);
+
+  await app.on(shop({ prompt: 'Look at the garden.' }));
+  await until('it is closed', () => x.run(first).state === 'cancelled').catch(() => assert.fail(x.why()));
+  assert.deepEqual([x.run(first).reason, at.open('question').length], ['outdated', 0]);
+  assert.equal(at.lines('automation_outdated').length, 1);
+  assert.match(at.lines('automation_outdated')[0] ?? '', /has changed, so what it asked you before is closed/);
+
+  const third = await at.fires('n:3', 'needs_owner');
+  d.store.tx((tx) =>
+    at.versions().remove(tx, ID, { bot: 'primary', by: 'owner', deviceId: d.phone.id, labels: NO_LABELS }),
+  );
+  await until('it went with it', () => x.run(third).state === 'cancelled').catch(() => assert.fail(x.why()));
+  assert.match(at.lines('automation_outdated')[1] ?? '', /was removed, so what it asked you before is closed/);
+
+  // One of the same name is another one, and asks for itself.
+  await app.on(shop({ prompt: 'Look at the garden.' }));
+  const fourth = await at.fires('n:4', 'needs_owner');
+  assert.equal(at.open('question')[0]?.['run_id'], fourth);
+  assert.equal(at.lines('automation_outdated').length, 2);
+});

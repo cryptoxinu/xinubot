@@ -11,6 +11,8 @@ interface SecretArgs {
   kind: VaultKind;
   fields?: string[];
   why: string;
+  /** Not one of those that the answer `not_asked` has named. */
+  another?: boolean;
 }
 /** Forms of one run, once the owner has said "Not now" to one of them (VK-12). */
 const FORMS_AFTER_NO = 2;
@@ -69,6 +71,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
               items: { type: 'string', minLength: 1, maxLength: 64 },
             },
             why: { type: 'string', minLength: 1, maxLength: 200 },
+            another: { type: 'boolean' },
           },
           required: ['kind', 'why'],
           additionalProperties: false,
@@ -76,7 +79,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
       },
     },
     run(_, args, ctx): Promise<ToolResult> {
-      const { kind, fields, why: given } = args as SecretArgs;
+      const { kind, fields, why: given, another } = args as SecretArgs;
       const why = insideQuotes(given);
       const { secret, plain } = KINDS[kind];
       const known = [...plain, ...secret];
@@ -91,7 +94,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
         fields: names.map((name) => ({ name, secret: isSecretField(kind, name) })),
         ...(o.labels(ctx.threadId).untrusted ? { outside: true } : {}),
       };
-      const no = notAsked(o.store(), ctx);
+      const no = notAsked(o.store(), ctx, { kind: 'secret_form', words: why, another });
       if (no !== null) return Promise.resolve(no);
       const cardId = ctx.cards.create('secret_form', (t) => {
         checkForms(t, ctx.runId);

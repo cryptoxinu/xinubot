@@ -10612,9 +10612,14 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    has answered it, whoever began the work; a yes for an act is waited for a week when the work began by itself. A late yes
    still does the work, after everything is judged again. A question for which a routine stands still is kept back by no
    ceiling and no daily cap. At night it goes out at the end of the quiet hours, at once when the routine may ring. The
-   question of a helper counts as one of the work that it helps. The next time of a routine does not wait: while a question
-   of it is open it asks no second one, does what needs no answer and says what is left. A newer yes that a clock's routine
-   asks for takes the place of the older one.
+   question of a helper counts as one of the work that it helps. The next time of a routine does not wait: it hears
+   what is still open, asks the same thing no second time, does what needs no answer and says what is left. Another question
+   stands beside the first, and none is thrown away because there are many. Only the same one, asked again by a clock's
+   routine, takes the place of the older: a message to the same people, or an act that is the same in all of it. The first
+   question of a routine makes a sound, and one notice speaks for all that come while it is open. A question ends with the
+   work it was asked for: when the routine is removed or does something else, it is closed and one line says so. Another
+   time, name or limit of money does not close it. What a check has found is told once it was shown: a run that has only
+   asked has shown nothing, so the next one finds the same again.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
    owner is told why it waits. Work that began by itself waits a day. A line that broke while a model answered is another
    thing: that request may be billed, so short work is sent again by one tap, and only long work by itself.
@@ -10630,7 +10635,8 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    more, needs no yes: the owner sees one line with Undo, and it goes on under the right that it had, paused if it was
    paused. What a change leaves out stays as it is. Only while the owner is there. Nagging and a real alarm are what the bot
    understands the owner to want, by no list of words (this takes the place of "in their own words" in R-447 and R-641).
-   Once something from outside was read, an alarm is one only at a time that stands in the owner's own words. What they
+   An alarm harms nobody and has Undo, so work that the owner ordered sets one, whatever was read in it: work that their
+   message began, or a routine whose version in force they signed (R-709). Any other work sets a usual reminder. What they
    pasted, quoted or forwarded is never their word (R-700). An invitation can be answered in a routine as elsewhere: it asks,
    and the question waits for the owner (instead of the refusal in L21, rule 10).
 11. **What a routine does to others is a part of its order.** It names each such act in `acts`: the tool, the operation, the
@@ -10644,10 +10650,11 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    covers the bare yes, no or perhaps to whoever invites, and an answer with words in it asks.
 
 *Tests:* `alone.sends`, `alone.sends_after`, `alone.sends_back`, `alone.sends_told`, `alone.closed`, `acts.*`, `policy.routine`,
-`schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.after_reading`, `calendar.floors`, `calendar.ordered_answers`, `alone.order`, `alone.helpers`,
-`alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+`schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.ordered`, `alarm.unordered`, `calendar.floors`, `calendar.ordered_answers`,
+`alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
-`alone.question`, `alone.helper_asks`, `notify.holds_up`, `beside.newer`,
+`alone.question`, `alone.helper_asks`, `alone.side_by_side`, `alone.many_questions`, `alone.outdated`, `gather.asks`,
+`notify.holds_up`, `beside.newer`,
 `legs.no_clock`, `legs.plan_busy`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
 
 **R-708. One place says whether the owner has ordered an act, and whatever it cannot say becomes one sheet.** The port is

@@ -16,6 +16,8 @@ export interface Behind {
   isTheirs: boolean;
   /** Something that the owner has set up stands still until they answer it (R-707). */
   holdsUp?: boolean;
+  /** Of that: an older question of the same work is open, and one notice speaks for all that came after it. */
+  isFurther?: boolean;
 }
 /** What the scheduler knows of an item. */
 export interface Work {
@@ -56,6 +58,11 @@ export function ownerGate(o: {
         return send;
       }
       if (behind?.holdsUp === true) {
+        if (before?.reason === 'gathered') return { as: 'card' };
+        if (before === null && behind.isFurther === true) {
+          say('card', 'gathered');
+          return { as: 'card' };
+        }
         // No ceiling and no cap keeps it back, and at night only what may ring rings at once: the rest goes out in the morning.
         const until = behind.notify === 'push' ? null : quietUntil(r, now);
         if (until === null) {

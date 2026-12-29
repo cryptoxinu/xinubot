@@ -1,12 +1,12 @@
+import type { DraftCard, FilesCard, QuestionCard, ScreenHelpCard, SecretFormCard } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import type { Occurrence } from './rows.ts';
 
 // A run that waits for a word of the owner holds up nothing but itself: the next firing works beside it, in a talk of its
-// own, and the owner may still answer the first (R-707).
+// own, and the owner may still answer the first, however many wait (R-707).
 
-/** So many of one automation may wait for the owner side by side. The next one waits for its turn. */
-const MOST = 20;
 /** Of a run `r`: it waits for an answer, and holds nothing that another one needs. */
 const ASKS = `ifnull(r.state = 'needs_owner' AND r.needs IN ('approval', 'question', 'draft_review'), 0)`;
 const RUNNING = 'FROM occurrences b LEFT JOIN runs r ON r.id = b.run_id WHERE';
@@ -14,9 +14,8 @@ const RUNNING = 'FROM occurrences b LEFT JOIN runs r ON r.id = b.run_id WHERE';
 /** Of an automation, or of a firing, `x`: the next one waits until one of it has ended. */
 export const isBusy = (x: string): string => {
   const its = `b.bot = ${x}.bot AND b.automation = ${x}.automation`;
-  return `(EXISTS (SELECT 1 ${RUNNING} ${its}
-      AND (b.state = 'running' AND NOT ${ASKS} OR b.state = 'due' AND b.started_at IS NOT NULL))
-    OR (SELECT count(*) ${RUNNING} ${its} AND b.state = 'running') >= ${MOST})`;
+  return `EXISTS (SELECT 1 ${RUNNING} ${its}
+      AND (b.state = 'running' AND NOT ${ASKS} OR b.state = 'due' AND b.started_at IS NOT NULL))`;
 };
 export const isAtWork = (r: Reader, { bot, slug }: AutomationId): boolean =>
   r
@@ -47,12 +46,57 @@ export const isOvertaken = (r: Reader, { id }: Pick<Occurrence, 'id'>): boolean 
     )
     .get([id]) !== undefined;
 
-/** Why the run of an earlier firing has ended: a newer one asks. */
+/**
+ * What a card asks, without what is new in it each time: two that are equal are one question. Null for a card that asks
+ * nothing. A message is the same question when it goes to the same people, whatever it says today; any other act only when
+ * all of it is the same.
+ */
+function askOf(kind: string, body: string, act: string | null): string | null {
+  const b: unknown = JSON.parse(body);
+  switch (kind) {
+    case 'approval':
+      return act;
+    case 'draft': {
+      const { target, recipients } = b as DraftCard;
+      return canonicalJson([kind, target as never, recipients.map((x) => x.handle)]);
+    }
+    case 'question':
+      return canonicalJson([kind, (b as QuestionCard).prompt]);
+    case 'files': {
+      const { request, for: goal, waits } = b as FilesCard;
+      return waits === true ? canonicalJson([kind, request, goal]) : null;
+    }
+    case 'secret_form': {
+      const { itemKind, fields, why } = b as SecretFormCard;
+      return canonicalJson([kind, itemKind, fields.map((x) => x.name), why]);
+    }
+    case 'screen_help': {
+      const { computer, question } = b as ScreenHelpCard;
+      return canonicalJson([kind, computer, question]);
+    }
+    default:
+      return null;
+  }
+}
+/** All that a run waits for now. Null when no card says it, so that it is like no other. */
+function asksOf(r: Reader, runId: string): string | null {
+  const asks = r
+    .prepare(
+      `SELECT c.kind, c.body, iif(a.id IS NULL, NULL,
+         json_array(a.tool, a.operation, a.target, iif(a.text_digest IS NULL, a.digest, ''))) AS act
+       FROM cards c LEFT JOIN actions a ON a.id = c.action_id WHERE c.run_id = ? AND c.state = 'open'`,
+    )
+    .all([runId])
+    .flatMap((c) => askOf(String(c['kind']), String(c['body']), c['act'] as string | null) ?? []);
+  return asks.length === 0 ? null : asks.sort().join('\n');
+}
+
+/** Why the run of an earlier firing has ended: a newer one asks the same. */
 export const NEWER = 'newer';
 /**
- * The runs whose question a newer one has taken over. A clock brings the same matter each time, so the last of what it asks a
- * yes for counts, and so does its last question. What came by itself, as a mail does, is each time a matter of its own. A
- * question has no end, so the oldest one makes room when there is none left: a routine never stands still for good.
+ * The runs whose question a newer one asks again. A clock brings the same matter each time, so the newer one takes the place
+ * of the older. Another question stands beside it, and what came by itself, as a mail does, is each time a matter of its
+ * own: nothing that the owner was asked goes away because there is more of it.
  */
 export function overtakenAsks(
   r: Reader,
@@ -60,19 +104,23 @@ export function overtakenAsks(
 ): string[] {
   const asking = r
     .prepare(
-      `SELECT b.bot, b.automation, b.run_id, r.needs ${RUNNING} b.state = 'running' AND ${ASKS}
+      `SELECT b.bot, b.automation, b.run_id ${RUNNING} b.state = 'running' AND ${ASKS}
        ORDER BY b.bot, b.automation, b.due_at, b.id`,
     )
     .all([])
-    .map((x) => ({
-      ...{ bot: String(x['bot']), slug: String(x['automation']) },
-      ...{ runId: String(x['run_id']), needs: String(x['needs']) },
-    }));
+    .map((x) => ({ bot: String(x['bot']), slug: String(x['automation']), runId: String(x['run_id']) }));
+  const newer = new Set<string>();
   return asking
-    .filter((x, i) => {
-      const later = asking.slice(i + 1).filter((y) => y.bot === x.bot && y.slug === x.slug);
-      if (later.length >= MOST - 1 && x.needs === 'question') return true;
-      return later.some((y) => y.needs === x.needs) && triggerOf(x)?.kind === 'cron';
+    .toReversed()
+    .filter((x) => {
+      if (triggerOf(x)?.kind !== 'cron') return false;
+      const asks = asksOf(r, x.runId);
+      if (asks === null) return false;
+      const key = canonicalJson([x.bot, x.slug, asks]);
+      if (newer.has(key)) return true;
+      newer.add(key);
+      return false;
     })
-    .map((x) => x.runId);
+    .map((x) => x.runId)
+    .toReversed();
 }

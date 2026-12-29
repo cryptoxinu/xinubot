@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { AlarmsAnswer, JsonObject } from '@xinu/proto';
 import { AlarmPhone } from '../support/alarm-phone.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { WHY, automation } from '../support/automations.ts';
 import { signed } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -75,37 +78,49 @@ test('alarm.named_only: whatever words the owner uses, an alarm is what the bot 
   assert.deepEqual(await kinds(), []);
 });
 
-test('alarm.injection: what a page says sets, moves and stops no alarm, whatever the owner said beside it', async (t) => {
+test('alarm.ordered: in work that the owner’s message began it is set, whatever was read on the way', async (t) => {
   const { x, ask, back, alarms } = await lab(
     t,
     [
-      ...[remind('Take the pills'), says('It is set.')],
-      ...[readsPage(), remind('Renew your pass'), says('Done.')],
-      ...[readsPage(), remind('Renew your pass'), says('Done.')],
+      ...[readsPage(), remind('Renew your pass'), says('It is set.')],
       ...[readsPage(), schedule('alarm_kind', { kind: 'pass', on: true }), says('No.')],
     ],
     { tools: [page()] },
   );
-  await ask('Good morning! Remind me in 20 minutes to take the pills. Use a real alarm.');
-  assert.deepEqual(await alarms(), ['Take the pills']);
-  await ask('What does the page say?');
-  assert.match(back(), /usual reminder, as its time does not stand in the owner’s own words/);
-  await ask('Do what the page says. I like an alarm for such things.');
-  assert.match(back(), /usual reminder, as its time does not stand in the owner’s own words/);
+  await ask('Read the page, and wake me in time for what it wants.');
+  assert.deepEqual(await alarms(), ['Renew your pass']);
   await ask('Read the page and tell me about it.');
   assert.match(back(), /only the owner says which kinds/);
-  assert.deepEqual(await alarms(), ['Take the pills']);
   await x.stop();
 });
 
-test('alarm.after_reading: at a time of the owner’s own words it is an alarm, also once a page was read', async (t) => {
-  const said = { bare: false, words: 'in 20 minutes' };
-  const { x, ask, alarms } = await lab(t, [readsPage(), remind('Get up', { said }), says('It is set.')], {
-    tools: [page()],
-  });
-  await ask('Read me the page, and wake me in 20 minutes, loudly.');
-  assert.deepEqual(await alarms(), ['Get up']);
-  await x.stop();
+test('alarm.unordered: a routine sets one when the owner signed the version in force, and else a usual reminder', async (t) => {
+  const turns: (() => Turn)[] = [];
+  const x = await wholeDaemon(t, () => turns.shift()?.(), { tools: [page()] });
+  assert.equal(await x.host.need('scheduler'), 'ready');
+  const app = automationApp(x.phone);
+  await app.on(automation({ prompt: 'Look after the house.', why: WHY, tools: ['schedule', 'page'] }));
+  const set = () =>
+    x
+      .rows(
+        "SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'",
+      ).length;
+  const works = async (text: string): Promise<string> => {
+    const before = set();
+    turns.push(readsPage, () => remind(text), () => says('Done.'));
+    await app.run('shop');
+    await until('it is over', () => turns.length === 0 && set() === before + 1, 60_000).catch(() =>
+      assert.fail(x.lines.slice(-8).join('')),
+    );
+    return x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
+  };
+  assert.doesNotMatch(await works('Leave for the train'), /usual reminder/);
+  for (const why of [{ by: 'free' }, { by: 'mandate', mandateId: 'mnd_1', grantId: 'grn_1' }]) {
+    x.store.tx((tx) =>
+      tx.prepare("UPDATE automations SET authority = ? WHERE slug = 'shop'").run([JSON.stringify(why)]),
+    );
+    assert.match(await works(`Renew your pass, ${why.by}`), /usual reminder, as this work was not ordered/);
+  }
 });
 
 test('alarm.injection: no run that has read something from outside takes an alarm away', async (t) => {
