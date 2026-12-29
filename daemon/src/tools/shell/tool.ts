@@ -14,6 +14,7 @@ import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
 import { type Standing, removeMade, standingIn } from './made.ts';
+import { leftRunning, missingProgram } from './missing.ts';
 import { takeOutput } from './output.ts';
 import type { Coming } from '../packages/types.ts';
 import { type Installing, approvedIn, bring, comingWith, hadBefore, lineOf, newIn } from './installs.ts';
@@ -282,7 +283,13 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
       threadId: ctx.threadId,
       ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
     });
-    return told({ plan, result, output, changed, labels, isClosed }, ctx);
+    const left = result.leftRunning?.map(
+      (name) => p.redactor().redact(name, 'store', { thread: ctx.threadId }).text,
+    );
+    return told(
+      { plan, result, output, changed, labels, isClosed, developer: p.developer, left: left ?? [] },
+      ctx,
+    );
   }
 
   return {
@@ -427,12 +434,16 @@ function told(
     labels: Labels;
     /** The owner took a folder back while it ran. */
     isClosed: boolean;
+    developer: string | null;
+    left: string[];
   },
   ctx: ToolContext,
 ): ToolResult {
   const { result, output, changed, plan, isClosed } = o;
   const { status, exitCode, limit, durationMs } = result;
   const finished = status === 'exited';
+  const missing = missingProgram(exitCode, output.text, o.developer);
+  const left = leftRunning(o.left);
   const refused = finished && exitCode !== 0 && /operation not permitted/i.test(output.text);
   const hints = [
     ...(limit === undefined ? [] : [`Stopped: ${LIMIT_WORDS[limit]}.`]),
@@ -442,6 +453,7 @@ function told(
           'The sandbox lets a command write in the workspace only, and gives it no network and no other files.',
         ]
       : []),
+    ...[missing, left].filter((x) => x !== null),
   ];
   const names = changed.map((x) => (x.startsWith('files/') ? x.slice('files/'.length) : `../${x}`));
   return {

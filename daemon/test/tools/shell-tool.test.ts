@@ -21,6 +21,33 @@ const run = (x: CoreTools, w: AtWork, command: string, more: JsonObject = {}): P
 const write = (x: CoreTools, w: AtWork, path: string, content: string): Promise<Called> =>
   x.call(w, 'files_write', { op: 'write', path, content });
 
+test('shell.hints: a missing program and ended workers are reported as untrusted output', async (t) => {
+  const x = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: ({ folder }) => {
+        const output = join(folder, 'output');
+        writeFileSync(output, 'command: line 1: tsc: command not found\n');
+        return Promise.resolve({
+          status: 'exited',
+          exitCode: 127,
+          output,
+          durationMs: 1,
+          leftRunning: ['sleep'],
+          used: { memoryBytes: 0, cpuMs: 0 },
+        });
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  const result = await run(x, w, 'echo one');
+  assert.match(String(said(result)['hint']), /npm install typescript.*Ended with the command.*sleep/);
+  assert.equal(x.labels.read(w.run.threadId).labels.untrusted, true);
+});
+
 test('shell: a bot works in its workspace without a question', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();
@@ -58,6 +85,19 @@ test('shell: a bot works in its workspace without a question', ON_MAC, async (t)
     assert.deepEqual([r.isError, below(r)], [true, 'begun\n']);
     assert.match(textAt(said(r), 'hint'), /timeoutSeconds/);
     assert.deepEqual(said(r)['changed'], ['log'], 'it is told what was done before');
+  });
+  await t.test('a program that is not here is named, with the way to it', async () => {
+    const r = await run(x, w, 'echo one; tsc --version');
+    assert.equal(said(r)['exitCode'], 127);
+    assert.match(textAt(said(r), 'hint'), /^`tsc` is not installed here.*`typescript`/);
+    const own = await run(x, w, 'echo "tsc is missing"; exit 127');
+    assert.equal(said(own)['hint'], undefined);
+  });
+  await t.test('what a command leaves running is ended with it, and it is told so', async () => {
+    const r = await run(x, w, 'sleep 60 >/dev/null 2>&1 & echo started');
+    assert.deepEqual([said(r)['status'], below(r)], ['exited', 'started\n']);
+    assert.match(textAt(said(r), 'hint'), /^Ended with the command, .*`sleep`\.$/);
+    assert.equal(said(await run(x, w, 'sleep 0.1 & wait; echo done | cat'))['hint'], undefined);
   });
   await t.test('sudo is refused, a container is not there yet', async () => {
     refusedWith(await run(x, w, 'sudo ls'), 'invalid_argument', /never run/);

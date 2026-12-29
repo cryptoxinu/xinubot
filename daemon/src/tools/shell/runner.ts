@@ -76,6 +76,8 @@ export interface JobResult {
   durationMs: number;
   /** The most that the looks have seen, and with `isPeakBound` the most that the system knows of. */
   used: Used;
+  /** The names of what was still at work when the command had ended by itself. It was ended then. */
+  leftRunning?: string[];
 }
 export interface Used {
   memoryBytes: number;
@@ -313,6 +315,7 @@ class RunningJob {
   /** Until it is proved that nothing is left. */
   isAlive = false;
   readonly #used: Used = { memoryBytes: 0, cpuMs: 0 };
+  #leftRunning: string[] = [];
   /** What its processes had done at the last look. */
   #work = '';
 
@@ -375,6 +378,7 @@ class RunningJob {
       output: join(this.#job.folder, 'output'),
       durationMs: this.#p.clock.now() - this.#began,
       used: { ...this.#used },
+      ...(this.isAlive || this.#leftRunning.length === 0 ? {} : { leftRunning: this.#leftRunning }),
     };
   }
 
@@ -567,7 +571,8 @@ class RunningJob {
         await pause(clock, 100);
         left = await this.#keeper?.ask('look');
       }
-    }
+    } else if (this.#up === null)
+      this.#leftRunning = (await this.#keeper?.ask('look'))?.members.map((p) => p.name) ?? [];
     const end = await this.#keeper?.ask('end');
     if (end != null) return end.members.length === 0;
     return endByMark(this.#mark, this.#p);
