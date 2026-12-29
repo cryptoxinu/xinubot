@@ -467,6 +467,9 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.deepEqual([opsOf(x).includes('rebuild'), x.shown()], [false, []]);
   });
   it('file hold: an update cancels the run, and the next daemon finishes the agreed job', async (t) => {
+    const timers = watchTimers(t);
+    // The simulated crash abandons the old daemon without cancelling its unlock timer.
+    t.after(() => timers.open.forEach((timer) => timer.cancel()));
     const { x, w } = await answered(t, { lookMs: LONG_MS });
     const pause = x.p.port('engine').pause('update');
     await w.end();
@@ -474,9 +477,12 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.equal(x.p.run(w.run.id).state, 'cancelled');
     assert.equal(stateOf(x), 'review');
     await x.p.crash();
-    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    // A paused start leaves file jobs dormant until the update releases its hold.
+    assert.equal(x.p.f.host?.ready('file-jobs'), false);
+    assert.equal(stateOf(x), 'review');
     x.desk.locked = false;
     await x.p.port('engine').resume('update');
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
     await until('the job ends', () => isOver(x));
     assert.equal(stateOf(x), 'done');
     assert.equal(x.shown().length, 1);
