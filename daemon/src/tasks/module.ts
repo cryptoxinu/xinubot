@@ -319,7 +319,9 @@ export function tasksModule(): DaemonModule {
                 { reason: 'second_question' },
               );
             writeInputs(t, run, { ...run, asked: true, ...(run.asked ? { again: 'used' } : {}) });
-            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs, run.maybe);
+            return run.missing.length === 0
+              ? prompt
+              : questionFor(task, run.missing, run.inputs, run.maybe, run.refused);
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
@@ -384,17 +386,18 @@ export function tasksModule(): DaemonModule {
             ...run.inputs.filter((i) => i.from === 'answer'),
             ...known,
           ]);
-          // Nothing in the answer told a price or a day apart. Then the task would go on without all of it.
+          // Ask about every budget still in doubt in one go, including after a partial answer.
+          const left = next.missing.filter((name) => !refused.includes(name));
+          const budget = task.inputs.some((i) => i.type === 'money' && left.includes(i.name));
           const isOpen =
             run.again === undefined &&
-            next.missing.length > 0 &&
-            (maybe.length > 0 || run.missing.every((name) => next.missing.includes(name))) &&
-            next.missing.some((name) => !refused.includes(name)) &&
-            (maybe.length > 0 || !isWaved(ownPart(answer)));
+            left.length > 0 &&
+            (budget || (run.missing.every((name) => left.includes(name)) && !isWaved(ownPart(answer))));
           writeInputs(t, run, {
             ...next,
             asked: true,
-            maybe: isOpen ? maybe : [],
+            maybe: isOpen ? maybe.filter((i) => left.includes(i.name)) : [],
+            ...(refused.length > 0 ? { refused } : {}),
             ...(isOpen ? { again: 'open' } : {}),
           });
           return { ...next, isOpen };
@@ -408,7 +411,7 @@ export function tasksModule(): DaemonModule {
             ? {}
             : {
                 note: after.isOpen
-                  ? `Ask once more: ${questionFor(task, after.missing, after.inputs, maybe)}`
+                  ? `Ask once more: ${questionFor(task, after.missing, after.inputs, maybe, refused)}`
                   : 'Do not ask again: leave it out and say so in the result.',
               }),
         };

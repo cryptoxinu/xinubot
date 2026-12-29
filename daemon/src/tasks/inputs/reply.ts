@@ -214,22 +214,23 @@ export async function replyInputs(
   writer: WriterParts,
   ctx: OneCall & { signal: AbortSignal },
   inputs: TaskInput[],
-  run: Resolved & { maybe?: Budgets['maybe'] },
+  pending: Resolved & { maybe?: Budgets['maybe']; refused?: string[] },
   said: string,
   today: Day,
 ): Promise<Budgets> {
   const answer = ownPart(said);
+  const run = {
+    ...pending,
+    inputs: pending.inputs.filter((i) => !pending.refused?.includes(i.name)),
+    missing: pending.missing.filter((name) => !pending.refused?.includes(name)),
+  };
   const budgets = inputs.filter((i) => i.type === 'money');
   const open = run.inputs.filter((i) => i.isOpen && budgets.some((b) => b.name === i.name));
   const names = budgets
     .filter((i) => run.missing.includes(i.name) || open.some((x) => x.name === i.name))
     .map((i) => i.name);
   const proposed = (run.maybe ?? []).filter((i) => names.includes(i.name));
-  if (
-    names.length === 0 ||
-    barePrices(answer, inputs) ||
-    (amountsIn(answer).length === 0 && proposed.length === 0)
-  ) {
+  if (names.length === 0 || barePrices(answer, inputs)) {
     return { values: await readFields(writer, ctx, inputs, run, answer, today), maybe: [], refused: [] };
   }
   const [fields, read] = await Promise.all([

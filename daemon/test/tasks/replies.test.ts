@@ -7,6 +7,7 @@ import {
   type InputValue,
   type Resolved,
   labelsOfInputs,
+  questionFor,
   shownValue,
 } from '../../src/tasks/inputs/resolve.ts';
 import type { TaskInput } from '../../src/tasks/schema/types.ts';
@@ -1414,6 +1415,19 @@ test('tasks.prices: a refusal needs no confirmation, quoted prices never reach e
     [no, no],
   );
   assert.deepEqual(refused.reviewed, { values: [], maybe: [], refused: [HOTEL] });
+  const decline = { [HOTEL]: { is: 'refuses', value: null } };
+  const withoutPrice = await answer(
+    t,
+    'flight budget',
+    'money',
+    'Leave the hotel budget open.',
+    undefined,
+    'flight',
+    [],
+    [decline, decline],
+  );
+  assert.deepEqual(withoutPrice.reviewed, { values: [], maybe: [], refused: [HOTEL] });
+  assert.equal(withoutPrice.requests.length, 2);
   for (const words of ['> Our offer, 320 EUR', 'Ben wrote:\n400 EUR', '> Yes']) {
     const ignored = await answer(t, 'flight budget', 'money', words, undefined, 'flight', [], [no, no]);
     assert.deepEqual(ignored.requests, []);
@@ -1454,4 +1468,25 @@ test('tasks.prices: a swap, a missing answer and a partial amount never settle a
     );
     assert.deepEqual(a.reviewed, { values: [], maybe: [], refused: [] });
   }
+});
+
+test('tasks.prices: ask only about the budget still in doubt', async (t) => {
+  const flight = 'flight budget';
+  const reading = { [flight]: { is: 'refuses', value: null }, [HOTEL]: { is: 'other', value: '180 EUR' } };
+  const a = await answer(
+    t,
+    flight,
+    'money',
+    'Leave out the flight. The hotel was 180 EUR.',
+    undefined,
+    false,
+    [],
+    [reading, reading],
+  );
+  const result = a.reviewed ?? assert.fail();
+  assert.deepEqual(result.refused, [flight]);
+  assert.equal(
+    questionFor({ title: 'Trip', inputs: [] }, a.missing, a.inputs, result.maybe, result.refused),
+    'Is 180 EUR your hotel budget?',
+  );
 });

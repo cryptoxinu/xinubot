@@ -43,7 +43,7 @@ export function barePrices(answer: string, inputs: readonly TaskInput[]): boolea
   const labels = new Set(inputs.flatMap((i) => plain(i.name).match(/[\p{L}\p{N}]+/gu) ?? []));
   const pieces = plain(rest).split(/[\s.,;:&-]+/u);
   return (
-    !answer.includes('?') && pieces.every((w) => !w || labels.has(w) || ['and', 'for', 'the'].includes(w))
+    !/[?？]/u.test(answer) && pieces.every((w) => !w || labels.has(w) || ['and', 'for', 'the'].includes(w))
   );
 }
 
@@ -107,7 +107,7 @@ export async function budgetsIn(
   for (const name of names) {
     const a = first.get(name),
       b = second.get(name);
-    const same = a && b && a.is === b.is && a.value === b.value;
+    const same = a != null && b != null && a.is === b.is && a.value === b.value;
     const proposed = proposals.find((x) => x.name === name);
     if (same && a.is === 'refuses') {
       result.refused.push(name);

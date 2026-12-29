@@ -166,23 +166,25 @@ export const labelsOfInputs = (inputs: readonly InputValue[], space: string): La
 
 /** The one question of a run, with everything that is missing in it, and what is not settled of the rest. */
 export function questionFor(
-  task: TaskJson,
+  task: Pick<TaskJson, 'inputs' | 'title'>,
   missing: readonly string[],
   known: readonly InputValue[] = [],
   maybe: readonly Pick<InputValue, 'name' | 'value'>[] = [],
+  refused: readonly string[] = [],
 ): string {
-  const [only] = maybe;
-  const isAll = missing.length === 1 && !known.some((i) => i.isOpen === true);
-  if (only !== undefined && missing.includes(only.name) && isAll)
+  const asked = missing.filter((n) => !refused.includes(n));
+  const open = known.filter((i) => i.isOpen === true && !refused.includes(i.name));
+  const only = maybe.find((i) => asked.includes(i.name));
+  if (only !== undefined && asked.length === 1 && open.length === 0)
     return `Is ${only.value} your ${only.name}?`;
   const words = task.inputs
-    .filter((i) => missing.includes(i.name))
+    .filter((i) => asked.includes(i.name))
     .map((i) => {
       const value = maybe.find((x) => x.name === i.name)?.value;
       return value === undefined ? inputWords(i) : `${i.name} (is it ${value}?)`;
     });
-  const open = known.filter((i) => i.isOpen === true).map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
-  return `For ${task.title} I need ${listed([...words, ...open])}.`;
+  const more = open.map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
+  return `For ${task.title} I need ${listed([...words, ...more])}.`;
 }
 /** What a card says of a value that the owner has not settled. The other one is not named: this bot may not know it. */
 export const doubtOf = (i: InputValue): string =>

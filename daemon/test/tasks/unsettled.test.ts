@@ -293,7 +293,7 @@ interface Kind {
 const kinds: Kind[] = [
   {
     ...{ kind: 'a refusal names no choice', ask: ['company', 'choice'], text: 'not for Hertz' },
-    ...{ inputs: [hotel], missing: ['company'], requests: 0 },
+    ...{ inputs: [hotel], missing: ['company'], requests: 2 },
   },
   {
     ...{ kind: 'one amount answers the missing budget', ask: ['flight budget', 'money'], text: '900 euros' },

@@ -12,8 +12,6 @@ export function ownPart(answer: string): string {
     .join('\n');
 }
 
-const NO_PAIR =
-  /[?？]|(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
 /**
  * "Hotel 180 EUR, flight 320 EUR": the words that settle each budget, where every price stands beside the own word of
  * another one. Null: one of them could be meant for two.
@@ -24,7 +22,6 @@ export function pairedPrices(
   isAbout: (input: TaskInput, words: string) => boolean,
   prices: (words: string) => ReadonlySet<number>,
 ): Map<string, string> | null {
-  if (NO_PAIR.test(straight(answer))) return null;
   const pairs = new Map<string, string>();
   for (const part of answer.split(/,(?!\d)|;|\n|[.!](?=\s|$)|\s(?:and|plus|&)\s/iu)) {
     const { size } = prices(part);
