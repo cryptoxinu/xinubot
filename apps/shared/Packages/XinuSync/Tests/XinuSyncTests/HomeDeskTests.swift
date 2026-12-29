@@ -8,7 +8,7 @@ import XinuSecurity
 @testable import XinuSync
 
 /// The phone tells when its owner leaves and comes home, and says nothing else of where they are.
-@MainActor @Suite(.timeLimit(.minutes(2))) struct HomeDeskTests {
+@MainActor @Suite(.closesFirst, .timeLimit(.minutes(2))) struct HomeDeskTests {
   private struct NoWay: Error {}
 
   /// What went out, and how many of the next tries fail.
@@ -199,6 +199,7 @@ import XinuSecurity
     let (daemon, heard) = await listening()
     let phone = Phone(
       [daemon], folder: Opened.folder(), home: HomeWatch(region: region, records: records))
+    await phone.client.start()
     _ = try await phone.pair(.first, daemon)
     await phone.client.home?.turnOn()
     #expect(heard.bodies.withLock { $0.count } == 1)

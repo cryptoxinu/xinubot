@@ -20,9 +20,7 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
 
   const { secrets } = x.github;
   // Every secret that a workflow with an environment reads, but the two model keys that are not used now, the wishes
-  // that the desk keeps, and the orders that nobody has seen: without them that eval takes its open list. The profiles of
-  // the share menu and the widgets are made by hand, as no key of Apple's interface can make the app group that they name.
-  // Until then XINU_SURFACES stays off and the app is built without both (evals/live/phone-matrix.md).
+  // that the desk keeps, and the orders that nobody has seen: without them that eval takes its open list.
   const read = ['live', 'testflight', 'release-mac'].flatMap((file) => {
     const text = readFileSync(join(ROOT, '.github', 'workflows', `${file}.yml`), 'utf8');
     return [...text.matchAll(/secrets\.(XINU_\w+)/g)].map((m) => `${file.replace('-mac', '')}/${m[1]}`);
@@ -33,8 +31,6 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     'live/XINU_LIVE_AMBIENT_KEY',
     'live/XINU_SKILLS_SET',
     'live/XINU_TOLD_ORDERS',
-    'testflight/XINU_SHARE_PROFILE',
-    'testflight/XINU_WIDGETS_PROFILE',
   ]);
   assert.equal(secrets.size, 3 + 12 + 10);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);

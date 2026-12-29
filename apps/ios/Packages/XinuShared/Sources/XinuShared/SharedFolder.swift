@@ -42,6 +42,7 @@ public struct SharedFolder: Sendable {
   /// All of it goes when the pairing ends. What the system keeps in the container itself is not ours.
   public func clear() throws {
     for surface in WidgetSurface.allCases { try remove(surface) }
+    try keepOnly([])
     if FileManager.default.fileExists(atPath: addressFile.path(percentEncoded: false)) {
       try FileManager.default.removeItem(at: addressFile)
     }
