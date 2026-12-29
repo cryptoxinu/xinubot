@@ -6,6 +6,7 @@ import { readAddress } from '../local/address.ts';
 import { type Answer, LONGEST_TYPE, MOST_BYTES, MOST_MS, type Send, type Why } from './wire.ts';
 
 export interface Sending {
+  open: (q: Send, signal: AbortSignal, port: number) => Promise<Socket>;
   /** The one port of the device. No request can name another. */
   port: number;
   /** Asked anew each time: the network can be another one between two requests. */
@@ -31,9 +32,12 @@ class Refused extends Error {
  */
 export async function send(q: Send, o: Sending): Promise<Answer> {
   const late = new AbortController();
-  const timer = o.clock.setTimer(q.ms ?? MOST_MS, () => late.abort());
   let socket: Socket | null = null;
   let sealed: TLSSocket | null = null;
+  const timer = o.clock.setTimer(q.ms ?? MOST_MS, () => {
+    late.abort();
+    socket?.destroy();
+  });
   // Whoever asked has given up at that moment, and would be told of something else than what the device then does.
   const needTime = (): void => {
     if (late.signal.aborted || o.clock.now() >= q.by) throw new Error('its time is over');
@@ -41,9 +45,9 @@ export async function send(q: Send, o: Sending): Promise<Answer> {
   try {
     needTime();
     const to = need(q, o, q.address);
-    socket = await opened(to, late.signal);
+    socket = await o.open(q, late.signal, o.port);
     if (socket.remotePort !== o.port) throw new Refused('not_home');
-    need(q, o, socket.remoteAddress ?? '');
+    if (need(q, o, socket.remoteAddress ?? '').host !== to.host) throw new Refused('not_home');
     if (!o.isFrom(socket.localAddress ?? '', q.interface)) throw new Refused('not_home');
     needTime();
     if (q.cert === undefined) return { id: q.id, ...(await answered(q, to, socket)) };
@@ -62,7 +66,6 @@ export async function send(q: Send, o: Sending): Promise<Answer> {
 
 interface To {
   host: string;
-  port: number;
   /** As it stands in the header `Host`: without the zone, which means nothing to the device. */
   named: string;
 }
@@ -72,10 +75,11 @@ function need(q: Send, o: Sending, address: string): To {
   if (why !== null || read === null) throw new Refused(why ?? 'not_home');
   const zone = read.zone === null ? '' : `%${read.zone}`;
   const named = read.family === 4 ? read.address : `[${read.address}]`;
-  return { host: `${read.address}${zone}`, port: o.port, named: `${named}:${o.port}` };
+  return { host: `${read.address}${zone}`, named: `${named}:${o.port}` };
 }
 
-const opened = ({ host, port }: To, signal: AbortSignal): Promise<Socket> =>
+/** For the simulated house only. */
+export const simulatedOpen: Sending['open'] = ({ address: host }, signal, port) =>
   new Promise((resolve, reject) => {
     const s = connect({ host, port, signal });
     // It stays, for an error after the end: nobody waits then, and it would end the program.
