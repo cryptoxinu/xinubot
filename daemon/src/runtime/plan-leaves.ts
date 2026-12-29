@@ -85,6 +85,27 @@ interface Leave {
 const NO_LEAVE_HERE = 'on the computer of another person a plan answers its owner and does no work by itself';
 export const TODAY = 'today:';
 const HELD_OR_USED = "('held', 'used')";
+const NOTICING_SHARE = 5;
+
+/** Read the same daily ledger in Today and Health. No event, card or message is needed. */
+export function noticingLimits(r: Reader, now: number): { account: string; title: string; detail: string }[] {
+  const { day } = periodsNow(r, now, false);
+  if (day.unsure !== null) return [];
+  return r
+    .prepare(
+      `SELECT l.account_id, a.label FROM plan_leaves l JOIN accounts a ON a.id = l.account_id
+      JOIN plan_turns p ON p.account_id = l.account_id AND p.day = ? AND p.work = 'all'
+      AND p.step_id GLOB 'today:*' AND p.state = 'used'
+      WHERE l.work = 'all' AND l.mandate_id IS NULL AND l.ended_at IS NULL
+      GROUP BY l.account_id HAVING count(*) >= l.turns_a_day / ? ORDER BY l.account_id`,
+    )
+    .all([day.name, NOTICING_SHARE])
+    .map((row) => ({
+      account: String(row['account_id']),
+      title: String(row['label']),
+      detail: 'I have used my share for noticing today; I go on tomorrow. What you ordered is not affected.',
+    }));
+}
 
 /** The stable code of the one card that tells the owner work-without-them on a plan sign-in has stopped. */
 const STOPPED_CODE = (account: string): string => `plan_leave_stopped:${account}`;
@@ -356,7 +377,7 @@ export class PlanLeaves {
       .get([account, day.name, except]);
     if (
       Number(counts?.['n']) + 1 >= leave.turnsADay ||
-      Number(counts?.['quiet']) >= Math.floor(leave.turnsADay / 5)
+      Number(counts?.['quiet']) >= Math.floor(leave.turnsADay / NOTICING_SHARE)
     )
       return false;
     return (

@@ -25,7 +25,7 @@ import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
 import { planQueuedBusyIn } from './plan-busy-check.ts';
 import { planCompactor } from './plan-compaction.ts';
-import { PlanLeaves } from './plan-leaves.ts';
+import { PlanLeaves, noticingLimits } from './plan-leaves.ts';
 import { Planner } from './planner.ts';
 import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
@@ -130,6 +130,18 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
         return runtime === null ? null : (planLanes.get(runtime) ?? null);
       };
+      h.extend('healthParts', (parts) =>
+        parts.also(() =>
+          store().readTx((r) =>
+            noticingLimits(r, clock.now()).map(({ account, title, detail }) => ({
+              component: `reading.noticing.${account}`,
+              title,
+              state: 'ok',
+              detail,
+            })),
+          ),
+        ),
+      );
       h.provide('noticeOnPlan', noticing(h, planLeaves, planOf));
       const signInOf = (model: ModelRef): string => model.profile ?? model.provider;
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the native loop

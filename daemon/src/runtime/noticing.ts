@@ -23,7 +23,8 @@ export interface NoticeTurn extends NoticeRequest {
 }
 declare module '../host.ts' {
   interface PortMap {
-    noticeOnPlan: (input: NoticeRequest) => Promise<string | null>;
+    /** Undefined selects the ordinary judge. Null means the plan deferred or tried it, so do not replay. */
+    noticeOnPlan: (input: NoticeRequest) => Promise<string | null | undefined>;
   }
 }
 
@@ -34,11 +35,12 @@ export function noticing(
   h: Host,
   leaves: PlanLeaves,
   planOf: (ref: ModelRef) => PlanLane | null,
-): (input: NoticeRequest) => Promise<string | null> {
+): (input: NoticeRequest) => Promise<string | null | undefined> {
   const newId = idMaker(h.clock);
   return async (input) => {
     const { threadId, space, bot, signal } = input;
-    if (signal.aborted || leaves.unavailable !== undefined) return null;
+    if (signal.aborted) return null;
+    if (leaves.unavailable !== undefined) return undefined;
     const policy: ContextPolicy = {
       spaces: [space],
       dataClass: space === 'personal' ? 'personal' : 'work',
@@ -47,12 +49,19 @@ export function noticing(
     const where = { space, bot, threadId, alone: { plans: true, budgetMicro: 0 } };
     const chain = h.optional('modelChoice')?.resolve('background', where, policy).chain ?? [];
     const choices = h.optional('modelControl')?.choices(chain, policy) ?? [];
-    const ref = choices.find((c) => c.skipped === undefined)?.ref;
-    if (ref?.profile === undefined) return null;
+    const work = { bot, automation: null, mandate: null };
+    const ref = choices.find(
+      ({ ref, skipped }) =>
+        skipped === undefined &&
+        (planOf(ref) === null ||
+          (ref.profile !== undefined && h.store.readTx((r) => leaves.coversWork(r, work, ref.profile)))),
+    )?.ref;
+    if (ref?.profile === undefined) return undefined;
     const account = ref.profile;
     const lane = planOf(ref);
+    if (lane === null) return undefined;
     if (
-      !lane?.ready() ||
+      !lane.ready() ||
       !lane.billingSafe(account) ||
       lane.notice === undefined ||
       lane.planLimited(account) !== null

@@ -15,6 +15,8 @@ import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { lab, signIn } from '../support/codex-lab.ts';
 import { until } from '../support/engine-start.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+import { connectMail, mailWorld, mayConnect } from '../support/mail-daemon.ts';
 import {
   type PlanDaemon,
   type Step,
@@ -382,6 +384,44 @@ test('allowance.wake: signing another plan wakes work waiting on the first one',
   assert.equal(d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", other).length, 1);
 });
 
+test('allowance.mail: a real look at a mailbox judges a promise on the signed plan', async (t) => {
+  const web = await startFixtureWeb(t);
+  const world = mailWorld(web);
+  const { d, account } = await withPlan(t, { mail: { web, rules: mayConnect, sorts: true } }, [
+    answers('{"items":[{"n":1,"is":"owner_promises","line":0}]}'),
+  ]);
+  assert.equal(await d.host.need('finders'), 'ready');
+  await allow(d, account, 5);
+  const owner = { id: 'sam', email: 'sam@home.example' };
+  const box = world.mails.box(owner);
+  await connectMail(d, world, 'google', owner);
+  const keptAt = (): number => {
+    const row = d.rows("SELECT position FROM cursors WHERE stream = 'finders'")[0]?.['position'];
+    return row === undefined ? 0 : (JSON.parse(row as string) as { at: number }).at;
+  };
+  const look = async (): Promise<void> => {
+    const before = keptAt();
+    await d.waited(16 * 60_000);
+    await until('the look finished', () => keptAt() > before, 20_000);
+  };
+  await look();
+  box.sent({
+    to: ['Dana Reed <dana@firm.example>'],
+    subject: 'The plan',
+    text: "I'll send you the plan by Friday.",
+    at: d.host.clock.now(),
+  });
+  await look();
+  assert.equal(sent(d), 1);
+  assert.deepEqual(d.probe.sessions[0]?.opts.tools, []);
+  assert.match(JSON.stringify(d.probe.sessions[0]?.pushed), /The plan/);
+  await until(
+    'the promise was found',
+    () => d.rows("SELECT 1 FROM finds WHERE kind = 'promise' AND state = 'found'").length === 1,
+  );
+  assert.equal(d.script.seen.length, 0);
+});
+
 test('allowance.today: signed, tool-free and limited to a fifth, with no effect on foreign work', async (t) => {
   const { d, account } = await withPlan(t);
   const threadId = await d.thread();
@@ -397,9 +437,9 @@ test('allowance.today: signed, tool-free and limited to a fifth, with no effect 
       signal: new AbortController().signal,
       ms: 10_000,
     });
-  assert.equal(await ask(), null);
+  assert.equal((await ask()) ?? null, null);
   await allow(d, account, 5, only('shop'));
-  assert.equal(await ask(), null);
+  assert.equal((await ask()) ?? null, null);
   assert.equal(d.probe.sessions.length, 0);
   await allow(d, account, 5);
   assert.equal(await ask(), 'From the plan.');
@@ -410,4 +450,22 @@ test('allowance.today: signed, tool-free and limited to a fifth, with no effect 
   assert.equal((await leaves(d)).plans[0]?.leaves[0]?.usedToday, 1);
   assert.equal(d.rows("SELECT id FROM usage WHERE step_id LIKE 'quiet:today:%'").length, 1);
   assert.deepEqual(told(d), []);
+  const line = 'I have used my share for noticing today; I go on tomorrow. What you ordered is not affected.';
+  for (const path of ['/today', '/health']) {
+    const page = await d.phone.call('GET', path);
+    assert.equal(JSON.stringify(page).split(line).length - 1, 1, path);
+  }
+  assert.equal(d.rows("SELECT id FROM cards WHERE body LIKE '%share for noticing%'").length, 0);
+  assert.equal(d.rows('SELECT id FROM messages WHERE run_id IN (SELECT run_id FROM plan_turns)').length, 0);
+  const trigger = { kind: 'once' as const, at: d.host.clock.now() + 60_000 };
+  await automationApp(d.phone).on(
+    automation({ slug: 'ordered', prompt: 'Read the orders.', why: WHY, trigger }),
+  );
+  await d.waited(65_000);
+  await until(
+    'the ordered schedule ran',
+    () => d.rows("SELECT 1 FROM runs WHERE automation = 'ordered' AND state = 'nothing_to_do'").length === 1,
+    20_000,
+  );
+  assert.equal(sent(d), 2);
 });

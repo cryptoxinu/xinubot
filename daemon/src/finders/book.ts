@@ -186,7 +186,7 @@ export class Finds {
     forgetOld(t, now - KEPT_MS, now);
     // That this was not right holds for good, so of these the matter is kept, and nothing that anybody wrote.
     t.prepare(
-      `UPDATE finds SET title = '', why = '', quote = NULL, evidence = '[]', prepared = '[]', 
+      `UPDATE finds SET title = '', why = '', quote = NULL, evidence = '[]', prepared = '[]',
          fields = json_patch('{}', json_object('threadId', fields ->> 'threadId', 'domain', fields ->> 'domain',
            'reference', fields ->> 'reference', 'day', fields ->> 'day', 'handle', fields ->> 'handle'))
        WHERE state = 'not_right' AND over_at < ? AND title <> ''`,

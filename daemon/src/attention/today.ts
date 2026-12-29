@@ -1,6 +1,7 @@
 import type { CardRecord, DigestItem, HeldBackRow, Today, TodayPart, TodayRow } from '@xinu/proto';
 import { SPACES, SPACE_NAMES } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
+import { noticingLimits } from '../runtime/plan-leaves.ts';
 import { FIND } from '../finders/words.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Visibility } from '../gateway/private.ts';
@@ -41,7 +42,20 @@ export function todayOf(r: Reader, o: TodayInput): Today {
     { name: 'people', rows: more('people') },
     { name: 'prepared', rows: more('prepared') },
     ...SPACES.map((space): TodayPart => ({ name: 'space', space, rows: gatheredFor(r, space, o.brief) })),
-    { name: 'done', rows: doneToday(r, day, seen) },
+    {
+      name: 'done',
+      rows: [
+        ...noticingLimits(r, now).map(({ account, title, detail }): TodayRow => ({
+          id: `noticing:${account}`,
+          kind: 'done',
+          title,
+          why: detail,
+          actions: [],
+          more: [],
+        })),
+        ...doneToday(r, day, seen),
+      ],
+    },
     { name: 'held_back', rows: heldToday(r, day, o) },
   ];
   return asToday(now, parts, coming.find((x) => (x.at ?? 0) >= day.to) ?? null);
