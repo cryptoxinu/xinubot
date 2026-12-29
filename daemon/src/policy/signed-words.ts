@@ -8,7 +8,7 @@ import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey, spaceOfReadyKey } from './
 import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
 import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn } from './registries.ts';
-import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
+import { DEFAULT_REPLIES, DEFAULT_UNDO_SECONDS, HOST_APPROVAL, REPLIES_PER_DAY } from './signed-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
 import { notesIn, notesKey, notesWords, scopeIn } from './notes-items.ts';
@@ -67,6 +67,13 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): 
   if (key === 'undo_seconds') {
     if (value === 0) return ['What is sent goes at once, with no time for Undo.'];
     return [`What is sent waits ${Number(value ?? DEFAULT_UNDO_SECONDS)} seconds, so that you can undo it.`];
+  }
+  if (key === REPLIES_PER_DAY) {
+    const most = Number(value ?? DEFAULT_REPLIES);
+    if (most === 0) return ['No message goes out by your rules alone. You see every one first.'];
+    return [
+      `By your rules alone, at most ${most} ${most === 1 ? 'message goes' : 'messages go'} out in a day without being shown to you, from all bots together.`,
+    ];
   }
   if (isLocalOnlyKey(key)) {
     const space = capital(key.slice(key.indexOf('.') + 1));

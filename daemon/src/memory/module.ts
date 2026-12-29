@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { JsonObject, Labels, Origin } from '@xinu/proto';
+import type { Labels, Origin } from '@xinu/proto';
 import { indexAgain } from '../bots/import/chats/index.ts';
 import { chatPlace } from '../bots/import/chats/purge.ts';
 import { readSharing } from '../bots/space-files.ts';
@@ -32,7 +32,7 @@ import { OneQuestion } from './embed/one-question.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts, upToDate } from './fact-proposals.ts';
-import { checkSensitive, correctFiles } from './files.ts';
+import { checkSensitive, correctFiles, speaksSensitive } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
 import { SETTLED, unsettle } from './pass/apply.ts';
 import { oldMemory } from './imported.ts';
@@ -56,21 +56,6 @@ import { sheet } from './sheet.ts';
 import { TurnRecall } from './turn.ts';
 import type { Embedder, OpenLoop, Reader, Retriever } from './types.ts';
 
-/** What the pass offers to the part that notices things (L91b), when there is one. */
-export interface Finders {
-  offer(
-    t: Tx,
-    c: {
-      kind: 'promise';
-      space: string;
-      subject: string;
-      evidence: string[];
-      quote?: string;
-      fields: JsonObject;
-      labels: Labels;
-    },
-  ): 'made' | 'same' | 'refused';
-}
 declare module '../host.ts' {
   interface PortMap {
     memoryService: MemoryService;
@@ -80,8 +65,6 @@ declare module '../host.ts' {
     textVectors: TextVectors;
     /** For text that other parts hold and want found (R-173). */
     indexer: Indexer;
-    /** L91b. */
-    finders: Finders;
   }
 }
 
@@ -157,7 +140,7 @@ function build(h: Host, o: MemoryOptions) {
   const redactor = () => h.port('redactor');
   const blobs = () => h.port('blobs');
   const home = () => h.port('homeRepo');
-  const sinks: Listeners = { loops: null, teaching: null, elsewhere: null, ownerWords: null };
+  const sinks: Listeners = { loops: null, teaching: null, elsewhere: null, ownerWords: null, answers: null };
   const health = new HealthReports();
   /** What is not well now, for `GET /health`. The event of a change is seen by nobody who looks later. */
   const faults = new Map<string, string>();
@@ -264,12 +247,12 @@ function build(h: Host, o: MemoryOptions) {
         },
         sinks: {
           ...{ teaching: sinks.teaching, elsewhere: sinks.elsewhere, ownerWords: sinks.ownerWords },
-          promises: (t, g, kept) => {
+          answers: sinks.answers,
+          promises: (_t, g, kept) => {
             const loops = kept.map((f): OpenLoop => ({
               ...{ ref: f.id, by: f.origin === 'owner' ? 'owner' : 'bot', text: f.value },
               ...{ ...(f.due === null ? {} : { due: f.due }), sourceId: f.source ?? f.id },
             }));
-            offer(t, g.space, loops);
             const of = { space: g.space, bot: g.bot, threadId: g.threadId };
             clock.setTimer(0, () => void sinks.loops?.(of, loops).catch(failed('loops')));
           },
@@ -286,19 +269,6 @@ function build(h: Host, o: MemoryOptions) {
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
       }),
   );
-  /** What the owner said they would do on a day is worth a second look by the part that notices things. */
-  function offer(t: Tx, space: string, loops: readonly OpenLoop[]): void {
-    const finders = h.optional('finders');
-    for (const l of loops) {
-      if (finders === null || l.by !== 'owner' || l.due === undefined) continue;
-      finders.offer(t, {
-        ...{ kind: 'promise', space, subject: l.ref, evidence: [l.sourceId], quote: l.text },
-        fields: { due: l.due },
-        labels: { spaces: [space], private: false, untrusted: false, privateSources: [] },
-      });
-    }
-  }
-
   // -- What a turn and a session get
 
   const awake: Embedder = {
@@ -332,7 +302,10 @@ function build(h: Host, o: MemoryOptions) {
   );
   promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
 
-  const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
+  const isSensitive = (r: Reader, text: string): boolean => speaksSensitive(r, retriever.stems, text);
+  const service = new Memory({
+    ...{ clock, store, ledger, capture, forgetter, forgetSoon, home, isSensitive, kept, sinks },
+  });
   h.provide('memoryService', service);
   h.provide('oldMemory', oldMemory({ ledger, retriever }));
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });

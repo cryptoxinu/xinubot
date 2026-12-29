@@ -5323,7 +5323,8 @@ his asked for is never sent unshown,** in any mode and under any grant, R-164 in
 term of a mandate (R-153) that names the kind of find and the people. "Later" asks nothing: code picks the next
 good moment before the clock, and he can say another in any words (R-447).
 
-**R-436. When a model is worth its cost.** Finding costs no model request. A model is used for a find in three
+**R-436. When a model is worth its cost.** (For mail, points 7 and 8 of R-666 take the place of its first sentence and of
+its last paragraph.) Finding costs no model request. A model is used for a find in three
 places only, each on the class named, with no tool, the source as quoted data and a closed answer:
 
 1. **A name.** One `background` request for a `promise` gives the thing promised in at most 12 words, each of which
@@ -10638,6 +10639,59 @@ until the desk has seen it work with a real account.
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
+**R-666. What the bot notices waits for a yes (L91b).** Amends R-434 and R-436, and stands on R-431 to R-441.
+
+1. **Nothing is prepared ahead.** No draft is written, no time is held and no reminder is set before the owner has said yes
+   to that very thing. So no work is spent on what nobody wants, and nothing is in a calendar that nobody asked for.
+2. **A yes prepares and never finishes.** A draft waits for the owner's own Send. Two hours are held in the owner's own
+   calendar, with no guest, and leave it again after five days. Nothing sends, pays, cancels or deletes.
+3. **One place speaks.** A find says how much it is worth and what time it is bound to. Whether it makes a sound, waits for
+   the morning card or is only a row is decided where everything else is decided.
+4. **A talk of its own.** The cards stand in "What I noticed", one for each space, so that words of a mail come into no talk
+   of the owner. A lock screen shows of it what it shows of any private card.
+5. **"Not right" takes back** the reminder, the hold and the draft, as long as the owner has not gone on with them, and the
+   same thing does not come again. It can be undone for seven days.
+6. **A first look tells once,** in one card with numbers and the most important things, however much it finds.
+7. **Code finds, a model judges, code writes.** Code reads each new mail once and names what it could be about. One request
+   of the class `background` for each look and space says which of these are there. It has no tool, gets the mails as quoted
+   data, and can only choose from fixed answers and point at a sentence; an answer that was not offered counts for nothing.
+   The sum, the day, the name and the quotation come from the source, by code. It is paid from the balance for work that
+   nobody waits for, so the owner's own work never pays for it.
+8. **Without a model or a balance only what is sure shows:** an invoice of a proven sender who has written before, with its
+   number, its amount and its day; and a direct question from somebody the owner writes to. The rest is asked again at later
+   looks, six times at most. A sign-in on a plan of the owner's is not used for it, unless they have allowed that for work
+   that nobody attends.
+9. **Whose it is stands beside the name.** A card shows the address or the domain with the name that a sender chose. A mail
+   that fails the check of its sender gives nothing. Whoever the owner never wrote to is a row and no sound, until the owner
+   has acted on one of theirs; so is a time in the calendar that a stranger proposes and nobody has answered.
+10. **What the owner has done is not asked for again.** A later mail of theirs to that person that brings what was promised
+    closes the promise, with Undo. One that only may have done it makes it quiet, and the card says so.
+11. **One matter is told once.** The bill of another month is another one, and the number of an account names no bill. The
+    same mail in two mailboxes is one find. What comes at the same moment is one message, and what the morning card names has
+    none beside it.
+12. **One switch,** "Notice things for me", ends all of it, also a look that is on: nothing of that one is kept, and its
+    mails are read again when it is on once more. It is on until the owner turns it off.
+13. **English is what is read,** so R-516 is not built. A text in another language or script gives no find and closes none.
+    What is no language counts as before: the data that a sender adds for programs, calendars, and who wrote to whom and when.
+
+*Tests:* `finds.*`, `finders.*`.
+
+**R-667. The wait before a bot's own message (L42d).** Amends R-107 and R-164.
+
+1. **The run waits, the message does not.** Nothing is given to a service before the undo time is over. A run that ends, a
+   pause or a restart in that time sends nothing. One that has waited for the owner's word on who writes (R-547) has no such
+   time any more: they have just answered, and it goes at once.
+2. **After the wait everything is asked again:** the rules, the permission, the pause, the audience and the text. What
+   changed meanwhile wins.
+3. **Undo is a no to this message.** It is a draft again, and from then on only the owner sends it.
+4. **The number of a day counts what a bot starts by itself.** It never touches what the owner orders in a run of their own
+   (R-547, R-699), nor a schedule that the owner set up, by hand, by a signature or by telling a bot to (R-707). A signed
+   permission has limits of its own and is not counted against it. Lowering the number needs no signature, raising it does.
+5. **"Done for you" shows what happened, not what was planned,** with the reason in words, and says so when nobody knows
+   whether a message went.
+
+*Tests:* part of ST-94, `reply.*`, `activity.one_list`.
+
 **R-670. A use of the vault is never covered by a grant (L82a).** The action of a use has no subject, so no grant, mandate
 or mode can stand for the owner: it is their approval of this one act, or their signed "Always" for this item (R-316).
 Xinu Host takes no grant for the namespace `vault` either, and has no switch for it: the signature is the switch. A run in
@@ -10843,6 +10897,38 @@ The pages of the three companies were read again on 2026-12-28. Nothing in the t
 `allowance.less`, `allowance.taken_back`, `allowance.one`, `allowance.replaced`, `allowance.not_mine`,
 `allowance.no_plan`, `allowance.private`, `allowance.atomic`, `allowance.quota`, `allowance.wake`,
 `allowance.today` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
+
+**R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
+
+1. **Only their own acts teach**: an answer on a card, a signature, a press on Undo, a send, from a device in their hand. No
+   text by others does, no act of a bot alone, and nothing in a chat that is private to a device. No model reads anything
+   for it. What they did on an old phone holds when it is put away, and ends when it is removed as lost.
+2. **A way is worked out, not stored.** Code reads the rows that hold the acts of the last 180 days each time. So a purge, a
+   forgetting, a device that was not theirs and a restore need no second place to reach, and new acts change or end a way
+   by themselves. Only what no row holds is kept beside: that Undo was pressed, what the owner said of a way or an area,
+   what a run was given, how fast a past mail was answered, whether an answer is everyday. Those are ids, codes and
+   numbers.
+3. **What they say of it is a fact of theirs** in memory, under the key of the way, and wins over what the acts show.
+4. **The keys are a fixed list in code**: times, lengths, days, prices, answers to a person, the length of messages, what is
+   said yes or no to. Nothing can be concluded about health, beliefs or the like, as there is no key for it.
+5. **Thin evidence says nothing.** Evidence that goes two ways leads to one question, once for each key.
+
+**R-696. A learned way never gives a right (L98).**
+
+1. What is sent, paid, deleted, signed or shown to others stays with the policy engine and the owner's signatures. Nothing in
+   `policy/` reads a way, and no card is left out for one.
+2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
+3. A way stays in its space, and one about a person comes up only in a task that names that person.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area. What is
+   removed or off reaches no run on any road: not as a way, not as an answer of before, not by a search of memory.
+5. An order stands above every way. A way fills in what the order leaves open; it never holds back what they ask for, and
+   nobody is sent to ask because nothing is known.
+6. **An answer goes to another bot only for a reason.** It is an option of its card and says nothing sensitive, or the
+   reading that a message gets anyway says in a field of its own that the owner's words are everyday and about the task. No
+   list of words decides that. In doubt, or without a reading, it stays with the bot that asked. "Only you" (R-291) and
+   what memory keeps for some bots win over everything. No standing order covers that such words go to somebody else.
+
+*Tests:* `ways.*`, `capture.on_cards`, `policy.owner_words`, `daemon.ways`, `daemon.ways_everyday`.
 
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.

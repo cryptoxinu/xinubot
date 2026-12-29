@@ -114,11 +114,14 @@ export class OwnerDispatch {
   }
 }
 
-/** Of those that are allowed without the owner, a run sends the ones that have no such time. */
-const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
+/**
+ * Of those that are allowed without the owner, their run sends all but the ones whose time was over as they were allowed: they
+ * have waited for the owner's word. One that can still be taken back stays with its run, and ends with it (R-667).
+ */
+export const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
   actionsWhere(
     r,
-    "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until IS NOT NULL)",
+    "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until <= created_at)",
   );
 
 /** Takes the undo time of every send that waits, so that a pause or a start sends nothing by itself (rule 32). */

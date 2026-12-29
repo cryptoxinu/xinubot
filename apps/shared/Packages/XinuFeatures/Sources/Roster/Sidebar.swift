@@ -42,6 +42,11 @@ struct Sidebar: View {
             rows(unread)
           } else {
             if !model.pinned.isEmpty || desk.dragged != nil { pins }
+            if !model.entries.isEmpty, model.today.today != nil {
+              TodaySideRow(roster: model, isOpen: desk.spot == .page(.today)) {
+                desk.go(to: .today)
+              }
+            }
             if let kept {
               KeptSideRows(
                 model: kept, views: kept.onHome, roster: model, stage: stage, desk: desk)

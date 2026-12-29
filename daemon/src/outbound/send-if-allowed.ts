@@ -29,7 +29,9 @@ import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
+import type { UndoTime } from './release.ts';
 import { refusalOf, waysOf } from './senders.ts';
+import { partsOf } from './series.ts';
 import { answerHeld, heldBack, heldFor, notAfterAll } from './words.ts';
 
 const EXPIRES_MS = 60 * 60_000;
@@ -47,6 +49,7 @@ export interface SendIfParts {
   states: () => ActionStates;
   signals: () => Pick<EngineSignals, 'decided'>;
   effect: EffectSpec;
+  undoTime: Pick<UndoTime, 'over'>;
 }
 
 /** So long a message waits for the owner's word on who writes. What it says can be of its day. */
@@ -373,7 +376,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
   async function sent(draftId: string, by: ToSend): Promise<Came> {
     const run = o.store().readTx((r) => readRun(r, by.runId).generation);
     const made = await allowed(draftId, by, run);
-    return 'id' in made ? out(made.id, draftId) : made;
+    return 'id' in made ? out(made.id, draftId, by.signal) : made;
   }
   /**
    * Its action, approved by the rules or a permission. `run`: under which it is allowed, so that nothing goes when somebody else
@@ -435,7 +438,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       const { id } = o.effects().insert(t, frozen);
       o.drafts().save(t, { ...d, state: 'prepared', actionId: id });
       const who = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
-      o.states().approve(t, id, who, run === null ? null : { run, runId: by.runId });
+      o.states().approve(t, id, who, run === null ? null : { run, runId: by.runId }, run !== null);
       return { id };
     });
     return made ?? MOVED;
@@ -474,13 +477,17 @@ export function sendIfAllowedBy(o: SendIfParts): {
       asNoted(noted);
       return said;
     };
+    // Each part is a message of its own, and what lets one go says nothing of the next.
+    if (partsOf(account.kind, target, text).length > 1)
+      return { refused: { came: not('needs_approval', 'series'), card: { notSent: heldBack('series') } } };
+    const who = { runId: by.runId, stepId: by.stepId };
     const canSend: CanSend =
       ways === null
         ? 'unsupported'
-        : await service(async () => (await ways.canSend?.(target, payload)) ?? 'ok');
+        : await service(async () => (await ways.canSend?.(target, payload, who)) ?? 'ok');
     const no = refusalOf(canSend);
     if (no !== null) return { refused: { came: not(no.code, no.message), card: { canSend } } };
-    const live = await service(async () => (await ways?.liveTarget?.(target)) ?? target);
+    const live = await service(async () => (await ways?.liveTarget?.(target, who)) ?? target);
     const block = d.withSignature
       ? await service(async () => (await targetBuilder(account.kind)?.signature?.(account)) ?? null)
       : null;
@@ -519,9 +526,20 @@ export function sendIfAllowedBy(o: SendIfParts): {
     });
   }
 
-  /** Under the lease of the run, with no time to undo it: nobody is asked, so nobody waits for one. */
-  async function out(actionId: string, draftId: string): Promise<Came> {
+  /** Under the lease of the run, once the undo time is over. The run waits for it, so what it says of it is so. */
+  async function out(actionId: string, draftId: string, signal: AbortSignal): Promise<Came> {
     const { effect } = o;
+    await o.undoTime.over(actionId, signal);
+    const kept = o.store().tx((t): Came | null => {
+      const a = readAction(t, actionId);
+      if (a.stateReason === 'undone') return { came: not('needs_approval', 'the owner has taken it back') };
+      if (a.state !== 'approved') return { came: stands(a) };
+      if (!signal.aborted) return null;
+      // Whoever has the run after this knows nothing of it.
+      o.states().supersede(t, actionId, 'run_ended');
+      return STOPPED;
+    });
+    if (kept !== null) return kept;
     try {
       const a = await o.effects().dispatch(actionId, (key, signal, a, payload) => {
         if (effect.run === undefined) throw new XinuError('unsupported', 'nothing sends this');

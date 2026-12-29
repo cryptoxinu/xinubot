@@ -13,6 +13,8 @@ export const PLAIN_RATIO = 1 / 4;
 export const FIRST_RATIO = 1.5 * PLAIN_RATIO;
 export const UNITS: readonly UnitName[] = [
   ...(['search_call', 'x_post', 'image', 'second'] as const),
+  ...(['x_own_read', 'x_read', 'x_user_read', 'x_post_create', 'x_post_create_link'] as const),
+  ...(['x_reply_called', 'x_media', 'x_media_note', 'x_delete'] as const),
   // Of a phone service (L97).
   ...(['call_minute', 'number_lookup'] as const),
 ];

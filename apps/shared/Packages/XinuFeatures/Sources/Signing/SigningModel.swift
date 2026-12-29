@@ -372,6 +372,11 @@ final class SigningModel {
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if prepared, case .x = now.target {
+      guard !edited, let terms = now.x, let reviewed = original.x,
+        terms.priceMicro == reviewed.priceMicro
+      else { return nil }
+    }
     if prepared { return .prepared }
     if waitsForDraft, open { return .saved }
     return nil
@@ -992,7 +997,7 @@ final class SigningModel {
       case .decision(let approval, _):
         try await workspace.decide(
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
-          reason: ActionWords.prompt(approval.content), thread: card?.threadId, card: card?.id,
+          reason: ActionWords.prompt(approval), thread: card?.threadId, card: card?.id,
           ifStill: self.isStillAsked)
       case .renewal(let grants, _):
         guard let card else { return }

@@ -17,6 +17,8 @@ enum RuleKind: Equatable {
   case shares
   /// A "Never" of the owner's.
   case refusal
+  /// So many messages a day go out by the rules alone.
+  case count
   /// Nobody can choose here, and why.
   case fixed(String)
 
@@ -36,6 +38,7 @@ enum RuleKind: Equatable {
         "mode.computer":
         .shares
       case _ where id.hasPrefix("denial."): .refusal
+      case RulesModel.replies: .count
       default: .fixed(RuleWords.why(id))
       }
   }
@@ -82,6 +85,15 @@ enum RuleWords {
   /// After "Words from Work": whether they may leave this Mac in a search or in the address of a page.
   static func search(_ stays: Bool) -> String {
     stays ? "go into no web search" : "may go into a web search"
+  }
+
+  /// After "By your rules alone", and before "a day may go out unshown.".
+  static func messages(_ count: Int) -> String {
+    switch count {
+    case ...0: "no message"
+    case 1: "one message"
+    default: "up to \(count) messages"
+    }
   }
 
   /// Why a rule or a permission is shown and gives nobody anything.
@@ -173,6 +185,7 @@ enum RuleWords {
       default: "This needs a permission of its own"
       }
     case .refusal: "You said never to this"
+    case .count: "Enough went out by itself today"
     case .fixed: isOff(id) ? "This stays off" : "This always asks you"
     }
   }

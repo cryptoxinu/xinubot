@@ -22,6 +22,7 @@ import {
   hostMayApprove,
   runCeiling,
   signedItem,
+  repliesPerDay,
   undoSeconds,
 } from '../../src/policy/signed-items.ts';
 import { untold } from '../../src/policy/untold.ts';
@@ -93,6 +94,7 @@ const FAMILIES: Family[] = [
     return isSetting(value) ? RANK[value] : 2;
   }),
   setting('undo_seconds', 0, 30, (r) => -undoSeconds(r)),
+  setting('send.replies_per_day', 200, 5, (r) => repliesPerDay(r)),
   // On needs no signature.
   setting('local_only.work', false, true, (r) => (isLocalOnly(r, 'work') ? 0 : 1)),
   // Neither does "Ask first", nor "show" (R-163).
@@ -299,6 +301,7 @@ test('last_word.purge: a rule that Xinu Host had not heard of leaves a word with
 const SAYS: Record<string, readonly Json[]> = {
   [SEND]: ['block', 'always_ask', 'allow', null],
   undo_seconds: [0, 10, 30, null],
+  'send.replies_per_day': [0, 5, 20, 200, null],
   'local_only.work': [true, false],
   'primary.mode': ['read_only', 'ask', 'run_everything', null],
   'primary.tools.allow': [['fixture_read'], ['fixture_send', 'fixture_read'], [], null],
@@ -311,6 +314,7 @@ function widthOf(key: string, v: Json): number {
   if (typeof v === 'object' && v !== null && 'ceilingMicro' in v) return Number(v['ceilingMicro']);
   if (key === SEND) return v === null ? 2 : RANK[v as keyof typeof RANK];
   if (key === 'undo_seconds') return -Number(v ?? 10);
+  if (key === 'send.replies_per_day') return Number(v ?? 20);
   if (key === 'local_only.work') return v === true ? 0 : 1;
   if (key.endsWith('.mode')) return v === null ? 1 : MODES[v as keyof typeof MODES];
   return Array.isArray(v) ? v.length : Infinity;

@@ -18,7 +18,14 @@ import { TELEGRAM_KEYS } from './telegram-items.ts';
 import { SLACK_KEYS } from './slack-items.ts';
 import { SHEET_KEYS } from './sheet-items.ts';
 import { serverToolsRule } from './registries.ts';
-import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
+import {
+  DEFAULT_REPLIES,
+  DEFAULT_UNDO_SECONDS,
+  HOST_APPROVAL,
+  REPLIES_PER_DAY,
+  countingItems,
+  countingValue,
+} from './signed-items.ts';
 
 export { SETTING_KEY };
 export const TOOLS_KEY = /^[\w-]{1,64}\.tools\.allow$/;
@@ -97,6 +104,7 @@ function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: (
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);
+  if (key === REPLIES_PER_DAY) return Number(after ?? DEFAULT_REPLIES) > Number(before ?? DEFAULT_REPLIES);
   if (isLocalOnlyKey(key)) return after !== true && before === true;
   // Switching it off holds at once, also while Xinu Host is silent.
   if ([MAIL_KEYS, TELEGRAM_KEYS, SHEET_KEYS, NOTES_KEYS].some((keys) => key.startsWith(keys)))

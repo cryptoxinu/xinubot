@@ -24,6 +24,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   drafts: { state: 'discarded' },
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
+  // What became of a post on X is known. One on its way would be put in doubt at the start.
+  x_holds: { state: 'ended', ended: 'posted' },
   // One that is still due would be started, or be missed, as soon as the scheduler looks.
   occurrences: { state: 'done' },
   policy_items: { state: 'pending', kind: 'text_rule' },
@@ -48,6 +50,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
+  // One that is over: a find that is open is told as soon as somebody looks.
+  finds: { state: 'ended', kind: 'bill', over_at: 8e15 },
   // One that is over, and nothing of it is looked up at the start.
   calls: { action_id: 'act_00000000000000000000000CLL', state: 'done' },
   call_callbacks: { state: 'proved' },

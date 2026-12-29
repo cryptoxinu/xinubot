@@ -228,4 +228,24 @@ import XinuProtocol
     expectAlike(
       "said", size, [Shown(body: Samples.notice()), Shown(body: Samples.proposal())])
   }
+
+  /// A post on X: one that can be sent, a series that stopped at a doubt, and an answer that only the owner can post.
+  @Test(arguments: Self.sizes) func whatGoesOnX(size: DynamicTypeSize) {
+    let action = "act_01JZ0000000000000000000001"
+    let mara = XAnswered(postId: "12", author: "mara_lind", text: "When do you open?")
+    let series = Samples.onX(
+      ["The garden opens on Friday.", "Bring boots, the lower path is wet.", "See you there."],
+      states: [.stands, .unknown("unknown"), .waits], action: action,
+      settles: Settles(actionId: action))
+    expectAlike(
+      "x", size,
+      [
+        Shown(body: Samples.onX(), example: "One post"),
+        Shown(body: series, example: "A series that stopped"),
+        Shown(
+          body: Samples.onX(["At nine."], replyTo: mara, canSend: .copyOnly, byHand: .x),
+          example: "An answer"),
+        Shown(body: Samples.onX(mustLook: true), example: "After a restore"),
+      ])
+  }
 }

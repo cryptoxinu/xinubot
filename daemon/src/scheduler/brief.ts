@@ -65,6 +65,8 @@ export interface Composed {
 /** Port `brief`, for whoever shows the same thing at another time. It sends nothing and changes nothing. */
 export interface Brief {
   compose(): Promise<Composed>;
+  /** Whether it comes within the hour, so that what is found meanwhile waits for it. */
+  isNear(r: Reader): boolean;
 }
 declare module '../host.ts' {
   interface PortMap {

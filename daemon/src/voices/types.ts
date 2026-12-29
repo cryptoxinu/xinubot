@@ -1,4 +1,4 @@
-import type { ByHand, CanSend, Json, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { ByHand, CanSend, Json, JsonObject, Labels, NoGrant, Origin } from '@xinu/proto';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -212,6 +212,8 @@ export interface Excerpt {
   people?: string[];
   /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
   newestIncomingId: string | null;
+  /** What the card of the draft shows of it, for the part that the channel gives it (`registerCardPart`). */
+  shown?: JsonObject;
   /** What the others have written since the owner last did, the newest last. */
   unanswered: Unanswered[];
 }
@@ -282,6 +284,8 @@ export interface OwnAnswer {
 export interface DraftContext {
   recipients: Recipient[];
   thread?: ThreadRef;
+  /** What the card shows of that thread (`Excerpt.shown`). */
+  shown?: JsonObject;
   conversation?: string;
   subject?: string;
   accountName?: string;

@@ -91,6 +91,8 @@ public struct CardStatus: Sendable, Equatable {
   public var action: ActionState?
   /// Why the daemon refused the last answer.
   public var refusal: ErrorCode?
+  /// The edit itself, so an editor can tell a refusal of its save from one of another tap.
+  public var refusedEdit: OutboxItem?
   /// The owner said no here, and the answer of another device was first.
   public var saidNo: Bool
   public var canApprove: Bool
@@ -210,6 +212,8 @@ public enum ActionEffect: Sendable {
   case openAtHome(HouseOpening)
   /// The text of a draft, as this revision has it, in the Messages of this device. The owner sends it there.
   case openInMessages(rev: Int)
+  /// A post, an answer, a follow or a like on X's own page, filled in. The owner presses there.
+  case openOnX(rev: Int)
   /// Words that the owner takes along to another app.
   case copy(String)
   /// An item of the outbox, by its id: sent once more, or dropped.
@@ -266,7 +270,7 @@ extension ActionEffect {
   /// Needs the daemon now, so a queue is of no use.
   var needsLink: Bool {
     switch self {
-    case .now, .atHome, .openAtHome, .sign, .openInMessages: true
+    case .now, .atHome, .openAtHome, .sign, .openInMessages, .openOnX: true
     case .answer, .queue, .sendAgain, .discard, .open, .system, .copy: false
     }
   }

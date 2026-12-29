@@ -347,6 +347,36 @@
       return .draft(body)
     }
 
+    /// A post on X, or several in one draft, as the daemon shows them.
+    public static func onX(
+      _ texts: [String] = ["The garden opens on Friday."], replyTo: XAnswered? = nil,
+      act: XByHand? = nil, was: XAnswered? = nil, states: [XPostState] = [], says: [String] = [],
+      price: Int? = nil, mustLook: Bool? = nil, state: DraftState = .open,
+      canSend: CanSend? = nil, action: ActionId? = nil, handoff: Handoff? = nil,
+      settles: Settles? = nil, byHand: ByHand? = nil
+    ) -> CardRecord.Body {
+      let target = XTarget(
+        account: "acc_01JZ0000000000000000000009",
+        replyTo: replyTo.map { XReplyTo(postId: $0.postId, author: $0.author) },
+        edits: was?.postId, byHand: act, attachments: [])
+      guard
+        case .draft(var body) = draft(
+          texts.joined(separator: "\n\n---\n\n"), target: .x(target), state: state, flags: [],
+          canSend: canSend, action: action, handoff: handoff, settles: settles, byHand: byHand)
+      else { return draft() }
+      body.recipients = []
+      body.withSignature = false
+      body.voiceReason = ""
+      body.x = DraftOnX(
+        handle: "@sam_acorn",
+        posts: texts.enumerated().map { at, text in
+          XPostView(
+            text: text, length: text.count, limit: 280, links: [], names: [], cashtags: [],
+            state: at < states.count ? states[at] : .waits)
+        }, answers: replyTo, was: was, says: says, priceMicro: price, mustLook: mustLook)
+      return .draft(body)
+    }
+
     /// Code took the reader for a customer, and the address may be that of somebody known.
     public static var askingDraft: CardRecord.Body {
       guard case .draft(var body) = draft(flags: [.samePerson]) else { return draft() }
@@ -1067,6 +1097,23 @@
           dueAt: 1_800_000_000_000, late: late, every: every, source: source))
     }
 
+    /// Something the bot noticed by itself.
+    public static func find(
+      _ title: String = "You promised Dana the plan by Friday",
+      why: String = "You wrote it on Monday, 4 January.", quote: String? = nil,
+      kind: NoticedKind = .promise, lines: [String]? = nil, prepared: [NoticedPrepared] = [],
+      choices: [NoticedChoice] = [
+        NoticedChoice(act: .draft, label: "Draft it"), NoticedChoice(act: .done, label: "Done"),
+      ], extra: [NoticedChoice]? = nil, more: [FindCard.More] = [.later, .notRight, .less]
+    ) -> CardRecord.Body {
+      .find(
+        FindCard(
+          findId: "fnd_01JZ0000000000000000000001", kind: kind, title: title, why: why,
+          quote: quote, lines: lines, clock: 1_800_000_000_000,
+          from: [NoticedSource(kind: .mail, label: "Dana, 4 January")],
+          prepared: prepared, choices: choices, extra: extra, more: more))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -1300,6 +1347,26 @@
           Self.offered([trick, ""]), Self.rule(), Self.rule(offer: Self.offerOfRule),
           Self.rule(presence: .untold, overlaps: [long]), Self.rule(version: nil, name: long),
           Self.rule(offer: "", name: trick), Self.rule(presence: .told, name: ""),
+        ]
+      case .find:
+        return [
+          Self.find(
+            quote: "I'll send you the plan by Friday.",
+            extra: [NoticedChoice(act: .remind, label: "Remind me")]),
+          Self.find(
+            "Weekly review at 15:00", why: "It starts in two hours.", kind: .meeting,
+            lines: ["With Dana Reed", "Where: Room 4", long],
+            choices: [NoticedChoice(act: .done, label: "I am ready")]),
+          Self.find(
+            prepared: [
+              NoticedPrepared(
+                kind: .draft, text: "A draft is being written, in a talk of its own",
+                threadId: "thr_01JZ0000000000000000000001"),
+              NoticedPrepared(kind: .hold, text: "Two free hours before then"),
+            ], choices: [NoticedChoice(act: .done, label: "Done")]),
+          Self.find(choices: [], more: [.undo]), Self.find(long, why: long, quote: long),
+          Self.find("", why: "", choices: [], more: []),
+          Self.find(trick, why: Self.lookAlike, quote: trick, lines: [trick, ""]),
         ]
       case .screenHelp:
         return [

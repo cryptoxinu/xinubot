@@ -9,6 +9,7 @@ import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
+import { cardPart } from './ports.ts';
 import { statedOf } from './stated.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
@@ -30,6 +31,14 @@ type ReviewWarning = (typeof REVIEW_WARNINGS)[number];
 export const isReviewWarning = (reason: string | undefined): reason is ReviewWarning =>
   REVIEW_WARNINGS.some((flag) => flag === reason);
 export type Change = 'edit' | 'discard' | 'expire' | ReviewWarning;
+/** Recheck permissions, but X's refusal to let a program reply belongs to the destination. */
+export function contextAfterReopen(d: Draft): DraftContext {
+  const context = without(d.context, 'copies');
+  return d.channel === 'x' && context.canSend === 'copy_only' ? context : without(context, 'canSend');
+}
+export function contextAfterEdit(d: Draft): DraftContext {
+  return without(contextAfterReopen(d), 'notSent');
+}
 /** A stored file with the name that it goes out under. */
 export type StoredFile = Required<Attachment>;
 export interface Drafts {
@@ -45,6 +54,8 @@ export interface Drafts {
   stored(r: Reader, d: Draft): JsonObject;
   mustBeAt(r: Reader, d: Draft, rev: unknown): void;
   others(r: Reader, d: Draft): Draft[];
+  /** A new one with a card of its own. */
+  add(t: Tx, n: NewDraft): Draft;
   save(
     t: Tx,
     next: Draft,
@@ -65,6 +76,8 @@ export interface Drafts {
     file: StoredFile,
     labels: Labels,
   ): { rev: number };
+  /** Tells the other parts first, which may refuse it. The draft as they leave it: a send that waited is taken back. */
+  changes(t: Tx, d: Draft, change: Change): Draft;
   /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
   mayGoAgain(t: Tx, accountId: string): void;
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
@@ -296,14 +309,15 @@ export class StoredDrafts implements Drafts {
     this.#tell(t, d);
     return d;
   }
-  #bodyOf(r: Reader, d: Draft, text: string): ReturnType<typeof cardBody> {
-    const stated = statedOf(r, d, wholeText(text, d));
+  #bodyOf(t: Tx, d: Draft, text: string, labels: Labels): ReturnType<typeof cardBody> {
+    const stated = statedOf(t, d, wholeText(text, d));
     // Of one that is over they would say what is so today, and not what was so when it went.
     const now = isAlive(d.state) ? stated : { ...stated, facts: [] };
-    return cardBody(d, text, this.#o.choices(d.space), sendingOf(r, d), now);
+    const body = cardBody(d, text, this.#o.choices(d.space), sendingOf(t, d), now);
+    return { ...body, ...cardPart(d.channel)?.(t, d, text, labels) };
   }
   #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
-    const body = this.#bodyOf(t, d, text);
+    const body = this.#bodyOf(t, d, text, labels);
     t.putCard({
       ...{ id: d.cardId, threadId: d.threadId, runId: d.runId, createdBy: 'engine', labels },
       ...{ kind: 'draft', body },
@@ -353,7 +367,7 @@ export class StoredDrafts implements Drafts {
     ]);
     if (isNew) this.#o.blobs().dropRef(t, before.textBlob);
     this.#o.styles.narrow(t, d);
-    const body = this.#bodyOf(t, d, o.text ?? old);
+    const body = this.#bodyOf(t, d, o.text ?? old, labels);
     if (d.cardId !== before.cardId) this.#putCard(t, d, o.text ?? old, labels);
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
@@ -444,7 +458,7 @@ export class StoredDrafts implements Drafts {
     // A send that the owner had approved was without this file, so it is taken back.
     const now = this.changes(t, d, 'edit');
     const target = { ...(now.target as JsonObject), attachments: [...files, file] as unknown as Json[] };
-    const context = without(now.context, 'notSent', 'canSend', 'copies');
+    const context = contextAfterEdit(now);
     const next = { ...now, context, target, rev: d.rev + 1, editedAt: this.#o.clock.now() };
     return { rev: this.save(t, next, { labels: unionLabels(this.labelsOf(t, d), labels) }).d.rev };
   }

@@ -23,6 +23,7 @@ const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const ON_X = 'Read your posts on X, the answers to them and a conversation there, for what X charges you';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
@@ -64,6 +65,8 @@ const TOGETHER =
 const BOTS =
   'Read and export your bots, suggest changes to them, and give one the picture that you sent for it';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const FINDS =
+  'See what it noticed by itself in your mail and calendars, and prepare or close it when you ask';
 const SYSTEMS =
   'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
@@ -226,6 +229,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
   'schedule.alarm_kind': PLANS,
+  ...{ 'finds.list': FINDS, 'finds.why': FINDS, 'finds.act': FINDS },
   'systems.list': SYSTEMS,
   'systems.status': SYSTEMS,
   'systems.logs': SYSTEMS,
@@ -236,6 +240,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'systems.pause': SYSTEMS,
   'systems.rollback': SYSTEMS,
   'systems.remove': SYSTEMS,
+  'x.mine': ON_X,
+  'x.replies': ON_X,
+  'x.conversation': ON_X,
+  'x.hand_off':
+    'Make a card with a button that opens a page of X, filled in, for what X lets no program do. You press there yourself',
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -284,6 +293,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'mail.leave_list': 'Asking a mailing list to take you off',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
+  'x.delete_own': 'Deleting a post of yours on X',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };

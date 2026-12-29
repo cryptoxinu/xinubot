@@ -41,7 +41,9 @@ export class StoredActionStates implements ActionStates {
     this.#announce(t, a, null);
   }
 
-  approve(t: Tx, id: string, by: Authority, gen: Gen): void {
+  approve(
+    ...[t, id, by, gen, waits = false]: [t: Tx, id: string, by: Authority, gen: Gen, waits?: boolean]
+  ): void {
     FAULT: fault('before_approve_commit');
     const a = readAction(t, id);
     const signed = byOwner({ authorisedBy: by });
@@ -50,11 +52,19 @@ export class StoredActionStates implements ActionStates {
     // Allowed for no run, a draft that has waited for its owner goes at once, and the engine sends it.
     const isFreed = !signed && gen === null && sentByEngine(a);
     if (isFreed && isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
-    const undo =
-      isFreed || (signed && sentByEngine(a) && !isPaused(t))
-        ? { undo_until: this.#e.clock.now() + (isFreed ? 0 : undoSeconds(t) * 1000) }
-        : {};
-    this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
+    this.#move(t, id, ['proposed'], 'approved', {
+      ...{ gen },
+      set: {
+        authorised_by: by,
+        ...(isFreed ? { undo_until: a.createdAt } : this.#undoOf(t, a, { signed, waits })),
+      },
+    });
+  }
+  /** The time in which a send can be taken back. One of a bot for which there is none is sent by its run at once. */
+  #undoOf(t: Tx, a: Action, { signed, waits }: { signed: boolean; waits: boolean }): { undo_until?: number } {
+    const ms = undoSeconds(t) * 1000;
+    const has = signed || (waits && ms > 0);
+    return has && sentByEngine(a) && !isPaused(t) ? { undo_until: this.#e.clock.now() + ms } : {};
   }
 
   refuse(t: Tx, id: string, reason: string, gen: Gen): void {

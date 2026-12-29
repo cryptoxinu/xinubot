@@ -142,6 +142,28 @@ test('purge.account: a leave of the sign-in ends, its held turns are settled, an
   });
 });
 
+test('purge.account: how fast the owner answered its mails is forgotten at once, and that of another one stays', async (t) => {
+  const x = await memoryStart(t);
+  for (const account of [ACCOUNT, OTHER])
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO way_past (account_id, ref, space, entity_id, took_ms, created_at)
+         VALUES (?, 'r', 'work', 'ent_1', 1, 0)`,
+      ).run([account]);
+      tx.prepare("INSERT INTO way_marks (space, key, state, created_at) VALUES ('work', ?, 'looked', 0)").run(
+        [account],
+      );
+    });
+  await forgetAll(x);
+  for (const [account, left] of [
+    [ACCOUNT, 0],
+    [OTHER, 1],
+  ] as const) {
+    assert.equal(x.count('SELECT count(*) FROM way_past WHERE account_id = ?', account), left);
+    assert.equal(x.count('SELECT count(*) FROM way_marks WHERE key = ?', account), left);
+  }
+});
+
 test('purge.account: the waits of a purged sign-in go whole, and a run’s stamp of it is blanked (R-637 point 5)', async (t) => {
   const x = await memoryStart(t);
   // A run waiting for a plan sign-in to come free (needs_owner, plan_busy), in its own talk, with its wait row and the
@@ -539,4 +561,25 @@ test('purge.skill_words: what switches a skill off, or keeps it to a space, is n
     [...words, '# Trips', 'name: by train'],
   );
   assert.deepEqual(wordsOfSkill('Just words.'), ['Just words.']);
+});
+
+test('purge.account: the record that the owner acted on a sender goes too', async (t) => {
+  const { x } = await begun(t);
+  const put = (account: string, n: number) =>
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO finds (id,space,kind,subject,class,state,stage,worth,title,why,fields,evidence,labels,prepared,
+       account_id,shows_at,ends_at,over_at,created_at)
+     VALUES (?, 'work','bill',?,'power','ended','found',0,'','',
+       '{"acted":1,"domain":"power.example"}','[]',
+       '{"spaces":["work"],"private":true,"untrusted":true,"privateSources":[]}', '[]', ?,1,2,2,1)`,
+        )
+        .run([`fnd_${String(n).padStart(26, '0')}`, String(n), account]),
+    );
+  put(ACCOUNT, 1);
+  put(OTHER, 2);
+  await forgetAll(x);
+  assert.equal(x.count('SELECT count(*) FROM finds WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM finds WHERE account_id = ?', OTHER), 1);
 });

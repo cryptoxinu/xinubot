@@ -110,6 +110,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     prp_: itself('proposalId'),
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
+    /** What was noticed, once it has a card: as with the card. */
+    fnd_: ofThread('SELECT c.thread_id FROM finds f JOIN cards c ON c.id = f.card_id WHERE f.id = ?'),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,

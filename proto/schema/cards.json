@@ -28,7 +28,8 @@
         "errand",
         "files",
         "screen_help",
-        "call"
+        "call",
+        "find"
       ]
     },
     "CardState": {
@@ -164,13 +165,68 @@
         "other_draft",
         "answers_elsewhere",
         "from_outside",
-        "may_have_gone"
+        "may_have_gone",
+        "public"
       ]
     },
-    "ByHand": {
-      "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
+    "XPostState": {
+      "description": "`waits` has not gone, `going` is on its way, `unknown`: nobody knows whether it stands there.",
       "type": "string",
-      "enum": ["messages", "copy"]
+      "enum": ["waits", "going", "stands", "unknown", "refused"]
+    },
+    "XLink": {
+      "description": "A link of the text, as it is written there and where it really leads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "host"],
+      "properties": { "text": { "type": "string" }, "host": { "type": "string" } }
+    },
+    "XPostView": {
+      "description": "One post exactly as it will stand. `length` counts as X counts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "length", "limit", "links", "names", "cashtags", "state"],
+      "properties": {
+        "text": { "type": "string" },
+        "length": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/XLink" } },
+        "names": { "description": "With the \"@\".", "type": "array", "items": { "type": "string" } },
+        "cashtags": { "type": "array", "items": { "type": "string" } },
+        "state": { "$ref": "#/$defs/XPostState" },
+        "url": { "description": "Where it stands at X.", "type": "string" }
+      }
+    },
+    "XAnswered": {
+      "description": "The post that is answered or corrected, as X gave it: text from outside.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["postId", "author", "text"],
+      "properties": {
+        "postId": { "type": "string" },
+        "author": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    "DraftOnX": {
+      "description": "What a draft for X shows beside its text. `was` is the text that a correction replaces. `says`: what X would refuse or may refuse, and what holds it, in words for the owner. `priceMicro` is there from ten cents on. `mustLook`: the data are older than a restore or a way back, so nothing goes out on X until the owner has looked at the newest posts once (`POST /accounts/{id}/x-looked`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["posts", "says"],
+      "properties": {
+        "handle": { "type": "string" },
+        "posts": { "type": "array", "items": { "$ref": "#/$defs/XPostView" } },
+        "answers": { "$ref": "#/$defs/XAnswered" },
+        "was": { "$ref": "#/$defs/XAnswered" },
+        "says": { "type": "array", "items": { "type": "string" } },
+        "priceMicro": { "type": "integer", "minimum": 0 },
+        "mustLook": { "type": "boolean" }
+      }
+    },
+    "ByHand": {
+      "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `x` opens X's own page, filled in, the same way, `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
+      "type": "string",
+      "enum": ["messages", "copy", "x"]
     },
     "DraftNote": {
       "description": "One line for the owner about a flag, with the time, the bot or the figure it is about.",
@@ -290,6 +346,7 @@
           "type": "string"
         },
         "byHand": { "$ref": "#/$defs/ByHand" },
+        "x": { "$ref": "#/$defs/DraftOnX" },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "facts": { "type": "array", "items": { "$ref": "#/$defs/DraftFact" } },
@@ -797,7 +854,11 @@
       "required": ["label"],
       "properties": {
         "label": { "type": "string", "maxLength": 80 },
-        "about": { "description": "What it is done to, for the server alone.", "type": "string", "maxLength": 64 }
+        "about": {
+          "description": "What it is done to, for the server alone.",
+          "type": "string",
+          "maxLength": 64
+        }
       }
     },
     "NoticeRaise": {
@@ -1094,6 +1155,47 @@
         "undo": { "$ref": "#/$defs/HouseUndo" },
         "ask": { "$ref": "#/$defs/HouseAsk" },
         "taintSource": { "type": "string" }
+      }
+    },
+    "FindCard": {
+      "description": "Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "kind", "title", "why", "from", "prepared", "choices", "more"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "kind": { "$ref": "common.json#/$defs/NoticedKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "why": {
+          "description": "One sentence that code wrote: why the owner sees this.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "quote": {
+          "description": "The sentence it came from, as it was written.",
+          "type": "string",
+          "maxLength": 240
+        },
+        "lines": {
+          "description": "Of a meeting: what to know before it starts.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 12
+        },
+        "clock": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
+        "prepared": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
+          "maxItems": 6
+        },
+        "choices": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 2 },
+        "extra": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 3 },
+        "more": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
+          "maxItems": 4
+        }
       }
     },
     "ScreenHelpCard": {
@@ -2019,6 +2121,7 @@
     "errand": { "$ref": "#/$defs/ErrandCard" },
     "files": { "$ref": "#/$defs/FilesCard" },
     "screen_help": { "$ref": "#/$defs/ScreenHelpCard" },
-    "call": { "$ref": "#/$defs/CallCard" }
+    "call": { "$ref": "#/$defs/CallCard" },
+    "find": { "$ref": "#/$defs/FindCard" }
   }
 }

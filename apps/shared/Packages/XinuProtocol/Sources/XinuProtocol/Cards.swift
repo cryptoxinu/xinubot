@@ -26,9 +26,10 @@ public enum CardKind: OpenEnum {
   case files
   case screenHelp
   case call
+  case find
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call, .find]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -56,6 +57,7 @@ public enum CardKind: OpenEnum {
     case "files": self = .files
     case "screen_help": self = .screenHelp
     case "call": self = .call
+    case "find": self = .find
     default: self = .unknown(rawValue)
     }
   }
@@ -86,6 +88,7 @@ public enum CardKind: OpenEnum {
     case .files: "files"
     case .screenHelp: "screen_help"
     case .call: "call"
+    case .find: "find"
     case .unknown(let value): value
     }
   }
@@ -381,9 +384,10 @@ public enum NoGrant: OpenEnum {
   case answersElsewhere
   case fromOutside
   case mayHaveGone
+  case `public`
   case unknown(String)
 
-  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone]
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere, .fromOutside, .mayHaveGone, .`public`]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -396,6 +400,7 @@ public enum NoGrant: OpenEnum {
     case "answers_elsewhere": self = .answersElsewhere
     case "from_outside": self = .fromOutside
     case "may_have_gone": self = .mayHaveGone
+    case "public": self = .`public`
     default: self = .unknown(rawValue)
     }
   }
@@ -411,23 +416,125 @@ public enum NoGrant: OpenEnum {
     case .answersElsewhere: "answers_elsewhere"
     case .fromOutside: "from_outside"
     case .mayHaveGone: "may_have_gone"
+    case .`public`: "public"
     case .unknown(let value): value
     }
   }
 }
 
-/// How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.
+/// `waits` has not gone, `going` is on its way, `unknown`: nobody knows whether it stands there.
+public enum XPostState: OpenEnum {
+  case waits
+  case going
+  case stands
+  case refused
+  case unknown(String)
+
+  public static let known: [Self] = [.waits, .going, .stands, .refused]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "waits": self = .waits
+    case "going": self = .going
+    case "stands": self = .stands
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .waits: "waits"
+    case .going: "going"
+    case .stands: "stands"
+    case .refused: "refused"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// A link of the text, as it is written there and where it really leads.
+public struct XLink: Codable, Sendable, Equatable {
+  public var text: String
+  public var host: String
+
+  public init(text: String, host: String) {
+    self.text = text
+    self.host = host
+  }
+}
+
+/// One post exactly as it will stand. `length` counts as X counts.
+public struct XPostView: Codable, Sendable, Equatable {
+  public var text: String
+  public var length: Int
+  public var limit: Int
+  public var links: [XLink]
+  public var names: [String]
+  public var cashtags: [String]
+  public var state: XPostState
+  public var url: String?
+
+  public init(text: String, length: Int, limit: Int, links: [XLink], names: [String], cashtags: [String], state: XPostState, url: String? = nil) {
+    self.text = text
+    self.length = length
+    self.limit = limit
+    self.links = links
+    self.names = names
+    self.cashtags = cashtags
+    self.state = state
+    self.url = url
+  }
+}
+
+/// The post that is answered or corrected, as X gave it: text from outside.
+public struct XAnswered: Codable, Sendable, Equatable {
+  public var postId: String
+  public var author: String
+  public var text: String
+
+  public init(postId: String, author: String, text: String) {
+    self.postId = postId
+    self.author = author
+    self.text = text
+  }
+}
+
+/// What a draft for X shows beside its text. `was` is the text that a correction replaces. `says`: what X would refuse or may refuse, and what holds it, in words for the owner. `priceMicro` is there from ten cents on. `mustLook`: the data are older than a restore or a way back, so nothing goes out on X until the owner has looked at the newest posts once (`POST /accounts/{id}/x-looked`).
+public struct DraftOnX: Codable, Sendable, Equatable {
+  public var handle: String?
+  public var posts: [XPostView]
+  public var answers: XAnswered?
+  public var was: XAnswered?
+  public var says: [String]
+  public var priceMicro: Int?
+  public var mustLook: Bool?
+
+  public init(handle: String? = nil, posts: [XPostView], answers: XAnswered? = nil, was: XAnswered? = nil, says: [String], priceMicro: Int? = nil, mustLook: Bool? = nil) {
+    self.handle = handle
+    self.posts = posts
+    self.answers = answers
+    self.was = was
+    self.says = says
+    self.priceMicro = priceMicro
+    self.mustLook = mustLook
+  }
+}
+
+/// How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `x` opens X's own page, filled in, the same way, `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.
 public enum ByHand: OpenEnum {
   case messages
   case copy
+  case x
   case unknown(String)
 
-  public static let known: [Self] = [.messages, .copy]
+  public static let known: [Self] = [.messages, .copy, .x]
 
   public init(rawValue: String) {
     switch rawValue {
     case "messages": self = .messages
     case "copy": self = .copy
+    case "x": self = .x
     default: self = .unknown(rawValue)
     }
   }
@@ -436,6 +543,7 @@ public enum ByHand: OpenEnum {
     switch self {
     case .messages: "messages"
     case .copy: "copy"
+    case .x: "x"
     case .unknown(let value): value
     }
   }
@@ -558,6 +666,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var warnings: [String]?
   public var accountName: String?
   public var byHand: ByHand?
+  public var x: DraftOnX?
   public var noGrant: NoGrant?
   public var notes: [DraftNote]?
   public var facts: [DraftFact]?
@@ -565,7 +674,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, x: DraftOnX? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -592,6 +701,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.warnings = warnings
     self.accountName = accountName
     self.byHand = byHand
+    self.x = x
     self.noGrant = noGrant
     self.notes = notes
     self.facts = facts
@@ -2169,6 +2279,70 @@ public struct HouseCard: Codable, Sendable, Equatable {
     self.undo = undo
     self.ask = ask
     self.taintSource = taintSource
+  }
+}
+
+/// Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.
+public struct FindCard: Codable, Sendable, Equatable {
+  public var findId: NoticedId
+  public var kind: NoticedKind
+  public var title: String
+  public var why: String
+  public var quote: String?
+  public var lines: [String]?
+  public var clock: Millis?
+  public var from: [NoticedSource]
+  public var prepared: [NoticedPrepared]
+  public var choices: [NoticedChoice]
+  public var extra: [NoticedChoice]?
+  public var more: [More]
+
+  public init(findId: NoticedId, kind: NoticedKind, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More]) {
+    self.findId = findId
+    self.kind = kind
+    self.title = title
+    self.why = why
+    self.quote = quote
+    self.lines = lines
+    self.clock = clock
+    self.from = from
+    self.prepared = prepared
+    self.choices = choices
+    self.extra = extra
+    self.more = more
+  }
+
+  public enum More: OpenEnum {
+    case later
+    case notRight
+    case less
+    case openSource
+    case undo
+    case unknown(String)
+
+    public static let known: [Self] = [.later, .notRight, .less, .openSource, .undo]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "later": self = .later
+      case "not_right": self = .notRight
+      case "less": self = .less
+      case "open_source": self = .openSource
+      case "undo": self = .undo
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .later: "later"
+      case .notRight: "not_right"
+      case .less: "less"
+      case .openSource: "open_source"
+      case .undo: "undo"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4020,6 +4194,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case files(FilesCard)
     case screenHelp(ScreenHelpCard)
     case call(CallCard)
+    case find(FindCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -4048,6 +4223,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .files: "files"
       case .screenHelp: "screen_help"
       case .call: "call"
+      case .find: "find"
       case .unknown(let tag, _): tag
       }
     }
@@ -4105,6 +4281,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
     case "screen_help": self.body = .screenHelp(try values.decode(ScreenHelpCard.self, forKey: .body))
     case "call": self.body = .call(try values.decode(CallCard.self, forKey: .body))
+    case "find": self.body = .find(try values.decode(FindCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -4145,6 +4322,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .files(let value): try values.encode(value, forKey: .body)
     case .screenHelp(let value): try values.encode(value, forKey: .body)
     case .call(let value): try values.encode(value, forKey: .body)
+    case .find(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

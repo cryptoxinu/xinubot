@@ -237,7 +237,9 @@ export class FakeGmail {
         ...{ partId, mimeType: f.type, filename: f.name },
         headers: [
           { name: 'Content-Type', value: `${f.type}; name="${f.line ?? f.name}"` },
-          { name: 'Content-Disposition', value: `${how}; filename="${f.line ?? f.name}"` },
+          ...(f.contentId === undefined
+            ? [{ name: 'Content-Disposition', value: `${how}; filename="${f.line ?? f.name}"` }]
+            : [{ name: 'Content-ID', value: `<${f.contentId}>` }]),
         ],
         body: this.#body(m, partId, f.data, false),
       };

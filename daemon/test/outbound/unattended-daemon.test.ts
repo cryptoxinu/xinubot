@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { ActivityAnswer, DraftCard, JsonObject, Today } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -11,6 +11,7 @@ import { textOf } from '../support/loop-lab.ts';
 import { type MailDaemon, allowMail, mailDaemon, switchMail } from '../support/mail-daemon.ts';
 import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
+import { pastUndo } from '../support/past-undo.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
 const MINUTE = 60_000;
@@ -81,10 +82,11 @@ async function desk(t: TestContext, coversDisclosure = false): Promise<Desk> {
     async over(slug, n) {
       const states = (): unknown[] =>
         d.rows('SELECT state FROM occurrences WHERE automation = ? ORDER BY id', slug).map((o) => o['state']);
-      await until(`${slug} is over ${n} times`, () => {
+      const isOver = until(`${slug} is over ${n} times`, () => {
         const now = states();
         return now.length >= n && !now.some((s) => s === 'due' || s === 'running');
       });
+      await pastUndo(d, isOver);
       return states();
     },
   };
@@ -133,6 +135,15 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   await x.make(answering('routine', { kind: 'once', at: x.d.host.clock.now() + 5000 }));
   assert.deepEqual(await x.over('routine', 1), [TOLD_NOTHING], x.d.lines.slice(-8).join(''));
   wentAlone(x, 'routine');
+  // The phone reads it in "Done for you", and Today counts it.
+  const { rows } = (await x.d.phone.call('GET', '/activity')) as unknown as ActivityAnswer;
+  assert.deepEqual(
+    rows.map((r) => [r.state, r.undoUntil, r.text?.includes(WROTE)]),
+    [['confirmed', undefined, true]],
+  );
+  const { parts } = (await x.d.phone.call('GET', '/today')) as unknown as Today;
+  const done = parts.find((p) => p.name === 'done')?.rows.find((r) => r.on?.screen === 'activity');
+  assert.equal(done?.title, 'One thing was done for you without asking today');
 });
 
 test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Dana asks whether a bot writes', async (t) => {

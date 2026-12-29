@@ -248,7 +248,7 @@ final class AccessibilityUITests: DemoCase {
   ]
   private static let ofTheMac = [
     ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
-    ("memory", "memory.search"),
+    ("memory", "memory.search"), ("ways", "ways.area.scheduling"),
     ("mandates", "mandates.change.man_01JZ0000000000000000000001"),
   ]
 
@@ -286,6 +286,25 @@ final class AccessibilityUITests: DemoCase {
       ["XINU_FACTS": "0", "XINU_OPEN": "thread.thr_01JZ0000000000000000000081"])
     try audit("beside", with: "aside.atlas", over: ["composer.beside"], without: left) {
       self.see("aside.atlas")
+    }
+  }
+
+  func testToday() throws { try today(without: [.dynamicType, .textClipped]) }
+
+  func testTodayWithLargeLetters() throws {
+    app.launchArguments = Self.largeText
+    try today(without: .textClipped)
+  }
+
+  private func today(without left: XCUIAccessibilityAuditType) throws {
+    for (scene, place, part) in [
+      ("scene.day", "today", "today.rem:poppy/r-bins"),
+      ("scene.day", "held_back", "held.crd_01JZ0000000000000000000092"),
+      ("scene.day", "activity", "activity.act_01JZ0000000000000000000095"),
+      ("scene.still", "today", "today.quiet"),
+    ] {
+      start(scene, ["XINU_FACTS": "0", "XINU_OPEN": place])
+      try audit(place, with: part, without: left)
     }
   }
 

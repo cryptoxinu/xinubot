@@ -174,6 +174,8 @@ export async function wholeDaemon(
     sees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
+    /** `turns` answers also what the finders ask about new mail. */
+    sorts?: true;
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
@@ -294,6 +296,7 @@ export async function wholeDaemon(
     {
       models: [...own, ...known],
       ...(o.judge === undefined ? {} : { judge: o.judge }),
+      ...(o.sorts === undefined ? {} : { sorts: o.sorts }),
       ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }),
     },
     clock,

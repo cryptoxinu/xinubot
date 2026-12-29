@@ -66,6 +66,14 @@ public struct ApprovalGate: Sendable {
       throw GateError.notOffered
     }
     let body = try body(approval, decision, despite: despite)
+    if let series = approval.series {
+      guard decision == .once else { throw GateError.notOffered }
+      let whole = SeriesApprovalBody(
+        seriesId: series.id, members: series.parts.map(\.member),
+        expiresAt: body.expiresAt, epoch: body.epoch, policyVersion: body.policyVersion,
+        despite: body.despite, deviceId: body.deviceId, nonce: body.nonce)
+      return Decided(authority: try await sign([.series(whole)], reason: reason)[0])
+    }
     switch decision {
     case .task:
       guard let grant = approval.grant(for: .task, covering: covering) else {

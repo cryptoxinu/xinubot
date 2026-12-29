@@ -76,6 +76,9 @@
     public var signsDraftsWith: String?
     public var alterPrepareAnswer: (@Sendable (inout PrepareAnswer) -> Void)?
     public var alterPrepared: (@Sendable (inout ActionContent) -> Void)?
+    /// What the look after a restore finds on X. Nil: it could not be read.
+    public var newestOnX: [XNewestPost]? = []
+    var reviewedX: [String: Int] = [:]
     /// A test delivers the saved edit and the prepared action itself, one at a time.
     public var keepsDraftsQuiet = false
     /// Lists end after so many entries, as those of a daemon with much to say.
@@ -140,6 +143,19 @@
     public var house: FakeHouse?
     /// The plans that are signed in, with what may use them unasked.
     public var leaves = ModelLeavesAnswer(plans: [], routines: [], suggested: 20, newDayAt: 0)
+
+    /// The day as it puts it together, and what it held back. Nil: it is too old to have one.
+    public var today: Today?
+    public var heldBack: [HeldBackRow] = []
+    /// What bots did without asking.
+    public var activity: [ActivityRow] = []
+    /// What the owner said about the things that nobody asked for.
+    public internal(set) var attention: [AttentionLessRequest] = []
+    /// What the owner said to a reminder.
+    public internal(set) var reminded: [ReminderStateRequest] = []
+    /// What the owner said to a thing that a bot noticed.
+    public internal(set) var noticed: [FindStateRequest] = []
+    var todayBefore: Today?
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
@@ -170,6 +186,8 @@
     public internal(set) var settings = FakeSettings()
     /// What the bots know.
     public var memory = FakeMemory()
+    /// How the owner decides.
+    public var ways = FakeWays()
     /// Whom they know.
     public var people = FakePeople()
     public var exports = FakeExports()
@@ -730,7 +748,7 @@
       append(.inboxChanged(inbox), in: nil)
     }
 
-    private var inbox: InboxChanged {
+    var inbox: InboxChanged {
       let open = cards.filter { $0.state == .open }
       return InboxChanged(
         counts: ["cards": .integer(Int64(open.count))], badge: open.count)
@@ -1030,6 +1048,12 @@
           state: .making, limitMicro: 1_000_000, version: version, model: model)
         if let copyToTry { await tries(on: copyToTry, model: model, version: version) }
         return try json(tryStatus)
+      case ("GET", "today", 1):
+        guard var today else { throw refusal(.notFound) }
+        today.asOf = now().millis
+        return try json(today)
+      case ("GET", "attention", 2): return try json(HeldBackAnswer(rows: heldBack))
+      case ("GET", "activity", 1): return try json(ActivityAnswer(rows: activity))
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
@@ -1099,6 +1123,8 @@
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
+      case ("GET", "ways", _):
+        return try decided { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "entities", 3) where words[2] == "parts":
         return try split(
           wouldMake: words[1], query?.queryItems?.first { $0.name == "handles" }?.value ?? "")
@@ -1264,6 +1290,8 @@
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
+        if putAway(card, fields["answer"], by: device) { break }
+        if takeBack(card, fields["answer"]) { break }
         if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
           let done = try byHand(card, draft, answer, device)
         {
@@ -1274,6 +1302,17 @@
           break
         }
         try answered(card, fields["answer"], device)
+      case ("attention", "less"):
+        let request = try read(AttentionLessRequest.self, body)
+        attention.append(request)
+        return try json(AttentionLessAnswer(word: request.word))
+      case ("reminders", "dayparts"): return try json(hour(read(DayPartRequest.self, body), device))
+      case ("reminders", "state"):
+        return try json(remind(words, read(ReminderStateRequest.self, body), device))
+      case ("finds", "noticing"):
+        return try json(noticing(read(NoticingRequest.self, body), device))
+      case ("finds", _) where words.count == 3:
+        return try json(notice(words[1], read(FindStateRequest.self, body), device))
       case ("cards", "notify"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
@@ -1357,6 +1396,7 @@
           fields["refs"] == .array(signed.refs.map(JSONValue.string))
         else { throw refusal(.approvalMismatch) }
       case ("memory", let act): return try remember(act, fields, op)
+      case ("ways", _): return try decide(read(WaysRequest.self, body))
       case ("entities", let act): return try change(person: words[1], act, fields)
       case ("home", let name):
         if let done = try change(home: name, fields, by: device) { return done }
@@ -1402,6 +1442,7 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+        if request.lost == true { settings.lost.insert(words[1]) }
       case ("vault", "setup"):
         guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
           throw refusal(.approvalMismatch)
@@ -1493,6 +1534,8 @@
           if mandate.terms.isEmpty { (mandate.state, mandate.why) = (.suspended, "no_terms") }
         }
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
+      case ("accounts", "x-looked"):
+        return try looked(at: words[1], read(XLookedRequest.self, body), by: device)
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("bots", _): if let done = try change(bot: words, fields) { return done }
       case ("models", "choice"): return try choose(model: fields)
@@ -1884,6 +1927,30 @@
       if let card { resolve(card.id, by: device) }
     }
 
+    /// The posts of a text for X, as `daemon/src/outbound/series.ts` makes them. Nil: it is one post.
+    private func series(
+      of request: PrepareRequest, first answer: PrepareAnswer
+    ) throws -> PreparedSeries? {
+      let texts = partsOfSeries(request.text)
+      guard texts.count > 1, let account = answer.content.target["account"] else { return nil }
+      var members: [PreparedPart] = []
+      for text in texts {
+        var content = answer.content
+        content.payloadSha256 = sha256Hex(text)
+        if let before = members.last {
+          content.target = [
+            "channel": .string("x"), "account": account, "attachments": .array([]),
+            "follows": .string(before.actionId),
+          ]
+        }
+        members.append(
+          PreparedPart(
+            actionId: members.isEmpty ? answer.actionId : id("act"), content: content, text: text,
+            digest: try actionDigest(content)))
+      }
+      return PreparedSeries(seriesId: id("ser"), members: members)
+    }
+
     private func prepare(_ draft: DraftId, _ request: PrepareRequest) throws -> Data {
       try requireNotOpen(draft)
       guard case .object(let target) = try value(request.target) else {
@@ -1899,6 +1966,10 @@
         digest: try actionDigest(content), expiresAt: now().millis + 3_600_000, epoch: epoch,
         policyVersion: 3, floor: true,
         rules: .array([]), choices: [.once, .deny], covers: [], earlier: [], flags: [])
+      if case .x = request.target { answer.series = try series(of: request, first: answer) }
+      if let first = answer.series?.members.first {
+        (answer.content, answer.text, answer.digest) = (first.content, first.text, first.digest)
+      }
       alterPrepareAnswer?(&answer)
       prepared[answer.actionId] = FakePolicy.Offer(answer)
       if !keepsDraftsQuiet {

@@ -117,6 +117,34 @@ export type FileJobId = string;
 
 export type FindId = string;
 
+export type NoticedId = string;
+
+/** What the bot notices by itself (R-432). */
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting";
+
+/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes. */
+export type NoticedAct = "draft" | "remind" | "hold" | "done";
+
+export interface NoticedChoice {
+  act: NoticedAct;
+  label: string;
+}
+
+export interface NoticedSource {
+  kind: "mail" | "event" | "reminder";
+  label: string;
+  accountId?: AccountId;
+  threadId?: string;
+  messageId?: string;
+  url?: string;
+}
+
+export interface NoticedPrepared {
+  kind: "reminder" | "draft" | "hold";
+  text: string;
+  threadId?: ThreadId;
+}
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -150,7 +178,7 @@ export type Effect = "read" | "internal_write" | "external_effect";
 
 export type Mode = "read_only" | "ask" | "run_everything";
 
-export type Channel = "mail" | "slack" | "text";
+export type Channel = "mail" | "slack" | "text" | "x";
 
 export type InputKind = "typed" | "spoken" | "pasted" | "quoted" | "attached";
 
@@ -340,10 +368,16 @@ export interface GrantErrand {
   submits: number;
 }
 
+export interface XPicture {
+  description: string;
+  madeWithAi: boolean;
+}
+
 export interface SignedAttachment {
   name: string;
   sha256: string;
   size?: number;
+  xPicture?: XPicture;
 }
 
 export interface MailReplyTo {
@@ -387,7 +421,30 @@ export interface TextTarget {
   attachments: SignedAttachment[];
 }
 
-export type SendTarget = MailTarget | SlackTarget | TextTarget;
+/** The post on X that is answered, and who wrote it, without the "@". */
+export interface XReplyTo {
+  postId: string;
+  author: string;
+}
+
+/** What only the owner does on X, with their own hand on X's own page: `follow` names a person without the "@", `like` a post. */
+export interface XByHand {
+  follow?: string;
+  like?: string;
+}
+
+/** One post on the owner's own account at X. `edits` is the version of an own post that is corrected. `follows` is the action of the post before it in a series: the id of that post does not exist yet when the owner signs. */
+export interface XTarget {
+  channel: "x";
+  account: string;
+  replyTo?: XReplyTo;
+  edits?: string;
+  follows?: string;
+  byHand?: XByHand;
+  attachments: SignedAttachment[];
+}
+
+export type SendTarget = MailTarget | SlackTarget | TextTarget | XTarget;
 
 export interface ActionContent {
   v: 1;
@@ -420,6 +477,27 @@ export interface ApprovalBody {
   deviceId: string;
   nonce: string;
   despite?: string[];
+}
+
+/** One send of a series: its action, and the digest of that action's `ActionContent`. */
+export interface SeriesMember {
+  actionId: string;
+  digest: string;
+}
+
+/** One yes to several sends, each once and in this order. A member that is changed, moved, added or taken out ends it for all that have not gone. Any other approval is of one action. */
+export interface SeriesApprovalBody {
+  v: 1;
+  kind: "approval_series";
+  seriesId: string;
+  members: SeriesMember[];
+  decision: "once";
+  expiresAt: number;
+  epoch: number;
+  policyVersion: number;
+  despite?: string[];
+  deviceId: string;
+  nonce: string;
 }
 
 /** A term of a mandate has mandateId. The fields that came with it are optional, so an older body keeps its bytes. */
@@ -2866,6 +2944,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** Something the bot noticed changed. Ids and codes, and no text. */
+export interface FindChanged {
+  findId: NoticedId;
+  space: Slug;
+  state: "found" | "told" | "yes" | "closed" | "ended" | "not_right" | "dismissed";
+}
+
 export interface RecordChanged {
   space: Slug;
   collection: Slug;
@@ -3010,7 +3095,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call" | "find";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -3068,10 +3153,49 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone" | "public";
 
-/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
-export type ByHand = "messages" | "copy";
+/** `waits` has not gone, `going` is on its way, `unknown`: nobody knows whether it stands there. */
+export type XPostState = "waits" | "going" | "stands" | "unknown" | "refused";
+
+/** A link of the text, as it is written there and where it really leads. */
+export interface XLink {
+  text: string;
+  host: string;
+}
+
+/** One post exactly as it will stand. `length` counts as X counts. */
+export interface XPostView {
+  text: string;
+  length: number;
+  limit: number;
+  links: XLink[];
+  names: string[];
+  cashtags: string[];
+  state: XPostState;
+  url?: string;
+}
+
+/** The post that is answered or corrected, as X gave it: text from outside. */
+export interface XAnswered {
+  postId: string;
+  author: string;
+  text: string;
+}
+
+/** What a draft for X shows beside its text. `was` is the text that a correction replaces. `says`: what X would refuse or may refuse, and what holds it, in words for the owner. `priceMicro` is there from ten cents on. `mustLook`: the data are older than a restore or a way back, so nothing goes out on X until the owner has looked at the newest posts once (`POST /accounts/{id}/x-looked`). */
+export interface DraftOnX {
+  handle?: string;
+  posts: XPostView[];
+  answers?: XAnswered;
+  was?: XAnswered;
+  says: string[];
+  priceMicro?: number;
+  mustLook?: boolean;
+}
+
+/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `x` opens X's own page, filled in, the same way, `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
+export type ByHand = "messages" | "copy" | "x";
 
 /** One line for the owner about a flag, with the time, the bot or the figure it is about. */
 export interface DraftNote {
@@ -3134,6 +3258,7 @@ export interface DraftCard {
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
+  x?: DraftOnX;
   noGrant?: NoGrant;
   notes?: DraftNote[];
   facts?: DraftFact[];
@@ -3602,6 +3727,22 @@ export interface HouseCard {
   undo?: HouseUndo;
   ask?: HouseAsk;
   taintSource?: string;
+}
+
+/** Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less. */
+export interface FindCard {
+  findId: NoticedId;
+  kind: NoticedKind;
+  title: string;
+  why: string;
+  quote?: string;
+  lines?: string[];
+  clock?: Millis;
+  from: NoticedSource[];
+  prepared: NoticedPrepared[];
+  choices: NoticedChoice[];
+  extra?: NoticedChoice[];
+  more: ("later" | "not_right" | "less" | "open_source" | "undo")[];
 }
 
 /** A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back. */
@@ -4923,11 +5064,54 @@ export interface CardNotifyAnswer {
   sent: DeviceTime[];
 }
 
-/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name. */
+/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name. */
 export interface HandoffAnswer {
   id: string;
   participants: string[];
   text: string;
+  url?: string;
+}
+
+/** Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already. */
+export interface XLookedRequest {
+  clientOpId: ClientOpId;
+  right?: XLookedRight;
+}
+
+export interface XLookedRight {
+  epoch: number;
+  there: DraftId[];
+  revs?: number[];
+  reviewId?: string;
+}
+
+export interface XNewestPost {
+  postId: string;
+  text: string;
+  at?: Millis;
+  url: string;
+  replyToPostId?: string;
+}
+
+export interface XOpenDraft {
+  draftId: DraftId;
+  rev?: number;
+  text: string;
+  at: Millis;
+  replyTo?: XReplyTo;
+  edits?: string;
+  newPost?: boolean;
+}
+
+/** `posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`. */
+export interface XLookedAnswer {
+  epoch: number;
+  looked: boolean;
+  posts?: XNewestPost[];
+  why?: string;
+  drafts: XOpenDraft[];
+  url: string;
+  reviewId?: string;
 }
 
 export interface PrepareRequest {
@@ -4957,6 +5141,20 @@ export interface PrepareAnswer {
   warnings?: string[];
   facts?: DraftFact[];
   grant?: GrantBody;
+  series?: PreparedSeries;
+}
+
+export interface PreparedPart {
+  actionId: ActionId;
+  content: ActionContent;
+  text: string;
+  digest: string;
+}
+
+/** Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first. */
+export interface PreparedSeries {
+  seriesId: string;
+  members: PreparedPart[];
 }
 
 /** deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card. */
@@ -6645,6 +6843,29 @@ export interface AlarmsAnswer {
   alarms: AlarmView[];
 }
 
+export interface ActivityQuery {
+  days?: number;
+}
+
+/** Something a bot did outside without a tap. waiting: it goes at undoUntil, and the answer undo on the card with this actionId takes it back. sent: it is out, and nobody has confirmed it yet. unknown: nobody could find out. text: what was sent, or what the thing is called. */
+export interface ActivityRow {
+  actionId: ActionId;
+  title: string;
+  text?: string;
+  why: string;
+  state: "waiting" | "sent" | "confirmed" | "unknown";
+  at: Millis;
+  undoUntil?: Millis;
+  threadId: ThreadId;
+  cardId?: CardId;
+  bot: Slug;
+  space: Slug;
+}
+
+export interface ActivityAnswer {
+  rows: ActivityRow[];
+}
+
 export interface HeldBackQuery {
   days?: number;
 }
@@ -6657,7 +6878,7 @@ export interface HeldBackRow {
   threadId: ThreadId;
   bot: Slug;
   space: Slug;
-  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less";
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "learned_less" | "first_days";
 }
 
 export interface HeldBackAnswer {
@@ -6676,7 +6897,7 @@ export interface DayPartAnswer {
   time: string;
 }
 
-/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated, automation.changed or find.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
 export interface Today {
   asOf: Millis;
   quiet: boolean;
@@ -6686,7 +6907,7 @@ export interface Today {
 
 /** In the order in which they are shown. One without a row is not there. */
 export interface TodayPart {
-  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back";
+  name: "needs_you" | "now" | "due" | "coming" | "people" | "prepared" | "space" | "done" | "held_back";
   space?: Slug;
   rows: TodayRow[];
 }
@@ -6698,26 +6919,30 @@ export interface TodayRow {
   title: string;
   why?: string;
   at?: Millis;
+  wholeDay?: boolean;
   private?: boolean;
   actions: TodayAction[];
+  says?: string[];
   more: TodayMore[];
   on?: TodayPlace;
 }
 
-/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
-export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss";
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "undo";
 
 export type TodayMore = "not_right" | "less" | "open_source";
 
-/** What a row stands for. inbox and held_back are screens. */
+/** What a row stands for. inbox, held_back and activity are screens. */
 export interface TodayPlace {
-  screen?: "inbox" | "held_back";
+  screen?: "inbox" | "held_back" | "activity";
   threadId?: ThreadId;
   cardId?: CardId;
   itemId?: string;
   bot?: Slug;
   slug?: Slug;
   firingId?: string;
+  findId?: NoticedId;
+  url?: string;
 }
 
 export interface AttentionLessRequest {
@@ -6726,12 +6951,111 @@ export interface AttentionLessRequest {
   word: AttentionWord;
 }
 
+/** What the owner decides about, as the page "How I do things" shows it (R-695). */
+export type WayArea = "scheduling" | "spending" | "priorities" | "tone" | "asking";
+
+/** One way in which the owner decides. sure: they said it themselves, or how much stands behind it. */
+export interface WayRow {
+  key: string;
+  area: WayArea;
+  text: string;
+  evidence: string;
+  sure: "said" | "sure" | "likely";
+  lastAt: Millis;
+  removed: boolean;
+  hint?: string;
+}
+
+/** The week that begins at from, counted by code. */
+export interface WayWeek {
+  from: Millis;
+  sent: number;
+  unchanged: number;
+  suggested: number;
+  accepted: number;
+  asked: number;
+  askedTwice: number;
+}
+
+export interface WaysAnswer {
+  space: string;
+  off: WayArea[];
+  ways: WayRow[];
+  weeks: WayWeek[];
+  talk: "new" | "open" | "done";
+  past: "none" | "new" | "running" | "done";
+  threadId?: ThreadId;
+}
+
+export interface WaysQuery {
+  space: string;
+}
+
+/** key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches. */
+export interface WaysRequest {
+  clientOpId: ClientOpId;
+  space: string;
+  act: "correct" | "remove" | "restore" | "clear" | "area" | "talk" | "past";
+  key?: string;
+  text?: string;
+  area?: WayArea;
+  on?: boolean;
+  threadId?: ThreadId;
+}
+
 export interface AttentionLessAnswer {
   word: AttentionWord;
 }
 
 /** What the owner says about things alike that nobody asked for. more: as it was at the start. */
 export type AttentionWord = "less" | "never" | "more";
+
+export interface FindsQuery {
+  space?: Slug;
+  state?: "open" | "all";
+}
+
+export interface Noticed {
+  id: NoticedId;
+  kind: NoticedKind;
+  space: Slug;
+  state: "found" | "told" | "yes" | "closed" | "ended" | "not_right" | "dismissed";
+  title: string;
+  why: string;
+  quote?: string;
+  lines?: string[];
+  clock?: Millis;
+  from: NoticedSource[];
+  prepared: NoticedPrepared[];
+  choices: NoticedChoice[];
+  extra?: NoticedChoice[];
+  more: ("later" | "not_right" | "less" | "open_source" | "undo")[];
+  at: Millis;
+}
+
+export interface FindsAnswer {
+  finds: Noticed[];
+}
+
+export interface FindStateRequest {
+  clientOpId: ClientOpId;
+  state: "yes" | "later" | "not_right" | "dismissed" | "undo";
+  act?: NoticedAct;
+}
+
+export interface NoticingRequest {
+  clientOpId: ClientOpId;
+  on: boolean;
+}
+
+export interface NoticingAnswer {
+  on: boolean;
+}
+
+export interface FindStateAnswer {
+  find: Noticed;
+  threadId?: ThreadId;
+}
 
 export interface AccountsQuery {
   choices?: AccountId;
@@ -7779,11 +8103,12 @@ export interface UsageQuery {
   mandate?: string;
 }
 
-/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. */
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step. `lost`: the owner has lost it, or somebody has it. What was done on it teaches nothing any more. */
 export interface RevokeRequest {
   clientOpId: ClientOpId;
   about?: WhoseDevice[];
   stop?: boolean;
+  lost?: boolean;
 }
 
 /** `vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it. */
@@ -9634,6 +9959,7 @@ export type EventFrame =
   | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "find.changed"; payload: FindChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
@@ -9684,7 +10010,8 @@ export type CardRecord =
   | (CardFields & { kind: "errand"; body: ErrandCard })
   | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
-  | (CardFields & { kind: "call"; body: CallCard });
+  | (CardFields & { kind: "call"; body: CallCard })
+  | (CardFields & { kind: "find"; body: FindCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -9728,6 +10055,7 @@ export interface EventPayloads {
   "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
+  "find.changed": FindChanged;
   "view.changed": ViewChanged;
   "view.kept": ViewKept;
   "system.paused": PausedOrResumed;
@@ -9758,11 +10086,11 @@ export interface LiveEventPayloads {
   "notes.asked": NotesAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","installation.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","notice_pending","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
-export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
+export type SignedBody = ApprovalBody | SeriesApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
 
 export type RouteId = keyof typeof ROUTES;
@@ -9925,6 +10253,12 @@ export const ROUTES = {
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /activity": {"method":"GET","path":"/activity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /finds": {"method":"GET","path":"/finds","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /finds/{id}/state": {"method":"POST","path":"/finds/{id}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /finds/noticing": {"method":"POST","path":"/finds/noticing","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /ways": {"method":"GET","path":"/ways","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /ways": {"method":"POST","path":"/ways","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -9932,6 +10266,7 @@ export const ROUTES = {
   "POST /accounts/{id}/oauth/finish": {"method":"POST","path":"/accounts/{id}/oauth/finish","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /accounts/{id}/reauth": {"method":"POST","path":"/accounts/{id}/reauth","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /accounts/{id}/pause": {"method":"POST","path":"/accounts/{id}/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/x-looked": {"method":"POST","path":"/accounts/{id}/x-looked","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "GET /usage": {"method":"GET","path":"/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /models": {"method":"GET","path":"/models","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /prices": {"method":"GET","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

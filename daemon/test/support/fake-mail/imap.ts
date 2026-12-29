@@ -334,6 +334,7 @@ interface Piece {
   type: string;
   params: string;
   disposition: string;
+  contentId?: string;
   encoding: string;
   bytes: Buffer;
 }
@@ -355,14 +356,19 @@ function piecesOf(m: Mail): Piece[] {
     ...(m.html === undefined ? [] : [text('text/html', Buffer.from(m.html), 'utf-8')]),
     ...m.files.map((f): Piece => ({
       ...{ type: f.type, params: `("name" "${coded(f.name)}")`, encoding: 'BASE64', bytes: folded(f.data) },
-      disposition: `("${f.inline === true ? 'inline' : 'attachment'}" ("filename" "${coded(f.name)}"))`,
+      ...(f.contentId === undefined
+        ? {
+            disposition: `("${f.inline === true ? 'inline' : 'attachment'}" ("filename" "${coded(f.name)}"))`,
+          }
+        : { disposition: 'NIL', contentId: f.contentId }),
     })),
   ];
 }
 function structureOf(p: Piece): string {
   const [a = '', b = ''] = p.type.split('/');
   const lines = a === 'text' ? ' 10' : '';
-  return `("${a}" "${b}" ${p.params} NIL NIL "${p.encoding}" ${p.bytes.length}${lines} NIL ${p.disposition} NIL NIL)`;
+  const cid = p.contentId === undefined ? 'NIL' : `"<${p.contentId}>"`;
+  return `("${a}" "${b}" ${p.params} ${cid} NIL "${p.encoding}" ${p.bytes.length}${lines} NIL ${p.disposition} NIL NIL)`;
 }
 const pad = (n: number): string => String(n).padStart(2, '0');
 function fetched(m: Mail, uid: number, n: number, items: string[]): (string | Buffer)[] {
