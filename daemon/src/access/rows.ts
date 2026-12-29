@@ -137,6 +137,7 @@ const ON: OnRow[] = [
   op('plug_ins.add', 'plug_in.add', 'internal_write', 'L28b'),
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
+  op('bots.picture', 'bot_admin.set_picture', 'internal_write', 'W48'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
   op('bots.design', 'bot_admin.design', 'internal_write', 'L27b'),
   op('memory.search', 'memory.search', 'read', 'L12'),

@@ -36,9 +36,7 @@ enum TrackerWords {
     case .number:
       if let number = TrackerOrder.decimal(value) { return figure(number) }
     case .money:
-      if let money = TrackerMoney(value) {
-        return money.decimal.formatted(.currency(code: money.currency))
-      }
+      if let money = TrackerMoney(value) { return money.written() }
     case .date:
       if case .string(let day) = value, let date = PlaceTime.date("\(day)T00:00") {
         let style = Date.FormatStyle(timeZone: .gmt).day().month(.abbreviated).year()

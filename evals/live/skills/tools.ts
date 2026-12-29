@@ -22,6 +22,7 @@ import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { fetchTool } from '../../../daemon/src/tools/web/fetch-tool.ts';
 import { searchTool } from '../../../daemon/src/tools/web/search-tool.ts';
 import { registeringAs } from '../../../daemon/src/registry.ts';
+import { vaultTool } from '../../../daemon/src/vault/use/tool.ts';
 import { viewsModule } from '../../../daemon/src/views/module.ts';
 
 /** Nothing here is run: a model is shown the tools, and what it calls is only looked at. */
@@ -60,6 +61,8 @@ const built: readonly Tool[] = [
   fetchTool(unused()),
   browserTool(unused<Parameters<typeof browserTool>[0]>({ browser: unused() })),
   signInTool(unused<Parameters<typeof signInTool>[0]>({ browser: unused() })),
+  // Its switch is off, and its room in the prompt is counted already.
+  vaultTool(unused<Parameters<typeof vaultTool>[0]>({ isOpen: () => true })),
   taskTool(unused()),
   consultBotTool(unused),
   spawnTaskTool(unused),

@@ -857,6 +857,15 @@
       "lane": "L11"
     },
     {
+      "rowId": "bots.picture",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "set_picture",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W48"
+    },
+    {
       "rowId": "bots.export",
       "kind": "operation",
       "tool": "bot_admin",

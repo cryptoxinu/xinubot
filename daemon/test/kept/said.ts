@@ -16,7 +16,6 @@ const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault 
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
   'GET /backup/relay': 'only where the computer is that of another person',
-  'GET /entities/{id}/parts': 'nobody in the kept installation has two addresses yet',
   'GET /pair/status': 'only for a device that is not paired yet',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
   'GET /vault/items/{id}/words': NO_VAULT_KEY,
@@ -100,6 +99,14 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
     'GET /entities': ['/entities?space=personal'],
+    // Of everybody with two addresses, what a split would make of the first of them.
+    'GET /entities/{id}/parts': d
+      .rows(
+        `SELECT e.id, iif(h.type = 'object', h.value ->> '$.value', h.value) AS handle
+         FROM entities e, json_each(e.handles) h
+         WHERE e.kind = 'person' AND e.merged_into IS NULL AND h.key = 0 AND json_array_length(e.handles) > 1`,
+      )
+      .map((r) => `/entities/${String(r['id'])}/parts?handles=${q(JSON.stringify([r['handle']]))}`),
     'GET /models': ['/models?provider=fake&spaces=personal'],
     'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };

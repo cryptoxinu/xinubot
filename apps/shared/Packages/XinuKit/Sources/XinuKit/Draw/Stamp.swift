@@ -167,8 +167,16 @@ struct Clock: Equatable, Sendable {
 
   /// "Sat" inside a week from now, else "9 Feb".
   func dayWord(_ date: Date) -> String {
-    let days = calendar.dateComponents([.day], from: today, to: date).day ?? 0
-    return abs(days) < 7 ? weekday(date) : shortDay(date)
+    abs(days(from: today, to: date)) < 7 ? weekday(date) : shortDay(date)
+  }
+
+  /// How many days later the second one is. Counted from noon to noon: where the clocks skip midnight, the day starts at
+  /// one, and from there to the next midnight it is not a whole day.
+  func days(from: Date, to: Date) -> Int {
+    let noon = { (day: Date) in
+      calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? day
+    }
+    return calendar.dateComponents([.day], from: noon(from), to: noon(to)).day ?? 0
   }
 
   func fullDay(_ date: Date) -> String { date.formatted(style.weekday(.wide).day().month(.wide)) }
@@ -183,6 +191,12 @@ struct Clock: Equatable, Sendable {
   func hours(_ date: Date) -> Double {
     let parts = calendar.dateComponents([.hour, .minute], from: date)
     return Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60
+  }
+  /// The hour at which a stamp stands on its day, as its text says it: the clock of the device may skip this very hour.
+  func hours(_ stamp: Stamp) -> Double? {
+    guard let minute = stamp.minute else { return nil }
+    guard let date = stamp.date else { return Double(minute) / 60 }
+    return stamp.hasOffset ? hours(date) : Double(minute % (24 * 60)) / 60
   }
   /// A day as a view writes it.
   func key(_ date: Date) -> String {
@@ -215,8 +229,7 @@ struct Clock: Equatable, Sendable {
   /// "Today", "Tomorrow", "Yesterday" or "Fri 5 Mar"; the time where it is today.
   func near(_ stamp: Stamp) -> String {
     guard let date = stamp.date else { return short(stamp) }
-    let from = calendar.startOfDay(for: now)
-    switch calendar.dateComponents([.day], from: from, to: calendar.startOfDay(for: date)).day {
+    switch days(from: now, to: date) {
     case 0: return hour(stamp) ?? KitWords.today
     case 1: return KitWords.tomorrow
     case -1: return KitWords.yesterday

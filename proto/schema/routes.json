@@ -2566,6 +2566,12 @@
         "scope": { "type": "string", "maxLength": 200 },
         "confirmReplace": { "type": "boolean" },
         "drop": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 },
+        "records": {
+          "description": "Of a proposal about several rows of a tracker: the answer is for these rows alone, and the others go on waiting as a proposal of their own. Only for one whose source has rows.",
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/RecordId" },
+          "maxItems": 100
+        },
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
@@ -2864,18 +2870,18 @@
       }
     },
     "EntityNameSource": {
-      "description": "Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none.",
+      "description": "Where the name or an address of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. One of which nobody wrote it down has none.",
       "type": "string",
       "enum": ["owner", "address_book", "bot", "message"]
     },
     "EntityJoined": {
-      "description": "The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays.",
+      "description": "The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. both_given: the owner gave each of the two its name, so they are asked which one stands, and name is that of into.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "because"],
       "properties": {
         "name": { "type": "string" },
-        "because": { "type": "string", "enum": ["address", "source", "first"] }
+        "because": { "type": "string", "enum": ["address", "source", "first", "both_given"] }
       }
     },
     "EntityPerson": {
@@ -2904,7 +2910,22 @@
           "description": "Another text as soon as anything of them changes. To be named as `seen` when the owner decides on them.",
           "type": "string"
         },
-        "joined": { "$ref": "#/$defs/EntityJoined" }
+        "joined": { "$ref": "#/$defs/EntityJoined" },
+        "withoutAddress": {
+          "description": "Those who were joined to them and whose last address went to somebody else since. A split picks one of them by the id.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/EntityBare" }
+        }
+      }
+    },
+    "EntityBare": {
+      "description": "Somebody of whom no address is known, only the name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entityId", "name"],
+      "properties": {
+        "entityId": { "$ref": "common.json#/$defs/EntityId" },
+        "name": { "type": "string" }
       }
     },
     "EntityOther": {
@@ -2952,7 +2973,12 @@
       "properties": {
         "kind": { "type": "string", "maxLength": 40 },
         "value": { "type": "string", "maxLength": 512 },
-        "accountId": { "type": "string", "maxLength": 64 }
+        "accountId": { "type": "string", "maxLength": 64 },
+        "from": { "$ref": "#/$defs/EntityNameSource" },
+        "old": {
+          "description": "No card of an address book has it any more. Whoever writes from it is known, and nobody is written to there unasked.",
+          "type": "boolean"
+        }
       }
     },
     "EntityPartsQuery": {
@@ -2961,7 +2987,7 @@
       "required": ["handles"],
       "properties": {
         "handles": {
-          "description": "The addresses that are picked, as a list in JSON.",
+          "description": "The addresses that are picked, as a list in JSON. Somebody without an address stands in it by their id.",
           "type": "string",
           "maxLength": 8192
         }
@@ -2978,7 +3004,11 @@
         "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
         "audienceConfirmed": { "type": "boolean" },
         "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
-        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } }
+        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } },
+        "isUnsure": {
+          "description": "What one of them was before a join of long ago is written down nowhere, so this is what holds of all of them now. Nobody can give back more.",
+          "type": "boolean"
+        }
       }
     },
     "EntityParts": {
@@ -2998,7 +3028,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "from": { "$ref": "common.json#/$defs/EntityId" },
-        "seen": { "$ref": "#/$defs/EntitiesSeen" }
+        "seen": { "$ref": "#/$defs/EntitiesSeen" },
+        "name": {
+          "description": "Whose name stands, asked for where the owner gave both of them one (because is both_given). Without it such a request with seen is refused as invalid_argument with the field name.",
+          "type": "string",
+          "enum": ["into", "from"]
+        }
       }
     },
     "EntitySplitRequest": {
@@ -3133,7 +3168,12 @@
       "properties": {
         "id": { "$ref": "common.json#/$defs/RecordId" },
         "rev": { "type": "integer", "minimum": 0 },
-        "change": { "type": "string", "enum": ["added", "changed", "unchanged", "removed"] }
+        "change": { "type": "string", "enum": ["added", "changed", "unchanged", "removed"] },
+        "left": {
+          "description": "Of an Undo of many rows: those that were changed since, so they stay as they are.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "RecordChange": {

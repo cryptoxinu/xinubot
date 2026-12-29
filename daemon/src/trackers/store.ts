@@ -336,10 +336,13 @@ export class RecordStore {
         !same(was[field] ?? null, wanted[field] ?? null) &&
         (by.get(field)?.origin === 'owner' || schema.protected.includes(field)),
     );
+    // Who types what somebody else has just put there says that it holds. From then on it is their word.
+    const makesTheirs = (field: string): boolean =>
+      way.directEdit === true && !drafts && !isEmpty(was[field]) && by.get(field)?.origin !== 'owner';
     const snapshot = Object.fromEntries(together.map((field) => [field, was[field] ?? null]));
     for (const [field, after] of Object.entries(wanted)) {
       const before = was[field] ?? null;
-      if (same(before, after)) continue;
+      if (same(before, after) && !makesTheirs(field)) continue;
       const isKey = row === null && schema.key.includes(field);
       const isProtected = schema.protected.includes(field);
       let own = w.evidence.filter((e) => e.field === field);

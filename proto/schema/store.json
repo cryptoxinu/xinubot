@@ -889,6 +889,8 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "card_names": { "type": "json", "mark": "content" },
+        "own_record": { "type": "json", "optional": true, "mark": "content" },
+        "join_state": { "type": "json", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "origin_before_card": {
           "type": "text",
