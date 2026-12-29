@@ -9,7 +9,8 @@ import type { Place } from './phrases.ts';
  */
 
 const any = (...of: readonly string[]): string => `(?:${of.join('|')})`;
-const whole = (of: string, flags = 'gu'): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${of}(?![\\p{L}\\p{N}])`, flags);
+const whole = (of: string, flags = 'gu'): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${of}(?![\\p{L}\\p{N}])`, flags);
 const set = (words: string): ReadonlySet<string> => new Set(words.split(/\s+/));
 
 const WEEKDAY = any(...['mon', 'tues', 'wednes', 'thurs', 'fri', 'satur', 'sun'].map((d) => `${d}day`));
@@ -39,7 +40,18 @@ const WHO = any(
 );
 const HAS = `(?:(?:has|have|was|were|is|are|got|been|just|now|recently|already|finally)\\s+)*`;
 const CHANGED = any(
-  ...['raised', 'increased', 'upped', 'doubled', 'tripled', 'lowered', 'reduced', 'decreased', 'cut', 'halved'],
+  ...[
+    'raised',
+    'increased',
+    'upped',
+    'doubled',
+    'tripled',
+    'lowered',
+    'reduced',
+    'decreased',
+    'cut',
+    'halved',
+  ],
   ...['changed', 'adjusted', 'switched', 'moved', 'put', 'bumped', 'brought'],
 );
 const CHANGE = whole(
@@ -65,13 +77,39 @@ const ENDS: readonly RegExp[] = [
 ];
 /** It comes beside what is known, and changes nothing of that. */
 const ADDS = whole(
-  any('also', 'another', 'additional', 'additionally', 'extra', 'too', 'as well', 'in addition', 'besides', 'on top'),
+  any(
+    'also',
+    'another',
+    'additional',
+    'additionally',
+    'extra',
+    'too',
+    'as well',
+    'in addition',
+    'besides',
+    'on top',
+  ),
 );
 
 /** What may open a sentence and is no part of what it says. */
 const OPENS = new RegExp(
   `^(?:[^\\p{L}\\p{N}]*${any(
-    ...['hi', 'hey', 'hello', 'ok', 'okay', 'yes', 'so', 'well', 'actually', 'and', 'but', 'fyi', 'btw', 'by the way'],
+    ...[
+      'hi',
+      'hey',
+      'hello',
+      'ok',
+      'okay',
+      'yes',
+      'so',
+      'well',
+      'actually',
+      'and',
+      'but',
+      'fyi',
+      'btw',
+      'by the way',
+    ],
     ...['update', 'change', 'set', 'correction', 'just so you know', 'for the record'],
     '(?:(?:can|could|would|will) you\\s+)?(?:please\\s+)?(?:just\\s+)?(?:note|remember|save|write down|keep in mind)(?:\\s+down)?(?:\\s+that)?',
   )}(?![\\p{L}\\p{N}]))+`,
@@ -81,13 +119,31 @@ const SAID = set(
   `i my is it that this the a an of on to at am now currently just only still dose doses dosage dosis strength new current
    right correct tablet tablets pill pills capsule capsules medicine medication meds prescription instead one holds and`,
 );
-const OF_ALLERGY = set('have get got am allergic allergy allergies intolerant react reaction suffer from diagnosed with illness condition');
+const OF_ALLERGY = set(
+  'have get got am allergic allergy allergies intolerant react reaction suffer from diagnosed with illness condition',
+);
 const OVER = set(
   `i my is it its them they these those that this the a an of on to am are now longer take taking any more anymore finally
    completely entirely altogether and or from with been dose tablet tablets pill pills medicine medication meds`,
 );
 const LISTS = set('and or the my both');
-const POINTS = whole(any('it', 'that', 'this', 'them', 'these', 'those', 'dose', 'dosage', 'medicine', 'medication', 'meds', 'pills?', 'tablets?'));
+const POINTS = whole(
+  any(
+    'it',
+    'that',
+    'this',
+    'them',
+    'these',
+    'those',
+    'dose',
+    'dosage',
+    'medicine',
+    'medication',
+    'meds',
+    'pills?',
+    'tablets?',
+  ),
+);
 
 const REASON = /^[^\p{L}\p{N}]*(?:because|as|since)(?!\p{L})/u;
 const JOINED = /^[^\p{L}\p{N}]*(?:and|but|so)(?!\p{L})/u;
@@ -106,8 +162,28 @@ const ASKS = new RegExp(
 );
 const WISHED = whole(
   any(
-    ...['wants?', 'wanted', 'would', 'could', 'might', 'should', 'ought', 'maybe', 'perhaps', 'possibly', 'let us'],
-    ...['plans?', 'planning', 'considers?', 'considering', 'considered', 'thinking (?:of|about)', 'thinks? about'],
+    ...[
+      'wants?',
+      'wanted',
+      'would',
+      'could',
+      'might',
+      'should',
+      'ought',
+      'maybe',
+      'perhaps',
+      'possibly',
+      'let us',
+    ],
+    ...[
+      'plans?',
+      'planning',
+      'considers?',
+      'considering',
+      'considered',
+      'thinking (?:of|about)',
+      'thinks? about',
+    ],
     ...['hopes?', 'hoping', 'wish', 'wishes', 'suggests?', 'recommends?', 'proposes?'],
     '(?<!the )(?:planned|suggested|recommended|proposed)',
     'may(?=\\s+(?:be|have|take|need|go|raise|increase|lower|reduce|change|start|stop|also)(?!\\p{L}))',
@@ -185,7 +261,9 @@ const named = (names: readonly string[]): string => {
 };
 /** "Instead of ramipril", "not nuts", "from ramipril to": the words name it as what is over. */
 const inPlaceOf = (names: readonly string[]): RegExp =>
-  whole(`(?:instead of|in place of|rather than|replac(?:es|ed|ing)|no longer|not|from)\\s+(?:the\\s+|my\\s+)?${named(names)}`);
+  whole(
+    `(?:instead of|in place of|rather than|replac(?:es|ed|ing)|no longer|not|from)\\s+(?:the\\s+|my\\s+)?${named(names)}`,
+  );
 export const isReplaced = (sentence: string, names: readonly string[]): boolean =>
   names.length > 0 && bared(written(sentence)).search(inPlaceOf(names)) >= 0;
 
@@ -204,8 +282,7 @@ interface Of {
   isDose: boolean;
 }
 const isOver = (a: Place, b: Place): boolean => a.start < b.end && b.start < a.end;
-const I_TAKE =
-  /(?<!\p{L})i\s+(?:(?:am|now|currently|just|only|still|already)\s+)*(?:take|taking)(?!\p{L})/gu;
+const I_TAKE = /(?<!\p{L})i\s+(?:(?:am|now|currently|just|only|still|already)\s+)*(?:take|taking)(?!\p{L})/gu;
 /** "It is stopped on Friday" can be a day to come, and "I stopped it on Friday" is none. */
 const isStanding = (clause: string): boolean => /(?<!\p{L})(?:is|are|am)(?!\p{L})/u.test(clause);
 /** What is left of words about a dose or something new when everything is gone that code knows the meaning of. */
@@ -241,7 +318,9 @@ export function saysNews({ text, own, others }: Sentence, of: Of): boolean {
   if (own === null) return false;
   return clausesOf(text).every((place) => {
     const clause = written(text.slice(place.start, place.end));
-    return isNews(clause, of) || (!isOver(place, own) && (isAside(clause, place, others) || isEnd(clause, of)));
+    return (
+      isNews(clause, of) || (!isOver(place, own) && (isAside(clause, place, others) || isEnd(clause, of)))
+    );
   });
 }
 /** Whether a sentence says nothing but that this is over, in which words, and which amounts they name. */

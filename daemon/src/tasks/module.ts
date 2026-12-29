@@ -388,7 +388,12 @@ export function tasksModule(): DaemonModule {
             next.missing.length > 0 &&
             (maybe.length > 0 || run.missing.every((name) => next.missing.includes(name))) &&
             !isWaved(ownPart(answer));
-          writeInputs(t, run, { ...next, asked: true, maybe: isOpen ? maybe : [], ...(isOpen ? { again: 'open' } : {}) });
+          writeInputs(t, run, {
+            ...next,
+            asked: true,
+            maybe: isOpen ? maybe : [],
+            ...(isOpen ? { again: 'open' } : {}),
+          });
           return { ...next, isOpen };
         });
         ctx.progress(headOf(task.title, after.inputs));
@@ -403,9 +408,7 @@ export function tasksModule(): DaemonModule {
           ...(after.missing.length === 0
             ? {}
             : {
-                note: after.isOpen
-                  ? again
-                  : 'Do not ask again: leave it out and say so in the result.',
+                note: after.isOpen ? again : 'Do not ask again: leave it out and say so in the result.',
               }),
         };
         return { task: taskResult, labels: labelsOfInputs(after.inputs, ctx.space) };

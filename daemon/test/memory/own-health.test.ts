@@ -47,7 +47,10 @@ const holds = (s: CaptureLab): string[] =>
 /** All that recall gives for a question: what holds, what was before it and what stands against it. */
 async function told(s: CaptureLab, question = 'What is my ramipril dose?'): Promise<string[]> {
   const { items } = await s.find(question);
-  return items.flatMap((i) => [i.value, ...[...(i.earlier ?? []), ...(i.unsettled?.sides ?? [])].map((x) => x.value)]);
+  return items.flatMap((i) => [
+    i.value,
+    ...[...(i.earlier ?? []), ...(i.unsettled?.sides ?? [])].map((x) => x.value),
+  ]);
 }
 const lines = (s: CaptureLab): unknown[] => s.notices().map((n) => n.body['text']);
 
@@ -191,7 +194,11 @@ test('own_health.wish: a dose that is only wanted, planned or proposed is kept a
 
 test('own_health.asks: a question changes nothing and is no news, and what is said beside one still is', async (t) => {
   for (const settles of ANY) {
-    for (const text of ['Is my ramipril 10 mg?', 'My ramipril is 10 mg, right?', 'Should I take 10 mg of ramipril']) {
+    for (const text of [
+      'Is my ramipril 10 mg?',
+      'My ramipril is 10 mg, right?',
+      'Should I take 10 mg of ramipril',
+    ]) {
       const s = await lab(t, settles, RAMIPRIL, [text, med('ramipril', '10 mg', { updates: row('5 mg') })]);
       assert.deepEqual([holds(s), s.cards(), lines(s)], [['5 mg'], [], []], text);
     }
@@ -226,8 +233,16 @@ test('own_health.whole_dose: a new dose comes with how often and at what time of
       [RAMIPRIL, 'I take 10 mg of ramipril twice a day now', '10 mg twice a day'],
       [RAMIPRIL, 'I take 10 mg of ramipril in the evening', '10 mg in the evening'],
       // Where the words speak of the dose alone, the rest stays.
-      [['I take ramipril, 5 mg daily', med('ramipril', '5 mg daily')], 'My ramipril is 10 mg now', '10 mg daily'],
-      [['I take ramipril, 5 mg daily', med('ramipril', '5 mg daily')], 'My ramipril is 10 mg twice a day', '10 mg twice a day'],
+      [
+        ['I take ramipril, 5 mg daily', med('ramipril', '5 mg daily')],
+        'My ramipril is 10 mg now',
+        '10 mg daily',
+      ],
+      [
+        ['I take ramipril, 5 mg daily', med('ramipril', '5 mg daily')],
+        'My ramipril is 10 mg twice a day',
+        '10 mg twice a day',
+      ],
     ] as [Told, string, string][]) {
       const known = first[1]?.['value'] as string;
       const s = await lab(t, settles, first, [text, med('ramipril', '10 mg', { updates: row(known) })]);
@@ -239,13 +254,30 @@ test('own_health.whole_dose: a new dose comes with how often and at what time of
 test('own_health.two_times: a dose in the evening beside one in the morning is a second row, and recall tells both as they are', async (t) => {
   const first: Told = ['I take ramipril, 5 mg in the morning', med('ramipril', '5 mg')];
   for (const settles of ANY)
-    for (const text of ['I also take ramipril 10 mg in the evening', 'I take 10 mg of ramipril in the evening']) {
-      const s = await lab(t, settles, first, [text, med('ramipril', '10 mg', { updates: row('5 mg in the morning') })]);
-      assert.deepEqual([holds(s), s.cards(), lines(s)], [['5 mg in the morning', '10 mg in the evening'], [], []], text);
+    for (const text of [
+      'I also take ramipril 10 mg in the evening',
+      'I take 10 mg of ramipril in the evening',
+    ]) {
+      const s = await lab(t, settles, first, [
+        text,
+        med('ramipril', '10 mg', { updates: row('5 mg in the morning') }),
+      ]);
+      assert.deepEqual(
+        [holds(s), s.cards(), lines(s)],
+        [['5 mg in the morning', '10 mg in the evening'], [], []],
+        text,
+      );
       const { items } = await s.find('What is my ramipril dose?');
       const doses = items.filter((i) => i.value.includes('mg'));
-      assert.deepEqual(doses.map((i) => i.value).sort(), ['10 mg in the evening', '5 mg in the morning'], text);
-      assert.ok(doses.every((i) => i.unsettled === undefined && i.earlier === undefined), text);
+      assert.deepEqual(
+        doses.map((i) => i.value).sort(),
+        ['10 mg in the evening', '5 mg in the morning'],
+        text,
+      );
+      assert.ok(
+        doses.every((i) => i.unsettled === undefined && i.earlier === undefined),
+        text,
+      );
     }
 });
 
@@ -277,7 +309,10 @@ test('own_health.whole_name: milk is not almond milk, whichever of them is known
 
 test('own_health.taken_back: what was taken back is never told as an earlier dose, whatever settles it', async (t) => {
   for (const text of ['5 mg of ramipril is right', 'My ramipril is 5 mg', 'My ramipril is 2 mg now']) {
-    const s = await lab(t, FAILS, RAMIPRIL, ['My ramipril is 10 mg now', med('ramipril', '10 mg', { updates: row('5 mg') })]);
+    const s = await lab(t, FAILS, RAMIPRIL, [
+      'My ramipril is 10 mg now',
+      med('ramipril', '10 mg', { updates: row('5 mg') }),
+    ]);
     s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
     const value = text.includes('2 mg') ? '2 mg' : '5 mg';
     s.writer = () => [med('ramipril', value, { updates: row('10 mg') })];
@@ -289,7 +324,10 @@ test('own_health.taken_back: what was taken back is never told as an earlier dos
     } else assert.equal(s.cards().length, 2, 'two of them could be the one that changes');
   }
   // Said again by the owner, it was so after all.
-  const s = await lab(t, FAILS, RAMIPRIL, ['My ramipril is 10 mg now', med('ramipril', '10 mg', { updates: row('5 mg') })]);
+  const s = await lab(t, FAILS, RAMIPRIL, [
+    'My ramipril is 10 mg now',
+    med('ramipril', '10 mg', { updates: row('5 mg') }),
+  ]);
   s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
   for (const value of ['10 mg', '20 mg']) {
     s.writer = () => [med('ramipril', value)];
@@ -309,7 +347,10 @@ test('own_health.late_undo: an undo after the owner has said it anew changes not
   );
   assert.deepEqual(holds(s), ['8 mg', '2 mg']);
   const late = (): void => s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
-  assert.throws(late, (e: Error) => e instanceof XinuError && e.code === 'conflict' && /something new/.test(e.message));
+  assert.throws(
+    late,
+    (e: Error) => e instanceof XinuError && e.code === 'conflict' && /something new/.test(e.message),
+  );
   assert.deepEqual(holds(s), ['8 mg', '2 mg']);
 });
 
@@ -321,7 +362,18 @@ test('own_health.not_theirs: what an import knew is written again as their own w
     const { kind, scope, space, subject, labels, knownTo, knownBy, validFrom } = mine;
     s.store.tx((tx) =>
       s.ledger.write(tx, {
-        ...{ kind, scope, space, subject, labels, knownTo, knownBy, validFrom, sensitive: true, unsure: false },
+        ...{
+          kind,
+          scope,
+          space,
+          subject,
+          labels,
+          knownTo,
+          knownBy,
+          validFrom,
+          sensitive: true,
+          unsure: false,
+        },
         ...{ predicate: 'medication/metformin', value: '500 mg', origin: 'owner' },
         source: source === '' ? (mine.source ?? '') : source,
       }),

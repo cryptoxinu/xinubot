@@ -252,15 +252,15 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   const ask = ends !== undefined ? mayEnd(ends) : isHealth ? changedBy(now, row, known, t.words) : [];
   const still = ends !== undefined && ask.length === 0 ? ends(() => null) : undefined;
   // Only the owner's own word makes it known. That of an import or a bot goes when it is taken back, and theirs stays.
-  const isSaid = (f: Fact): boolean => isKnownOf(now, [f]) || isKnownDose(now, [f]);
-  const there = isHealth && isCared(key) && again === undefined ? known.filter(isSaid) : [];
+  const saysSo = (f: Fact): boolean => isKnownOf(now, [f]) || isKnownDose(now, [f]);
+  const same = isHealth && isCared(key) && again === undefined ? known.filter(saysSo) : [];
   const isSettled = still !== undefined && still.isApart !== true && still.isSentence !== true;
-  if (there.some(isTheirWord) && (ends === undefined || isSettled)) return [];
+  if (same.some(isTheirWord) && (ends === undefined || isSettled)) return [];
   const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;
   // A name that only the reading gives is a guess.
   const keyed = isOwn ? keyIn(now, known, around) : key;
   // The word of the owner takes the place of nothing that says more.
-  const isFree = there.some((f) => f.origin !== 'owner' && isOneKey(f.predicate, keyed));
+  const isFree = same.some((f) => f.origin !== 'owner' && isOneKey(f.predicate, keyed));
   const predicate = again?.predicate ?? (isFree ? besideKey(keyed, now.value) : keyed);
   const kind = predicateOf(predicate);
   const isOfKind = old?.predicate.split('/')[0] === predicate.split('/')[0];

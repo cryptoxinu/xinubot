@@ -869,7 +869,8 @@ const isOneMatter = (a: Key, b: Key): boolean =>
  * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
  * from. Once they say it, it is a row of their own.
  */
-export const isTheirWord = (f: Fact): boolean => f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
+export const isTheirWord = (f: Fact): boolean =>
+  f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** Whether the same value comes with something new: another day, a reason, a promise that stands again, a guess now sure. */
 const hasNews = (there: Fact, f: NewFact): boolean =>
   (f.due !== undefined && f.due !== there.due) ||

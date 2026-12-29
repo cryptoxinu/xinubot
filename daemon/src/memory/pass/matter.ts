@@ -62,14 +62,16 @@ function kindOf(predicate: string): ReadonlySet<string> {
  */
 function namesOf({ predicate, value }: Named): string[] {
   const kind = kindOf(predicate);
-  const said = [secondOf(predicate).replaceAll('_', ' '), besideAmounts(withoutWhen(value))].flatMap((text) => {
-    const words = bared(text).match(/[\p{L}\p{N}]+/gu) ?? [];
-    return words.filter((w, n) => {
-      if (/^\d+$/.test(w))
-        return /\p{L}/u.test(words[n - 1] ?? '') && !/^(?:times|x)$/.test(words[n + 1] ?? '');
-      return !kind.has(w) && !SMALL.has(w) && (w.length === 1 || !saysLittle(w));
-    });
-  });
+  const said = [secondOf(predicate).replaceAll('_', ' '), besideAmounts(withoutWhen(value))].flatMap(
+    (text) => {
+      const words = bared(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+      return words.filter((w, n) => {
+        if (/^\d+$/.test(w))
+          return /\p{L}/u.test(words[n - 1] ?? '') && !/^(?:times|x)$/.test(words[n + 1] ?? '');
+        return !kind.has(w) && !SMALL.has(w) && (w.length === 1 || !saysLittle(w));
+      });
+    },
+  );
   return [...new Set([...said, ...(LETTER_A.test(value) ? ['a'] : [])])];
 }
 const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
@@ -223,7 +225,12 @@ function namingOf(said: Valued, isEnd: boolean, alike: readonly Fact[], around: 
     if (isIn(own, text) && near.every((f) => isOneName(own, namesOf(f))))
       return { names: own, rows: near, isBare: false, isSure: true };
     if (near.length > 0)
-      return { names: [], rows: near.filter((f) => dosed.includes(f)), isBare: true, isSure: !isIn(own, text) };
+      return {
+        names: [],
+        rows: near.filter((f) => dosed.includes(f)),
+        isBare: true,
+        isSure: !isIn(own, text),
+      };
   }
   const rest = words.replace(sentence.text, ' ');
   return { names: [], rows: dosed, isBare: true, isSure: isFiller(rest) && previous.trim() === '' };
@@ -267,12 +274,7 @@ export function endsOf(
   return isEnd ? overBy(said, alike, around, answerOf) : newsOf(said, alike, around, answerOf);
 }
 
-function overBy(
-  said: Valued,
-  alike: readonly Fact[],
-  around: Around,
-  answerOf: (f: Fact) => Answered,
-): Ends {
+function overBy(said: Valued, alike: readonly Fact[], around: Around, answerOf: (f: Fact) => Answered): Ends {
   const naming = namingOf(said, true, alike, around);
   const { names, isBare } = naming;
   const known = toldIn(alike, around.sentence.text).map(namesOf);
@@ -311,12 +313,7 @@ function decided(
   return isShown ? { ...NOTHING, over: [one] } : { ...NOTHING, ask: [one] };
 }
 
-function newsOf(
-  said: Valued,
-  alike: readonly Fact[],
-  around: Around,
-  answerOf: (f: Fact) => Answered,
-): Ends {
+function newsOf(said: Valued, alike: readonly Fact[], around: Around, answerOf: (f: Fact) => Answered): Ends {
   const { sentence, again } = around;
   const clause = around.clause === '' ? sentence.text : around.clause;
   const naming = namingOf(said, false, alike, around);
@@ -348,9 +345,11 @@ function newsOf(
     return isPlain ? { ...NOTHING, isApart: true } : { ...NOTHING, isSentence: true };
   const isAt = (f: Fact): boolean => dayTimeIn(said.value) !== '' && !isEarly(said, f);
   const meant = (mine.some(isAt) ? mine.filter(isAt) : mine).filter((f) => isNewDose(said, f));
-  if (meant.length === 0) return naming.isBare || dosed.length > 0 ? rest : partly(said, names, alike, answerOf, rest);
+  if (meant.length === 0)
+    return naming.isBare || dosed.length > 0 ? rest : partly(said, names, alike, answerOf, rest);
   // "10 mg", where that is known beside "5 mg" of the same medicine: the owner has said which of the two it is.
-  const isOther = again !== undefined && naming.isBare && !meant.every((f) => isOneName(namesOf(f), namesOf(again)));
+  const isOther =
+    again !== undefined && naming.isBare && !meant.every((f) => isOneName(namesOf(f), namesOf(again)));
   const own = decided(meant, isPlain && naming.isSure && !isOther, answerOf, (f, a) =>
     a === 'later' || isPlain ? { ...NOTHING, beside: [f] } : { ...NOTHING, isSentence: true },
   );
@@ -374,7 +373,8 @@ function partly(
 ): Ends {
   const parts = alike.filter((f) => amountsIn(f.value).length > 0 && isPartOf(names, namesOf(f)));
   const ask = parts.filter((f) => answerOf(f) === 'over' && isNewDose(said, f));
-  if (rest.over.length > 0 || ask.length === 0) return { ...rest, beside: parts.filter((f) => answerOf(f) === null) };
+  if (rest.over.length > 0 || ask.length === 0)
+    return { ...rest, beside: parts.filter((f) => answerOf(f) === null) };
   return { ...NOTHING, ask };
 }
 const isNewDose = (now: Named, row: Named): boolean => {
