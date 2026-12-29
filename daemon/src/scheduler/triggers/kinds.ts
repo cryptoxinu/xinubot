@@ -120,10 +120,13 @@ export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   if (OURS.includes(name)) return given;
   const from = privateOf(w.trigger);
   const own = { ...NONE, untrusted: true };
-  return unionLabels(
-    given,
-    from === null ? own : { ...own, spaces: [w.space], private: true, privateSources: [from] },
-  );
+  if (from === null) return unionLabels(given, own);
+  const isNamed =
+    findSource(name)?.isExact === true && given.privateSources.some((s) => s.startsWith(`${from}/`));
+  return unionLabels(given, {
+    ...{ ...own, spaces: [w.space], private: true },
+    privateSources: isNamed ? [] : [from],
+  });
 }
 
 interface FiredMember {

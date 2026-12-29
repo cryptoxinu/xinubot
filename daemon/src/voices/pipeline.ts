@@ -15,6 +15,7 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
+import { answeringOf, saidForAnswers } from './answering.ts';
 import { accountOf } from './editing.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
@@ -120,7 +121,8 @@ export class Pipeline {
     });
     if (done !== null) return done;
 
-    const a = await this.#whereItBelongs(given, by);
+    const home = store().readTx((r) => answeringOf(r, by.runId));
+    const a = home === null ? await this.#whereItBelongs(given, by) : await this.#anAnswer(given, home, by);
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
@@ -157,7 +159,8 @@ export class Pipeline {
     const labels = around(
       unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
       excerpt,
-      ownLast.length > 0 || isNamedThere ? ownLabels(source, account, handles) : NONE,
+      // What the owner wrote to exactly these people tells them nothing new, and nobody else reads an answer.
+      home === null && (ownLast.length > 0 || isNamedThere) ? ownLabels(source, account, handles) : NONE,
     );
 
     const ask = {
@@ -257,12 +260,38 @@ export class Pipeline {
     return isAnswer && thread === undefined ? { ...a, thread: home } : a;
   }
 
+  /**
+   * Work that answers one conversation on the owner's standing word answers there and nowhere else (R-731): the newest
+   * message of somebody else, to exactly the people in it. Whatever the call says of where and to whom counts for nothing,
+   * so no text from outside turns an answer into a message to others.
+   */
+  async #anAnswer(a: DraftArgs, home: ThreadRef, by: Asker): Promise<DraftArgs> {
+    const { answer, newest } = (await this.#readThere(home, by.runId)).excerpt;
+    if (answer === undefined || answer.people.length === 0 || newest.own)
+      throw new XinuError(
+        'conflict',
+        'the newest message there is already one of the owner, so there is nothing to answer. End this work without a word',
+        { reason: 'nothing_to_answer' },
+      );
+    const { brief, points, verbatim, replaces } = a;
+    return {
+      ...{ channel: answer.ref.channel, thread: answer.ref, recipients: answer.people, brief },
+      ...(points === undefined ? {} : { points }),
+      ...(verbatim === undefined ? {} : { verbatim }),
+      ...(replaces === undefined ? {} : { replaces }),
+      intent: 'send_if_allowed',
+    };
+  }
+
   /** The conversation that this chat was opened for. No other can be named, so a ref from outside reads nothing. */
   async conversation(by: Pick<Asker, 'runId' | 'threadId'>): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
-    const ref = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
+    const ref = this.#p.store().readTx((r) => answeringOf(r, by.runId) ?? repliesTo(r, by.threadId));
     if (ref === null) throw new XinuError('not_found', 'this chat was not opened to answer a conversation');
+    return this.#readThere(ref, by.runId);
+  }
+  async #readThere(ref: ThreadRef, runId: string): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
     const account = this.#p
-      .contextOf(by.runId)
+      .contextOf(runId)
       .accounts()
       .find((x) => x.id === ref.account);
     if (account === undefined) throw new NoWay('account');
@@ -486,6 +515,8 @@ export class Pipeline {
       ...{ lintVersion: lintVersion(book.voices(t).antislop), threadAudience: place.threadAudience },
     };
     if (place.old === null) {
+      if (excerpt !== null && answeringOf(t, by.runId) !== null)
+        drafts.makeRoom(t, { ...by, accountId: account.id, conversation: excerpt.conversation });
       const d = drafts.add(t, {
         ...{ ...said, context, text: w.text, labels, stepId: by.stepId },
         ...{ threadId: by.threadId, runId: by.runId, bot: by.bot, space: by.space, channel: q.channel },
@@ -568,7 +599,8 @@ export class Pipeline {
   ): { claims: Json[]; context: DraftContext; needs: string[] } {
     const { labels, text, figures, missing } = w;
     const { untrusted } = labels;
-    const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId)], untrusted });
+    const signed = saidForAnswers(r, runId);
+    const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId)], untrusted, signed });
     const { claims, open, needs } = claimsOf(this.#p.metricClaims(), {
       space,
       text,

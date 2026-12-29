@@ -214,6 +214,8 @@ export interface Excerpt {
   newestIncomingId: string | null;
   /** What the others have written since the owner last did, the newest last. */
   unanswered: string[];
+  /** How the newest message of somebody else is answered: there, and to exactly those who are in it. Absent: there is none. */
+  answer?: { ref: ThreadRef; people: { handle: string; kind: 'to' | 'cc' }[] };
 }
 
 export type DraftState = 'open' | 'prepared' | 'handed_off' | 'sending' | 'sent' | 'discarded' | 'expired';

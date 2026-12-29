@@ -1,3 +1,4 @@
+import { isBusyRef } from '../connections/registry.ts';
 import type { Case } from './case.ts';
 import { neededFacts, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
@@ -71,7 +72,11 @@ function isFromElsewhere({ a }: Case): boolean {
   if (a.ownVoice !== undefined && a.tool === 'draft_message' && a.operation === 'send')
     known.add(`voice:${a.ownVoice}`);
   const { privateSources } = a.labels;
-  return privateSources.some((s) => /^memory:.*:sensitive$/.test(s) || !known.has(s));
+  // Whoever is answered in their own conversation may hear when the owner is free (R-164, point 3), and nothing more of it.
+  const isAnswer = a.tool === 'draft_message' && a.operation === 'send' && a.subject?.kind === 'conversation';
+  return privateSources.some(
+    (s) => /^memory:.*:sensitive$/.test(s) || !(known.has(s) || (isAnswer && isBusyRef(s))),
+  );
 }
 
 /** Whether all that is private here came from this server and this account of it, so that it hears nothing new (R-539). */

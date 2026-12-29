@@ -160,6 +160,7 @@ export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSou
     const newest = all.at(-1);
     if (newest === undefined)
       throw new XinuError('not_found', 'there is no such thread in this conversation');
+    const last = all.findLast((m) => !m.isOwn);
     return {
       text: textOf(talk, maxTokens * CHARS_A_TOKEN),
       origin: 'untrusted',
@@ -170,8 +171,16 @@ export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSou
       conversation: ref.conversation,
       newest: { id: newest.ts, own: newest.isOwn, at: newest.at, text: newest.text },
       people: [ref.conversation],
-      newestIncomingId: all.findLast((m) => !m.isOwn)?.ts ?? null,
+      newestIncomingId: last?.ts ?? null,
       unanswered: unanswered(all, (m) => m.isOwn).map((m) => m.text),
+      ...(last === undefined
+        ? {}
+        : {
+            answer: {
+              ref: { ...ref, threadTs: last.threadTs ?? last.ts, ts: last.ts },
+              people: [{ handle: ref.conversation, kind: 'to' as const }],
+            },
+          }),
     };
   },
   /** What the owner wrote last in this thread, and else in this conversation. */

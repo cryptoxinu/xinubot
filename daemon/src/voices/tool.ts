@@ -6,6 +6,7 @@ import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
+import { answeringOf } from './answering.ts';
 import { flagsOf } from './card.ts';
 import { isOwners } from './drafts.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
@@ -95,6 +96,8 @@ const WAITS_FOR_WHO =
   'It has not gone out. Somebody there asks whether a person or a program writes to them, and only the owner answers that: say nothing about it to anybody. The owner is told that this text waits on its card: do not write it again. Go on with everything else now.';
 const TAKEN_OVER =
   'It has not gone out. The owner writes to these people themself for now, so this text waits on its card. Go on with everything else.';
+const WAITS_ALONE =
+  'It has not gone out. It waits for the owner on its card, which says why: do not write it again, and do not tell them of it. End this work.';
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
@@ -189,6 +192,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     // The owner has the question on a card of its own, so nothing else of this work waits for it.
     if (came.notSent.why === 'who_writes' || came.notSent.why === 'taken_over')
       return told(made, came, came.notSent.why === 'taken_over' ? TAKEN_OVER : whoNote(made.draft, ctx));
+    // Work that answers a conversation has no use for the wait: the next message there would find it still waiting.
+    if (o.store().readTx((r) => answeringOf(r, ctx.runId)) !== null && !isOver)
+      return told(made, came, WAITS_ALONE);
     return {
       ...told(made, came),
       ...(isOver

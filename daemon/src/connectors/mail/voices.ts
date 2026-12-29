@@ -87,6 +87,10 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
       ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
       unanswered: unanswered(all, isOwn).map(textOf),
+      ...answerOf(
+        a,
+        all.findLast((w) => !isOwn(w)),
+      ),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
@@ -122,6 +126,22 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     }));
   },
 });
+/** Who wrote it and whoever it went to, less the owner. One without an author is answered by nobody. */
+function answerOf(a: Account, w: Whole | undefined): Pick<Excerpt, 'answer'> {
+  if (w === undefined || w.from === null) return {};
+  const to = new Set([w.from, ...w.to].map((x) => x.handle.value));
+  const cc = new Set(w.cc.map((x) => x.handle.value)).difference(to);
+  const but = (all: ReadonlySet<string>): string[] => [...all].filter((h) => !ownOf(a).includes(h));
+  return {
+    answer: {
+      ref: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
+      people: [
+        ...but(to).map((handle) => ({ handle, kind: 'to' as const })),
+        ...but(cc).map((handle) => ({ handle, kind: 'cc' as const })),
+      ],
+    },
+  };
+}
 /**
  * What one address wrote lately that has no answer of the owner in its thread. How a mail names its sender is enough here:
  * what is found keeps a draft back and lets nothing go.

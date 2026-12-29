@@ -52,6 +52,7 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       lines.unshift(line);
       left -= line.length;
     }
+    const last = items.find((m) => m.sender !== 'owner');
     return {
       ...{ text: lines.join('\n\n'), origin: 'untrusted', conversation: chat, people: [chat] },
       labels: {
@@ -59,7 +60,15 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
         privateSources: [sourceRef(a.id, chat)],
       },
       newest: { id: newest.id, own: newest.sender === 'owner', at: newest.at, text: newest.text },
-      newestIncomingId: items.find((m) => m.sender !== 'owner')?.id ?? null,
+      newestIncomingId: last?.id ?? null,
+      ...(last === undefined
+        ? {}
+        : {
+            answer: {
+              ref: { channel: 'text', account: a.id, chat },
+              people: [{ handle: chat, kind: 'to' as const }],
+            },
+          }),
       unanswered: unanswered(items.toReversed(), (m) => m.sender === 'owner').map((m) => m.text),
     };
   },

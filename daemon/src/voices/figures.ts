@@ -14,6 +14,7 @@ import {
   givenBy,
   newFigures,
 } from './claims.ts';
+import { saidForAnswers } from './answering.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
 import {
   CHECK,
@@ -160,7 +161,9 @@ export function askForThemselves(t: Tx, o: FigureParts): void {
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
 export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): string[] {
   const owner = [ownerWords(r, d.runId), ...newFigures(text, d.context.modelText)];
-  return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted: drafts.labelsOf(r, d).untrusted });
+  const { untrusted } = drafts.labelsOf(r, d);
+  const signed = saidForAnswers(r, d.runId);
+  return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted, signed });
 }
 const isClaim = (c: Json): c is JsonObject & Claim =>
   typeof c === 'object' && c !== null && !Array.isArray(c) && typeof c['recordId'] === 'string';

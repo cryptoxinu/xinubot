@@ -461,13 +461,33 @@ export class StoredDrafts implements Drafts {
       )
       .all([now - KEEPS_FOR]);
     const due = rows.map(draftOf).filter((d) => !isBlank(d) && isAlive(this.stateOf(t, d)));
-    for (const old of due) {
-      const d = this.changes(t, old, 'expire');
-      if (d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');
-      const { d: ended, body } = this.save(t, { ...d, state: 'expired' }, { card: 'later' });
-      t.updateCard(ended.cardId, { body, state: 'expired' });
-    }
+    for (const old of due) this.#end(t, old, true);
     return due.length;
+  }
+  #end(t: Tx, old: Draft, isLesson: boolean): void {
+    const d = this.changes(t, old, 'expire');
+    if (isLesson && d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');
+    const { d: ended, body } = this.save(t, { ...d, state: 'expired' }, { card: 'later' });
+    t.updateCard(ended.cardId, { body, state: 'expired' });
+  }
+  /**
+   * Before work that answers a conversation writes there again: what it had left there for the owner goes, as the new answer
+   * is one to all that was said since. What the owner has had a hand in stays, and so does what is on its way.
+   */
+  makeRoom(t: Tx, q: { runId: string; accountId: string; conversation: string }): void {
+    const its = t.prepare(
+      `SELECT 1 FROM runs a JOIN runs b ON b.id = ?2 WHERE a.id = ?1 AND a.mandate = b.mandate AND a.automation = b.automation`,
+    );
+    for (const d of this.alive(t))
+      if (
+        d.accountId === q.accountId &&
+        d.context.conversation === q.conversation &&
+        d.state === 'open' &&
+        d.actionId === null &&
+        !isOwners(d) &&
+        its.get([d.runId, q.runId]) !== undefined
+      )
+        this.#end(t, d, false);
   }
 
   purge(t: Tx, id: string, tombstoneId: string): void {

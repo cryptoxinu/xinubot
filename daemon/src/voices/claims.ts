@@ -88,10 +88,13 @@ export const givenBy = (q: {
   owner: readonly string[];
   /** Something from outside was in reach, so the brief of the bot can hold the figure of a stranger. */
   untrusted: boolean;
-}): string[] =>
-  q.space !== 'personal'
-    ? []
-    : [...q.owner, ...(q.untrusted ? [] : [q.ask.brief, ...q.ask.points, ...q.ask.verbatim])];
+  /** What they signed for this very conversation, or answered about it. That counts in every space. */
+  signed?: readonly string[];
+}): string[] => [
+  ...(q.signed ?? []),
+  ...(q.space !== 'personal' ? [] : q.owner),
+  ...(q.space !== 'personal' || q.untrusted ? [] : [q.ask.brief, ...q.ask.points, ...q.ask.verbatim]),
+];
 
 export function claimsOf(
   port: MetricClaims | null,
