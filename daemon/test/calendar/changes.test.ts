@@ -104,7 +104,10 @@ both('calendar.stale_version, a change elsewhere is a conflict, before the yes a
     assert.ok(asks(c), textOf(c));
     // The second card says why the owner is asked again, and what is different.
     assert.equal(rulesOf(x, c).includes('late.changed'), n > 0);
-    assert.match((x.actionOf(c).facts.changed ?? []).join(' '), n > 0 ? /Before: .*15:00.*Now: .*17:00/ : /^$/);
+    assert.match(
+      (x.actionOf(c).facts.changed ?? []).join(' '),
+      n > 0 ? /Before: .*15:00.*Now: .*17:00/ : /^$/,
+    );
     book.change(book.shown(e), elsewhere);
     const said = await x.answer(w, c);
     assert.match(textOf(said), /was changed since it was read.*Nothing was changed/);

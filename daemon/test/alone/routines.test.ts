@@ -178,7 +178,11 @@ test('alone.stuck_routine: one that brings nothing new ends without a question, 
   assert.equal(await x.comes('shop'), 'failed', x.why());
   await x.hears((p) => p.body.includes('is tried again at its next time'));
   assert.equal(await x.comes('shop'), 'failed', x.why());
-  assert.deepEqual([notices(x, 'automation_failed').length, await told()], [1, 1], 'the first time, and once');
+  assert.deepEqual(
+    [notices(x, 'automation_failed').length, await told()],
+    [1, 1],
+    'the first time, and once',
+  );
   isStuck = false;
   assert.equal(await x.comes('shop'), 'done', x.why());
   assert.deepEqual(notices(x, 'long_work_waits'), []);

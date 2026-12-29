@@ -26,7 +26,10 @@ test('late_yes.same: what is as it was needs no other word, also when a look giv
 });
 
 test('late_yes.changed: the card says what is different', () => {
-  assert.deepEqual(changed({ payload: bytes('At one\nWith Mira') }), ['Before: "At noon".', 'Now: "At one".']);
+  assert.deepEqual(changed({ payload: bytes('At one\nWith Mira') }), [
+    'Before: "At noon".',
+    'Now: "At one".',
+  ]);
   assert.deepEqual(changed({ endsAt: AT + 500 }), ['The time that it is for has passed.']);
   assert.deepEqual(changed({ recipients: [{ account: 'acc_1', handle: 'kim@firm.example' }] }), [
     'It would reach other people than before.',

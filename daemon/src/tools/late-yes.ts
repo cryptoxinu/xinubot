@@ -31,7 +31,11 @@ export function changedSince(
 ): string[] {
   const isOver = p.endsAt !== undefined && p.endsAt <= o.now && p.endsAt > a.createdAt;
   const over = isOver ? ['The time that it is for has passed.'] : [];
-  const stated = ({ target, account = null, machine }: Pick<ProposedAction, 'target' | 'machine'> & { account?: string | null }) =>
+  const stated = ({
+    target,
+    account = null,
+    machine,
+  }: Pick<ProposedAction, 'target' | 'machine'> & { account?: string | null }) =>
     canonicalJson([
       Object.fromEntries(Object.entries(target).filter(([key]) => !o.varies.includes(key))),
       account,

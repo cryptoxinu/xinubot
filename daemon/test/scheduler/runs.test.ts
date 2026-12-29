@@ -260,11 +260,9 @@ test('run.unattended_ask: what goes out asks, a yes on the next day still does i
 
 for (const who of ['a routine', 'an order'] as const)
   test(`run.ran_out: the yes to a kept sign-in has little time, and one tap on the notice has the work of ${who} done then`, async (t) => {
-    const { x, sent, fires, open } = await asking(
-      t,
-      [sends, says('It ran out.'), sends, says('It went.')],
-      { facts: () => Promise.resolve(factsOf({ risks: ['credential_release'] })) },
-    );
+    const { x, sent, fires, open } = await asking(t, [sends, says('It ran out.'), sends, says('It went.')], {
+      facts: () => Promise.resolve(factsOf({ risks: ['credential_release'] })),
+    });
     const thread = await x.thread();
     const asks = async (): Promise<string> => {
       if (who === 'a routine') return fires('n:1', 'needs_owner');

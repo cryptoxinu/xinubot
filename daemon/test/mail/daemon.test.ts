@@ -185,8 +185,8 @@ test('daemon.mail_waits: an ordered read waits for the sign-in however long that
     () => mail('read', { ref }),
     () => says('Dana offers eleven thousand.'),
   );
-  const { runId } = await d.phone.send(await d.thread(), 'What did Dana offer?');
-  const run = String(runId);
+  const { runId: run } = await d.phone.send(await d.thread(), 'What did Dana offer?');
+  assert.ok(typeof run === 'string');
   const needs = () => d.rows('SELECT state, needs FROM runs WHERE id = ?', run).map((r) => ({ ...r }));
   assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
   await d.waited(3 * DAY);

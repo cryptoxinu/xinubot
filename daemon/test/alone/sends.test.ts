@@ -43,7 +43,6 @@ const ACTS = [{ tool: 'draft_message', operation: 'send', to: [DANA] }];
 
 interface Friday {
   x: Alone;
-  app: OpenApp;
   mails: FakeMail;
   /** To whom the routine writes the next time. */
   writes: { to: string; repeat: boolean };
@@ -123,10 +122,9 @@ async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
   await app.open();
   const { runId } = await app.say(await d.thread(), ORDER);
   assert.equal(await d.settled(runId as string), 'succeeded', x.why());
-  await app.end();
   d.phone.close();
   return {
-    ...{ x, app, mails: world.mails, writes, notes },
+    ...{ x, mails: world.mails, writes, notes },
     back: () => answered,
     waiting: (kind) => x.d.rows("SELECT body FROM cards WHERE state = 'open' AND kind = ?", kind),
   };
