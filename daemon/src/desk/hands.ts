@@ -70,6 +70,9 @@ interface AtWork {
   allowed: Set<string>;
 }
 
+/** What a run knew when its time was up. */
+type Left = Pick<AtWork, 'runId' | 'seen' | 'allowed'> & { attempt: number | null };
+
 export const labelsOfMac = (space: string): Labels => ({
   ...{ spaces: [space], private: true, untrusted: true, privateSources: [`computer:${macId(space)}`] },
 });
@@ -82,6 +85,8 @@ export const labelsOfMac = (space: string): Labels => ({
 export class Hands {
   readonly #p: HandsParts;
   #work: AtWork | null = null;
+  /** Of the last one to have the Mac, until another comes: a yes of the owner may take longer than the Mac is kept for it. */
+  #left: Left | null = null;
   readonly #waiting = new Set<() => void>();
 
   constructor(p: HandsParts) {
@@ -94,16 +99,20 @@ export class Hands {
   }
   /** What this run has seen last. */
   seen(runId: string): Seen | null {
-    return this.#work?.runId === runId ? this.#work.seen : null;
+    if (this.#work?.runId === runId) return this.#work.seen;
+    // The same Mac, awake all the time, and no other bot in it since. Xinu Host looks at the thing once more anyway.
+    const left = this.#left;
+    return left?.runId === runId && left.attempt === this.#p.source().attempt ? left.seen : null;
+  }
+  #allowed(runId: string): Set<string> | undefined {
+    return [this.#work, this.#left].find((x) => x?.runId === runId)?.allowed;
   }
   /** Whether the owner has to be asked before this run uses the program. */
   asksFor(runId: string, program: string): boolean {
-    return (
-      isGuarded(program) && !(this.#work?.runId === runId && this.#work.allowed.has(program.toLowerCase()))
-    );
+    return isGuarded(program) && this.#allowed(runId)?.has(program.toLowerCase()) !== true;
   }
   allow(runId: string, program: string): void {
-    if (this.#work?.runId === runId) this.#work.allowed.add(program.toLowerCase());
+    this.#allowed(runId)?.add(program.toLowerCase());
   }
 
   /** The run has ended or says that it is done, or nothing was heard of it for long. */
@@ -111,9 +120,16 @@ export class Hands {
     const work = this.#work;
     if (work?.lease !== lease) return;
     this.#work = null;
+    const { runId, seen, allowed } = work;
+    this.#left = { runId, allowed, ...this.#stillThere(seen) };
     work.letGo();
     this.#p.source().worked();
     for (const go of [...this.#waiting]) go();
+  }
+  /** A look counts for the Mac that is awake now, and for no later one. */
+  #stillThere(seen: Seen | null): Pick<Left, 'seen' | 'attempt'> {
+    const { attempt } = this.#p.source();
+    return { attempt, seen: attempt === null ? null : seen };
   }
   stop(runId: string): void {
     const work = this.#work;
@@ -265,13 +281,16 @@ export class Hands {
     }
     if (this.#work !== null) return this.#work;
     const { runId, bot } = who;
+    const seen = this.seen(runId);
+    const allowed = this.#allowed(runId) ?? new Set<string>();
     const { id: lease } = this.#p.leases().acquire({
       ...{ kind: 'vm', runId, resource: `vm:${space}`, ttlMs: KEEPS_MS },
     });
     this.#work = {
       ...{ runId, bot, lease, letGo: this.#p.life().hold() },
-      ...{ seen: null, progress: new Progress(), allowed: new Set() },
+      ...{ seen, progress: new Progress(), allowed },
     };
+    this.#left = null;
     this.#p.source().worked();
     return this.#work;
   }

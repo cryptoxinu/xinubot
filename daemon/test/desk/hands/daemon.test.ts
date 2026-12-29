@@ -246,6 +246,23 @@ test('hands.unread: a press that nobody could check is not made on the word of t
   assert.deepEqual(guest.steps, ['click Send']);
 });
 
+test('hands.late_yes: a yes that comes when the Mac was let go long ago still counts, and is asked for once', async (t) => {
+  const outside = { kind: 'send', what: 'Send the message to Ilse Brandt' };
+  const x = await lab(t, [() => mac('see'), act('click', 'Send', { outside }), () => says('It is sent.')]);
+  const { d, guest } = x;
+  writes(guest);
+  const { runId } = await d.phone.send(await d.thread(), 'Send what stands in Post on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
+  const [lease] = d.rows("SELECT id FROM leases WHERE kind = 'vm'");
+  d.host.port('leases').pin(String(lease?.['id']), 0);
+  await until(() => d.host.port('computers').get(MAC).info()?.work === undefined, 'its time is up');
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', lastAnswer(d));
+  assert.deepEqual(guest.steps, ['click Send'], lastAnswer(d));
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 1);
+});
+
 test('hands.stuck: a press that does nothing is made twice and no third time', async (t) => {
   const x = await lab(t, [
     () => mac('see'),
