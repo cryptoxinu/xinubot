@@ -54,16 +54,20 @@ they turn down. They see it on one page and can put it right.
 
 ## Interfaces
 
-- `daemon/src/ways/`: `signs.ts` and `answers.ts` (acts to signs), `earlier.ts` (answers of before), `run.ts` (what a
-  run gets), `derive.ts` (signs to ways), `words.ts` (the sentences), `choose.ts` and `block.ts` (what reaches a run),
+- `daemon/src/ways/`: `signs.ts` and `answers.ts` (acts to signs), `earlier.ts` (answers of before), `everyday.ts` (which
+  of them other bots may know), `run.ts` (what a run gets), `derive.ts` (signs to ways), `words.ts` (the sentences),
+  `choose.ts` and `block.ts` (what reaches a run),
   `asking.ts` (the question and the first talk), `past.ts` (past mail), `measure.ts`, `page.ts`, `module.ts`.
 - Prompt: `volatile.ways`, "How the owner decides", at most 300 tokens.
 - Tables (migration 0270), ids, codes and numbers alone, all `metadata`: `way_marks` (what the owner said of a way or an
-  area: removed, off, asked), `way_presses` (that an Undo was pressed), `way_uses` (what a run was given, 62 days),
-  `way_past` (how fast a mail was answered, and to whom; no word of it). Migration 0271 has only indexes.
+  area: removed, off, asked; and of an answer, whether it was read as everyday), `way_presses` (that an Undo was
+  pressed), `way_uses` (what a run was given, 62 days),
+  `way_past` (how fast a mail was answered, and to whom; no word of it). Migration 0271 has indexes, and `devices.lost`.
 - Facts of kind `preference` with a predicate `way/<key>`: what the owner says themselves.
 - `MemoryService.writeIn(t, f)`: `write` in the transaction of the caller. `isSensitive(r, text)`: whether a text says what
-  stays with the bot that was told (R-292).
+  stays with the bot that was told (R-292). `staysWithOne(r)`: whether it is for that bot alone whatever speaks for sharing
+  it (R-291). `onAnswers(sink)`: which answers on cards the reading of a message is to look at, and what it found.
+- `POST /devices/{id}/revoke` takes `lost`.
 - Gateway: `onOwnerPress(fn)`, told in the transaction of an answer to a notice.
 - Routes: `GET /ways` (`space`), `POST /ways` (`act`: `correct`, `remove`, `restore`, `clear`, `area`,
   `talk`, `past`).
@@ -71,10 +75,14 @@ they turn down. They see it on one page and can put it right.
 ## Behaviour
 
 1. **Only the owner's acts.** A sign is an answer, a signature, a press or a send from a device in the owner's hand. What a
-   bot did alone and what others wrote is none. No model reads anything here.
+   bot did alone and what others wrote is none. No model reads anything for a sign. What was done on an old phone counts on
+   when that phone is put away. When it is removed as lost, or was never theirs, nothing of it does.
 2. **Nothing is copied.** Signs are read from the rows that hold the act, each time, for the last 180 days. What is purged,
-   forgotten, taken back with a device or gone with an account is no sign from then on, in that moment. Of each kind of act
-   the newest 300 are read, and before a run only the kinds that its words can need: a message waits less than 50 ms.
+   forgotten, taken back with a device or gone with an account is no sign from then on, in that moment. Before a
+   run only the kinds are read that its words can need: a message waits less than 50 ms. The limits stand for each key, so
+   that a habit of every week is found beside hundreds of other acts: of one tool and operation the newest 60 and 3 of every
+   two days before them, of one person the newest 16 meetings, drafts and edits, of the other kinds the newest 300. Acts
+   that the policy let a bot do by itself take up none of it.
 3. **A chat that is private to a device teaches nothing.** Nothing of one space is read in another.
 4. **How sure.** The weight of a sign halves in 60 days. `sure` from a weight of 4 with 85 of 100 one way, `likely` from 2.5
    with 70. Less is no way, and nothing is said of it. Three signs in a row the other way end one at once.
@@ -86,8 +94,14 @@ they turn down. They see it on one page and can put it right.
 6. **What the owner says wins** over what their acts show, for the same key. It is a row of memory and nothing else.
 7. **What reaches a run**: only ways of its space, only of an area its task touches, only of a person its task names, at
    most 6 and 300 tokens; with them the answers given before to the same question, at most 2, and corrections of the same
-   thing, at most 2. Such an answer is known to all bots of the space, with the labels of its card; one that is sensitive
-   stays with the bot that was told (R-292), and so does a correction. A bot that may not read the facts of the space gets
+   thing, at most 2. A correction stays with the bot that was told. Of an answer the other bots of the space
+   know only (a) one of the card's own options that says nothing sensitive, or (b) the owner's own words when the reading of
+   their message, which runs anyway, says in a field of its own that they are everyday and say only what was asked. Without
+   a reading, in doubt, or when the field has another form, the answer stays with the bot that asked. "Only you", a secret,
+   and what memory keeps as sensitive or for some bots alone win over both, and are not sent to that reading at all. The
+   lines have the labels of their card and `memory:<space>:owner`, which no standing order covers: before they go to
+   somebody else the owner is asked. Only the last answer to a question holds. One that may not be told lets no older one
+   come back. A bot that may not read the facts of the space gets
    none. Where nothing is known the notes hold nothing: the bot decides sensibly and says what it did.
    **An order stands above it.** The first sentence of the block says so, and what would only hold back the very thing that
    they ask for is not in it: that they said no when a bot wanted to do it by itself, that they turned somebody down whom
@@ -125,7 +139,10 @@ they turn down. They see it on one page and can put it right.
 | `ways.signs` | integration | 1, 2, 3 on the real store |
 | `ways.choose`, `ways.order` | unit | 7, also with an order that leaves a way its place |
 | `ways.earlier` | integration | 7, 9 and 10 for the answers of before: whose they are, forgotten, off, removed |
-| `ways.fast` | store | 2: 18,000 acts, 2,700 drafts and 1,500 questions, in milliseconds, and no search walks a table |
+| `capture.on_cards` | integration | 7: one request, the field of its own, every other form of it is a no |
+| `policy.owner_words` | integration | 7: a standing order does not cover the label |
+| `daemon.ways_everyday` | journey | 7: three answers over HTTP, the reading, and what a second bot is told |
+| `ways.fast` | store | 2: 18,000 acts, 2,700 drafts and 1,500 questions, in milliseconds, weekly habits beside them, and no search walks a table |
 | `ways.words` | unit | names of others as names alone |
 | `ways.question` | integration | 5, 6 |
 | `ways.talk` | integration | 11 |
@@ -146,6 +163,15 @@ in light, dark and largest text on a phone and a Mac.
 
 Try to make a way out of what somebody else wrote; to see one of Personal in Work; to see one about a person in a task for
 another; to get past a card with one; to bring back what was removed or purged.
+
+## What it does not see
+
+- **After "forget that"** an answer or a correction is left out when it was named itself, or when it says the forgotten
+  value. Said in other words ("the place by the harbour"), or shorter than 4 characters, the value is not recognised in it.
+  Each answer and correction stands on the page with its own Remove.
+- Said later, "keep that to yourself" does not take an answer back that another bot has had already.
+- After a restore from a backup that is older than the loss of a phone, that phone counts as an old one until it is removed
+  as lost once more.
 
 ## Defaults for open points
 
