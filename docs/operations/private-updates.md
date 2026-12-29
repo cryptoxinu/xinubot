@@ -114,8 +114,9 @@ credential or surviving copy stops activation. Only after that proof may a revie
 
 ## Friends and alternatives
 
-For an installation operated on the owner's equipment, keep the signed files with the operator. Use the hosted
-installation's approval and backup. Wait for `ready` with the exact version and digest, then run
+For an installation operated on the owner's equipment, give its account its own reader as above. The operator
+provisions it on that account's data volume. Keep the signed files with the operator. The friend sees the version
+and notes in Updates even without a local installer. Use the hosted installation's approval and backup. Wait for `ready` with the exact version and digest, then run
 `xinu-install place <number> <Xinu Host.app>` with the verified app. Check for `running`. Follow the hosted
 recovery procedure for `needs_operator`. A hosted friend never needs the owner's GitHub login. This route needs
 operator placement. On a friend's own Mac give a separate revocable reader only if the owner accepts that the

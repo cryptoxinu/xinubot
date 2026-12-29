@@ -316,7 +316,14 @@ export class Updates {
   lookSoon(): void {
     const { clock, log } = this.#h;
     const last = this.#lookedAt ?? this.#h.store.readTx((r) => rows.checkedAt(r));
-    if (this.#p.waits !== null || this.#ways() !== 'ready' || this.#work !== null) return;
+    // Hosted installations also read offers. Their operator places the build after the owner agrees.
+    if (
+      this.#p.waits !== null ||
+      this.#seen === null ||
+      !isRepository(this.#seen.repository) ||
+      this.#work !== null
+    )
+      return;
     if (last !== null && last <= clock.now() && clock.now() - last < LOOK_AGAIN_MS) return;
     void this.look(true).catch((e: unknown) => {
       this.#lookedAt = clock.now() - LOOK_AGAIN_MS + AFTER_FAILURE_MS;
@@ -324,7 +331,7 @@ export class Updates {
     });
   }
 
-  /** One request that names nobody. It fetches a list and no build. `asked`: the owner looks, so a pause does not count. */
+  /** One authenticated request. It fetches a list and no build. `asked`: the owner looks, so a pause does not count. */
   async look(asked = false): Promise<void> {
     this.#lookedAt = this.#h.clock.now();
     const found = await this.#newest(asked);
@@ -345,7 +352,7 @@ export class Updates {
   /** Null: this Mac cannot ask, or everything is paused. */
   async #newest(asked: boolean): Promise<ReleaseEntry | null> {
     const seen = await this.see();
-    if (seen === null || this.#p.waits !== null || this.#ways() !== 'ready') return null;
+    if (seen === null || this.#p.waits !== null || !isRepository(seen.repository)) return null;
     if (!asked && this.#h.store.readTx(isPaused)) return null;
     return this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
   }
