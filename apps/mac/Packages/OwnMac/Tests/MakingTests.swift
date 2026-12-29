@@ -22,6 +22,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
   var within: [String: @MainActor () -> Void] = [:]
   var done: [String] = []
   var login: GuestLogin?
+  var diskBytes: Int?
   let machine = FakeMachine()
   var ended: @MainActor (FirstEnd) -> Void = { _ in }
 
@@ -49,9 +50,10 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     if fault == .download { throw DownloadFault.short }
   }
   func install(
-    _ image: URL, into set: URL, size: GuestSize, _ percent: @escaping Percent
+    _ image: URL, into set: URL, size: GuestSize, diskBytes: Int, _ percent: @escaping Percent
   ) async throws -> String {
     done.append("install")
+    self.diskBytes = diskBytes
     for part in GuestFolder.parts { try Data("made".utf8).write(to: set.appending(path: part)) }
     percent(100)
     within["install"]?()
@@ -88,7 +90,6 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     maker = GuestMaker(
       .init(
         tools: tools, clock: clock,
-        hostOs: OperatingSystemVersion(majorVersion: 27, minorVersion: 1, patchVersion: 0),
         free: { [weak self] _ in self?.free }, report: { [weak self] in self?.reports.append($0) },
         leave: { [weak self] in self?.hasLeft += 1 }))
   }
@@ -97,7 +98,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     maker.take(
       .make(
         attempt: 3, folder: files.root.path(), size: GuestSize(memoryMb: 4096, cpus: 2),
-        kit: "/kit.cdr", login: login))
+        diskBytes: 60 << 30, kit: "/kit.cdr", login: login))
   }
   func eventually(_ holds: () -> Bool) async {
     while !holds(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
@@ -153,6 +154,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
         .making(attempt: 3, step: .shutDown, percent: nil), .made(attempt: 3, os: "27.0.0"),
       ])
     #expect(lab.tools.done == ["newest", "fetch", "install", "first .new-live kit.cdr"])
+    #expect(lab.tools.diskBytes == 60 << 30, "as long as Xinu Host said")
     #expect(lab.tools.login == lab.login && lab.files.isMade && lab.files.kept == [.setup])
     #expect(!FileManager.default.fileExists(atPath: lab.files.image.path()))
   }
@@ -225,7 +227,8 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     let cases: [(offers: AppleImage?, fault: MakingFault)] = [
       (nil, .noImage),
       (image("https://apple.com.example/x"), .noImage),
-      (image("https://x.apple.com", "27.1.1"), .newer),
+      // Apple's framework says that it does not run here, however old it is.
+      (image("https://x.apple.com", "26.0", needs: nil), .refused),
       // With more than was kept free for it nothing is made.
       (image("https://x.apple.com", needs: GuestSize(memoryMb: 8192, cpus: 2)), .larger),
       (image("https://x.apple.com", needs: GuestSize(memoryMb: 4096, cpus: 4)), .larger),
@@ -243,8 +246,29 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     #expect(lab.isGone(.install), "it is not the one that was looked at")
   }
 
+  @Test("a Mac behind the newest image makes the guest that Apple's framework runs there")
+  func newerThanThisMac() async throws {
+    // Newer than any Mac that this test runs on.
+    lab.tools.offers = image("https://x.apple.com", "99.3.1")
+    lab.tools.installs = "99.3.1"
+    lab.make()
+    try await lab.helperSpeaks()
+    await lab.eventually { lab.tools.machine.heard.contains(HostWord(stop: true)) }
+    lab.tools.ended(.off)
+    await lab.inTime { lab.hasLeft == 1 }
+    #expect(lab.files.isMade && lab.reports.last == .made(attempt: 3, os: "99.3.1"))
+  }
+
+  @Test("the page hears only of an image that runs here", arguments: [true, false])
+  func looksForOne(_ runs: Bool) async throws {
+    lab.tools.offers = image("https://x.apple.com", "99.3.1", needs: runs ? least : nil)
+    lab.maker.take(.look)
+    await lab.eventually { lab.hasLeft > 0 }
+    #expect(lab.reports == [.image(os: runs ? "99.3.1" : nil)])
+  }
+
   private func image(
-    _ url: String, _ os: String = "27.0.0", needs: GuestSize = least
+    _ url: String, _ os: String = "27.0.0", needs: GuestSize? = least
   ) -> AppleImage { AppleImage(url: URL(string: url)!, os: os, needs: needs) }
 
   @Test(arguments: ["fetch", "install"])
@@ -348,10 +372,10 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
 
   @Test func theDiskIsSparseAndNeverMadeOverAnother() throws {
     let file = lab.scratch.url.appending(path: "disk.img")
-    try FrameworkTools.makeDisk(file)
+    try FrameworkTools.makeDisk(file, 223 << 30)
     let values = try file.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
-    #expect(values.fileSize == 53_687_091_200 && (values.totalFileAllocatedSize ?? 0) < 1 << 20)
-    #expect(throws: POSIXError.self) { try FrameworkTools.makeDisk(file) }
+    #expect(values.fileSize == 223 << 30 && (values.totalFileAllocatedSize ?? 0) < 1 << 20)
+    #expect(throws: POSIXError.self) { try FrameworkTools.makeDisk(file, 1) }
   }
 }
 

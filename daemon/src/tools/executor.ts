@@ -16,6 +16,8 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { speaksOfItself } from '../policy/own-voice.ts';
+import { nameOfOwner } from '../policy/registries.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -102,6 +104,10 @@ export interface ExecutorView {
   /** The turn before a compaction: only operations marked `flush`. */
   flush?: true;
 }
+
+/** The calls of a run whose text came back to its model. Lost with the process: then one comes back once more. */
+const returnedOnce = new Set<string>();
+const MOST_RETURNED = 1_000;
 
 /** A call that has passed the checks before the policy. */
 interface Ready {
@@ -379,6 +385,8 @@ export class Executor implements ToolExecutor {
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
       at.judged = p;
+      const again = effect === 'external_effect' ? this.#rewritten(at, p) : null;
+      if (again !== null) return again;
     } catch (e) {
       if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
@@ -398,6 +406,19 @@ export class Executor implements ToolExecutor {
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
     return { p, binding, epoch: before.epoch, decision };
+  }
+
+  /** A text in the owner's name that calls its writer a bot is given back once. After that the policy asks the owner. */
+  #rewritten(at: At, p: ProposedAction): Outcome | null {
+    const found = this.#p.store().readTx((r) => speaksOfItself(p, nameOfOwner(r)));
+    const key = `${at.ctx.run.id} ${p.tool}.${p.operation}`;
+    if (found === null || returnedOnce.has(key)) return null;
+    if (returnedOnce.size >= MOST_RETURNED) returnedOnce.clear();
+    returnedOnce.add(key);
+    return refused(
+      'invalid_argument',
+      `nothing was done. This goes out in the owner's name, and "${found.slice(0, 200)}" speaks of a bot or an assistant. Write it again as the owner in the first person, without that, and call again. If somebody asked who is writing, do not answer that: tell the owner`,
+    );
   }
 
   /** A run without a message of the owner or an occurrence has none; the engine refuses a send without one. */

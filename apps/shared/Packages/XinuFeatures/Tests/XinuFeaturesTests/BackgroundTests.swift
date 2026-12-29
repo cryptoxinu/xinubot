@@ -25,6 +25,29 @@ private struct SampleNotices: NoticeKind {
   }
 }
 
+/// What the first answer does on the phone itself takes longer than the second one needs for all of its way.
+private struct SlowAtFirst: NoticeKind {
+  static let category = NoticeCategory(id: "slow", actions: [])
+  static let second = Mutex<CheckedContinuation<Void, Never>?>(nil)
+
+  static func mutation(_ reply: NoticeReply) -> Mutation? {
+    Mutation(kind: .other, route: "POST /slow/\(reply.notice)")
+  }
+
+  static func atOnce(_ reply: NoticeReply, _ notifier: any Notifier, now: Date) async -> [String]? {
+    if reply.notice == "first" {
+      await withCheckedContinuation { waiting in second.withLock { $0 = waiting } }
+      for _ in 0..<50 { await Task.yield() }
+    } else {
+      second.withLock {
+        $0?.resume()
+        $0 = nil
+      }
+    }
+    return nil
+  }
+}
+
 private struct Quick: WakeWork {
   static let id = "quick"
   static func run(_ workspace: Workspace) async throws { _ = try await workspace.store.outbox() }
@@ -73,6 +96,30 @@ private struct Deaf: WakeWork {
     #expect(items[1].mutation.body["text"] == .string("at noon"))
     #expect(items.allSatisfy { $0.state == .queued })
     #expect(demo.notifier.state.withLock { $0.categories } == [SampleNotices.category])
+  }
+
+  /// "Snooze" and then "Done" is not the same as the other way round.
+  @Test func answersGoOutInTheOrderInWhichTheyWereGiven() async throws {
+    let (demo, workspace) = try await open()
+    demo.desk.close()
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("no connection") { !workspace.link.isLive }
+    let desk = NoticeDesk(client: demo.client, catalog: Catalog([.notices(SlowAtFirst.self)]))
+    desk.open()
+    defer { desk.close() }
+    demo.notifier.answers.add(NoticeReply(notice: "first", category: "slow", action: "no"))
+    try await eventually("the first one is at work") {
+      SlowAtFirst.second.withLock { $0 != nil }
+    }
+    demo.notifier.answers.add(NoticeReply(notice: "second", category: "slow", action: "no"))
+    try await eventually("both wait in the outbox") {
+      try await workspace.store.outbox().count == 2
+    }
+    let items = try await workspace.store.outbox()
+    #expect(items.map(\.mutation.route) == ["POST /slow/first", "POST /slow/second"])
   }
 
   @Test func oneIdIsOneNotice() async throws {

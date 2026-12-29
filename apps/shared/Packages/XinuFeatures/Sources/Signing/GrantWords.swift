@@ -31,7 +31,7 @@ enum GrantWords {
     let action = what(grant)
     return switch grant.subject {
     case .account(let account): "\(action) with this account\n\(account.account)"
-    case .site(let site): "\(action)\n\(site.origin)"
+    case .site(let site): "\(action)\n\(PlainPlace.site(site.origin))"
     case .wroteFirst(let first): "\(action) to whoever wrote to you first, from\n\(first.account)"
     default: "\(action) \(subject(grant.subject))"
     }
@@ -51,7 +51,7 @@ enum GrantWords {
       "in the conversation \(place.conversation)"
         + (place.recipients.map { " with \($0.joined(separator: ", "))" } ?? "")
         + ", from \(place.account)"
-    case .site(let site): "on \(site.origin)"
+    case .site(let site): "on \(PlainPlace.site(site.origin))"
     case .folder(let folder): "in the folder \(folder.folderId)"
     case .command(let command):
       "for commands that start with “\(command.prefix.joined(separator: " "))”"

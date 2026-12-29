@@ -67,17 +67,17 @@ export const follows =
       `${GUIDE} and daemon/test/guide/recipes/${name}.ts say different things`,
     );
 
+    // One tree with every step in it, which its checks only read: one after another they took as long as all the rest.
+    const whole = followed(t, recipe, steps);
+    whole.catch(() => undefined);
     const tries: [string, (one: TestContext) => Promise<void>][] = [
-      [
-        'all of it',
-        async (one) => {
-          const tree = await followed(one, recipe, steps);
-          for (const check of new Set(steps.map((s) => s.check))) {
-            const { isGreen, text } = await isMet(tree, recipe, check);
-            assert.ok(isGreen, `${check}:\n${text}`);
-          }
+      ...[...new Set(steps.map((s) => s.check))].map((check): [string, () => Promise<void>] => [
+        `all of it, ${check}`,
+        async () => {
+          const { isGreen, text } = await isMet(await whole, recipe, check);
+          assert.ok(isGreen, `${check}:\n${text}`);
         },
-      ],
+      ]),
       ...steps.map((step, i): [string, (one: TestContext) => Promise<void>] => [
         `without step ${i + 1}, ${step.says}`,
         async (one) => {

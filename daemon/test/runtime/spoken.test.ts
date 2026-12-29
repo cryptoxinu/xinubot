@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Json, MessageBlock } from '@xinu/proto';
 import { item } from '../support/capture-lab.ts';
@@ -53,6 +54,21 @@ test('daemon.spoken: a spoken sentence is asked and worked on like the same one 
     kinds.map((m) => (JSON.parse(String(m['blocks'])) as { inputKind: string }[])[0]?.inputKind),
     ['typed', 'spoken'],
   );
+});
+
+test('daemon.spoken: what the app sends for a spoken message is taken as it is', async (t) => {
+  // `NoAudioLeavesTests` of the app compares what it sends with this file.
+  const file = new URL('../../../proto/fixtures/spoken-message.json', import.meta.url);
+  const { blocks } = JSON.parse(readFileSync(file, 'utf8')) as { blocks: Json };
+  const d = await wholeDaemon(t, [says('At noon.')]);
+  const { runId } = await d.phone.send(await d.thread(), '', { blocks });
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+  const kept = d.rows("SELECT blocks FROM messages WHERE role = 'owner'");
+  assert.deepEqual(
+    kept.map((m) => JSON.parse(String(m['blocks'])) as Json),
+    [blocks],
+  );
+  assert.ok(bare(d.script.seen[0]).includes('The boat at noon'));
 });
 
 test('daemon.spoken: a spoken "Stop." ends the run at work, and "stop at the bakery" does not', async (t) => {

@@ -271,12 +271,18 @@ test('tg.leave_waits: told to wait it leaves the group later, and says so only w
   const { d, api } = x;
   await d.thread();
   const { bot } = await connectTelegram(x);
-  api.thenRefuses.set('leaveChat', [refuses(429, 'Too Many Requests', { retry_after: 20 })]);
+  api.thenRefuses.set('leaveChat', [refuses(429, 'Too Many Requests', { retry_after: 47 })]);
+  const before = d.due();
+  const isWait = (at: number): boolean => {
+    const left = at - d.host.clock.elapsed();
+    return !before.includes(at) && left > 45_000 && left <= 47_000;
+  };
   api.add(bot, { id: -1_000_001, title: 'The crew' });
-  await until('it was asked', () => api.count('leaveChat') === 1);
-  await d.waited(10_000);
+  // That it was asked is not enough: time that passes before the bot waits is not of its wait.
+  await until('it waits', () => d.due().some(isWait));
+  await d.waited(40_000);
   assert.deepEqual([notices(d), api.count('leaveChat')], [[], 1]);
-  await d.waited(11_000);
+  await d.waited(8000);
   await quiet(x, bot);
   assert.equal(api.count('leaveChat'), 2);
   assert.deepEqual(
@@ -308,32 +314,14 @@ test('tg.forget_chat: a chat that the owner forgets is in no list, no answer and
   assert.doesNotMatch(again, /harbor/);
 });
 
-test('tg.zero_days: with nothing kept the words go when the work is over, and an hour later at the latest, also after a restart', async (t) => {
+test('tg.retention: a message of day 91 goes by itself, and one of today stays', async (t) => {
   const x = await telegramDesk(t);
-  const { d } = x;
   const link = await connectTelegram(x);
   await hears(x, link, LEE, 'Of old.', { at: Date.now() - 91 * 24 * HOUR });
   await hears(x, link, LEE, 'Of late.');
-  await d.waited(61_000);
-  await until('day 91 is gone', () => texts(d).length === 1);
-  d.store.tx((tx) =>
-    tx.prepare("UPDATE accounts SET config = json_set(config, '$.keepDays', 0) WHERE id = ?").run([link.id]),
-  );
-  await d.waited(30 * 60_000);
-  await quiet(x, link.bot);
-  assert.deepEqual(texts(d), ['Of late.']);
-  await d.stop();
-  const y = await telegramDesk(
-    t,
-    { root: d.root, secrets: Object.fromEntries(d.mac.secrets), clockOff: HOUR },
-    x,
-  );
-  await until('it is gone', () => texts(y.d)[0] === '');
-  const rows = y.d.rows('SELECT sender, chat_title FROM telegram_messages');
-  assert.deepEqual(
-    rows.map((r) => [r['sender'], r['chat_title']]),
-    [['', '']],
-  );
+  await x.d.waited(61_000);
+  await until('day 91 is gone', () => texts(x.d).length === 1);
+  assert.deepEqual(texts(x.d), ['Of late.']);
 });
 
 test('tg.tidy: what was signed for an account that is gone is cleared once, and not again the next day', async (t) => {

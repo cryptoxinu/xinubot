@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { phoneParts, suites } from '../../src/phone-tests.ts';
+import { phoneParts, pieces, suites } from '../../src/phone-tests.ts';
 import { ROOT } from '../../src/lib.ts';
 import { NO_LANE_FILE, runTool, scratchDir } from '../helpers.ts';
 
@@ -24,8 +24,15 @@ function partsOf(file: string): unknown {
 }
 
 test('the parts that the workflows run hold every test of the phone once', { skip: NO_LANE_FILE }, () => {
-  const all = suites(ROOT).map((s) => `XinuPhoneUITests/${s.name}`);
-  assert.ok(all.length >= 10);
+  const all = pieces(ROOT).map((piece) => piece.name);
+  const ids = suites(ROOT).flatMap(({ name, tests }) => {
+    const whole = `XinuPhoneUITests/${name}`;
+    const each = tests.map((one) => `${whole}/${one}`);
+    // Whole, or every single test of it, and never both.
+    assert.equal(Number(all.includes(whole)) + Number(each.every((id) => all.includes(id))), 1, name);
+    return each;
+  });
+  assert.ok(all.length >= 10 && ids.length >= all.length);
   for (const file of ['lane.yml', 'mac.yml']) {
     const parts = partsOf(file) as string[];
     const ran = parts.flatMap((part) => phoneParts(ROOT, part));
@@ -41,17 +48,19 @@ test('the project has no other tests than these two bundles', () => {
 });
 
 test('no part takes much longer than another', { skip: NO_LANE_FILE }, () => {
-  const seconds = new Map(suites(ROOT).map((s) => [`XinuPhoneUITests/${s.name}`, s.seconds]));
+  const seconds = new Map(pieces(ROOT).map((piece) => [piece.name, piece.seconds]));
   const parts = (partsOf('lane.yml') as string[]).map((part) =>
     phoneParts(ROOT, part).reduce((sum, name) => sum + (seconds.get(name) ?? 0), 0),
   );
-  assert.ok(Math.max(...parts) <= 1.5 * Math.min(...parts), `${parts.join(', ')} seconds`);
+  assert.ok(Math.max(...parts) <= 1.2 * Math.min(...parts), `${parts.join(', ')} seconds`);
+  // A job may take an hour. A quarter of it goes before the first test, and a red test takes a minute more.
+  assert.ok(Math.max(...parts) <= 32 * 60, `${parts.join(', ')} seconds: one more part is needed`);
 });
 
 test('a test that no part would run stops the check', () => {
   const read = (files: Record<string, string>) => () => suites(ROOT, files);
   assert.deepEqual(
-    read({ 'A.swift': source('AUITests', 2) })().map((s) => [s.name, s.tests]),
+    read({ 'A.swift': source('AUITests', 2) })().map((s) => [s.name, s.tests.length]),
     [['AUITests', 2]],
   );
   // Tests outside of a class that is found, a second class in the file and a class without a test.
@@ -71,7 +80,7 @@ test('a part is one of a few', () => {
 
 test('a part has run only when a test passed in each of its classes', (t) => {
   const file = join(scratchDir(t), 'phone.json');
-  const classes = phoneParts(ROOT, '1/3').map((name) => basename(name));
+  const classes = [...new Set(phoneParts(ROOT, '1/9').map((name) => name.split('/')[1] ?? name))];
   const ran = (results: Record<string, string>) => {
     const suite = ([name, result]: [string, string]): object => ({
       name,
@@ -79,7 +88,7 @@ test('a part has run only when a test passed in each of its classes', (t) => {
       children: [{ name: 'testOne()', nodeType: 'Test Case', result }],
     });
     writeFileSync(file, JSON.stringify({ testNodes: Object.entries(results).map(suite) }));
-    return runTool('src/phone-tests.ts', ['1/3', file]);
+    return runTool('src/phone-tests.ts', ['1/9', file]);
   };
   const all = Object.fromEntries(classes.map((name) => [name, 'Passed']));
   assert.equal(ran(all).status, 0);

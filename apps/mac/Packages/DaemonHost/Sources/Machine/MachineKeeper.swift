@@ -127,7 +127,8 @@ public actor MachineKeeper: NamespaceHandling {
   /// Those who wait for its next word, or its end.
   private var waiting: [Once<Bool>] = []
   /// What the view and the one folder have asked `xinu-vm`, by its number.
-  var desk = (last: 0, asked: [Int: Once<DeskAnswer>]())
+  /// `looks`: the captures that the daemon has asked for, and of which of them a picture is with it now.
+  var desk = (last: 0, asked: [Int: Once<DeskAnswer>](), looks: [Int: Bool]())
   var pendingTransitions: Int { waiting.count }
 
   public init(_ parts: Parts) { self.parts = parts }
@@ -218,8 +219,8 @@ public actor MachineKeeper: NamespaceHandling {
     let kit = await parts.kit(first.files.root.deletingLastPathComponent())
     // Meanwhile a Stop, a Pause or the end of the daemon may have come.
     let guest = try Self.guest(of: p.space, in: placeForStart(of: ask))
-    guard let os = guest.files.runningOS, GuestFolder.supports(os, on: parts.hostOS) else {
-      throw HelperFailure(.unsupported, "check the guest’s macOS version or use Set Back")
+    guard let os = guest.files.runningOS, guest.files.mayRun(os, on: parts.hostOS) else {
+      throw HelperFailure(.unsupported, Self.tooNew)
     }
     let (process, record) = try launch(
       as: .machine,
@@ -240,6 +241,10 @@ public actor MachineKeeper: NamespaceHandling {
       softening.cancel()
     }
   }
+
+  /// Its macOS updated itself. Apple's framework answers for an image and for a kind of Mac, and not for that.
+  private static let tooNew =
+    "the macOS in the guest is newer than this Mac’s and than the one it was made with, and nobody can say whether it runs here. Update this Mac or use Set Back"
 
   private static func guest(of space: String, in place: MachinePlace) throws -> MachinePlace.Guest {
     guard let guest = place.guest else { throw HelperFailure(.notFound, "there is no Mac here") }
@@ -347,7 +352,7 @@ public actor MachineKeeper: NamespaceHandling {
       throw HelperFailure(.toolFailed, "its program did not start")
     }
     // Without its record Stop would not find it, so it gets no order and no guest.
-    guard let record = parts.run.add(child, process, parts.table) else {
+    guard let record = try? parts.run.add(child, process, parts.table) else {
       process.signal(SIGKILL)
       throw HelperFailure(.toolFailed, "its program could not be written down")
     }
@@ -435,6 +440,7 @@ public actor MachineKeeper: NamespaceHandling {
     parts.run.settle(record, parts.table)
     tellWaiting()
     for one in desk.asked.values { one.set(.refused(.failed)) }
+    desk.looks = [:]
   }
 
   private func take(_ report: Report) {
@@ -448,8 +454,12 @@ public actor MachineKeeper: NamespaceHandling {
       desk.asked[number]?.set(answer)
       return
     case .picture(attempt, let picture): return pass(picture, of: attempt)
-    case .refused(attempt, let shares, _):
+    case .refused(attempt, let shares, let words):
       self.shares = shares.map { VmHost.Shares(rawValue: $0.rawValue) }
+      // This start is over, so no later report takes the reason away.
+      run?.hasFailed = true
+      // Of what would be shared the checks speak.
+      if shares.isEmpty { warning = words }
     case .stage(attempt, let stage, let os, let helper, let isResting, let inside):
       if let os, let files = run?.files, run?.observed != os {
         run?.observed = os
@@ -459,8 +469,8 @@ public actor MachineKeeper: NamespaceHandling {
           stop(attempt, byForce: false)
           return
         }
-        if !GuestFolder.supports(os, on: parts.hostOS) {
-          warning = "The guest needs a newer macOS on this Mac. Update this Mac or use Set Back."
+        if !files.mayRun(os, on: parts.hostOS) {
+          warning = "\(Self.tooNew.prefix(1).uppercased())\(Self.tooNew.dropFirst())."
           run?.hasFailed = true
           if run?.mayEnd == false { stop(attempt, byForce: false) }
           return
@@ -478,6 +488,8 @@ public actor MachineKeeper: NamespaceHandling {
       default:
         run?.stage = VmStatus.Stage(rawValue: stage.rawValue)
         run?.isResting = isResting
+        // It has ended them all before that.
+        if isResting { desk.looks = [:] }
         run?.inside = inside.map { VmInside($0) }
       }
     default: return
@@ -545,7 +557,7 @@ public actor MachineKeeper: NamespaceHandling {
       guard let used = Disk.used(at: disk), let free = Disk.free(at: disk) else {
         throw HelperFailure(.toolFailed, "the volume of this Mac does not say how full it is")
       }
-      volume = VmVolume(used: used, free: free)
+      volume = VmVolume(used: used, free: free, reserved: Disk.reserved(at: disk))
     }
     guard let startFree = Disk.free(at: Disk.start) else {
       throw HelperFailure(.toolFailed, "the start disk does not say how full it is")
@@ -558,10 +570,12 @@ public actor MachineKeeper: NamespaceHandling {
       role: .operator, guestSpace: guest?.space,
       attempt: run?.attempt ?? asked?.attempt ?? (isAnyLeft() ? 0 : nil),
       memoryMb: Int(info.physicalMemory / (1024 * 1024)), place: place.kind,
-      startDiskFree: startFree, volume: volume, liveHeld: guest?.files.held ?? 0,
+      startDiskFree: startFree, volume: volume, diskBytes: guest?.files.diskBytes,
+      liveHeld: guest?.files.held ?? 0,
       copies: (guest?.files.kept ?? []).map { VmHost.Copies(rawValue: $0.rawValue) },
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
       guestOs: guest?.files.runningOS,
+      guestFits: guest?.files.runningOS.map { guest?.files.mayRun($0, on: os) == true },
       shares: shares)
   }
 }

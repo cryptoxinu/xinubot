@@ -52,6 +52,20 @@ import Testing
     }
   }
 
+  /// What touches sound has no way to a server, a file, a log or the settings, and none to what is synced.
+  @Test func whatTouchesSoundKeepsAndSendsNothing() throws {
+    let ways =
+      /\b(?:URLSession|URLRequest|NWConnection|FileManager|FileHandle|OutputStream|UserDefaults|Logger|os_log|NSLog|print|dump)\b|\.write\(|import (?:XinuSync|XinuStore|XinuLink|Network|OSLog|os)\b/
+    let files = try Self.files(["swift"]).filter { file in
+      Self.sound.contains { file.path.hasPrefix($0) }
+    }
+    #expect(files.count >= 5)
+    for file in files {
+      let found = file.text.matches(of: ways).map { String($0.output) }
+      #expect(found.isEmpty, "\(file.path) has \(found)")
+    }
+  }
+
   @Test func onlyThreeFoldersTouchSound() throws {
     let imports =
       /(?m)^\s*(?:@preconcurrency )?import (?:Speech|AVFAudio|CoreAudio|AudioToolbox|CallKit)\b/

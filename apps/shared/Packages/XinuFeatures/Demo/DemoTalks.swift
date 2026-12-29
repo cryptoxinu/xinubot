@@ -7,7 +7,7 @@
   /// Five bots and what they talked about lately.
   struct DemoTalks: Sendable {
     let daemon: FakeDaemon
-    let now = Date()
+    let now = SampleTime.now()
 
     init(_ daemon: FakeDaemon) { self.daemon = daemon }
 

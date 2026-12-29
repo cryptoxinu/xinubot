@@ -265,13 +265,101 @@ test('files.private: what a run left whose thread is for one device alone is not
   assert.ok(!x.guest.orders.includes('get made inside.txt'));
   x.guest.folder.set('open.txt', TEXT);
   assert.deepEqual(await shown(open), ['open.txt']);
+  // Its bytes are known from now on.
+  await x.files.get(open, 'open.txt');
 
   // Another thread for the same device sees both, one for another device what is open.
   assert.deepEqual(await shown(daemon.tx((d) => macRun(d, { n: 3, privateTo: 'dev_1' }))), [
     ...['of the private one.txt', 'made inside.txt', 'open.txt'],
   ]);
-  assert.deepEqual(await shown(daemon.tx((d) => macRun(d, { n: 4, privateTo: 'dev_2' }))), ['open.txt']);
+  const second = daemon.tx((d) => macRun(d, { n: 4, privateTo: 'dev_2' }));
+  assert.deepEqual(await shown(second), ['open.txt']);
+  assert.equal((await x.files.get(second, 'open.txt')).sha256, sha256, 'as nobody has written into it');
 });
+
+test('files.rewritten: while a run for one device alone has the Mac, each file there may become its own', async (t) => {
+  const x = await begin(t);
+  const { ORDER, guest } = x;
+  const tx = x.lab.x.tx.bind(x.lab.x);
+  const SAME_SIZE = Buffer.from(TEXT.toString().replace('week', 'keys'));
+  const all = ['kept.txt', 'longer.txt', 'other words.txt', 'never read.txt'];
+  for (const name of all) guest.folder.set(name, TEXT);
+  assert.equal((await x.files.list(ORDER)).files.length, 4);
+  for (const name of all.slice(0, 3)) await x.files.get(ORDER, name);
+  const taken = x.quarantine.length;
+
+  // It never asks for the folder, so nothing but its lease says that it was inside.
+  tx((d) => macRun(d, { n: 1, privateTo: 'dev_1' }));
+  guest.folder.set('longer.txt', Buffer.concat([TEXT, Buffer.from('and more')]));
+  guest.folder.set('other words.txt', SAME_SIZE);
+
+  const open = tx((d) => macRun(d, { n: 2 }));
+  const shown = async (): Promise<string[]> => (await x.files.list(open)).files.map((f) => f.name);
+  assert.deepEqual(await shown(), ['kept.txt', 'other words.txt']);
+  for (const name of ['longer.txt', 'never read.txt'])
+    await assert.rejects(x.files.get(open, name), { code: 'not_found' }, name);
+  // As long as before and with other words: only its bytes show that, and nothing of it is kept.
+  await assert.rejects(x.files.get(open, 'other words.txt'), { code: 'not_found' });
+  assert.deepEqual([x.quarantine.length, x.hands], [taken, []]);
+  assert.equal((await x.files.get(open, 'kept.txt')).sha256, wholeOf(TEXT).sha256);
+  assert.deepEqual(await shown(), ['kept.txt']);
+
+  // The one for that device sees what it may have written.
+  const again = tx((d) => macRun(d, { n: 3, privateTo: 'dev_1' }));
+  assert.equal((await x.files.list(again)).files.length, 4);
+});
+
+test('files.unknown: a run that is gone counts as one for a device, and a list that cannot be read shows nothing', async (t) => {
+  const x = await begin(t);
+  const { ORDER, guest } = x;
+  const { dir } = x.lab.x;
+  const tx = x.lab.x.tx.bind(x.lab.x);
+  guest.folder.set('a.txt', TEXT);
+  const shown = async (order: { runId: string }): Promise<number> => (await x.files.list(order)).files.length;
+  assert.equal(await shown(ORDER), 1);
+  tx((d) => {
+    d.prepare("DELETE FROM leases WHERE kind = 'vm'").run([]);
+    d.prepare(
+      "INSERT INTO leases (id, kind, run_id, resource, pinned, expires_at, created_at) VALUES ('lse_01JZGONE000000000000000000', 'vm', NULL, 'vm:work', 0, 9, 1)",
+    ).run([]);
+  });
+  const next = tx((d) => macRun(d, { n: 1 }));
+  assert.equal(await shown(next), 0);
+
+  guest.folder.set('b.txt', TEXT);
+  assert.equal(await shown(next), 1);
+  const list = join(dir.root, 'run', HANDS, 'names.json');
+  for (const [i, broken] of ['{', '{"b.txt":"run_1"}', '{"seq":0,"names":[["b.txt",{"by":[]}]]}'].entries()) {
+    writeFileSync(list, broken);
+    assert.equal(await shown(tx((d) => macRun(d, { n: 2 + i }))), 0, broken);
+  }
+});
+
+for (const how of ['the run ends', 'another run gets the Mac'] as const)
+  test(`files.lost: when ${how} while a file is on its way, nothing of it is kept and nothing is called done`, async (t) => {
+    const x = await begin(t);
+    const { ORDER, guest } = x;
+    const tx = x.lab.x.tx.bind(x.lab.x);
+    guest.folder.set('a.txt', TEXT);
+    const { gen } = await x.files.list(ORDER);
+    const { sha256 } = wholeOf(TEXT);
+    const file = { name: 'b.txt', data: TEXT, sha256 };
+    const lose = (n: number): void => {
+      if (how === 'the run ends')
+        tx((d) => d.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([ORDER.runId]));
+      else tx((d) => macRun(d, { n }));
+    };
+    guest.carrying = () => Promise.resolve(lose(1));
+    await assert.rejects(x.files.get(ORDER, 'a.txt'), { code: 'conflict' });
+    assert.deepEqual([x.quarantine, x.hands], [[], []]);
+
+    tx((d) => d.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([ORDER.runId]));
+    tx((d) => macLease(d, ORDER));
+    guest.carrying = () => Promise.resolve(lose(2));
+    // It lies there, and nobody can say what the next one has done with it.
+    await assert.rejects(x.files.put(ORDER, gen, file), { code: 'outcome_unknown' });
+    assert.ok(guest.folder.has('b.txt'));
+  });
 
 test('files.labels: names and files of the Mac carry its space, both marks and where they come from', async (t) => {
   const x = await begin(t);
@@ -331,6 +419,25 @@ test('files.late: what Xinu Host still writes for one that was cut off does not 
   arrives.resolve(undefined);
   await settle();
   assert.deepEqual([written, x.hands], [1, []]);
+});
+
+test('files.tidy: what an earlier daemon left goes, and what is on its way by then stays', async (t) => {
+  const x = await begin(t);
+  const { ORDER, guest } = x;
+  const { gen } = await x.files.list(ORDER);
+  const tidied: Promise<void>[] = [];
+  guest.carrying = async () => {
+    tidied.push(x.files.tidy());
+    for (let i = 0; i < 500 && x.hands.length > 0; i += 1) await new Promise(setImmediate);
+  };
+  await x.files.put(ORDER, gen, { name: 'b.txt', data: TEXT, sha256: wholeOf(TEXT).sha256 });
+  assert.ok(guest.folder.has('b.txt'));
+  await Promise.all(tidied);
+  writeFileSync(join(x.lab.x.dir.root, 'run', HANDS, '00000000-0000-4000-8000-000000000007'), 'half');
+  assert.equal(x.hands.length, 1);
+  await x.files.tidy();
+  assert.deepEqual(x.hands, []);
+  assert.equal((await x.files.list(ORDER)).files.length, 1, 'and whose each file is stays known');
 });
 
 test('files.limit_below: Xinu Host is told how much may come', async (t) => {
