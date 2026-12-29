@@ -6,6 +6,7 @@ import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
 import { NODE_KEYS, houseIn } from './node-items.ts';
 import { NOTES_KEYS } from './notes-items.ts';
+import { outsideName } from './outside-name.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
@@ -162,7 +163,7 @@ function setting(key: string, value: Json, called?: string): string {
     const house = houseIn(value);
     return house === null
       ? `${mac} no longer helps with the things of a house`
-      : `${mac} may use the things of the house "${house.name}"`;
+      : `${mac} may use the things of the house "${outsideName(house.name)}"`;
   }
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')
