@@ -50,7 +50,7 @@ export const ownersMessages = (r: Reader, runId: string): OwnersMessage[] =>
        WHERE m.role = 'owner' AND m.source = 'owner' AND m.id NOT IN (${HIDDEN})
          AND (w.value ->> '$.until' IS NULL OR w.value ->> '$.until' > (SELECT e.seq FROM events e
            WHERE e.thread_id = m.thread_id AND e.type = 'message.created' AND e.payload ->> '$.message.id' = m.id))
-         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND} AND disowned_at IS NULL) ORDER BY m.n`,
+         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND}) ORDER BY m.n`,
     )
     .all([JSON.stringify(cameFrom(r, runId))])
     .map((m) => ({
@@ -89,7 +89,7 @@ export function signedFor(r: Reader, runId: string, operation: string): OwnersRu
     .prepare(
       `SELECT k.device_id FROM automations a JOIN approval_keys k ON k.key_id = a.authority ->> '$.keyId'
          JOIN devices d ON d.id = k.device_id
-       WHERE a.bot = ? AND a.slug = ? AND a.authority ->> '$.by' = 'signed' AND d.is_owners = 1 AND d.disowned_at IS NULL`,
+       WHERE a.bot = ? AND a.slug = ? AND a.authority ->> '$.by' = 'signed' AND d.is_owners = 1`,
     )
     .get([root.bot, root.automation]);
   return row === undefined

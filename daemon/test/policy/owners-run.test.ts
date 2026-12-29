@@ -60,9 +60,17 @@ test('policy.owners_run: only a device in the hand of the owner speaks for them'
   p.say(w.thread, 'Take it away', other);
   w.reads();
   assert.equal(whose(p, w.id)?.deviceId, other.deviceId);
-  for (const change of ['is_owners = 0', 'is_owners = 1, disowned_at = 1']) {
-    p.tx((t) => t.prepare(`UPDATE devices SET ${change} WHERE id = ?`).run([other.deviceId]));
-    assert.equal(whose(p, w.id), null, change);
+  // One that another device let in and nobody has called theirs, then one that was called not theirs.
+  for (const [by, no] of [
+    [p.phone.deviceId, null],
+    [null, 1],
+  ] as const) {
+    p.tx((t) =>
+      t
+        .prepare('UPDATE devices SET let_in_by = ?, disowned_at = ? WHERE id = ?')
+        .run([by, no, other.deviceId]),
+    );
+    assert.equal(whose(p, w.id), null, String(no));
   }
 });
 
