@@ -135,8 +135,9 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
     );
     assert.deepEqual(after, before);
   }
+  const without = tempStore(t, { migrations: shipped.filter((m) => m.name !== OURS) }).raw(madeOf);
   // Against the newest database without it: one word more in one check of each, and nothing else is different.
-  const [was, is] = [last.made, last.now].map((x) => JSON.stringify(ANEW.map((name) => x[name])));
+  const [was, is] = [without, last.now].map((x) => JSON.stringify(ANEW.map((name) => x[name])));
   assert.equal(
     is,
     was?.replaceAll("channelIN('mail','slack','text')", "channelIN('mail','slack','text','x')"),
@@ -144,14 +145,14 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
   assert.notEqual(is, was);
   const rest = (x: Row): Row =>
     Object.fromEntries(Object.entries(x).filter(([name]) => !ANEW.includes(name)));
-  const added = Object.keys(last.now).filter((name) => !(name in last.made));
+  const added = Object.keys(last.now).filter((name) => !(name in without));
   assert.deepEqual(added.sort(), ['send_series', 'x_holds', 'x_looks']);
   assert.deepEqual(
     rest(Object.fromEntries(Object.entries(last.now).filter(([name]) => !added.includes(name)))),
-    rest(last.made),
+    rest(without),
   );
   // Whoever points at one of them would lose that when it goes.
-  const pointed = Object.entries(last.made).filter(([, x]) =>
+  const pointed = Object.entries(without).filter(([, x]) =>
     (x as { points: Row[] }).points.some((p) => ANEW.includes(String(p['table']))),
   );
   assert.deepEqual(pointed, []);

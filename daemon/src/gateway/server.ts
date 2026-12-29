@@ -100,7 +100,11 @@ const PAIRING: ReadonlySet<string> = new Set([
 /** Their body is a file, or a part of one. */
 const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts']);
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
-const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}', 'POST /secrets/vault']);
+const TAKES_A_SECRET: ReadonlySet<string> = new Set([
+  ...['POST /secrets/{name}', 'POST /secrets/vault'],
+  // The PIN of the owner, or their recovery key.
+  ...['POST /lock/unlock', 'POST /lock/pin'],
+]);
 
 /** A request whose signature was checked. */
 export interface Caller {
@@ -894,6 +898,8 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
   // The handler and Xinu Host refuse what lets a bot do more.
   if (id === 'POST /vault/items/{id}/choice') return true;
+  // The PIN of before, or the recovery key, stands for the signature. The handler checks them.
+  if (id === 'POST /lock/pin') return body['old'] !== undefined || body['recoveryKey'] !== undefined;
   // When a proposal needs a key depends on what it holds, and only its lane knows.
   if (id === 'POST /proposals/{id}/resolve') return true;
   return ['grants', 'selections'].some((k) => Array.isArray(body[k]) && body[k].length > 0);

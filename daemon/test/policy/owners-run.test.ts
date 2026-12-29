@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { isAlsoAsked, isFromCommandLine, ownersRun } from '../../src/policy/owners-run.ts';
+import { LOCK } from '../../src/unlock/open.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 
 const whose = (p: PolicyTest, id: string) => p.read((r) => ownersRun(r, id));
@@ -52,7 +53,7 @@ test('policy.owners_run: what is passed on rests on what the owner had said by t
 
 test('policy.owners_run: a message that waits when work is passed on is no part of that work, also once it is read', async (t) => {
   const { p } = await start(t);
-  const w = await p.atWork();
+  const w = await p.atWork({ proof: 'session:ses_of_the_phone' });
   const takeInputs = () => w.ctx.commit((x) => void w.ctx.takeInputs(x));
   takeInputs();
   const read = whose(p, w.run.id)?.at;
@@ -79,6 +80,12 @@ test('policy.owners_run: a message that waits when work is passed on is no part 
   // One from before that was kept: what had been said by the time it began.
   p.tx((x) => x.prepare('UPDATE runs SET above_read_to = NULL WHERE id = ?').run([before]));
   assert.equal(whose(p, before)?.at, newest);
+  const wasOpen = LOCK.open;
+  LOCK.open = true;
+  t.after(() => {
+    LOCK.open = wasOpen;
+  });
+  assert.equal(whose(p, after)?.at, read, 'only the first message has proof');
 });
 
 test('policy.owners_run: only a device in the hand of the owner speaks for them', async (t) => {
