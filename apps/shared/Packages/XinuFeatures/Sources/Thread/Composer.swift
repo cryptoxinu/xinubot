@@ -46,6 +46,18 @@ struct Composer: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
+      if !composer.isLocked, let talk = model.content.thread,
+        let query = Mentions.fileQuery(composer.typed)
+      {
+        FileMentions(workspace: model.workspace, thread: model.id, space: talk.space, query: query)
+        { file in
+          guard Mentions.fileQuery(composer.typed) == query,
+            model.content.thread?.space == talk.space
+          else { return }
+          composer.text = String(composer.text.dropLast(query.count + 1))
+          take([file.item(in: talk.space, workspace: model.workspace)])
+        }.id([model.id, talk.space, query])
+      }
       if let about = composer.about { subject(about) }
       if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)

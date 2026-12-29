@@ -25,10 +25,17 @@ struct LogPage: View {
           TextField("Look for a word, such as calendar", text: $words).plainEntry()
             .font(Letters.message).entryLook().submitLabel(.search).onSubmit(look)
             .accessibilityIdentifier("log.words")
+          if kind != "sent" {
+            Pill("What I sent", symbol: "paperplane", .pale, size: .small, id: "log.sent") {
+              kind = "sent"
+            }
+          }
           Sentence {
             Text("Show")
             InlinePill(
-              LogLine.kinds.first { $0.kind == kind }?.words ?? "everything", id: "log.kind"
+              kind == "sent"
+                ? "what I sent" : LogLine.kinds.first { $0.kind == kind }?.words ?? "everything",
+              id: "log.kind"
             ) {
               if kind != nil { Button("everything") { kind = nil } }
               ForEach(LogLine.kinds.filter { $0.kind != kind }, id: \.kind) { other in
@@ -46,17 +53,20 @@ struct LogPage: View {
     }
     .onChange(of: kind) { look() }
     .onChange(of: words) { if words.isEmpty { look() } }
-    .rereads(workspace, stage) { if reader.entries.isEmpty { await begin() } }
+    .rereads(workspace, stage) { if reader.isEmpty { await begin() } }
   }
 
   private func look() { Task { await begin() } }
   private func begin() async { await reader.look(for: words, kind: kind) }
 
   @ViewBuilder private var found: some View {
-    if !workspace.link.isLive, reader.entries.isEmpty {
+    if !workspace.link.isLive, reader.isEmpty {
       note("The log stands on your Mac, and it cannot be reached.", id: "log.offline")
     } else {
       LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(reader.sent, id: \.id) { item in
+          sentRow(item)
+        }
         ForEach(reader.entries, id: \.n) { entry in
           let line = LogLine(entry, bots: reader.bots, cards: reader.cards)
           ListRow(
@@ -76,8 +86,8 @@ struct LogPage: View {
       } else if !reader.hasLooked {
         ComingRows("The log is on its way")
       } else if !reader.isAtTheStart {
-        again(reader.entries.isEmpty ? "Look further back" : "Show older ones")
-      } else if reader.entries.isEmpty {
+        again(reader.isEmpty ? "Look further back" : "Show older ones")
+      } else if reader.isEmpty {
         note(
           words.isEmpty && kind == nil
             ? "What your bots do and what you allow will stand here."
@@ -85,6 +95,50 @@ struct LogPage: View {
           id: "log.empty")
       }
     }
+  }
+
+  private func sentRow(_ item: SentItem) -> some View {
+    let when = Date(millis: item.at).formatted(date: .abbreviated, time: .shortened)
+    return VStack(alignment: .leading, spacing: Space.s) {
+      Text(MarkedText.attributed(item.recipient)).font(Letters.lead)
+      Text(MarkedText.attributed(item.what)).font(Letters.message).textSelection(.enabled)
+      Text(verbatim: "\(when) · \(name(item.bot)) · \(Words.space(item.space))")
+      Text(verbatim: item.authority + " · " + item.result)
+      if let receipt = item.receipt {
+        Text(MarkedText.attributed(receipt)).textSelection(.enabled)
+      }
+      if let card = item.cardId {
+        Sentence {
+          Pill("Open in talk", .pale, size: .small, id: "log.open") {
+            stage.open(card, in: item.threadId)
+          }
+          if let until = item.undoUntil {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+              if workspace.now().millis < until {
+                Pill("Undo", .pale, size: .small, id: "log.undo") {
+                  Task {
+                    do {
+                      guard let record = try await workspace.store.card(card) else {
+                        stage.open(card, in: item.threadId)
+                        return
+                      }
+                      await stage.perform(
+                        .answer(CardAnswerBody(action: "undo", ["actionId": .string(item.id)])),
+                        card: record)
+                      await begin()
+                    } catch { stage.problem = Words.problem(error) }
+                  }
+                }.disabled(!workspace.link.isLive)
+              }
+            }
+          }
+        }
+      }
+      Divider()
+    }
+    .font(Letters.second).foregroundStyle(Tint.ink).fixedSize(horizontal: false, vertical: true)
+    .padding(.horizontal, Space.page).padding(.top, Space.m)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("log.sent.item")
   }
 
   private func again(_ words: String) -> some View {

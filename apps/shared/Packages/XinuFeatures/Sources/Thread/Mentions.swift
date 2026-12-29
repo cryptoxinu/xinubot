@@ -99,6 +99,13 @@ enum Mentions {
     return String(text[...begun]) + "[\(bot.slug)] "
   }
 
+  static func fileQuery(_ draft: UnsentText) -> String? {
+    guard !draft.ranges.contains(where: { $0.kind == .pasted || $0.kind == .quoted }),
+      let at = begun(in: draft.text), !draft.text[at...].hasPrefix("@[")
+    else { return nil }
+    return String(draft.text[draft.text.index(after: at)...])
+  }
+
   /// The @ with which a name begins at the end of the text.
   private static func begun(in text: String) -> String.Index? {
     guard let at = text.lastIndex(of: "@"), text.distance(from: at, to: text.endIndex) <= longest,

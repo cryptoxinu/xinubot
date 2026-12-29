@@ -65,6 +65,37 @@ import XinuSync
     #expect(log.entries.map(\.kind) == ["search"])
   }
 
+  @Test func sentIsOneViewOfTheLog() async throws {
+    let (demo, log) = try await opened(2, page: 1)
+    await demo.daemon.set {
+      $0.sent = [2, 1].map {
+        SentItem(
+          id: String($0), space: "personal", bot: "home", threadId: "talk", what: "note \($0)",
+          recipient: "Pat", at: $0, authority: "You approved it", result: "Sent")
+      }
+    }
+    await log.look(for: "", kind: "sent")
+    #expect(log.sent.map(\.id) == ["2"] && !log.isAtTheStart)
+    await log.more()
+    #expect(log.sent.map(\.id) == ["2", "1"] && log.isAtTheStart)
+    await log.look(for: "note 1", kind: "sent")
+    #expect(log.sent.map(\.id) == ["1"])
+    await log.look(for: "", kind: nil)
+    #expect(log.sent.isEmpty && !log.entries.isEmpty)
+  }
+
+  @Test func aMentionLoadsEveryPartIntoTheAttachment() async throws {
+    let (demo, workspace) = try await open()
+    let bytes = Data("all the bytes".utf8)
+    await demo.daemon.set { $0.sharedFiles["May/a+b.txt"] = bytes }
+    let file = MentionedFile.shared(
+      FolderMatch(
+        folderId: "papers", label: "Papers", file: "May/a+b.txt", size: bytes.count, modifiedAt: 0,
+        version: "1"))
+    let picked = try await file.item(in: "personal", workspace: workspace).load()
+    #expect(picked.data == bytes && picked.name == "a+b.txt")
+  }
+
   // MARK: In words
 
   private func line(_ kind: String, _ body: JSONObject) -> LogLine {

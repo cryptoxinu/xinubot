@@ -149,6 +149,8 @@
     }
 
     public var auditPage = 200
+    public var sent: [SentItem] = []
+    public var sharedFiles: [String: Data] = [:]
 
     public mutating func note(_ kind: String, _ body: JSONObject = [:], at: Millis? = nil) {
       let (n, before) = (audit.count + 1, audit.last?.hash ?? "")
@@ -226,6 +228,23 @@
         }.filter { part in !settings.faults.contains { $0.component == part.component } }
         return try json(
           HealthAnswer(components: settings.faults + fine, dates: settings.dates))
+      case ["folders"]:
+        if let file = query("file"), let data = settings.sharedFiles[file],
+          let offset = query("offset").flatMap(Int.init)
+        {
+          return try json(
+            FolderFilesPage(
+              files: [], chunk: data.dropFirst(offset).prefix(2).base64EncodedString()))
+        }
+        return try json(FolderFilesPage(files: [], choices: []))
+      case ["errands"] where query("sent") == "all":
+        let found = settings.sent.filter { item in
+          item.at < (query("before").flatMap(Int.init) ?? Int.max)
+            && (query("q").map { item.what.contains($0) } ?? true)
+        }
+        let page = found.prefix(settings.auditPage)
+        return try json(
+          ErrandsAnswer(errands: [], sent: Array(page), more: found.count > page.count))
       case ["audit", "head"]:
         return try json(
           AuditHead(n: settings.audit.last?.n ?? 0, hash: settings.audit.last?.hash ?? ""))
