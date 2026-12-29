@@ -2797,7 +2797,8 @@
         },
         "service_ref": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "updated_at": { "type": "integer", "mark": "metadata" }
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

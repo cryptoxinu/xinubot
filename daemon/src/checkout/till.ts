@@ -5,12 +5,14 @@ import { tells } from '../credentials/fill.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { isProvedUndone } from '../errands/fill.ts';
 import { XinuError } from '../errors.ts';
+import { type PageLine, linesOf } from '../tasks/lookup/page.ts';
 import type { Clock } from '../ports.ts';
 import type { Fields } from '../vault/use/give.ts';
 import { type RawBill, readBill } from './bill-in-page.ts';
 import { type CardField, type CardPart, type NoFields, cardFields, valueFor } from './fields.ts';
 import { currencyCodes } from './money.ts';
 import { ordersOf, ticked } from './buttons.ts';
+import { accountLink, ordersLink } from './orders.ts';
 import { type Said, isDeclined, isPlaced, ordersStill, saidOf } from './said.ts';
 
 /** The last page of a shop, as it is now. */
@@ -50,7 +52,13 @@ export interface Till {
   read(o: { runId: string; tab: string; signal: AbortSignal }): Promise<Reading>;
   /** It throws only where nothing was pressed. */
   pay(o: PayOrder): Promise<Paid>;
+  /** The connection of the site in this tab. Null: nobody is signed in there. */
+  accountIn(o: { runId: string; tab: string }): string | null;
+  /** The shop's own page of orders, for whoever is signed in with this connection. It opens pages and presses nothing. */
+  orders(o: { account: string; space: string; signal: AbortSignal }): Promise<OrdersPage>;
 }
+/** Why nobody has seen it: `none` is a shop without a link to such a page. */
+export type OrdersPage = { lines: PageLine[]; isCut: boolean } | { why: 'signed_out' | 'none' | 'busy' };
 
 const ANSWER_MS = 60_000;
 const BANK_MS = 10 * 60_000;
@@ -96,6 +104,37 @@ export class ChromeTill implements Till {
             },
       boxes: ticked(page).map((b) => b.name),
     };
+  }
+
+  accountIn({ runId, tab }: { runId: string; tab: string }): string | null {
+    const { as } = this.#browser().tabs.get(tab, runId);
+    return as === 'public' ? null : as.account;
+  }
+
+  async orders(o: { account: string; space: string; signal: AbortSignal }): Promise<OrdersPage> {
+    const { account, space, signal } = o;
+    const browser = this.#browser();
+    let tab: OpenTab | null = null;
+    try {
+      const { origin } = browser.siteFor(account, { runId: null, space });
+      // Whoever has the browser now is not disturbed for it, as it is looked at again later.
+      tab = await browser.take({ runId: null, space, as: { account } }, { wait: false, signal });
+      let seen = await browser.visit(tab, `${origin}/`, { signal });
+      let to = ordersLink(linesOf(seen.outline), seen.url);
+      const through = to === null ? accountLink(linesOf(seen.outline), seen.url) : null;
+      if (through !== null) {
+        seen = await browser.visit(tab, through, { signal });
+        to = ordersLink(linesOf(seen.outline), seen.url);
+      }
+      if (to === null) return { why: 'none' };
+      const { outline, truncated } = await browser.visit(tab, to, { signal });
+      return { lines: linesOf(outline), isCut: truncated };
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      return { why: e.code === 'needs_sign_in' || e.code === 'not_found' ? 'signed_out' : 'busy' };
+    } finally {
+      if (tab !== null) await browser.drop(tab).catch(() => undefined);
+    }
   }
 
   async pay(o: PayOrder): Promise<Paid> {

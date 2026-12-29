@@ -14,6 +14,8 @@ export interface Purchase {
   run: string;
   root: string;
   shop: string;
+  /** The connection with which the bot was signed in there. */
+  account: string | null;
   cart: Cart;
   total: number;
   currency: string;
@@ -34,6 +36,7 @@ const rowOf = (r: Row): Purchase => ({
     run: String(r['run_id']),
     root: String(r['root_id']),
   },
+  account: r['account_id'] === null ? null : String(r['account_id']),
   ...{ shop: String(r['shop']), cart: JSON.parse(String(r['cart'])) as Cart },
   ...{ total: Number(r['total']), currency: String(r['currency']), state: r['state'] as PurchaseState },
   ref: r['service_ref'] === null ? null : String(r['service_ref']),
@@ -46,13 +49,13 @@ export function reserve(t: Tx, p: NewPurchase, now: number): boolean {
   const { changes } = t
     .prepare(
       `INSERT INTO purchases (id, intent, cart_key, item_id, bot, run_id, root_id, shop, cart, total, currency, state,
-         created_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'reserved', ?12, ?12
+         created_at, updated_at, account_id)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'reserved', ?12, ?12, ?13
        WHERE NOT EXISTS (SELECT 1 FROM purchases WHERE intent = ?2 AND state NOT IN ('failed', 'released'))`,
     )
     .run([
       ...[p.id, p.intent, p.cartKey, p.item, p.bot, p.run, p.root, p.shop, JSON.stringify(p.cart)],
-      ...[p.total, p.currency, now],
+      ...[p.total, p.currency, now, p.account],
     ]);
   return Number(changes) > 0;
 }
@@ -87,6 +90,20 @@ export const boughtBefore = (r: Reader, cartKey: string, since: number): Purchas
     .get([cartKey, since]);
   return row === undefined ? null : rowOf(row);
 };
+
+/** What the page of orders at that shop has of other purchases: their numbers, and whether one had the same sum then. */
+export function othersAt(r: Reader, p: Purchase, apartMs: number): { others: Set<string>; hasTwin: boolean } {
+  const refs = r
+    .prepare('SELECT service_ref FROM purchases WHERE id <> ? AND service_ref IS NOT NULL')
+    .all([p.id]);
+  const twin = r
+    .prepare(
+      `SELECT 1 FROM purchases WHERE id <> ? AND shop = ? AND total = ? AND currency = ? AND service_ref IS NULL
+         AND abs(created_at - ?) <= ? AND state IN ${COUNTS} LIMIT 1`,
+    )
+    .get([p.id, p.shop, p.total, p.currency, p.createdAt, apartMs]);
+  return { others: new Set(refs.map((x) => String(x['service_ref']))), hasTwin: twin !== undefined };
+}
 
 /** What went from this card in the owner's month in this currency, with all that may have gone. */
 export function spentInMonth(r: Reader, item: string, currency: string, now: number): number {

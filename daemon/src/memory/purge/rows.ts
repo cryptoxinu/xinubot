@@ -266,7 +266,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'purchases.shop purchases.cart purchases.service_ref', table: 'purchases', kind: 'vault' },
     ...{ ids: 'pay:', key: 'x.id', at: 'x.created_at' },
     goes: `SELECT 'pay:' || id AS ref FROM purchases WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
-    remove: "UPDATE purchases SET shop = '', cart = '{}', service_ref = NULL WHERE id = :key",
+    remove:
+      "UPDATE purchases SET shop = '', cart = '{}', service_ref = NULL, account_id = NULL WHERE id = :key",
   },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {

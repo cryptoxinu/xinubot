@@ -20,7 +20,7 @@ import { type Cart, type Shown, type Unreadable, billText, cartKey, cartOf, tota
 import type { CardPart, NoFields } from './fields.ts';
 import { heardOutside } from './heard.ts';
 import { shopsOf, whyAsked, whyOnce } from './limits.ts';
-import { lookupPurchase, type MailToRead } from './lookup.ts';
+import { type LookupParts, type MailToRead, lookupPurchase } from './lookup.ts';
 import { PAY, TOOL } from './names.ts';
 import { type Purchase, boughtBefore, move, reserve, underWay } from './purchases.ts';
 import type { Paid, Reading, Till } from './till.ts';
@@ -65,6 +65,7 @@ interface Planned {
 
 /** Pays at the shop whose last page is open, with a card that the owner keeps and the bot never sees (L83, R-706). */
 export function buyTool(p: BuyParts): Tool {
+  const looked: LookupParts['looked'] = new Map();
   async function plan(args: BuyArgs, ctx: ToolContext): Promise<Planned> {
     if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot pay in this build yet');
     const reading = await p.till.read({ runId: ctx.runId, tab: args.tab, signal: ctx.signal });
@@ -132,6 +133,7 @@ export function buyTool(p: BuyParts): Tool {
         {
           ...{ id, intent, cartKey: key, item: card.item, bot: run.bot, run: run.id, root: run.rootId },
           ...{ shop: cart.shop, cart, total: cart.total, currency: cart.currency },
+          account: p.till.accountIn({ runId: ctx.runId, tab: args.tab }),
         },
         p.clock.now(),
       ),
@@ -292,9 +294,8 @@ export function buyTool(p: BuyParts): Tool {
     // Only with a proof that nothing was pressed does it say so.
     run: (_op, args, ctx) => provably(ctx, () => pay(args as BuyArgs, ctx)),
     comesLate: true,
-    about: 'the shop’s confirmation in your mail',
-    lookup: (_op, action) =>
-      lookupPurchase({ clock: p.clock, store: p.store, mail: p.mail, log: p.log }, action),
+    about: 'your order at the shop',
+    lookup: (_op, action) => lookupPurchase({ ...p, looked }, action),
   };
 }
 
