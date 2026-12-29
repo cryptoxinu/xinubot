@@ -76,6 +76,8 @@ for (const kind of ['reply', 'correction'] as const) {
     await resumeUnread(d.phone);
 
     const run = refresh(t, x, draft);
+    // What was read for the draft is not of use any more, so its post would be asked for once more.
+    d.later(6 * 60_000);
     const before = counts(x);
     await run('seen');
     assert.deepEqual(counts(x), before);

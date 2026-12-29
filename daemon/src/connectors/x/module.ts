@@ -121,7 +121,7 @@ export function xModule(o: {
       );
       // A post names nobody, so what the owner can allow beforehand is the account that it goes out from.
       registerSubjectRule('draft_message', 'send', X, ({ account }) =>
-        account === null ? [] : [{ kind: 'account', account }],
+        typeof account === 'string' ? [{ kind: 'account', account }] : [],
       );
       onActionState('draft_message', 'send', (t, a, from) => {
         if (

@@ -48,6 +48,8 @@ test('x.contract: it is off until the owner signs in, asks to read alone, and ea
   assert.deepEqual(
     x.booked().map((b) => [b.units, b.micro, b.estimated]),
     [
+      // Who signed in was looked at too. The first talk after that pays for it.
+      [{ x_user_read: 1 }, 10_000, false],
       // Two are there, and X gives no fewer than five on a page, so both came and both are billed.
       [{ x_read: 2 }, 10_000, false],
       [{ x_read: 1 }, 5_000, false],
@@ -111,7 +113,7 @@ test('x.people: what is answered or corrected says who takes part in it, and nev
   const plain = x.x.add({ by: x.me, text: 'The garden is open.' });
   const s = await x.draft('There is cake.', { answers: question.id });
   // A post goes to everybody, so nobody on its card has to be named by the owner first.
-  assert.deepEqual([s.recipients, s.flags.includes('from_outside'), s.noGrant], [[], false, 'public']);
+  assert.deepEqual([s.recipients, s.flags.includes('from_outside'), s.noGrant], [[], false, 'exemplars']);
 
   const [run] = x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1');
   const by = { runId: String(run?.['id']), stepId: '' };

@@ -44,6 +44,8 @@ test('x.prepare: reviewing one account lets its reply go while another still wai
   const question = x.x.add({ by: x.other, text: 'What time?', names: [x.me.id] });
   const draft = await x.draft('At noon.', { answers: question.id });
   await resumeAfterRestore(x);
+  // What was read for the draft is not of use any more, so its post is asked for once more.
+  x.d.later(6 * 60_000);
 
   const { phone } = x.d;
   const path = `/accounts/${x.account}/x-looked`;

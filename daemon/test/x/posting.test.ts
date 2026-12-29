@@ -215,7 +215,7 @@ test('x.private: the card names a private source where something of it stands in
   const [drafts, blobs] = [x.d.host.port('drafts'), x.d.host.port('blobs')];
   /** The chat of this draft has read a private file. */
   const read = (s: Shown, text: string): string[] => {
-    x.d.store.tx((tx) => {
+    const had = x.d.store.tx((tx) => {
       const d = drafts.read(tx, s.draftId);
       const labels = { ...drafts.labelsOf(tx, d), private: true, privateSources: ['files', x.account] };
       const result = { content: [{ type: 'text', text }], isError: false, origin: 'untrusted', labels };
@@ -227,8 +227,10 @@ test('x.private: the card names a private source where something of it stands in
         `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, result_blob, started_at, created_at)
          SELECT ?, run_id, max(n) + 1, 'tool', 'files', 'read', ?, 'done', ?, 0, 0 FROM steps WHERE run_id = ?`,
       ).run([`stp_${s.draftId.slice(4)}`, JSON.stringify(labels), sha256, d.runId]);
-      drafts.save(tx, d, { labels });
+      return { d, labels };
     });
+    // The card is drawn later, as a tool has ended before the bot writes.
+    x.d.store.tx((tx) => drafts.save(tx, had.d, { labels: had.labels }));
     return x.card(s).x?.says ?? [];
   };
   const file = 'Notes for Robin. The side gate opens at ten, and the key is under the pot.';

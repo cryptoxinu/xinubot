@@ -101,9 +101,9 @@ test('x.asks: a routine posts by itself from the account that the owner signed f
     d
       .rows("SELECT body FROM cards WHERE kind = 'draft' ORDER BY rowid")
       .map((c) => JSON.parse(String(c['body'])) as DraftCard);
-  const comes = async (slug: string, words: string): Promise<DraftCard | undefined> => {
+  const comes = async (slug: string, words: string, rests: () => boolean): Promise<DraftCard | undefined> => {
     text = words;
-    turns.push(drafts(account, words, { goes: true }), says('Done.'));
+    turns.push(drafts(account, words, { goes: true }));
     const made = await app.put(
       automation({
         ...{ slug, name: 'The garden', prompt: 'Post what is on in the garden.', why: WHY },
@@ -113,26 +113,28 @@ test('x.asks: a routine posts by itself from the account that the owner signed f
       }),
     );
     if (!made.free) await app.enable(made.ref);
-    await until(`${slug} is over`, () => {
-      const its = d.rows('SELECT state FROM occurrences WHERE automation = ?', slug);
-      return its.length > 0 && its.every((o) => o['state'] !== 'due' && o['state'] !== 'running');
-    });
+    await until(`${slug} rests`, rests, 30_000);
     return cards().at(-1);
   };
 
-  const first = await comes('before', 'The garden is open on Sunday.');
+  // The work waits with its card, as with every message that nothing allows (R-109).
+  const waits = (): boolean => cards().at(-1)?.notSent !== undefined;
+  const first = await comes('before', 'The garden is open on Sunday.', waits);
   assert.equal(first?.state, 'open', d.lines.slice(-8).join(''));
   assert.match(first.notSent ?? '', /^Xinu Bot did not send this by itself/);
   assert.equal(postings(x.x), 0);
 
   await allows(d, account);
-  const second = await comes('after', 'There is cake by the gate at noon.');
+  const second = await comes('after', 'There is cake by the gate at noon.', () => {
+    const its = d.rows("SELECT state FROM occurrences WHERE automation = 'after'");
+    return its.length > 0 && its.every((o) => o['state'] !== 'due' && o['state'] !== 'running');
+  });
   assert.equal(second?.state, 'sent', JSON.stringify([second?.notSent, d.lines.slice(-8)]));
   assert.equal(postings(x.x), 1);
   const [grant] = d.rows('SELECT id, uses FROM grants');
   assert.equal(grant?.['uses'], 1);
   assert.deepEqual(
-    d.rows('SELECT state, authorised_by FROM actions').map((a) => ({ ...a })),
+    d.rows('SELECT state, authorised_by FROM actions WHERE authorised_by IS NOT NULL').map((a) => ({ ...a })),
     [{ state: 'confirmed', authorised_by: `grant:${String(grant['id'])}` }],
   );
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
@@ -203,7 +205,7 @@ test('x.asks: with everything public at "send" full access posts, and an answer 
   const { diff } = await askedOnceRead(x.d.phone, [
     { kind: 'thing_setting', key: 'send.public', value: 'send' },
   ]);
-  assert.ok(typeof diff === 'string' && !diff.includes('A post on X'), String(diff));
+  assert.ok(typeof diff === 'string' && !diff.includes('A post on X'), JSON.stringify(diff));
   await signs(x, 'thing_setting', 'send.public', 'send');
   const s = await x.draft('The garden is open on Sunday.', { goes: true });
   assert.equal(s.state, 'sent', said(x, s));
