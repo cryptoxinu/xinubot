@@ -122,7 +122,9 @@ export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   const own = { ...NONE, untrusted: true };
   if (from === null) return unionLabels(given, own);
   const isNamed =
-    findSource(name)?.isExact === true && given.privateSources.some((s) => s.startsWith(`${from}/`));
+    findSource(name)?.isExact === true &&
+    given.privateSources.length > 0 &&
+    given.privateSources.every((s) => s.startsWith(`${from}/`));
   return unionLabels(given, {
     ...{ ...own, spaces: [w.space], private: true },
     privateSources: isNamed ? [] : [from],
