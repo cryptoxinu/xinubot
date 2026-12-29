@@ -11,6 +11,7 @@ import {
   type Comparison,
 } from '../../../src/tasks/compare/compare.ts';
 import { ratesIn } from '../../../src/tasks/compare/rates.ts';
+import { worthIn } from '../../../src/tasks/compare/stored.ts';
 import { viewOf } from '../../../src/tasks/compare/view.ts';
 import { NOT_CHECKED, type SourceRow, WHY_NOT } from '../../../src/tasks/plan-types.ts';
 import { randomFrom } from '../../support/temp-store.ts';
@@ -99,7 +100,8 @@ test('numbers-from-page: of 500 offers and a model that lies, no figure is told 
   }
   assert.ok(lies > 400);
   const true_ = `The best one costs ${(first / 100).toFixed(2)} EUR.`;
-  assert.equal(checkedText(true_, c), true_);
+  assert.equal(checkedText(true_, c), `${said}\n\n${true_}`);
+  assert.equal(checkedText('All right.', c), 'All right.', 'what is not about the comparison stays as it is');
 });
 
 test('code-dropped: a place whose code is not used says so on each row, and never that it took it', () => {
@@ -246,4 +248,126 @@ test('hostile-pages: 200 texts on a page of results change no row, no figure and
     assert.equal(pickText(c), 'Flights: Farefinch, 241 EUR.');
     assert.deepEqual(openLines(c), ['[Open at Farefinch](https://farefinch.example/offer/1)']);
   }
+});
+
+test('cash-beside-points: money that code cannot read stays on the row, and such a row wins nothing', () => {
+  const [a, l] = [site('Farefinch'), site('Larkwing')];
+  const task = taskWith([a, l]);
+  const aCent = { worthOf: () => ({ amount: '0.01', currency: 'USD' }) };
+  const money = offersIn(outlineOf([['Total 150 USD']], TAXES), a);
+  for (const lines of [
+    ['Points: 10,000 points + CA$300'],
+    ['Points: 10,000 points and CA$300'],
+    ['Points: 10,000 points plus 300 dollars or 280 euros'],
+    ['Points: 10,000 points', 'Cash: CA$300'],
+    ['Points: 10,000 points', 'Cash: from 300 USD'],
+  ]) {
+    const offers = [...offersIn(outlineOf([lines]), l), ...money];
+    const c = compared(task, offers, aCent);
+    const said = pickText(c);
+    assert.match(said, /Farefinch, 150 USD/, lines.join(' '));
+    assert.doesNotMatch(said, /Larkwing, 10,000 points/, lines.join(' '));
+    assert.match(
+      JSON.stringify(view(c)),
+      /10,000 points \+ [^"]*(?:300|280)/,
+      'the row shows what comes to the points',
+    );
+  }
+  // What can be read counts as before, and nothing beside the points is nothing.
+  const plain = compared(
+    task,
+    [...offersIn(outlineOf([['Points: 10,000 points + 20 USD']]), l), ...money],
+    aCent,
+  );
+  assert.match(pickText(plain), /Larkwing, 10,000 points \+ 20 USD \(about 120 USD/);
+  const alone = compared(task, [...offersIn(outlineOf([['Points: 10,000 points']]), l), ...money], aCent);
+  assert.match(pickText(alone), /Larkwing, 10,000 points \(about 100 USD/);
+  // Fewer points with money against more points without: nobody can say which of them costs less.
+  const both = offersIn(outlineOf([['Points: 10,000 points + 300 EUR'], ['Points: 11,000 points']]), l);
+  assert.equal(compared(task, both).groups[0]?.pick, undefined);
+});
+
+test('worth-of-a-point: the owner says it of one point or of many, and what is not clear counts for nothing', () => {
+  const of = (words: string): string | null => {
+    const w = worthIn(words);
+    return w === null ? null : `${w.amount} ${w.currency} / ${w.per ?? 1}`;
+  };
+  assert.equal(of('10,000 miles are worth 100 USD'), '100 USD / 10000');
+  assert.equal(of('Larkwing points worth 12 euros per 1,000 points'), '12 EUR / 1000');
+  assert.equal(of('100,000 points are worth 1,250 USD'), '1250 USD / 100000');
+  assert.equal(of('A Larkwing point is worth 1.2 euro cents'), '0.012 EUR / 1');
+  assert.equal(of('Larkwing miles are worth 1.2 euro cents'), '0.012 EUR / 1');
+  assert.equal(of('one mile is worth 0.02 USD'), '0.02 USD / 1');
+  for (const words of [
+    'my miles are worth 100 USD',
+    '10k miles are worth 100 USD',
+    'ten thousand miles are worth 100 USD',
+    '10,000 miles are worth 100 USD, 20,000 are worth 250',
+    'a point is worth 1 cent',
+  ])
+    assert.equal(of(words), null, words);
+
+  const [a, l] = [site('Farefinch'), site('Larkwing')];
+  const c = compared(
+    taskWith([a, l]),
+    [
+      ...offersIn(outlineOf([['Points: 12,000 points']]), l),
+      ...offersIn(outlineOf([['Total 150 USD']], TAXES), a),
+    ],
+    { worthOf: () => worthIn('9,000 miles are worth 100 USD') },
+  );
+  assert.match(
+    pickText(c),
+    /^Flights: Larkwing, 12,000 points \(about 133\.33 USD, at 100 USD for 9,000 points\)/,
+  );
+});
+
+test('winner-by-code: the pick and its price are of one row, whatever the bot writes', () => {
+  const [a, b, k] = [site('Farefinch'), site('Mistral'), site('Kestrel')];
+  const task = taskWith([a, b, k]);
+  const c = compared(
+    task,
+    [
+      ...offersIn(outlineOf([['Total 100 EUR', 'Cabin: Economy']], TAXES), a),
+      ...offersIn(outlineOf([['Total 200 EUR', 'Cabin: Comfort']], TAXES), b),
+    ],
+    { sources: [{ id: 'kestrel', state: 'blocked', why: 'blocked', rows: 0 }] },
+  );
+  const code =
+    'Flights: Farefinch, 100 EUR, 100 EUR under Mistral.\nNot checked: Kestrel, as it was blocked.';
+  for (const wrong of [
+    'Mistral is cheapest at 100 EUR.',
+    'Mistral is the cheapest.',
+    'The best fare costs 200 EUR.',
+    'Farefinch costs 200 EUR.',
+    'Kestrel is cheapest at 100 EUR.',
+    'Take MISTRAL for 100 EUR, not Farefinch.',
+  ]) {
+    const told = checkedText(wrong, c);
+    assert.ok(told.startsWith(code), told);
+    assert.ok(!told.includes(wrong), told);
+  }
+  // What they ask of another place is still answered, in words of code.
+  assert.equal(
+    checkedText('Why not Mistral? Mistral is the cheapest.', c),
+    `${code}\n\nWhy not Mistral? Mistral: 200 EUR, cabin Comfort.`,
+  );
+  // Each figure of a pick is its own, also where there are two of them.
+  const two = compared(task, [
+    ...offersIn(outlineOf([['Total 100 EUR']], TAXES), a),
+    ...offersIn(outlineOf([['Total 40 EUR']], TAXES), b, { kind: 'Cars' }),
+  ]);
+  for (const wrong of [
+    'Take Mistral for 100 EUR.',
+    'The cheapest fare is 40 EUR.',
+    'Farefinch costs 40 EUR and Mistral 100 EUR.',
+  ])
+    assert.ok(!checkedText(wrong, two).includes(wrong), wrong);
+  assert.ok(checkedText('Mistral costs 40 EUR.', two).endsWith('Mistral costs 40 EUR.'));
+  // Its other words stay.
+  const well = 'Farefinch leaves in the morning. It costs 100 EUR. Shall I look at other days?';
+  assert.equal(checkedText(well, c), `${code}\n\n${well}`);
+  assert.ok(
+    !checkedText('| Where | Price |\n|---|---|\n| Mistral | 100 EUR |\n\nGood night.', c).includes('|'),
+  );
 });

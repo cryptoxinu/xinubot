@@ -4,8 +4,18 @@ import { type SourceRow, WHY_NOT } from '../plan-types.ts';
 import { checksOf } from '../rules/held.ts';
 import type { TaskJson, TaskRule } from '../schema/types.ts';
 import { amountsIn } from '../teach/checks.ts';
-import { type Money, decimal, less, minor, plus, shownMoney } from './money.ts';
-import { type Offer, asRow, priceOf } from './offer.ts';
+import {
+  type Money,
+  type Worth,
+  decimal,
+  less,
+  minor,
+  plus,
+  shownMoney,
+  shownPoints,
+  worthOfPoints,
+} from './money.ts';
+import { CASH, POINTS, TOTAL, type Offer, asRow, hasOpenCash, priceOf } from './offer.ts';
 import { type Rates, inCurrency } from './rates.ts';
 
 export interface Row {
@@ -13,7 +23,7 @@ export interface Row {
   /** Its price in the currency in which the rows are ordered, worked out by code: "about 241 EUR". */
   about?: Money;
   /** What its points are worth by the owner's own word, and the money beside them with it. */
-  worth?: { each: Money; whole: Money };
+  worth?: { each: Worth; whole: Money };
 }
 export interface Group {
   title: string;
@@ -41,8 +51,8 @@ export interface ToCompare {
   offers: readonly Offer[];
   sources: readonly SourceRow[];
   rates: Rates | null;
-  /** What the owner said that one point is worth at a source. */
-  worthOf: (source: string) => Money | null;
+  /** What the owner said that points are worth at a source. */
+  worthOf: (source: string) => Worth | null;
 }
 
 const labelOf = (task: Comparison['task'], id: string): string =>
@@ -136,12 +146,10 @@ export function comparisonOf({
   const isMixed = currenciesOf(left).length > 1;
   let usedRates = false;
   const rowOf = (offer: Offer): Row => {
+    if (hasOpenCash(offer)) return { offer };
     const each = offer.points === undefined ? null : worthOf(offer.source);
     if (offer.points !== undefined && each !== null) {
-      const ofPoints = {
-        amount: decimal(minor(each.amount) * BigInt(offer.points)),
-        currency: each.currency,
-      };
+      const ofPoints = worthOfPoints(offer.points, each);
       const whole = offer.cash === undefined ? ofPoints : plus(ofPoints, offer.cash);
       return whole === null ? { offer } : { offer, worth: { each, whole } };
     }
@@ -172,10 +180,11 @@ export function comparisonOf({
       ]),
     ];
     for (const [name, some] of all) {
-      const sorted =
-        name.endsWith('with points') || inMoney.length === 0 ? byPoints(some) : ordered(task, some);
+      const isOfPoints = some === inPoints;
+      const sorted = isOfPoints ? byPoints(some) : ordered(task, some);
       const [first] = sorted;
-      const isRanked = first !== undefined && (figureOf(first) !== null || first.offer.points !== undefined);
+      const isRanked =
+        first !== undefined && (isOfPoints ? isLeast(first, sorted) : figureOf(first) !== null);
       groups.push({ title: name, rows: sorted, ...(isRanked ? { pick: first.offer.id } : {}) });
     }
   }
@@ -193,10 +202,21 @@ export function comparisonOf({
 }
 const byPoints = (rows: readonly Row[]): Row[] =>
   rows.toSorted((x, y) => {
+    const open = Number(hasOpenCash(x.offer)) - Number(hasOpenCash(y.offer));
+    if (open !== 0) return open;
     const d = (x.offer.points ?? 0) - (y.offer.points ?? 0);
     const [a, b] = [x.offer.cash, y.offer.cash];
     if (d !== 0 || a === undefined || b === undefined || a.currency !== b.currency) return d;
     return Number(minor(a.amount) - minor(b.amount));
+  });
+
+/** No other row asks for less money beside its points. Fewer points with more money are not said to be cheaper. */
+const isLeast = ({ offer }: Row, rows: readonly Row[]): boolean =>
+  !hasOpenCash(offer) &&
+  rows.every(({ offer: { cash, ...other } }) => {
+    if (offer.cash === undefined || hasOpenCash(other)) return true;
+    const by = cash === undefined ? null : less(cash, offer.cash);
+    return by !== null && minor(by.amount) >= 0n;
   });
 
 /** What code says of a row in words: what it costs, and what that is about in the currency of the others. */
@@ -205,7 +225,9 @@ export function costOf({ offer, about, worth }: Row): string {
   if (about !== undefined) return `${price} (about ${shownMoney(about)})`;
   return worth === undefined
     ? price
-    : `${price} (about ${shownMoney(worth.whole)}, at ${shownMoney(worth.each)} a point)`;
+    : `${price} (about ${shownMoney(worth.whole)}, at ${shownMoney(worth.each)} ${
+        worth.each.per === undefined ? 'a point' : `for ${shownPoints(worth.each.per)}`
+      })`;
 }
 export const WITHOUT_CODE = 'without your code';
 export const CODES_LATER = 'Codes come with the next step.';
@@ -262,35 +284,17 @@ interface Known {
   money: ReadonlySet<string>;
   numbers: ReadonlySet<string>;
 }
-const MOST_HELD = 50;
-/** Every figure that an answer may hold: of the rows, what code worked out of them, and what the owner said. */
-function knownIn(c: Comparison): Known {
-  const rows = c.groups.flatMap((g) => g.rows);
-  const sums = c.groups.flatMap(({ rows: of }) => {
-    const figures = of.slice(0, MOST_HELD).flatMap((r) => figureOf(r) ?? []);
-    return figures.flatMap((x) => figures.flatMap((y) => less(x, y) ?? []));
-  });
-  const picks = c.groups.flatMap(({ rows: [first], pick }) =>
-    first === undefined || pick === undefined
-      ? []
-      : [first.offer.points === undefined ? figureOf(first) : first.offer.cash],
-  );
-  const whole = picks.reduce<Money | null | undefined>(
-    (sum, x) => (x == null || sum === null ? sum : sum === undefined ? x : plus(sum, x)),
-    undefined,
-  );
-  const worked = [...sums, ...(whole == null ? [] : [whole])];
-  const texts = [
-    ...rows.flatMap((r) => [...Object.values(r.offer.fields), costOf(r)]),
-    ...worked.map(shownMoney),
-  ];
+/** The figures of these rows, and beside them what the owner and code said. */
+function knownOf(c: Comparison, rows: readonly Row[]): Known {
+  const ofRows = rows.flatMap((r) => [...Object.values(r.offer.fields), costOf(r)]).flatMap(amountsIn);
   const others = [
     ...c.inputs.flatMap((i) => [i.value, shownValue(i.value)]),
     ...[c.task.title, ...c.task.sources.map((s) => s.label), ...c.task.rules.map((r) => r.words)],
     ...[...restText(c), ...c.groups.map((g) => String(g.rows.length))],
-    ...[String(rows.length), String(c.task.sources.length), String(c.notChecked.length)],
+    ...[c.groups.reduce((n, g) => n + g.rows.length, 0), c.task.sources.length, c.notChecked.length].map(
+      String,
+    ),
   ];
-  const ofRows = texts.flatMap(amountsIn);
   return {
     money: new Set(
       ofRows.flatMap((a) => (a.currency === undefined ? [] : [`${plainNumber(a.value)} ${a.currency}`])),
@@ -298,35 +302,91 @@ function knownIn(c: Comparison): Known {
     numbers: new Set([...ofRows, ...others.flatMap(amountsIn)].map((a) => plainNumber(a.value))),
   };
 }
-/** The figures of a text that no row holds. */
-export function strangeIn(text: string, c: Comparison): string[] {
-  const { money, numbers } = knownIn(c);
+function strangeTo({ money, numbers }: Known, text: string): string[] {
   return amountsIn(text).flatMap(({ value, currency }) => {
     const n = plainNumber(value);
     const isKnown = currency === undefined ? numbers.has(n) : money.has(`${n} ${currency}`);
     return isKnown ? [] : [`${value}${currency === undefined ? '' : ` ${currency}`}`];
   });
 }
+/** The figures of a text that no row holds. */
+export const strangeIn = (text: string, c: Comparison): string[] =>
+  strangeTo(
+    knownOf(
+      c,
+      c.groups.flatMap((g) => g.rows),
+    ),
+    text,
+  );
+
+const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+/** The places of the task that a text names, by the owner's word for them. "larkwing.example" is also Larkwing. */
+const placesIn = (text: string, { sources }: Comparison['task']): string[] =>
+  sources.flatMap(({ id, label }) => {
+    const isNamed = (name: string, flags: string): boolean =>
+      new RegExp(`(?<![\\p{L}\\d])${escaped(name)}(?![\\p{L}\\d])`, flags).test(text);
+    const short = /^(?:www\.)?(\p{Ll}[\p{L}\d-]{2,})\.\p{L}/u.exec(label)?.[1];
+    return isNamed(label, 'iu') || (short !== undefined && isNamed(capital(short), 'u')) ? [id] : [];
+  });
+/** What code says of a place that is no pick: its best row, with what the page says of it. */
+const rowText = (c: Comparison, { offer, ...row }: Row): string => {
+  const more = Object.entries(offer.fields).filter(([name]) => ![TOTAL, POINTS, CASH].includes(name));
+  const said = more.map(([name, value]) => `, ${name} ${value}`).join('');
+  return `${labelOf(c.task, offer.source)}: ${costOf({ offer, ...row })}${said}.`;
+};
+
 /**
- * An answer whose every figure stands in a row (rule 74). A sentence with another one goes, and code's own sentences on
- * the picks stand in its place.
+ * An answer about a comparison (rule 74). Code says first which row is the pick of each group and what it costs, both out
+ * of the same row. Of the bot's own sentences those stay that say nothing else: one that holds a figure is about one pick
+ * and holds figures of that row alone, and what it says of a place that is no pick gives way to the row of that place.
  */
 export function checkedText(text: string, c: Comparison): string {
-  if (c.groups.length === 0 || strangeIn(text, c).length === 0) return text;
-  const kept = text
-    .split('\n')
-    .map((line) =>
-      (line.trimStart().startsWith('|') ? [line] : line.split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u))
-        .filter((s) => strangeIn(s, c).length === 0)
-        .join(' '),
-    );
-  return [
-    pickText(c),
-    kept
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim(),
-  ]
-    .filter((s) => s !== '')
-    .join('\n\n');
+  const rows = c.groups.flatMap((g) => g.rows);
+  const picks = c.groups.flatMap(({ rows: [first], pick }) =>
+    first === undefined || pick === undefined ? [] : [first],
+  );
+  const isPick = (id: string): boolean => picks.some((r) => r.offer.source === id);
+  const told = new Set<string>();
+  let isTouched = false;
+  const goes = (s: string): boolean => {
+    const named = placesIn(s, c.task);
+    if (named.length > 0 || amountsIn(s).some((a) => a.currency !== undefined)) isTouched = true;
+    // A question says of nothing that it is the best. What it asks about are rows that were read.
+    const isAsked = /\?["”)*_]*\s*$/u.test(s);
+    if (named.some((id) => !isPick(id)) && !isAsked) return true;
+    const ofThese = isAsked ? rows : picks;
+    const ofNamed = named.length === 0 ? ofThese : ofThese.filter((r) => named.includes(r.offer.source));
+    // Of two picks in one sentence nobody can tell whose figure it is.
+    const about = isAsked || ofNamed.length === 1 ? ofNamed : [];
+    return strangeTo(knownOf(c, about), s).length > 0;
+  };
+  const without = (s: string): string[] => {
+    if (!goes(s)) return [s];
+    isTouched = true;
+    return placesIn(s, c.task).flatMap((id) => {
+      const row = isPick(id) || told.has(id) ? undefined : rows.find((r) => r.offer.source === id);
+      told.add(id);
+      return row === undefined ? [] : [rowText(c, row)];
+    });
+  };
+  // The rows of a table are on the card, each with its place.
+  const parts = text.split(/((?:^[ \t]*\|.*(?:\n|$))+)/mu).flatMap((part) => {
+    if (!part.trimStart().startsWith('|'))
+      return part.split('\n').map((line) =>
+        line
+          .split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u)
+          .flatMap(without)
+          .join(' '),
+      );
+    const isOther = placesIn(part, c.task).length === 0 && strangeIn(part, c).length === 0;
+    isTouched ||= !isOther;
+    return isOther ? [part.trimEnd()] : [];
+  });
+  if (!isTouched) return text;
+  const kept = parts
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const code = pickText(c);
+  return kept.startsWith(code) ? kept : [code, kept].filter((s) => s !== '').join('\n\n');
 }

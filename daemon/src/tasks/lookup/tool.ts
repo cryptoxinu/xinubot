@@ -20,7 +20,7 @@ import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
 import { type NotChecked, SAID_WHY, type SaidWhy } from '../plan-types.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
-import { takeTurn } from '../sites/pace.ts';
+import { endTurn, takeTurn } from '../sites/pace.ts';
 import { AT_ONCE, type Desk, type SiteSource, type TaskAt, type Work } from './desk.ts';
 import { type CellAt, type PageLine, type RowAt, linesOf, rowsOf } from './page.ts';
 import { PARTS, type Part, type Used, WAYS, type Way, isOtherField, isSame, spelt } from './planned.ts';
@@ -28,7 +28,10 @@ import { PARTS, type Part, type Used, WAYS, type Way, isOtherField, isSame, spel
 export const LOOKUP_TOOL = 'lookup';
 /** So long a place waits for a tab or for its turn at the site. */
 const LINE_MS = 15 * 60_000;
-/** So long the run waits for a sign-in or a puzzle when nothing else is left. The card stays open after it. */
+/**
+ * So long a run waits for a sign-in or a puzzle when nothing else is left and the owner is there. The card stays open after
+ * it. Work that began by itself waits as long as the card does, for the owner may be asleep.
+ */
 const OWNER_MS = 15 * 60_000;
 const OPEN_MS = LINE_MS + 2 * 60_000;
 const ACT_MS = 100_000;
@@ -228,7 +231,7 @@ export function lookupTool(p: LookupParts): Tool {
     }
   }
   /** The account of the owner at this site: one that is there, or one that their words make (R-498). `which`: only they know it. */
-  function connection({ source: s, task }: At, ctx: ToolContext): SiteChoice {
+  function connection({ source: s, task }: At, ctx: ToolContext): { chosen: SiteChoice; why?: string } {
     const spans = task.steps.filter((x) => x.source === s.id).flatMap((x) => x.from);
     // The words that taught the task named the site, and not those of today.
     const taught = p.store().readTx((r) =>
@@ -238,16 +241,18 @@ export function lookupTool(p: LookupParts): Tool {
       }),
     );
     let several: SiteChoice = null;
+    let why: string | undefined;
     for (const runId of [ctx.runId, ...new Set(taught)]) {
       try {
         const chosen = browser().chooseSite(ctx.space, s.origin, { runId });
-        if (chosen !== null && 'account' in chosen) return chosen;
+        if (chosen !== null && 'account' in chosen) return { chosen };
         several ??= chosen;
       } catch (e) {
         if (!(e instanceof XinuError)) throw e;
+        why ??= e.message;
       }
     }
-    return several;
+    return { chosen: several, ...(why === undefined ? {} : { why }) };
   }
   const isSignedIn = (account: string): boolean =>
     p
@@ -255,7 +260,13 @@ export function lookupTool(p: LookupParts): Tool {
       .readTx((r) => r.prepare('SELECT state FROM accounts WHERE id = ?').get([account])?.['state'] === 'ok');
 
   /** A page as the model reads it, once it is one that can be used. */
-  async function shown(w: Work, tab: OpenTab, s: Snapshot, ctx: ToolContext): Promise<ToolResult> {
+  async function shown(
+    w: Work,
+    tab: OpenTab,
+    s: Snapshot,
+    ctx: ToolContext,
+    note?: string,
+  ): Promise<ToolResult> {
     if (s.refusal !== undefined) {
       const isMany = p
         .store()
@@ -273,6 +284,7 @@ export function lookupTool(p: LookupParts): Tool {
       {
         ...{ source: w.source.label, tab: tab.id, snapshotId, url, title },
         ...(nextOffset === undefined ? {} : { nextOffset }),
+        ...(note === undefined ? {} : { note }),
       },
       s.outline,
     );
@@ -284,15 +296,22 @@ export function lookupTool(p: LookupParts): Tool {
     ctx: ToolContext,
     needs: 'sign_in' | 'challenge',
   ): Promise<never> {
-    if (!ctx.attended)
-      throw ended(w, needs === 'sign_in' ? 'sign_in' : 'blocked', 'Only the owner can go on there.');
     const b = browser();
     const { runId, space } = ctx;
-    const { cardId, until } =
-      needs === 'challenge' || tab.as === 'public'
-        ? await b.byOwner(tab)
-        : await b.bySignIn(tab, b.siteFor(tab.as.account, { runId, space, signingIn: true }), ctx.signal);
-    w.waits = { needs, cardId, until };
+    try {
+      const { cardId, until } =
+        needs === 'challenge' || tab.as === 'public'
+          ? await b.byOwner(tab)
+          : await b.bySignIn(tab, b.siteFor(tab.as.account, { runId, space, signingIn: true }), ctx.signal);
+      w.waits = { needs, cardId, until };
+    } catch (e) {
+      if (!(e instanceof XinuError && e.details?.['reason'] === 'pin_limit')) throw e;
+      throw ended(w, needs === 'sign_in' ? 'sign_in' : 'blocked', 'Two other pages wait for the owner.');
+    }
+    // Nothing is asked of the site until they are done, so no other run has to wait for this one.
+    p.store().tx((t) => {
+      endTurn(t, w.source.origin, { runId, now: clock.now() });
+    });
     desk.now(w, { is: 'needs', what: needs });
     throw new XinuError('needs_sign_in', stillWaits(w));
   }
@@ -302,9 +321,13 @@ export function lookupTool(p: LookupParts): Tool {
     }. Go on with the other places now, and open this one again when they are done`;
 
   async function signsIn(w: Work, x: At, ctx: ToolContext): Promise<ToolResult> {
-    const chosen = connection(x, ctx);
+    const { chosen, why } = connection(x, ctx);
     if (chosen === null)
-      throw ended(w, 'sign_in', 'It asks for a sign-in, and the owner has not named its address.');
+      throw ended(
+        w,
+        'sign_in',
+        `The owner signs in there, and there is no account for it: ${why ?? 'they have not named its address'}.`,
+      );
     if ('which' in chosen) {
       const names = chosen.which.map((a) => a.label).join(', ');
       throw ended(w, 'sign_in', `The owner has several accounts there. Ask them which one: ${names}.`);
@@ -314,8 +337,16 @@ export function lookupTool(p: LookupParts): Tool {
     if (w.tab !== null) await b.drop(w.tab);
     w.tab = null;
     if (isSignedIn(account)) {
-      w.tab = await takesTab(w, { account }, ctx);
-      return shown(w, w.tab, await b.visit(w.tab, `${x.source.origin}/`, { signal: ctx.signal }), ctx);
+      const tab = await takesTab(w, { account }, ctx);
+      w.tab = tab;
+      const page = await b.visit(tab, `${x.source.origin}/`, { signal: ctx.signal }).catch((e: unknown) => {
+        if (e instanceof XinuError && e.code === 'needs_sign_in') return null;
+        throw e;
+      });
+      if (page !== null) return shown(w, tab, page, ctx);
+      // The site has ended the session meanwhile, so the owner signs in once more.
+      await b.drop(tab);
+      w.tab = null;
     }
     const { runId, space, signal } = ctx;
     await b.doorOver(account, signal);
@@ -344,7 +375,10 @@ export function lookupTool(p: LookupParts): Tool {
       const note = `everything else is done; this goes on by itself when the owner is ready at ${w.source.label}`;
       return {
         ...result(NONE, { source: w.source.label, waits: waits.needs, note }),
-        wait: { needs: waits.needs, expiresAt: Math.min(waits.until, clock.now() + OWNER_MS) },
+        wait: {
+          needs: waits.needs,
+          expiresAt: ctx.attended ? Math.min(waits.until, clock.now() + OWNER_MS) : waits.until,
+        },
       };
     }
     delete w.waits;
@@ -355,7 +389,7 @@ export function lookupTool(p: LookupParts): Tool {
   }
 
   async function open(
-    { source: name, signIn = false, again = false }: OpenArgs,
+    { source: name, signIn, again = false }: OpenArgs,
     ctx: ToolContext,
   ): Promise<ToolResult> {
     keepFresh(ctx, at(ctx, name));
@@ -364,7 +398,7 @@ export function lookupTool(p: LookupParts): Tool {
     const there = desk.find(runId, x.source.id);
     if (there?.waits !== undefined) return goesOn(there, x, ctx);
     if (there?.tab != null) {
-      if (signIn && there.tab.as === 'public') return signsIn(there, x, ctx);
+      if (signIn === true && there.tab.as === 'public') return signsIn(there, x, ctx);
       return shown(there, there.tab, await browser().look(there.tab, { signal: ctx.signal }), ctx);
     }
     if (p.store().readTx((r) => desk.isOver(r, runId, x.source.origin)))
@@ -389,6 +423,12 @@ export function lookupTool(p: LookupParts): Tool {
         `two places are at work: read or close ${busy.map((w) => w.source.label).join(' or ')} first`,
       );
     const w = desk.begin(runId, x.source, { is: 'looking' });
+    // What is asked for anew is not known any more: when this look fails, no price of before stands in its place.
+    if (first !== undefined)
+      p.store().tx((t) => {
+        dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id });
+        desk.note(t, runId, x.source, {});
+      });
     try {
       const entry = entryOf(p.sites, x.source.origin);
       if (entry?.byHand === true) {
@@ -398,10 +438,9 @@ export function lookupTool(p: LookupParts): Tool {
       await takesTurn(w, ctx);
       requireGoing(ctx);
       const words = x.task.steps.filter((s) => s.source === x.source.id).map((s) => s.text);
-      if (signIn || words.some((s) => SIGNS_IN.test(s))) {
-        const account = connection(x, ctx);
-        if (account !== null) return await signsIn(w, x, ctx);
-      }
+      const isOwners = words.some((s) => SIGNS_IN.test(s));
+      // What a guest sees there is not what they asked for, so it never comes in its place without a word.
+      if (signIn ?? isOwners) return await signsIn(w, x, ctx);
       desk.now(w, { is: 'looking' });
       const tab = await takesTab(w, 'public', ctx);
       w.tab = tab;
@@ -410,11 +449,14 @@ export function lookupTool(p: LookupParts): Tool {
       if (page.refusal !== undefined || page.challenge !== undefined) return await shown(w, tab, page, ctx);
       if ((await b.form(b.tabs.view(tab))).signIn === 'form') return await signsIn(w, x, ctx);
       // Reading its form was a look of its own, and only the last one can be acted on.
-      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx);
+      const note = isOwners
+        ? 'These are the prices for everyone and not those of the owner: say so.'
+        : undefined;
+      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, note);
     } catch (e) {
       if (w.waits === undefined && desk.of(runId).includes(w)) {
         const isWall = e instanceof XinuError && e.code === 'challenge' && w.tab !== null;
-        if (isWall && w.tab !== null && ctx.attended) return await asksOwner(w, w.tab, ctx, 'challenge');
+        if (isWall && w.tab !== null) return await asksOwner(w, w.tab, ctx, 'challenge');
         desk.end(w, reasonOf(e));
       }
       throw e;
@@ -602,7 +644,18 @@ export function lookupTool(p: LookupParts): Tool {
     isOffered: () => p.browser() !== null,
     operations: {
       open: {
-        schema: object({ source, signIn: { type: 'boolean' }, again: { type: 'boolean' } }, ['source']),
+        schema: object(
+          {
+            source,
+            signIn: {
+              type: 'boolean',
+              description:
+                'False only when the owner wants the prices for everyone at a place where they sign in',
+            },
+            again: { type: 'boolean' },
+          },
+          ['source'],
+        ),
         ...{ ...reads, waits: true, timeoutMs: OPEN_MS, maxChars: MOST_CHARS },
       },
       search: {

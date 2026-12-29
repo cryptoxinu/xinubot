@@ -221,6 +221,6 @@ export const mendedFor = (r: Reader, view: View, runId: string, text: string): s
     const mended = mendedText(now, task);
     const comparison = row.look?.view === undefined ? null : comparisonIn(r, row, task);
     if (comparison === null) return mended;
-    const links = openLines(comparison).filter((line) => !mended.includes(line));
-    return [checkedText(mended, comparison), ...links].join('\n\n');
+    const checked = checkedText(mended, comparison);
+    return [checked, ...openLines(comparison).filter((line) => !checked.includes(line))].join('\n\n');
   }, text);

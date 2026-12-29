@@ -140,6 +140,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   tombstones: { reason: 'one of a few words of ours, and never what somebody said' },
   wishes: { tool: TOOL, operation: TOOL },
   task_offers: { points: 'a number of points, and no words of anybody' },
+  site_pace: { origin: 'the address of a site of a task, and gone after a week' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
   house_seen: { key: DEVICE },

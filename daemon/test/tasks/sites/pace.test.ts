@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { SiteEntry } from '../../../src/tasks/sites/list.ts';
-import { GAP_MS, PER_DAY, type Turn, endTurn, noteRefusal, takeTurn } from '../../../src/tasks/sites/pace.ts';
+import {
+  GAP_MS,
+  PER_DAY,
+  type Turn,
+  endTurn,
+  expirePace,
+  noteRefusal,
+  takeTurn,
+} from '../../../src/tasks/sites/pace.ts';
 import { finished } from '../../support/finished-run.ts';
 import { tempStore } from '../../support/temp-store.ts';
 
@@ -75,4 +83,22 @@ test('refusal-stops: three refusals within a week are said once, and then counte
   );
   // The two of before are longer ago than a week by then.
   assert.equal(refused(NOON + 13 * DAY), false);
+});
+
+test('pace-expires: which site was looked at is forgotten after a week, and no sooner', (t) => {
+  const { take, run, store } = lab(t);
+  const a = run('primary');
+  take(a, NOON);
+  take(a, NOON + 3 * DAY, null, 'https://kestrel.example');
+  const left = (now: number): string[] =>
+    store.tx((tx) => {
+      expirePace(tx, now);
+      return tx
+        .prepare('SELECT origin FROM site_pace')
+        .all()
+        .map((x) => String(x['origin']));
+    });
+  assert.equal(left(NOON + 7 * DAY).length, 2);
+  assert.deepEqual(left(NOON + 7 * DAY + 1), ['https://kestrel.example']);
+  assert.deepEqual(left(NOON + 11 * DAY), []);
 });

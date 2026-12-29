@@ -6,6 +6,8 @@ export interface Money {
   amount: string;
   currency: string;
 }
+/** What so many points are worth, one of them where no number stands. */
+export type Worth = Money & { per?: number };
 
 /**
  * The one sum of the whole that a text of a page says. Null: there is none, more than one, one by the day or the person, a
@@ -24,6 +26,12 @@ export function pointsIn(text: string): number | null {
   const all = [...text.matchAll(POINTS)].map((m) => Number((m[1] ?? '').replace(/\D/g, '')));
   const [one] = all;
   return one === undefined || all.length > 1 ? null : one;
+}
+
+/** What a text says beside its points: "+ 96 EUR" of "42,000 points + 96 EUR". Null: nothing that could be money. */
+export function besidePoints(text: string): string | null {
+  const rest = text.replace(POINTS, ' ');
+  return /[\d+]/.test(rest) ? rest.replace(/^[\s+&,;·-]*(?:(?:and|plus)\s+)?/iu, '').trim() : null;
 }
 
 /** Four places are enough for each currency there is, and for a worked figure. */
@@ -54,6 +62,12 @@ export const plus = (x: Money, y: Money): Money | null =>
 /** The amount as code works it out with a rate: rounded to cents, and only ever shown with "about". */
 export const times = (amount: string, rate: number): string =>
   decimal(BigInt(Math.round((Number(minor(amount)) / Number(UNIT)) * rate * 100)) * (UNIT / 100n));
+
+/** What points come to, rounded to cents. */
+export function worthOfPoints(points: number, { amount, currency, per = 1 }: Worth): Money {
+  const [n, cent] = [minor(amount) * BigInt(points), (UNIT / 100n) * BigInt(per)];
+  return { amount: decimal(((2n * n + cent) / (2n * cent)) * (UNIT / 100n)), currency };
+}
 
 const grouped = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export const shownMoney = ({ amount, currency }: Money): string => {

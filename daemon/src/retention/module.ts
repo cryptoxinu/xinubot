@@ -3,6 +3,7 @@ import type { DaemonModule } from '../host.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { emptyTemp } from '../store/temp.ts';
 import { expireOffers } from '../tasks/compare/store.ts';
+import { expirePace } from '../tasks/sites/pace.ts';
 import { spendCalls } from './calls.ts';
 import { expireLogs } from './logs.ts';
 import { type NightParts, agedBefore, nightOf, noteNight } from './night.ts';
@@ -56,6 +57,7 @@ export async function expire(p: NightParts, dir: DataDir): Promise<void> {
         'task_offers',
         () => Promise.try(() => p.store().tx((t) => void expireOffers(t, p.blobs(), p.clock.now()))),
       ],
+      ['site_pace', () => Promise.try(() => p.store().tx((t) => void expirePace(t, p.clock.now())))],
       ['logs', () => expireLogs(dir, { log: p.log(), before: agedBefore(n, LOG_DAYS) })],
       ['temp', () => emptyTemp(dir, { log: p.log(), before: agedBefore(n, 1) })],
       ['files', () => p.blobs().sweep(p.clock.now() - agedBefore(n, 1))],

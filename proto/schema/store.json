@@ -1727,7 +1727,7 @@
     "site_pace": {
       "columns": {
         "person": { "type": "text", "mark": "metadata" },
-        "origin": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "mark": "content" },
         "last_at": { "type": "integer", "mark": "metadata" },
         "day": { "type": "text", "mark": "metadata" },
         "count": { "type": "integer", "mark": "metadata" },

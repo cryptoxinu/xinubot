@@ -88,7 +88,7 @@ export class Comparisons {
       const told = {
         ...(isShown ? { shown: 'The owner sees all of this on a card. Do not write the table again.' } : {}),
         say: all.map((x) => pickText(x.comparison)).join('\n'),
-        rule: 'Name the pick of each group, and what was not checked. Use only figures that stand here.',
+        rule: 'Code writes `say` above your answer: do not repeat a pick, a price or what was not checked. Add only what else the owner has to know of a pick, or ask.',
         groups: all.flatMap(({ comparison: { groups, task } }) =>
           groups.map((g) => ({
             title: g.title,

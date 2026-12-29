@@ -71,6 +71,9 @@ export function endTurn(t: Tx, origin: string, o: { runId: string; now: number }
     'UPDATE site_pace SET in_work = NULL, last_at = max(last_at, ?) WHERE person = ? AND origin = ? AND in_work = ?',
   ).run([o.now, PERSON, siteKey(origin), o.runId]);
 }
+/** After a week a row says nothing that the pace still needs: the night takes it, and with it which site was looked at. */
+export const expirePace = (t: Tx, now: number): void =>
+  void t.prepare('DELETE FROM site_pace WHERE last_at < ?').run([now - REFUSED_MS]);
 /** The site has sent the browser away. True: so often within a week that the owner is told, once for each time. */
 export function noteRefusal(t: Tx, origin: string, now: number): boolean {
   const was = paceOf(t, origin);
