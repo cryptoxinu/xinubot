@@ -5,7 +5,7 @@ import { faultAt } from './fault.ts';
 import { findSpec, isClosedSpace, isOrdered, sentByEngine } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
-import type { Action } from './types.ts';
+import { type Action, NotNow } from './types.ts';
 
 const LEASE_SPARE_MS = 30_000;
 
@@ -41,6 +41,8 @@ export class OwnerDispatch {
       this.#now.add(a.id);
       void this.#send(a)
         .catch((error: unknown) => {
+          // Its card says what it waits for.
+          if (error instanceof NotNow) return;
           const known = error instanceof XinuError ? { code: error.code } : {};
           e.log.error('engine.owner_dispatch', error, { action: a.id, ...known });
         })

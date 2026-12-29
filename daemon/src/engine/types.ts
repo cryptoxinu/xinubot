@@ -243,11 +243,20 @@ export interface EffectSpec {
    * What it did can show itself late, so its look-up may say `not_yet` and `unsure`. One whose card is out is looked at
    * again with growing pauses for a week, also after a start and after a pause of everything.
    */
-  comesLate?: true;
+  comesLate?: true | ((a: Action) => boolean);
   /** What the outcome card calls the subject of the change, e.g. `your mail`. */
   about?: string;
   costMicro?(a: Action): number;
 }
+
+export const comesLate = (spec: EffectSpec | null | undefined, a: Action): boolean =>
+  typeof spec?.comesLate === 'function' ? spec.comesLate(a) : spec?.comesLate === true;
+
+/**
+ * Thrown by a `precheck` when nothing is wrong but the moment, as with a Mac that is locked. What the owner has approved stays
+ * so, and the engine tries it again until its approval ends.
+ */
+export class NotNow extends XinuError {}
 
 /** Thrown by an effect only when it is proved that nothing happened outside. */
 export class EffectNotApplied extends Error {

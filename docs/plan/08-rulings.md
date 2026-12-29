@@ -10669,6 +10669,54 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
+`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-668. A text from this Mac: signed each time, sent once, and only where it was seen to work (L23).** Goes before rules
+7, 13, 17 and 21 of L23.
+
+1. **Every text is signed by itself.** No grant, no mode and no automation takes the place of that signature. The daemon
+   states it as a floor, and Xinu Host refuses a grant for a text by itself, so either of them alone is enough. The
+   app in front signs the exact revision once when the shared reader proves the owner ordered it (R-708).
+   Otherwise the draft waits on its card for the owner's signature. An edit cancels the order to sign.
+2. **Whom it goes to.** A draft names one chat and everybody in it. A reply goes to that chat, even for a service with a
+   short number. For a person with several numbers or addresses, use the one with a direct chat if only one has one.
+   Ask the owner if several still fit, if two people have the same name or if the same people have several groups.
+   For several direct chats at one address, use the newest. The daemon checks the members at the draft and at the
+   signature. Xinu Host checks again just before sending. A change stops the send.
+3. **Sent once.** Xinu Host uses the signature and records the action before it speaks to Messages. It never sends the
+   same action again. The hourly and daily limits on grants do not apply to texts the owner signs individually.
+   If Messages takes the text without a row showing it left, the receipt has `ref.unseen: true`. The action stays
+   `unconfirmed`. The daemon asks Xinu Host to check again by the message id it recorded at hand-off. The card
+   updates when Messages reports that this message left or could not be delivered. Without that id the outcome
+   stays unknown, even if the owner wrote the same words at the same time. The owner can settle it on the card.
+4. **One Apple event.** The text and the id of the chat go along as data. There is no script.
+5. **Turned on by a text to oneself.** Messages must mark the test text sent (`is_sent`) without an error on this macOS
+   build. The owner's number can receive the test even when they signed in with a mail address. With a missing right,
+   a new macOS build or no chat here, the card offers "Open in Messages" and says why. With a locked screen the owner
+   can still sign. The card says it is waiting and offers Undo. On unlock the text goes by itself if the approval still
+   holds. At 60 minutes from preparation the approval ends and the draft comes back with a notice that it did not go.
+6. **What came is untrusted.** Every text that is read is private and untrusted, also from people the owner knows. Codes
+   and links that let somebody in are masked. Photos, voice notes and files are named and never opened.
+7. **What waits for an answer is known.** A draft is given what its people wrote in the last 30 days and the owner has not
+   answered, in each chat and group that they are in; the chats of one person are one talk. An answer to what one of them
+   asked elsewhere goes to that one alone, never to all whom the draft names.
+
+*Tests:* `texts.send_once`, `texts.can_send`, `texts.membership`, `texts.floor`, `texts.uncertain`, `texts.source`,
+`texts.untrusted`, `texts.handoff`, `texts.waiting`, `texts.arrives`, `daemon.text`, `daemon.text_starts`, `daemon.text_service`,
+`daemon.text_arrives`, `daemon.text_locked`, and in Swift `texts.store`, `texts.send`, `texts.proof`, `afterSendTheDraftSaysWhereItIs`.
+
+**R-669. A sign-in code in a text is read like one in a mail (L23, L18b).** Goes before rule 23 of L23.
+
+1. The daemon finds it, with the patterns that mask codes everywhere. Xinu Host has no method that gives a code.
+2. It is read only while a sign-in runs that the owner has signed, by the signature for that very sign-in, and only when
+   the rule of the credential broker allows this sender. Without the broker (L18b) nothing is ever read.
+3. It is given once, when exactly one text of that sender since the sign-in began brings one, at most five minutes old. Of
+   two texts, or a text with two codes, the owner types it.
+4. The port `textCodes` has it. No tool does, and no code is stored, logged or put into an error.
+5. Searches and automation filters match only the words a bot can see after masking.
+
+*Tests:* `texts.codes`, `texts.found`, `texts.source`.
+
 `source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-670. A use of the vault is never covered by a grant (L82a).** The action of a use has no subject, so no grant, mandate
