@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { ReminderAnswer, ReminderCard, UpcomingAnswer } from '../../proto/gen/ts/index.ts';
+import type { HeldAnswer, ReminderAnswer, ReminderCard, UpcomingAnswer } from '../../proto/gen/ts/index.ts';
 import { automation, every } from '../../daemon/test/support/automations.ts';
 import { FakeClock } from '../../daemon/test/support/fake-clock.ts';
 import { usage } from '../../daemon/test/support/mandate-lab.ts';
@@ -108,6 +108,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
   const blackouts: { from: number; to: number }[] = [];
   const collect = async () => {
     await device.advance(now() - device.now());
+    const shown: string[] = [];
     for (const card of b.cards('reminder').filter((c) => !collected.has(c.id))) {
       const body = card.body as unknown as ReminderCard;
       collected.add(card.id);
@@ -121,7 +122,15 @@ export async function simulate(t: TestContext, scripted: boolean) {
         'created_at'
       ];
       rings.push(alarm ?? { text: body.text, at: body.dueAt, heard: Number(heard) });
+      if (alarm) shown.push(body.firingId);
       phone.delete(body.firingId);
+    }
+    if (shown.length) {
+      assert.equal(phone.size + device.waiting, 0, 'all alarms from this outage have rung');
+      const ack = await b.route<HeldAnswer>('POST /reminders/held', {
+        body: { deviceId: b.phone.deviceId, held: [], shown },
+      });
+      assert.deepEqual(ack.gone, [], 'the phone and daemon agree on the alarms that rang');
     }
   };
   for (const [i, day] of days.entries()) {
@@ -153,6 +162,7 @@ export async function simulate(t: TestContext, scripted: boolean) {
     }
     // The phone obtained its schedule before going offline. No new sync until reconnection.
     down = i === offline;
+    if (i === offline + 1) await collect();
     await until(at(day, 8));
     if (hours !== undefined) {
       await until(at(day, 9));
@@ -199,11 +209,23 @@ export async function simulate(t: TestContext, scripted: boolean) {
         reminders.filter((r) => r.when.startsWith(day.toString())).map((r) => r.at),
         'only pre-scheduled phone alarms while disconnected',
       );
-      assert.equal(
-        lab.pushes.sent.slice(sent).filter((p) => p.kind === 'reminder').length,
-        0,
-        'no duplicate push while held',
+      // FakePushes records gate offers, before the sender checks the device's held list.
+      // Each offer must back exactly one local alarm. A second offer or an immediate push fails.
+      const cards = new Map(
+        b.cards('reminder').map((c) => ['card:' + c.id, c.body as unknown as ReminderCard]),
       );
+      const backed = lab.pushes.sent
+        .slice(sent)
+        .filter((p) => p.kind === 'reminder')
+        .map(({ subject }) => {
+          const body = cards.get(subject) ?? assert.fail(subject);
+          assert.ok(
+            b.port('heldFirings').speaks(b.phone.deviceId, body),
+            'unexpected immediate push for ' + body.text,
+          );
+          return body.firingId;
+        });
+      assert.deepEqual(backed.sort(), [...phone.keys()].sort(), 'one backup per local alarm');
     } else await collect();
     costs.push(spent() - before);
     notices.push(spoken + lab.pushes.sent.slice(sent).filter((p) => p.kind !== 'reminder').length);

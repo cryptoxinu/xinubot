@@ -9,9 +9,10 @@ import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
+import { runsFor, sharesOf } from '../../live/skills/share.ts';
 import { keptSetLoad } from '../../live/skills/set.ts';
 import { MEANINGS } from '../../src/tasks/meanings.ts';
-import { LIVE, capOf, estimate, ownerLoad, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
+import { LIVE, capOf, estimate, ownerLoad, planOf, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
   const clock = new FakeClock();
@@ -105,10 +106,23 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   ]);
   const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
   assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
-  // The kept set, at each provider alone, and at the two whose keys the owner has.
-  const kept = estimate(await keptSetLoad());
-  const [first, second] = kept.map((e) => e.dollars ?? 9);
-  assert.ok((first ?? 9) > 1 && (first ?? 9) + (second ?? 9) < 5, JSON.stringify(kept));
+  // The kept set is priced per provider. The two together now exceed one job's $5 cap.
+  const kept = estimate(await keptSetLoad()).filter(
+    (e) => e.provider === 'anthropic' || e.provider === 'openai',
+  );
+  assert.equal(kept.length, 2);
+  assert.ok((kept.find((e) => e.provider === 'anthropic')?.dollars ?? 0) > 1);
+  const cap = 5;
+  const runs = runsFor(cap, kept, false) ?? assert.fail(JSON.stringify(kept));
+  const commands = planOf('skills-set', cap, kept).filter((line) => line.includes('gh workflow run'));
+  assert.equal(commands.length, runs.length);
+  for (const e of kept) {
+    assert.ok(e.dollars !== null && e.dollars > 0 && e.dollars <= cap * 0.8, JSON.stringify(e));
+    assert.equal(runs.filter((r) => r.only === 'all' || r.only === e.provider).length, 1);
+    if (runs.length > 1) assert.ok(commands.some((line) => line.endsWith('-f only=' + e.provider)));
+  }
+  if (kept.reduce((sum, e) => sum + (e.dollars ?? 0), 0) > cap)
+    assert.throws(() => sharesOf(cap, kept), /nothing was sent/);
   // The orders of L42e, and the cheap model that judges them.
   const [told] = estimate(toldLoad());
   assert.ok((told?.dollars ?? 9) > 0.5 && (told?.dollars ?? 9) < 5, String(told?.dollars));

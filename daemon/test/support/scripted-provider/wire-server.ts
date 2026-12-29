@@ -42,7 +42,7 @@ interface Format {
   read(b: Obj, path: string): Omit<Seen, 'provider' | 'key'>;
   catalogue(models: ScriptModel[]): JsonObject;
   /** The frames of an answer. */
-  open?(seen: Seen): Json[];
+  open?(seen: Seen, beats: readonly Beat[]): Json[];
   frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'breaks' | 'error' | 'raw' }>, at: State): Json[];
   close?: string;
   failure(e: ScriptError, status: number, words: Words): JsonObject;
@@ -97,7 +97,7 @@ const FORMATS: Record<Wire, Format> = {
       })),
       ...{ has_more: false, first_id: models[0]?.model ?? null, last_id: models.at(-1)?.model ?? null },
     }),
-    open: (seen) => [
+    open: (seen, beats) => [
       {
         type: 'message_start',
         message: {
@@ -109,7 +109,12 @@ const FORMATS: Record<Wire, Format> = {
             content: [],
             stop_reason: null,
           },
-          usage: { input_tokens: 1, output_tokens: 1 },
+          // A scripted silent turn cannot announce a token and then retract it. Raw fault frames
+          // keep the usual opening count so that contradictory usage can still be tested.
+          usage: {
+            input_tokens: 1,
+            output_tokens: beats.some((b) => b.type === 'end' && b.usage?.output === 0) ? 0 : 1,
+          },
         },
       },
     ],
@@ -122,6 +127,7 @@ const FORMATS: Record<Wire, Format> = {
       const delta = (d: Json): Json => ({ type: 'content_block_delta', index: at.n, delta: d });
       const stop = (): Json => ({ type: 'content_block_stop', index: at.n++ });
       if (b.type === 'text') {
+        if (b.chunks.length === 0) return [];
         const parts = b.chunks.map((text) => delta({ type: 'text_delta', text }));
         return [start({ type: 'text', text: '' }), ...parts, stop()];
       }
@@ -616,7 +622,7 @@ export async function wireServer(
       if (res.headersSent) return;
       res.writeHead(200, { 'content-type': 'text/event-stream', ...server.headers });
       res.flushHeaders();
-      send(format.open?.(seen) ?? []);
+      send(format.open?.(seen, beats) ?? []);
     };
     const at: State = { n: 0, items: [], calls: 0 };
     for (const b of beats) {
