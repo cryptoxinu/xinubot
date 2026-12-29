@@ -70,6 +70,27 @@ test('entities.merge: the owner joins two, and parts them again', async (t) => {
   );
 });
 
+test('entities.former: only the former name offered on the record seen can be taken', async (t) => {
+  const { x, make } = await entitiesStart(t);
+  const id = make('Nora Lind', ['lind@post.example']);
+  const handles = ['other@post.example'];
+  const from = make('Nora Falk', handles);
+  make('Nora Falk', ['falk@post.example']);
+  const merged = await post(x, 'merge', id, { from });
+  const seen = [{ entityId: id, state: merged['state'] as string }];
+  const parts = await x.route('GET /entities/{id}/parts', {
+    params: { id },
+    query: { handles: JSON.stringify(handles) },
+  });
+  const picked = parts['picked'] as JsonObject;
+  assert.deepEqual([picked['name'], picked['formerName']], [handles[0], 'Nora Falk']);
+  const useFormerName = 'Nora Falk';
+  await assert.rejects(post(x, 'split', id, { handles, useFormerName }), codeIs('invalid_argument'));
+  await assert.rejects(post(x, 'split', id, { handles, seen, useFormerName: 'Someone' }), codeIs('conflict'));
+  const saved = await post(x, 'split', id, { handles, seen, useFormerName });
+  assert.deepEqual([saved['entityId'], saved['name'], saved['nameFrom']], [from, useFormerName, 'owner']);
+});
+
 test('entities.merge: somebody of the other space is not there, and nothing of them is told', async (t) => {
   const { x, make } = await entitiesStart(t);
   const a = make('Anna Lee', ['anna@post.example']);

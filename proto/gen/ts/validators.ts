@@ -123457,7 +123457,7 @@ return errors === 0;
 }
 
 const checkEntityPart = validate2907;
-const schema997 = {"type":"object","additionalProperties":false,"required":["name","audience","audienceConfirmed","voicePin","handles"],"properties":{"entityId":{"$ref":"#/$defs/EntityId"},"name":{"type":"string"},"audience":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"audienceConfirmed":{"type":"boolean"},"voicePin":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"handles":{"type":"array","items":{"$ref":"#/$defs/EntityHandle"}},"isUnsure":{"type":"boolean"}}};
+const schema997 = {"type":"object","additionalProperties":false,"required":["name","audience","audienceConfirmed","voicePin","handles"],"properties":{"entityId":{"$ref":"#/$defs/EntityId"},"name":{"type":"string"},"formerName":{"type":"string"},"audience":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"audienceConfirmed":{"type":"boolean"},"voicePin":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"handles":{"type":"array","items":{"$ref":"#/$defs/EntityHandle"}},"isUnsure":{"type":"boolean"}}};
 
 function validate2907(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -123472,7 +123472,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((((key0 === "entityId") || (key0 === "name")) || (key0 === "audience")) || (key0 === "audienceConfirmed")) || (key0 === "voicePin")) || (key0 === "handles")) || (key0 === "isUnsure"))){
+if(!((((((((key0 === "entityId") || (key0 === "name")) || (key0 === "formerName")) || (key0 === "audience")) || (key0 === "audienceConfirmed")) || (key0 === "voicePin")) || (key0 === "handles")) || (key0 === "isUnsure"))){
 validate2907.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -123503,21 +123503,33 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.audience !== undefined){
-let data2 = data.audience;
+if(data.formerName !== undefined){
 const _errs5 = errors;
-const _errs6 = errors;
-let valid1 = false;
+if(typeof data.formerName !== "string"){
+validate2907.errors = [{instancePath:instancePath+"/formerName",schemaPath:"#/properties/formerName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.audience !== undefined){
+let data3 = data.audience;
 const _errs7 = errors;
-if(!(validate65(data2, {instancePath:instancePath+"/audience",parentData:data,parentDataProperty:"audience",rootData}))){
+const _errs8 = errors;
+let valid1 = false;
+const _errs9 = errors;
+if(!(validate65(data3, {instancePath:instancePath+"/audience",parentData:data,parentDataProperty:"audience",rootData}))){
 vErrors = vErrors === null ? validate65.errors : vErrors.concat(validate65.errors);
 errors = vErrors.length;
 }
-var _valid0 = _errs7 === errors;
+var _valid0 = _errs9 === errors;
 valid1 = valid1 || _valid0;
 if(!valid1){
-const _errs8 = errors;
-if(data2 !== null){
+const _errs10 = errors;
+if(data3 !== null){
 const err0 = {instancePath:instancePath+"/audience",schemaPath:"#/properties/audience/anyOf/1/type",keyword:"type",params:{type: "null"},message:"must be null"};
 if(vErrors === null){
 vErrors = [err0];
@@ -123527,7 +123539,7 @@ vErrors.push(err0);
 }
 errors++;
 }
-var _valid0 = _errs8 === errors;
+var _valid0 = _errs10 === errors;
 valid1 = valid1 || _valid0;
 }
 if(!valid1){
@@ -123543,49 +123555,49 @@ validate2907.errors = vErrors;
 return false;
 }
 else {
-errors = _errs6;
+errors = _errs8;
 if(vErrors !== null){
-if(_errs6){
-vErrors.length = _errs6;
+if(_errs8){
+vErrors.length = _errs8;
 }
 else {
 vErrors = null;
 }
 }
 }
-var valid0 = _errs5 === errors;
+var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.audienceConfirmed !== undefined){
-const _errs10 = errors;
+const _errs12 = errors;
 if(typeof data.audienceConfirmed !== "boolean"){
 validate2907.errors = [{instancePath:instancePath+"/audienceConfirmed",schemaPath:"#/properties/audienceConfirmed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
-var valid0 = _errs10 === errors;
+var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.voicePin !== undefined){
-let data4 = data.voicePin;
-const _errs12 = errors;
-const _errs13 = errors;
-let valid2 = false;
+let data5 = data.voicePin;
 const _errs14 = errors;
-if(!(validate65(data4, {instancePath:instancePath+"/voicePin",parentData:data,parentDataProperty:"voicePin",rootData}))){
+const _errs15 = errors;
+let valid2 = false;
+const _errs16 = errors;
+if(!(validate65(data5, {instancePath:instancePath+"/voicePin",parentData:data,parentDataProperty:"voicePin",rootData}))){
 vErrors = vErrors === null ? validate65.errors : vErrors.concat(validate65.errors);
 errors = vErrors.length;
 }
-var _valid1 = _errs14 === errors;
+var _valid1 = _errs16 === errors;
 valid2 = valid2 || _valid1;
 if(!valid2){
-const _errs15 = errors;
-if(data4 !== null){
+const _errs17 = errors;
+if(data5 !== null){
 const err2 = {instancePath:instancePath+"/voicePin",schemaPath:"#/properties/voicePin/anyOf/1/type",keyword:"type",params:{type: "null"},message:"must be null"};
 if(vErrors === null){
 vErrors = [err2];
@@ -123595,7 +123607,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-var _valid1 = _errs15 === errors;
+var _valid1 = _errs17 === errors;
 valid2 = valid2 || _valid1;
 }
 if(!valid2){
@@ -123611,36 +123623,36 @@ validate2907.errors = vErrors;
 return false;
 }
 else {
-errors = _errs13;
+errors = _errs15;
 if(vErrors !== null){
-if(_errs13){
-vErrors.length = _errs13;
+if(_errs15){
+vErrors.length = _errs15;
 }
 else {
 vErrors = null;
 }
 }
 }
-var valid0 = _errs12 === errors;
+var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.handles !== undefined){
-let data5 = data.handles;
-const _errs17 = errors;
-if(errors === _errs17){
-if(Array.isArray(data5)){
-var valid3 = true;
-const len0 = data5.length;
-for(let i0=0; i0<len0; i0++){
+let data6 = data.handles;
 const _errs19 = errors;
-if(!(validate2885(data5[i0], {instancePath:instancePath+"/handles/" + i0,parentData:data5,parentDataProperty:i0,rootData}))){
+if(errors === _errs19){
+if(Array.isArray(data6)){
+var valid3 = true;
+const len0 = data6.length;
+for(let i0=0; i0<len0; i0++){
+const _errs21 = errors;
+if(!(validate2885(data6[i0], {instancePath:instancePath+"/handles/" + i0,parentData:data6,parentDataProperty:i0,rootData}))){
 vErrors = vErrors === null ? validate2885.errors : vErrors.concat(validate2885.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs19 === errors;
+var valid3 = _errs21 === errors;
 if(!valid3){
 break;
 }
@@ -123651,22 +123663,23 @@ validate2907.errors = [{instancePath:instancePath+"/handles",schemaPath:"#/prope
 return false;
 }
 }
-var valid0 = _errs17 === errors;
+var valid0 = _errs19 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.isUnsure !== undefined){
-const _errs20 = errors;
+const _errs22 = errors;
 if(typeof data.isUnsure !== "boolean"){
 validate2907.errors = [{instancePath:instancePath+"/isUnsure",schemaPath:"#/properties/isUnsure/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
-var valid0 = _errs20 === errors;
+var valid0 = _errs22 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -123836,7 +123849,7 @@ return errors === 0;
 }
 
 const checkEntitySplitRequest = validate2919;
-const schema1000 = {"type":"object","additionalProperties":false,"required":["clientOpId","handles"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"handles":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":100},"seen":{"$ref":"#/$defs/EntitiesSeen"}}};
+const schema1000 = {"type":"object","additionalProperties":false,"required":["clientOpId","handles"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"handles":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":100},"seen":{"$ref":"#/$defs/EntitiesSeen"},"useFormerName":{"type":"string","maxLength":8192}}};
 
 function validate2919(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -123851,7 +123864,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "clientOpId") || (key0 === "handles")) || (key0 === "seen"))){
+if(!((((key0 === "clientOpId") || (key0 === "handles")) || (key0 === "seen")) || (key0 === "useFormerName"))){
 validate2919.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -123925,6 +123938,28 @@ var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.useFormerName !== undefined){
+let data4 = data.useFormerName;
+const _errs8 = errors;
+if(errors === _errs8){
+if(typeof data4 === "string"){
+if(data4.length > 8192){
+validate2919.errors = [{instancePath:instancePath+"/useFormerName",schemaPath:"#/properties/useFormerName/maxLength",keyword:"maxLength",params:{limit: 8192},message:"must NOT have more than 8192 characters"}];
+return false;
+}
+}
+else {
+validate2919.errors = [{instancePath:instancePath+"/useFormerName",schemaPath:"#/properties/useFormerName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

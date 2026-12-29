@@ -23,6 +23,7 @@ import {
 import {
   type Entry,
   type KnownHandle,
+  accountsOf,
   cardRef,
   cardsOf,
   entriesIn,
@@ -84,6 +85,7 @@ export interface Person {
 /** Somebody as they would be after a split. */
 export interface PersonPart extends Omit<Person, 'entityId' | 'handles'> {
   handles: SourcedHandle[];
+  formerName?: string;
   /** Null: there is no record of them yet. */
   entityId: string | null;
   /** Nobody wrote down what they were before a join of long ago, so this is what holds of all of them now. */
@@ -161,7 +163,7 @@ export interface People {
    * that were not picked where the owner picked those of the one at hand. Somebody of them who has no address any more is
    * picked by their id.
    */
-  split(t: Tx, entityId: string, handles: Handle[]): Person;
+  split(t: Tx, entityId: string, handles: Handle[], useFormerName?: string): Person;
   /** What `split` would make of them, and it changes nothing. */
   parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart };
   /** All that a join, a split and what the owner reads before it go by, as a text that is another one after any change. */
@@ -676,12 +678,19 @@ export class StoredPeople implements People {
   }
 
   parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart } {
-    const { stays, goes, isTurned } = this.#parted(this.#group(r, entityId), handles);
-    return isTurned
-      ? { picked: partIn(stays), rest: partIn(goes) }
-      : { picked: partIn(goes), rest: partIn(stays) };
+    const { stays, goes, isTurned, formerName } = this.#parted(r, this.#row(r, entityId), handles);
+    const other = partIn(goes);
+    if (formerName !== undefined) other.formerName = formerName;
+    const here = partIn(stays);
+    return isTurned ? { picked: here, rest: other } : { picked: other, rest: here };
   }
-  #parted(g: Group, handles: readonly Handle[]): Parts {
+  #parted(
+    r: Reader,
+    row: Row,
+    handles: readonly Handle[],
+    useFormerName?: string,
+  ): Parts & { formerName?: string } {
+    const g = groupOf(r, row);
     const { entries } = wholeOf(g);
     const picked = entries.filter((h) => isAmong(handles, h));
     const bare = bareOf(g).map((x) => x.id);
@@ -692,13 +701,37 @@ export class StoredPeople implements People {
       throw new XinuError('invalid_argument', 'give some of the addresses of this person, and not all', {
         field: 'handles',
       });
-    return partedOf(g, picked, named);
+    const parts = partedOf(g, picked, named);
+    // Old transfers kept a copy of the previous holder's name. A manual join can look just the same.
+    const other = wholeOf(parts.goes);
+    const [first] = other.entries;
+    const key = nameKey(other.name);
+    const inUse =
+      other.id !== '' &&
+      first !== undefined &&
+      !calledBy(other, other.entries).isAddress &&
+      r
+        .prepare(
+          "SELECT name FROM entities WHERE space = ? AND kind = 'person' AND merged_into IS NULL AND id <> ?",
+        )
+        .all([String(row['space']), headOf(g).id])
+        .some((x) => nameKey(String(x['name'])) === key);
+    if (useFormerName !== undefined && (!inUse || useFormerName !== other.name))
+      throw new XinuError('conflict', 'the former name changed since it was shown');
+    if (!inUse) return parts;
+    const all = parts.goes.all.map((x) => {
+      if (nameKey(x.name) !== key) return x;
+      return useFormerName === undefined
+        ? { ...x, name: x.entries[0]?.value ?? first.value }
+        : { ...x, name: useFormerName, origin: 'owner' as const, beforeCard: null };
+    });
+    return { ...parts, goes: { ...parts.goes, all }, formerName: other.name };
   }
 
-  split(t: Tx, entityId: string, handles: Handle[]): Person {
+  split(t: Tx, entityId: string, handles: Handle[], useFormerName?: string): Person {
     const row = this.#row(t, entityId);
     const [space, id] = [String(row['space']), String(row['id'])];
-    const { stays, goes } = this.#parted(groupOf(t, row), handles);
+    const { stays, goes, formerName } = this.#parted(t, row, handles, useFormerName);
     keep(t, stays);
     const one = headOf(goes);
     const otherId = one.id === '' ? this.#add(t, space, one).entityId : one.id;
@@ -707,7 +740,15 @@ export class StoredPeople implements People {
       t,
       {
         ...{ op: 'people_split', target: id, origin: 'owner' as const },
-        after: JSON.stringify({ other: otherId }),
+        after: JSON.stringify({
+          other: otherId,
+          ...(formerName === undefined
+            ? {}
+            : {
+                formerName,
+                sources: accountsOf(wholeOf(goes).entries).map((account) => `${account}/`),
+              }),
+        }),
       },
       this.#p.clock.now(),
     );

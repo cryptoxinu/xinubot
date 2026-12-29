@@ -5460,15 +5460,17 @@ public struct EntityPartsQuery: Codable, Sendable, Equatable {
 public struct EntityPart: Codable, Sendable, Equatable {
   public var entityId: EntityId?
   public var name: String
+  public var formerName: String?
   public var audience: Nullable<Slug>
   public var audienceConfirmed: Bool
   public var voicePin: Nullable<Slug>
   public var handles: [EntityHandle]
   public var isUnsure: Bool?
 
-  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
+  public init(entityId: EntityId? = nil, name: String, formerName: String? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
     self.entityId = entityId
     self.name = name
+    self.formerName = formerName
     self.audience = audience
     self.audienceConfirmed = audienceConfirmed
     self.voicePin = voicePin
@@ -5530,11 +5532,13 @@ public struct EntitySplitRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var handles: [String]
   public var seen: EntitiesSeen?
+  public var useFormerName: String?
 
-  public init(clientOpId: ClientOpId, handles: [String], seen: EntitiesSeen? = nil) {
+  public init(clientOpId: ClientOpId, handles: [String], seen: EntitiesSeen? = nil, useFormerName: String? = nil) {
     self.clientOpId = clientOpId
     self.handles = handles
     self.seen = seen
+    self.useFormerName = useFormerName
   }
 }
 
