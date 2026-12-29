@@ -71,7 +71,7 @@ export const textThreads = ({ clock, store, texts, mask }: VoiceParts): ThreadSo
       },
       newest: { id: newest.id, own: isOwn(newest), at: newest.at, text: wordsOf(newest, mask) },
       newestIncomingId: all.findLast((m) => !isOwn(m))?.id ?? null,
-      unanswered: unanswered(all, isOwn).map((m) => wordsOf(m, mask)),
+      unanswered: unanswered(all, isOwn).map((m) => ({ id: m.id, text: wordsOf(m, mask) })),
     };
   },
   waiting: (account: VoiceAccount, to: string[]): Promise<Waiting[]> =>

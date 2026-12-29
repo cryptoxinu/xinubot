@@ -76,8 +76,8 @@ export class TextSender implements Sender {
     const { reading, sending } = await this.#p.texts.state(this.#p.texts.row(target.account));
     if (reading !== 'ok') return 'permission_missing';
     switch (sending) {
-      case 'ok':
       // It goes once the Mac is unlocked (`waitsFor`).
+      case 'ok':
       case 'host_locked':
         return 'ok';
       // Given on the Mac, after which the same card can be signed. `switched_off` is the switch of the account.

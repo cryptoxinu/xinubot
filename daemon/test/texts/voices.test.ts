@@ -117,9 +117,9 @@ test('texts.waiting: what they wrote last and nobody answered, in each of their 
   await then(sms, 'Yes.', { sender: 'owner' });
   assert.deepEqual(await waits(NORA), []);
   await then(alone, 'Am I talking to a bot?');
-  await then(both, 'Kim asks.', { sender: KIM });
+  const question = await then(both, 'Kim asks.', { sender: KIM });
   await then(others, 'Nora asks them all.');
-  await then(sms, 'Hello? The verification code is 482913.');
+  const code = await then(sms, 'Hello? The verification code is 482913.');
   const mine = await waits(NORA);
   assert.deepEqual(mine.slice(0, 2), [
     ['Am I talking to a bot?', alone.chat, null],
@@ -138,7 +138,12 @@ test('texts.waiting: what they wrote last and nobody answered, in each of their 
     ],
   );
   assert.deepEqual(await waits(LEE), []);
-  assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, ['Kim asks.']);
+  assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, [
+    { id: question.id, text: 'Kim asks.' },
+  ]);
+  assert.deepEqual((await threads.excerpt(threadOf(x, sms.chat), 100)).unanswered, [
+    { id: code.id, text: x.mask(code.text).text },
+  ]);
   await then(both, 'It is me.', { sender: 'owner' });
   assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, []);
   // Nobody may think that nothing waits when it could not be read.
