@@ -100,10 +100,7 @@ test('attention.single_path: nothing outside the folder of the sender sends a pu
 test('attention: a draft that comes to wait for the owner’s word on who writes is told of then, and once', async (t) => {
   let waits = false;
   const x = await pushLab(t, {
-    wire: (h) =>
-      h.extend('attention', (a) =>
-        a.install((i, level) => (i.kind === 'draft' && waits ? { as: 'send', level } : { as: 'card' })),
-      ),
+    gate: (i, level) => (i.kind === 'draft' && waits ? { as: 'send', level } : { as: 'card' }),
   });
   const threadId = x.g.thread();
   const body = sample<DraftCard>('DraftCard');
