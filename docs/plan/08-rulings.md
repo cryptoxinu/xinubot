@@ -7891,18 +7891,21 @@ L42e builds and measures it; every lane holds it.
    owner's Send sends an answer there, and the card quotes the question. The question is a card of its own, one for each
    conversation, and an urgent notice that can be answered on a locked phone once it is unlocked. What the owner types
    there is sent to who asked, in the conversation where they asked, word for word and with no signature block, after the
-   usual time to undo. That answer needs no signature, because a notice cannot sign: the action is authorised by
-   `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
-   that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
-   It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
-   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
-   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
-   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
-   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
-   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
-   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
-   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
-   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
+   usual time to undo. Of several people in a mail thread it goes to the writer of that mail alone, also when they got
+   only a copy or the draft goes to somebody else, and the card names them. That answer needs no signature, because a
+   notice cannot sign: the action is authorised by `answer:<card>`, and in the last moment before it leaves, the policy
+   checks that the words are those on the card, that a phone or Mac of the owner gave them, that they go to that
+   conversation, and that the card has sent nothing yet. It passes only the rules that want the owner to see who gets a
+   message; every other rule keeps it on its card, and the owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in
+   the time to undo keeps it as well, and they are told at once. "Take over" keeps every draft of a bot in that
+   conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits, for as
+   long as one does; each further message, and one whose asker gets nothing from it, tells it by its own card, at any
+   hour. Once the owner has answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its
+   conversation is read again, and it goes once (`release`): at once after an answer through Xinu Bot, else within 5
+   minutes. One that a rule keeps, that says nothing new to what was written since, or that has waited for 24 hours stays
+   on its card, and the owner is told once (`draft_not_sent`). One that waits holds no other draft. The question is read
+   in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -10858,6 +10861,38 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
+
+1. **Only their own acts teach**: an answer on a card, a signature, a press on Undo, a send, from a device in their hand. No
+   text by others does, no act of a bot alone, and nothing in a chat that is private to a device. No model reads anything
+   for it. What they did on an old phone holds when it is put away, and ends when it is removed as lost.
+2. **A way is worked out, not stored.** Code reads the rows that hold the acts of the last 180 days each time. So a purge, a
+   forgetting, a device that was not theirs and a restore need no second place to reach, and new acts change or end a way
+   by themselves. Only what no row holds is kept beside: that Undo was pressed, what the owner said of a way or an area,
+   what a run was given, how fast a past mail was answered, whether an answer is everyday. Those are ids, codes and
+   numbers.
+3. **What they say of it is a fact of theirs** in memory, under the key of the way, and wins over what the acts show.
+4. **The keys are a fixed list in code**: times, lengths, days, prices, answers to a person, the length of messages, what is
+   said yes or no to. Nothing can be concluded about health, beliefs or the like, as there is no key for it.
+5. **Thin evidence says nothing.** Evidence that goes two ways leads to one question, once for each key.
+
+**R-696. A learned way never gives a right (L98).**
+
+1. What is sent, paid, deleted, signed or shown to others stays with the policy engine and the owner's signatures. Nothing in
+   `policy/` reads a way, and no card is left out for one.
+2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
+3. A way stays in its space, and one about a person comes up only in a task that names that person.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area. What is
+   removed or off reaches no run on any road: not as a way, not as an answer of before, not by a search of memory.
+5. An order stands above every way. A way fills in what the order leaves open; it never holds back what they ask for, and
+   nobody is sent to ask because nothing is known.
+6. **An answer goes to another bot only for a reason.** It is an option of its card and says nothing sensitive, or the
+   reading that a message gets anyway says in a field of its own that the owner's words are everyday and about the task. No
+   list of words decides that. In doubt, or without a reading, it stays with the bot that asked. "Only you" (R-291) and
+   what memory keeps for some bots win over everything. No standing order covers that such words go to somebody else.
+
+*Tests:* `ways.*`, `capture.on_cards`, `policy.owner_words`, `daemon.ways`, `daemon.ways_everyday`.
 
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.
