@@ -408,7 +408,7 @@ export class ProposalQueue implements Proposals {
       ...{ kind: 'proposal', threadId: String(card['thread_id']), createdBy: 'engine' },
       labels: JSON.parse(String(card['labels'])) as Labels,
       ...(card['run_id'] === null ? {} : { runId: String(card['run_id']) }),
-      body: { ...(JSON.parse(String(card['body'])) as JsonObject), proposalId: next },
+      body: { ...(JSON.parse(String(card['body'])) as ProposalCard), proposalId: next },
     });
   }
   /** The same under an id of its own. */

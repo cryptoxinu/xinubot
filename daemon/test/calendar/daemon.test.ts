@@ -511,7 +511,12 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   const { d, calendars, next } = x;
   assert.equal(await d.host.need('voices'), 'ready');
   await x.book('google', sam);
-  calendars.book(sam).people.push({ name: 'Kim Vale', mails: ['kim@firm.example'] });
+  calendars
+    .book(sam)
+    .people.push(
+      { name: 'Kim Vale', mails: ['kim@firm.example'] },
+      { name: 'Dana Reed', mails: ['dana@firm.example'] },
+    );
   const entityId = (): string => /ent_\w+/.exec(x.heard())?.[0] ?? '';
   next.push(
     () => use('contacts', 'search', { query: 'kim' }),
@@ -528,7 +533,7 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
     d.lines.slice(-8).join(''),
   );
   const kim = async (): Promise<JsonObject | undefined> =>
-    ((await d.phone.call('GET', '/entities?space=personal'))['people'] as JsonObject[])[0];
+    ((await d.phone.call('GET', '/entities?space=personal&q=kim'))['people'] as JsonObject[])[0];
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], [null, false]);
   const [asked, ...more] = (await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[];
   assert.deepEqual([asked?.['kind'], more], ['audience', []], x.heard());
@@ -536,7 +541,6 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   assert.deepEqual([(await kim())?.['audience'], (await kim())?.['audienceConfirmed']], ['friend', true]);
 
   // What the owner says themself needs no yes, and the question that is still open goes with it.
-  calendars.book(sam).people.push({ name: 'Dana Reed', mails: ['dana@firm.example'] });
   const suggests = (audience: string, more: JsonObject = {}) => {
     const ids = x.heard().match(/ent_\w+/g) ?? [];
     return use('contacts', 'set_audience_proposal', {
@@ -576,14 +580,15 @@ test('daemon.calendar_audience: a bot suggests who somebody is, and it holds onc
   await d.phone.answer(String(line?.['id']), { action: 'undo' });
   assert.deepEqual(await dana(), [null, false, 1]);
   const [again] = await open();
-  assert.notEqual(again?.['id'], before?.['id']);
+  const id = again?.['id'] as string;
+  assert.notEqual(id, before?.['id']);
   assert.equal(again?.['diff'], before?.['diff']);
   const cards = d.rows(
     "SELECT id FROM cards WHERE state = 'open' AND kind = 'proposal' AND body ->> 'proposalId' = ?",
-    String(again?.['id']),
+    id,
   );
   assert.equal(cards.length, 1);
-  await d.phone.change('POST', `/proposals/${again?.['id'] as string}/resolve`, { decision: 'accept' });
+  await d.phone.change('POST', `/proposals/${id}/resolve`, { decision: 'accept' });
   assert.deepEqual(await dana(), ['logistics', true, 0]);
 });
 
