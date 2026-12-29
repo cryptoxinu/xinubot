@@ -363,6 +363,100 @@ import XinuVerify
     #expect(it.workspace.signsOrdered)
   }
 
+  /// The composer earns the receipt and only an accepted routine earns the local approval.
+  @Test(arguments: ["once", "approved", "missing", "otherVersion", "otherDigest"])
+  func automaticTextsUseTheProvedMessageAndLocalRoutine(_ test: String) async throws {
+    let it = try await scene()
+    let workspace = it.workspace
+    let daemon = it.demo.daemon
+    let orders = workspace.textOrders
+    orders.signingEnabled = true
+    let thread = ThreadRecord(
+      id: Samples().thread, bot: "poppy", space: "personal", title: "Studio", sessionNo: 1,
+      labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+      createdAt: workspace.now().millis)
+    await daemon.turn { $0.script = nil }
+    await daemon.add(thread: thread)
+    try await eventually("the conversation is here") {
+      try await workspace.store.thread(thread.id, limit: 1).thread != nil
+    }
+    await openApp(it)
+    let once = test == "once"
+    let words =
+      once
+      ? "Text Ada, Kit and Jo separately that the studio opens at ten."
+      : "Every Friday text Ada, Kit and Jo separately that the studio opens at ten."
+    let composer = it.composer
+    await composer.load()
+    composer.text = words
+    try #require(await composer.send())
+    try await eventually("the Mac accepted the proved message") { orders.changes == 1 }
+    let message = try #require(await daemon.messages.first { $0.role == .owner })
+    let run = try #require(message.runId)
+    let ref = AutomationRef(bot: thread.bot, slug: "opening", version: 3, digest: sha256Hex("plan"))
+    if !once, test != "missing" {
+      var local = ref
+      if test == "otherVersion" { local.version -= 1 }
+      if test == "otherDigest" { local.digest = sha256Hex("other plan") }
+      let enable = OwnerAutomation(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", purpose: .enable, items: [local])
+      try #require(try await workspace.submit(.automation(enable), reason: "Enable the routine"))
+      #expect(orders.changes == 2)
+    }
+
+    let destinations = ["ada", "kit", "jo"].map {
+      TextWorkDestination(
+        account: "home", binding: 1, chat: "chat_\($0)", participants: ["\($0)@example.org"],
+        group: false)
+    }
+    let first = destinations[0]
+    let time = workspace.now().millis
+    let order = TextWorkOrder(
+      orderId: UUID().uuidString.lowercased(), workId: once ? run : ref.slug,
+      revision: once ? 1 : ref.version,
+      messageId: message.id, workDigest: once ? sha256Hex(words) : ref.digest,
+      scope: once ? .once : .routine, bot: thread.bot, space: thread.space,
+      account: first.account, binding: first.binding, chat: first.chat,
+      participants: first.participants, group: first.group, purpose: words,
+      perRun: destinations.count, perDay: destinations.count, issuedAt: time,
+      expiresAt: time + (once ? 60_000 : 180 * 86_400_000), epoch: await daemon.epoch,
+      deviceId: workspace.deviceId, destinations: destinations, timeZone: "America/New_York",
+      total: once ? destinations.count : nil, schedule: once ? nil : "Fridays at 8 am")
+    let card = TextWorkCard(ordered: true, order: order, state: .pending)
+    let signPath = "/text-orders/\(order.orderId)/sign"
+    await daemon.turn {
+      $0.beside = { _, path, _ in
+        switch path {
+        case "/text-orders": return try JSONEncoder().encode(TextWorkList(orders: [card]))
+        case signPath:
+          return try JSONEncoder().encode(TextWorkResult(active: true))
+        default: return nil
+        }
+      }
+    }
+    let before = it.faces()
+    let signatures = it.demo.vault.state.withLock { $0.signedByLook }
+    let reader = signer(it)
+    reader.takeTexts()
+    reader.takeTexts()
+    await reader.settled()
+    let posts = await daemon.seen.filter { $0.method == "POST" && $0.path == signPath }
+    let allowed = once || test == "approved"
+    #expect(it.faces() == before && it.stage.signing == nil)
+    #expect(it.demo.vault.state.withLock { $0.signedByLook } == signatures + (allowed ? 1 : 0))
+    #expect(posts.count == (allowed ? 1 : 0))
+    if allowed {
+      let post = try #require(posts.first)
+      let signed = try JSONDecoder().decode(SignTextWork.self, from: post.body).signed
+      let key = try #require(try it.demo.vault.signers(workspace.keys).approval).publicKey
+      let canonical = try canonicalJson(order)
+      #expect(signed.body == canonical)
+      #expect(verifySignature(canonical, signed.signature, key))
+    } else {
+      #expect(orders.needsReview(card) && orders.interrupted.isEmpty)
+    }
+  }
+
   @Test(arguments: [true, false])
   func aPendingOrderAfterRestartUsesOneSheetForAllRecipientsAndTimes(changed: Bool) async throws {
     let it = try await scene()
