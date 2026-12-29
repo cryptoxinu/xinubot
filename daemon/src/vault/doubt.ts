@@ -223,7 +223,7 @@ export function givenBehind(
   if (way >= 0 && (way === to || isAnd(list[way + 1]) || /,$/.test(list[way]!.text)))
     return way === to ? null : afterObject(list, way + 1, to);
   // A search or a form can also be the object of the order.
-  if (isOrder && /^(?:type|put|enter|fill|use)$/.test(by)) {
+  if (isAsked && /^(?:type|put|enter|fill|use)$/.test(by)) {
     const target = list.findIndex(
       (t, n) => n >= i && n < to && INTO.test(bare(t.text)) && ARTICLE.test(wordAt(n + 1)),
     );

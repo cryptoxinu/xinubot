@@ -203,6 +203,10 @@ test('hold: an order behind the site where somebody signs in goes on whole', () 
   // The value waits, and the order behind it goes on.
   const both = back('sign in to shop.example.com for me with marigold and check my orders', []);
   assert.deepEqual(both, ['marigold']);
+  assert.deepEqual(
+    back('sign in to shop.example.com and type hello into the search box and use the password marigold', []),
+    ['marigold'],
+  );
 });
 
 test('hold: the site where somebody signs in is told, and nothing that stands behind or in it', () => {
