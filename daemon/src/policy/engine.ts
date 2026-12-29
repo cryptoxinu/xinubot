@@ -198,7 +198,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const read = this.#o.readOwner();
     if (read === null) return rules;
     try {
-      const own = await this.#readOnce(read, question, p);
+      const own = await this.#readOnce(read, question, p, keys);
       if (own === null || own === 'which') return rules;
       const isOrdered = own !== 'not' && question.said.some((m) => m.isHere && m.id === own.message);
       return isOrdered ? rules : null;

@@ -132,10 +132,13 @@ export interface PolicyTest {
   child(of: string): string;
   /**
    * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
-   * `words`: what the owner typed to begin it. `proof`: how it was shown that they did, as `messages.proof` has it.
+   * `words`: what the owner typed to begin it, or their message as it is kept. `proof`: how it was shown that they did, as `messages.proof` has it.
    */
   atWork(
-    o?: { thread?: string; device?: string; words?: string; proof?: string } & Record<string, SqlValue>,
+    o?: { thread?: string; device?: string; words?: string | MessageBlock[]; proof?: string } & Record<
+      string,
+      SqlValue | MessageBlock[]
+    >,
   ): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
@@ -382,11 +385,14 @@ export async function policyStart(
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
             ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
-            blocks: typed(words),
+            blocks: typeof words === 'string' ? typed(words) : words,
             ...(proof === undefined ? {} : { proof }),
           });
           for (const [column, value] of Object.entries(set))
-            t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([value ?? null, made.runId]);
+            t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([
+              (value as SqlValue | undefined) ?? null,
+              made.runId,
+            ]);
           return made;
         });
         engine().notify(thread);

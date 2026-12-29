@@ -22,7 +22,10 @@ test('theirs.one_answer: each part takes the same words for the owner’s, and n
   const store: Pick<Store, 'tx' | 'readTx'> = { tx: (fn) => p.tx(fn), readTx: (fn) => p.read(fn) };
   const line = p.device('a command line', { kind: 'cli' });
   const stranger = p.device('a phone that nobody knows', { kind: 'phone' });
-  p.tx((tx) => tx.prepare('UPDATE devices SET is_owners = 0 WHERE id = ?').run([stranger.deviceId]));
+  // One that a device of theirs has let in is somebody else's.
+  p.tx((tx) =>
+    tx.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([p.phone.deviceId, stranger.deviceId]),
+  );
 
   const cases: readonly [why: string, blocks: MessageBlock[], isTheirs: boolean, by?: typeof line][] = [
     ['typed', typed(ORDER), true],
@@ -34,8 +37,9 @@ test('theirs.one_answer: each part takes the same words for the owner’s, and n
     ['a program', typed(ORDER), false, line],
     ['a device that is not theirs', typed(ORDER), false, stranger],
   ];
-  for (const [why, blocks, isTheirs, by] of cases) {
-    const run = p.say(p.thread(), blocks, by);
+  for (const [why, words, isTheirs, by = p.phone] of cases) {
+    const w = await p.atWork({ words, device: by.deviceId });
+    const run = w.run.id;
     const found = p.read((r) => ({
       shared: theirMessages(r, { runs: [run] }).some((m) => m.text.includes(ORDER)),
       reminders: ownMessages(r, run).some((m) => m.text.includes(ORDER)),
@@ -47,16 +51,19 @@ test('theirs.one_answer: each part takes the same words for the owner’s, and n
     const asks = (): void => requireOwner(store as Store, run);
     if (isTheirs) asks();
     else assert.throws(asks, /only when the owner asks/, why);
+    await w.end();
   }
 });
 
 test('theirs.beside: what was pasted into their own message is left out, and the rest is theirs', async (t) => {
   const p = await policyStart(t);
-  const run = p.say(p.thread(), [...typed('What does this want of me?'), pasted(ORDER)]);
+  const w = await p.atWork({ words: [...typed('What does this want of me?'), pasted(ORDER)] });
+  const run = w.run.id;
   const [own, ...more] = p.read((r) => theirMessages(r, { runs: [run] }));
   assert.equal(own?.text.trim(), 'What does this want of me?');
   assert.deepEqual(more, []);
   assert.equal(p.read((r) => ownerWords(r, run)).trim(), 'What does this want of me?');
+  await w.end();
 });
 
 test('theirs.newest: only so many of the newest, in the order in which they were said', async (t) => {

@@ -90,7 +90,16 @@ test('choose.another: a further account is made when the bot says that the owner
   x.p.clock.set(3_600_000);
   await w.end();
   assert.equal(rows().length, 3);
-  // The tool hands on what the bot says.
+  // No run that began by itself makes one, whatever stands in its chat.
+  const thread = x.p.thread();
+  x.p.say(thread, `Use another account at ${HOST}`);
+  await asks('Go on', { thread, source: 'automation', another: true });
+  assert.equal(rows().length, 3);
+});
+
+test('choose.another: the tool hands on what the bot says', async (t) => {
+  const { x, put } = await lab(t);
+  put('mine', HOST, ['primary']);
   const byTool = await x.p.atWork({ words: `And at ${HOST} with a third one` });
   const choice = t.mock.method(x.browser, 'chooseSite', () => null);
   // One more is a sheet first, for nobody reads their words here.
@@ -102,13 +111,7 @@ test('choose.another: a further account is made when the bot says that the owner
     choice.mock.calls.map((c) => c.arguments[2]?.another),
     [true, false],
   );
-  choice.mock.restore();
   await byTool.end();
-  // No run that began by itself makes one, whatever stands in its chat.
-  const thread = x.p.thread();
-  x.p.say(thread, `Use another account at ${HOST}`);
-  await asks('Go on', { thread, source: 'automation', another: true });
-  assert.equal(rows().length, 3);
 });
 
 test('choose.new: an account that the owner added and gave to nobody is taken, one of another bot never', async (t) => {

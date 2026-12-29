@@ -203,6 +203,10 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
       return answer(call(risk('credential_release')));
     },
+    'sign_in.sign_out': ({ answer }) => (
+      assert.equal(isOn('sign_in', 'sign_out'), false),
+      answer(other({ operation: 'sign_out', target: { path: '/login' } }))
+    ),
     outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
     async earlier_copy({ p, w }) {
       const to = send(mail(p.mail), 'Hello', { draftHolds: true });

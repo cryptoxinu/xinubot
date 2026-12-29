@@ -32,7 +32,9 @@ export const told: Part = {
       });
     });
     const thread = await w.thread();
-    await w.ask(thread, ORDERS);
+    // Nobody reads their words while the lock is off, so the first time is one card.
+    await w.ask(thread, ORDERS, 'needs_owner');
+    await w.decide(thread, 'once');
     assert.equal(notices(w), 1, 'the owner is not told of it');
     return { thread };
   },

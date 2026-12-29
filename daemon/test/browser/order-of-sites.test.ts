@@ -86,14 +86,7 @@ async function lab(t: TestContext) {
     o: { labels?: typeof BOTH; proof?: string | null; runOf?: Record<string, string> } = {},
   ): Promise<Decision> => {
     const { labels = NO_LABELS, proof = OPEN, runOf = {} } = o;
-    const text = typeof words === 'string' ? words : 'Go on';
-    const w = await x.p.atWork({ words: text, mode: 'ask', ...(proof === null ? {} : { proof }), ...runOf });
-    if (typeof words !== 'string')
-      x.p.tx((q) =>
-        q
-          .prepare("UPDATE messages SET blocks = ? WHERE run_id = ? AND role = 'owner'")
-          .run([...[JSON.stringify(words), w.run.id]]),
-      );
+    const w = await x.p.atWork({ words, mode: 'ask', ...(proof === null ? {} : { proof }), ...runOf });
     model.says = says;
     const d = await x.p.judge(w.ctx, await callOf(w.run.id, act, origin), { labels });
     await w.end();

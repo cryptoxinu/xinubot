@@ -521,9 +521,9 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     assert.ok(card !== undefined && more.length === 0);
     assert.match(JSON.stringify(card.body), new RegExp(HOST));
     x.p.item('thing_setting', `browser.account.${account}`, ['primary']);
-    const allowed = await automated(thread);
-    assert.match(outlineOf(await read(allowed)), /Your prices/);
-    await allowed.end();
+    const listed = await automated(thread);
+    assert.match(outlineOf(await read(listed)), /Your prices/);
+    await listed.end();
     x.p.item('thing_setting', `browser.account.${account}`, null);
 
     // Any program can write as a command line, and what a tap on a view says are the words of a program.

@@ -102,7 +102,17 @@ for (const name of ['openai', 'google'] as const)
       { bytes: photo.bytes, name: 'beach.png' },
       { bytes: other.bytes, name: 'dog.png' },
     ];
-    await d.shows(await d.thread(), 'Change the photo of the beach so that the sky is pink.', ...files);
+    const run = await d.sends(
+      await d.thread(),
+      'Change the photo of the beach so that the sky is pink.',
+      ...files,
+    );
+    // A photo is a file from outside, and nobody reads their words while the lock is off: one card, and nothing left yet.
+    assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
+    assert.equal(p.orders.length, 0);
+    await d.approve();
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual(d.script.faults, []);
 
     assert.equal(p.orders.length, 1);
     const body = JSON.stringify(p.orders[0]?.body);

@@ -6,7 +6,7 @@ import type { OpenTab } from '../../browser/tabs.ts';
 import { nameOf } from '../../browser/their-sites.ts';
 import type { SignInFailure, SignInResult } from '../../browser/types.ts';
 import type { SignInOf } from '../../credentials/rows.ts';
-import { XinuError } from '../../errors.ts';
+import { XinuError, withMore } from '../../errors.ts';
 import { NEEDS_CHROME, NO_SITES } from '../browser/not-yet.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { NONE } from '../labels.ts';
@@ -76,7 +76,15 @@ export function signInTool(p: SignInParts): Tool {
     }
     if (open !== undefined) await browser.drop(open);
     await browser.doorOver(account, signal);
-    const tab = await browser.take({ runId, space, as: { account }, signingIn: true }, { signal });
+    // Until a way of code has the login, no more than a page was opened, and a failure says that nothing was done.
+    let isBare = true;
+    const failed = (e: unknown): unknown =>
+      isBare && e instanceof XinuError ? withMore(e, { applied: false }) : e;
+    const tab = await browser
+      .take({ runId, space, as: { account }, signingIn: true }, { signal })
+      .catch((e: unknown) => {
+        throw failed(e);
+      });
     try {
       if (await browser.isSignedIn(tab, site, signal))
         return answer({ ok: true, how: 'already_signed_in' }, tab);
@@ -86,6 +94,7 @@ export function signInTool(p: SignInParts): Tool {
       if (p.tiers().length > 0) browser.sites.begins(account);
       const isOut = sent.has(tried) || isSent(p.outcome({ run: runId, account }));
       for (const t of isOut ? [] : p.tiers()) {
+        isBare = false;
         const r = await t.run({ actionId: ctx.key ?? '', leaseId: tab.id, accountId: account });
         if (r.ok) return { ...answer(r, tab), receipt: receipt(r.how, ctx) };
         if (isSent(r.reason)) sent.add(tried);
@@ -98,7 +107,7 @@ export function signInTool(p: SignInParts): Tool {
       return waits(tab, site, await browser.bySignIn(tab, site, signal), ctx);
     } catch (e) {
       await browser.drop(tab);
-      throw e;
+      throw failed(e);
     }
   }
 
@@ -154,7 +163,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'Logins of the owner, by `account` or `site` (https://name). `sign_in`: by their own hand; gives a `tab`, or `accounts` to ask about. `another`: only if they want one more. `sites`: where they have one; for “my bank” look there, then in their mail. `sign_out`: they want one no longer used.',
+      'Logins, by `account` or `site` (https://name). `sign_in`: the owner does it; gives a `tab`. `sites` lists them. `sign_out` ends one.',
     load: 'always',
     operations: {
       sign_in: {
@@ -184,7 +193,7 @@ export function signInTool(p: SignInParts): Tool {
       if (op === 'sites') {
         const sites = browser.theirSites(ctx.runId).map((s) => ({ site: s.origin, name: nameOf(s) }));
         return {
-          content: [{ type: 'text', text: JSON.stringify({ sites }) }],
+          content: [{ type: 'text', text: JSON.stringify({ sites, note: FINDING }) }],
           origin: 'system',
           labels: NONE,
         };
@@ -261,6 +270,8 @@ const NOT_THEIRS =
 const NO_LOGIN = 'no login of theirs is used by you there, so there is nothing to end';
 const ENDED =
   'it is no longer used: tell the owner in one sentence, and that they can sign in there once more to take it back';
+const FINDING =
+  'for “my bank” and the like take the one that fits; if none does, look in their mail, and if two do, ask once which. `another`: true only for a further login that they want';
 const ASK_WHICH = {
   ...{ ok: false, reason: 'needs_owner' },
   note: 'the owner has several accounts there: ask them once in the chat which one, by these names, then call again with `account`',

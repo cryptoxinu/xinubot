@@ -107,6 +107,7 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   if (e instanceof Stopped)
     return reads ? { ...stopped(), unclear: true } : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
+  if (known && e.details?.['applied'] === false) return { ...failure(e), applied: false };
   const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
   const reason = known ? e.details?.['because'] : undefined;
   const because = typeof reason === 'string' ? { because: reason } : {};

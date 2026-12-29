@@ -94,7 +94,7 @@ test('errand.yes: a site that their words name is one card where nobody reads th
       '2027-03-03',
       '3 March 2027',
       '2',
-      'cheap flights Zurich Rome',
+      'flights Zurich Rome',
       '',
     ])
       assert.equal(
