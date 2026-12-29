@@ -25,7 +25,7 @@ const asking = (r: Reader): Asking[] =>
   r
     .prepare(
       `SELECT id FROM runs WHERE state = 'needs_owner'
-         AND needs IN ('approval', 'question', 'draft_review', 'sign_in') ORDER BY id`,
+         AND needs IN ('approval', 'question', 'draft_review', 'sign_in') ORDER BY rowid`,
     )
     .all([])
     .flatMap(({ id }) => {
