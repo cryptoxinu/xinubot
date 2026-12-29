@@ -544,3 +544,61 @@ test('files.rename: change capitals and deliver between two chosen disks, then u
   await undoes(d);
   for (const pair of pairs) assert.equal(readFileSync(pair.from, 'utf8'), 'scan');
 });
+
+test(
+  'files.rename: two kills, first in the batch and then in its Undo, leave one exact account',
+  { timeout: 130_000 },
+  async (t) => {
+    const { folder } = plan(t);
+    const pairs = ['a', 'b', 'c'].map((name) => ({
+      from: join(folder, name + '.pdf'),
+      to: join(folder, name + '-new.pdf'),
+    }));
+    for (const pair of pairs) writeFileSync(pair.from, pair.from);
+    const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('Two files moved.')]);
+    await d.host.need('core-tools');
+    await openFolder(d, folder);
+    const thread = await d.thread();
+    const { phone } = d;
+    await phone.snapshot();
+    const see = screen(phone);
+    phone.drop();
+    const first = await d.asProcess({ XINU_FAULT: 'move_after_name:2' });
+    await phone.send(thread, 'Rename all three scans.');
+    if (process.platform !== 'darwin') {
+      await see.shows('the question', () => see.cards('approval').length === 1);
+      await d.approve(see.cards('approval')[0]?.body as unknown as ApprovalCard).catch(() => undefined);
+    }
+    assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+    assert.deepEqual(
+      pairs.map((p) => existsSync(p.to)),
+      [true, true, false],
+    );
+
+    phone.drop();
+    const second = await d.asProcess({ XINU_FAULT: 'move_after_name:1' });
+    await see.shows('which scans moved', () => see.cards('notice', 'outcome_not_done').length > 0);
+    const words = textAt(see.cards('notice', 'outcome_not_done')[0]?.body ?? {}, 'text');
+    assert.match(words, /Moved \(2\)[\s\S]*a-new\.pdf[\s\S]*b-new\.pdf[\s\S]*Not moved \(1\)[\s\S]*c\.pdf/);
+    await see.shows('one undo', () => see.cards('notice', 'files_changed').length === 1);
+    await phone
+      .answer(see.cards('notice', 'files_changed')[0]?.id ?? '', { action: 'undo' })
+      .catch(() => undefined);
+    assert.deepEqual(await second.ended, { code: null, signal: 'SIGKILL' });
+
+    phone.drop();
+    const third = await d.asProcess();
+    await see.shows('the result of Undo', () => see.cards('notice', 'files_put_back').length === 1);
+    for (const pair of pairs) {
+      assert.equal(readFileSync(pair.from, 'utf8'), pair.from);
+      assert.ok(!existsSync(pair.to));
+    }
+    await third.helper.call('daemon.shutdown', {});
+    await third.ended;
+    const [receipt] = d.rows(
+      "SELECT receipt ->> '$.ref.moved[1].to' AS last, receipt ->> '$.ref.untouched[0].from' AS left_at FROM actions WHERE tool='files_write'",
+    );
+    assert.equal(receipt?.['last'], pairs[1]?.to);
+    assert.equal(receipt?.['left_at'], pairs[2]?.from);
+  },
+);
