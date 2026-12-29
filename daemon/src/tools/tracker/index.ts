@@ -576,6 +576,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       if (done === 'waits') {
         // Nobody but the owner approves it, so it goes on its card.
         const { status, as_of: _, ...values } = w.values;
+        void _;
         const isBare = Object.values(values).every(isEmpty);
         if (!isBare) return writeOne(t, c, ctx, { ...w, values, order: null, isUnsure: false });
         const row = status === undefined ? null : rowOf(t, c, checkedValues(c, w.key));
@@ -791,6 +792,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const isApproval = c.slug !== FIGURES && keepsDrafts(c) && all['status'] === 'approved';
     const row = isApproval ? rowOf(t, c, all) : null;
     const { status: _, ...values } = { ...row?.data, ...all };
+    void _;
     const got = unsaidIn(t, o.blobs(), { threadId: ctx.threadId, words, collection: c, values });
     const isRead = (f: string): boolean =>
       got.outside.includes(f) ||
