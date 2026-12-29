@@ -99,7 +99,22 @@ test('daemon.ways: what the owner declines and signs reaches the next run, with 
   );
   await x.act({ act: 'area', area: 'scheduling', on: false });
   assert.deepEqual((await x.page()).off, ['scheduling']);
-  assert.ok(!(await x.told(await d.thread(), 'Find a time for a meeting.')).includes('customer asks”'));
+  const again = async (): Promise<string> => x.told(await d.thread(), 'Find a time for a meeting.');
+  const words = 'unless a customer asks';
+  assert.ok(!(await again()).includes(words), 'neither here nor among what is recalled');
+  await x.act({ act: 'area', area: 'scheduling', on: true });
+  assert.ok((await again()).includes(words));
+  await x.act({ act: 'remove', key: 'start' });
+  assert.ok(!(await again()).includes(words), 'what was removed is not recalled either');
+  await x.act({ act: 'restore', key: 'start' });
+  await x.act({ act: 'correct', key: 'start', text: 'I take no meetings before 9 unless a customer asks' });
+  assert.ok((await again()).includes(words), 'said again, it holds again');
+  await x.act({ act: 'area', area: 'tone', on: false });
+  await x.act({ act: 'clear' });
+  const { ways: none, off } = await x.page();
+  assert.deepEqual([none, off], [[], ['tone']]);
+  const bare = await again();
+  assert.ok(!bare.includes(words) && !bare.includes(TITLE), 'nothing is left of it');
   // A press on Undo is an act of theirs as well. What invites nobody is done without a card, and can be undone.
   x.next.push(creates({ start: { at: `${day(5)}T15:00` } }), says('It is in.'));
   assert.equal(await d.ask(await d.thread(), 'Keep an hour for the offer.'), 'succeeded', x.latest());

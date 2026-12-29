@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { cardRecord } from '../../src/store/index.ts';
 import type { Tx } from '../../src/store/index.ts';
-import { STEPS, askOne, nextStep, onSplit, onTalk, say } from '../../src/ways/asking.ts';
-import { type Known, knownIn, mark, marksOf, unmark } from '../../src/ways/known.ts';
+import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
+import { type Keeps, STEPS, askOne, nextStep, onSplit, onTalk, say } from '../../src/ways/asking.ts';
+import { type Known, knownIn, mark, marksOf, removedAll, rowsOf, unmark } from '../../src/ways/known.ts';
 import { keyIn } from '../../src/ways/types.ts';
 import { fake } from '../support/temp-store.ts';
 import { DAY, PHONE, type WaysLab, waysLab } from './support/lab.ts';
@@ -14,7 +15,17 @@ const known =
   (s: WaysLab) =>
   (t: Tx, space: string): Known =>
     s.look((_, look) => knownIn(look), space, t);
-const write = (s: WaysLab) => (t: Tx, f: Parameters<typeof s.ledger.write>[1]) => s.ledger.write(t, f);
+/** Memory without its files: what is forgotten leaves every search. */
+const write = (s: WaysLab): Keeps => ({
+  write: (t, f) => s.ledger.write(t, f),
+  forget(t, space, key) {
+    const ids = s.look((_, look) => rowsOf(t, look, key), space, t);
+    putTombstone(t, {
+      ...{ id: s.newId('tmb'), kind: 'fact', match: matchOf(t, ids), reason: 'taken away' },
+      ...{ mode: 'suppress', at: s.clock.now() },
+    });
+  },
+});
 const open = (s: WaysLab): { id: string; prompt: string; options: string[]; threadId: string }[] =>
   s.store.readTx((r) =>
     r
@@ -118,6 +129,11 @@ test('ways.question: acts against what they said end it when they say so', (t) =
   assert.match(q?.prompt ?? '', /You told me: “I take no meetings before 10:00”/);
   answer(s, 'split', 'It no longer holds');
   assert.deepEqual(said(s), []);
+  assert.deepEqual(
+    s.look((r, look) => rowsOf(r, look, { name: 'start' })),
+    [],
+    'no search shows it either, as what gave way to nothing',
+  );
 });
 
 test('ways.talk: ten questions one by one, each answer a fact of theirs, and it can end at any time', (t) => {
@@ -209,6 +225,14 @@ test('ways.question: a late answer changes nothing once the area is off, the way
   };
   taken('off', 'spending');
   taken('removed', 'price');
+  s.store.tx((tx) => {
+    removedAll(tx, 'work', s.clock.now());
+  });
+  late('I take the dearest when there are several prices.');
+  assert.deepEqual(said(s), [], 'all of it was removed');
+  s.store.tx((tx) => {
+    unmark(tx, { space: 'work', key: '*', state: 'removed' });
+  });
   late('I take no meetings before 09:00', s.chat().threadId);
   assert.deepEqual(said(s), [], 'a talk that is over');
   await s.clock.advance(1000);

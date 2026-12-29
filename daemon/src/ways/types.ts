@@ -108,6 +108,7 @@ export interface Said {
   factId: string;
   text: string;
   at: number;
+  sensitive?: true;
 }
 /** Acts that go two ways, or against what the owner has said. */
 export interface Split {

@@ -1,5 +1,6 @@
 import { aboutOf, isAlike } from '../skills/learn/corrections.ts';
 import type { Known } from './known.ts';
+import type { Wanted } from './signs.ts';
 import { type Key, type Said, type Way, type WayArea, areaOf, keyText } from './types.ts';
 import type { NameOf } from './words.ts';
 
@@ -36,18 +37,43 @@ export const areasIn = (words: string): WayArea[] => [
   ...(Object.keys(TOUCHES) as (keyof typeof TOUCHES)[]).filter((a) => TOUCHES[a].test(words)),
   'asking',
 ];
+/** What the acts can say to a run with these words. What only a named person can be told of needs one. */
+export function wantedFor(words: string, hasNamed: boolean): Wanted {
+  const tools = Object.keys(DEALS).filter((tool) => DEALS[tool]?.test(words));
+  const touched = areasIn(words).filter((a) => a !== 'asking' && (a !== 'priorities' || hasNamed));
+  return { areas: tools.length > 0 ? [...touched, 'asking'] : touched, tools };
+}
 /** They ask why something was done as it was. */
 const WHY = word(
   "why (?:did|do|are|have|were|would|didn't|don't) you|why (?:this|that|not|so)|how come|what made you|on what basis",
 );
 export const asksWhy = (words: string): boolean => words.length <= 300 && WHY.test(words);
 
+/** They speak of what others want of them, and not of what they want themselves. */
+const INVITED = word('invit\\w+|accept\\w*|declin\\w*|respond\\w*|requests?|who wants|wants to meet');
+/** They have somebody written to. */
+const TO_WRITE = word('repl(?:y|ies)|answers?|respond|writ(?:e|ing)|drafts?|send|tell');
+/**
+ * What would only hold back the very thing that they ask for here: that they said no to a bot that wanted to do it by
+ * itself, that they turned somebody down whom they want to meet now, or left somebody waiting whom they write to now.
+ */
+function isAgainst({ key, side }: Way, words: string): boolean {
+  if (side !== 'no') return false;
+  if (key.name === 'do') return true;
+  if (key.name === 'meets') return !INVITED.test(words);
+  return key.name === 'left' && TO_WRITE.test(words);
+}
+
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Whether a text names somebody: by the whole name, or by the first one. */
 export function isNamed(words: string, name: string): boolean {
   const whole = name.trim();
   const [first = ''] = whole.split(/\s+/);
-  return [whole, first].some((n) => [...n].length >= 3 && word(escaped(n)).test(words));
+  const all = words.toLowerCase();
+  // An address book has a thousand names, and a pattern for each of them takes its time.
+  return [whole, first].some(
+    (n) => [...n].length >= 3 && all.includes(n.toLowerCase()) && word(escaped(n)).test(words),
+  );
 }
 
 export type Item = { way: Way } | { said: Said };
@@ -69,7 +95,7 @@ export function chosen(words: string, { ways, said, removed }: Known, nameOf: Na
   };
   const items: Item[] = [
     ...said.map((s) => ({ said: s })),
-    ...ways.filter((w) => !removed.has(keyText(w.key))).map((w) => ({ way: w })),
+    ...ways.filter((w) => !removed.has(keyText(w.key)) && !isAgainst(w, words)).map((w) => ({ way: w })),
   ];
   return items
     .filter((i) => matters(keyOf(i)))
@@ -85,6 +111,9 @@ export function chosen(words: string, { ways, said, removed }: Known, nameOf: Na
 }
 
 const SAME = 0.6;
+/** Whether two questions have the very same words that matter. */
+export const isTheSame = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+  a.size === b.size && a.isSubsetOf(b);
 /** Whether two questions ask the same: most of what they are about is in both. */
 export function isSameQuestion(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   const shared = [...a].filter((w) => b.has(w)).length;

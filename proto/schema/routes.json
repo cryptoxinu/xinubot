@@ -4402,7 +4402,7 @@
       "properties": {
         "space": { "type": "string", "maxLength": 100 },
         "off": { "type": "array", "items": { "$ref": "#/$defs/WayArea" }, "maxItems": 5 },
-        "ways": { "type": "array", "items": { "$ref": "#/$defs/WayRow" }, "maxItems": 200 },
+        "ways": { "type": "array", "items": { "$ref": "#/$defs/WayRow" }, "maxItems": 500 },
         "weeks": { "type": "array", "items": { "$ref": "#/$defs/WayWeek" }, "maxItems": 8 },
         "talk": { "type": "string", "enum": ["new", "open", "done"] },
         "past": {
@@ -4423,14 +4423,17 @@
       "properties": { "space": { "type": "string", "maxLength": 100 } }
     },
     "WaysRequest": {
-      "description": "key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk.",
+      "description": "key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "space", "act"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "space": { "type": "string", "maxLength": 100 },
-        "act": { "type": "string", "enum": ["correct", "remove", "restore", "area", "talk", "past"] },
+        "act": {
+          "type": "string",
+          "enum": ["correct", "remove", "restore", "clear", "area", "talk", "past"]
+        },
         "key": { "type": "string", "maxLength": 100 },
         "text": { "type": "string", "maxLength": 300 },
         "area": { "$ref": "#/$defs/WayArea" },

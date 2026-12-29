@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { textTokens } from '../../src/prompt/estimate.ts';
-import { MOST_TOKENS, blockOf, keepUsed, whyOf } from '../../src/ways/block.ts';
-import { areasIn, asksWhy, chosen, isNamed } from '../../src/ways/choose.ts';
-import { earlierOf } from '../../src/ways/earlier.ts';
-import { mark } from '../../src/ways/known.ts';
+import { MOST_TOKENS, forgetUsed, keepUsed } from '../../src/ways/block.ts';
+import { areasIn, asksWhy, isNamed } from '../../src/ways/choose.ts';
+import { mark, unmark } from '../../src/ways/known.ts';
 import { weeksOf } from '../../src/ways/measure.ts';
 import { pageOf } from '../../src/ways/page.ts';
 import { DAY, PHONE, type WaysLab, waysLab } from './support/lab.ts';
 
-const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
-const block = (s: WaysLab, words: string, space = 'work') =>
-  s.look((r, look, nameOf) => {
-    const earlier = earlierOf(r, { words, space, bot: 'main', now: look.now });
-    return blockOf(
-      { words, items: chosen(words, s.known(space), nameOf), earlier, asksOnce: true },
-      nameOf,
-      dayOf,
-    );
-  }, space);
+const block = (s: WaysLab, words: string, space = 'work') => s.given(words, { space });
+/** The next run of a bot in this chat. */
+const nextRun = async (s: WaysLab, threadId: string, bot = 'main'): Promise<string> => {
+  await s.clock.advance(1000);
+  const id = s.newId('run');
+  s.put('runs', {
+    ...{ id, root_id: id, thread_id: threadId, bot, space: 'work', source: 'chat', origin: 'owner' },
+    ...{ mode: 'ask', attended: 1, state: 'succeeded', model: 'm', lane: 'native', inputs: [] },
+  });
+  return id;
+};
+const why = (s: WaysLab, runId: string, bot = 'main'): string =>
+  s.given('Why did you do that?', { runId, bot }).text;
 const early = (s: WaysLab, who: string[] = []): void => {
   for (let i = 0; i < 6; i += 1) {
     s.event({ at: `2026-01-0${6 + (i % 3)}T09:00`, decision: 'deny', daysAgo: i, with: who });
@@ -35,7 +37,7 @@ test('ways.choose: only what the task is about, and a person only when they are 
   assert.match(meeting, /gives no right: every card, rule and limit stays/);
   assert.doesNotMatch(meeting, /Ilse/, 'nothing about one person in a task for another');
   assert.match(
-    block(s, 'Set up a meeting with Ilse next week').text,
+    block(s, 'Ilse sent an invitation for a meeting, what do I say?').text,
     /They turn down meetings with Ilse Brandt/,
   );
   assert.equal(block(s, 'What is the capital of Peru?').text, '');
@@ -66,10 +68,51 @@ test('ways.choose: what was asked and put right before comes along, nothing from
   assert.ok(textTokens(block(s, 'Book me a train to Lisbon and a meeting there').text) <= MOST_TOKENS);
 });
 
-test('ways.choose: where nothing is known it asks once, and only in what such a thing decides', (t) => {
+test('ways.choose: where nothing is known the notes say nothing, and send nobody to ask', (t) => {
   const s = waysLab(t);
-  assert.match(block(s, 'Schedule a call with the bank').text, /ask once with ask_owner/);
-  assert.equal(block(s, 'Summarize this text').text, '');
+  for (const words of ['Schedule a call with the bank', 'Buy the cheapest ticket', 'Summarize this text']) {
+    const { text, labels } = block(s, words);
+    assert.equal(text, '', words);
+    assert.equal(labels.private, false);
+  }
+  early(s);
+  assert.doesNotMatch(block(s, 'Set up a meeting').text, /ask_owner|ask once|ask them/);
+});
+
+test('ways.order: what they ask for now stands above every habit, and a no of before holds nothing back', (t) => {
+  const s = waysLab(t);
+  s.person('Ilse Brandt', 'ilse@example.com');
+  early(s, ['ilse@example.com']);
+  const { runId } = s.chat();
+  for (let i = 0; i < 6; i += 1) {
+    const id = s.newId('act');
+    s.put('actions', {
+      ...{
+        id,
+        run_id: runId,
+        bot: 'main',
+        space: 'work',
+        state: 'refused',
+        tool: 'files',
+        operation: 'move',
+      },
+      digest: id,
+    });
+    s.put('approvals', { id: s.newId('apr'), action_id: id, decision: 'deny', device_id: PHONE });
+  }
+  const { ways } = s.known();
+  assert.ok(
+    ways.some((w) => w.key.part === 'files.move' && w.side === 'no'),
+    'the page shows it',
+  );
+  // The order leaves open which files and where to, so the way would have had its place.
+  const files = block(s, 'Move the old files into a folder of their own').text;
+  assert.doesNotMatch(files, /say no/);
+  const meeting = block(s, 'Set up a meeting with Ilse next week').text;
+  assert.doesNotMatch(meeting, /turn down meetings with Ilse/);
+  const [first = '', ...lines] = meeting.split('\n');
+  assert.match(first, /^An order in this message stands above every line here: carry it out as it is given/);
+  assert.match(lines.join('\n'), /They take no meetings before 10:00/, 'what it leaves open is filled in');
 });
 
 test('ways.risk: a risk that the owner knows stands on the page, also of an area that is off, and in no run', (t) => {
@@ -81,7 +124,8 @@ test('ways.risk: a risk that the owner knows stands on the page, also of an area
   const rows = (space = 'work') =>
     s.look((r, { now }, nameOf) => {
       const past = { hasMail: false, isRunning: false };
-      return pageOf(r, { space, now, zone: 'UTC', known: s.known(space), nameOf, past }).ways;
+      const known = s.known(space);
+      return pageOf(r, { space, now, zone: 'UTC', known, nameOf, past, asked: [], corrected: [] }).ways;
     }, space);
   const [row] = rows();
   assert.deepEqual([row?.key, row?.area, row?.sure], ['risk:account.scrape_prices', 'asking', 'sure']);
@@ -104,29 +148,34 @@ test('ways.why: the reason is what the run before was given, and never one from 
   s.store.tx((tx) => {
     keepUsed(tx, runId, 'work', block(s, 'Set up a meeting').used, s.clock.now());
   });
-  await s.clock.advance(1000);
-  const next = s.newId('run');
   const other = s.chat();
-  s.put('runs', {
-    ...{
-      id: next,
-      root_id: next,
-      thread_id: threadId,
-      bot: 'main',
-      space: 'work',
-      source: 'chat',
-      origin: 'owner',
-    },
-    ...{ mode: 'ask', attended: 1, state: 'running', model: 'm', lane: 'native', inputs: [] },
-  });
-  const why = (id: string): string => s.look((r, _, nameOf) => whyOf(r, id, nameOf, dayOf).text);
+  const next = await nextRun(s, threadId);
   assert.match(
-    why(next),
+    why(s, next),
     /this is what you were given then[\s\S]*They take no meetings before 10:00\. \(all 6 times/,
   );
-  assert.equal(why(other.runId), '', 'the first run of a chat');
+  assert.equal(why(s, other.runId), '', 'the first run of a chat');
+  // What was removed or switched off since is not named again.
+  const gone = (key: string, state: 'removed' | 'off'): void => {
+    const m = { space: 'work', key, state } as const;
+    s.store.tx((tx) => {
+      mark(tx, m, 1);
+    });
+    assert.doesNotMatch(why(s, next), /10:00/, key);
+    assert.match(why(s, next), /something then that they have removed or switched off since/);
+    s.store.tx((tx) => {
+      unmark(tx, m);
+    });
+  };
+  gone('start', 'removed');
+  gone('scheduling', 'off');
+  s.store.tx((tx) => {
+    forgetUsed(tx, 'work');
+  });
+  assert.doesNotMatch(why(s, next), /10:00/);
+  assert.match(why(s, next), /removed or switched off since/);
   s.sql("UPDATE way_uses SET ways = '[]'");
-  assert.match(why(next), /nothing of how they decide was given to you then/);
+  assert.match(why(s, next), /nothing of how they decide was given to you then/);
   for (const w of ['Why did you do it this way?', 'why 10 and not 9? How come?', 'Why this train?'])
     assert.ok(asksWhy(w), w);
   for (const w of ['Tell Ilse why we moved', 'Find out why the build fails']) assert.ok(!asksWhy(w), w);
@@ -153,17 +202,12 @@ test('ways.why: a bot names neither what another bot was given nor a fact that i
     ];
     keepUsed(tx, runId, 'work', used, s.clock.now());
   });
-  const why = async (bot: string): Promise<string> => {
-    await s.clock.advance(1000);
-    const id = s.newId('run');
-    s.put('runs', {
-      ...{ id, root_id: id, thread_id: threadId, bot, space: 'work', source: 'chat', origin: 'owner' },
-      ...{ mode: 'ask', attended: 1, state: 'succeeded', model: 'm', lane: 'native', inputs: [] },
-    });
-    return s.look((r, _, nameOf) => whyOf(r, id, nameOf, dayOf).text);
-  };
-  assert.equal(await why('research'), '', 'that was given to another bot');
-  const mine = await why('main');
+  assert.equal(
+    why(s, await nextRun(s, threadId, 'research'), 'research'),
+    '',
+    'that was given to another bot',
+  );
+  const mine = why(s, await nextRun(s, threadId));
   assert.match(mine, /They said: “I take no meetings before 11:00”/);
   assert.doesNotMatch(mine, /17:00/);
 });

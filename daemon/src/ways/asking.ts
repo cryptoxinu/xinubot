@@ -1,5 +1,4 @@
 import type { JsonObject, Labels } from '@xinu/proto';
-import { NONE_VALUE } from '../memory/ledger.ts';
 import type { NewFact } from '../memory/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -8,7 +7,7 @@ import type { CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { splitsIn } from './derive.ts';
-import { type Known, mark, marksOf, predicateFor, unmark } from './known.ts';
+import { type Known, mark, marksOf, predicateFor, rulesOf, unmark } from './known.ts';
 import { type Key, type Said, type Split, areaOf, keyIn, keyText } from './types.ts';
 import { DEPENDS, type NameOf, question, sideSaid } from './words.ts';
 
@@ -20,7 +19,11 @@ const HOLDS = 'What I said still holds';
 const OVER = 'It no longer holds';
 
 /** In the transaction of the caller. */
-export type WriteFact = (t: Tx, f: NewFact) => { id: string };
+export interface Keeps {
+  write: (t: Tx, f: NewFact) => { id: string };
+  /** What they said of a way, now and before, so that no search finds it either. No key: of all of them. */
+  forget: (t: Tx, space: string, key?: Key) => void;
+}
 
 export interface Saying {
   space: string;
@@ -35,7 +38,7 @@ const SHOWN: Labels = { ...NONE };
  * What the owner says of how they decide becomes a fact of theirs and takes the place of what they said of it before.
  * False: memory takes no such words, as they hold a secret or nothing.
  */
-export function say(t: Tx, write: WriteFact, said: readonly Said[], s: Saying): boolean {
+export function say(t: Tx, { write }: Pick<Keeps, 'write'>, said: readonly Said[], s: Saying): boolean {
   const before = said.find((x) => keyText(x.key) === keyText(s.key));
   const fact: NewFact = {
     ...{ kind: 'preference', scope: `space:${s.space}`, space: s.space, subject: 'owner' },
@@ -104,7 +107,7 @@ const wordIn = (kept: JsonObject, name: string): string => {
   return typeof word === 'string' ? word : '';
 };
 
-/** A question about two ways is over: its area is off, the way removed, or they have said since how they do it. */
+/** A question about two ways is over: its area is off, it or all was removed, or they have said since how they do it. */
 function isSplitOver(
   r: Reader,
   said: readonly Said[],
@@ -114,16 +117,18 @@ function isSplitOver(
   const askedAt = Number(
     r.prepare('SELECT created_at FROM cards WHERE id = ?').get([q.cardId])?.['created_at'],
   );
+  const { off, removed, from } = rulesOf(r, q.space);
   return (
-    marksOf(r, q.space, 'off').has(areaOf(q.key)) ||
-    marksOf(r, q.space, 'removed').has(key) ||
+    off.has(areaOf(q.key)) ||
+    removed.has(key) ||
+    askedAt <= from ||
     said.some((s) => keyText(s.key) === key && s.at > askedAt)
   );
 }
 
 export function onSplit(
   t: Tx,
-  write: WriteFact,
+  keeps: Keeps,
   said: (t: Tx, space: string) => Said[],
   a: { answer: string; kept: JsonObject; cardId: string },
   c: CallContext,
@@ -134,8 +139,8 @@ export function onSplit(
   if (key === null || a.answer === DEPENDS || a.answer === HOLDS) return;
   const before = said(t, space);
   if (isSplitOver(t, before, { space, key, cardId: a.cardId })) return;
-  const text = a.answer === OVER ? NONE_VALUE : a.answer;
-  say(t, write, before, { space, key, text, source: sourceOf(c, a.cardId), now });
+  if (a.answer === OVER) return keeps.forget(t, space, key);
+  say(t, keeps, before, { space, key, text: a.answer, source: sourceOf(c, a.cardId), now });
 }
 
 // -- The first talk
@@ -274,7 +279,7 @@ function endTalk(t: Tx, space: string, now: number): void {
 
 export function onTalk(
   t: Tx,
-  write: WriteFact,
+  keeps: Pick<Keeps, 'write'>,
   known: (t: Tx, space: string) => Pick<Known, 'said' | 'off'>,
   a: { answer: string; kept: JsonObject; cardId: string; threadId: string },
   c: CallContext,
@@ -289,7 +294,7 @@ export function onTalk(
   if (a.answer !== SKIP) {
     // It stands alone in the notes of a run, so it says itself what it is about.
     const text = /^I /.test(a.answer) ? a.answer : `${step.about}: ${a.answer.trim()}`;
-    say(t, write, known(t, space).said, { space, key: step.key, text, source: sourceOf(c, a.cardId), now });
+    say(t, keeps, known(t, space).said, { space, key: step.key, text, source: sourceOf(c, a.cardId), now });
   }
   nextStep(t, { space, threadId: a.threadId, from: at + 1, known: known(t, space), now });
 }

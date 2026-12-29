@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mark } from '../../src/ways/known.ts';
-import { answerSigns, pricesIn } from '../../src/ways/signs.ts';
+import { answerSigns, pricesIn } from '../../src/ways/answers.ts';
+import { mark, removedAll } from '../../src/ways/known.ts';
 import { keyText } from '../../src/ways/types.ts';
 import { sentence } from '../../src/ways/words.ts';
 import { DAY, PHONE, STRANGE, type WaysLab, waysLab } from './support/lab.ts';
@@ -145,4 +145,86 @@ test('ways.signs: options with prices, times and lengths, and only what code rea
     { n: 1299.5, currency: 'usd' },
     { n: 1299.5, currency: 'eur' },
   ]);
+});
+
+test('ways.signs: "no problem" is a yes, and to take something back says nothing of prices', () => {
+  const by = { at: DAY, ref: 'crd_1', threadId: 'thr_1' };
+  const said = (prompt: string, answer: string): string[] =>
+    answerSigns({ prompt, options: [], answer }, by).map((x) => `${keyText(x.key)} ${x.side}`);
+  const costs = 'It costs €80. Shall I book it?';
+  for (const yes of ['No problem, book it', 'No worries, go ahead', 'Not a problem', 'Yes', 'Fine'])
+    assert.deepEqual(said(costs, yes), ['amount:eur yes'], yes);
+  for (const no of ['No', "Don't book it", 'No, too much', 'Leave it'])
+    assert.deepEqual(said(costs, no), ['amount:eur no'], no);
+  for (const both of ['No, book it for Friday', "Don't worry, go ahead", 'Yes, but not at that price', 'Hm'])
+    assert.deepEqual(said(costs, both), [], both);
+  for (const back of [
+    'Shall I cancel the hotel? It costs €80.',
+    'Do you want me to refund the €80?',
+    'You get €80 back. Shall I accept it?',
+    'Shall I return the shoes for €80?',
+  ])
+    for (const answer of ['No', 'Yes']) assert.deepEqual(said(back, answer), [], back);
+  assert.deepEqual(
+    said('A return ticket with free cancellation is €80. Shall I book it?', 'No'),
+    ['amount:eur no'],
+    'words of a purchase',
+  );
+  const when = { prompt: 'Which meeting shall I cancel?', options: ['9:00', '14:30'], answer: '9:00' };
+  assert.deepEqual(answerSigns(when, by), []);
+  const button = { prompt: costs, options: ['Yes', 'Cancel'], answer: 'Yes' };
+  assert.equal(answerSigns(button, by).length, 1, '"Cancel" on a button');
+});
+
+test('ways.signs: an order of theirs is no yes to something that a bot wanted', (t) => {
+  const s = waysLab(t);
+  const { runId } = s.chat();
+  for (let i = 0; i < 8; i += 1)
+    s.put('actions', {
+      ...{ id: s.newId('act'), run_id: runId, bot: 'main', space: 'work', state: 'confirmed' },
+      ...{ tool: 'files', operation: 'move', facts: { order: 'msg_1' }, authorised_by: 'policy' },
+    });
+  assert.deepEqual(told(s), []);
+});
+
+test('ways.signs: a draft that lapsed says nothing, and one that they threw away does', (t) => {
+  const s = waysLab(t);
+  s.person('Ilse Brandt', 'ilse@example.com');
+  const { threadId, runId } = s.chat();
+  const drafts = (state: string): void => {
+    for (let i = 0; i < 5; i += 1) {
+      const card = s.newId('crd');
+      s.put('cards', {
+        ...{ id: card, thread_id: threadId, kind: 'draft', state: 'resolved', created_by: 'engine' },
+        ...{ resolved_by: PHONE, resolved_at: s.clock.now() },
+      });
+      s.put('drafts', {
+        ...{ id: s.newId('drf'), card_id: card, thread_id: threadId, run_id: runId, space: 'work', state },
+        ...{
+          channel: 'mail',
+          newest_message_id: 'm1',
+          context: { recipients: [{ handle: 'ilse@example.com' }] },
+        },
+      });
+    }
+  };
+  drafts('expired');
+  assert.deepEqual(told(s), []);
+  drafts('discarded');
+  assert.deepEqual(told(s), ['You leave messages from Ilse Brandt without an answer.']);
+});
+
+test('ways.signs: after "Remove everything" only what they do since counts', async (t) => {
+  const s = waysLab(t);
+  morning(s, 6);
+  later(s, 6);
+  assert.ok(told(s).includes(EARLY));
+  s.store.tx((tx) => {
+    removedAll(tx, 'work', s.clock.now());
+  });
+  assert.deepEqual(told(s), []);
+  await s.clock.advance(10 * DAY);
+  morning(s, 6);
+  later(s, 6);
+  assert.ok(told(s).includes(EARLY));
 });

@@ -1,6 +1,5 @@
 import type { Labels, WaysAnswer, WaysQuery, WaysRequest } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { dayIn } from '../connectors/calendar/time.ts';
 import type {} from '../connectors/mail/module.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -9,7 +8,6 @@ import { onQuestion } from '../gateway/asked.ts';
 import { onOwnerPress, ownerActed } from '../gateway/owner-act.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { labelled } from '../memory/retrieve/block.ts';
 import type { CallContext } from '../ports.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { type RouteInput, mount } from '../routes.ts';
@@ -17,7 +15,7 @@ import { ownWords } from '../skills/hints.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import {
-  type WriteFact,
+  type Keeps,
   SPLIT,
   TALK,
   askOne,
@@ -28,14 +26,25 @@ import {
   say,
   sourceOf,
 } from './asking.ts';
-import { blockOf, forgetOld, keepUsed, whyOf } from './block.ts';
-import { areasIn, asksWhy, chosen } from './choose.ts';
-import { earlierOf } from './earlier.ts';
-import { type Known, knownIn, mark, marksOf, peopleIn, unmark } from './known.ts';
-import { pageOf } from './page.ts';
+import { forgetOld, forgetUsed, keepUsed } from './block.ts';
+import { answeredIn, correctedIn, isEarlier } from './earlier.ts';
+import {
+  type Known,
+  knownIn,
+  mark,
+  marksOf,
+  peopleIn,
+  removedAll,
+  rowsOf,
+  rulesOf,
+  saidOf,
+  unmark,
+} from './known.ts';
+import { type PageOf, pageOf } from './page.ts';
 import { keepPast, lookAt } from './past.ts';
+import { givenTo } from './run.ts';
 import type { Look } from './signs.ts';
-import { AREAS, LEARNS_FOR, keyIn, keyText } from './types.ts';
+import { type Said, LEARNS_FOR, keyIn, keyText } from './types.ts';
 import type { NameOf } from './words.ts';
 
 const wrong = (field: string, why: string): never => {
@@ -58,8 +67,15 @@ export function waysModule(): DaemonModule {
         const { personOf, nameOf } = peopleIn(r, h.optional('people'), space);
         return { look: { r, space, personOf, now: h.clock.now(), zone: ownerZone(r) }, nameOf };
       };
-      const write: WriteFact = (t, f) => h.port('memoryService').writeIn(t, f);
+      const keeps: Keeps = {
+        write: (t, f) => h.port('memoryService').writeIn(t, f),
+        forget(t, space, key) {
+          const ids = rowsOf(t, lookFor(t, space).look, key);
+          if (ids.length > 0) h.port('memoryService').forgetIn(t, ids, 'taken away on "How I do things"');
+        },
+      };
       const known = (r: Reader, space: string): Known => knownIn(lookFor(r, space).look);
+      const said = (r: Reader, space: string): Said[] => saidOf(r, lookFor(r, space).look);
 
       onOwnerPress((t, p) => {
         t.prepare(
@@ -68,16 +84,21 @@ export function waysModule(): DaemonModule {
         ).run([p.ref, p.kind, p.deviceId, h.clock.now()]);
       });
       onQuestion(SPLIT, (t, card, a, c) => {
-        onSplit(t, write, (x, s) => known(x, s).said, { ...a, cardId: card.id }, c, h.clock.now());
+        onSplit(t, keeps, said, { ...a, cardId: card.id }, c, h.clock.now());
       });
       onQuestion(TALK, (t, card, a, c) => {
-        onTalk(t, write, known, { ...a, cardId: card.id, threadId: card.threadId }, c, h.clock.now());
+        onTalk(
+          t,
+          keeps,
+          (x, s) => ({ said: said(x, s), off: rulesOf(x, s).off }),
+          { ...a, cardId: card.id, threadId: card.threadId },
+          c,
+          h.clock.now(),
+        );
       });
-      promptPart(
-        'volatile',
-        ({ runId, input }) => Promise.try(() => given(h, lookFor, runId, ownWords(input))),
-        ['ways'],
-      );
+      promptPart('volatile', ({ runId, input }) => Promise.try(() => given(h, runId, ownWords(input))), [
+        'ways',
+      ]);
       registerSystemJob('ways.ask', 'daily@10:20', () =>
         Promise.try(() => {
           const now = h.clock.now();
@@ -105,7 +126,8 @@ export function waysModule(): DaemonModule {
                 undefined
               )
                 return;
-              if (marksOf(t, space, 'off').has('priorities')) return;
+              const { off, from } = rulesOf(t, space);
+              if (off.has('priorities') || from >= now) return;
               keepPast(t, { space, accountId: a.id, found, personOf: lookFor(t, space).look.personOf });
               mark(t, { space, key: a.id, state: 'looked' }, now);
             });
@@ -127,8 +149,24 @@ export function waysModule(): DaemonModule {
             .get([space]) !== undefined;
         return pageOf(r, {
           ...{ space, now: look.now, zone: look.zone, known: knownIn(look), nameOf },
+          ...earlierIn(r, look, nameOf),
           past: { hasMail, isRunning: looking.has(space) },
         });
+      };
+      const earlierIn = (
+        r: Reader,
+        { space, now }: Look,
+        nameOf: NameOf,
+      ): Pick<PageOf, 'asked' | 'corrected'> => {
+        const from = { space, now, rules: rulesOf(r, space), nameOf };
+        const bots = r
+          .prepare('SELECT DISTINCT bot FROM threads WHERE space = ? AND private_to IS NULL')
+          .all([space])
+          .map((b) => String(b['bot']));
+        return {
+          asked: answeredIn(r, from, () => true),
+          corrected: bots.flatMap((bot) => correctedIn(r, from, bot)),
+        };
       };
       const checkSpace = (r: Reader, space: string): void => {
         if (!spacesOf(h, r).includes(space)) hidden('space');
@@ -154,31 +192,35 @@ export function waysModule(): DaemonModule {
         const keyOf = () => keyIn(body.key ?? '') ?? wrong('key', 'is none of the ways');
         switch (body.act) {
           case 'correct': {
-            const [key, text] = [keyOf(), body.text?.trim() ?? ''];
+            const [key, words] = [keyOf(), body.text?.trim() ?? ''];
             if (key.name === 'risk') return wrong('key', 'is a risk, which is only removed');
-            if (text === '') return wrong('text', 'is empty');
+            if (words === '') return wrong('text', 'is empty');
             const source = sourceOf(c, body.clientOpId);
-            if (!say(t, write, known(t, space).said, { space, key, text, source, now }))
+            if (!say(t, keeps, said(t, space), { space, key, text: words, source, now }))
               return wrong('text', 'cannot be kept: it is empty or holds a secret');
             return;
           }
           case 'remove': {
+            if (isEarlier(body.key ?? ''))
+              return mark(t, { space, key: body.key ?? '', state: 'removed' }, now);
             const key = keyOf();
-            if (key.name === 'risk') {
-              const ids = known(t, space)
-                .risks.filter((s) => keyText(s.key) === keyText(key))
-                .map((s) => s.factId);
-              // From then on a bot says it once more.
-              if (ids.length > 0) h.port('memoryService').forgetIn(t, ids, 'taken away on "How I do things"');
-              return;
-            }
-            const own = known(t, space).said.find((s) => keyText(s.key) === keyText(key));
-            if (own !== undefined)
-              say(t, write, [own], { space, key, text: '(none)', source: sourceOf(c, body.clientOpId), now });
+            // It leaves memory too, or a search would still find it. Of a risk a bot says from then on once more.
+            keeps.forget(t, space, key);
+            if (key.name === 'risk') return;
             return mark(t, { space, key: keyText(key), state: 'removed' }, now);
           }
-          case 'restore':
-            return unmark(t, { space, key: keyText(keyOf()), state: 'removed' });
+          case 'restore': {
+            const key = isEarlier(body.key ?? '') ? (body.key ?? '') : keyText(keyOf());
+            return unmark(t, { space, key, state: 'removed' });
+          }
+          case 'clear':
+            keeps.forget(t, space);
+            forgetUsed(t, space);
+            t.prepare('DELETE FROM way_past WHERE space = ?').run([space]);
+            t.prepare(
+              "DELETE FROM way_marks WHERE space = ? AND state IN ('talking', 'talked', 'looked')",
+            ).run([space]);
+            return removedAll(t, space, now);
           case 'area': {
             const { area, on } = body;
             if (area === undefined || on === undefined) return wrong('area', 'and on are both needed');
@@ -222,47 +264,23 @@ const spacesOf = (h: Host, r: Reader): string[] => [
 ];
 
 /** What a run is told of how the owner decides, and the row that says so afterwards. */
-function given(
-  h: Host,
-  lookFor: (r: Reader, space: string) => { look: Look; nameOf: NameOf },
-  runId: string,
-  words: string,
-): { ways: string; labels: Labels } {
+function given(h: Host, runId: string, words: string): { ways: string; labels: Labels } {
   const none = { ways: '', labels: NONE };
-  const run = h.store.readTx((r) =>
-    r
-      .prepare(
-        `SELECT x.bot, x.space, x.attended, h.private_to FROM runs x JOIN threads h ON h.id = x.thread_id WHERE x.id = ?`,
-      )
-      .get([runId]),
-  );
+  const run = h.store.readTx((r) => r.prepare('SELECT bot, space FROM runs WHERE id = ?').get([runId]));
   if (run === undefined || words.trim() === '') return none;
   const [bot, space] = [String(run['bot']), String(run['space'])];
   // A bot that may not know the facts of a space learns nothing of its owner there either.
   const scopes = h.port('spaceContext').of(runId).scopes();
   if (!scopes.some((s) => s.scope === `space:${space}` && s.reads.includes('fact'))) return none;
-  const { text, used } = h.store.readTx((r) => {
-    const { look, nameOf } = lookFor(r, space);
-    const dayOf = (at: number): string => dayIn(at, look.zone);
-    if (asksWhy(words)) return whyOf(r, runId, nameOf, dayOf);
-    const areas = areasIn(words);
-    const known = knownIn(look, areas, bot);
-    const isOff = AREAS.some((a) => known.off.has(a) && areas.includes(a) && a !== 'asking');
-    return blockOf(
-      {
-        ...{ words, items: chosen(words, known, nameOf) },
-        earlier: known.off.has('asking')
-          ? { asked: [], corrected: [] }
-          : earlierOf(r, { words, space, bot, now: look.now }),
-        asksOnce: run['attended'] === 1 && !isOff,
-      },
-      nameOf,
-      dayOf,
-    );
-  });
+  const now = h.clock.now();
+  const { text, used, labels } = h.store.readTx((r) =>
+    givenTo(r, {
+      ...{ runId, bot, space, words, now, zone: ownerZone(r), people: h.optional('people') },
+      isSensitive: (x, said) => h.port('memoryService').isSensitive(x, said),
+    }),
+  );
   h.store.tx((t) => {
-    keepUsed(t, runId, space, used, h.clock.now());
+    keepUsed(t, runId, space, used, now);
   });
-  if (text === '') return none;
-  return { ways: text, labels: used.length === 0 ? NONE : labelled(NONE, space, false) };
+  return text === '' ? none : { ways: text, labels };
 }

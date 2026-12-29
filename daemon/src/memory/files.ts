@@ -76,6 +76,14 @@ export function correctFiles(t: Tx, home: HomeRepo, old: Fact, now: Fact, at: nu
   }
 }
 
+/**
+ * Whether a text speaks of something sensitive, or says what is kept as such. It is rather said once too often: then the
+ * text stays with the bot that was told (R-292).
+ */
+export const speaksSensitive = (r: Reader, stems: Stems, text: string): boolean =>
+  stems.predicates(withoutNames(text)).some((p) => (predicateOf(p)?.sensitive ?? null) !== null) ||
+  !checkSensitive(r, stems, text).ok;
+
 /** Files that stand in every prompt hold nothing sensitive, whoever writes them (rule 4). */
 export function checkSensitive(r: Reader, stems: Stems, text: string): Checked {
   const known = r

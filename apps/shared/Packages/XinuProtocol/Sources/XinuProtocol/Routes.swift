@@ -8256,7 +8256,7 @@ public struct WaysQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk.
+/// key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches.
 public struct WaysRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var space: String
@@ -8282,18 +8282,20 @@ public struct WaysRequest: Codable, Sendable, Equatable {
     case correct
     case remove
     case restore
+    case clear
     case area
     case talk
     case past
     case unknown(String)
 
-    public static let known: [Self] = [.correct, .remove, .restore, .area, .talk, .past]
+    public static let known: [Self] = [.correct, .remove, .restore, .clear, .area, .talk, .past]
 
     public init(rawValue: String) {
       switch rawValue {
       case "correct": self = .correct
       case "remove": self = .remove
       case "restore": self = .restore
+      case "clear": self = .clear
       case "area": self = .area
       case "talk": self = .talk
       case "past": self = .past
@@ -8306,6 +8308,7 @@ public struct WaysRequest: Codable, Sendable, Equatable {
       case .correct: "correct"
       case .remove: "remove"
       case .restore: "restore"
+      case .clear: "clear"
       case .area: "area"
       case .talk: "talk"
       case .past: "past"

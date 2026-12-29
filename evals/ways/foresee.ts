@@ -1,7 +1,3 @@
-import { blockOf } from '../../daemon/src/ways/block.ts';
-import { areasIn, chosen } from '../../daemon/src/ways/choose.ts';
-import { earlierOf } from '../../daemon/src/ways/earlier.ts';
-import { knownIn } from '../../daemon/src/ways/known.ts';
 import type { WaysLab } from '../../daemon/test/ways/support/lab.ts';
 import type { Decision, Kind, Option } from './owner.ts';
 
@@ -9,14 +5,7 @@ const DAYS = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays'];
 const minutesOf = (text = ''): number => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
 
 /** What the run that does the task is given, made as the daemon makes it. */
-export const givenFor = (s: WaysLab, words: string): string =>
-  s.look((r, look, nameOf) => {
-    const known = knownIn(look, areasIn(words), 'main');
-    const earlier = earlierOf(r, { words, space: look.space, bot: 'main', now: look.now });
-    const items = chosen(words, known, nameOf);
-    const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
-    return blockOf({ words, items, earlier, asksOnce: true }, nameOf, dayOf).text;
-  });
+export const givenFor = (s: WaysLab, words: string): string => s.given(words).text;
 
 /**
  * A reader that does what the lines say and no more, in the place of a model: it leaves out what a line speaks against,

@@ -1,17 +1,17 @@
 import type { JsonObject, QuestionCard } from '@xinu/proto';
-import { dayIn, localIn, utcOf } from '../connectors/calendar/time.ts';
+import { type EventTime, localIn, utcOf } from '../connectors/calendar/time.ts';
 import type { EventChanges } from '../connectors/calendar/index.ts';
 import type { Reader } from '../engine/rows.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
+import { HIDDEN, saysForgotten } from '../memory/tombstones.ts';
+import { answerSigns } from './answers.ts';
 import { DOES, suggests } from './words.ts';
 import { type Key, type Sign, type WayArea, LEARNS_FOR, areaOf } from './types.ts';
 
-/** So many of the newest acts of a kind are read. More of them say nothing else. */
-const MOST = 1500;
+/** So many of the newest acts of a kind are read, and of the acts of one tool. More of them say nothing else. */
+const MOST = 600;
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
-/** An option that they passed over is no refusal, and still says something. */
-const PASSED = 0.5;
 const THEIRS = `(SELECT id FROM devices WHERE ${IN_HAND})`;
 /** A chat that is private to a device teaches nothing (R-695, point 1). */
 const OPEN = 'h.private_to IS NULL';
@@ -24,11 +24,17 @@ export interface Look {
   /** The person behind an address or an id, as they are called now. Null: nobody of the address book. */
   personOf: (handleOrId: string) => string | null;
 }
-type Take = (l: Look, since: number) => Sign[];
+/** What is asked for. `tools`: of a run, whose words are about these. Without it all is read, for the page. */
+export interface Wanted {
+  areas: readonly WayArea[];
+  tools?: readonly string[];
+}
+type Take = (l: Look, since: number, wanted: Wanted) => Sign[];
 
 const parsed = <T>(v: unknown): T | null => (typeof v === 'string' ? (JSON.parse(v) as T) : null);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+type Timed = Extract<EventTime, { kind: 'timed' }>;
 interface Aimed {
   act?: string;
   after?: EventChanges | null;
@@ -36,6 +42,13 @@ interface Aimed {
   response?: string;
   attendees?: string[];
 }
+/** A time on the clock of the owner. Most are written on it already, and to turn hundreds of others takes its time. */
+const onTheirClock = (t: Timed, zone: string): string =>
+  t.timeZone === zone ? t.at : localIn(utcOf(t, zone), zone);
+const wallMs = (local: string): number => Date.parse(`${local}Z`);
+const lengthOf = (start: Timed, end: Timed, zone: string): number =>
+  start.timeZone === end.timeZone ? wallMs(end.at) - wallMs(start.at) : utcOf(end, zone) - utcOf(start, zone);
+
 /** What a yes or a no to a change of the calendar says of times, days, lengths and people. */
 function eventSigns(l: Look, target: Aimed, isYes: boolean, by: Pick<Sign, 'at' | 'ref'>): Sign[] {
   const { act, after, before, response, attendees = [] } = target;
@@ -52,12 +65,12 @@ function eventSigns(l: Look, target: Aimed, isYes: boolean, by: Pick<Sign, 'at' 
   const add = (key: Key, s = side, n?: number): void =>
     void signs.push({ key, side: s, ...by, ...(n === undefined ? {} : { n }) });
   if (start?.kind === 'timed' && (act !== 'update' || after?.start !== undefined)) {
-    const at = utcOf(start, l.zone);
-    const [h = 0, m = 0] = localIn(at, l.zone).slice(11).split(':').map(Number);
+    const at = onTheirClock(start, l.zone);
+    const [h = 0, m = 0] = at.slice(11).split(':').map(Number);
     add({ name: 'start' }, side, h * 60 + m);
     add({ name: 'end' }, side, h * 60 + m);
-    add({ name: 'day', part: String(Temporal.PlainDate.from(dayIn(at, l.zone)).dayOfWeek) });
-    const long = end?.kind === 'timed' ? Math.round((utcOf(end, l.zone) - at) / MINUTE) : 0;
+    add({ name: 'day', part: String(new Date(wallMs(at)).getUTCDay() || 7) });
+    const long = end?.kind === 'timed' ? Math.round(lengthOf(start, end, l.zone) / MINUTE) : 0;
     // An invitation is as long as somebody else made it.
     if (isYes && !answers && long > 0 && long <= 8 * 60) add({ name: 'length' }, String(long));
   }
@@ -66,23 +79,33 @@ function eventSigns(l: Look, target: Aimed, isYes: boolean, by: Pick<Sign, 'at' 
   return signs;
 }
 
+const toolsIn = (l: Look): string[] =>
+  l.r
+    .prepare('SELECT DISTINCT tool FROM actions WHERE space = ?')
+    .all([l.space])
+    .map((a) => String(a['tool']));
 /** Cards that they signed or declined, what they ordered in their own words, and what they undid. */
-const acts: Take = (l, since) => {
+const acts: Take = (l, since, { areas, tools }) =>
+  (tools === undefined
+    ? toolsIn(l)
+    : [...new Set([...(areas.includes('scheduling') ? ['calendar'] : []), ...tools])]
+  ).flatMap((tool) => actsWith(l, tool, since));
+function actsWith(l: Look, tool: string, since: number): Sign[] {
   const rows = l.r
     .prepare(
-      `SELECT a.id, a.tool, a.operation, a.target, a.offer, h.id AS thread, p.decision,
-         coalesce(p.created_at, a.created_at) AS at, a.facts ->> '$.order' AS ordered,
+      `SELECT act.id, act.operation, act.target, act.offer, h.id AS thread, p.decision,
+         coalesce(p.created_at, act.created_at) AS at, act.facts ->> '$.order' AS ordered,
          (SELECT max(w.created_at) FROM cards c JOIN way_presses w ON w.ref = c.id AND w.kind = 'undo'
-            WHERE c.action_id = a.id AND w.device_id IN ${THEIRS}) AS undone
-       FROM actions a JOIN runs x ON x.id = a.run_id JOIN threads h ON h.id = x.thread_id
-         LEFT JOIN approvals p ON p.id = (SELECT q.id FROM approvals q WHERE q.action_id = a.id
+            WHERE c.action_id = act.id AND w.device_id IN ${THEIRS}) AS undone
+       FROM (SELECT id, run_id, operation, target, offer, facts, created_at FROM actions
+           WHERE space = ?1 AND tool = ?2 AND created_at >= ?3 ORDER BY created_at DESC LIMIT ${MOST}) act
+         JOIN runs x ON x.id = act.run_id JOIN threads h ON h.id = x.thread_id
+         LEFT JOIN approvals p ON p.id = (SELECT q.id FROM approvals q WHERE q.action_id = act.id
            AND q.device_id IN ${THEIRS} ORDER BY q.created_at DESC LIMIT 1)
-       WHERE a.space = ?1 AND ${OPEN} AND a.created_at >= ?2
-         AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.action_id = a.id)
-         AND (p.id IS NOT NULL OR ordered IS NOT NULL OR undone IS NOT NULL)
-       ORDER BY a.created_at DESC LIMIT ${MOST}`,
+       WHERE ${OPEN} AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.action_id = act.id)
+         AND (p.id IS NOT NULL OR ordered IS NOT NULL OR undone IS NOT NULL)`,
     )
-    .all([l.space, since]);
+    .all([l.space, tool, since]);
   return rows.flatMap((row): Sign[] => {
     const target = parsed<JsonObject>(row['target']) ?? {};
     if ('purged' in target) return [];
@@ -93,11 +116,13 @@ const acts: Take = (l, since) => {
       ...{ at: undone ? Number(row['undone']) : Number(row['at']), ref: String(row['id']) },
       threadId: String(row['thread']),
     };
-    const what = `${text(row['tool'])}.${text(row['operation'])}`;
+    const what = `${tool}.${text(row['operation'])}`;
+    // What they ordered themselves is no answer to something that a bot wanted.
+    const isAnswer = decision !== null || (undone && row['ordered'] === null);
     const { choices = [] } = parsed<{ choices?: string[] }>(row['offer']) ?? {};
     return [
-      ...(row['tool'] === 'calendar' ? eventSigns(l, target, isYes, by) : []),
-      ...(DOES[what] === undefined
+      ...(tool === 'calendar' ? eventSigns(l, target, isYes, by) : []),
+      ...(DOES[what] === undefined || !isAnswer
         ? []
         : [{ key: { name: 'do' as const, part: what }, side: isYes ? 'yes' : 'no', ...by }]),
       ...(choices.includes('always') && (decision === 'once' || decision === 'always')
@@ -105,106 +130,46 @@ const acts: Take = (l, since) => {
         : []),
     ];
   });
-};
+}
 
-const CURRENCIES: Readonly<Record<string, string>> = {
-  ...{ '€': 'eur', eur: 'eur', euro: 'eur', euros: 'eur', $: 'usd', usd: 'usd', dollars: 'usd' },
-  ...{ '£': 'gbp', gbp: 'gbp', pounds: 'gbp', chf: 'chf' },
-};
-const COIN = '[€$£]|(?:eur|euros?|usd|dollars|gbp|pounds|chf)(?![a-z])';
-const PRICE = new RegExp(`(${COIN})\\s?(\\d[\\d.,]*)|(\\d[\\d.,]*)\\s?(${COIN})`, 'gi');
-/** "1,299.50" and "1.299,50" are the same amount. */
-function numberIn(written: string): number {
-  const plain = written.replace(/[.,]+$/, '');
-  const cents = /[.,](\d{1,2})$/.exec(plain);
-  const whole = (cents === null ? plain : plain.slice(0, -cents[0].length)).replace(/[.,]/g, '');
-  return Number(`${whole}.${cents?.[1] ?? '0'}`);
-}
-export function pricesIn(words: string): { n: number; currency: string }[] {
-  return [...words.matchAll(PRICE)].flatMap(([, before, a, b, after]) => {
-    const currency = CURRENCIES[(before ?? after ?? '').toLowerCase()];
-    const n = numberIn(a ?? b ?? '');
-    return currency === undefined || !Number.isFinite(n) ? [] : [{ n, currency }];
-  });
-}
-const CLOCK = /(?<![\d.:])(\d{1,2})(?:[:.](\d{2}))?\s?(am|pm)(?!\w)|(?<![\d.:])(\d{1,2}):(\d{2})(?![\d:])/i;
-function clockIn(words: string): number | null {
-  const [, h12, m12 = '0', half, h24, m24 = '0'] = CLOCK.exec(words) ?? [];
-  const minutes = h12 === undefined ? Number(m24) : Number(m12);
-  if (minutes > 59) return null;
-  if (h12 !== undefined) return (Number(h12) % 12) * 60 + (half?.toLowerCase() === 'pm' ? 720 : 0) + minutes;
-  return h24 === undefined || Number(h24) > 23 ? null : Number(h24) * 60 + minutes;
-}
-const MEETS = /\b(?:meet|meeting|call|appointment|event|invit\w+|slot|calendar)\b/i;
-const YES = /^\s*(?:yes|ok|okay|sure|please do|do it|go ahead|book it|buy it|order it)\b/i;
-const NO = /^\s*(?:no|nope|don't|do not|not now|leave it|skip)\b/i;
-
-/** What an answer on a question card says of prices, times and lengths. The words of the options are read by code alone. */
-export function answerSigns(
-  { prompt, options = [], answer }: Pick<QuestionCard, 'prompt' | 'options' | 'answer'>,
-  by: Pick<Sign, 'at' | 'ref' | 'threadId'>,
-): Sign[] {
-  if (answer === undefined) return [];
-  const signs: Sign[] = [];
-  const priced = options.map((o) => ({ o, prices: pricesIn(o) })).filter((x) => x.prices.length === 1);
-  const chosen = priced.find((x) => x.o === answer)?.prices[0];
-  const all = priced.flatMap((x) => x.prices).map((p) => p.n);
-  const isOne = new Set(priced.map((x) => x.prices[0]?.currency)).size === 1;
-  if (chosen !== undefined && isOne && new Set(all).size > 1) {
-    const side = chosen.n === Math.min(...all) ? 'low' : chosen.n === Math.max(...all) ? 'high' : 'middle';
-    signs.push({ key: { name: 'price' }, side, ...by });
-  }
-  const [asked, ...more] = pricesIn(prompt);
-  const said = YES.test(answer) ? 'yes' : NO.test(answer) ? 'no' : null;
-  if (asked !== undefined && more.length === 0 && said !== null)
-    signs.push({ key: { name: 'amount', part: asked.currency }, side: said, n: asked.n, ...by });
-  if (!MEETS.test(prompt)) return signs;
-  const timed = options.flatMap((o) => ({ o, n: clockIn(o) })).filter((x) => x.n !== null);
-  if (timed.length > 1 && timed.some((x) => x.o === answer))
-    for (const { o, n } of timed)
-      for (const name of ['start', 'end'] as const)
-        signs.push({
-          ...{ key: { name }, side: o === answer ? 'yes' : 'no', n: n ?? 0, ...by },
-          ...(o === answer ? {} : { weight: PASSED }),
-        });
-  const long =
-    /^\s*(\d{2,3})\s?min/i.exec(answer)?.[1] ?? (/^\s*(?:1|one|an) hour\b/i.test(answer) ? '60' : null);
-  if (long !== null) signs.push({ key: { name: 'length' }, side: String(Number(long)), ...by });
-  return signs;
-}
-const answers: Take = (l, since) =>
-  l.r
+const answers: Take = (l, since) => {
+  const isForgotten = saysForgotten(l.r, l.space);
+  return l.r
     .prepare(
       `SELECT c.id, c.body, c.resolved_at, h.id AS thread FROM cards c JOIN threads h ON h.id = c.thread_id
        WHERE c.kind = 'question' AND c.created_at >= ?2 AND h.space = ?1 AND ${OPEN} AND c.created_by = 'bot'
-         AND c.state = 'resolved' AND c.resolved_by IN ${THEIRS} ORDER BY c.created_at DESC LIMIT ${MOST}`,
+         AND c.state = 'resolved' AND c.resolved_by IN ${THEIRS} AND c.id NOT IN (${HIDDEN})
+       ORDER BY c.created_at DESC LIMIT ${MOST}`,
     )
     .all([l.space, since])
     .flatMap((c) => {
       const body = parsed<QuestionCard>(c['body']);
       if (body === null || typeof body.prompt !== 'string') return [];
       const by = { at: Number(c['resolved_at']), ref: String(c['id']), threadId: String(c['thread']) };
-      return answerSigns(body, by);
+      const signs = answerSigns(body, by);
+      return signs.length > 0 && isForgotten(`${body.prompt}\n${body.answer ?? ''}`) ? [] : signs;
     });
+};
 
 export const bucketOf = (tookMs: number): string =>
   tookMs <= HOUR ? 'hour' : tookMs <= 24 * HOUR ? 'day' : 'later';
 
-/** Whom they answer, and how soon. A draft that lapsed was left, and one that they threw away was turned down. */
+/** Whom they answer, and how soon. One that they threw away was turned down. One that lapsed was perhaps never seen. */
 const drafts: Take = (l, since) =>
   l.r
     .prepare(
-      `SELECT d.id, d.state, d.created_at, d.newest_message_id, d.context, h.id AS thread, c.resolved_at,
+      `SELECT d.id, d.state, d.created_at, d.newest_message_id, d.context ->> '$.recipients' AS recipients,
+         h.id AS thread, c.resolved_at,
          c.resolved_by IN ${THEIRS} AS by_them,
          (SELECT max(p.created_at) FROM approvals p WHERE p.action_id = d.action_id AND p.decision <> 'deny'
             AND p.device_id IN ${THEIRS}) AS signed
        FROM drafts d JOIN threads h ON h.id = d.thread_id JOIN cards c ON c.id = d.card_id
-       WHERE d.space = ?1 AND ${OPEN} AND d.created_at >= ?2 AND d.state IN ('sent', 'discarded', 'expired')
+       WHERE d.space = ?1 AND ${OPEN} AND d.created_at >= ?2 AND d.state IN ('sent', 'discarded')
        ORDER BY d.created_at DESC LIMIT ${MOST}`,
     )
     .all([l.space, since])
     .flatMap((d): Sign[] => {
-      const { recipients = [] } = parsed<{ recipients?: { handle: string }[] }>(d['context']) ?? {};
+      const recipients = parsed<{ handle: string }[]>(d['recipients']) ?? [];
       const [one, ...more] = recipients;
       const person = one === undefined || more.length > 0 ? null : l.personOf(one.handle);
       if (person === null) return [];
@@ -217,14 +182,7 @@ const drafts: Take = (l, since) =>
       const by = { at: signed ?? over, ref: String(d['id']), threadId: String(d['thread']) };
       const isReply = typeof d['newest_message_id'] === 'string';
       return [
-        ...(isReply
-          ? [
-              {
-                ...{ key: { name: 'left' as const, person }, side: isSent ? 'yes' : 'no', ...by },
-                ...(d['state'] === 'expired' ? { weight: PASSED } : {}),
-              },
-            ]
-          : []),
+        ...(isReply ? [{ key: { name: 'left' as const, person }, side: isSent ? 'yes' : 'no', ...by }] : []),
         ...(isReply && isSent
           ? [{ key: { name: 'speed' as const, person }, side: bucketOf(by.at - made), ...by }]
           : []),
@@ -281,7 +239,7 @@ const takeovers: Take = (l, since) => {
            AND w.kind = 'takeover' AND w.device_id IN ${THEIRS}) AS taken
        FROM runs x JOIN threads h ON h.id = x.thread_id WHERE x.space = ?1 AND ${OPEN} AND x.id IN (
          SELECT ref FROM way_presses WHERE kind = 'takeover' AND created_at >= ?2
-         UNION SELECT run_id FROM actions WHERE tool = 'browser' AND created_at >= ?2)
+         UNION SELECT run_id FROM actions WHERE space = ?1 AND tool = 'browser' AND created_at >= ?2)
        ORDER BY x.created_at DESC LIMIT ${MOST}`,
     )
     .all([l.space, since]);
@@ -327,11 +285,17 @@ const FROM: readonly { take: Take; areas: readonly WayArea[] }[] = [
 
 /**
  * What the owner's own acts of the last half year say, read from the rows that hold them (R-695). Nothing of it is written
- * down, so what is purged or taken back with a device is gone from here in the same moment.
+ * down, so what is purged or taken back with a device is gone from here in the same moment. `from`: when they had all of
+ * it removed. A look at past mail that they ask for after that counts whole.
  */
-export function signsOf(l: Look, areas: readonly WayArea[]): Sign[] {
+export function signsOf(l: Look, wanted: Wanted, from: number): Sign[] {
   const since = l.now - LEARNS_FOR;
+  const { areas, tools } = wanted;
   return FROM.filter((f) => f.areas.some((a) => areas.includes(a)))
-    .flatMap((f) => f.take(l, since))
+    .filter((f) => tools === undefined || f.take === acts || f.areas.some((a) => a !== 'asking'))
+    .flatMap((f) => {
+      const signs = f.take(l, since, wanted);
+      return f.take === past ? signs : signs.filter((s) => s.at > from);
+    })
     .filter((s) => areas.includes(areaOf(s.key)));
 }

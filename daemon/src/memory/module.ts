@@ -32,7 +32,7 @@ import { OneQuestion } from './embed/one-question.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts, upToDate } from './fact-proposals.ts';
-import { checkSensitive, correctFiles } from './files.ts';
+import { checkSensitive, correctFiles, speaksSensitive } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
 import { SETTLED, unsettle } from './pass/apply.ts';
 import { oldMemory } from './imported.ts';
@@ -331,7 +331,10 @@ function build(h: Host, o: MemoryOptions) {
   );
   promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
 
-  const service = new Memory({ clock, store, ledger, capture, forgetter, forgetSoon, home, kept, sinks });
+  const isSensitive = (r: Reader, text: string): boolean => speaksSensitive(r, retriever.stems, text);
+  const service = new Memory({
+    ...{ clock, store, ledger, capture, forgetter, forgetSoon, home, isSensitive, kept, sinks },
+  });
   h.provide('memoryService', service);
   h.provide('oldMemory', oldMemory({ ledger, retriever }));
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });

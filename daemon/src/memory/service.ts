@@ -31,6 +31,8 @@ export interface MemoryService {
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }>;
   /** The same in the transaction of the caller. The words leave the files once it has ended. */
   forgetIn(t: Tx, refs: string[], reason: string): void;
+  /** Whether a text says something that stays with the bot that was told (R-292). */
+  isSensitive(r: Reader, text: string): boolean;
   unforget(tombstoneId: string): Promise<void>;
   audience(refs: string[], a: Audience, cause: AudienceCause): Promise<{ auditId: string }>;
   undoAudience(auditId: string): Promise<{ auditId: string }>;
@@ -68,6 +70,7 @@ export interface ServiceParts {
   /** Does what is left of forgetting, once the transaction of the caller has ended. */
   forgetSoon: () => void;
   home: () => HomeRepo;
+  isSensitive: (r: Reader, text: string) => boolean;
   kept: (threadId: string) => { text: string; labels: Labels };
   sinks: Listeners;
 }
@@ -93,6 +96,9 @@ export class Memory implements MemoryService {
   forgetIn(t: Tx, refs: string[], reason: string): void {
     this.#p.forgetter.begin(t, refs, reason);
     this.#p.forgetSoon();
+  }
+  isSensitive(r: Reader, text: string): boolean {
+    return this.#p.isSensitive(r, text);
   }
   unforget(tombstoneId: string): Promise<void> {
     return this.#p.forgetter.unforget(tombstoneId);

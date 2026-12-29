@@ -1,12 +1,17 @@
 import type { TestContext } from 'node:test';
-import type { Json } from '@xinu/proto';
+import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../../src/engine/rows.ts';
 import type { SqlDriver } from '../../../src/store/driver.ts';
 import { openDatabase } from '../../../src/store/driver-node-sqlite.ts';
+import { speaksSensitive } from '../../../src/memory/files.ts';
 import type { People } from '../../../src/memory/people.ts';
 import { StoredPeople } from '../../../src/memory/people.ts';
+import { Stems } from '../../../src/memory/retrieve/stems.ts';
+import type { Given } from '../../../src/ways/block.ts';
 import { type Known, knownIn, peopleIn } from '../../../src/ways/known.ts';
+import { givenTo } from '../../../src/ways/run.ts';
 import type { Look } from '../../../src/ways/signs.ts';
+import { AREAS } from '../../../src/ways/types.ts';
 import type { NameOf } from '../../../src/ways/words.ts';
 import { type LedgerLab, ledgerLab } from '../../support/memory-lab.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
@@ -46,8 +51,16 @@ export interface WaysLab extends LedgerLab {
     by?: string;
     chat?: { threadId: string; runId: string };
     untrusted?: boolean;
+    /** Where what it says was read. */
+    sources?: string[];
     more?: Row;
   }): string;
+  /** After an answer of the bot the owner writes this in the chat. */
+  writes(text: string, chat: { threadId: string }): string;
+  /** What a run of a bot with these words is given, made as the daemon makes it. */
+  given(words: string, o?: { space?: string; bot?: string; runId?: string }): Given;
+  /** The same in a transaction of the caller. */
+  givenIn(r: Reader, words: string, o?: { space?: string; bot?: string; runId?: string }): Given;
   known(space?: string, bot?: string): Known;
   /** `within`: the transaction in which it is asked. */
   look<T>(fn: (r: Reader, look: Look, nameOf: NameOf) => T, space?: string, within?: Reader): T;
@@ -111,6 +124,7 @@ export function waysLab(t: TestContext): WaysLab {
   };
   s.chat = ({ space = 'work', privateTo, bot = 'main' } = {}) => {
     const threadId = s.thread({ space });
+    if (bot !== 'main') s.sql('UPDATE threads SET bot = ? WHERE id = ?', bot, threadId);
     if (privateTo !== undefined) s.sql('UPDATE threads SET private_to = ? WHERE id = ?', privateTo, threadId);
     const runId = newId('run');
     s.put('runs', {
@@ -169,7 +183,10 @@ export function waysLab(t: TestContext): WaysLab {
         ...(o.answer === undefined ? {} : { answer: o.answer }),
         ...o.more,
       },
-      labels: { ...NO_LABELS, untrusted: o.untrusted === true },
+      labels: {
+        ...{ ...NO_LABELS, untrusted: o.untrusted === true },
+        ...{ private: o.sources !== undefined, privateSources: o.sources ?? [] },
+      },
       ...(o.answer === undefined ? {} : { resolved_by: o.by ?? PHONE, resolved_at: at }),
     });
     return id;
@@ -181,6 +198,34 @@ export function waysLab(t: TestContext): WaysLab {
     };
     return within === undefined ? store.readTx(work) : work(within);
   };
-  s.known = (space, bot) => s.look((_, look) => knownIn(look, undefined, bot), space);
+  s.known = (space, bot) =>
+    s.look(
+      (_, look) =>
+        knownIn(look, bot === undefined ? undefined : { bot, areas: AREAS, wanted: { areas: AREAS } }),
+      space,
+    );
+  let written = 0;
+  s.writes = (words, { threadId }) =>
+    store.tx((tx) => {
+      const block: MessageBlock = { type: 'text', text: words, inputKind: 'typed' };
+      tx.putMessage({
+        ...{ id: newId('msg'), threadId, role: 'bot', source: 'bot', origin: 'agent' },
+        blocks: [{ type: 'text', text: 'Done.' }],
+      });
+      written += 1;
+      return tx.acceptOwnerMessage({
+        ...{ deviceId: PHONE, threadId, clientOpId: `written-${String(written)}`, blocks: [block] },
+      }).id;
+    });
+  const stems = new Stems();
+  t.after(() => {
+    stems.close();
+  });
+  s.givenIn = (r, words, { space = 'work', bot = 'main', runId = '' } = {}) =>
+    givenTo(r, {
+      ...{ runId, bot, space, words, now: clock.now(), zone: 'UTC', people: s.people },
+      isSensitive: (x, text) => speaksSensitive(x, stems, text),
+    });
+  s.given = (words, o) => store.readTx((r) => s.givenIn(r, words, o));
   return s;
 }

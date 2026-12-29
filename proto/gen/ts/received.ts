@@ -5631,11 +5631,11 @@ export interface WaysQuery {
   space: string;
 }
 
-/** key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. */
+/** key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. clear removes everything that was learned and said here, and leaves the switches. */
 export interface WaysRequest {
   clientOpId: ClientOpId;
   space: string;
-  act: "correct" | "remove" | "restore" | "area" | "talk" | "past" | "unknown";
+  act: "correct" | "remove" | "restore" | "clear" | "area" | "talk" | "past" | "unknown";
   key?: string;
   text?: string;
   area?: WayArea;

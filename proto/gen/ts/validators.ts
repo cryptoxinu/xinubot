@@ -130766,7 +130766,7 @@ return errors === 0;
 }
 
 const checkWaysAnswer = validate3143;
-const schema1078 = {"type":"object","additionalProperties":false,"required":["space","off","ways","weeks","talk","past"],"properties":{"space":{"type":"string","maxLength":100},"off":{"type":"array","items":{"$ref":"#/$defs/WayArea"},"maxItems":5},"ways":{"type":"array","items":{"$ref":"#/$defs/WayRow"},"maxItems":200},"weeks":{"type":"array","items":{"$ref":"#/$defs/WayWeek"},"maxItems":8},"talk":{"type":"string","enum":["new","open","done"]},"past":{"type":"string","enum":["none","new","running","done"]},"threadId":{"$ref":"#/$defs/ThreadId"}}};
+const schema1078 = {"type":"object","additionalProperties":false,"required":["space","off","ways","weeks","talk","past"],"properties":{"space":{"type":"string","maxLength":100},"off":{"type":"array","items":{"$ref":"#/$defs/WayArea"},"maxItems":5},"ways":{"type":"array","items":{"$ref":"#/$defs/WayRow"},"maxItems":500},"weeks":{"type":"array","items":{"$ref":"#/$defs/WayWeek"},"maxItems":8},"talk":{"type":"string","enum":["new","open","done"]},"past":{"type":"string","enum":["none","new","running","done"]},"threadId":{"$ref":"#/$defs/ThreadId"}}};
 
 function validate3143(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -130850,8 +130850,8 @@ let data3 = data.ways;
 const _errs7 = errors;
 if(errors === _errs7){
 if(Array.isArray(data3)){
-if(data3.length > 200){
-validate3143.errors = [{instancePath:instancePath+"/ways",schemaPath:"#/properties/ways/maxItems",keyword:"maxItems",params:{limit: 200},message:"must NOT have more than 200 items"}];
+if(data3.length > 500){
+validate3143.errors = [{instancePath:instancePath+"/ways",schemaPath:"#/properties/ways/maxItems",keyword:"maxItems",params:{limit: 500},message:"must NOT have more than 500 items"}];
 return false;
 }
 else {
@@ -131032,7 +131032,7 @@ return errors === 0;
 }
 
 const checkWaysRequest = validate3149;
-const schema1080 = {"type":"object","additionalProperties":false,"required":["clientOpId","space","act"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"space":{"type":"string","maxLength":100},"act":{"type":"string","enum":["correct","remove","restore","area","talk","past"]},"key":{"type":"string","maxLength":100},"text":{"type":"string","maxLength":300},"area":{"$ref":"#/$defs/WayArea"},"on":{"type":"boolean"},"threadId":{"$ref":"#/$defs/ThreadId"}}};
+const schema1080 = {"type":"object","additionalProperties":false,"required":["clientOpId","space","act"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"space":{"type":"string","maxLength":100},"act":{"type":"string","enum":["correct","remove","restore","clear","area","talk","past"]},"key":{"type":"string","maxLength":100},"text":{"type":"string","maxLength":300},"area":{"$ref":"#/$defs/WayArea"},"on":{"type":"boolean"},"threadId":{"$ref":"#/$defs/ThreadId"}}};
 
 function validate3149(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -131094,7 +131094,7 @@ if(typeof data2 !== "string"){
 validate3149.errors = [{instancePath:instancePath+"/act",schemaPath:"#/properties/act/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data2 === "correct") || (data2 === "remove")) || (data2 === "restore")) || (data2 === "area")) || (data2 === "talk")) || (data2 === "past"))){
+if(!(((((((data2 === "correct") || (data2 === "remove")) || (data2 === "restore")) || (data2 === "clear")) || (data2 === "area")) || (data2 === "talk")) || (data2 === "past"))){
 validate3149.errors = [{instancePath:instancePath+"/act",schemaPath:"#/properties/act/enum",keyword:"enum",params:{allowedValues: schema1080.properties.act.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
