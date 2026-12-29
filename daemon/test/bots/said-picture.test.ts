@@ -174,7 +174,7 @@ test('bot.said_picture: a photo that the owner sends while an automation works i
   assert.equal(read, run()?.['id'], 'it goes to the work that is there');
   await d.waited(60_000);
   await over();
-  assert.match(results(), /this work has read no message of the owner/, 'what it did by itself before');
+  assert.match(results(), /policy_blocked: [^"]*automation_tools/, 'what it did by itself before');
   assert.deepEqual(look(), { ...drawn, ...withPicture(blob) }, results());
   assert.equal(lines().length, 1);
   assert.equal(run()?.['attended'], 0, 'for all else nobody watches it');

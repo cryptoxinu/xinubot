@@ -76,7 +76,7 @@ test('bot.ask_mode: another mode waits in the talk for the signature, once', asy
       },
       more,
     );
-  const timed = await b.atWork({ thread, source: 'automation' });
+  const timed = await b.onTime(thread);
   await assert.rejects(asks(timed, 'read_only', { attended: false }), codeIs('policy_blocked'));
   await timed.end();
   const w = await b.atWork({ thread });

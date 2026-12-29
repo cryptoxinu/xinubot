@@ -13,12 +13,6 @@ const ADA: JsonObject = {
   ...{ slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'Ada reads.\n', reason: 'The owner asked' },
   tools: ['fixture_send'],
 };
-/** Work that a schedule began, in which the owner has said nothing. */
-async function onTime(b: BotsTest, thread = b.thread('work')) {
-  const w = await b.atWork({ thread, source: 'automation', attended: 0 });
-  b.tx((x) => x.prepare("UPDATE messages SET source = 'automation' WHERE run_id = ?").run([w.run.id]));
-  return w;
-}
 const has = (b: BotsTest, slug: string): boolean => b.read((r) => b.port('roster').find(r, slug)) !== null;
 
 test('bot.create_floor', async (t) => {
@@ -221,7 +215,7 @@ test('bot.right_said: what the owner lets a bot do is one sheet with exactly tha
   });
 
   // Nobody has said it in work that a schedule began.
-  const timed = await onTime(b);
+  const timed = await b.onTime();
   await assert.rejects(ask(timed, withTool), codeIs('policy_blocked'));
   await timed.end();
   assert.deepEqual(b.proposals('rule'), []);
@@ -251,7 +245,7 @@ test('bot.right_said: also while an automation works in that talk, once it has r
   const now = b.read((r) => b.port('roster').find(r, 'post'))?.rights ?? assert.fail('there is no such bot');
   const rights = { ...now, allow: [...(now.allow ?? []), 'calendar'] };
   const newText = withRights(b.text(path) ?? '', { rights, archived: false });
-  const w = await onTime(b);
+  const w = await b.onTime();
   const ask = () => {
     const args = { bot: 'post', path: 'BOT.yaml', newText, reason: 'You said so' };
     return b.result(w, 'propose_edit', { ...args, baseCommit: b.commitOf(path) }, { attended: false });
@@ -284,7 +278,7 @@ test('proposal.said_again: an earlier no does not stand in the way of what the o
   await assert.rejects(soul(first), codeIs('conflict'));
   await first.end();
   await b.clock.advance(1000);
-  const timed = await onTime(b, thread);
+  const timed = await b.onTime(thread);
   await assert.rejects(soul(timed), codeIs('conflict'));
   await timed.end();
 

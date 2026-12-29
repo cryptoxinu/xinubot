@@ -137,9 +137,7 @@ test('people.audience: who somebody is holds at once when the owner says it, wit
   const entityId = p?.['entityId'] as string;
   /** The owner writes `words`, and the bot says that `ownerWords` of them mean this. */
   const says = async (audience: string, words: string, ownerWords?: string, isTimed = false) => {
-    const w = await x.atWork({ words });
-    if (isTimed)
-      x.tx((tx) => tx.prepare("UPDATE messages SET source = 'automation' WHERE run_id = ?").run([w.run.id]));
+    const w = await (isTimed ? x.onTime() : x.atWork({ words }));
     const args = {
       ...{ entityId, audience, reason: 'You said so' },
       ...(ownerWords === undefined ? {} : { ownerWords }),

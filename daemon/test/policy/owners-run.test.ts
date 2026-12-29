@@ -3,13 +3,6 @@ import { type TestContext, test } from 'node:test';
 import { isAlsoAsked, isFromCommandLine, ownersRun } from '../../src/policy/owners-run.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 
-/** Work that a time began. Nobody watches it, and the owner has said nothing in it. */
-async function onTime(p: PolicyTest) {
-  const w = await p.atWork({ source: 'automation', attended: 0 });
-  p.tx((t) => t.prepare("UPDATE messages SET source = 'automation' WHERE run_id = ?").run([w.run.id]));
-  const reads = (): void => w.ctx.commit((t) => void w.ctx.takeInputs(t));
-  return { ...w, id: w.run.id, thread: w.run.threadId, reads };
-}
 const whose = (p: PolicyTest, id: string) => p.read((r) => ownersRun(r, id));
 /** Work that this one passes on now. */
 const passedOn = (p: PolicyTest, of: string): string => {
@@ -19,7 +12,9 @@ const passedOn = (p: PolicyTest, of: string): string => {
 };
 const start = async (t: TestContext) => {
   const p = await policyStart(t);
-  return { p, w: await onTime(p) };
+  const { ctx, run } = await p.onTime();
+  const reads = (): void => ctx.commit((x) => void ctx.takeInputs(x));
+  return { p, w: { id: run.id, thread: run.threadId, reads } };
 };
 
 test('policy.owners_run: a message counts from when the work has read it, whoever began it, and nobody watches it for that', async (t) => {
