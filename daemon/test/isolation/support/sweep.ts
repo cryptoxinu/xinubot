@@ -190,6 +190,16 @@ const SIGNED: Record<Own, JsonObject> = {
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  call: {
+    sheet: {
+      ...{ actionId: 'act_1', service: { accountId: 'acc_1', generation: 1 }, business: 'Fennel Kitchen' },
+      ...{ number: '+12125550142', country: 'US', about: 'table' },
+      facts: { page: 'https://www.example.com/', line: 'landline', country: 'US', calledSidePays: false },
+      ...{ callback: { number: '+13125550167', provedAt: 0 }, opening: 'Hello.', asks: 'A table.' },
+      ...{ tells: [], mayAgree: [], hours: { zone: 'America/New_York', open: [], said: 'Always' } },
+      ...{ mostSeconds: 60, mostMicro: 1, until: 1 },
+    },
+  },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   rollback: { version: '1.0.0' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },

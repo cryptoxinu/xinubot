@@ -4,7 +4,7 @@ import type { AlarmSettings, AlarmsAnswer, JsonObject, PushBody } from '@xinu/pr
 import { AlarmPhone, HoldingDevice, STEPS, noticeIdOf } from '../support/alarm-phone.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../support/fake-push.ts';
-import { until } from '../support/model-lab.ts';
+import { until, untilTold } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { cardAbout, itIsMine, letIn } from '../support/strangers.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -552,11 +552,7 @@ test('alarm.restart: the daemon is killed after the order and before the word of
   const line = async (): Promise<string> =>
     ((await a.it.call('GET', '/alarms')) as unknown as AlarmsAnswer).alarms.find((v) => v.firingId === id)
       ?.line ?? '';
-  let said = '';
-  await until('it does not know', () => {
-    void line().then((l) => (said = l));
-    return said.includes('is not known yet');
-  });
+  await untilTold('it does not know', async () => (await line()).includes('is not known yet'));
   await b.reads();
   assert.ok(b.notices.has(id), 'the usual reminder stands');
   await a.wakes();

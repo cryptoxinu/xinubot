@@ -10,14 +10,14 @@ import XinuProtocol
 @testable import DaemonHost
 
 /// A folder with the files of a guest, which nothing here ever runs.
-func makeGuest(_ space: String, in disk: URL) throws -> GuestFolder {
+func makeGuest(_ space: String, in disk: URL, os: String = "27.1") throws -> GuestFolder {
   let guest = GuestFolder(
     root: disk.appending(path: "vm/\(space)", directoryHint: .isDirectory))
   try FileManager.default.createDirectory(at: guest.live, withIntermediateDirectories: true)
   for part in [GuestFolder.disk, GuestFolder.startStorage] {
     try Data(count: 1 << 16).write(to: guest.live.appending(path: part))
   }
-  try JSONEncoder().encode(MachineIdentity(model: Data(), identity: Data(), os: "27.1"))
+  try JSONEncoder().encode(MachineIdentity(model: Data(), identity: Data(), os: os))
     .write(to: guest.live.appending(path: GuestFolder.machine))
   return guest
 }
@@ -207,6 +207,45 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(await code { try await b.start(2) } == .unsupported)
     try await b.keeper.goBack()
     #expect(try await b.facts().guestOs == "27.1")
+  }
+
+  @Test(
+    "a guest that was made with a newer macOS than this Mac's starts, and only what updated itself does not"
+  )
+  func madeNewer() async throws {
+    // This Mac has 27.2.0. Apple's framework let the guest be made with 27.3.1, here or on another Mac.
+    let b = try MachineBench(hasGuest: false)
+    _ = try makeGuest("personal", in: b.scratch.url, os: "27.3.1")
+    #expect(try await b.facts().guestFits == true)
+    try await b.start()
+    let hello = Report.stage(
+      attempt: 1, stage: .hello, os: "27.3.1", helper: HelperKit.version, isResting: false,
+      inside: nil)
+    b.launcher.last.far.send(try JSONEncoder().encode(hello))
+    try await b.reaches(.hello)
+    #expect(await b.keeper.details.warning == nil)
+    let updated = Report.stage(
+      attempt: 1, stage: .hello, os: "27.3.2", helper: HelperKit.version, isResting: false,
+      inside: nil)
+    b.launcher.last.far.send(try JSONEncoder().encode(updated))
+    #expect(try await b.orders(2).last == .stop(attempt: 1))
+    await b.leaves()
+    try await b.reaches(.failed)
+    let facts = try await b.facts()
+    #expect(facts.guestOs == "27.3.2" && facts.guestFits == false)
+    #expect(await code { try await b.start(2) } == .unsupported)
+  }
+
+  @Test("a guest that Apple's framework does not run on this Mac says so")
+  func foreignModel() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    let refused = Report.refused(attempt: 1, shares: [], words: "not on this Mac")
+    b.launcher.last.far.send(try JSONEncoder().encode(refused))
+    try b.say(.failed)
+    await b.leaves()
+    try await b.reaches(.failed)
+    #expect(await b.keeper.details.warning == "not on this Mac")
   }
 
   @Test("the process of the guest is looked for each second until it is found, and then no more")
@@ -603,6 +642,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(facts.place == .data && facts.volume == nil && facts.guestSpace == "personal")
     #expect(facts.copies == [.setup] && facts.guestOs == "27.1" && facts.shares.isEmpty)
     #expect(facts.liveHeld > 0 && facts.startDiskFree > 0 && facts.memoryMb > 1024)
+    #expect(facts.diskBytes == b.guest.diskBytes && facts.diskBytes ?? 0 > 0)
     #expect(facts.attempt == nil && facts.role == .operator)
     try await b.start()
     #expect(try await b.facts().attempt == 1)
@@ -612,6 +652,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     b.around.place.withLock { $0 = MachinePlace(kind: .open, disk: b.scratch.url) }
     let volume = try #require(try await b.facts().volume)
     #expect(volume.used > 0 && volume.free > 0)
+    #expect(volume.reserved == 0, "macOS says of each volume what it keeps for it")
   }
 
   @Test("a damaged guest keeps its space")

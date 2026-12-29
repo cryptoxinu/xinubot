@@ -39,11 +39,14 @@ VAR=/private/var
 # The owner of the folders that root works in.
 ROOT=0
 # What the data may use, and how much of it is kept free for it even when others fill the disk. What the volume of the bot's
-# own Mac may use. What the others have left when the bot uses all of that. The data comes first: macOS cannot change the limit
-# of a volume later, so the bot's own Mac has a volume of its own, and that is made whole or not yet.
+# own Mac may use: all of it is kept free, because a write that finds no room harms the disk of that Mac. What the others have
+# left when the bot uses all of that. The data comes first: macOS cannot change the limit or the reserve of a volume later, so
+# the bot's own Mac has a volume of its own, and that is made whole or not yet. It gets MAC_GB at least, and a third of what
+# is free where that is more, up to MAC_MOST_GB: nobody can make it larger later.
 DATA_GB=40
 RESERVE_GB=20
 MAC_GB=64
+MAC_MOST_GB=250
 OTHERS_GB=100
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -687,6 +690,12 @@ if [ -z "$mac_at" ] && [ "$free" -lt $((OTHERS_GB + coming + MAC_GB)) ]; then
   later="Xinu Bot gets its $DATA_GB GB, and a Mac of its own later: that takes $MAC_GB GB more, and $free GB of the disk are free where $((OTHERS_GB + coming + MAC_GB)) are needed. All else works without it. Run this again when there is room; it needs your password then too, because only an administrator can make a volume"
 fi
 
+# This one number is the reserve and the limit. What stays for the others and for the data is not touched by it.
+mac_gb=$((free / 3))
+[ "$mac_gb" -le $((free - OTHERS_GB - coming)) ] || mac_gb=$((free - OTHERS_GB - coming))
+[ "$mac_gb" -le "$MAC_MOST_GB" ] || mac_gb=$MAC_MOST_GB
+[ "$mac_gb" -ge "$MAC_GB" ] || mac_gb=$MAC_GB
+
 # Every user may sign in from afar where the group that says who may is missing.
 by_ssh=
 if loaded system/com.openssh.sshd; then
@@ -887,7 +896,8 @@ volume_of "" "$volume" "Make the encrypted volume $volume for the data: $RESERVE
 uuid=$made
 mac_uuid=
 if [ -n "$mac_at" ] || [ -z "$later" ]; then
-  volume_of mac- "$mac_volume" "Make the encrypted volume $mac_volume for the bot's own Mac: it takes $MAC_GB GB at most" -quota "${MAC_GB}g"
+  volume_of mac- "$mac_volume" "Make the encrypted volume $mac_volume for the bot's own Mac: $mac_gb GB are kept free for it, and it takes no more" \
+    -reserve "${mac_gb}g" -quota "${mac_gb}g"
   mac_uuid=$made
 fi
 

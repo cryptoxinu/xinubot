@@ -464,7 +464,7 @@ function waitingIn(r: Reader, { host, space, call }: SourceContext): { kind: str
 }
 
 /** Kinds that wait at one step and not at the next, so that a change of one counts whatever it says now. */
-const BY_STEP: readonly string[] = ['digest', 'errand', 'files'];
+const BY_STEP: readonly string[] = ['call', 'digest', 'errand', 'files'];
 const objectAt = (o: JsonObject, name: string): JsonObject | null => {
   const v = o[name];
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : null;

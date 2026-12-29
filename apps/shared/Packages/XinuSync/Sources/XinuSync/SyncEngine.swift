@@ -844,6 +844,11 @@ public actor SyncEngine {
           if body != item.mutation.body { try await store.shorten(item.id, to: body) }
           let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(body), mutation: true)
+          if item.mutation.kind == .message,
+            let taken = try? JSONDecoder().decode(MessageAccepted.self, from: answer)
+          {
+            await live.began(taken.runId, by: item.id)
+          }
           if let reason = Self.undone(item.mutation, answer) {
             try await store.settle(item.id, .refused, error: reason)
           } else {

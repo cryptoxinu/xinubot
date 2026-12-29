@@ -102,6 +102,18 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// The page of a sign-in is given back over the line, which can take a moment. The screen does not wait for that.
+  @Test func aValueGoesBeforeThePageOfASignInIsGivenBack() async throws {
+    let (_, workspace) = try await open()
+    try await workspace.secrets.show(try #require(workspace.secrets.item("itm_1")))
+    #expect(workspace.secrets.shown != nil)
+    workspace.openSignIn = "stg_1"
+    let closing = Task { await workspace.close() }
+    while workspace.openSignIn != nil { await Task.yield() }
+    #expect(workspace.secrets.shown == nil)
+    await closing.value
+  }
+
   /// The face takes a while. What it opens must not wait on the screen for the owner to come back.
   @Test func nothingIsShownWhenTheAppWentAwayMeanwhile() async throws {
     let (device, workspace) = try await open()

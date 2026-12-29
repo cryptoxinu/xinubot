@@ -19,11 +19,13 @@ export const PARTS: Readonly<Record<string, string>> = {
   money: 'Your money at a glance',
   capture: 'Rows from what you tell',
   'sheet-links': 'Trackers that follow a sheet',
+  'task-rules': 'What you said of how work is done',
   tasks: 'What you teach your bots',
   web: 'Reading the web',
   browser: 'The browser of your bots',
   credentials: 'Signing in on websites',
   errands: 'Forms on the web',
+  calls: 'Calls to businesses',
   systems: 'Systems that your bots build',
   voices: 'Drafts in your voice',
   outbound: 'Sending your drafts',
@@ -41,6 +43,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   lookups: 'Weather and places',
   memory: 'What your bots remember',
   find: 'Finding your files',
+  importer: 'Bringing in another bot',
   delegation: 'Work between your bots',
   backup: 'Your backups',
   export: 'Taking your data along',
@@ -52,10 +55,24 @@ export const PARTS: Readonly<Record<string, string>> = {
   views: 'What your bots draw for you',
   'second-opinion': 'A second opinion',
   retention: 'Clearing out what is old',
+  features: 'What is on trial',
   shipped: 'What a new version brings to your bots',
   try: 'The place to try things',
   push: 'Notices to your phone',
 };
+
+/** Those that this start ought to have. One that is switched off is not missing. */
+export const partsOf = (o: { importer?: boolean }): string[] =>
+  Object.keys(PARTS).filter((part) => part !== 'importer' || o.importer === true);
+
+/**
+ * Those of them that take back what a device did that was never the owner's. While one is missing nothing of its own is
+ * taken back, so that is written down and done at the next start that has it, before it begins to work (R-665).
+ */
+export const TAKES_BACK: readonly string[] = [
+  ...['model-control', 'core-tools', 'house', 'trackers', 'sheet-links', 'systems', 'connections'],
+  ...['memory', 'scheduler'],
+];
 
 /** What Health says of one that this start is without. Why stands in the log. */
 export const OUT = 'It is not available now. The rest works, and the next start tries it again.';

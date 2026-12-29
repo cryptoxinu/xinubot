@@ -1,0 +1,34 @@
+import type { Budget } from '../engine/types.ts';
+import type { idMaker } from '../ids.ts';
+import type { Logger } from '../log.ts';
+import type { Revocations } from '../ledger/port.ts';
+import type { Prices } from '../models/types.ts';
+import type { Clock } from '../ports.ts';
+import type { Store } from '../store/index.ts';
+import type { FetchPage } from '../tools/web/fetch-tool.ts';
+import type { Phone } from './line.ts';
+
+/** What the parts of the calls share. Everything but the clock and the phone is there once the daemon is wired. */
+export interface CallParts {
+  clock: Clock;
+  newId: ReturnType<typeof idMaker>;
+  /** Null in every build that ships: there is no adapter. */
+  phone: Phone | null;
+  log: () => Logger;
+  store: () => Store;
+  budget: () => Pick<Budget, 'beside'>;
+  prices: () => Prices;
+  ledger: () => Pick<Revocations, 'stopped'>;
+  fetchPage: () => FetchPage | null;
+}
+
+/** No sheet, or no call. `why` is for the owner. `owners`: they can still call there themselves. */
+export class NotCallable extends Error {
+  readonly why: string;
+  readonly owners: boolean;
+  constructor(why: string, { owners = false }: { owners?: boolean } = {}) {
+    super(why);
+    this.why = why;
+    this.owners = owners;
+  }
+}

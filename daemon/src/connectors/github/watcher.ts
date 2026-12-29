@@ -1,6 +1,7 @@
 import type { Json, Labels } from '@xinu/proto';
 import type { FoundFiring, Look } from '../../scheduler/triggers/port.ts';
 import type { GitHubFailure, GitHubPage, GitHubReview, GitHubRun } from './client.ts';
+import { isWatched } from './inside.ts';
 import {
   ageless,
   begun,
@@ -155,7 +156,7 @@ interface Here {
 }
 
 function checks(h: Here, pages: GitHubPages): boolean {
-  const { name, repo, owner, place, now } = h;
+  const { name, place, now } = h;
   const seen = new Map(place.runs.map((m) => [m[0], m]));
   const known = new Set(seen.keys());
   let gap = false;
@@ -165,9 +166,8 @@ function checks(h: Here, pages: GitHubPages): boolean {
     if (page.more) gap = true;
     const first = observe(place, status, now);
     for (const item of page.items) {
-      const { id, attempt, headRepoId, actorId, branch } = item;
-      if (headRepoId !== repo.id) continue;
-      if (!h.isEveryones && actorId !== owner && branch !== repo.defaultBranch) continue;
+      const { id, attempt } = item;
+      if (!isWatched(item, h)) continue;
       const prior = seen.get(id)?.[1] ?? 0;
       // The summary may answer for another run. Its count must not become this run's own.
       seen.set(id, [id, Math.max(attempt, prior), now, null]);

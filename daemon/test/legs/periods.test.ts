@@ -82,6 +82,9 @@ const cardOf = (x: LegsTest, id: string): NoticeCard => {
   return open[0]?.body as unknown as NoticeCard;
 };
 
+const hands = { state: 'needs_owner', needs: 'owner_takeover', ref: 'x', until: null } as const;
+const givesBack = (x: LegsTest, id: string) => (): void => x.tx((tx) => x.e.signals.handedBack(tx, id));
+
 /** The columns of these tables, and all indexes and triggers. */
 const shapeOf = (db: Pick<DatabaseSync, 'prepare'>): unknown[] => [
   ...['run_legs', 'reservations', 'runs', 'policy_items'].map((table) =>
@@ -92,20 +95,19 @@ const shapeOf = (db: Pick<DatabaseSync, 'prepare'>): unknown[] => [
   ),
   db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('index', 'trigger') ORDER BY name").all(),
 ];
-/** The daemon ends without a word, and its database is as the state before migration 0097 has left it. */
-function before0097(x: LegsTest): void {
+/** The daemon ends without a word, and its database is as the state before these migrations has left it. */
+function before(x: LegsTest, versions: readonly number[], back: string): void {
   const file = x.dir.database;
-  const earlier = shippedMigrations().filter((m) => ![97, 113, 139].includes(m.version));
+  const earlier = shippedMigrations().filter((m) => !versions.includes(m.version));
   x.e.stopping = true;
   x.e.queue.close();
   x.e.wakes.close();
   x.f.abandon();
   const db = new DatabaseSync(file);
   const guard = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'meta_no_delete'").get()?.['sql'];
-  db.exec(`DROP TRIGGER meta_no_delete; DROP INDEX run_legs_open; DROP INDEX usage_of_reservation;
-    ALTER TABLE run_legs DROP COLUMN reserved_from; ALTER TABLE reservations DROP COLUMN leg;
+  db.exec(`DROP TRIGGER meta_no_delete; ${back}
     ALTER TABLE runs DROP COLUMN limit_seq; ALTER TABLE policy_items DROP COLUMN seq;
-    DELETE FROM meta WHERE key IN ('migration:97', 'migration:113', 'migration:139');
+    DELETE FROM meta WHERE key IN (${versions.map((v) => `'migration:${v}'`).join()});
     UPDATE meta SET value = '${Math.max(...earlier.map((m) => m.version))}' WHERE key = 'schema_version';
     ${String(guard)}`);
   const old = openDatabase(':memory:', { waitMs: 0 });
@@ -114,6 +116,74 @@ function before0097(x: LegsTest): void {
   old.close();
   db.close();
 }
+
+const before0097 = (x: LegsTest): void =>
+  before(
+    x,
+    [97, 113, 139],
+    `DROP INDEX run_legs_open; DROP INDEX usage_of_reservation;
+     ALTER TABLE run_legs DROP COLUMN reserved_from; ALTER TABLE reservations DROP COLUMN leg;`,
+  );
+/** There each open leg had an amount, also one that waited and whose money counted for nobody: its run said so. */
+const before0139 = (x: LegsTest): void => {
+  const began = x.store.readTx((r) => periodsNow(r, x.clock.now()).day.from);
+  before(
+    x,
+    [139],
+    `ALTER TABLE run_legs DROP COLUMN reserved_from; ALTER TABLE run_legs ADD COLUMN reserved_micro INTEGER CHECK (reserved_micro >= 0);
+     ALTER TABLE run_legs ADD COLUMN reserved_from INTEGER;
+     UPDATE run_legs SET reserved_micro = 1000000, reserved_from = ${began} WHERE ended_at IS NULL AND leg > 1;`,
+  );
+};
+
+test('legs.upgrade: from 0113 on, those keep their money that had it, and nobody else', async (t) => {
+  const x = await legsLab(t, { stepLimit: 3 });
+  const [works, waits, lent, short] = [
+    await inSecond(x),
+    await inSecond(x),
+    await inSecond(x),
+    await inSecond(x),
+  ];
+  x.spend(works.ctx, 0.25 * DOLLAR);
+  // One waits for a model, the owner has the computer of another, and one waits for money.
+  await waits.end({
+    state: 'needs_owner',
+    needs: 'limit',
+    ref: 'provider',
+    until: x.clock.now() + 20 * HOUR,
+  });
+  await lent.end(hands);
+  x.limit(`run:${short.run.id}`, 1.5);
+  assert.equal(asks(short, 1).ok, false);
+  await short.end({ state: 'out_of_budget', limit: 'run' });
+  const kept = keeps(x);
+  assert.equal(kept, 1.75 * DOLLAR);
+
+  before0139(x);
+  const again = await atWork(x, () => x.start());
+  assert.equal(again.run.id, works.run.id);
+  assert.equal(keeps(x), kept);
+  assert.deepEqual(
+    [waits, lent, short].map((w) => x.run(w.run.id).state),
+    ['needs_owner', 'needs_owner', 'needs_owner'],
+  );
+  // The one whose computer comes back takes its money again.
+  await atWork(x, givesBack(x, lent.run.id));
+  assert.equal(keeps(x), kept + DOLLAR);
+});
+
+test('legs.upgrade: a limit that was signed before 0139 is newer than what was said before it', async (t) => {
+  const x = await legsLab(t, { stepLimit: 3 });
+  x.limit('run', 4);
+  const w = await atWork(x, () => x.say(x.thread(), 'Sort the archive. Take up to 2 dollars.'));
+  x.limit(`run:${w.run.id}`, 9);
+  before0139(x);
+  const again = await atWork(x, () => x.start());
+  assert.equal(again.run.id, w.run.id);
+  const no = asks(again, 50);
+  assert.ok(!no.ok);
+  assert.deepEqual([no.limit, no.ceiling], ['run', 9 * DOLLAR]);
+});
 
 test('legs.upgrade: a leg from before there were reservations gets one as a start takes the run up', async (t) => {
   await t.test('with room it keeps the rest of what the dearest leg has cost', async (t) => {
@@ -200,7 +270,7 @@ test('legs.period: a leg that finds no room in the new day waits with its next r
   assert.deepEqual([again.run.id, keeps(x), day(x).leftMicro], [b.run.id, DOLLAR, 0.25 * DOLLAR]);
 });
 
-test('legs.period: what a child of an earlier leg has cost in the end gives the present one nothing', async (t) => {
+test('legs.period: what a child of an earlier leg has cost in the end is what that leg has cost', async (t) => {
   const x = await legsLab(t, { stepLimit: 3 });
   x.limit('day', 3);
   const a = await atWork(x);
@@ -212,24 +282,21 @@ test('legs.period: what a child of an earlier leg has cost in the end gives the 
   assert.deepEqual([x.legs(a.run.id)[0]?.spentMicro, keeps(x)], [DOLLAR, DOLLAR]);
   assert.equal(day(x).leftMicro, DOLLAR);
   costs(child, open, 0.1);
-  assert.deepEqual([keeps(x), day(x).leftMicro], [DOLLAR, 1.5 * DOLLAR]);
+  assert.deepEqual([keeps(x), day(x).leftMicro], [0.5 * DOLLAR, 2 * DOLLAR]);
   // What the child asks for now is part of this leg, and so is its bill.
-  const next = out(child, 0.5);
-  assert.equal(keeps(x), 0.5 * DOLLAR);
+  const next = out(child, 0.4);
+  assert.equal(keeps(x), 0.1 * DOLLAR);
   costs(child, next, 0.2);
-  assert.equal(keeps(x), 0.8 * DOLLAR);
+  assert.equal(keeps(x), 0.3 * DOLLAR);
   x.spend(a.ctx, 0.1 * DOLLAR);
-  assert.equal(keeps(x), 0.7 * DOLLAR);
+  assert.equal(keeps(x), 0.2 * DOLLAR);
   await child.end();
   x.toEnd(a.ctx);
   assert.deepEqual(
     x.legs(a.run.id).map((l) => l.spentMicro),
-    [DOLLAR, 0.3 * DOLLAR],
+    [0.5 * DOLLAR, 0.3 * DOLLAR],
   );
 });
-
-const hands = { state: 'needs_owner', needs: 'owner_takeover', ref: 'x', until: null } as const;
-const givesBack = (x: LegsTest, id: string) => (): void => x.tx((tx) => x.e.signals.handedBack(tx, id));
 
 test('legs.takeover: while the owner has the computer its money is free, and it is taken again with the work', async (t) => {
   await t.test('with room it goes on, and nobody gets in between', async (t) => {

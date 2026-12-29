@@ -66,7 +66,9 @@
           .environment(\.avatarsHoldStill, start.isStill)
           .environment(\.talkGear, demo.gear(hearing: start.hears))
           .task { await demo.pair(upTo: start.opens) }
-          .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }
+          .overlay(alignment: .top) {
+            if start.showsFacts { DemoFacts(demo, looksForSound: start.hears != nil) }
+          }
           .background { if start.busyTouches > 0 { BusyAtTouches(count: start.busyTouches) } }
       } else {
         Color.clear.task {
