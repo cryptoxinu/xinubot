@@ -360,7 +360,10 @@ test('alarm.command_number: the right number with other words or another time co
   await a.tell({ ...a.statement(), alarms: [{ ...said, rev: 'of-another' }] });
   assert.equal(state(id), 'asked');
   assert.ok(Number(row(id)?.['command']) > Number(command), 'and it is asked for again');
-  await a.tell({ ...a.statement(), alarms: [{ ...said, command: Number(row(id)?.['command']), rev: String(rev) }] });
+  await a.tell({
+    ...a.statement(),
+    alarms: [{ ...said, command: Number(row(id)?.['command']), rev: String(rev) }],
+  });
   assert.equal(state(id), 'set');
 });
 
@@ -368,7 +371,11 @@ test('alarm.cancelled: “will not come again” is said only where no phone may
   const { x, app, a } = await start(t);
   const thread = await x.thread();
   const last = (): string =>
-    String(x.rows("SELECT body ->> '$.text' AS text FROM cards WHERE kind = 'notice' ORDER BY id DESC LIMIT 1")[0]?.['text']);
+    String(
+      x.rows(
+        "SELECT body ->> '$.text' AS text FROM cards WHERE kind = 'notice' ORDER BY id DESC LIMIT 1",
+      )[0]?.['text'],
+    );
   const reminded = async (): Promise<void> => {
     await x.ask(thread, 'Remind me in 40 minutes to call Ana, with a real alarm');
     await until('it is seen', () => x.rows('SELECT 1 FROM alarms WHERE is_wanted = 1').length === 1);

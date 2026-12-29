@@ -94,7 +94,11 @@ export interface KindKept {
   on: boolean;
   runId: string;
 }
-export function tellKind(t: Tx, clock: Clock, { kind, on, ctx, labels }: Where & Omit<KindKept, 'runId'>): void {
+export function tellKind(
+  t: Tx,
+  clock: Clock,
+  { kind, on, ctx, labels }: Where & Omit<KindKept, 'runId'>,
+): void {
   const card = putNotice(t, {
     code: ALARM_KIND,
     text: on

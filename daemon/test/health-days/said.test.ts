@@ -59,7 +59,10 @@ test('health.as_of: a day that was read before its end is told with the hour, an
 
 test('health.as_of_night: the night of a day is over at six in the evening', () => {
   const said = (clock: string): string =>
-    saidOf('sleep', [row('2027-03-30', 417, at('2027-03-30', clock), 'sleep')], { today: '2027-03-30', zone });
+    saidOf('sleep', [row('2027-03-30', 417, at('2027-03-30', clock), 'sleep')], {
+      today: '2027-03-30',
+      zone,
+    });
   assert.equal(said('09:10'), 'Sleep: 6 h 57 min today so far, as of 09:10.');
   assert.equal(said('18:00'), 'Sleep: 6 h 57 min today.');
 });

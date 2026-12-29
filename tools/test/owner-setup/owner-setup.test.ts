@@ -38,7 +38,9 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     x.apple.of('bundleIds').map((b) => String(b.attributes['identifier']).slice(PREFIX.length + 1)),
     ['phone', 'phone.notices', 'phone.share', 'phone.widgets', 'host', 'client'],
   );
-  const ofPhone = ['PHONE', 'NOTICES', 'SHARE', 'WIDGETS'].map((n) => secrets.get(`testflight/XINU_${n}_PROFILE`));
+  const ofPhone = ['PHONE', 'NOTICES', 'SHARE', 'WIDGETS'].map((n) =>
+    secrets.get(`testflight/XINU_${n}_PROFILE`),
+  );
   assert.equal(new Set(ofPhone).size, 4);
   assert.match(x.said.join('\n'), /name no app group yet\. Both stay off/);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);

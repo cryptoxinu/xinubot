@@ -362,7 +362,9 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
   };
   // No key of Apple's interface makes the app group that these two share with the app. Until a person has made it, their
   // profiles do not name it, and the variable XINU_SURFACES keeps both parts out of the build.
-  o.say('  Share menu and widgets: their profiles are made, and name no app group yet. Both stay off until then.');
+  o.say(
+    '  Share menu and widgets: their profiles are made, and name no app group yet. Both stay off until then.',
+  );
   const [team, other] = [teamOf(phone.certificate), teamOf(host.certificate)];
   if (team === '' || team !== other) throw new Error('The two certificates do not name one team');
   const [ios, mac] = [phone, host].map((s) => packed(o.folder, s.certificate, s.request));
