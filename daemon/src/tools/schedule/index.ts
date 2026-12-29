@@ -152,7 +152,7 @@ const SAID: JsonObject = {
       minute: { type: 'integer', minimum: 0, maximum: 59 },
       bare: { type: 'boolean', description: 'Nothing said which half of the day' },
       part: { enum: [...PARTS] },
-      day: text(10, 'The date that is meant, 2027-01-22'),
+      day: text(10, 'The date meant, 2027-01-22'),
       words: text(200, 'Their words about the time, copied'),
     },
     ...['bare', 'words'],
@@ -839,17 +839,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
         'remind',
         only(
           {
-            text: text(500, 'What to say to the owner, in their own words'),
-            at: text(
-              40,
-              'A local date and time, 2027-01-19T09:00, or 20m from now. With every: the time, 09:00',
-            ),
+            text: text(500, 'What to say, in the owner’s own words'),
+            at: text(40, 'Local date and time, 2027-01-19T09:00, or 20m from now. With every: 09:00'),
             every: text(
               200,
               'day, weekday, week, month, year, cron, or a rule such as FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9',
             ),
-            tz: text(64, 'Only when the owner names a place: an IANA zone'),
-            until: text(40, 'The last day of something that repeats'),
+            tz: text(64, 'IANA zone, only when the owner names a place'),
+            until: text(40, 'Last day of what repeats'),
             except: {
               ...{ type: 'array', maxItems: 100, items: text(21) },
               description: 'Days without it: 2027-01-22, 2027-01-18/2027-01-24 or holidays',
@@ -863,15 +860,15 @@ export function scheduleTool(p: ScheduleParts): Tool {
                 },
                 'everyMinutes',
               ),
-              description: 'Again and again until it is done, as often as the owner says',
+              description: 'Again and again until it is done, as often as they say',
             },
             wait: {
               ...WAIT,
               description:
                 'Instead of at: the first message from/to an exact email address, arriving at or leaving an address, an event, trip segment, find, file, or forecast in a town. Weather from/to: epoch milliseconds.',
             },
-            doneWhen: { ...CONDITION, description: 'It is done by itself once this holds' },
-            unless: { ...CONDITION, description: 'It does not come while this holds' },
+            doneWhen: { ...CONDITION, description: 'Done by itself once this holds' },
+            unless: { ...CONDITION, description: 'Does not come while this holds' },
             last: text(40, 'Not after this, as 2027-01-19T18:00'),
             alarmWords: {
               type: 'string',
@@ -881,7 +878,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
             alarm: {
               type: 'boolean',
               description:
-                'A real alarm on their iPhone, also in silent mode. When they want one or accept your offer',
+                'A real alarm on their iPhone, also in silent mode, when they want one or accept your offer',
             },
           },
           'text',

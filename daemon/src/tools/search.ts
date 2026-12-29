@@ -107,7 +107,7 @@ export function answerOf(query: string, all: readonly FoundTool[], limit: number
   const more = new Set(all.filter((f) => !shown.has(f.name)).map((f) => serverOf(f) ?? f.name));
   return {
     ...{ found, tools },
-    ...(isShort ? { note: 'To see all of one of `others` search for its tool and its name.' } : {}),
+    ...(isShort ? { note: 'For one of `others` in full search its tool and its name.' } : {}),
     ...(more.size === 0 ? {} : { more: [...more].join(', ') }),
   };
 }
