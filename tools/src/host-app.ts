@@ -229,6 +229,7 @@ export async function parts(): Promise<Parts> {
     ...{ runtime, server, model: pinnedFile('bekko-embedding', pins), dist: join(ROOT, 'dist') },
     licences: {
       'bekko.txt': join(ROOT, 'tools/licences/bekko.txt'),
+      'iroh.txt': join(ROOT, 'tools/licences/iroh.txt'),
       'llama.cpp.txt': join(dirname(server), 'LICENSE'),
       'node.txt': join(dirname(runtime), '..', 'LICENSE'),
     } satisfies Record<(typeof LICENCE_FILES)[number], string>,

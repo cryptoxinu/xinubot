@@ -62,8 +62,8 @@ export const SIGNED_FILES = [
   'Contents/_CodeSignature/CodeResources',
   'Contents/embedded.provisionprofile',
 ];
-/** The licences of the runtime, the embedder and its model, as they are called in the app. */
-export const LICENCE_FILES = ['bekko.txt', 'llama.cpp.txt', 'node.txt'] as const;
+/** The licences of the runtime, the embedder, its model and the library of the link, as they are called in the app. */
+export const LICENCE_FILES = ['bekko.txt', 'iroh.txt', 'llama.cpp.txt', 'node.txt'] as const;
 
 /** Every file of the signed app, by what the build puts into it: `dist` names what `pnpm build --release` writes. */
 export const hostFiles = (dist: readonly string[]): string[] =>

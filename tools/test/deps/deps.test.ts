@@ -345,5 +345,8 @@ test('deps.vulns: the library of the link is pinned by revision, and its manifes
     assert.ok(version.localeCompare(last, 'en', { numeric: true }) > 0, version);
   // Both ends of one relay are of one version of the maker.
   assert.equal(iroh, relayVersion(readFileSync(join(ROOT, 'relay/Dockerfile'), 'utf8')));
+  // `relay/test/sealed.sh` proves with the program of the spike what holds for the apps.
+  const spike = readFileSync(join(ROOT, 'spikes/E22/link/Package.swift'), 'utf8');
+  assert.ok(spike.includes(`iroh-ffi.git", exact: "${ffi}"`));
   assert.throws(() => linkVersions('let package = Package()'), /does not say which version/);
 });

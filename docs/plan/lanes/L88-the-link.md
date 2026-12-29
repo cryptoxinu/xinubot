@@ -94,7 +94,7 @@ worked out from a code.
 |---|---|
 | 13 | **Two endpoints, one key.** The host has one endpoint on each relay, always, whatever the setting says. An endpoint whose relay has been silent for 20 seconds is made anew. |
 | 14 | **At first connecting** the free relay is dialled under "Automatic", and ours 2.5 seconds later (779). "Only" dials the one. After a loss both at once. The first that answers a signed `/hello` is used. |
-| 15 | **Lost and in doubt** are as in R-355, point 2. Requests in flight are made again with the same `clientOpId`, the stream goes on from its cursor. |
+| 15 | **Lost and in doubt** are as in R-355, point 2. Requests in flight are made again with the same `clientOpId`, the stream goes on from its cursor, and a file from its last byte (R-717). |
 | 16 | **Coming back** to the free relay, under "Automatic", is tried at opening and every 5 minutes, on the side, and never in the middle of a file. |
 | 17 | **The switch** is R-354: dial, signed `/hello`, save over the new way, `link.changed`, let go. Any failure before the saving changes nothing. The daemon cannot see by which way a request came, so it takes a choice only when Xinu Host says that this Mac is on that relay as well (781). From the host, `xinu-link` first dials its own key through the new relay from a third endpoint. |
 | 18 | **The page "Connection"**, under "This Mac", in both apps and in the host's menu: the three choices by their names of R-353, the way in use now, our relay's address, what the month costs, and one line of what a relay can see. The views are shared, so L35a shows the same page. |
@@ -128,7 +128,7 @@ relays.
 | a | `link.sandbox`, `link.killed` | integration, macOS | Rule 2: no file of the owner opens; back within 2 seconds |
 | a | `link.files` | integration | Rule 6: 25 MB and 50 MB each way, whole, under 50 MB of memory |
 | a | `link.logs` | integration | Rule 12, against planted addresses and keys |
-| b | `link.nothing_readable`, `link.lying_relay` | integration, macOS | R-357, SEC-349; ST-230 and ST-227 at our own relay with the real library. `sh relay/test/sealed.sh`; in no workflow until part 2 of L88a brings the library into `xinu-link`, which then takes the place of the spike's program |
+| b | `link.nothing_readable`, `link.lying_relay` | integration, macOS | R-357, SEC-349; ST-230 and ST-227 at our own relay with the real library. `sh relay/test/sealed.sh`, by hand on a Mac for each new version of the library or the relay. The program of the spike carries the bytes there, with the version that the apps have (`deps.vulns`) |
 | b | `link.relay_fails` | soak | Rules 13 to 16; ST-234, 20 rounds with random moments |
 | b | `link.switch`, `link.late_device` | integration, UI | Rules 17 and 18; ST-235 |
 | b | `relay.door` | integration | Rule 19; ST-236 |
@@ -187,81 +187,67 @@ relays.
 | The library asks the home router for a way to its port | Left on: the package has no switch for it. If a later version has one, off when a direct way exists without it |
 | The memory of `xinu-link` | At most 60 MB while files pass, 15 MB when idle |
 
-## L88a, second part: what waits for the library
+## The library, and what is shown where
 
-The first part (2026-12-24) built everything around the library behind `LinkCarrier` (`XinuLink/Sources/LinkCore`) and
-proved it with a carrier in memory and one on a port of the same Mac. From 2026-12-28 on:
+Since 2026-12-28 `XinuLink/Sources/LinkReal` holds the carrier over the real library (R-716, R-717, changes 2100 to 2107).
+`RealCarrier.isBuilt` is the one switch: with it Xinu Host starts `xinu-link`, gives the daemon no port, and puts the
+link into the code.
 
-1. **One file is written anew:** `XinuLink/Sources/LinkReal/RealCarrier.swift`, with the package pinned by digest in
-   `XinuLink/Package.swift`. `isBuilt` becomes true and `freeRelays` gets the maker's list. With that Xinu Host starts
-   `xinu-link`, gives the daemon no port, and puts the link into the code. `spikes/E22/link/Sources/XinuLink/Iroh.swift`
-   has the calls. What the file must do beyond them:
-   - ALPN `xinu/1`; the key that was dialled is the key that answers, or the connection is dropped.
-   - `LinkClose.notListed(word:)` travels as the reason of the close, and `StreamEnd` as the code of a stream.
-   - A relay that answers without the host is `LinkError.away`, no answer is `noAnswer`. The library says the first only
-     after 30 seconds, so `isOnRelay` and the time of one way (5 s) must decide it.
-   - A fresh endpoint after a loss, for the library waits up to 16 seconds between its own attempts. A dial does not end
-     when its task is cancelled; `limited` lets go of it.
-   - Its log goes nowhere, or only into the count of `xinu-link` (rule 12).
-2. **Entries:** `dependencies.md`, both build workflows, `check:vulns`, the privacy manifest for the library, and the
-   answer to the export question (R-359.3), which `apps/ios/project.yml` still gives as "no".
+**How it does what rules 1 to 23 ask**
 
-| To be measured or shown | Where |
-|---|---|
-| ST-230, `link.nothing_readable`, with both controls | a relay on loopback |
-| ST-232: strangers cost a listed device at most 20 ms | the real handshake |
-| `link.files`, `link.killed`, `link.logs`, a crash report included, with the real carrier | this Mac |
-| What the sandbox must allow for names, routes, certificates and the change of a network, and no more | this Mac |
-| Memory of `xinu-link`: 15 MB idle, 60 MB with files | this Mac |
-| Pair, chat, approve, a 25 MB file on mobile data; first frame within 2 s in front and 5 s cold | a real phone and the host |
-| 200 cuts as in E7, with none lost or doubled | the same |
-| A network with a sign-in page: that the system reports it (`NWPath.requiresConnection` is an assumption) | the same |
-| The question about the local network, on the phone and for `xinu-link` on the host | the same |
-| Two real networks, and the figures that E22 left "to be measured on the host" | the same |
-| **Pace:** memory at 50 MB with the windows of the library, whether a slow reader slows the writer, and a small request beside a large upload on a slow line | loopback with a limit, then the phone |
-| **The reason of a close** under loss: a revoked phone that does not hear it says "quiet" and keeps what it holds | the real carrier with loss |
-| **The end of the handshake:** the phone may believe it is in before the host has judged it | the real carrier |
-| **`claimed` before the handshake:** a direct caller names no key, so a listed phone could wait behind silent strangers (64 at once, 5 s each) | the real handshake |
-| **`isOnRelay` and `places()`** after sleep, a change of network, and a relay that is silent without hanging up | this Mac and the host |
-| **How long a dead connection stays on the host:** after 16 of one key the next is refused | the host |
-| **A second endpoint with the same key on the same relay:** a doubted connection stays until the new one answers, and the relay may push the older one out. What is under way on it is then lost sooner | the real relay |
-| **Closing an endpoint during a dial**, 200 times: threads, sockets and memory | this Mac |
-| **The sandbox** with real names, routes, certificates and a change of network, and whether datagrams need a rule like the one for connections | this Mac |
+- ALPN `xinu/1`. The key that answers is compared with the one that was dialled, beside the library's own check.
+- The library says the reason of a close as a sentence with a number in it. `IrohConnection.meaning` reads the number, and
+  what it does not know is a loss, never "removed".
+- `away` (a relay answers, the host is not on it) is decided by `isOnRelay` and the 5 seconds of one way, since the library says it
+  after 30 seconds only.
+- A call of the library does not end when nobody waits for it any more. `limited` lets go of it, and a stream wakes whoever waits
+  and tells the other side as soon as its half is free.
+- Its log is never switched on. A test looks at all that the program writes.
+- Two ends on one Mac never speak directly: the sandbox refuses it. So on one machine the tests of `xinu-link` go through a
+  relay, and those of a direct way run without the sandbox.
 
-**Owed beyond the library**, so that nobody takes it for done:
+**Shown on GitHub's Mac, with the real library and the maker's relay on that machine** (`mac.yml`)
 
-- **Release gate, change 1253.** A carrier in the binary alone gives exit 77, both on `--check` and at startup.
-  Xinu Host shows the link as blocked and keeps the daemon on its sockets. The build without the library stays at 69.
-  There is no selective address filter yet. The launcher cannot settle this with a list of addresses at start.
-  Interfaces change while the program runs, and both the carrier and the HTTPS client choose destinations themselves.
-  - Before enabling the carrier, put all IP sockets behind one independently enforced boundary. One design is a separate
-    broker with a private channel to the sandboxed link. Deny the link direct IP access. Require the carrier's transport
-    to use the broker for relay connections, discovery, direct traffic and retries. Move the HTTPS teller there too,
-    keeping certificate and hostname checks. If the binding cannot delegate those operations, integration stays blocked.
-  - Require an OS enforcement point at delivery that rejects local destinations even during interface changes. Cover
-    TCP and each UDP destination, including existing flows, on every interface. Treat mapped IPv4 as IPv4, refuse
-    unspecified and loopback destinations independently of the sandbox, and stop traffic while policy is unavailable.
-    A DNS answer or a snapshot from `getifaddrs` alone cannot give this guarantee.
-  - Gate release on evidence for the supported Mac versions. With synthetic interfaces and scripted transports show
-    local addresses refused across a network change, unrelated LAN and internet peers still reachable, relay failover,
-    direct IPv6 datagrams and the two daemon sockets preserved. Verify the packaged boundary covers both clients.
-    The startup and launcher tests cover only the refusal to run.
-- **`::ffff:0.0.0.0`** is another name for this Mac. The sandbox of `xinu-link` refuses connections to it by the address of
-  this side (`LinkSandboxTests`). Datagrams stay open: the same rule would take the direct way over IPv6 with it. **This is
-  settled with the real library before `RealCarrier.isBuilt` becomes true**, and shown by a test.
-- **TCP over IPv6 stays shut in that sandbox** (changes 1183, 1184), and no relay is lost by it. The library of the pinned version,
-  iroh-ffi 2.0.0 with iroh-relay 1.7.0, goes to the next address, of the other family, as soon as one is refused
-  (`iroh-relay/src/client/tls.rs`, `dial_happy_eyeballs`), and after 250 ms beside one that is silent. No setting is needed, and
-  the binding has none. Its questions to a name server go over datagrams first, and it checks certificates with the roots it
-  carries, without a connection. `sh relay/test/family.sh` shows it on Linux with the real library and our relay. `URLSession`,
-  which brings the list of keys to our relay, took IPv4 within 13 ms on a Mac under that rule. A home with
-  IPv6 alone and no NAT64 has no relay: Xinu Host says so, and that direct ways still lead there.
-- **A further Mac** (rule 23, R-519, change 834): the daemon, Xinu Host and `xinu-link` are built, with a scripted Mac at the
-  other end over the memory network; the app's side is L35a's. Only the real library shows: finding the Mac on the local
-  network without a relay and without an address, with what the sandbox must open for it; a call through a free relay on
-  which the host does not stand, since that is a second endpoint with the host's key; and a real relay in between. With
-  "Our relay only" `own.only` in the list of `link_admit` keeps the free relay out, and our relay is told the new Mac's
-  key beside those of the devices (`OurRelayTests`).
-- **A dead line in front within 5 s** (rule 15, L88b). Until then a line on which nothing is asked can be dead for up to 50 s
-  while the app says "live". Nothing that was written is lost.
-- **Another relay** when the one that was chosen closes: L88b moves it. Until then this Mac cannot be reached from outside.
+| What | Passes when | Test |
+|---|---|---|
+| Files of 25 MB each way through a relay, and the memory of `xinu-link` | whole, at most 60 MB | `link.files` in `link.real_relay` |
+| A relay that ends, one that falls silent, and both gone at once | within the times of R-355 | `link.relay_fails` |
+| `xinu-link` killed | the same transport goes on | `link.killed` |
+| A removed phone hears the daemon's word; a stranger gets nowhere | at once; no byte | `link.revoked`, `link.real` |
+| A new Mac is dialled by the host and gets the pairing door | answered | `link.offered_mac` |
+| Direct: files, small requests beside them, a socket; the wrong key; a finished stream whose sender leaves at once | whole; refused; whole | `link.real` |
+| 200 dials that nobody waits for | no socket more than before | `link.real` |
+| A sign of Bonjour is found by its key alone | found, and it does not name the key | `link.near` |
+| The sandbox: own addresses over TCP and UDP, and addresses that come later | refused by the system | `LinkSandboxTests` |
+
+**To be shown on the host and a real phone**, in one sitting of about 40 minutes. The phone has no other network app. Each row
+is done once, unless it says more.
+
+| | Do | Passes when |
+|---|---|---|
+| 1 | Install Xinu Host and the app of the same build. Open the page "Connection" at the host | "On" within 10 seconds |
+| 2 | Pair on the home Wi-Fi. Say yes to "Local Network" on both | The page says "Direct" within 10 seconds |
+| 3 | Switch the phone's Wi-Fi off. Send a message, approve something, open a view | Each is there; the page says "Direct" or names a relay |
+| 4 | On mobile data: leave the app for a minute and open it, 5 times. End it and open it, 5 times | New text within 2 seconds; within 5 after a cold start |
+| 5 | On mobile data: send a file of 25 MB and open one of 25 MB. Turn Wi-Fi on in the middle of each, and off again | Both whole; neither starts anew |
+| 6 | While a long answer is written: Wi-Fi off and on, 10 times | No word is missing or double; "live" again within 5 seconds each time |
+| 7 | `E7`: 200 cuts by its script | 0 lost, 0 double |
+| 8 | Switch the router's internet off, stay on the Wi-Fi, close and open the app | A message arrives without internet, within 5 seconds |
+| 9 | A network with a sign-in page (a phone's or a café's) | The sentence about signing in; after that it goes on by itself |
+| 10 | Put the host to sleep for 10 minutes and wake it | The phone is live within 15 seconds |
+| 11 | Remove a second device while its app is open on mobile data | It says so within 5 seconds, and is empty |
+| 12 | Leave everything alone for an hour; look at `xinu-link` in Activity Monitor | At most 15 MB idle, 60 MB in row 5; no more connections than devices |
+| 13 | With our relay (`relay/README.md`): each of the three choices, then stop the relay at Railway and start it, with a talk going on | 0 lost, 0 double, no tap under "Automatic" |
+
+Row 2 also settles when macOS asks its question for `xinu-link`, and row 9 whether the system reports such a page to the app.
+
+**What remains, and where it is said**
+
+- An app on the same Mac as Xinu Host has no direct way and goes over a relay (R-716, point 4). Without the internet it does
+  not reach the host. A socket of the daemon for it would close that.
+- A stream that is stuck in both directions keeps its place until the other side acts or the connection ends: at most 64 on one
+  connection.
+- **TCP over IPv6 stays shut in the sandbox** (changes 1183, 1184), and no relay is lost by it: the library goes to the next
+  address, of the other family, as soon as one is refused, and after 250 ms beside one that is silent. `sh relay/test/family.sh`
+  shows it on Linux with the real library and our relay. A home with IPv6 alone and no NAT64 has no relay: Xinu Host says so,
+  and that direct ways still lead there.
