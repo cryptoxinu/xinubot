@@ -1,7 +1,7 @@
 import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Origin } from '@xinu/proto';
 import { Quoted, XinuError, diskError } from '../../errors.ts';
 import type { FolderHold } from '../paths/folders.ts';
 import { type Resolved, isIn } from '../paths/guard.ts';
@@ -330,7 +330,12 @@ async function takeCopy(
 async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<void> {
   const { folderId } = m.to;
   if (folderId === undefined) return;
-  if (m.from.inWorkspace !== undefined) return p.outside.note(await broughtIn(p, m, ctx));
+  if (m.from.inWorkspace !== undefined) {
+    // What the bot has made itself bears no mark, whatever it had read by then (R-709).
+    const theirs = (await theirsUnder(p, m.from.real, ctx)).filter(({ origin }) => origin === 'untrusted');
+    await p.outside.mark(theirs.map(({ real }) => real));
+    return p.outside.note(await broughtIn(p, m, ctx));
+  }
   const files = filesUnder(m.from.real).map((from) => ({
     ...{ from, to: `${m.to.real}${from.slice(m.from.real.length)}`, folderId },
   }));
@@ -377,11 +382,11 @@ async function broughtIn(p: FileParts, m: Pick<Move, 'from' | 'to'>, ctx: ToolCo
   }));
 }
 async function theirsUnder(p: FileParts, root: string, ctx: ToolContext) {
-  const found: { real: string; digest: string }[] = [];
+  const found: { real: string; digest: string; origin: Origin }[] = [];
   for (const real of filesUnder(root)) {
     const digest = await digestOf(real);
-    const { labels } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
-    if (isFromOutside(labels)) found.push({ real, digest });
+    const { labels, origin } = knownOf(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
+    if (isFromOutside(labels)) found.push({ real, digest, origin });
   }
   return found;
 }

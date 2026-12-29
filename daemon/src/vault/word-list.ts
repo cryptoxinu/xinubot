@@ -1,3 +1,4 @@
+import { UNIT } from './cues.ts';
 import type { Found } from './kinds.ts';
 import { bare, isSpoken, tokens, wordSet } from './text.ts';
 
@@ -94,12 +95,23 @@ export function wordLists(text: string): Found[] {
   return own.map(({ start, end }) => ({ start, end, kind: 'recovery', field: 'codes', by: 'form' }));
 }
 
+/** Keep offsets intact. Links, numbered instructions and measures are not rows of words.
+ * Named lists are still read whole, including their numbers. */
+function plainWords(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+|(?<=\p{L}[ \t]\p{L}+[ \t])\d{1,2}(?=,)/giu, (part) => '#'.repeat(part.length))
+    .replace(
+      /(?<=\p{L}[ \t]\p{L}+[ \t]|\b(?:than|over|under|above|below|most|least)\s+)\d{1,2}(?=\s+(\p{L}+))/giu,
+      (n, unit: string) => (UNIT.test(unit.toLowerCase()) ? '#'.repeat(n.length) : n),
+    );
+}
+
 /**
  * What a reader has to see, as code does not say that it is one: twelve plain words in a row or more, and a few of them
  * behind the name of a list, which people give in parts as well.
  */
 export const mayBeOfAList = (text: string): Place[] => [
-  ...runs(text, 0).filter((r) => r.count >= SHORTEST),
+  ...runs(plainWords(text), 0).filter((r) => r.count >= SHORTEST),
   ...[NAMES_ONE, OPENS_WITH_ONE].flatMap((names) => listsBehind(text, names, (n) => n >= PART)),
 ];
 

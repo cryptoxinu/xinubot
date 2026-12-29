@@ -1,7 +1,7 @@
 import type { ActivityAnswer, ActivityQuery, ActivityRow, DigestItem } from '@xinu/proto';
 import { lineOf } from '../attention/today-parts.ts';
 import { isLookedUp } from '../engine/health.ts';
-import { findSpec, sentByEngine } from '../engine/registry.ts';
+import { findSpec, isOrdered, sentByEngine } from '../engine/registry.ts';
 import { type Reader, actionsWhere, findRun, isBlanked } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { Visibility } from '../gateway/private.ts';
@@ -37,7 +37,7 @@ function doneAlone(r: Reader, since: number, isSeen: (threadId: string) => boole
     .flatMap((a) => {
       const run = findRun(r, a.runId);
       const { order, effect } = a.facts;
-      const isAsked = order !== undefined || effect === 'read';
+      const isAsked = order !== undefined || isOrdered(a) || effect === 'read';
       if (run === null || isAsked || isBlanked(a) || !isSeen(run.threadId)) return [];
       if (!sentByEngine(a) && findSpec(a.tool, a.operation)?.about === undefined) return [];
       return [{ a, run, at: a.dispatchedAt ?? a.createdAt }];

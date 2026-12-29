@@ -5,7 +5,7 @@ import { goOn, takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
 import { answerHold, openNext, raiseTapped, reworded } from './go-on.ts';
-import { byOwner, sentByEngine } from './registry.ts';
+import { goesByItself } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { EngineSignals, GivenBack, ReviewEnd, TakenUp } from './types.ts';
@@ -51,8 +51,8 @@ export class Signals implements EngineSignals {
       account,
     ]))
       // One that a bot sends by itself is an ordinary draft again, and nobody has to say "Send now".
-      if (!byOwner(a)) this.#e.states.supersede(t, a.id, 'paused');
-      else if (sentByEngine(a)) this.#e.states.hold(t, a.id);
+      if (!goesByItself(a)) this.#e.states.supersede(t, a.id, 'paused');
+      else this.#e.states.hold(t, a.id);
   }
 
   replaced(t: Tx, actionId: string): void {

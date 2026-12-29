@@ -9,10 +9,11 @@ import { cardOf } from '../tools/outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { flagsOf } from './card.ts';
 import { isOwners } from './drafts.ts';
+import { toldFree } from './from-samples.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import type { Draft } from './types.ts';
-import { Ambiguous } from './who.ts';
+import { Ambiguous, withChosen } from './who.ts';
 import { isAsked } from './who-asks.ts';
 
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
@@ -163,14 +164,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
             'an address that the address book has no more is chosen in the app, and not on a command line',
           );
         if (one.isOld === true) tapped.push(one.handle);
-        args = {
-          ...args,
-          recipients: args.recipients.map((r) =>
-            r.entity === e.of.entity && r.handle === e.of.handle
-              ? { handle: one.handle, ...(r.kind === undefined ? {} : { kind: r.kind }) }
-              : r,
-          ),
-        };
+        args = { ...args, recipients: withChosen(args.recipients, e.of, one.handle) };
       }
     }
   }
@@ -234,7 +228,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         },
         text,
       ),
-      ...{ origin: 'agent', labels },
+      ...{ origin: 'agent', labels: toldFree(d, labels) },
     };
   }
   /** What became of the draft that the run waited for. It is told by code: the text is the owner's by now. */
@@ -265,7 +259,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     isOffered: hasChannel,
     operations: {
       draft: {
-        ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMA, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       conversation: {

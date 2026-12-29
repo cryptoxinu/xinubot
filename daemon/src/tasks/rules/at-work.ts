@@ -17,12 +17,35 @@ function familyOf(r: Reader, runId: string): Run[] {
   return all;
 }
 
+/**
+ * The talk of a task that another bot has handed on is about that work alone. What the owner says there ("go on") begins a
+ * run with nothing above it, and the work is the same: the rules of the one that gave it hold until it is over.
+ */
+function handedTo(r: Reader, threadId: string, now: number): { by: string; isOver: boolean } | null {
+  const row = r
+    .prepare(
+      `SELECT x.parent_id, x.created_at AS at,
+         EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = ?1 AND k.root_run_id IS NOT NULL
+           AND k.state IN ('open', 'claimed')) AS is_open
+       FROM runs x WHERE x.thread_id = ?1 AND x.link = 'handoff' AND x.parent_id IS NOT NULL
+       ORDER BY x.rowid DESC LIMIT 1`,
+    )
+    .get([threadId]);
+  if (typeof row?.['parent_id'] !== 'string') return null;
+  const isOver = row['is_open'] !== 1;
+  return isOver && Number(row['at']) <= now - LATER_MS ? null : { by: row['parent_id'], isOver };
+}
+
 /** The task runs whose rules hold for a run: its own, those of the runs above it, else what the chat did right before. */
 export function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLater: boolean }[] {
   const family = familyOf(r, runId);
   const own = family.flatMap((run) => taskRunsOf(r, run.id));
-  if (own.length > 0) return own.map((row) => ({ row, isLater: false }));
   const top = family.at(-1);
+  const handed = top?.source === 'owner' ? handedTo(r, top.threadId, now) : null;
+  const given = handed === null ? [] : familyOf(r, handed.by).flatMap((run) => taskRunsOf(r, run.id));
+  const held = [...own, ...(handed?.isOver === false ? given : [])];
+  if (held.length > 0) return held.map((row) => ({ row, isLater: false }));
+  if (given.length > 0) return given.map((row) => ({ row, isLater: true }));
   if (top?.source !== 'owner') return [];
   // A reset starts anew, as for whatever else a chat has heard.
   const last = r

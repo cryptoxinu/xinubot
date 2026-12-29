@@ -5,7 +5,7 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
-import { documentRows } from '../../documents/purge.ts';
+import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
@@ -16,7 +16,7 @@ import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
-import { trackerRows } from '../../trackers/purge.ts';
+import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
 import { orderRows } from '../../policy/standing-purge.ts';
 import { wikiRows } from '../../wiki/purge.ts';
@@ -121,7 +121,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     // A question to the owner, and the line that says what was settled, keep what they are about.
     goes: `SELECT id AS ref FROM memory_audit a WHERE (op IN ('asked', 'settled') AND ${ABOUT})
              OR (op IN ('people_join', 'people_split') AND (target IN ${REFS}
-               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}))`,
+               OR iif(json_valid(before), before ->> '$.from.id', NULL) IN ${REFS}
+               OR iif(json_valid(after), after ->> '$.other', NULL) IN ${REFS}))`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {
@@ -203,6 +204,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR ${TELLS_OF_LINK}
+             OR ${TELLS_OF_AIM}
              OR (kind = 'notice' AND body ->> '$.opens.id' IN ${REFS})
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
@@ -220,7 +222,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN ${RUNS}`,
+             OR run_id IN ${RUNS} OR run_id IN ${RUNS_OF_ROWS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
@@ -267,7 +269,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
     at: 'x.created_at',
-    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
+    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}
+             OR ${SHOWS_AIMS}`,
     remove: `UPDATE views SET title = '', body = '{}', name = NULL, kept_at = NULL,
                removed_at = coalesce(removed_at, :now) WHERE id = :key`,
   },

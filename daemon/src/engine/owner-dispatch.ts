@@ -5,7 +5,7 @@ import { faultAt } from './fault.ts';
 import { byOwner, findSpec, isClosedSpace, isOrdered, sentByEngine } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
-import type { Action } from './types.ts';
+import { type Action, NotNow } from './types.ts';
 
 const LEASE_SPARE_MS = 30_000;
 
@@ -41,6 +41,8 @@ export class OwnerDispatch {
       this.#now.add(a.id);
       void this.#send(a)
         .catch((error: unknown) => {
+          // Its card says what it waits for.
+          if (error instanceof NotNow) return;
           const known = error instanceof XinuError ? { code: error.code } : {};
           e.log.error('engine.owner_dispatch', error, { action: a.id, ...known });
         })
@@ -115,8 +117,8 @@ export class OwnerDispatch {
 }
 
 /**
- * The engine sends the owner's orders after the undo window. Of those allowed by a rule, the run sends all but those that
- * waited for the owner's word and were due as soon as they were released (R-667).
+ * The engine sends what the owner approved or ordered. Of other sends it takes only drafts released after the owner
+ * said who writes, due at creation. A bot's own send with an undo time stays with its run and ends with it (R-667).
  */
 export const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
   actionsWhere(

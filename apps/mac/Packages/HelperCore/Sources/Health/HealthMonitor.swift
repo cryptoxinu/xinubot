@@ -103,6 +103,7 @@ public final class HealthMonitor: Sendable {
     inputs.now = clock.now()
     inputs.memory = mac.memory()
     inputs.volume = mac.volume()
+    inputs.textsLeave = now.textsLeave(on: mac.macosBuild())
     inputs.operatorName = installation.record?.operatorName
     inputs.host = installation.host(now: clock.millis())
     inputs.permissions = Switches.namespaces.map { name in

@@ -1,7 +1,7 @@
 import type { Json, JsonObject, RecordHistoryAnswer, RecordRevision } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { KIND } from './proposals.ts';
+import { GUESS, KIND } from './proposals.ts';
 import { type Revision, findCollection, findRow, isBlank, isGone, revisionsOf, titleOf } from './rows.ts';
 import { type Evidence, type Values, isEmpty } from './types.ts';
 import { holdsGone, nextToUndo } from './undo.ts';
@@ -94,7 +94,10 @@ function evidenceFor(r: Reader, e: Evidence, deviceId: string): RecordRevision['
   // A row that a program damaged says less and is no reason to show nothing.
   if (typeof e !== 'object' || typeof e.ref !== 'string' || !Object.hasOwn(KIND, e.kind)) return [];
   const line = e.kind === 'file' ? /:(\d+)$/.exec(e.ref)?.[1] : undefined;
-  const said = `${KIND[e.kind]}${e.senderDomain === undefined ? '' : ` from ${e.senderDomain}`}${line === undefined ? '' : `, row ${line}`}`;
+  const said =
+    e.isGuess === true
+      ? GUESS
+      : `${KIND[e.kind]}${e.senderDomain === undefined ? '' : ` from ${e.senderDomain}`}${line === undefined ? '' : `, row ${line}`}`;
   // The words of a chat that is private to another device are not led to.
   const at =
     e.kind === 'owner'

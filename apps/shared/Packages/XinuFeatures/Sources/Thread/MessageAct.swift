@@ -34,7 +34,7 @@ enum MessageOffer: Equatable {
     var offers: [MessageOffer] = [.copy]
     let isOfBot = message.role == .bot || message.isOfGuest
     if isOfBot { offers.append(.quote) }
-    if isOfBot, message.tap == nil, message.words.contains(where: { !$0.isWhitespace }) {
+    if isOfBot, message.tap == nil, SaveInNotes.has(message.words) {
       offers.append(.notes)
     }
     if canChange, message.role == .bot, message.runId != nil, message.beside != true {

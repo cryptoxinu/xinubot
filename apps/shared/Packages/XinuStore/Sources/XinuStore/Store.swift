@@ -294,6 +294,18 @@ public final class Store: Sendable {
           WHERE type = 'action.state' AND json IS NOT NULL
           """)
     }
+    migrator.registerMigration("ordered tries") { db in
+      try db.execute(sql: "CREATE TABLE ordered_tries (card_id TEXT PRIMARY KEY)")
+    }
+    migrator.registerMigration("waiting orders") { db in
+      // A proof can be replaced or removed before a message leaves. Its lifetime is not the order's.
+      try db.execute(sql: "ALTER TABLE outbox ADD COLUMN keeps_order INTEGER NOT NULL DEFAULT 0")
+      try db.execute(
+        sql: """
+          UPDATE outbox SET keeps_order = 1 WHERE kind = 'message' AND state IN ('queued', 'sending', 'held')
+            AND (last_error = ? OR json_extract(opened(body), '$.session.id') IS NOT NULL)
+          """, arguments: [ErrorCode.needsApproval.rawValue])
+    }
     return migrator
   }
 }

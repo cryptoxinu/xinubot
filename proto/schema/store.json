@@ -393,6 +393,7 @@
         "lease_owner": { "type": "text", "optional": true, "mark": "metadata" },
         "lease_until": { "type": "integer", "optional": true, "mark": "metadata" },
         "input_seq": { "type": "integer", "mark": "metadata" },
+        "above_read_to": { "type": "integer", "optional": true, "mark": "metadata" },
         "inputs": { "type": "json", "mark": "metadata" },
         "recoveries": { "type": "integer", "mark": "metadata" },
         "step_limit": { "type": "integer", "mark": "metadata" },
@@ -1324,6 +1325,16 @@
       },
       "primaryKey": ["place", "sha256"]
     },
+    "noted_tries": {
+      "columns": {
+        "ref": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "attempt_id": { "type": "text", "mark": "metadata" },
+        "by_name": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["ref"]
+    },
     "doc_files": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1485,7 +1496,8 @@
         "undone_by": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "online": { "type": "json", "optional": true, "mark": "content" }
+        "online": { "type": "json", "optional": true, "mark": "content" },
+        "records": { "type": "json", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -1941,6 +1953,23 @@
       },
       "primaryKey": ["n"],
       "unique": [["space", "address", "kind", "account_id"]]
+    },
+    "aims": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "collection": { "type": "text", "mark": "metadata" },
+        "what": { "type": "json", "mark": "content" },
+        "before": { "type": "json", "optional": true, "mark": "content" },
+        "period": { "type": "text", "mark": "metadata" },
+        "told": { "type": "text", "values": ["behind", "reached"], "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "said": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "dropped_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["n"]
     },
     "extracted_items": {
       "columns": {
@@ -2399,7 +2428,17 @@
         "state": { "type": "text", "values": ["known", "on", "held", "ended"], "mark": "metadata" },
         "why": {
           "type": "text",
-          "values": ["gone", "unreadable", "outside", "shape", "undone", "shared", "review", "account"],
+          "values": [
+            "gone",
+            "unreadable",
+            "outside",
+            "shape",
+            "undone",
+            "shared",
+            "review",
+            "account",
+            "failed"
+          ],
           "optional": true,
           "mark": "metadata"
         },
@@ -2435,9 +2474,19 @@
         "is_own": { "type": "flag", "mark": "metadata" },
         "change_id": { "type": "text", "mark": "metadata" },
         "was": { "type": "json", "optional": true, "mark": "content" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "sent": { "type": "json", "optional": true, "mark": "content" },
+        "marks": { "type": "json", "optional": true, "mark": "content" }
       },
       "primaryKey": ["space", "collection", "key"]
+    },
+    "work_behind": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id", "run_id"]
     },
     "systems": {
       "columns": {

@@ -1,3 +1,4 @@
+import { onAfterBreak } from '../engine/after-break.ts';
 import { BROKE, NOT_SENT, lostText } from '../engine/again.ts';
 import { LONG_WORK } from '../engine/go-on.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
@@ -58,6 +59,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const blobs = (): BlobStore => h.port('blobs');
       const redactor = () => h.port('redactor');
       const { tools, labels, executor } = wireTools(h);
+      onAfterBreak();
       const isOn = (module: string): boolean =>
         h.health().some((x) => x.module === module && x.state !== 'degraded');
       h.provide('promptSources', builtInSources({ clock, tools, store, log, texts, isOn }));

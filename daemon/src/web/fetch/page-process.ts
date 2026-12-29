@@ -7,7 +7,15 @@ import type { Clock } from '../../ports.ts';
 import { KeeperLink, type KeeperParts } from '../../tools/shell/keeper-link.ts';
 import { profile } from '../../tools/shell/profile.ts';
 import { type Runtime, ownRuntime } from '../../tools/shell/runtime.ts';
-import { type ExtractAnswer, type ExtractJob, MOST_PARTS, type PageJob, type Read } from './extract-job.ts';
+import {
+  type ExtractAnswer,
+  type ExtractJob,
+  MOST_FEEDS,
+  MOST_PARTS,
+  type PageJob,
+  type Read,
+} from './extract-job.ts';
+import { MOST_MEDIA, type PageMedia } from './media.ts';
 
 /** Rule 21. */
 const HEAP_MB = 256;
@@ -81,7 +89,18 @@ function answerIn(line: string, id: string): ExtractAnswer | null {
       ...only(read, ['icon', 'picture', 'publishedAt', 'author', 'edge'], 'string'),
       ...only(read, ['pagesLeft', 'hidden', 'beside'], 'number'),
       ...(Array.isArray(read.parts) ? { parts: read.parts.slice(0, MOST_PARTS).map(text) } : {}),
+      ...(Array.isArray(read.feeds) ? { feeds: read.feeds.slice(0, MOST_FEEDS).map(text) } : {}),
+      ...(Array.isArray(read.media) ? { media: read.media.slice(0, MOST_MEDIA).map(mediaIn) } : {}),
     },
+  };
+}
+
+function mediaIn(m: Partial<PageMedia> | null): PageMedia {
+  const language = text(m?.language).slice(0, 40);
+  return {
+    ...{ is: m?.is === 'words' ? 'words' : 'sound', url: text(m?.url) },
+    ...(language === '' ? {} : { language }),
+    ...(m?.byProgram === true ? { byProgram: true } : {}),
   };
 }
 

@@ -24,6 +24,7 @@ import {
   type Frozen,
   LeaseLost,
   type NewAction,
+  NotNow,
   type Refusal,
   isUnseen,
   unknownBy,
@@ -172,6 +173,7 @@ export class StoredEffects implements Effects {
       payload = await payloadOf(e, a);
       await this.#precheck(a, spec);
     } catch (error) {
+      if (error instanceof NotNow) throw error;
       this.#leave(id, holder, (t) => e.states.supersede(t, id, errorFields(error).error));
       throw error;
     }
@@ -210,8 +212,8 @@ export class StoredEffects implements Effects {
 
   /**
    * The one check of who may send this now, for the port, the context of a run and the engine itself (rule 8). What the
-   * owner approved on a card, or ordered in their open app, is the engine's to send, and only when its undo time is over: a run never sends it, neither
-   * inside that time nor while it is held for "Send now".
+   * owner approved on a card or ordered in their open app is the engine's to send. Whoever sends it, its undo time is
+   * over by then, and while it is held for "Send now" nobody does.
    */
   #mayDispatch(t: Pick<Tx, 'prepare'>, a: Action, holder: Holder, spec: EffectSpec): void {
     this.#e.fence.check(t, a, holder);

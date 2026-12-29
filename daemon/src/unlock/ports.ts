@@ -5,6 +5,8 @@ import type { Tx } from '../store/index.ts';
 
 /** How the owner has set the lock of their apps. */
 export interface LockSettings {
+  /** The revision shown on the sheet that the owner signs. */
+  rev: number;
   /** Off: the apps open as before, and each act asks for its own signature. */
   isOn: boolean;
   /** So long without use, then the app closes. Only the app counts it. */

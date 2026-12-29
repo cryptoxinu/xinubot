@@ -7,7 +7,7 @@ import { registerHooks } from 'node:module';
 registerHooks({
   resolve(name, context, next) {
     const found = next(name, context);
-    return ['voices', 'connectors/mail', 'connectors/slack'].some((m) =>
+    return ['voices', 'connectors/mail', 'connectors/slack', 'connectors/apple-messages'].some((m) =>
       found.url.endsWith(`/src/${m}/module.ts`),
     ) && context.parentURL?.endsWith('/src/modules.ts') === true
       ? { ...found, url: new URL('./voices-with-channels.ts', import.meta.url).href, shortCircuit: true }

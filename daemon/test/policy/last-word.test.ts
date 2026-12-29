@@ -25,6 +25,7 @@ import {
   repliesPerDay,
   undoSeconds,
 } from '../../src/policy/signed-items.ts';
+import { SHEET_KEYS, sheetKey } from '../../src/policy/sheet-items.ts';
 import { untold } from '../../src/policy/untold.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
@@ -40,6 +41,8 @@ import { confirm, stage } from '../support/policy-changes.ts';
 
 const SEND = '*/*/fixture_send.send';
 const SKILL = 'skill:shared:notes';
+/** Who else may open a sheet that a tracker follows. */
+const SHEET = sheetKey({ account: `acc_${'1'.padStart(26, '0')}`, fileId: 'orchard' });
 const DAY = 24 * 60 * 60_000;
 const RUN = `run_${'1'.padStart(26, '0')}`;
 
@@ -101,6 +104,7 @@ const FAMILIES: Family[] = [
   setting('full_access', FULL, 'ask_first', (r) => accessWidth(r, 'ben')),
   setting('ada.full_access', FULL, 'ask_first', (r) => accessWidth(r, 'ada')),
   setting('send.known', 'send', 'show', (r) => (sendChoice(r, 'known') === 'send' ? 1 : 0)),
+  setting(SHEET, ['dana@example.com'], null, (r) => lengthOf(signedItem(r, 'thing_setting', SHEET))),
   setting('mac_approval_on_host', 'allow', null, (r) => (hostMayApprove(r) ? 1 : 0)),
   setting(SKILL, { enabled: true }, { enabled: false }, skillWidth),
   right('primary.mode', 'run_everything', 'read_only', (r) => MODES[modeOf(r, 'primary')]),
@@ -147,6 +151,7 @@ async function lab(t: TestContext) {
       wireAccess(h);
       onPolicyConfirm('provider_entry', '', () => undefined);
       onPolicyConfirm('thing_setting', 'skill:', () => undefined);
+      onPolicyConfirm('thing_setting', SHEET_KEYS, () => undefined);
     },
     undefined,
     (dir) => [purgeModule({ dir })],

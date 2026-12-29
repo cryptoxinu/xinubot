@@ -24,7 +24,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["phones"],
-      "properties": { "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 } }
+      "properties": {
+        "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 }
+      }
     },
     "LimitRaise": {
       "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
@@ -1302,6 +1304,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "rev",
         "isOn",
         "idleMinutes",
         "pausesStanding",
@@ -1311,6 +1314,7 @@
         "goesOn"
       ],
       "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
         "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 0 },
         "pausesStanding": { "type": "boolean" },
@@ -1401,7 +1405,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["block", "unblock", "revoke", "change_pin", "stop"]
+            "enum": ["block", "unblock", "i_know_them", "i_do_not_know_them", "revoke", "change_pin", "stop"]
           },
           "maxItems": 8
         }
@@ -1426,6 +1430,16 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "blocked": { "type": "boolean" }
+      }
+    },
+    "KnownRequest": {
+      "description": "Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "known"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "known": { "type": "boolean" }
       }
     },
     "FaceFailedRequest": {
@@ -3379,6 +3393,10 @@
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "name": { "type": "string" },
+        "formerName": {
+          "description": "A former name that somebody else still has. The address stands unless the owner takes this name.",
+          "type": "string"
+        },
         "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
         "audienceConfirmed": { "type": "boolean" },
         "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
@@ -3421,7 +3439,11 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 },
-        "seen": { "$ref": "#/$defs/EntitiesSeen" }
+        "seen": { "$ref": "#/$defs/EntitiesSeen" },
+        "useFormerName": {
+          "description": "With seen, take the exact formerName offered in the preview.",
+          "type": "string", "maxLength": 8192
+        }
       }
     },
     "EntityVoiceRequest": {
@@ -4274,6 +4296,11 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "standIns": {
           "description": "Who worked in the place of the chosen model, and why.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "did": {
+          "description": "What it did outside, in sentences of the daemon: the kind of each act, and who got it.",
           "type": "array",
           "items": { "type": "string" }
         }
@@ -8615,6 +8642,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/BlockRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /lock/attempts/{id}/known": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/KnownRequest" },
       "response": { "x-json": true }
     },
     "POST /pause": {

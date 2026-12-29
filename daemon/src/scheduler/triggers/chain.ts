@@ -1,3 +1,4 @@
+import { behindOf } from '../../engine/behind.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { type AutomationId, nameOf } from '../automation.ts';
 import { bareKey } from './kinds.ts';
@@ -19,7 +20,8 @@ function chainsOf(r: Reader, run: string, seen: readonly string[] = []): string[
        WHERE x.id = ?`,
     )
     .get([run]);
-  if (own === undefined) return [];
+  // Code has done it for others, as writing what they have changed in a tracker into its sheet (L94).
+  if (own === undefined) return behindOf(r, run).flatMap((by) => chainsOf(r, by, seen));
   const id = String(own['id']);
   const name = nameOf({ bot: String(own['bot']), slug: String(own['slug']) });
   if (seen.includes(id) || seen.length >= LONGEST) return [[name]];
@@ -33,7 +35,7 @@ function chainsOf(r: Reader, run: string, seen: readonly string[] = []): string[
 /** The runs of ours whose work a firing was about: that of another bot, a change in a tracker, or what a connection says. */
 function runsBehind(r: Reader, key: string): string[] {
   const [, kind, what = ''] = /^(b|r):([a-z]+_[0-9A-Z]+)/.exec(key) ?? [];
-  if (kind === undefined) return findBehindKey(key)?.(r, key) ?? [];
+  if (kind === undefined) return findBehindKey(key)?.(r, key) ?? behindOf(r, key);
   if (what.startsWith('run_')) return [what];
   const row = r
     .prepare(

@@ -194,7 +194,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
 });
 
 const SIGNED: Record<string, JsonObject> = {
-  lock: { isOn: true, idleMinutes: 15, pausesStanding: false },
+  lock: { rev: 0, isOn: true, idleMinutes: 15, pausesStanding: false },
   pin: { purpose: 'off' },
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
   limit: { limit: 'day', ceilingMicro: 1 },

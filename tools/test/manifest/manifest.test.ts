@@ -21,7 +21,7 @@ test('manifest.complete: the daemon as it ships', () => {
 });
 
 test('manifest.complete: what must fail', async (t) => {
-  const extra = { place: 'mail.send', effect: 'external_effect', reach: 'others' } as const;
+  const extra = { place: 'mail.send', effect: 'external_effect', reach: 'others', deletes: false } as const;
   const faults: Record<string, [Checked, RegExp]> = {
     'an operation without a row': [
       { ...real, operations: [...real.operations, extra] },
@@ -52,6 +52,15 @@ test('manifest.complete: what must fail', async (t) => {
         ),
       },
       /files_write\.write reaches others, and its row says own/,
+    ],
+    'an operation that does not say whether it deletes': [
+      {
+        ...real,
+        operations: real.operations.map(({ deletes, ...o }) =>
+          o.place === 'sheet.edit' || deletes === undefined ? o : { ...o, deletes },
+        ),
+      },
+      /^sheet\.edit does not say whether something is gone after it$/m,
     ],
     'a row without words': [
       withPresent({ ...PRESENT, on: [{ ...first, rowId: 'nobody.said' }, ...others] }),
@@ -89,6 +98,30 @@ test('manifest.complete: what was shipped', async (t) => {
     const present = { ...PRESENT, id: 2, on: [{ ...first, reach: 'others' as const }, ...others] };
     assert.match(after(present), /the row talk\.ask was shipped with another content/);
   });
+});
+
+test('manifest.deletes: every operation of ours that changes something says whether something is gone after it', () => {
+  const says = new Map(real.operations.map((o) => [o.place, o.deletes]));
+  const changes = real.operations.filter((o) => o.effect !== 'read' && !o.place.endsWith('.*'));
+  assert.ok(changes.length > 60, 'the whole registry, not a part of it');
+  assert.deepEqual(
+    changes.filter((o) => o.deletes === undefined).map((o) => o.place),
+    [],
+  );
+  // Those that take something away, always or by what they are told. A new one belongs here, or says `false`.
+  assert.deepEqual(
+    changes.flatMap((o) => (o.deletes === false ? [] : [`${o.place}: ${String(o.deletes)}`])).sort(),
+    [
+      ...['browser.act: by_call', 'calendar.delete: true', 'calendar.update: by_call', 'doc.create: by_call'],
+      ...['doc.edit: by_call', 'doc.pdf: by_call', 'files_write.edit: by_call', 'files_write.move: by_call'],
+      ...['files_write.trash: by_call', 'files_write.write: by_call', 'sheet.create: by_call'],
+      ...['sheet.edit: by_call', 'sheet.undo: by_call', 'slack.delete_own: true', 'system.remove: true'],
+      ...['tool_call.call: by_call', 'tracker.aim: by_call', 'tracker.fill: by_call'],
+      ...['tracker.remove: true', 'tracker.upsert: by_call', 'vault.use: by_call', 'x.delete_own: true'],
+    ],
+  );
+  assert.equal(says.get('plug_in.add'), false, 'it only offers a plug-in');
+  assert.equal(says.get('memory.forget_request'), false, 'it only asks the owner');
 });
 
 test('manifest.namespaces: read from the assembly of Xinu Host', () => {

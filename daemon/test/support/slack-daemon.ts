@@ -48,7 +48,10 @@ export interface SlackDaemon {
   /** The owner signs a setting of this account. */
   sign(of: 'starts_work' | { in: string }, value: Json): Promise<void>;
   /** The bot drafts an answer to this message, or a new post without one. */
-  draft(conversation: string, thread?: { ts: string; threadTs?: string }): Promise<Shown>;
+  draft(
+    conversation: string,
+    thread?: { ts: string; threadTs?: string; conversation?: string },
+  ): Promise<Shown>;
   cards(): Shown[];
   now(s: Shown): Shown;
   /** One tap on "Send", and the time for Undo is over. */
@@ -150,7 +153,7 @@ export async function slackDaemon(
     },
     async draft(conversation, thread) {
       const ref = thread && {
-        ...{ channel: 'slack', account, conversation, ts: thread.ts },
+        ...{ channel: 'slack', account, conversation: thread.conversation ?? conversation, ts: thread.ts },
         threadTs: thread.threadTs ?? thread.ts,
       };
       next.push(

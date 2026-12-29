@@ -95,7 +95,8 @@ enum TodayWords {
     case ._1h: "“\(row.title)” comes again in an hour."
     case .tomorrow: "“\(row.title)” comes again tomorrow."
     case .dismiss: "“\(row.title)” is dismissed."
-    case .draft: "A draft is being written in a talk of its own. Nothing is sent before you send it."
+    case .draft:
+      "A draft is being written in a talk of its own. Nothing is sent before you send it."
     case .remind: "You will be reminded: “\(row.title)”."
     case .hold: "Two free hours are held in your calendar."
     case .undo: "“\(row.title)” is taken back."

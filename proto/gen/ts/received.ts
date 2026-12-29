@@ -2505,7 +2505,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "read_codes" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "i_know_them" | "read_codes" | "unknown";
 
 export interface NoticeCard {
   code: string;
@@ -3954,6 +3954,7 @@ export interface PinAnswer {
 
 /** `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
+  rev: number;
   isOn: boolean;
   idleMinutes: number;
   pausesStanding: boolean;
@@ -4002,7 +4003,7 @@ export interface Attempt {
   deviceId?: DeviceId;
   done: string;
   count: number;
-  next: ("block" | "unblock" | "revoke" | "change_pin" | "stop" | "unknown")[];
+  next: ("block" | "unblock" | "i_know_them" | "i_do_not_know_them" | "revoke" | "change_pin" | "stop" | "unknown")[];
 }
 
 export interface AttemptsAnswer {
@@ -4012,6 +4013,12 @@ export interface AttemptsAnswer {
 export interface BlockRequest {
   clientOpId: ClientOpId;
   blocked: boolean;
+}
+
+/** Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702). */
+export interface KnownRequest {
+  clientOpId: ClientOpId;
+  known: boolean;
 }
 
 /** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
@@ -5168,6 +5175,7 @@ export interface EntityPartsQuery {
 export interface EntityPart {
   entityId?: EntityId;
   name: string;
+  formerName?: string;
   audience: Slug | null;
   audienceConfirmed: boolean;
   voicePin: Slug | null;
@@ -5192,6 +5200,7 @@ export interface EntitySplitRequest {
   clientOpId: ClientOpId;
   handles: string[];
   seen?: EntitiesSeen;
+  useFormerName?: string;
 }
 
 export interface EntityVoiceRequest {
@@ -5727,6 +5736,7 @@ export interface AutomationLast {
   reason?: string;
   runId?: RunId;
   standIns?: string[];
+  did?: string[];
 }
 
 export interface AutomationView {
@@ -7793,6 +7803,30 @@ export interface MediaText {
   pages?: number;
 }
 
+/** A piece of a recording, or of the sound of a film. from, most: in thousandths of a second. language: as in BCP 47; without it that of this Mac. load: the owner has said yes to the model of the language, which the system then loads from its own source. */
+export interface MediaHearParams {
+  blob: Sha256;
+  from: number;
+  most: number;
+  language?: string;
+  load?: boolean;
+}
+
+/** What was said, and from when to when, in thousandths of a second from the start of the recording. */
+export interface MediaLine {
+  at: number;
+  end: number;
+  text: string;
+}
+
+/** Written down by the recogniser of the system on this Mac. length: of the whole recording, in thousandths of a second. state: no_model when the system has a model for the language and it is not on this Mac yet; no_language when it has none. */
+export interface MediaHeard {
+  state: "heard" | "no_model" | "no_language" | "unknown";
+  lines: MediaLine[];
+  length: number;
+  language: string;
+}
+
 /** How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8). */
 export interface ReadinessResult {
   sleepAfterMinutes: number | null;
@@ -8276,6 +8310,46 @@ export interface TextMessage {
 
 export interface TextMessages {
   messages: TextMessage[];
+  lookedBackTo?: Millis;
+}
+
+/** handles: only chats with exactly these people. chat: only this one. */
+export interface TextChatsParams {
+  handles?: string[];
+  chat?: string;
+  limit: number;
+}
+
+/** own: the chat that the owner has with their own number or address. */
+export interface TextChat {
+  chat: string;
+  group: boolean;
+  members: string[];
+  name?: string;
+  service: "imessage" | "sms" | "rcs" | "other" | "unknown";
+  lastAt: Millis;
+  own: boolean;
+}
+
+export interface TextChats {
+  chats: TextChat[];
+}
+
+/** What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS. */
+export interface TextState {
+  reading: "ok" | "permission_missing" | "no_store" | "unknown_layout" | "unknown";
+  sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read" | "unknown";
+}
+
+export interface TextSentParams {
+  actionId: ActionId;
+  chat: string;
+}
+
+/** What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt. */
+export interface TextSent {
+  state: "sent" | "waiting" | "not_delivered" | "not_found" | "unknown";
+  receipt?: Receipt;
 }
 
 export interface TextNewResult {
@@ -10010,6 +10084,7 @@ export interface ReceivedTypes {
   "Attempt": Attempt;
   "AttemptsAnswer": AttemptsAnswer;
   "BlockRequest": BlockRequest;
+  "KnownRequest": KnownRequest;
   "FaceFailedRequest": FaceFailedRequest;
   "MessageRequest": MessageRequest;
   "ViewQuery": ViewQuery;
@@ -10506,6 +10581,9 @@ export interface ReceivedTypes {
   "MediaCopy": MediaCopy;
   "MediaSmall": MediaSmall;
   "MediaText": MediaText;
+  "MediaHearParams": MediaHearParams;
+  "MediaLine": MediaLine;
+  "MediaHeard": MediaHeard;
   "ReadinessResult": ReadinessResult;
   "HostPowerState": HostPowerState;
   "KeepAwakeParams": KeepAwakeParams;
@@ -10587,6 +10665,12 @@ export interface ReceivedTypes {
   "NotRead": NotRead;
   "TextMessage": TextMessage;
   "TextMessages": TextMessages;
+  "TextChatsParams": TextChatsParams;
+  "TextChat": TextChat;
+  "TextChats": TextChats;
+  "TextState": TextState;
+  "TextSentParams": TextSentParams;
+  "TextSent": TextSent;
   "TextNewResult": TextNewResult;
   "Place": Place;
   "FileStatParams": FileStatParams;

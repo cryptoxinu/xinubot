@@ -142,8 +142,6 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
-    /// Which phones may say where they are.
-    public var ownerPlace = FakeOwnerPlace()
     /// The plans that are signed in, with what may use them unasked.
     public var leaves = ModelLeavesAnswer(plans: [], routines: [], suggested: 20, newDayAt: 0)
 
@@ -159,13 +157,21 @@
     /// What the owner said to a thing that a bot noticed.
     public internal(set) var noticed: [FindStateRequest] = []
     var todayBefore: Today?
+    /// Which phones may say where they are.
+    public var ownerPlace = FakeOwnerPlace()
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
     /// The pages of sites at which the owner signs a bot in.
     public var sites = FakeSites()
     /// It came back from a backup. While nobody has read this, no resume is taken.
-    public internal(set) var restored: RestoreView?
+    /// Whether all is paused is said in one place, `settings`, as in the daemon.
+    public var restored: RestoreView? {
+      var view = lastRestore
+      view?.paused = settings.isPaused
+      return view
+    }
+    private var lastRestore: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -215,6 +221,8 @@
     public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
+    /// Nil: it has none, as while the lock is not open to anybody.
+    public var lock: FakeLock?
     var room = FakeVault()
     /// The changes of the choice "Full access" that wait for a signature.
     var accessWaiting: [FakeAccess] = []
@@ -487,7 +495,7 @@
 
     /// What a restore left for the owner. A device that pairs later hears of the pause from its first snapshot too.
     public func cameBack(_ view: RestoreView) {
-      (restored, settings.isPaused) = (view, view.paused)
+      (lastRestore, settings.isPaused) = (view, view.paused)
     }
 
     /// What a backup holds.
@@ -992,6 +1000,7 @@
       case (_, "computers", _): return try answerComputers(method, words)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
+      case ("GET", "lock", _): return try readLock(words, device)
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
@@ -1220,6 +1229,7 @@
         guard let done = ideas?.act(words[2], request) else { throw refusal(.notFound) }
         return try json(done)
       }
+      if words[0] == "lock" { return try changeLock(words, fields, body, device, op) }
       switch (words[0], words.last ?? "") {
       case ("trackers", "records")
       where words == ["trackers", "work", "company-metrics", "records"]:
@@ -1286,6 +1296,7 @@
         for case .attachment(let file) in request.blocks where blobs[file.blob] == nil {
           throw refusal(.notFound)
         }
+        try prove(request, in: words[1], device, op)
         return try accept(request, in: words[1], device, op)
       case ("views", "act"):
         guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }
@@ -1312,6 +1323,12 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        if case .question = card.body, fields["session"] != nil {
+          let reply = try read(CardAnswerRequest.self, body)
+          if let proof = reply.session {
+            try check(proof, op: op, thread: card.id, words: reply.answer, device)
+          }
+        }
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
         if putAway(card, fields["answer"], by: device) { break }
@@ -1414,7 +1431,7 @@
         let request = try read(RestoreSeenRequest.self, body)
         guard let restored else { throw refusal(.notFound) }
         guard restored.id == request.restore else { throw refusal(.conflict) }
-        self.restored?.seen = true
+        lastRestore?.seen = true
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))

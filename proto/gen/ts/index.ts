@@ -1183,7 +1183,7 @@ export interface OwnerUnlock {
   sessionPub: string;
 }
 
-/** How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open. */
+/** How the lock of the apps works. `rev` is the revision shown when the owner made the change. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open. */
 export interface OwnerLock {
   v: 1;
   kind: "lock";
@@ -1191,6 +1191,7 @@ export interface OwnerLock {
   epoch: number;
   deviceId: string;
   nonce: string;
+  rev: number;
   isOn: boolean;
   idleMinutes: number;
   pausesStanding: boolean;
@@ -3616,7 +3617,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "read_codes";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "i_know_them" | "read_codes";
 
 export interface NoticeCard {
   code: string;
@@ -5065,6 +5066,7 @@ export interface PinAnswer {
 
 /** `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
+  rev: number;
   isOn: boolean;
   idleMinutes: number;
   pausesStanding: boolean;
@@ -5113,7 +5115,7 @@ export interface Attempt {
   deviceId?: DeviceId;
   done: string;
   count: number;
-  next: ("block" | "unblock" | "revoke" | "change_pin" | "stop")[];
+  next: ("block" | "unblock" | "i_know_them" | "i_do_not_know_them" | "revoke" | "change_pin" | "stop")[];
 }
 
 export interface AttemptsAnswer {
@@ -5123,6 +5125,12 @@ export interface AttemptsAnswer {
 export interface BlockRequest {
   clientOpId: ClientOpId;
   blocked: boolean;
+}
+
+/** Whether the owner knows whoever is behind a try against which nothing but a name speaks (R-702). */
+export interface KnownRequest {
+  clientOpId: ClientOpId;
+  known: boolean;
 }
 
 /** Face ID or Touch ID was refused on this device, `requestId` when it was for that request. */
@@ -6279,6 +6287,7 @@ export interface EntityPartsQuery {
 export interface EntityPart {
   entityId?: EntityId;
   name: string;
+  formerName?: string;
   audience: Slug | null;
   audienceConfirmed: boolean;
   voicePin: Slug | null;
@@ -6303,6 +6312,7 @@ export interface EntitySplitRequest {
   clientOpId: ClientOpId;
   handles: string[];
   seen?: EntitiesSeen;
+  useFormerName?: string;
 }
 
 export interface EntityVoiceRequest {
@@ -6838,6 +6848,7 @@ export interface AutomationLast {
   reason?: string;
   runId?: RunId;
   standIns?: string[];
+  did?: string[];
 }
 
 export interface AutomationView {
@@ -8904,6 +8915,30 @@ export interface MediaText {
   pages?: number;
 }
 
+/** A piece of a recording, or of the sound of a film. from, most: in thousandths of a second. language: as in BCP 47; without it that of this Mac. load: the owner has said yes to the model of the language, which the system then loads from its own source. */
+export interface MediaHearParams {
+  blob: Sha256;
+  from: number;
+  most: number;
+  language?: string;
+  load?: boolean;
+}
+
+/** What was said, and from when to when, in thousandths of a second from the start of the recording. */
+export interface MediaLine {
+  at: number;
+  end: number;
+  text: string;
+}
+
+/** Written down by the recogniser of the system on this Mac. length: of the whole recording, in thousandths of a second. state: no_model when the system has a model for the language and it is not on this Mac yet; no_language when it has none. */
+export interface MediaHeard {
+  state: "heard" | "no_model" | "no_language";
+  lines: MediaLine[];
+  length: number;
+  language: string;
+}
+
 /** How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8). */
 export interface ReadinessResult {
   sleepAfterMinutes: number | null;
@@ -9387,6 +9422,46 @@ export interface TextMessage {
 
 export interface TextMessages {
   messages: TextMessage[];
+  lookedBackTo?: Millis;
+}
+
+/** handles: only chats with exactly these people. chat: only this one. */
+export interface TextChatsParams {
+  handles?: string[];
+  chat?: string;
+  limit: number;
+}
+
+/** own: the chat that the owner has with their own number or address. */
+export interface TextChat {
+  chat: string;
+  group: boolean;
+  members: string[];
+  name?: string;
+  service: "imessage" | "sms" | "rcs" | "other";
+  lastAt: Millis;
+  own: boolean;
+}
+
+export interface TextChats {
+  chats: TextChat[];
+}
+
+/** What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS. */
+export interface TextState {
+  reading: "ok" | "permission_missing" | "no_store" | "unknown_layout";
+  sending: "ok" | "switched_off" | "not_proven" | "host_locked" | "cannot_read";
+}
+
+export interface TextSentParams {
+  actionId: ActionId;
+  chat: string;
+}
+
+/** What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt. */
+export interface TextSent {
+  state: "sent" | "waiting" | "not_delivered" | "not_found";
+  receipt?: Receipt;
 }
 
 export interface TextNewResult {
@@ -10724,6 +10799,7 @@ export const ROUTES = {
   "POST /lock/requests/{id}": {"method":"POST","path":"/lock/requests/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /lock/attempts": {"method":"GET","path":"/lock/attempts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /lock/attempts/{id}/block": {"method":"POST","path":"/lock/attempts/{id}/block","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /lock/attempts/{id}/known": {"method":"POST","path":"/lock/attempts/{id}/known","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /health-days": {"method":"GET","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /health-days": {"method":"POST","path":"/health-days","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -10838,6 +10914,7 @@ export interface HelperParams {
   "media.convert": MediaConvertParams;
   "media.text": MediaTextParams;
   "media.page": MediaPageParams;
+  "media.hear": MediaHearParams;
   "system.session_state": Nothing;
   "system.file_place": FilePlaceParams;
   "system.file_find": FileFindParams;
@@ -10894,6 +10971,9 @@ export interface HelperParams {
   "apple.messages.search": TextSearchParams;
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
+  "apple.messages.chats": TextChatsParams;
+  "apple.messages.state": Nothing;
+  "apple.messages.sent": TextSentParams;
   "apple.messages.send": SignedParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
@@ -10998,6 +11078,7 @@ export interface HelperResults {
   "media.convert": MediaCopy;
   "media.text": MediaText;
   "media.page": MediaCopy;
+  "media.hear": MediaHeard;
   "system.session_state": SessionState;
   "system.file_place": FilePlace;
   "system.file_find": FileFindResult;
@@ -11054,6 +11135,9 @@ export interface HelperResults {
   "apple.messages.search": TextMessages;
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
+  "apple.messages.chats": TextChats;
+  "apple.messages.state": TextState;
+  "apple.messages.sent": TextSent;
   "apple.messages.send": Receipt;
   "files.stat": FileStat;
   "files.list": FileListResult;

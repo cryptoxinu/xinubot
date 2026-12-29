@@ -19,6 +19,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const SOUND =
+  'Write down what is said in recordings you send or that lie in those folders. That happens on your Mac';
 const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
@@ -29,6 +31,7 @@ const ON_X = 'Read your posts on X, the answers to them and a conversation there
 const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
+const TEXTS = 'Search and read your texts in Messages on the Mac on which Xinu Bot lives';
 const NOTES = "Search and read the notes in Apple's Notes on the Mac you connected";
 const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
@@ -122,6 +125,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
+  'files.transcript': SOUND,
   'pictures.make': MAKES,
   'pictures.change': MAKES,
   'docs.edit_online': ONLINE,
@@ -143,6 +147,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.x_search': WEB,
   'web.fetch': WEB,
   'web.check': WEB,
+  'web.feeds': WEB,
+  'web.transcript': WEB,
   'browse.open': BROWSE,
   'browse.read': BROWSE,
   'browse.picture': BROWSE,
@@ -160,6 +166,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'telegram.history': TELEGRAM,
   'telegram.search': TELEGRAM,
   'telegram.save': TELEGRAM,
+  'texts.chats': TEXTS,
+  'texts.search': TEXTS,
+  'texts.history': TEXTS,
   'notes.find': NOTES,
   'notes.get': NOTES,
   'notes.folders': NOTES,
@@ -219,6 +228,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.aim': TRACKERS,
   'errands.open': FORMS,
   'errands.plan': FORMS,
   'errands.ask': FORMS,
@@ -279,6 +289,7 @@ const NEVER: Readonly<Record<string, string>> = {
     'Starting the program that speaks with the things at home. It runs only where you said that you are at home',
   near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
+  'apple.messages': 'Sending a text from your Messages. You sign each one',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}. One that you set to "Ask each time" asks at every call. One that is "Off" stays off. A new one begins as "Off" when its name sounds like sending, posting or sharing. That is a guess by the name alone and can miss one, so look at what each does before you sign`,
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',

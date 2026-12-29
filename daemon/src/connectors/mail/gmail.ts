@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
+import { pageIn } from '../shared/api-reader.ts';
 import {
   type MailClient,
   type Provider,
@@ -9,6 +10,7 @@ import {
   eachOf,
   idIn,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -32,6 +34,7 @@ import {
   valuesOf,
 } from './headers.ts';
 import { listOf } from './leave.ts';
+import { threadPage } from './thread-page.ts';
 import type {
   Body,
   Changes,
@@ -117,6 +120,14 @@ export class Gmail implements MailBackend {
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#found(c, { q: queryOf(q) }, limit);
   }
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncGenerator<Head> {
+    for await (const ids of this.#pages(
+      c,
+      { q: `${queryOf({ from })} after:${Math.floor(since / 1000)}` },
+      AT_ONCE,
+    ))
+      yield* await this.#heads(c, ids);
+  }
   async #found(c: Credentials, query: Record<string, string>, limit: number): Promise<Head[]> {
     return this.#heads(c, await this.#ids(c, query, limit));
   }
@@ -151,6 +162,7 @@ export class Gmail implements MailBackend {
       pageToken = textIn(page, 'nextPageToken') || undefined;
       if (pageToken === undefined) return;
     }
+    throw new XinuError('provider_error', 'Google returned only part of the mail list.');
   }
   /** One that was deleted since it was found is left out. */
   async #heads(c: Credentials, ids: readonly string[]): Promise<Head[]> {
@@ -168,34 +180,52 @@ export class Gmail implements MailBackend {
     const w = await this.#read(c, id);
     // Google writes the owner's own labels as ids, and whoever asks for one knows its name.
     if (!w.labels.some((l) => OWN_LABEL.test(l))) return w;
-    const names = await this.labels(c);
+    const { names } = await this.labels(c);
     return { ...w, labels: w.labels.map((l) => names.get(l) ?? l) };
   }
   async #read(c: Credentials, id: string): Promise<Whole> {
     return this.#whole(c, await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { format: 'full' }));
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
-    const [m, names] = await Promise.all([
+    const [m, { names, ids }] = await Promise.all([
       this.#client.json(c, `${ME}/messages/${idIn(id)}`, {
         ...{ format: 'metadata', metadataHeaders: HEAD_LINES },
       }),
       this.labels(c),
     ]);
+    if (namesIn(m, 'labelIds') === null)
+      throw new XinuError('outcome_unknown', 'the mail service did not show the labels');
     const { from, subject, threadId, draft, away, labels } = headOf(m);
     return {
       ...{ from, subject, threadId, draft },
       place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
-      labels: labels.flatMap((l) => names.get(l) ?? []),
+      ...(ids === null || labels.some((l) => OWN_LABEL.test(l) && !names.has(l))
+        ? { labels: null }
+        : { labels: labels.flatMap((l) => names.get(l) ?? []), labelIds: ids }),
     };
   }
-  /** The labels that the owner has made, by their ids. Those of Google itself, such as that of the bin, are not among them. */
-  async labels(c: Credentials): Promise<Map<string, string>> {
-    const all = listIn(await this.#client.json(c, `${ME}/labels`), 'labels');
-    return new Map(
-      all.filter((l) => textIn(l, 'type') === 'user').map((l) => [textIn(l, 'id'), textIn(l, 'name')]),
-    );
+  /** A partial directory can supply names for display, but only an unambiguous one can prove a change. */
+  async labels(c: Credentials): Promise<{ names: Map<string, string>; ids: Map<string, string> | null }> {
+    const { items, isWhole } = pageIn(await this.#client.json(c, `${ME}/labels`), 'labels');
+    const names = new Map<string, string>();
+    const ids = new Map<string, string>();
+    let complete = isWhole;
+    for (const item of items) {
+      const type = textIn(item, 'type');
+      if (type === 'system') continue;
+      const id = textIn(item, 'id');
+      const name = textIn(item, 'name');
+      const key = name.toLowerCase();
+      if (type !== 'user' || !id.trim() || !name.trim() || names.has(id) || ids.has(key)) {
+        complete = false;
+        continue;
+      }
+      names.set(id, name);
+      ids.set(key, id);
+    }
+    return { names, ids: complete ? ids : null };
   }
-  async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+  async thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
     const all = listIn(
       await this.#client.json(c, `${ME}/threads/${idIn(id)}`, { format: 'minimal' }),
@@ -203,9 +233,8 @@ export class Gmail implements MailBackend {
     )
       .filter((m) => !labelsIn(m).some((l) => l === 'DRAFT' || l === 'TRASH' || l === 'SPAM'))
       .map((m) => ({ id: textIn(m, 'id'), at: Number(textIn(m, 'internalDate')) }))
-      .sort((a, b) => a.at - b.at)
-      .slice(-limit);
-    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.#read(c, m.id)));
+      .sort((a, b) => a.at - b.at);
+    const read = await eachOf(threadPage(all, limit, before), AT_ONCE, (m) => orGone(this.#read(c, m.id)));
     return read.filter((m) => m !== null);
   }
   async #whole(c: Credentials, m: JsonObject): Promise<Whole> {
