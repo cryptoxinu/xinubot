@@ -243,7 +243,15 @@ test('orders.mail_figure: a figure out of a mail is approved by a word only when
       labels: { readsPrivate: true, returnsUntrusted: true },
       does: () =>
         readAnswer(
-          { mails: [{ ref: { account: 'work-mail', threadId: 'books', messageId: 'msg-1' }, textBlock: 1 }] },
+          {
+            mails: [
+              {
+                ref: { account: 'work-mail', threadId: 'books', messageId: 'msg-1' },
+                date: '2027-01-02T12:00:00Z',
+                textBlock: 1,
+              },
+            ],
+          },
           [bounded('text of msg-1', 'a mail', 'Revenue in December 2026 was 4.1 EUR m.')],
           readLabels('work', ['work-mail/books']),
         ),
