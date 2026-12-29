@@ -17,6 +17,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { takesUp } from '../../engine/again.ts';
+import { bytesFor } from '../../prompt/estimate.ts';
 import { isOwnersTurn } from '../../engine/rows.ts';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
@@ -427,7 +428,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
   }
 
-  /** A fresh one-turn classifier for Today. No history, tool executor, handover, steering or session reuse. */
+  /** A fresh, tool-free reading for Today or a question within a run. No history, tool executor, handover, steering or session reuse. */
   async notice(ref: ModelRef, turn: NoticeTurn): Promise<string | null> {
     const { provider, model } = ref;
     const profile = ref.profile ?? provider;
@@ -435,7 +436,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const allowed = (): boolean =>
       this.#deps.trains(profile) === 'no' &&
       admit(
-        { ownersTurn: false, provider, refs: [ref], policy: turn.policy, turn: { ok: true } },
+        { ownersTurn: turn.ownersTurn, provider, refs: [ref], policy: turn.policy, turn: { ok: true } },
         this.#deps.admit,
       ).ok;
     if (!allowed() || turn.signal.aborted) return null;
@@ -444,7 +445,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       profile,
       model,
       loginDir: this.#deps.loginDir(profile),
-      workDir: this.#deps.workDir(turn.runId),
+      workDir: this.#deps.workDir(turn.sessionId),
       systemPrompt: clean(turn.system),
     };
     const stop = new AbortController();
@@ -484,6 +485,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
         const init = await Promise.race([readInit(iterator, clock, this.#deps.startupMs), stopped.over]);
         const want = { expected, model, programVersion: this.#deps.programVersion };
         verifyInit(init, want, this.#deps.log);
+        const fits = (words: string): boolean =>
+          words.length <= 65_536 &&
+          (turn.maxOutputTokens === undefined || Buffer.byteLength(words) <= bytesFor(turn.maxOutputTokens));
         let answer = '';
         while (!signal.aborted) {
           const frame = await Promise.race([iterator.next(), stopped.over]);
@@ -505,7 +509,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
             if (m.error !== undefined || m.message.content.some((b) => b.type === 'tool_use')) return null;
           } else if (m.type === 'stream_event') {
             answer += m.event.delta?.text ?? '';
-            if (answer.length > 65_536) return null;
+            if (!fits(answer)) return null;
           } else {
             turn.usage({
               ...mapUsage(m),
@@ -527,7 +531,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
             )
               return null;
             const result = answer || m.result || '';
-            return result.length > 0 && result.length <= 65_536 ? result : null;
+            if (turn.maxOutputTokens !== undefined && (m.usage?.output_tokens ?? 0) > turn.maxOutputTokens)
+              return null;
+            return result.length > 0 && fits(result) ? result : null;
           }
         }
         return null;

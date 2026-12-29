@@ -122,3 +122,7 @@ export function isPlain(schema: JSONSchema): boolean {
   };
   return schema['type'] === 'object' && JSON.stringify(schema).length <= LONGEST && plain(schema, 1);
 }
+
+/** For a program without a native structured-output parameter. */
+export const schemaPrompt = (schema: JSONSchema): string =>
+  `Answer with one JSON value and nothing else. It must match this JSON Schema:\n${JSON.stringify(schema)}`;

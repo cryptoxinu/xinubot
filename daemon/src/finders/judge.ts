@@ -150,6 +150,8 @@ export function judgeBy(h: Host, call: WriterParts, finds: Finds): Judge {
   const runOf = new Map<string, OneCall>();
   const parts: WriterParts = {
     ...call,
+    // The Today share was tried separately. The fallback may only use the key client.
+    plan: undefined,
     budget: () => ({ ...beside(), quiet: beside }),
     // Nobody waits for it, so a sign-in on the owner's own plan is asked only where they have signed for that.
     chain: (of) => call.chain({ ...of, id: runOf.get(of.space)?.runId ?? '' }),
