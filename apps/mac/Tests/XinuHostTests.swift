@@ -328,6 +328,7 @@ import XinuProtocol
     #expect(title("provider.xai-search") == "xAI search key")
     #expect(title("push.apns") == "Apple push key")
     #expect(title("backup.key") == "Key of the backups")
+    #expect(title("errands.key") == "Key of the web forms")
     #expect(title("hook.garden") == "Door for webhooks from garden")
     let labels = [
       SecretLabel(name: "provider.gateway.acc_1", label: "My gateway"),

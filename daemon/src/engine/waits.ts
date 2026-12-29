@@ -81,6 +81,9 @@ function answered(
     case 'challenge':
     case 'unlock':
       if (ref.startsWith('acc_')) return signedIn(t, ref);
+      // A lookup resumes at whichever of its places was settled first, even if that card expired.
+      if ((needs === 'sign_in' || needs === 'challenge') && ref.startsWith('crd_') && ref.includes(' '))
+        return ref.split(' ').some((id) => answerOn(t, run, id, false) !== null) ? 'answer' : null;
       return ref.startsWith('crd_')
         ? answerOn(t, run, ref, needs === 'question')
         : cardAnswer(t, run, CARDS_OF[needs]);

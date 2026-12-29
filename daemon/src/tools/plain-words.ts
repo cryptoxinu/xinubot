@@ -32,6 +32,7 @@ const WORDS = {
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
+  lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
   messages: 'apple messages imessage sms text chat group conversation history search read',

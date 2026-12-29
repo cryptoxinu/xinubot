@@ -105,7 +105,7 @@ export class Helped {
   /** What there is to say of an account of this maker that stands already. */
   #standing(r: Reader, { name, routes }: KnownMaker): string | null {
     const services = routes.flatMap((x) => x.service ?? []);
-    const all = this.#o.connections().inSpace(r, 'personal');
+    const all = this.#o.connections().inSpace(r, 'personal', null);
     const views = all.map((c) => c.view).filter((v) => services.includes(v.service));
     const own = readParts(r).filter((p) => views.some((v) => v.id === p.via?.account));
     if (views.some((v) => v.words === 'working')) return words.isConnected(name, own.length);

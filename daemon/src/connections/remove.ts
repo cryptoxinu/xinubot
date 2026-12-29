@@ -1,4 +1,5 @@
 import type { Tx } from '../store/index.ts';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { putNotice } from '../engine/health.ts';
 import { openOf } from '../store/index.ts';
 import type { Calls } from './calls.ts';
@@ -23,6 +24,12 @@ import {
 import { Sharing } from './sharing.ts';
 import type { Account, Tokens } from './types.ts';
 import { forgotten, nameOf, removeByOf } from './words.ts';
+
+FAULT: defineFaultPoints('connections.remove', [
+  'removal_stopped',
+  'removal_forgotten',
+  'removal_bundle_gone',
+]);
 
 const [SECOND, MINUTE] = [1000, 60_000];
 /** So long a renewal that is under way may still hand over the token that has to be ended. */
@@ -144,6 +151,7 @@ export class Removals {
       }),
     );
     if (!isRoot(a)) return this.#gone(id, all, null);
+    FAULT: fault('removal_stopped');
 
     // Said before anything of it goes: with its account a connector may go that alone knows these words.
     const said = forgotten(nameOf(a), removeByOf(a));
@@ -164,8 +172,13 @@ export class Removals {
         // Run the descriptor's own local cleanup whenever the row is actually going — a clean end at the service, a
         // local-only removal, or a row that never came into force — so nothing of it is left on disk. Skip it only when
         // another row still holds the same credential (`held`), which would still need the secret (audit, remove.ts).
-        if (met !== 'held') for (const x of all) await (await descriptorOf(x))?.forget?.(x);
+        for (const x of all) {
+          const d = await descriptorOf(x);
+          if (met !== 'held' || d?.keepsApart === true) await d?.forget?.(x);
+        }
+        FAULT: fault('removal_forgotten');
         await this.#p.bundles.delete(id);
+        FAULT: fault('removal_bundle_gone');
       } catch (e) {
         // The secrets go before the row does, so that no secret is left which nobody knows of.
         this.#p.log().error('connections.forget', e, { account: id });

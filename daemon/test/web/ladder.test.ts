@@ -258,7 +258,7 @@ test('ladder.account: what an account found is private, kept for nobody, and ano
   both.resolve(undefined);
   for (const r of [await first, await second]) {
     assert.deepEqual([r.labels?.untrusted, r.labels?.private], [true, true]);
-    assert.deepEqual(r.labels?.privateSources, ['account:acc_1']);
+    assert.deepEqual(r.labels?.privateSources, ['acc_1']);
   }
   assert.deepEqual(new Set(asked), new Set([v.run.id, w.run.id]));
   await ask(w);

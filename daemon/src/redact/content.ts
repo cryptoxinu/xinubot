@@ -45,6 +45,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'period',
     'proposedBy',
     'said',
+    'sends',
     'shown',
     'topic',
   ],

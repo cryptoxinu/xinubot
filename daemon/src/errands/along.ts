@@ -9,7 +9,7 @@ type Along = FormFacts['along'][number];
 /** What a site makes anew for each visit. It says nothing of the form, so another value of it is no change. */
 const ONE_TIME =
   /csrf|xsrf|token|nonce|viewstate|eventvalidation|authenticity|captcha|honeypot|timestamp|signature|(?:^|[^a-z])(?:sid|sig|ts|uuid|guid|elapsed|session|session_?id|request_?id|form_?build_?id|form_?time|rendered_?at|started_?at|_ga|gclid|client_?id)(?:$|[^a-z])/i;
-const isOneTime = (name: string): boolean => ONE_TIME.test(name.replace(/([a-z])([A-Z])/g, '$1_$2'));
+export const isOneTime = (name: string): boolean => ONE_TIME.test(name.replace(/([a-z])([A-Z])/g, '$1_$2'));
 
 const EMPTY = sha256Hex('');
 /** With digests that nobody can try guesses against: a value that a sheet cannot show may be somebody's secret. */
@@ -21,7 +21,7 @@ const LONGEST_SHOWN = 60;
 /** The name of one entry of `names`. */
 export const nameIn = (entry: string): string => entry.split(IS)[0] ?? entry;
 /** How the sheet says it: the name, and the value where a person can read it. */
-function shownAlong({ name, text = '' }: Along): string {
+export function shownAlong({ name, text = '' }: Along): string {
   const plain = name.replaceAll(IS, '=').slice(0, 100);
   const isShort = text !== '' && text.length <= LONGEST_SHOWN && /^[\p{L}\p{N}\p{P}\p{S} ]+$/u.test(text);
   const whole = `${plain}${IS}${text}`;

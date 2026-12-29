@@ -38,11 +38,12 @@ export interface Opened {
 
 export const secretsOf = async (
   seed: string,
-): Promise<{ identity: string; backup: string; fingerprint: string }> => {
+): Promise<{ identity: string; backup: string; fingerprint: string; forms: string }> => {
   const bundle = await deriveBundle(bytesOf(seed, 'backup'));
   return {
     identity: privateTextOf(seed, 'daemon'),
     ...{ backup: JSON.stringify(bundle), fingerprint: bundle.fingerprint },
+    forms: bytesOf(seed, 'forms').toString('base64url'),
   };
 };
 export const phoneKeysOf = (seed: string) => ({
@@ -63,7 +64,7 @@ export function writeBeside(
   o: Pick<Beside, 'seed' | 'found' | 'opened'> & { vault: string },
 ): void {
   const { seed, found, opened, vault } = o;
-  const ofSeed = ['daemon.identity', 'backup.key'];
+  const ofSeed = ['daemon.identity', 'backup.key', 'errands.key'];
   const { id, epoch, daemonPub, hostTag = null } = d.phone;
   const beside: Beside = {
     ...{ v: 1, seed, at: d.host.clock.now(), ...(opened === undefined ? {} : { opened }), found },
@@ -84,13 +85,13 @@ export async function openFolder(
 ): Promise<Opened & { leave: () => Promise<void> }> {
   const { version, off = OFF_MS, isPaused = false, ...more } = o;
   const { seed, at, opened = 0, mac, phone, found } = readBeside(folder);
-  const { identity, backup } = await secretsOf(seed);
+  const { identity, backup, forms } = await secretsOf(seed);
   const w = await world(t, version, {
     ...{ clockOff: at + off - Date.now(), phoneKeys: phoneKeysOf(seed) },
     backup: { root: join(folder, 'disk'), key: backup },
     again: {
       root: join(folder, 'data'),
-      secrets: { ...mac.secrets, 'daemon.identity': identity },
+      secrets: { ...mac.secrets, 'daemon.identity': identity, 'errands.key': forms },
       mac: { memory: HostMemory.from(mac.memory), vault: vaultOf(seed, mac.vault) },
     },
     ...more,

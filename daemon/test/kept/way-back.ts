@@ -213,13 +213,16 @@ export async function uses(t: TestContext, folder: string): Promise<Fault[]> {
 export async function comesBack(folder: string): Promise<string[]> {
   const { version, data: was } = readWas(folder);
   const { seed, mac } = readBeside(folder);
-  const { backup, identity } = await secretsOf(seed);
+  const { backup, identity, forms } = await secretsOf(seed);
   const root = join(folder, 'data');
   // The first that a start does, by itself: once the daemon runs, its data is no longer that of before.
   await turnBack(root, version);
   await step3({
     ...{ root, backup: { root: join(folder, 'disk'), data: root } },
-    secrets: { ...mac.secrets, 'backup.key': backup, 'daemon.identity': identity },
+    secrets: {
+      ...mac.secrets,
+      ...{ 'backup.key': backup, 'daemon.identity': identity, 'errands.key': forms },
+    },
   });
   const now = dataIn(root);
   return [...new Set([...Object.keys(was), ...Object.keys(now)])]

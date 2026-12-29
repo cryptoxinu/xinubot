@@ -1,7 +1,6 @@
 import type { BrowserAct, FormFacts, PageNow, TabLease } from '../browser/types.ts';
 import { XinuError } from '../errors.ts';
 import { parseOutline } from '../browser/page/outline.ts';
-import { keyOfMac } from './app-key.ts';
 import { labelKey } from './controls.ts';
 import { mapOf } from './map.ts';
 import type { ErrandParts } from './parts.ts';
@@ -15,9 +14,19 @@ export interface Look {
   map: PageMap;
 }
 
-interface FileGiven {
+/**
+ * What became of a file that a field was given. `up`: the site has answered its upload with success. `stands`: it lies in
+ * its field and nothing of it has left. `held`: the page wanted to give it to somebody who is not on the sheet, and was not
+ * let. `refused`: the site said no to it. `unknown`: it may have it.
+ */
+export interface FileGiven {
   digest: string;
-  isOut: boolean;
+  is: 'up' | 'stands' | 'held' | 'refused' | 'unknown';
+}
+/** Of one field: every file that it was ever given in this errand, by its digest, and the one that it was given last. */
+interface FilesOf {
+  last: string;
+  all: ReadonlyMap<string, FileGiven>;
 }
 interface Open {
   lease: TabLease;
@@ -28,21 +37,29 @@ interface Open {
   choices: ReadonlySet<string>;
   /** What stood there before the last press that sent something. */
   before: string[];
-  /** The file that each field was given last. `isOut`: the page sent it at once. */
-  files: Map<string, FileGiven>;
+  files: ReadonlyMap<string, FilesOf>;
 }
 
 const MOST_PIECES = 6;
+/** In the place of the digest of a file: the field was given the password that was made here. */
+export const MADE_HERE = '';
+/** The password that was made for the new account of a form, and by which name the vault has it. */
+export interface Made {
+  password: string;
+  user?: string;
+}
 
 /** The tabs that errands hold, and the last look at each. A restart loses them with their pages. */
 export class ErrandTabs {
   readonly #p: ErrandParts;
   readonly #open = new Map<string, Open>();
+  /** By the form. It outlives its page, for the vault has it and the page is opened anew. */
+  readonly #made = new Map<string, Made>();
 
   constructor(p: ErrandParts) {
     this.#p = p;
   }
-  has(e: Errand): boolean {
+  has(e: Pick<Errand, 'id'>): boolean {
     return this.#open.has(e.id);
   }
   lease(e: Errand): TabLease {
@@ -69,22 +86,52 @@ export class ErrandTabs {
     const there = this.#open.get(e.id);
     if (there !== undefined) there.before = saidOn(look.facts, e.record?.receives ?? []);
   }
+  /** The file that this field was given last. */
   file(e: Errand, field: string): FileGiven | undefined {
-    return this.#open.get(e.id)?.files.get(field);
+    const of = this.#open.get(e.id)?.files.get(field);
+    return of?.all.get(of.last);
+  }
+  /** What became of this very file in this very field, however many others came after it. */
+  fateOf(e: Errand, field: string, digest: string): FileGiven['is'] | undefined {
+    return this.#open.get(e.id)?.files.get(field)?.all.get(digest)?.is;
   }
   gave(e: Errand, field: string, file: FileGiven): void {
-    this.#open.get(e.id)?.files.set(field, file);
+    const there = this.#open.get(e.id);
+    if (there === undefined) return;
+    const all = new Map(there.files.get(field)?.all).set(file.digest, file);
+    there.files = new Map(there.files).set(field, { last: file.digest, all });
   }
   /** Nothing more is asked of its page, so nothing that stood on it is kept. */
   forget(id: string): void {
     this.#open.delete(id);
+    this.#made.delete(id);
+  }
+  made(id: string): Made | undefined {
+    return this.#made.get(id);
+  }
+  keepMade(id: string, made: Made): void {
+    this.#made.set(id, made);
+  }
+  /** The vault has it, and nothing here goes on with it. A field that still holds it does not hold what it should. */
+  dropMade(id: string): void {
+    this.#made.delete(id);
+    const there = this.#open.get(id);
+    if (there !== undefined)
+      there.files = new Map([...there.files].filter(([, of]) => of.last !== MADE_HERE));
+  }
+  /** What a page shows of the password that was typed into it goes no further than here. */
+  #without<T extends string | FormFacts>(id: string, seen: T): T {
+    const word = this.#made.get(id)?.password;
+    if (word === undefined) return seen;
+    return JSON.parse(JSON.stringify(seen).replaceAll(word, '•••')) as T;
   }
   /** The same for each one that was purged meanwhile. */
   sweep(): void {
-    if (this.#open.size === 0) return;
+    const mine = new Set([...this.#open.keys(), ...this.#made.keys()]);
+    if (mine.size === 0) return;
     const gone = this.#p
       .store()
-      .readTx((r) => [...this.#open.keys()].filter((id) => (findErrand(r, id)?.address ?? '') === ''));
+      .readTx((r) => [...mine].filter((id) => (findErrand(r, id)?.address ?? '') === ''));
     for (const id of gone) this.forget(id);
   }
   isChoice(e: Errand, ref: string): boolean {
@@ -101,8 +148,7 @@ export class ErrandTabs {
       parts.push(page.outline);
     }
     const { snapshotId } = page;
-    const all = parts
-      .join('\n')
+    const all = this.#without(e.id, parts.join('\n'))
       .split('\n')
       .flatMap((row) => {
         // An outline as it is shown has no sign before each line.
@@ -135,18 +181,21 @@ export class ErrandTabs {
     let facts = await this.#p.browser().form(lease);
     // A part that was busy may tell what it is the second time.
     if (facts.unread > 0) facts = await this.#p.browser().form(lease);
+    facts = this.#without(e.id, facts);
     const look = { facts, map: this.#mapOf(e, facts, page) };
-    const { before = [], files = new Map<string, FileGiven>() } = this.#open.get(e.id) ?? {};
+    const { before = [], files = new Map<string, FilesOf>() } = this.#open.get(e.id) ?? {};
     this.#open.set(e.id, { lease, look, choices: new Set(), before, files });
     return look;
   }
   /** The same page a moment before something goes out, under the references of the last look. */
   async again(e: Errand, now: PageNow): Promise<PageMap> {
-    return this.#mapOf(e, await now.form(), e.plan.at);
+    return this.#mapOf(e, this.#without(e.id, await now.form()), e.plan.at);
   }
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
-    const [{ plan }, key] = this.#p.store().readTx((r) => [readErrand(r, e.id), keyOfMac(r)] as const);
-    return mapOf(facts, { key, formDigest: e.formDigest, page, classed: plan.classed });
+    const { plan } = this.#p.store().readTx((r) => readErrand(r, e.id));
+    const chosen = [...plan.pages, ...plan.more].flatMap((k) => k.button?.id ?? []);
+    const { classed } = plan;
+    return mapOf(facts, { key: this.#p.key.now(), formDigest: e.formDigest, page, classed, chosen });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);

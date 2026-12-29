@@ -183,6 +183,14 @@ export type ToolWait =
    */
   | { needs: OnCard; card: string; shown?: string; expiresAt: number }
   | { needs: 'sign_in'; card: string; accountId?: never; expiresAt: number }
+  /** A lookup can wait on several places at once. Any one of their cards ends this wait. */
+  | {
+      needs: 'sign_in' | 'challenge';
+      cards: readonly string[];
+      card?: never;
+      accountId?: never;
+      expiresAt: number;
+    }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.

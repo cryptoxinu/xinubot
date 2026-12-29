@@ -56,6 +56,7 @@ enum ErrandWords {
     case .owner: "Your own words"
     case .draft: "Written by your bot. Your signature makes these words yours"
     case .terms: "You agree to this with your signature"
+    case .newPassword: "Made on your Mac when the form is filled in, after you sign. From then on it is in your vault"
     case .option(let option):
       option.bot == true ? "Your bot chose this one of the page" : "One of the choices of the page"
     case .default: "It stood there already"
@@ -120,6 +121,18 @@ enum ErrandWords {
     let lines = money.said.map { "“\($0)”" }
     return (more > 0 ? lines + ["and \(more) more lines about money"] : lines)
       .joined(separator: "\n")
+  }
+
+  /// The one button of each page that is pressed: its word, where it sends the page and what it adds.
+  static func pressed(_ carries: ErrandCarries) -> String? {
+    guard let buttons = carries.buttons, !buttons.isEmpty else { return nil }
+    return buttons.map { button in
+      let place = buttons.count == 1 ? "" : "Page \(button.page): "
+      let to = button.to.map { ", to \($0)" } ?? ""
+      let sends = button.sends.map { ", adding \($0)" } ?? ""
+      return "\(place)“\(button.label)”\(to)\(sends)"
+    }
+    .joined(separator: "\n")
   }
 
   /// What leaves with the form though nobody sees it on the page.
