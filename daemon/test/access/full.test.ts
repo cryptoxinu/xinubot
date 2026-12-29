@@ -213,6 +213,10 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.equal(isOn('vault', 'use'), false);
       return answer(call(risk('credential_release')));
     },
+    async 'vault.read'({ answer, call }) {
+      assert.equal(isOn('vault', 'read'), false);
+      return answer(call(risk('credential_release')));
+    },
     async 'buy.checkout'({ answer, call }) {
       assert.equal(isOn('buy', 'checkout'), false);
       return answer(call(risk('purchase')));

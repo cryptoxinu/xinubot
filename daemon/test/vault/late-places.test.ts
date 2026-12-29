@@ -38,6 +38,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
   blob_notes: ['text'],
   picture_refs: ['name', 'description'],
+  made_pictures: ['prompt'],
   wiki_pages: ['title', 'aliases'],
   wiki_sources: ['ref', 'title', 'text'],
   wiki_lines: ['text'],

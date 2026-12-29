@@ -7,6 +7,7 @@ const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
+const MAKES = 'Make and change pictures with an image model when you ask for one, with your own key';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
@@ -118,6 +119,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
+  'pictures.make': MAKES,
+  'pictures.change': MAKES,
   'docs.edit_online': ONLINE,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
@@ -188,6 +191,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'vault.find': 'See the names of what is in your vault, never a value',
+  'vault.show': 'Put a line in the chat that opens something in your vault on your own device',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -251,6 +255,7 @@ const NEVER: Readonly<Record<string, string>> = {
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
   'vault.use':
     'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
+  'vault.read': 'Letting an AI model read something in your vault. Each item has its own choice',
   'buy.checkout': 'Paying with a card in your vault. Each card has its own choice and its own limits',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',

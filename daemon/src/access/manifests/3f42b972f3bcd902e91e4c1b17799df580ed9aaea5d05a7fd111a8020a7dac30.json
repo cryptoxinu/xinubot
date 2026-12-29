@@ -254,6 +254,24 @@
       "lane": "L48b"
     },
     {
+      "rowId": "pictures.make",
+      "kind": "operation",
+      "tool": "picture",
+      "operation": "make",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L48"
+    },
+    {
+      "rowId": "pictures.change",
+      "kind": "operation",
+      "tool": "picture",
+      "operation": "change",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L48"
+    },
+    {
       "rowId": "docs.edit_online",
       "kind": "operation",
       "tool": "doc",
@@ -983,6 +1001,15 @@
       "lane": "L82b"
     },
     {
+      "rowId": "vault.show",
+      "kind": "operation",
+      "tool": "vault",
+      "operation": "show",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L84a"
+    },
+    {
       "rowId": "connections.state",
       "kind": "operation",
       "tool": "connections",
@@ -1426,6 +1453,10 @@
     },
     {
       "what": "vault.use",
+      "rule": "R-195"
+    },
+    {
+      "what": "vault.read",
       "rule": "R-195"
     },
     {

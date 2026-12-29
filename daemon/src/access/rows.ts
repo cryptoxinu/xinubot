@@ -69,6 +69,9 @@ const ON: OnRow[] = [
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
   op('pictures.look', 'look.at', 'by_call', 'L48b'),
+  // One that the owner did not ask for in their own words asks each time, whatever was signed (X57).
+  op('pictures.make', 'picture.make', 'by_call', 'L48'),
+  op('pictures.change', 'picture.change', 'by_call', 'L48'),
   op('docs.edit_online', 'doc.edit', 'by_call', 'L45b'),
   op('docs.create', 'doc.create', 'by_call', 'L45b'),
   op('docs.pdf', 'doc.pdf', 'by_call', 'L45b'),
@@ -150,6 +153,7 @@ const ON: OnRow[] = [
   op('memory.chat', 'session_search.around', 'read', 'L12'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
   op('vault.find', 'vault.find', 'read', 'L82b'),
+  op('vault.show', 'vault.show', 'internal_write', 'L84a'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -209,6 +213,7 @@ const NEVER: NeverRow[] = [
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
   { what: 'vault.use', rule: 'R-195' },
+  { what: 'vault.read', rule: 'R-195' },
   // A card pays by its own choice and its own limit, and by nothing else.
   { what: 'buy.checkout', rule: 'R-706' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.

@@ -13,9 +13,6 @@
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queuedOwnerOn as queuedOwnerBusy } from '../../engine/plan-busy.ts';
-import { readRun } from '../../engine/rows.ts';
-import type { Run } from '../../engine/types.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
@@ -26,6 +23,7 @@ import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { planQueuedBusyIn } from '../plan-busy-check.ts';
 import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
@@ -162,20 +160,12 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       };
 
       // R-637 point 5: an attended owner run can be QUEUED in another thread (the owner just wrote there) but not yet
-      // started, so no `plan_account` is stamped to read from the row. Resolve its way now with the SAME planner the run
-      // itself will use; if it would go to a plan of the same company (`providerOf`) as the sign-in a run-the-owner-did-
-      // not-start is about to take, that run waits for it. `readTx` is reentrant, so the planner's own reads nest safely.
-      const queuedOwnerOn = (account: string, exceptRunId: string): boolean => {
-        const planner = h.optional('planner');
-        if (planner === null) return false;
-        return h.store.readTx((r) =>
-          queuedOwnerBusy(r, account, exceptRunId, providerOf, (id) => {
-            const run: Run = readRun(r, id);
-            const plan = planner.plan(run);
-            return plan.lane === 'runtime' ? (plan.planAccount ?? null) : null;
-          }),
-        );
-      };
+      // started, so no `plan_account` is stamped to read from the row. The one shared check (`planQueuedBusyIn`) resolves
+      // its way now with the SAME planner the run itself will use; if it would go to a plan of the same company as the
+      // sign-in a run-the-owner-did-not-start is about to take, that run waits for it. The lease engine ends the wait by
+      // this very same check (via the `planBusyQueued` port), so start and end never disagree and no queued message flaps.
+      const queuedOwnerOn = (account: string, exceptRunId: string): boolean =>
+        h.store.readTx((r) => planQueuedBusyIn(r, h, account, exceptRunId));
 
       // The one engine both plans share (R-637). Its crash recovery runs at start (in `work`), not here: the store is
       // not read while the modules are wired. A held turn with its mark counts as used, one without is given back
@@ -201,6 +191,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         const deps: RuntimeDeps = {
           transport,
           redactor: h.port('redactor'),
+          fill: (text, by) => h.optional('vaultUse')?.fill(text, by) ?? text,
           clock: h.clock,
           log: h.log,
           contexts,

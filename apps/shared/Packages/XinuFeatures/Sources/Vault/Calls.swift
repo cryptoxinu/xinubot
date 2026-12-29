@@ -107,18 +107,19 @@ enum VaultCall: Equatable, Identifiable {
     case .asks(_, let name):
       (
         "\(name) asks to open your vault",
-        "It was paired with your Mac. Let it in if it is yours.", "Review request",
+        "It was paired with your Mac. Let it in if it is yours.", "Look at it",
         "key.horizontal"
       )
     case .waits(let byDevice, let byPaper):
       (
         "This \(Compat.deviceWord) can’t open the vault yet",
-        Self.help(byDevice, byPaper), "View unlock options", "lock"
+        Self.help(byDevice, byPaper), "See how", "lock"
       )
     case .closed:
       (
         "Nothing opens your vault any more",
-        "Every device and recovery key that could is gone. What is in it stays closed.", "Look",
+        "Every device and recovery key that could is gone. What is in it stays closed.",
+        "See what helps",
         "lock"
       )
     case .unseen(let count):
@@ -136,18 +137,20 @@ enum VaultCall: Equatable, Identifiable {
       )
     case .turnOn(let count, let why):
       (
-        "\(TurnOnView.counted(count)) previously had “Always”", why.line(count), "Review",
+        "\(TurnOnView.counted(count)) \(count == 1 ? "asks" : "ask") you each time again",
+        why.line(count),
+        "Look at \(count == 1 ? "it" : "them")",
         "arrow.uturn.backward"
       )
     case .paper:
       (
         "Your recovery key can’t open the vault yet",
         "Enable it now so you can open the vault if you lose all your devices.",
-        "Review recovery key",
+        "See how",
         "key.horizontal"
       )
     case .removed(let title, let backups):
-      ("“\(title)” is removed", Self.held(by: backups), "OK", "trash")
+      ("“\(title)” is removed", Self.held(by: backups), "Got it", "trash")
     }
   }
 
@@ -198,6 +201,9 @@ struct VaultCalls: View {
   let read: () -> Void
   let open: (SurfaceRoute) -> Void
 
+  /// The one black pill of the page belongs to the first that leads somewhere.
+  static func main(of calls: [VaultCall]) -> String? { calls.first { $0.route != nil }?.id }
+
   var body: some View {
     VStack(spacing: Space.ten) {
       ForEach(calls) { call in
@@ -206,7 +212,10 @@ struct VaultCalls: View {
           TileRow(
             words.symbol, title: Text(verbatim: words.title).exactly(),
             line: Text(verbatim: words.line))
-          Pill(words.button, id: "vault.call.\(call.id)") {
+          Pill(
+            words.button, call.id == Self.main(of: calls) ? .main : .pale,
+            id: "vault.call.\(call.id)"
+          ) {
             if let route = call.route { open(route) } else { read() }
           }
           .frame(maxWidth: .infinity, alignment: .trailing)

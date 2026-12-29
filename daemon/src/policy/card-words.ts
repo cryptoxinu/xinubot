@@ -15,6 +15,7 @@ import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
+import { overAt } from '../vault/expiry.ts';
 import { elsewhere, placeWords } from '../vault/use/elsewhere.ts';
 import { insideQuotes, outsideName } from './outside-name.ts';
 
@@ -30,6 +31,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
+  'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
@@ -87,8 +89,14 @@ function toolIn(r: Reader, tool: string): string {
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
 
-/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
-const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows']);
+/**
+ * What a file would do, or what a picture costs, that no word given before answers. The card says that, and what the run
+ * has read beside it.
+ */
+const OF_ITSELF = new Set([
+  ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
+  'picture.unasked',
+]);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
@@ -101,7 +109,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
       ...shared,
     ];
   const first =
-    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
+    rules.find((r) => OF_ITSELF.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
@@ -254,16 +262,22 @@ export function wordsFor(
 }
 
 /** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
-function keptThing(r: Reader, { tool, target }: Action, bot: string): string | null {
+function keptThing(r: Reader, { tool, target, expiresAt }: Action, bot: string): string | null {
   const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
   if (!['sign_in', 'vault', 'buy'].includes(tool) || typeof item !== 'string' || place === undefined)
     return null;
   const { origin, prefix, handle } = place;
-  const more = keptFor(r, item, place as unknown as VaultPlace);
+  const more = keptFor(r, item, place as unknown as VaultPlace) + overAt(r, item, expiresAt);
   if (Array.isArray(prefix))
     return `Let ${bot} give something out of your vault to a command on your Mac? The command can read it. The bot hears only how it ended: what it prints or writes is thrown away.${more}`;
   if (typeof handle === 'string')
     return `Let ${bot} send something out of your vault to ${nameOf(handle)}, in one message? The bot never sees it. Whoever gets it can read it from then on.${more}`;
+  if (place['kind'] === 'document')
+    return `Let ${bot} write something out of your vault into a copy of ${nameOf(String(place['name']))}? The copy is kept in your vault, and the bot sees neither.${more}`;
+  if (place['kind'] === 'reader') {
+    const by = nameOf(String(place['name']));
+    return `Let ${bot} read something out of your vault? ${by} gets it for this one answer. In the chat it stays closed, and it is not kept.${more}`;
+  }
   if (typeof origin !== 'string') return null;
   const at = nameOf(URL.parse(origin)?.host ?? origin);
   if (tool === 'buy')

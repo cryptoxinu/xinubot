@@ -79,6 +79,36 @@ import XinuVerify
     #expect(UseWords.always(there) == "Always for “gpg in keys with 1 folder”")
   }
 
+  /// R-728: a file and a model are named as what they are, and only of the file is it said that no model sees it.
+  @Test func aFileAndAModelAreNamed() {
+    func use(_ operation: String, _ place: JSONObject) -> ActionContent {
+      samples.action(
+        tool: "vault", operation: operation,
+        target: [
+          "item": .string("itm_1"), "version": .integer(1), "fields": .array([.string("number")]),
+          "place": .object(place),
+        ], payload: "made up")
+    }
+    let form = use("use", ["kind": .string("document"), "name": .string("form.pdf")])
+    #expect(ActionWords.question(form) == "Write something from your vault into a file?")
+    #expect(ActionWords.place(form.target)?.words == "form.pdf")
+    let document = VaultPlace.document(DocumentPlace(name: "form.pdf"))
+    #expect(UseWords.always(document) == "Always in a copy of “form.pdf”")
+    #expect(UseWords.unseen(document).contains("no model sees it"))
+    let read = use(
+      "read",
+      [
+        "kind": .string("reader"), "provider": .string("made-up"), "name": .string("Made Up AI"),
+      ])
+    #expect(
+      ActionWords.question(read) == "Let an AI model read something from your vault?")
+    #expect(ActionWords.place(read.target)?.words == "Made Up AI")
+    let far = VaultPlace.reader(ReaderPlace(provider: "made-up", name: "Made Up AI"))
+    #expect(UseWords.unseen(far).contains("leaves your Mac, and Made Up AI sees it"))
+    let near = VaultPlace.reader(ReaderPlace(provider: "local", name: "your Mac"))
+    #expect(UseWords.unseen(near).contains("does not leave your Mac"))
+  }
+
   private func purchase(_ total: Int = 1840, _ currency: String = "EUR") -> ActionContent {
     samples.action(
       tool: "buy", operation: "checkout",

@@ -36,6 +36,7 @@ import {
   takeValueBack,
   useOffered,
 } from '../../vault/items.ts';
+import { type FileKey, fileKeyOf, openFile } from '../../vault/sealed-file.ts';
 import { standsIn, textsOf } from '../../vault/source.ts';
 import { strangeItems, tellUnseen } from '../../vault/unseen.ts';
 import {
@@ -139,7 +140,7 @@ export function mountVault(p: Parts): void {
     item: string;
   };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
-  type Words = { said: string[]; unkeep: (() => void)[] };
+  type Words = { said: string[]; unkeep: (() => void)[]; file?: { its: FileKey; data: Buffer } };
   /** Only the newer value goes: no word comes back, so nobody has to open anything. */
   const NO_WORDS: Words = { said: [], unkeep: [] };
   mount<RouteInput<VaultPutBackRequest>, PutBack>('POST /vault/items/{id}/put-back', {
@@ -155,6 +156,11 @@ export function mountVault(p: Parts): void {
         return readTake(r, item, source, words === undefined ? h().clock.now() : null);
       });
       const said = words ?? (await intake.putBack(body.clientOpId, take));
+      const its = 'messageId' in source && said.length === 1 ? fileKeyOf(said[0] ?? '') : null;
+      if (its !== null) {
+        const sealed = Buffer.concat(await Array.fromAsync(h().port('blobs').open(its.blob)));
+        return { said, unkeep: [], file: { its, data: openFile(its, sealed) } };
+      }
       const back = h().store.readTx((r) => {
         const there = inFile(r, sourceId(source), item);
         return there === undefined
@@ -169,7 +175,7 @@ export function mountVault(p: Parts): void {
     handle(t, { params, body }, c, prepared) {
       const item = params['id'] ?? '';
       const source = sourceOf(body);
-      const { said } = prepared as Words;
+      const { said, file } = prepared as Words;
       const threadId = threadIn(t, source, c.deviceId);
       if (body.valueOnly === true) {
         const isOffered = takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
@@ -193,7 +199,10 @@ export function mountVault(p: Parts): void {
       }
       if ('messageId' in source) {
         const { blocks } = ownMessage(t, source.messageId, c.deviceId);
-        t.rewriteMessage(source.messageId, blocksWith(blocks, item, said));
+        t.rewriteMessage(
+          source.messageId,
+          file === undefined ? blocksWith(blocks, item, said) : attachedAgain(t, blocks, item, file),
+        );
         runId = t.readAgain(source.messageId);
       } else {
         const { body: answered } = answerWith(visibleCard(t, source.cardId, c.deviceId), item, said);
@@ -213,6 +222,32 @@ export function mountVault(p: Parts): void {
     present: (_, { runId }): VaultPutBackAnswer & Record<string, string> =>
       runId === undefined ? {} : { runId },
   });
+
+  /** The file as an ordinary attachment again, where its chip stands (L84a, rule 6). */
+  function attachedAgain(
+    t: Tx,
+    blocks: readonly MessageBlock[],
+    item: string,
+    { its, data }: NonNullable<Words['file']>,
+  ): MessageBlock[] {
+    const blobs = h().port('blobs');
+    return blocks.map((b) => {
+      if (b.type !== 'text' || b.ranges?.some((r) => r.item === item) !== true) return b;
+      const { sha256, size } = blobs.putIn(t, data, {
+        ...{ mediaType: its.type, origin: 'owner' },
+        labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
+      });
+      blobs.addRef(t, sha256);
+      return {
+        type: 'attachment',
+        blob: sha256,
+        name: its.name,
+        mediaType: its.type,
+        size,
+        inputKind: 'attached',
+      };
+    });
+  }
 
   mount<RouteInput<VaultUseRequest>, { threadId: string }>('POST /vault/items/{id}/use', {
     handle(t, { params, body }, c) {

@@ -21,6 +21,7 @@ import { LateVerdicts } from './late.ts';
 import { NativeRuntime } from './native.ts';
 import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
+import { planQueuedBusyIn } from './plan-busy-check.ts';
 import { planCompactor } from './plan-compaction.ts';
 import { PlanLeaves } from './plan-leaves.ts';
 import { Planner } from './planner.ts';
@@ -196,6 +197,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           laneModel,
         }),
       );
+      // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
+      // this for the queued-owner half of that question (a planner resolve), so a still-queued owner message holds the
+      // wait instead of flapping it. One reentrant read, no write and no model call — safe inside the lease engine's tx.
+      h.provide('planBusyQueued', (r, account, exceptRunId) => planQueuedBusyIn(r, h, account, exceptRunId));
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
       // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.
       const compact = planCompactor(asking);
@@ -221,7 +226,9 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
+          codeOff: (module) => h.health().find((x) => x.module === module)?.code,
           deltas: () => h.optional('deltas'),
+          isClosed: (thread) => h.optional('vaultUse')?.isRead(thread) === true,
           pickModels,
           choice,
           citations: () => h.optional('citations'),

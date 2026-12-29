@@ -1,7 +1,9 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 import Vision
+import XinuSync
 
 /// Reads what stands on a photo of a card or a paper, on this device and with no network. What it read is sorted by the
 /// Mac (R-522), and nobody here keeps it.
@@ -17,9 +19,30 @@ enum PhotoReader {
   static let mostText = 60_000
 
   @concurrent nonisolated static func text(in data: Data) async throws -> String {
-    let pictures = data.starts(with: Array("%PDF".utf8)) ? try pages(of: data) : [try picture(data)]
-    let text = try pictures.map(words).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    let text = try pictures(in: data).map(words).filter { !$0.isEmpty }.joined(separator: "\n\n")
     return String(text.prefix(mostText))
+  }
+
+  /// A photo of a message by its bytes alone. A HEIC and a JPEG have no name there.
+  static func original(_ data: Data) -> VaultOriginal {
+    let type =
+      data.starts(with: Array("%PDF".utf8))
+      ? UTType.pdf
+      : CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType)
+        .flatMap { UTType($0 as String) } ?? .data
+    let name = type == .pdf ? "Scan" : "Photo"
+    return VaultOriginal(
+      data: data, name: type.preferredFilenameExtension.map { "\(name).\($0)" } ?? name,
+      type: type.preferredMIMEType ?? "application/octet-stream")
+  }
+
+  /// The picture itself, or the first pages of a PDF.
+  @concurrent nonisolated static func pictures(of data: Data) async throws -> [CGImage] {
+    try pictures(in: data)
+  }
+
+  nonisolated private static func pictures(in data: Data) throws -> [CGImage] {
+    data.starts(with: Array("%PDF".utf8)) ? try pages(of: data) : [try picture(data)]
   }
 
   nonisolated private static func picture(_ data: Data) throws -> CGImage {

@@ -29,6 +29,7 @@ public let registrations: [Registration] = [
   .surface(VaultTurnOn.self),
   .surface(VaultPhoto.self),
   .surface(VaultSent.self),
+  .surface(VaultItemSheet.self),
   .surface(VaultUnseenSheet.self),
   .surface(VaultCopy.self),
   .card(MandateModule.self),

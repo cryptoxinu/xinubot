@@ -174,6 +174,14 @@ extension VaultSealer {
       !(e.kind == .card && wanted.contains("pin")),
       wanted.isSubset(of: e.fields.map(\.name))
     else { throw HelperFailure(.invalidArgument, "the item has no such field") }
+    // What opens a whole file goes to a person whom the owner has named, with nothing beside it (R-728).
+    guard !wanted.contains("file") || (wanted.count == 1 && Self.isPerson(use.place)) else {
+      throw Self.wrongPlace
+    }
+    // Reading aloud is an act of its own, and gives a value to a model alone (R-728).
+    guard ([p.content.tool, p.content.operation] == Self.reads) == Self.isReader(use.place) else {
+      throw Self.wrongPlace
+    }
     try mayLeave(e.item)
 
     let key = try p.authority.map { try approved(p, $0, payload, use) } ?? always(p, use)
@@ -182,6 +190,8 @@ extension VaultSealer {
     releases.gave(
       given.filter(\.secret).map { .init(title: e.title ?? e.kind.rawValue, value: $0.value) },
       to: p.run)
+    // The work goes on after a restart of this program: it is looked for again, and nothing comes out.
+    if p.hold == true { return .init(fields: []) }
     if e.kind == .login, let seed = fields.first(where: { $0.name == "seed" }),
       let code = OneTimeCode(try seed.value.text())
     {
@@ -197,22 +207,33 @@ extension VaultSealer {
       Origin.fault(its.origin) == nil && its.origin.hasPrefix("https://") && !its.field.isEmpty
     case .command(let its): !its.prefix.isEmpty
     case .person(let its): !its.account.isEmpty && !its.handle.isEmpty
+    case .document(let its): !its.name.isEmpty
+    case .reader(let its): !its.provider.isEmpty
     }
+  }
+  private static func isPerson(_ place: VaultPlace) -> Bool {
+    if case .person = place { true } else { false }
+  }
+  private static func isReader(_ place: VaultPlace) -> Bool {
+    if case .reader = place { true } else { false }
   }
   private static func isSite(_ place: VaultPlace) -> Bool {
     if case .site = place { true } else { false }
   }
   /// Whether the owner signed for this very place. Where the sign-in of a site begins is no part of it.
   private static func isSame(_ a: VaultPlace, _ b: VaultPlace) -> Bool {
-    if case .site(let one) = a, case .site(let other) = b {
-      one.origin == other.origin
-    } else {
-      a == b
+    switch (a, b) {
+    case (.site(let one), .site(let other)): one.origin == other.origin
+    // What the owner calls it can change, and it stays the same one.
+    case (.reader(let one), .reader(let other)): one.provider == other.provider
+    default: a == b
     }
   }
 
   /// The one operation that pays.
   private static let pays = ["buy", "checkout"]
+  /// The one that has a model read a value aloud.
+  private static let reads = ["vault", "read"]
   private static func isShop(_ place: VaultPlace, in shops: [String]) -> Bool {
     if case .site(let its) = place { shops.contains(its.origin) } else { false }
   }
@@ -256,7 +277,9 @@ extension VaultSealer {
     guard authority.kind == .approval, let wrap = p.wrap else { throw Self.asks }
     let verifier = AuthorityVerifier(state: state)
     let (tool, operation) = (p.content.tool, p.content.operation)
-    guard [["sign_in", "sign_in"], ["vault", "use"], Self.pays].contains([tool, operation]) else {
+    guard
+      [["sign_in", "sign_in"], ["vault", "use"], Self.reads, Self.pays].contains([tool, operation])
+    else {
       throw HelperFailure(.approvalMismatch, "the permission is for another operation")
     }
     let proof = try verifier.verify(

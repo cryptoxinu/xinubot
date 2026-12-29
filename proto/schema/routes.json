@@ -19,6 +19,17 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "LimitRaise": {
+      "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "authority"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "card": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
     "LinkChoiceRequest": {
       "description": "rev is the one that the owner saw.",
       "type": "object",
@@ -5987,7 +5998,21 @@
       "properties": {
         "text": { "type": "string", "maxLength": 65536 },
         "photo": { "$ref": "#/$defs/VaultGivenPhoto" },
-        "space": { "$ref": "common.json#/$defs/Slug" }
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "file": { "$ref": "#/$defs/VaultGivenFile" }
+      }
+    },
+    "VaultGivenFile": {
+      "description": "The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "key", "name", "mediaType", "size"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "key": { "$ref": "common.json#/$defs/Base64Url32" },
+        "name": { "type": "string", "maxLength": 200 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 }
       }
     },
     "VaultGivenSent": {
@@ -6936,7 +6961,7 @@
       "auth": "device",
       "mutation": true,
       "approvalKey": ["limit"],
-      "request": { "$ref": "#/$defs/SignedOperation" },
+      "request": { "$ref": "#/$defs/LimitRaise" },
       "response": { "x-json": true }
     },
     "GET /audit": {

@@ -92,7 +92,7 @@ struct SignInParts {
         BigPill("Remove", .danger, id: "sign_in.remove_now") { await flow.remove() }
           .disabled(!flow.isLive)
         BigPill("Keep", .pale, id: "sign_in.keep") { flow.show(.start) }
-      case .aside: BigPill("OK", id: "sign_in.ok") { flow.close() }
+      case .aside: BigPill("Got it", id: "sign_in.ok") { flow.close() }
       }
     } else if let door = flow.door {
       if door.asks.contains(.plan) {
@@ -167,49 +167,8 @@ struct SignInParts {
         .accessibilityIdentifier("sign_in.code")
       QuietAction(.copy, id: "sign_in.copy") { Compat.copy(code) }
     }
-    let facts = facts(signIn)
-    if !facts.isEmpty {
-      Facts {
-        ForEach(facts, id: \.name) { fact in
-          FactRow(Text(verbatim: fact.name)) { Text(address: fact.value) }
-        }
-      }
-    }
-    if signIn.paid == .plan, signIn.state == .works || signIn.state == .limit {
-      Say("Answers when you write. Timers and routines use another way.", font: Letters.second)
-    }
-  }
-
-  private struct Fact {
-    let name: String
-    let value: String
-  }
-
-  private func identity(_ signIn: ModelSignIn) -> [Fact] {
-    [
-      address(signIn),
-      signIn.email.map { Fact(name: "Account", value: $0) },
-      signIn.plan.map { Fact(name: "Plan", value: $0) },
-    ].compactMap(\.self)
-  }
-
-  private func facts(_ signIn: ModelSignIn) -> [Fact] {
-    let spaces = (signIn.spaces ?? []).map { Words.space($0) }
-    let isUsed = signIn.state == .works || signIn.state == .limit || signIn.state == .paused
-    let usage = [
-      signIn.models.map { Fact(name: "Models", value: "\($0)") },
-      isUsed
-        ? Fact(name: "For", value: signIn.mayBeUsed ? spaces.joined(separator: ", ") : "Nobody yet")
-        : nil,
-      signIn.usedBy?.isEmpty == false
-        ? Fact(name: "Chosen by", value: (signIn.usedBy ?? []).joined(separator: ", ")) : nil,
-    ].compactMap(\.self)
-    return identity(signIn) + usage
-  }
-
-  /// Where it leads, when that is no company that the Mac knows. Its name is only what the owner calls it.
-  private func address(_ signIn: ModelSignIn) -> Fact? {
-    signIn.address.map { Fact(name: "Address", value: $0) }
+    if let use = PickerWords.use(signIn) { Say(use) }
+    if let whose = PickerWords.whose(signIn) { Say(whose, font: Letters.second) }
   }
 
   @ViewBuilder private func acts(_ signIn: ModelSignIn) -> some View {
@@ -258,13 +217,8 @@ struct SignInParts {
     HeroWords(
       title: Text(address: PickerWords.accessTitle(signIn)),
       line: signIn.models.map { Text(verbatim: PickerWords.opens($0)) })
-    Facts {
-      if signIn.paid == .plan, !signIn.label.hasPrefix(signIn.vendorName) {
-        FactRow(Text("Provider")) { Text(address: signIn.vendorName) }
-      }
-      ForEach(identity(signIn), id: \.name) { fact in
-        FactRow(Text(verbatim: fact.name)) { Text(address: fact.value) }
-      }
+    if let whose = PickerWords.whose(signIn, saysCompany: true) {
+      Say(whose, font: Letters.second)
     }
     VStack(spacing: 0) {
       ForEach(flow.allSpaces, id: \.self) { space in

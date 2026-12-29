@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
-import { type MailToRead, lookupPurchase } from '../../src/checkout/lookup.ts';
+import { type LookupParts, type MailToRead, lookupPurchase } from '../../src/checkout/lookup.ts';
 import type { Action } from '../../src/engine/types.ts';
+import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { dataDir } from '../../src/store/datadir.ts';
+import type { PageLine } from '../../src/tasks/lookup/page.ts';
 import { CODE, NUMBER, type PayLab, billOf, buys, mug, payLab } from '../support/checkout-lab.ts';
 import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { SHOP, readsOutside, says } from '../support/vault-use-lab.ts';
 
 const ASK = 'Buy the blue mug that is in my cart.';
-const TYPED = { number: NUMBER, code: CODE, expiry: '2031-04' };
+/** As the vault keeps it, and as it is typed. */
+const BARE = NUMBER.replaceAll(' ', '');
+const TYPED = { number: BARE, code: CODE, expiry: '2031-04' };
 const places = ({ d }: PayLab): Map<string, Buffer | string> =>
   new Map<string, Buffer | string>([
     ...filesIn(d.root),
@@ -19,6 +23,8 @@ const places = ({ d }: PayLab): Map<string, Buffer | string> =>
     ['the requests to the model', d.script.seen.map((s) => JSON.stringify(s)).join('')],
     ['the mirror', JSON.stringify([d.phone.applied(), d.phone.frames(), d.phone.state()])],
   ]);
+/** Where the number of the card lies, with its spaces or without them. */
+const numberIn = (x: PayLab): string[] => [NUMBER, BARE].flatMap((n) => finds(n, places(x)));
 const send = async ({ d }: PayLab, text = ASK): Promise<string> =>
   (await d.phone.send(await d.thread(), text))['runId'] as string;
 const last = ({ d }: PayLab): string => d.lines.slice(-6).join('');
@@ -59,7 +65,7 @@ test('ask.each: one card with the shop, the things and the sum, one yes, one pre
     [bought?.['state'], bought?.['service_ref'], bought?.['item_id'], bought?.['total']],
     ['paid', 'A-10294', item, 1840],
   );
-  assert.deepEqual(finds(NUMBER, places(x)), []);
+  assert.deepEqual(numberIn(x), []);
 
   // The same cart in another work could be a mistake: the owner is asked, and reads that it was bought already.
   const second = await send(x, 'Buy it.');
@@ -136,7 +142,7 @@ test('always.inside: within the limits nobody is asked, and the month holds all 
   assert.equal(await x.d.settled(await send(x, 'Buy the green mug.')), 'needs_owner', last(x));
   assert.match(x.card().payload, /although this card is on “Always”: With it the limit of this month/);
   assert.equal(x.shop.presses, 2);
-  assert.deepEqual(finds(NUMBER, places(x)), []);
+  assert.deepEqual(numberIn(x), []);
 });
 
 const ASKS: [string, (x: PayLab) => void, RegExp][] = [
@@ -201,9 +207,12 @@ test('unknown.lookup: nothing is pressed again, and only a mail of the shop itse
   const x = await payLab(t, [buys(), says('Nobody knows yet.')]);
   await x.keepCard();
   x.shop.answers = { state: 'unknown' };
-  assert.equal(await x.d.settled(await send(x)), 'needs_owner', last(x));
+  const run = await send(x);
+  assert.equal(await x.d.settled(run), 'needs_owner', last(x));
   await x.allow();
   await until(() => states(x)[0] === 'unknown', 'nobody knows');
+  // The time below passes at once, and a run that is still under way would lose the end of its own.
+  await x.d.settled(run, 'needs_owner');
   const { clock } = x.d.host;
   const { store } = x.d;
   const action = { id: String(x.purchases()[0]?.['id']), space: 'personal' } as Action;
@@ -222,7 +231,17 @@ test('unknown.lookup: nothing is pressed again, and only a mail of the shop itse
       accounts: () => [{}],
       at: (_: unknown, ask: (b: typeof box, c: object) => unknown) => ask(box, {}),
     } as unknown as MailToRead;
-    return lookupPurchase({ clock, store: () => store, mail: () => mail, log: () => x.d.host.log }, action);
+    return lookupPurchase(
+      {
+        clock,
+        store: () => store,
+        mail: () => mail,
+        till: x.shop,
+        looked: new Map(),
+        log: () => x.d.host.log,
+      },
+      action,
+    );
   };
   const stateOf = async (l: ReturnType<typeof look>): Promise<unknown> => {
     const found = await l;
@@ -237,6 +256,61 @@ test('unknown.lookup: nothing is pressed again, and only a mail of the shop itse
   assert.ok(typeof found !== 'string' && found.state === 'applied');
   assert.deepEqual(found.ref, { shop: SHOP, total: '18.40 EUR', order: 'A-10294' });
   store.tx((tx) => found.keep?.(tx));
+  assert.deepEqual([states(x), x.shop.presses], [['paid'], 1]);
+});
+
+test('unknown.orders: the shop’s own page of orders settles it, and an order that is not there settles nothing', async (t) => {
+  const x = await payLab(t, [buys(), says('Nobody knows yet.')]);
+  await x.keepCard();
+  Object.assign(x.shop, { answers: { state: 'unknown' }, account: 'acc_shop' });
+  const run = await send(x);
+  assert.equal(await x.d.settled(run), 'needs_owner', last(x));
+  await x.allow();
+  await until(() => states(x)[0] === 'unknown', 'nobody knows');
+  await x.d.settled(run, 'needs_owner');
+  assert.equal(x.purchases()[0]?.['account_id'], 'acc_shop');
+  const { clock } = x.d.host;
+  const action = { id: String(x.purchases()[0]?.['id']), space: 'personal' } as Action;
+  const looked: LookupParts['looked'] = new Map();
+  // The daemon looks by itself as well, so what is counted here is this one's.
+  let looks = 0;
+  const till = {
+    orders() {
+      looks += 1;
+      return x.shop.orders();
+    },
+  };
+  const look = () =>
+    lookupPurchase(
+      { clock, store: () => x.d.store, mail: () => null, till, looked, log: () => x.d.host.log },
+      action,
+    );
+  const row = (n: string, day: string, sum: string): PageLine[] => [
+    { depth: 0, role: 'listitem', said: '' },
+    { depth: 1, role: 'text', said: `Order number: ${n}` },
+    { depth: 1, role: 'text', said: `${day} Total ${sum}` },
+  ];
+  const today = dayOf(
+    clock.now(),
+    x.d.store.readTx((r) => ownerZone(r)),
+  ).name;
+  const old = row('A-10001', '2020-03-04', '€18.40');
+  x.d.later(11 * 60_000);
+
+  x.shop.list = { lines: [...old, ...row('A-10002', today, '€20.00')], isCut: false };
+  const absent = await look();
+  assert.ok(typeof absent === 'object' && absent.state === 'unsure');
+  assert.match(absent.text, /^The order for 18\.40 EUR .* Your orders at shop\.example\.com/);
+  assert.deepEqual([states(x), x.shop.presses], [['unknown'], 1]);
+  await look();
+  assert.equal(looks, 1, 'it is not opened at each look');
+
+  x.d.later(5 * 60_000);
+  x.shop.list = { lines: [...row('A-10294', today, '€18.40'), ...old], isCut: false };
+  const found = await look();
+  assert.ok(typeof found === 'object' && found.state === 'applied');
+  assert.deepEqual(found.ref, { shop: SHOP, total: '18.40 EUR', order: 'A-10294' });
+  x.d.store.tx((tx) => found.keep?.(tx));
   assert.deepEqual([states(x), x.shop.presses], [['paid'], 1]);
 });
 
@@ -277,7 +351,7 @@ test('daemon.checkout: a daemon that dies after the press presses no second time
   await next.d.settled(run, 'needs_owner');
   assert.deepEqual(states(next), ['unknown']);
   assert.equal(x.shop.presses, 1);
-  assert.deepEqual(finds(NUMBER, places(next)), []);
+  assert.deepEqual(numberIn(next), []);
   // It counts for the month as long as nobody knows.
   assert.equal(next.d.rows("SELECT sum(total) AS n FROM purchases WHERE state = 'unknown'")[0]?.['n'], 1840);
 });

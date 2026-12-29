@@ -55,6 +55,9 @@ private struct PhotoSheet: View {
   @State private var step = ScanStep.reading
   /// Only for as long as this sheet is open.
   @State private var text = ""
+  /// The photo itself, and whether it goes into the vault too.
+  @State private var original: VaultOriginal?
+  @State private var keepsPhoto = true
   @State private var takesOut = true
   @State private var isSaving = false
   @State private var problem: String?
@@ -63,13 +66,17 @@ private struct PhotoSheet: View {
 
   var body: some View {
     FittedSheet(id: VaultPhoto.id) {
-      ScanView(step: step, takesOut: $takesOut, problem: problem).disabled(isSaving)
+      ScanView(
+        step: step, takesOut: $takesOut, keepsPhoto: original == nil ? nil : $keepsPhoto,
+        problem: problem
+      )
+      .disabled(isSaving)
     } foot: { _ in
-      ScanFoot(step: step, isSaving: isSaving, save: save) { dismiss() }
+      ScanFoot(step: step, isSaving: isSaving, hasPhoto: original != nil, save: save) { dismiss() }
     }
     .task { await read() }
     .onChange(of: desk?.leaves) { dismiss() }
-    .onDisappear { text = "" }
+    .onDisappear { (text, original) = ("", nil) }
   }
 
   private func read() async {
@@ -78,7 +85,9 @@ private struct PhotoSheet: View {
       return
     }
     do {
-      text = try await PhotoReader.text(in: stage.host.blob(photo.blob))
+      let data = try await stage.host.blob(photo.blob)
+      if VaultFiles.isOn { original = PhotoReader.original(data) }
+      text = try await PhotoReader.text(in: data)
       step = .of(text)
     } catch is PhotoReader.NoPicture { step = .nothing } catch {
       (step, problem) = (.nothing, Words.problem(error))
@@ -92,8 +101,10 @@ private struct PhotoSheet: View {
       defer { isSaving = false }
       do {
         let place = VaultGivenPhoto(messageId: photo.message, blob: photo.blob, takeOut: takesOut)
-        let saved = try await desk.add(VaultGivenScan(text: text, photo: place))
-        text = ""
+        let saved = try await desk.add(
+          VaultGivenScan(text: text, photo: place),
+          original: keepsPhoto || step == .nothing ? original : nil)
+        (text, original) = ("", nil)
         step = .kept(KeptNow(saved), isChecked: saved.isChecked == true)
       } catch { problem = Words.problem(error) }
     }
@@ -105,6 +116,8 @@ struct ScanView: View {
   let step: ScanStep
   /// Nil: the photo lies in no message.
   var takesOut: Binding<Bool>?
+  /// Nil: only what was read can be kept.
+  var keepsPhoto: Binding<Bool>?
   var problem: String?
 
   static let device = Compat.isPhone ? "iPhone" : "Mac"
@@ -114,21 +127,19 @@ struct ScanView: View {
       CardHead(Text(verbatim: title), line: Text(verbatim: line))
       switch step {
       case .read:
-        if let takesOut {
-          Toggle(isOn: takesOut) {
+        if let keepsPhoto {
+          Toggle(isOn: keepsPhoto) {
             VStack(alignment: .leading, spacing: Space.hair) {
-              Text("Take the photo out of the conversation").font(Letters.message)
-                .foregroundStyle(Tint.ink)
-              Text(
-                takesOut.wrappedValue
-                  ? "It is erased on your Mac, and only the name of the item stays there."
-                  : "It stays where it is, for everybody who can open this conversation."
-              )
-              .font(Letters.small).foregroundStyle(Tint.text2)
+              Text("Keep the photo too").font(Letters.message).foregroundStyle(Tint.ink)
+              Text("It is locked on this \(Self.device) and lies in the vault with the rest.")
+                .font(Letters.small).foregroundStyle(Tint.text2)
             }
           }
-          .accessibilityIdentifier("scan.take_out")
+          .accessibilityIdentifier("scan.keeps_photo")
         }
+        takeOut
+      // The photo alone can be kept, so where it is now is asked for then too.
+      case .nothing where keepsPhoto != nil: takeOut
       case .kept(let its, let isChecked):
         kept(its, isChecked)
       case .reading, .nothing: EmptyView()
@@ -137,6 +148,24 @@ struct ScanView: View {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("scan.problem")
       }
+    }
+  }
+
+  @ViewBuilder private var takeOut: some View {
+    if let takesOut {
+      Toggle(isOn: takesOut) {
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text("Take the photo out of the conversation").font(Letters.message)
+            .foregroundStyle(Tint.ink)
+          Text(
+            takesOut.wrappedValue
+              ? "It is erased on your Mac, and only the name of the item stays there."
+              : "It stays where it is, for everybody who can open this conversation."
+          )
+          .font(Letters.small).foregroundStyle(Tint.text2)
+        }
+      }
+      .accessibilityIdentifier("scan.take_out")
     }
   }
 
@@ -227,6 +256,8 @@ struct KeptRow: View {
 struct ScanFoot: View {
   let step: ScanStep
   var isSaving = false
+  /// The photo can go into the vault although no word of it was read.
+  var hasPhoto = false
   let save: () -> Void
   let close: () -> Void
 
@@ -234,6 +265,12 @@ struct ScanFoot: View {
     Group {
       switch step {
       case .reading: ProgressView().frame(maxWidth: .infinity)
+      case .nothing where hasPhoto:
+        VStack(spacing: Space.s) {
+          Pill("Keep the photo in the vault", size: .large, id: "scan.save", action: save)
+          Pill("Cancel", .pale, size: .large, id: "scan.done", action: close)
+        }
+        .disabled(isSaving)
       case .read:
         Pill("Put into the vault", size: .large, id: "scan.save", action: save).disabled(isSaving)
       case .nothing, .kept:
@@ -307,36 +344,54 @@ struct ScanSources: View {
 /// A photo that lies in no message. It is read from memory and never stored.
 struct ScanPage: View {
   let photo: PickedItem
-  let save: (VaultGivenScan) async throws -> VaultAddAnswer
+  let save: (VaultGivenScan, VaultOriginal?) async throws -> VaultAddAnswer
   let close: () -> Void
   @State private var step = ScanStep.reading
   @State private var text = ""
+  @State private var original: VaultOriginal?
+  @State private var keepsPhoto = true
   @State private var space: Slug = VaultAddView.spaces[0]
   @State private var isSaving = false
   @State private var problem: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
-      ScanView(step: step, problem: problem)
-      if case .read = step {
+      ScanView(
+        step: step, keepsPhoto: original == nil ? nil : $keepsPhoto, problem: problem)
+      if asksWhere {
         Picker("Space", selection: $space) {
           ForEach(VaultAddView.spaces, id: \.self) { Text(verbatim: Words.space($0)).tag($0) }
         }
         .pickerStyle(.segmented).accessibilityIdentifier("scan.space")
       }
-      ScanFoot(step: step, isSaving: isSaving, save: keep, close: close)
+      ScanFoot(
+        step: step, isSaving: isSaving, hasPhoto: original != nil, save: keep, close: close)
     }
     .padding(.horizontal, Space.page).padding(.top, Space.l)
     .frame(maxWidth: Size.column)
     .task {
       do {
-        text = try await PhotoReader.text(in: photo.load().data)
+        let file = try await photo.load()
+        if VaultFiles.isOn {
+          original = VaultOriginal(
+            data: file.data, name: file.name,
+            type: file.type.preferredMIMEType ?? "application/octet-stream")
+        }
+        text = try await PhotoReader.text(in: file.data)
         step = .of(text)
       } catch is PhotoReader.NoPicture { step = .nothing } catch {
         (step, problem) = (.nothing, Words.problem(error))
       }
     }
-    .onDisappear { text = "" }
+    .onDisappear { (text, original) = ("", nil) }
+  }
+
+  private var asksWhere: Bool {
+    switch step {
+    case .read: true
+    case .nothing: original != nil
+    case .reading, .kept: false
+    }
   }
 
   private func keep() {
@@ -345,8 +400,10 @@ struct ScanPage: View {
     Task {
       defer { isSaving = false }
       do {
-        let saved = try await save(VaultGivenScan(text: text, space: space))
-        text = ""
+        let saved = try await save(
+          VaultGivenScan(text: text, space: space),
+          keepsPhoto || step == .nothing ? original : nil)
+        (text, original) = ("", nil)
         step = .kept(KeptNow(saved), isChecked: saved.isChecked == true)
       } catch { problem = Words.problem(error) }
     }

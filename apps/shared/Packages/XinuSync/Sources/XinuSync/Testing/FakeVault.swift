@@ -515,8 +515,18 @@
         isCard
         ? VaultGivenField(name: "number", value: String(figures.prefix(16)))
         : VaultGivenField(name: "text", value: scan.text)
+      var fields = scan.text.isEmpty ? [] : [field]
+      if let file = scan.file {
+        // As the real one writes it down inside the seal.
+        guard blobs[file.blob] != nil else { throw refusal(.notFound) }
+        let key: JSONObject = [
+          "v": .integer(1), "blob": .string(file.blob), "key": .string(file.key),
+          "name": .string(file.name), "type": .string(file.mediaType), "size": .integer(file.size),
+        ]
+        fields.append(VaultGivenField(name: VaultFile.field, value: try canonicalJson(key)))
+      }
       let item = VaultGivenItem(
-        kind: isCard ? .card : .note, title: isCard ? "Card" : "Note", fields: [field],
+        kind: isCard ? .card : .note, title: isCard ? "Card" : "Note", fields: fields,
         space: scan.space ?? "personal")
       var answer = try add(VaultAddRequest(clientOpId: "scan", item: item))
       answer.isChecked = isCard

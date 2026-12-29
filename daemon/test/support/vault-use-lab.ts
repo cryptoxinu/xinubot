@@ -9,6 +9,7 @@ import { findRow } from '../../src/connections/rows.ts';
 import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
+import { documentsModule } from '../../src/documents/module.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
@@ -20,8 +21,11 @@ import { textOf as sealedText, wrapOf } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import { mayConnect } from './mail-daemon.ts';
+import { PlainRunner } from '../documents/support/runner.ts';
 import { plainRunner } from './plain-runner.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import { ON_MAC } from './sandbox-lab.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
+import { filesIn, withTables } from './spellings.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { PairOfKeys, sealFor } from './vault-keys.ts';
 import { type VaultOwner, vaultOwner } from './vault-owner.ts';
@@ -137,6 +141,14 @@ export const sees = (): Turn => ({
 });
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
+/** From here on the item is one that was given in this talk, which only the phone sees. */
+export function onlyIn({ d }: UseLab, item: string, thread: string): void {
+  d.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, thread]);
+    tx.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ?').run([thread, item]);
+  });
+}
+
 export interface UseLab {
   d: WholeDaemon;
   owner: VaultOwner;
@@ -160,7 +172,7 @@ export interface UseLab {
  */
 export async function useLab(
   t: TestContext,
-  turns: Turn[] | (() => Turn | undefined),
+  turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
     isOpen?: boolean;
     again?: UseLab;
@@ -168,14 +180,22 @@ export async function useLab(
     web?: FixtureWeb;
     /** Invented services, where a request can go. The browser is still played. */
     internet?: FixtureWeb;
+    /** Commands run in the real sandbox, which only a Mac has. */
+    sandbox?: true;
     /** What came to the owner's phone. It is read behind the same questions as the real messages. */
     texts?: readonly SentCode[];
     /** Invented mail and Slack, connected in the space `personal`. */
     channel?: FixtureChannel;
     /** The Messages of the Mac, with invented texts. */
     messages?: InventedTexts;
+    /** Files are read and filled in, by a plain child where there is no sandbox. */
+    documents?: true;
     /** A shop that the test plays. */
     checkout?: CheckoutOptions;
+    /** More models than the one of `fake`. */
+    signIns?: NonNullable<Parameters<typeof wholeDaemon>[2]>['signIns'];
+    /** Puts another module in the place of one that this lab leaves alone. */
+    swap?: (m: DaemonModule) => DaemonModule;
   } = {},
 ): Promise<UseLab> {
   openSites(t);
@@ -189,7 +209,11 @@ export async function useLab(
     },
     outside: {
       labels: { readsPrivate: false, returnsUntrusted: true },
-      does: ({ text }) => words(String(text), { origin: 'untrusted', labels: { ...NONE, untrusted: true } }),
+      does: ({ text }) =>
+        words(typeof text === 'string' ? text : '', {
+          origin: 'untrusted',
+          labels: { ...NONE, untrusted: true },
+        }),
     },
     see: {
       async does(_, { blobs }) {
@@ -205,6 +229,7 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
     ...(o.messages === undefined
       ? {}
@@ -213,18 +238,20 @@ export async function useLab(
       ? {
           ...(o.internet === undefined ? {} : { web: o.internet }),
           swap: (m, root) =>
-            m.name === 'core-shell'
+            m.name === 'core-shell' && o.sandbox === undefined
               ? coreShellModule({ folder: root, runner: plainRunner })
-              : m.name === 'vault_use'
-                ? vaultUseModule({
-                    ...{ isOpen: o.isOpen ?? true, fill: played(page) },
-                    ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
-                  })
-                : m.name === 'credentials_codes' && o.texts !== undefined
-                  ? withTexts(m, o.texts)
-                  : o.channel === undefined
-                    ? m
-                    : withInvented(m, o.channel),
+              : m.name === 'documents' && o.documents === true && ON_MAC.skip
+                ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+                : m.name === 'vault_use'
+                  ? vaultUseModule({
+                      ...{ isOpen: o.isOpen ?? true, fill: played(page) },
+                      ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
+                    })
+                  : m.name === 'credentials_codes' && o.texts !== undefined
+                    ? withTexts(m, o.texts)
+                    : o.channel === undefined
+                      ? (o.swap?.(m) ?? m)
+                      : withInvented(m, o.channel),
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
@@ -331,6 +358,16 @@ const withTexts = (m: DaemonModule, sent: readonly SentCode[]): DaemonModule => 
     m.wire(h);
   },
 });
+
+/** Every place that the daemon leaves something in, what the model was told, and the log. */
+export const placesOf = ({ d }: UseLab): Map<string, Buffer | string> =>
+  new Map<string, Buffer | string>([
+    ...filesIn(d.root),
+    ...withTables(d.root, ({ tables }) => tables),
+    ['the log', d.lines.join('')],
+    ['the requests to the model', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+    ['the mirror', JSON.stringify([d.phone.applied(), d.phone.frames(), d.phone.state()])],
+  ]);
 
 /** The browser of this daemon without a Chrome: a tab is a name, and the owner's own hand is only asked for. */
 async function withoutChrome(d: WholeDaemon): Promise<void> {

@@ -4,6 +4,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { LinkSetting } from '../link/choice.ts';
 import { Mutations } from '../routes.ts';
+import { keepsFiles } from '../vault/keep-file.ts';
 import { Intake, type IntakeOptions } from '../vault/intake.ts';
 import { OwnerWords } from './accept.ts';
 import { Devices } from './devices.ts';
@@ -232,6 +233,14 @@ export function gatewayModule(o: {
       };
 
       host.provide('fileWords', files);
+      host.provide(
+        'vaultFiles',
+        keepsFiles({
+          host: h,
+          intake,
+          write: (t, space, taken) => words.write(t, { deviceId: '' }, space, taken),
+        }),
+      );
       host.provide('lateWords', late);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
@@ -288,8 +297,12 @@ export function gatewayModule(o: {
       mountPlace(place);
       mountNotes(notes);
     },
-    /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
+    /**
+     * What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). What a part has
+     * still to take back comes before any part works.
+     */
     reconcile() {
+      host.store.tx((t) => newcomers.payTakingBack(t));
       offers.settle();
       devices.dropLate();
       return Promise.resolve();

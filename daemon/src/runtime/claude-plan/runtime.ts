@@ -126,6 +126,8 @@ export interface RuntimeDeps {
   /** The vendor's program, as the owner reads it and as the log names it. Default: Claude's. */
   names?: { program: string; log: string };
   redactor: Redactor;
+  /** Puts a value of the vault into a text for the one provider that may read it (R-728). */
+  fill?: (text: string, by: { thread: string; provider: string; isLocal: boolean }) => string;
   clock: Clock;
   log: Logger;
   /** The model-step store the native lane uses, so a subscription step reads back like any other (ruling 2). */
@@ -753,6 +755,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         const message = await buildUserMessage(
           {
             ...{ redactor: this.#deps.redactor, log: this.#deps.log },
+            fill: (text) => this.#filled(text, ctx),
             image: (blob) => Promise.resolve(seen.get(blob) ?? null),
           },
           {
@@ -997,6 +1000,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
+  /** No plan runs on this Mac alone. */
+  #filled(text: string, { run }: RunContext): string {
+    const provider = this.#deps.admit.subscriptionProvider;
+    return this.#deps.fill?.(text, { thread: run.threadId, provider, isLocal: false }) ?? text;
+  }
   #noStart(e: unknown): string {
     return `the ${this.#deps.names?.program ?? 'Claude'} runtime did not initialise (${errorFields(e).error})`;
   }
@@ -1042,6 +1050,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       run: () => ctx,
       executor: spec.tools,
       redactor: this.#deps.redactor,
+      fill: (text: string) => this.#filled(text, ctx),
       mayTrain: this.#deps.trains(plan.profile) !== 'no',
       // A result's own labels decide whether this provider may see it, under the same filter admission uses (N6).
       maySee: (labels: Labels | undefined): boolean => {

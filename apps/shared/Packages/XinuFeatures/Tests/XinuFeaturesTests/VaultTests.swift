@@ -5,6 +5,7 @@ import Testing
 import XinuCompat
 import XinuDemo
 import XinuProtocol
+import XinuSpeechTesting
 import XinuStore
 import XinuVaultBox
 
@@ -94,6 +95,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
       VaultWords.thisMonth(log, now: Self.now, calendar: calendar)
         == [VaultWords.money(2050, "EUR"), VaultWords.money(300, "USD")])
     #expect(VaultWords.end(use(0, .notPaid, 9900)) == "Not paid")
+    #expect(VaultWords.end(use(0, .notKnown, nil)) == "Not known")
   }
 
   @Test func limitsAreInTheMoneyOfTheRegion() {
@@ -151,6 +153,42 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(ShownValues.copyTime == .seconds(60) && Typed.patience == .seconds(120))
     #expect(VaultDesk.usualTime == 60 && VaultDesk.times == [15, 30, 60, 120])
     #expect(ShowTime.seconds(100_000) == 60 && ShowTime.seconds(15) == 15)
+  }
+
+  /// `expiry.line`: the same dates as `expiry.test.ts`.
+  @Test func aDateIsReadInTheWaysInWhichPeopleWriteIt() {
+    for words in [
+      "2031-02-28", "2031-02", "28.2.2031", "2/28/2031", "28/2/2031", "28 Feb 2031",
+      "February 28, 2031", "Feb 2031", " 02/31 ", "2 / 2031",
+    ] {
+      // The first moment of March 2031.
+      #expect(Expiry.end(words) == Date(timeIntervalSince1970: 1_930_089_600), "\(words)")
+    }
+    for words in ["", "soon", "13/27", "2031-02-30", "4711", "Moon 2031"] {
+      #expect(Expiry.end(words) == nil, "\(words)")
+    }
+  }
+
+  @Test func aPaperPastItsDateSaysSoOnItsPage() throws {
+    var item = VaultItem(
+      id: "itm_1", space: "personal", kind: .identity, title: "Passport", hint: VaultHint(),
+      fields: [], places: [], everyBot: true, bots: [], version: 1, choice: .ask, count: 1,
+      isProvisional: false, uses: 0, createdAt: 0, updatedAt: 0)
+    func says(_ date: String) -> String? {
+      item.fields = [VaultFieldShown(name: "expiry", secret: false, value: date)]
+      return Expiry.line(item, now: Self.now)
+    }
+    #expect(says("2026-12-31") == "It ran out: 2026-12-31.")
+    #expect(says("2027-06-01") == "It runs out: 2027-06-01.")
+    #expect(says("2029-06-01") == nil && says("one day") == nil)
+  }
+
+  /// `read.aloud`: a password letter by letter, and a note as it stands.
+  @Test func aValueIsReadSoThatItCanBeWrittenDown() {
+    #expect(ReadAloud.words("password", "aB-4") == "a, capital B, dash, 4")
+    #expect(ReadAloud.words("number", "L8 9") == "capital L, 8, space, 9")
+    #expect(ReadAloud.words("text", "Alarm 4711") == "Alarm 4711")
+    #expect(!ReadAloud.isOn)
   }
 
   /// What is kept here can be older than what the Mac has, and nobody may take it for the present one.
@@ -693,6 +731,29 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
       "shown", size,
       ShownValues(shown: shown, item: item, now: Self.now).frame(height: Size.emptyLift * 3)
         .defaultAppStorage(store))
+  }
+
+  @Test(arguments: Self.sizes) func valueThatIsReadAloud(size: DynamicTypeSize) throws {
+    let item = try #require(items.first { $0.kind == .login })
+    let shown = ShownItem(
+      id: item.id,
+      fields: [
+        VaultFieldBytes(
+          name: "password", secret: true, value: SecretBytes(copying: "made-Up-4711".utf8))
+      ], until: Self.now + 41, seconds: 60)
+    let suite = "vault-read-\(UUID().uuidString)"
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    store.set(true, forKey: "vault.pictures.said")
+    let audio = FakeAudio()
+    let voices = FakeSpeechOutput()
+    let gear = TalkGear(
+      input: FakeSpeechInput(), output: voices, voices: voices, audio: audio, microphone: audio,
+      openSettings: {})
+    expectAlike(
+      "read-aloud", size,
+      ShownValues(shown: shown, item: item, now: Self.now, speaks: true)
+        .frame(height: Size.emptyLift * 3).environment(\.talkGear, gear).defaultAppStorage(store))
   }
 
   /// Five hundred items are found at once and drawn as they come into sight.

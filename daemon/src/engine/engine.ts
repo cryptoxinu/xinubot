@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../host.ts';
 import { type IdPrefix, idMaker, timeOfId } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
+import type { DataDir } from '../store/datadir.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../store/index.ts';
 import { StoredActionStates } from './action-states.ts';
 import { Admission } from './admission.ts';
@@ -70,16 +71,16 @@ export class Engine implements EngineControl {
   readonly jobs: SystemJobs;
   readonly pauseSwitch: PauseSwitch;
   readonly #ownProbe: HostProbe;
-  readonly #pausedMark: string;
+  readonly #dir: Pick<DataDir, 'startPaused' | 'spare'>;
   /** Where the ids of this process begin, also when the clock was put back since the last one: a session is read by them. */
   #idsFrom = 0;
   /** Set before a pause is written, so that not even a dispatch that has just committed goes out. */
   paused = false;
   stopping = false;
 
-  constructor(h: Host, probe: HostProbe, pausedMark: string) {
+  constructor(h: Host, probe: HostProbe, dir: Pick<DataDir, 'startPaused' | 'spare'>) {
     this.h = h;
-    this.#pausedMark = pausedMark;
+    this.#dir = dir;
     this.clock = h.clock;
     this.log = h.log;
     this.#ownProbe = probe;
@@ -199,7 +200,7 @@ export class Engine implements EngineControl {
   reconcile(): void {
     const newest = this.store.readTx((r) => r.prepare('SELECT max(id) AS id FROM steps').get())?.['id'];
     if (typeof newest === 'string') this.#idsFrom = timeOfId(newest) + 1;
-    const marked = existsSync(this.#pausedMark);
+    const marked = existsSync(this.#dir.startPaused);
     const { runs, unconfirmed } = this.store.tx((t) => {
       // The Mac is back from the restart that this pause was for, so the runs go on where they were put down.
       this.h.optional('hostReturn')?.letGo(t);
@@ -209,7 +210,7 @@ export class Engine implements EngineControl {
       this.leases.endAll(t);
       return found;
     });
-    if (marked) this.#forgetMark();
+    if (marked) this.forgetMark();
     this.paused = this.store.readTx(isPaused);
     for (const run of runs) this.queue.recovered(run);
     this.jobs.reconcile();
@@ -218,9 +219,19 @@ export class Engine implements EngineControl {
   }
 
   /** The pause is in the store now. A mark that cannot be taken away pauses the next start too, which is safe. */
-  #forgetMark(): void {
+  forgetMark(): void {
     try {
-      rmSync(this.#pausedMark);
+      rmSync(this.#dir.startPaused, { force: true });
+    } catch (error) {
+      this.log.error('engine.paused_mark', error);
+    }
+  }
+
+  /** For a pause that the full disk did not take: the next start begins paused. What was kept free makes room for it. */
+  markPaused(): void {
+    try {
+      rmSync(this.#dir.spare, { force: true });
+      writeFileSync(this.#dir.startPaused, '', { mode: 0o600, flush: true });
     } catch (error) {
       this.log.error('engine.paused_mark', error);
     }

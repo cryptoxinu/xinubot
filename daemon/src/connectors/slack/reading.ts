@@ -1,8 +1,8 @@
 import type { Account, Credentials } from '../../connections/types.ts';
 import { listIn, objectIn, textIn } from '../shared/api-reader.ts';
-import { type ReadOptions, SlackBusy } from './api.ts';
+import { SlackBusy } from './api.ts';
 import { LONGEST_MS, type Outcome, type Window, isIn } from './coverage.ts';
-import { type SlackConnector, type WatchRead, isSaid } from './index.ts';
+import { type SlackConnector, isSaid } from './index.ts';
 import {
   type Conversation,
   type GapWhy,
@@ -50,7 +50,7 @@ async function historyOf(
   c: Credentials,
   a: Account,
   of: Conversation,
-  { window, watch, ...how }: { window: Window; watch?: WatchRead } & HowFar,
+  { window, ...how }: { window: Window } & HowFar,
 ): Promise<{ raw: RawMessage[]; head: string; from: string; threadsFrom: string | null }> {
   const { afterTs, untilTs } = window;
   const wait = how.mostWaitMs === undefined ? {} : { mostWaitMs: how.mostWaitMs };
@@ -67,9 +67,7 @@ async function historyOf(
       ...(ceiling === null ? {} : { latest: ceiling }),
       ...(cursor === '' ? {} : { cursor }),
     };
-    const ask = (o: ReadOptions = {}) =>
-      slack.api.read(c, a.id, 'conversations.history', query, { ...wait, ...o });
-    const page = await (watch === undefined ? ask() : watch(of.id, ask));
+    const page = await slack.historyPage(c, a, query, wait);
     const got = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
     if (n === 1) {
       head = timesOf(got).reduce(newestOf, afterTs);
@@ -173,7 +171,7 @@ export async function watchNews(
   c: Credentials,
   a: Account,
   of: Conversation,
-  how: { window: Window; replies: ReplyPlace | undefined; watch: WatchRead } & HowFar,
+  how: { window: Window; replies: ReplyPlace | undefined } & HowFar,
 ): Promise<{ messages: Read[]; from: string; place: string; replies?: ReplyPlace }> {
   const { window, replies } = how;
   const { raw, head, from, threadsFrom } = await historyOf(slack, c, a, of, how);
@@ -187,7 +185,7 @@ export async function watchNews(
   // another minute's allowance. Posts keep their own place in the meantime.
   if (known.round !== undefined) return { messages, from, place, replies: known };
   const next = Object.values(known.ahead ?? {}).reduce(newestOf, newestOf(head, known.since));
-  const got = await repliesIn(slack, c, a, of, raw, known, next, threadsFrom, how.watch);
+  const got = await repliesIn(slack, c, a, of, raw, known, next, threadsFrom);
   return { messages: [...messages, ...got.replies], from, place, replies: got.place };
 }
 
@@ -198,19 +196,18 @@ export async function olderReplies(
   of: Conversation,
   known: ReplyPlace & { round: NonNullable<ReplyPlace['round']> },
   now: number,
-  watch: WatchRead,
 ): Promise<{ replies: Read[]; place: ReplyPlace }> {
   const { before, next } = known.round;
   const query = {
     ...{ channel: of.id, latest: before, oldest: tsAt(now - LONGEST_MS), limit: PAGE },
     ...(known.round.inclusive ? { inclusive: 'true' } : {}),
   };
-  const page = await watch(of.id, (o) => slack.api.read(c, a.id, 'conversations.history', query, o));
+  const page = await slack.historyPage(c, a, query);
   const starts = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
   const last = starts.at(-1);
   const hasMore = textIn(objectIn(page, 'response_metadata'), 'next_cursor') !== '';
   const remaining = hasMore && last !== undefined ? textIn(last, 'ts') : null;
-  return repliesIn(slack, c, a, of, starts, known, next, remaining, watch);
+  return repliesIn(slack, c, a, of, starts, known, next, remaining);
 }
 
 async function repliesIn(
@@ -222,7 +219,6 @@ async function repliesIn(
   known: ReplyPlace,
   next: string,
   before: string | null,
-  watch: WatchRead,
 ): Promise<{ replies: Read[]; place: ReplyPlace }> {
   const replies: Read[] = [];
   const ahead = { ...known.ahead };
@@ -233,7 +229,7 @@ async function repliesIn(
     if (!isTs(latest) || compareTs(latest, since) <= 0) continue;
     let thread;
     try {
-      thread = await watch(of.id, (o) => slack.threadSince(c, a, of, ts, since, o));
+      thread = await slack.threadSince(c, a, of, ts, since);
     } catch (e) {
       // The API enforces the shared per-minute budget, including pages of long threads.
       if (!(e instanceof SlackBusy)) throw e;

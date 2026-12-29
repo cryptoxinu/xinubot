@@ -1,7 +1,7 @@
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RawBill, RawSum } from '../../src/checkout/bill-in-page.ts';
-import type { Paid, PayOrder, Reading, Till } from '../../src/checkout/till.ts';
+import type { OrdersPage, Paid, PayOrder, Reading, Till } from '../../src/checkout/till.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { SHOP, type UseLab, useLab } from './vault-use-lab.ts';
 
@@ -47,6 +47,16 @@ export class PlayedShop implements Till {
   filled: () => void = () => undefined;
   /** Runs after the press, before the shop answers. */
   pressed: () => Promise<void> = () => Promise.resolve();
+
+  /** With which connection the bot is signed in, and what its page of orders has. */
+  account: string | null = null;
+  list: OrdersPage = { why: 'none' };
+  accountIn(): string | null {
+    return this.account;
+  }
+  orders(): Promise<OrdersPage> {
+    return Promise.resolve(this.list);
+  }
 
   read(): Promise<Reading> {
     return Promise.resolve(structuredClone(this.now));

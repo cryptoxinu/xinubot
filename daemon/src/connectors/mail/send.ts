@@ -7,11 +7,11 @@ import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { Quoted, XinuError } from '../../errors.ts';
 import { typeByEnding } from '../../find/kinds.ts';
 import type { Logger } from '../../log.ts';
-import { type Sender, bytesOf } from '../../outbound/senders.ts';
+import { type Sender, bytesOf, filesOf } from '../../outbound/senders.ts';
 import type { Clock } from '../../ports.ts';
 import { sameJson } from '../../policy/case.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
-import { asSent } from './as-sent.ts';
+import { asSent, fileNameAsSent } from './as-sent.ts';
 import { enteredIn } from './imap/index.ts';
 import { configOf, fromIn, mailRow, reasonIn } from './index.ts';
 import { type Letter, type LetterFile, bytesOut, markOf, mustBeAddress, writtenOut } from './letter.ts';
@@ -42,6 +42,10 @@ const CLOCKS_MS = 5 * 60_000;
 /** When it is looked whether the server has filed a copy of its own. A slow one gets the time to. */
 const LOOK_AFTER_MS = [5_000, 25_000];
 
+/** Files of the vault that go with it. */
+const heldIn = (a: Action): LetterFile[] =>
+  filesOf(a).map(({ name, data }) => ({ name: fileNameAsSent(name), mediaType: typeByEnding(name), data }));
+
 /** Whether the owner has allowed it with one tap (rule 21). A mail server of its own knows no such right. */
 export const maySend = (a: Account): boolean =>
   configOf(a).backend === 'imap' || stateOf(a).use === 'read_write';
@@ -68,7 +72,9 @@ export class MailSender implements Sender {
         ...([row.id, row.space] as const),
         async (c, s) => {
           const target = a.target as unknown as MailTarget;
-          const letter = await beforeIt(() => this.#letter(c, { row, signIn }, target, { key, text }));
+          const letter = await beforeIt(() =>
+            this.#letter(c, { row, signIn }, target, { key, text, files: heldIn(a) }),
+          );
           got.letter = letter;
           // Whatever was approved and looked at before: the last word is the owner's switch, and that it is still the sign-in
           // that was asked from whom it goes. The poster asks it once more.
@@ -208,7 +214,7 @@ export class MailSender implements Sender {
     c: Credentials,
     of: { row: Account; signIn: string },
     target: MailTarget,
-    { key, text }: Pick<Letter, 'key' | 'text'>,
+    { key, text, files: held }: Pick<Letter, 'key' | 'text' | 'files'>,
   ): Promise<Letter> {
     const { backend } = configOf(of.row);
     const from = await this.#fromOf(c, of);
@@ -218,7 +224,7 @@ export class MailSender implements Sender {
     // Its own lines are read again, as a target holds only the name that the provider has for the answered mail.
     const answered =
       replyTo === undefined ? null : await this.#p.backends[backend].linked(c, replyTo.messageId);
-    const files: LetterFile[] = [];
+    const files: LetterFile[] = [...held];
     for (const f of target.attachments) files.push(await this.#fileOf(f));
     return {
       from: { address: from.address, name: from.name ?? null },

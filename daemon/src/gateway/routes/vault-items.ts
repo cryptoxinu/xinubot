@@ -8,6 +8,7 @@ import type {
   VaultChoiceRequest,
   VaultEnvelope,
   VaultEnvelopeAnswer,
+  VaultGivenFile,
   VaultGivenItem,
   VaultGivenPhoto,
   VaultGivenScan,
@@ -38,22 +39,25 @@ import type { Taken } from '../../vault/intake.ts';
 import { sentReader } from '../../connectors/shared/sent.ts';
 import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
-import { withoutSecrets } from '../../vault/left-out.ts';
+import { VAULT_FILES } from '../../vault/files-switch.ts';
+import { type Typed, withoutSecrets } from '../../vault/left-out.ts';
 import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.ts';
 import { endPhotoNotice, hasPhoto, readOff, takeOutPhoto } from '../../vault/photo.ts';
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { VAULT_SCAN } from '../../vault/scan-switch.ts';
 import { sortScan } from '../../vault/scan.ts';
+import { type SealedFile, sealedByDevice } from '../../vault/sealed-file.ts';
 import { VAULT_SENT } from '../../vault/sent-switch.ts';
+import { nameOfFile } from '../../vault/attachments.ts';
 import { endOffer, openOffer } from '../../vault/sent.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
-import { usesOf } from '../../vault/use/log.ts';
 import { claimTyped, isLost, leftUnseen, showUnseen } from '../../vault/unseen.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
-import { Visibility } from '../private.ts';
+import { Files } from '../files.ts';
+import { Visibility, hidden } from '../private.ts';
 import { onCardAnswer } from '../mount.ts';
 import { visibleCard } from './cards.ts';
 import { ownMessage, threadIn } from './vault.ts';
@@ -107,10 +111,10 @@ export function mountVaultItems(p: Parts): void {
     const seen = new Visibility(r, c.deviceId);
     mustShow(r, item, (id) => seen.thread(id));
   };
-  const answer = (r: Reader, item: string): VaultItemAnswer => ({
-    item: readItem(r, item),
-    log: usesOf(r, item),
-  });
+  const answer = (r: Reader, item: string, c: CallContext): VaultItemAnswer => {
+    const seen = new Visibility(r, c.deviceId);
+    return readItem(r, item, (id) => seen.thread(id));
+  };
 
   mount<RouteInput, VaultItemsAnswer>('GET /vault/items', {
     handle(t, _, c) {
@@ -143,7 +147,7 @@ export function mountVaultItems(p: Parts): void {
     handle(t, { params }, c) {
       const item = params['id'] ?? '';
       shown(t, item, c);
-      return { status: 200, response: answer(t, item) };
+      return { status: 200, response: answer(t, item, c) };
     },
   });
 
@@ -297,7 +301,7 @@ export function mountVaultItems(p: Parts): void {
     },
     present(t, { item }, c) {
       shown(t, item, c);
-      return asJson(answer(t, item));
+      return asJson(answer(t, item, c));
     },
   });
 
@@ -321,23 +325,37 @@ export function mountVaultItems(p: Parts): void {
   };
   const placeOf = (r: Reader, { photo, space = '' }: VaultGivenScan, c: CallContext) =>
     photo === undefined ? { space, threadId: '' } : photoIn(r, photo, c);
+  /** A file that this device has sealed and sent up a moment ago. */
+  const fileIn = ({ blob, key, name, mediaType: type, size }: VaultGivenFile, c: CallContext): SealedFile => {
+    if (!VAULT_FILES.open) throw new XinuError('unsupported', 'The vault takes no files in this build yet.');
+    const { store, clock } = h();
+    const isHere = store.readTx(
+      (r) => new Files({ store, r, deviceId: c.deviceId, now: clock.now() }).own(blob) === 'file',
+    );
+    if (!isHere) return hidden('file');
+    return sealedByDevice({ blob, key, name: nameOfFile(name), type, size });
+  };
   const takeScan = (scan: VaultGivenScan, op: string, c: CallContext): Promise<Taken> => {
     if (!VAULT_SCAN.open) throw new XinuError('unsupported', 'The vault takes no photos in this build yet.');
-    if (scan.text.trim() === '')
-      throw new XinuError('invalid_argument', 'Nothing could be read there. Try with more light.');
     const { photo } = scan;
-    const typed = withoutSecrets(sortScan(scan.text));
+    const file = scan.file === undefined ? undefined : fileIn(scan.file, c);
+    const isRead = scan.text.trim() !== '';
+    if (!isRead && scan.file === undefined)
+      throw new XinuError('invalid_argument', 'Nothing could be read there. Try with more light.');
+    const typed: Typed = isRead
+      ? withoutSecrets(sortScan(scan.text))
+      : { kind: 'note', title: nameOfFile(scan.file?.name ?? ''), fields: [] };
     if (photo?.takeOut === true) {
       const { at, ...place } = h().store.readTx((r) => {
         const { space, threadId, at } = photoIn(r, photo, c);
         return { space, threadId, at, read: readOff(r, photo.blob) };
       });
       requireSpace(place.space);
-      return words.takeOffPhoto({ ...place, op, messageId: photo.messageId, at }, typed);
+      return words.takeOffPhoto({ ...place, op, messageId: photo.messageId, at }, typed, file);
     }
     const { space, threadId } = h().store.readTx((r) => placeOf(r, scan, c));
     requireSpace(space);
-    return words.takeTyped({ space, threadId, op }, typed);
+    return words.takeTyped({ space, threadId, op }, typed, file);
   };
   /** The line that offers it, as this device sees it while it is open. */
   const offerOf = (r: Reader, sent: VaultGivenSent, c: CallContext) => {
@@ -394,7 +412,8 @@ export function mountVaultItems(p: Parts): void {
     }
     if (photo !== undefined) endPhotoNotice(t, photo, c.deviceId);
     vaultChanged(t, its, saved.version);
-    return { item: its.item, version: saved.version, isChecked: sortScan(scan.text).isChecked };
+    const isChecked = scan.text.trim() !== '' && sortScan(scan.text).isChecked;
+    return { item: its.item, version: saved.version, isChecked };
   };
   /** Keeps what somebody else sent, and ends the line that offered it, in one step. */
   const keepSent = (t: Tx, sent: VaultGivenSent, taken: Taken, c: CallContext): Omit<Added, 'leftOut'> => {

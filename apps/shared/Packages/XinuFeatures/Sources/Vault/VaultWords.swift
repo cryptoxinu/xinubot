@@ -76,6 +76,7 @@ enum VaultWords {
     case "network": "Network"
     case "key": "Key"
     case "text": "Text"
+    case "file": "File"
     default: name.prefix(1).uppercased() + name.dropFirst()
     }
   }
@@ -193,11 +194,10 @@ enum VaultWords {
       let spot = Part.place(
         all && !spots.isEmpty
           ? spots.map(self.name).formatted(.list(type: .and)) : place(spots))
-      let person = wish.places.contains { if case .person = $0 { true } else { false } }
       return
         switch kind
       {
-      case .login:
+      case .login where spots.allSatisfy({ origin($0) != nil }):
         [.bots(who), .words("can sign in at"), spot, .words("without asking.")]
       case .card:
         [
@@ -206,10 +206,20 @@ enum VaultWords {
         ]
       default:
         [
-          .bots(who), .words(person ? "can send it to" : "can use it at"), spot,
+          .bots(who), .words(act(wish.places.first)), spot,
           .words("without asking."),
         ]
       }
+    }
+  }
+
+  /// What bots do with it there.
+  private static func act(_ place: VaultPlace?) -> String {
+    switch place {
+    case .person: "can send it to"
+    case .document: "can write it into"
+    case .reader: "can have it read by"
+    case .site, .service, .command, nil: "can use it at"
     }
   }
 
@@ -276,6 +286,8 @@ enum VaultWords {
     case .person(let person): person.handle
     case .service(let service): address(service.origin)
     case .command(let command): self.command(command)
+    case .document(let document): document.name
+    case .reader(let reader): reader.name.isEmpty ? reader.provider : reader.name
     }
   }
 
@@ -408,7 +420,14 @@ enum VaultWords {
   // MARK: What bots did
 
   static func use(_ item: VaultItem, now: Date) -> String {
-    guard let last = item.lastUse else { return "No bot has used this." }
+    guard let last = item.lastUse else {
+      // Where it was is not said here: another device has the talk, or it was purged.
+      return switch item.uses {
+      case 0: "No bot has used this."
+      case 1: "Used once."
+      default: "Used \(item.uses) times."
+      }
+    }
     let when = VaultWords.when(last.at, now: now)
     return item.uses == 1
       ? "Used once, at \(last.place) \(when)."
@@ -424,6 +443,7 @@ enum VaultWords {
     return switch use.end {
     case .notPaid: "Not paid"
     case .failed: "Did not work"
+    case .notKnown: "Not known"
     case .pending: amount.map { "\($0), pending" } ?? "Pending"
     case .done, .unknown: amount ?? "Done"
     }

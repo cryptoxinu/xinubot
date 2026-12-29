@@ -1461,6 +1461,41 @@
       },
       "primaryKey": ["id"]
     },
+    "made_pictures": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "step_id": { "type": "text", "mark": "metadata" },
+        "op": { "type": "text", "values": ["make", "change"], "mark": "metadata" },
+        "prompt": { "type": "text", "mark": "content" },
+        "shape": {
+          "type": "text",
+          "optional": true,
+          "values": ["square", "wide", "tall"],
+          "mark": "metadata"
+        },
+        "source_blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "provider": { "type": "text", "mark": "metadata" },
+        "model": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["asked", "made", "refused", "failed", "lost"],
+          "mark": "metadata"
+        },
+        "blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "why": { "type": "text", "optional": true, "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "after_n": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "doc_edits": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -2036,7 +2071,9 @@
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "optional": true, "mark": "metadata" },
-        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" }
+        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_tries": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
@@ -2464,7 +2501,8 @@
         "withheld": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "own": { "type": "flag", "mark": "metadata" },
-        "reply_to": { "type": "text", "optional": true, "mark": "metadata" }
+        "reply_to": { "type": "text", "optional": true, "mark": "metadata" },
+        "purged": { "type": "flag", "mark": "metadata" }
       },
       "unique": [["account_id", "chat_id", "message_id"]]
     },
@@ -2733,6 +2771,7 @@
         "under": { "type": "text", "values": ["once", "always"], "mark": "metadata" },
         "phase": { "type": "text", "values": ["asked", "released", "sent", "over"], "mark": "metadata" },
         "outcome": { "type": "text", "optional": true, "mark": "metadata" },
+        "held": { "type": "text", "values": ["held", "lost", "ending", "ended"], "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
@@ -2758,7 +2797,8 @@
         },
         "service_ref": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "updated_at": { "type": "integer", "mark": "metadata" }
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

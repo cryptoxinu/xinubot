@@ -35,6 +35,55 @@ enum ChangeWords {
     }
   }
 
+  /// The parts of a setting as it gets signed: `thing_setting send.known: not set -> "send" (loosens)`.
+  struct Setting: Equatable {
+    let line, kind, key, after: String
+    let loosens: Bool
+
+    init?(_ line: String) {
+      // A value can hold an arrow of its own, and then nobody can tell where the new one begins.
+      guard line.components(separatedBy: " -> ").count == 2,
+        let match = line.wholeMatch(of: /([a-z_]+) (\S+): .* -> (.*?)( \(loosens\))?/)
+      else { return nil }
+      self.line = line
+      (kind, key, after) = (String(match.1), String(match.2), String(match.3))
+      loosens = match.4 != nil
+    }
+  }
+
+  /// Each setting in it. None at all when one of them cannot be read, so that nothing is said of only a part.
+  static func settings(_ text: String) -> [Setting] {
+    let lines = text.split(separator: "\n").map(String.init).filter(isSetting)
+    let all = lines.compactMap(Setting.init)
+    return all.count == lines.count ? all : []
+  }
+
+  /// Words that take the place of others, as people say it: "Was …", "Now …".
+  struct Turn: Equatable {
+    var was: [String] = []
+    var now: [String] = []
+  }
+
+  /// Nil for a file with its line numbers, and for a setting, which is read letter by letter.
+  static func turns(_ text: String) -> [Turn]? {
+    let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+    var turns: [Turn] = []
+    for line in lines {
+      guard let match = line.wholeMatch(of: /([+-])\s*([^+\-\s].*)/),
+        line.wholeMatch(of: /[+-] ?[a-z_]+ \S+ = .*/) == nil
+      else { return nil }
+      let words = String(match.2)
+      if match.1 == "-" {
+        if turns.last.map({ !$0.now.isEmpty }) ?? true { turns.append(Turn()) }
+        turns[turns.count - 1].was.append(words)
+      } else {
+        if turns.isEmpty { turns.append(Turn()) }
+        turns[turns.count - 1].now.append(words)
+      }
+    }
+    return turns.isEmpty ? nil : turns
+  }
+
   /// Such as `thing_setting send.known: not set -> "send" (loosens)`.
   private static func isSetting(_ line: String) -> Bool {
     let kind = line.prefix { $0 != " " }
@@ -60,9 +109,11 @@ enum ChangeWords {
       .foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
   }
 
-  /// Over one list of both, as an older daemon writes it. A newer one has a list for what asks, and one for what is off.
-  static let offOrAsks = "What stays off, or still asks:"
-  static let off = "What stays off:"
+  /// A warning without the number under which the project keeps it, which tells the owner nothing.
+  static func risk(_ line: String) -> String? {
+    guard let match = line.wholeMatch(of: /Accepted risk \d+: (.+)/) else { return nil }
+    return match.1.prefix(1).uppercased() + match.1.dropFirst()
+  }
 
   static func lines(_ text: String) -> [Line] {
     text.split(separator: "\n").map(String.init).map {
@@ -73,82 +124,122 @@ enum ChangeWords {
   }
 }
 
-/// Every line of a change: sentences and points in their order, and the settings themselves below them. What was added and
-/// removed is drawn as such.
-struct WholeChange: View {
+/// What a change does, in the sentences that get signed. The settings letter by letter are not among them.
+struct ChangeSentences: View {
   let text: String
-  var fullAccess = false
 
   var body: some View {
-    if ChangeWords.isDiff(text) {
-      DiffView(diff: text)
-    } else {
-      let lines = ChangeWords.lines(text)
-      let settings = lines.compactMap { if case .exact(let words) = $0 { words } else { nil } }
-      let firstRisk = lines.firstIndex { line in
-        guard case .plain(let words) = line else { return false }
-        return words.hasPrefix("Accepted risk ")
-      }
-      VStack(alignment: .leading, spacing: Space.s) {
-        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-          switch line {
-          case .heading(let words):
-            if fullAccess, words == ChangeWords.offOrAsks { limits }
-            whole(words).font(Letters.second.semibold).padding(.top, Space.s)
-              .accessibilityAddTraits(.isHeader)
-            if fullAccess, words == ChangeWords.off { blocked }
-          case .point(let words):
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-              Text(verbatim: "•").accessibilityHidden(true)
-              whole(words)
-            }
-            .font(Letters.second)
-          case .plain(let words):
-            if fullAccess, index == firstRisk {
-              SheetHeading("You accept these risks only if you sign")
-            }
-            whole(words).font(Letters.second)
-          case .exact: EmptyView()
-          }
-        }
-        if !settings.isEmpty {
-          ChangeWords.theSame.padding(.top, Space.s)
-          ForEach(Array(settings.enumerated()), id: \.offset) { _, words in
-            whole(words).font(Letters.codeSmall).foregroundStyle(Tint.text2)
-          }
-          if settings.contains(where: { $0.contains(#""manifest":""#) }) {
-            Text(
-              "The long number stands for exactly the list above, so nothing can be added to it later."
-            )
-            .font(Letters.small).foregroundStyle(Tint.text2)
-          }
-        }
-      }
-      .foregroundStyle(Tint.ink)
-      .accessibilityElement(children: .contain).accessibilityIdentifier("signing.change")
+    let lines = ChangeWords.lines(text).filter { if case .exact = $0 { false } else { true } }
+    let firstRisk = lines.firstIndex { line in
+      if case .plain(let words) = line { ChangeWords.risk(words) != nil } else { false }
     }
-  }
-
-  /// What the owner's own choices keep off, beside the list of what is off for everybody.
-  private var blocked: some View {
-    Text("Anything set to “Never” stays blocked. Permissions you turned off on your Mac stay off.")
-      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
-  }
-
-  @ViewBuilder private var limits: some View {
-    SheetHeading("Still needs your approval")
-    Text(
-      "Bots must ask before deleting files for good or getting more permissions. “Ask me” and “Always ask” still apply."
-    )
-    .font(Letters.second).fixedSize(horizontal: false, vertical: true)
-    SheetHeading("Stays off")
-    Text("Bots can’t spend real money.")
-      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
-    blocked
+    VStack(alignment: .leading, spacing: Space.s) {
+      ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+        switch line {
+        case .heading(let words):
+          whole(words).font(Letters.second.semibold).padding(.top, Space.s)
+            .accessibilityAddTraits(.isHeader)
+        case .point(let words):
+          HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text(verbatim: "•").accessibilityHidden(true)
+            whole(words)
+          }
+          .font(Letters.second)
+        case .plain(let words):
+          if index == firstRisk { SheetHeading("What can go wrong") }
+          whole(ChangeWords.risk(words) ?? words).font(Letters.second)
+        case .exact: EmptyView()
+        }
+      }
+    }
+    .foregroundStyle(Tint.ink)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("signing.change")
   }
 
   private func whole(_ words: String) -> some View {
-    Text(MarkedText.attributed(words)).exactly().fixedSize(horizontal: false, vertical: true)
+    Text(address: MarkedText.attributed(words)).fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// What was known until now, and what takes its place.
+struct WasAndNow: View {
+  let turns: [ChangeWords.Turn]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
+        VStack(alignment: .leading, spacing: Space.s) {
+          if !turn.was.isEmpty {
+            part(turn.now.isEmpty ? "No longer" : "Was", turn.was, Tint.text2)
+          }
+          if !turn.now.isEmpty { part(turn.was.isEmpty ? nil : "Now", turn.now, Tint.ink) }
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func part(_ name: LocalizedStringKey?, _ lines: [String], _ colour: Color) -> some View {
+    VStack(alignment: .leading, spacing: Space.hair) {
+      if let name { Text(name).font(Letters.small).foregroundStyle(Tint.text2) }
+      ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+        Text(address: MarkedText.attributed(line)).font(Letters.message).foregroundStyle(colour)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// The text that gets signed, byte for byte and in its order.
+struct ExactText: View {
+  let text: String
+
+  /// Joined with line ends they are the text again.
+  static func lines(_ text: String) -> [String] {
+    text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text("Exactly this is signed:").font(Letters.small.semibold)
+      ForEach(Array(Self.lines(text).enumerated()), id: \.offset) { _, line in
+        Text(MarkedText.attributed(line.isEmpty ? " " : line)).exactly().font(Letters.codeSmall)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .foregroundStyle(Tint.text2)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("signing.text")
+  }
+}
+
+/// Every line of a change: its sentences and points in their order, and the settings themselves below them. What was added
+/// and removed is drawn as such.
+struct WholeChange: View {
+  let text: String
+
+  var body: some View {
+    if let turns = ChangeWords.turns(text) {
+      WasAndNow(turns: turns)
+    } else if ChangeWords.isDiff(text) {
+      DiffView(diff: text)
+    } else {
+      let settings = ChangeWords.lines(text).compactMap {
+        if case .exact(let words) = $0 { words } else { nil }
+      }
+      VStack(alignment: .leading, spacing: Space.s) {
+        ChangeSentences(text: text)
+        if !settings.isEmpty {
+          ChangeWords.theSame.padding(.top, Space.s)
+          ForEach(Array(settings.enumerated()), id: \.offset) { _, words in
+            Text(MarkedText.attributed(words)).exactly().font(Letters.codeSmall)
+              .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+      }
+    }
   }
 }

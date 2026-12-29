@@ -177,8 +177,9 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'push'],
       ...['house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
+      'task-lookup',
       ...['calls', 'call-stops'],
-      ...['telegram', 'apple-notes', 'slack', 'github-notices'],
+      ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices'],
       // They read the code of a sign-in, give out what the owner keeps, and pay with it.
       ...['credentials_codes', 'vault_use', 'checkout'],
       // They start programs, or are brought by somebody else.
@@ -187,7 +188,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers'],
       // They are about the real installation.
-      ...['up', 'restore', 'backup', 'update', 'shipped', 'try', 'host'],
+      ...['up', 'restore', 'backup', 'update', 'shipped', 'try', 'host', 'unlock'],
     ].sort(),
     'say in try/modules.ts or here whether a try-out has this part',
   );

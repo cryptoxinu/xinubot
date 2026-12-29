@@ -1,13 +1,25 @@
-import type { MessageBlock } from '@xinu/proto';
+import type { MessageBlock, VaultChip } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
+import { AttachmentLook, newOp } from '../vault/attachments.ts';
+import { standIn } from '../vault/chip.ts';
+import { VAULT_FILES } from '../vault/files-switch.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
 import { KINDS, isSecretField } from '../vault/kinds.ts';
 import type { Typed } from '../vault/left-out.ts';
-import { type Source, asTold, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
+import {
+  type SealedItem,
+  type Source,
+  asTold,
+  isMoved,
+  moved,
+  noteTakes,
+  writeItems,
+} from '../vault/items.ts';
 import { tellReplaced } from '../vault/replaced.ts';
+import type { SealedFile } from '../vault/sealed-file.ts';
 import { sentThings } from '../vault/sent.ts';
 import { chipFits } from '../vault/visibility.ts';
 import { type Looked, type Plan, isLate } from '../vault/withdraw.ts';
@@ -51,6 +63,7 @@ export class OwnerWords {
   readonly #intake: Intake;
   readonly #devices: Devices;
   readonly #late: LateWords;
+  readonly #look: AttachmentLook;
   /** For each thread, when the last message that is on its way into the store is there. */
   readonly #line = new Map<string, Promise<void>>();
   readonly #places = new WeakMap<Taken, InLine>();
@@ -62,6 +75,7 @@ export class OwnerWords {
     this.#intake = o.intake;
     this.#devices = o.devices;
     this.#late = o.late;
+    this.#look = new AttachmentLook(o.host);
   }
 
   /** Before the transaction: takes the values out and has them sealed. */
@@ -86,6 +100,8 @@ export class OwnerWords {
         how,
       );
       if (looked !== undefined) this.#plans.set(taken, await this.#late.plan(whose, looked, taken));
+      // Of a device in question nothing is taken out, as nothing could take that back.
+      if (VAULT_FILES.open && stored === undefined && !isInQuestion) await this.#files(whose, taken);
       return taken;
     } catch (e) {
       looked?.release();
@@ -94,9 +110,27 @@ export class OwnerWords {
     }
   }
 
-  /** The same for the fields of a form, which stood in no message. */
-  takeTyped(o: { space: string; threadId: string; op: string }, typed: Typed): Promise<Taken> {
-    return this.#intake.takeTyped({ space: o.space, thread: o.threadId, op: o.op }, typed);
+  /** The files of a message, looked at before anything of it is stored. One with a secret in it goes into the vault. */
+  async #files({ space, threadId }: { space: string; threadId: string }, taken: Taken): Promise<void> {
+    const looks = taken.blocks.flatMap((b, at) =>
+      b.type === 'attachment' ? [this.#look.look(b).then((thing) => ({ at, blob: b.blob, thing }))] : [],
+    );
+    for (const { at, blob, thing } of await Promise.all(looks)) {
+      if (thing === null) continue;
+      const input = { space, thread: threadId, op: newOp() };
+      const its = await this.#intake.takeTyped(input, thing.typed, { file: thing.file, isAttached: true });
+      (taken.files ??= []).push({ at, blob, taken: its });
+    }
+  }
+
+  /** The same for the fields of a form, which stood in no message. `file`: a scan that the owner keeps with them. */
+  takeTyped(
+    o: { space: string; threadId: string; op: string },
+    typed: Typed,
+    file?: SealedFile,
+  ): Promise<Taken> {
+    const input = { space: o.space, thread: o.threadId, op: o.op };
+    return this.#intake.takeTyped(input, typed, file === undefined ? undefined : { file, isAttached: false });
   }
 
   /** The same for what somebody else sent. Null: nothing in it is a secret that lasts. */
@@ -123,6 +157,7 @@ export class OwnerWords {
       read: readonly string[];
     },
     typed: Typed,
+    file?: SealedFile,
   ): Promise<Taken> {
     const { space, threadId, messageId, at, read } = o;
     const secret = typed.fields.filter((f) => isSecretField(typed.kind, f.name)).map((f) => f.value);
@@ -136,7 +171,7 @@ export class OwnerWords {
     );
     let taken: Taken | undefined;
     try {
-      taken = await this.takeTyped(o, typed);
+      taken = await this.takeTyped(o, typed, file);
       const [its] = taken.items;
       if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
       const standIn = `[vault: ${title}]`;
@@ -193,6 +228,7 @@ export class OwnerWords {
     this.#plans.get(taken)?.release();
     try {
       await this.#intake.undo(taken);
+      for (const f of taken.files ?? []) await this.#intake.undo(f.taken);
     } catch (e) {
       place?.done();
       throw e;
@@ -223,13 +259,43 @@ export class OwnerWords {
     // A word that stops a run is heard whatever has become of the bot.
     if (m.stops === undefined) this.#requireBot(t, m.threadId);
     // The event is a permanent copy. A private chip goes separately in the scoped vault.saved event.
-    const chips = this.write(t, c, space, taken).filter((chip) => chipFits(t, chip.item, m.threadId));
-    const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
+    const sealed = this.#sealFiles(t, c, space, taken);
+    const chips = [...this.write(t, c, space, taken), ...sealed.chips].filter((chip) =>
+      chipFits(t, chip.item, m.threadId),
+    );
+    const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: sealed.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
+    noteTakes(t, {
+      ...{ source: { messageId: accepted.messageId }, threadId: m.threadId },
+      items: sealed.items,
+      clock,
+    });
     // Whoever waits for this one goes on after the transaction, as that ends in the same turn.
     this.#places.get(taken)?.done();
     this.#devices.ownerActed(t, c.deviceId);
     return accepted;
+  }
+
+  /** Each file that goes into the vault, with its chip where it stood. The bytes in the clear go with the same commit. */
+  #sealFiles(
+    t: Tx,
+    c: CallContext,
+    space: string,
+    { blocks, files = [] }: Taken,
+  ): { blocks: MessageBlock[]; items: SealedItem[]; chips: VaultChip[] } {
+    const out = { blocks: [...blocks], items: [] as SealedItem[], chips: [] as VaultChip[] };
+    for (const { at, blob, taken } of files) {
+      const [its] = this.write(t, c, space, taken);
+      const [item] = taken.items;
+      if (its === undefined || item === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+      const text = standIn(its.kind, its.title, its.hint);
+      const range = { start: 0, end: text.length, kind: 'vault' as const, item: its.item };
+      out.blocks[at] = { type: 'text', text, inputKind: 'typed', ranges: [range] };
+      out.items.push({ ...item, at: { blockIndex: at, range } });
+      out.chips.push(its);
+      this.#h().port('blobs').dropUnused(t, blob);
+    }
+    return out;
   }
 
   /** A bot that was put away or removed begins nothing new. */
@@ -248,7 +314,8 @@ export class OwnerWords {
     // The owner has said a value somewhere else meanwhile, so that is to be sealed as well.
     if (!isStill(t)) moved();
     const heldBy = isHeld(t, deviceId) ? deviceId : undefined;
-    return writeItems(t, { space, items, stamp, heldBy, threadId, clock, audit: this.#h().port('audit') });
+    const [audit, blobs] = [this.#h().port('audit'), this.#h().port('blobs')];
+    return writeItems(t, { space, items, stamp, heldBy, threadId, clock, audit, blobs });
   }
   /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
   note(t: Tx, source: Source, threadId: string, taken: Taken, by: 'intake' | 'owner' = 'intake'): void {
@@ -261,5 +328,5 @@ export class OwnerWords {
 }
 
 /** Whether the request held something that no digest may be kept of. */
-export const isBlind = ({ items, codes, renamed }: Taken): boolean =>
-  items.length > 0 || codes > 0 || renamed;
+export const isBlind = ({ items, codes, renamed, files = [] }: Taken): boolean =>
+  items.length > 0 || codes > 0 || renamed || files.length > 0;

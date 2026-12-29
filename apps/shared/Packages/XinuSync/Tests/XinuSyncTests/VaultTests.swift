@@ -102,6 +102,30 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// `scan.sealed_file` on the device: the paper leaves it closed, and comes back only for whoever opened the item.
+  @Test func aPaperGoesUpClosedAndOpensWithItsItem() async throws {
+    let (_, workspace) = try await open()
+    let paper = Data("%PDF-1.7 made-up passport XK00K81P".utf8)
+    let original = VaultOriginal(data: paper, name: "passport.pdf", type: "application/pdf")
+    let saved = try await workspace.secrets.add(
+      VaultGivenScan(text: "", space: "personal"), original: original)
+    let id = try #require(saved.chip?.item)
+    try await eventually("it is in the list") { workspace.secrets.item(id) != nil }
+    let item = try #require(workspace.secrets.item(id))
+    #expect(item.fields.map(\.name) == ["file"] && item.fields[0].value == nil)
+    #expect(await !sent().contains("made-up passport"))
+    try await workspace.secrets.show(item, inPlace: true)
+    let shown = try #require(workspace.secrets.shown)
+    let file = try #require(shown.file)
+    #expect(shown.isInPlace && file.name == "passport.pdf" && file.size == paper.count)
+    #expect(try await workspace.secrets.data(of: file) == paper)
+    // Other bytes than those that were sealed are never shown as the file.
+    let sealed = try #require(await daemon.blob(file.blob))
+    #expect(throws: VaultProblem.broken) { try file.opened(sealed.dropLast()) }
+    #expect(VaultFile("an ordinary note") == nil)
+    await workspace.close()
+  }
+
   /// The page of a sign-in is given back over the line, which can take a moment. The screen does not wait for that.
   @Test func aValueGoesBeforeThePageOfASignInIsGivenBack() async throws {
     let (_, workspace) = try await open()
@@ -440,8 +464,8 @@ let madeUpLogin = [
   @Test func aSaveAnswerWithoutAVersionDoesNotRenew() async throws {
     let (device, workspace, desk) = try await openOnAlways()
     await daemon.turn { $0.room.omitsSavedVersion = true }
-    let chip = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
-    #expect(chip?.item == "itm_1")
+    let saved = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
+    #expect(saved.chip?.item == "itm_1")
     #expect(prompts(device) == ["Always"])
     #expect(await daemon.openToTheMac.isEmpty)
     try await eventually("kept without a signature") { desk.content.renewed == ["itm_1"] }
@@ -504,8 +528,8 @@ let madeUpLogin = [
   /// the same act, with one face.
   @Test func aNewValueOfTheOwnersOwnIsSignedForAtOnce() async throws {
     let (device, workspace, desk) = try await openOnAlways()
-    let chip = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
-    #expect(chip?.item == "itm_1")
+    let saved = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
+    #expect(saved.chip?.item == "itm_1")
     #expect(prompts(device) == ["Always", "Keep Shop on Always"])
     #expect(await daemon.openToTheMac == ["itm_1"])
     try await eventually("in the list") {

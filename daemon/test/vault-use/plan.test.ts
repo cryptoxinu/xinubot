@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { VaultItem, VaultItemAnswer } from '@xinu/proto';
+import { readRun } from '../../src/engine/rows.ts';
 import { openOf } from '../../src/store/index.ts';
-import { loginFor } from '../../src/vault/use/plan.ts';
+import { readItem } from '../../src/vault/list.ts';
+import { tellOfMany } from '../../src/vault/use/module.ts';
+import { loginFor, stillMay } from '../../src/vault/use/plan.ts';
 import { endLeftUses, endUse, holdsValues, insertUse, moveUse, wasSent } from '../../src/vault/use/rows.ts';
-import { SHOP, says, signsIn, useLab } from '../support/vault-use-lab.ts';
+import { SHOP, onlyIn, says, signsIn, useLab } from '../support/vault-use-lab.ts';
 
 const NOTHING_CLOSED = (): boolean => false;
+/** One use of an item at the shop by this run. */
+const used = (item: string, run: string) => ({
+  ...{ item, version: 1, bot: 'primary', run, root: run, origin: 'owner' as const, account: null },
+  ...{ place: { kind: 'site' as const, origin: SHOP }, under: 'always' as const },
+});
 
 test('ask.every_way_round: a run that nobody of the owner began, another bot and an unsigned “Always” all ask', async (t) => {
   const x = await useLab(t, [signsIn(), says('Done.'), says('Hello.')]);
@@ -74,7 +83,7 @@ test('log.rows: a use that a stop has left is known as sent, and one that only w
     insertUse(tx, { ...row, id: 'act_1' }, 10);
   });
   assert.equal(
-    store.readTx((r) => holdsValues(r, run)),
+    store.readTx((r) => holdsValues(r, { id: run, rootId: run })),
     false,
     'nothing was asked for',
   );
@@ -82,7 +91,7 @@ test('log.rows: a use that a stop has left is known as sent, and one that only w
     moveUse(tx, 'act_1', 'released');
   });
   assert.equal(
-    store.readTx((r) => holdsValues(r, run)),
+    store.readTx((r) => holdsValues(r, { id: run, rootId: run })),
     true,
   );
   assert.equal(
@@ -111,6 +120,68 @@ test('log.rows: a use that a stop has left is known as sent, and one that only w
   store.tx((tx) => {
     assert.equal(endUse(tx, 'act_1', 'ok', 50), false, 'the first end stands');
   });
+});
+
+test('private.sign_in: a login that only one talk may show is typed for no other, nor is it named there', async (t) => {
+  const x = await useLab(t, [says('Hello.'), says('Hello.')]);
+  const item = await x.keep();
+  const own = await x.d.thread();
+  const runIn = async (thread: string): Promise<string> => {
+    const run = (await x.d.phone.send(thread, 'Hello.'))['runId'] as string;
+    await x.d.settled(run);
+    return run;
+  };
+  const [here, there] = [await runIn(own), await runIn(await x.d.thread())];
+  const { store } = x.d;
+  const look = (run: string): string | undefined =>
+    store.readTx((r) => loginFor(r, { runId: run, account: null, site: SHOP }, NOTHING_CLOSED))?.item;
+  const may = (run: string): boolean =>
+    store.readTx((r) => stillMay(r, { item, version: 1 }, readRun(r, run), false));
+  assert.deepEqual([look(here), look(there), may(there)], [item, item, true], 'one that every device sees');
+  onlyIn(x, item, own);
+  assert.deepEqual([look(here), may(here)], [item, true]);
+  assert.deepEqual([look(there), may(there)], [undefined, false]);
+
+  store.tx((tx) => {
+    for (let n = 0; n < 11; n++) insertUse(tx, { ...used(item, here), id: `act_${n}` }, x.d.host.clock.now());
+    tellOfMany(tx, item, x.d.host.clock.now());
+  });
+  assert.deepEqual(
+    x.d
+      .rows("SELECT thread_id FROM cards WHERE json_extract(body, '$.code') = 'vault_many_uses'")
+      .map((r) => r['thread_id']),
+    [own],
+  );
+});
+
+test('log.shown: the page of an item says how often and where last, and names no talk of another device', async (t) => {
+  const x = await useLab(t, [says('Hello.'), says('Hello.')]);
+  const item = await x.keep();
+  const mine = await x.d.thread();
+  const first = (await x.d.phone.send(mine, 'Hello.'))['runId'] as string;
+  await x.d.settled(first);
+  const page = async () =>
+    (await x.d.phone.call('GET', `/vault/items/${item}`)) as unknown as VaultItemAnswer;
+  const before = await page();
+  assert.deepEqual([before.item.uses, before.item.lastUse, before.log], [0, undefined, []]);
+  x.d.store.tx((tx) => {
+    const ends = ['ok', 'unconfirmed', 'rejected', 'refused'];
+    for (const [n, end] of ends.entries()) {
+      insertUse(tx, { ...used(item, first), id: `act_${n}` }, 100 + n);
+      moveUse(tx, `act_${n}`, 'released');
+      endUse(tx, `act_${n}`, end, 200);
+    }
+    insertUse(tx, { ...used(item, first), id: 'act_asked' }, 300);
+  });
+  const { item: now, log } = await page();
+  const line = (at: number, end: string) => ({ at, bot: 'primary', place: 'shop.example.com', end });
+  assert.deepEqual(log, [line(102, 'failed'), line(101, 'not_known'), line(100, 'done')]);
+  assert.deepEqual([now.uses, now.lastUse], [3, log[0]], 'what gave nothing is no use');
+  const [listed] = (await x.d.phone.call('GET', '/vault/items'))['items'] as unknown as VaultItem[];
+  assert.deepEqual([listed?.uses, listed?.lastUse], [3, log[0]]);
+  // The talk belongs to another device from here on: how often stays, where and when does not.
+  const seen = x.d.store.readTx((r) => readItem(r, item, () => false));
+  assert.deepEqual([seen.item.uses, seen.item.lastUse, seen.log], [3, undefined, []]);
 });
 
 test('burst.notice: many uses in an hour are told once', async (t) => {

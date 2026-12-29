@@ -196,16 +196,17 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
 32. A sealed file is given to no model, indexed by nothing, and attached to a send only under a card that names it.
 
 ### L82a: after a use
-33. From the first release of a run until it ends, every tool result, page text and downloaded text of that run goes
-    through `vault.scrub` before the redactor and before the store. When the helper does not answer, the result is not
+33. From the first release of a run until its whole work is over, with the tasks that it began and the runs that tell
+    of them, every tool result, page text and downloaded text of that work goes through
+    `vault.scrub` before the redactor and before the store. When the helper does not answer, the result is not
     given on; the bot is told that it was held back.
 34. The helper matches each value as it is, without its spaces and dashes, in the usual groupings of its kind and
     URL-encoded.
 35. A picture of a tab on which a value was put goes to `vault.scrub` first; with a value in it, it is given to no
     model and not stored, and the tool result says that the page shows a secret.
 36. A download in such a run is scrubbed as text where it is text; another kind is quarantined as data and named.
-37. `vault.run_end` is called when the run ends, is stopped or is lost; the helper also drops a run's values after
-    an hour without a call.
+37. `vault.run_end` is called when no run of the work is at work or waits, or the owner stops it, and again until the
+    helper has heard it; the helper also drops a work's values after a day without a new one.
 38. The scrub adds at most 50 ms to a tool result at the 95th percentile on the host; a run that used no item never
     calls it.
 

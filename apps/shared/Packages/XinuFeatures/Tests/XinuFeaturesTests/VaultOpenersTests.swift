@@ -101,6 +101,29 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(surface == VaultUnseenSheet.id && Catalog(registrations).hasSurface(surface))
   }
 
+  /// R-728: a line in a talk opens the item on this device. One without a name opens nothing.
+  @Test func anItemOpensFromATalk() throws {
+    func effect(_ id: String?) -> ActionEffect? {
+      NoticeModule.actions(
+        NoticeCard(
+          code: "vault_item", text: "", actions: [.open, .ack],
+          opens: NoticePlace(place: .vaultItem, id: id)), CardStatus()
+      ).first?.effect
+    }
+    guard case .open(let surface, let parameters)? = effect("itm_1") else {
+      Issue.record("it answers instead")
+      return
+    }
+    #expect(surface == VaultItemSheet.id && parameters == ["item": "itm_1"])
+    #expect(Catalog(registrations).hasSurface(surface))
+    if case .open? = effect(nil) { Issue.record("it opens an item without a name") }
+    for place in [NoticePlace.Place.heldRequests, .attempts] {
+      #expect(
+        !NoticeModule.opensPage(
+          NoticeCard(code: "x", text: "", actions: [.open], opens: NoticePlace(place: place))))
+    }
+  }
+
   /// It says where they came from, and comes before what was the owner's.
   @Test func whatAStrangerLeftIsSaidAsThat() {
     let left = content {
@@ -162,8 +185,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       ).first
     }
     #expect(call([]) == .turnOn(2, .restore))
-    #expect(call([])?.words.title == "2 items previously had “Always”")
-    #expect(VaultCall.turnOn(1, .restore).words.title == "1 item previously had “Always”")
+    #expect(call([])?.words.title == "2 items ask you each time again")
+    #expect(VaultCall.turnOn(1, .restore).words.title == "1 item asks you each time again")
     #expect(call(["a", "b"]) == .turnOn(2, .newValue))
     #expect(call(["a"]) == .turnOn(2, .both))
     #expect(call(["a", "b"])?.words.line.contains("new values") == true)

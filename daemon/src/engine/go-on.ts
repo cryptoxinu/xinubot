@@ -1,17 +1,18 @@
 import type { CardRecord, Json, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
+import { isSilent } from '../policy/host-view.ts';
 import { inForce } from '../policy/mandates/rows.ts';
 import { sameJson } from '../policy/case.ts';
-import { ceilingOf, findItem } from '../policy/signed-items.ts';
+import { ceilingOf, findItem, limitKey, limitNow, runLimit } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import {
   CLOCK,
   LIMIT_WORDS,
+  PLACE,
   type Refused,
   dollars,
   isUnset,
   leftToday,
   offerMore,
-  runLimit,
   waitReason,
   whyClosed,
 } from './budget.ts';
@@ -20,7 +21,7 @@ import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { tellUnheard } from './found.ts';
 import { putNotice } from './health.ts';
-import { closeLeg, legsOf, letGo, openLeg, presentLeg, worstLeg } from './legs.ts';
+import { closeLeg, legsOf, letGo, openLeg, presentLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
 import { attendedTime } from './periods.ts';
@@ -30,7 +31,7 @@ import type { End } from './run-end.ts';
 import { moveRun, pushInput, storedInputs, writeInputs } from './run-states.ts';
 import { type Said, saidLimits } from './said-limits.ts';
 import { type HoldReason, PROVIDER, type ResumedBy, type Run } from './types.ts';
-import { ofTree, settled, spent } from './usage.ts';
+import { ofTree, settled, spent, worstLeg } from './usage.ts';
 import type { Wait } from './waits.ts';
 import { noteWrongClock } from './wrong-clock.ts';
 import { ownerZone } from './zone.ts';
@@ -160,15 +161,17 @@ const saidSeq = (r: Reader, messageId: string): number =>
       )
       .get([messageId])?.['seq'] ?? 0,
   );
+const LIMIT_UNREAD = `${OF_ACTIVE} leg IS NOT NULL AND limit_seq IS NULL`;
+/** Whether `signedAnew` has work left that it can do now: Xinu Host gives its first answer only after a start. */
+export const isLimitUnread = (r: Reader): boolean => !isSilent(r) && runsWhere(r, LIMIT_UNREAD).length > 0;
 /**
- * At a start, for work from before `limit_seq` was there: its limit may have been cut to what one day had left, and nothing
- * says so. Where the owner has signed one for every run it is taken from there again, and then from what they said for this
+ * For work from before `limit_seq` was there: its limit may have been cut to what one day had left, and nothing says so. Where the owner has signed one for every run it is taken from there again, and then from what they said for this
  * work. Else it stays as it is, since nobody can tell a cut one from one that was meant so.
  */
 export function signedAnew(e: Engine, t: Tx): void {
-  for (const run of runsWhere(t, `${OF_ACTIVE} leg IS NOT NULL AND limit_seq IS NULL`)) {
+  for (const run of runsWhere(t, LIMIT_UNREAD)) {
     if (ceilingOf(t, 'run') === null) {
-      // One that does not count at this moment, as Xinu Host is silent, is looked at again at the next start.
+      // One that does not count at this moment, as Xinu Host is silent, is looked at again when that answers.
       if (findItem(t, 'limit', 'run') !== null) continue;
       t.prepare('UPDATE runs SET limit_seq = 0 WHERE id = ?').run([run.id]);
       continue;
@@ -310,10 +313,24 @@ export function endLegs(e: Engine, t: Tx, was: Run, ended: Run): void {
 // -- Waiting for the owner
 
 const WHY: Readonly<Record<Exclude<HoldReason, 'budget'>, string>> = {
-  deadline: 'Its time is over. “Go on” gives it 8 hours more.',
+  deadline: 'Its time is over.',
   no_progress: 'The last stretch brought nothing new, so it does not go on by itself.',
   paused: 'The standing order behind it is on hold. It goes on when that does.',
   mandate: 'The standing order behind it is no longer in force.',
+};
+const FREE = 'It goes on by itself as soon as another task has made room for it.';
+/** What the button gives, for the two reasons that a word of the owner ends. Not one of them says more than the tap does. */
+const GOES: Readonly<Record<'deadline' | 'no_progress', Record<'free' | 'raise' | 'short', string>>> = {
+  deadline: {
+    free: '“Go on” gives it 8 hours more.',
+    raise: '“Raise” gives it the money and 8 hours more.',
+    short: '“Go on” gives it 8 hours more, and then it waits for the money.',
+  },
+  no_progress: {
+    free: '“Go on” lets it try again.',
+    raise: '“Raise” gives it the money and lets it try again.',
+    short: '“Go on” lets it try again as soon as there is money.',
+  },
 };
 const time = (ms: number): string => {
   const minutes = Math.max(1, Math.round(ms / 60_000));
@@ -321,19 +338,35 @@ const time = (ms: number): string => {
   return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
 };
 
+type Raise = NonNullable<NoticeCard['raise']>;
+type OneRaise = Omit<Raise, 'also'>;
 /**
- * What the owner would sign so that it goes on: whole dollars, with room for two legs like the dearest below the mark at
- * which work of its priority stops.
+ * What the owner would sign of this limit so that it goes on: whole dollars, with room for two legs like the dearest below
+ * the mark at which work of its priority stops. Null for one that no signature on this card opens.
  */
-function raised(e: Engine, r: Reader, run: Run, no: Refused): NoticeCard['raise'] {
-  if (no.limit !== 'run' && no.limit !== 'day' && no.limit !== 'month') return undefined;
-  if (no.mark === undefined && whyClosed(no) !== null) return undefined;
+function raised(e: Engine, r: Reader, run: Run, no: Refused): OneRaise | null {
+  if (no.limit !== 'run' && no.limit !== 'day' && no.limit !== 'month') return null;
+  if (no.mark === undefined && whyClosed(no) !== null) return null;
   const wanted = Math.max(((no.spent + 2 * needed(e, r, run)) * 100) / (no.mark ?? 100), no.ceiling + DOLLAR);
   return {
     ...{ limit: no.limit, ceilingMicro: Math.ceil(wanted / DOLLAR) * DOLLAR },
     ...(no.limit === 'run' ? { runId: run.id } : {}),
   };
 }
+/** All that one signature has to raise so that the work goes on. Nothing when it would still stand in front of another limit. */
+function offerOf(e: Engine, r: Reader, run: Run, all: readonly Refused[]): Raise | undefined {
+  const each = all.flatMap((no) => raised(e, r, run, no) ?? []);
+  const [first, ...also] = each;
+  if (first === undefined || each.length < all.length) return undefined;
+  return also.length === 0 ? first : { ...first, also };
+}
+const partsOf = (raise: Raise): OneRaise[] => [raise, ...(raise.also ?? [])];
+/** Whether as much may be spent by now as each part of it says. */
+const isGiven = (r: Reader, raise: Raise): boolean =>
+  partsOf(raise).every(({ limit, runId, ceilingMicro }) => {
+    const key = limitKey(limit, runId);
+    return key !== null && (limitNow(r, key) ?? 0) >= ceilingMicro;
+  });
 
 const HOLDS = `SELECT id FROM cards WHERE run_id = ? AND kind = 'notice' AND state = 'open'
   AND json_extract(body, '$.code') IN (SELECT value FROM json_each(?))`;
@@ -356,46 +389,59 @@ export const dropHold = (t: Tx, runId: string): void => dropCards(t, runId, [LON
  * card is the one.
  */
 export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | null {
-  const no = refusalOf(e, t, run, why);
+  const all = why === 'budget' ? tooNarrow(e, t, run) : [];
   dropHold(t, run.id);
-  if (no !== null && isUnset(no)) return null;
-  if (no !== null) offerMore(t, run, no);
-  if (no?.scope === CLOCK) noteWrongClock(t, e.clock.now());
+  if (all.some(isUnset)) return null;
+  for (const no of all) offerMore(t, run, no);
+  if (all.some((no) => no.scope === CLOCK)) noteWrongClock(t, e.clock.now());
   dropCards(t, run.id, ['budget_reached']);
   const labels = t.prepare('SELECT labels FROM threads WHERE id = ?').get([run.threadId])?.['labels'];
   return putNotice(t, {
     ...{ code: LONG_WORK, threadId: run.threadId, runId: run.id },
-    ...holdBody(e, t, run, why, no),
+    ...holdBody(e, t, run, why),
     labels: JSON.parse(String(labels)) as Labels,
   });
 }
-const refusalOf = (e: Engine, r: Reader, run: Run, why: HoldReason): Refused | null =>
-  why === 'budget' ? e.budget.refusal(r, run.id, needed(e, r, run)) : null;
+/** Every limit that has too little left for one more stretch. */
+const tooNarrow = (e: Engine, r: Reader, run: Run): Refused[] =>
+  e.budget.refusals(r, run.id, needed(e, r, run));
+const shortOf = (all: readonly Refused[]): string =>
+  all
+    .map(
+      (no, i) =>
+        whyClosed(no) ??
+        `${LIMIT_WORDS[no.limit]} has too little left ${i === 0 ? 'for one more stretch' : 'as well'}: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`,
+    )
+    .join(' ');
+/** Why it waits, what stands in its way besides, and what the button gives. Null: nothing but a free worker is missing. */
+function reasonOf(why: HoldReason | null, all: readonly Refused[], isOffered: boolean): string {
+  if (why === null) return FREE;
+  if (why === 'budget') return all.length === 0 ? 'There is not enough left for it.' : shortOf(all);
+  if (why !== 'deadline' && why !== 'no_progress') return WHY[why];
+  const goes = GOES[why];
+  if (all.length === 0) return `${WHY[why]} ${goes.free}`;
+  return `${WHY[why]} ${shortOf(all)} ${isOffered ? goes.raise : goes.short}`;
+}
 /** What the card says and offers at this moment. */
 function holdBody(
   e: Engine,
   t: Tx,
   run: Run,
-  why: HoldReason,
-  no: Refused | null,
+  why: HoldReason | null,
 ): Pick<NoticeCard, 'text' | 'raise'> & { actions: NoticeAction[] } {
   const legs = legsOf(t, run.id);
   const began = legs[0]?.startedAt ?? run.createdAt;
   const line = lastLine(t, run);
-  const raise = no === null ? undefined : raised(e, t, run, no);
+  const isTheirs = why === 'deadline' || why === 'no_progress';
+  const all = isTheirs || why === 'budget' ? tooNarrow(e, t, run) : [];
+  const raise = offerOf(e, t, run, all);
   const text = [
     `“${taskWords(e, t, run)}${WAITS}${time(e.clock.now() - began)}.`,
     ...(line === null ? [] : [`So far: ${line}`]),
     `It has spent ${dollars(settled(t, ofTree(run.id)))} of ${dollars(shownLimit(t, run, e.clock.now()))}.`,
-    why === 'budget'
-      ? no === null
-        ? 'There is not enough left for it.'
-        : (whyClosed(no) ??
-          `${LIMIT_WORDS[no.limit]} has too little left for one more stretch: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`)
-      : WHY[why],
+    reasonOf(why, all, raise !== undefined),
   ].join(' ');
-  const goes: NoticeAction[] =
-    why === 'deadline' || why === 'no_progress' ? ['go_on'] : raise === undefined ? [] : ['raise'];
+  const goes: NoticeAction[] = raise !== undefined ? ['raise'] : isTheirs ? ['go_on'] : [];
   return { text, actions: [...goes, 'stop_here'], ...(raise === undefined ? {} : { raise }) };
 }
 
@@ -488,14 +534,7 @@ export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy 
     if (wroteSince(t, was)) return { by: 'owner_message' };
     return w.until !== null && w.until <= now ? { by: 'limit' } : null;
   }
-  const unread = unreadOf(t, was);
-  takeSaid(e, t, was, unread);
-  const asked = unread.length > 0 || hasAsked(t, was.id);
-  if (asked && isOverdue(t, readRun(t, was.id), now)) moreTime(t, was, now);
-  const run = readRun(t, was.id);
-  // Those at work since yesterday come before one that waits.
-  e.budget.renew(t);
-  const why = whyNot(e, t, run, asked);
+  const { run, why, asked, unread } = lookAt(e, t, was);
   if (why === null) {
     if (asked && !hasAsked(t, run.id)) pushInput(t, run, { kind: 'go_on' });
     // Before anybody else asks for what is left.
@@ -505,26 +544,55 @@ export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy 
   }
   if (unread.length > 0 || (w.until !== null && w.until <= now))
     return { end: { state: 'out_of_budget', reason: why } };
-  if (why !== w.ref) t.prepare('UPDATE runs SET wait_ref = ? WHERE id = ?').run([why, run.id]);
-  if (why !== w.ref || asksTooLittle(e, t, run)) showHold(e, t, run, why);
-  else drawAnew(e, t, run, why);
+  waitsOn(e, t, run, why);
   return null;
 }
-/** The owner has signed what the card asked for, and now another limit has no room, or the same one still has none. */
-function asksTooLittle(e: Engine, t: Tx, run: Run): boolean {
+/** Whether this work may go on now, with every word of the owner's that has come meanwhile. */
+function lookAt(
+  e: Engine,
+  t: Tx,
+  was: Run,
+): { run: Run; why: HoldReason | null; asked: boolean; unread: string[] } {
+  const now = e.clock.now();
+  const unread = unreadOf(t, was);
+  takeSaid(e, t, was, unread);
+  const asked = unread.length > 0 || hasAsked(t, was.id);
+  if (asked && isOverdue(t, readRun(t, was.id), now)) moreTime(t, was, now);
+  const run = readRun(t, was.id);
+  // Those at work since yesterday come before one that waits.
+  e.budget.renew(t);
+  return { run, why: whyNot(e, t, run, asked), asked, unread };
+}
+/**
+ * While no worker is free nothing goes on, but money comes and goes: the card says how it stands, and never offers less
+ * than the owner has given meanwhile.
+ */
+export function lookAgain(e: Engine, t: Tx, was: Run): void {
+  if (was.leg === undefined || was.needs !== 'limit' || was.waitRef === PROVIDER) return;
+  const { run, why } = lookAt(e, t, was);
+  waitsOn(e, t, run, why);
+}
+/** It waits on. For another reason, or when all that was asked is given and is too little, the owner gets a new card. */
+function waitsOn(e: Engine, t: Tx, run: Run, why: HoldReason | null): void {
+  const ref = why ?? PLACE;
+  if (ref !== run.waitRef) t.prepare('UPDATE runs SET wait_ref = ? WHERE id = ?').run([ref, run.id]);
+  if (why !== null && (ref !== run.waitRef || asksTooLittle(t, run))) showHold(e, t, run, why);
+  else drawAnew(e, t, run, why);
+}
+/** The owner has given what the card asked for, and there is still no room. */
+function asksTooLittle(t: Tx, run: Run): boolean {
   const raise = openHold(t, run.id)?.body.raise;
-  const no = raise === undefined ? null : e.budget.refusal(t, run.id, needed(e, t, run));
-  return raise !== undefined && no !== null && (no.limit !== raise.limit || no.ceiling >= raise.ceilingMicro);
+  return raise !== undefined && isGiven(t, raise);
 }
 
 /**
  * Any figure on it may have changed, as when a limit was lowered or other work has spent something: then the same card says
  * how it stands now. How long the work took was right when the card came, and is no reason by itself.
  */
-function drawAnew(e: Engine, t: Tx, run: Run, why: HoldReason): void {
+function drawAnew(e: Engine, t: Tx, run: Run, why: HoldReason | null): void {
   const card = openHold(t, run.id);
   if (card === null) return;
-  const said = holdBody(e, t, run, why, refusalOf(e, t, run, why));
+  const said = holdBody(e, t, run, why);
   const now: NoticeCard = { ...card.body, ...said };
   if (said.raise === undefined) delete now.raise;
   const figures = ({ text, actions, raise }: NoticeCard): Json =>
@@ -550,6 +618,18 @@ export function answerHold(
   }
   const stopped = cancelTree(e, t, run, by);
   openOf(t).afterCommit.push(() => void finishStops(e, stopped));
+}
+
+/**
+ * The button `raise` of that card, after what it signs is stored, or was not needed any more. For work that waits for a word
+ * besides, the tap is that word once every part of the amount is there.
+ */
+export function raiseTapped(t: Tx, card: CardRecord): void {
+  const raise = card.kind === 'notice' ? card.body.raise : undefined;
+  const run = card.runId === undefined ? null : findRun(t, card.runId);
+  if (card.state !== 'open' || raise === undefined || !isGiven(t, raise)) return;
+  if (run?.state !== 'needs_owner' || run.needs !== 'limit' || hasAsked(t, run.id)) return;
+  if (run.waitRef === 'deadline' || run.waitRef === 'no_progress') pushInput(t, run, { kind: 'go_on' });
 }
 
 /** The next leg of this run, which the caller has decided on. It keeps its money from this transaction on (rule 4). */
