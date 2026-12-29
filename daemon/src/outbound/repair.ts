@@ -41,7 +41,10 @@ export function repairDrafts(t: Tx, o: RepairParts): number {
   };
   each(
     `SELECT id FROM actions a WHERE tool = ? AND operation = ? AND state = 'proposed'
-       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.action_id = a.id) ORDER BY id`,
+       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.action_id = a.id)
+       AND NOT EXISTS (SELECT 1 FROM send_series s JOIN drafts d ON d.id = s.draft_id
+         JOIN send_series now ON now.action_id = d.action_id
+         WHERE s.action_id = a.id AND now.series_id = s.series_id) ORDER BY id`,
     [SEND.tool, SEND.operation],
     (_, id) => {
       o.states.supersede(t, id, 'replaced');

@@ -3084,16 +3084,100 @@ public struct CardNotifyAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.
+/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name.
 public struct HandoffAnswer: Codable, Sendable, Equatable {
   public var id: String
   public var participants: [String]
   public var text: String
+  public var url: String?
 
-  public init(id: String, participants: [String], text: String) {
+  public init(id: String, participants: [String], text: String, url: String? = nil) {
     self.id = id
     self.participants = participants
     self.text = text
+    self.url = url
+  }
+}
+
+/// Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already.
+public struct XLookedRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var right: XLookedRight?
+
+  public init(clientOpId: ClientOpId, right: XLookedRight? = nil) {
+    self.clientOpId = clientOpId
+    self.right = right
+  }
+}
+
+public struct XLookedRight: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var there: [DraftId]
+  public var revs: [Int]?
+  public var reviewId: String?
+
+  public init(epoch: Int, there: [DraftId], revs: [Int]? = nil, reviewId: String? = nil) {
+    self.epoch = epoch
+    self.there = there
+    self.revs = revs
+    self.reviewId = reviewId
+  }
+}
+
+public struct XNewestPost: Codable, Sendable, Equatable {
+  public var postId: String
+  public var text: String
+  public var at: Millis?
+  public var url: String
+  public var replyToPostId: String?
+
+  public init(postId: String, text: String, at: Millis? = nil, url: String, replyToPostId: String? = nil) {
+    self.postId = postId
+    self.text = text
+    self.at = at
+    self.url = url
+    self.replyToPostId = replyToPostId
+  }
+}
+
+public struct XOpenDraft: Codable, Sendable, Equatable {
+  public var draftId: DraftId
+  public var rev: Int?
+  public var text: String
+  public var at: Millis
+  public var replyTo: XReplyTo?
+  public var edits: String?
+  public var newPost: Bool?
+
+  public init(draftId: DraftId, rev: Int? = nil, text: String, at: Millis, replyTo: XReplyTo? = nil, edits: String? = nil, newPost: Bool? = nil) {
+    self.draftId = draftId
+    self.rev = rev
+    self.text = text
+    self.at = at
+    self.replyTo = replyTo
+    self.edits = edits
+    self.newPost = newPost
+  }
+}
+
+/// `posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`.
+public struct XLookedAnswer: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var looked: Bool
+  public var posts: [XNewestPost]?
+  public var why: String?
+  public var drafts: [XOpenDraft]
+  public var url: String
+  public var reviewId: String?
+
+  public init(epoch: Int, looked: Bool, posts: [XNewestPost]? = nil, why: String? = nil, drafts: [XOpenDraft], url: String, reviewId: String? = nil) {
+    self.epoch = epoch
+    self.looked = looked
+    self.posts = posts
+    self.why = why
+    self.drafts = drafts
+    self.url = url
+    self.reviewId = reviewId
   }
 }
 
@@ -3132,8 +3216,9 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var warnings: [String]?
   public var facts: [DraftFact]?
   public var grant: GrantBody?
+  public var series: PreparedSeries?
 
-  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, facts: [DraftFact]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, facts: [DraftFact]? = nil, grant: GrantBody? = nil, series: PreparedSeries? = nil) {
     self.actionId = actionId
     self.content = content
     self.text = text
@@ -3152,6 +3237,32 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.warnings = warnings
     self.facts = facts
     self.grant = grant
+    self.series = series
+  }
+}
+
+public struct PreparedPart: Codable, Sendable, Equatable {
+  public var actionId: ActionId
+  public var content: ActionContent
+  public var text: String
+  public var digest: String
+
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String) {
+    self.actionId = actionId
+    self.content = content
+    self.text = text
+    self.digest = digest
+  }
+}
+
+/// Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first.
+public struct PreparedSeries: Codable, Sendable, Equatable {
+  public var seriesId: String
+  public var members: [PreparedPart]
+
+  public init(seriesId: String, members: [PreparedPart]) {
+    self.seriesId = seriesId
+    self.members = members
   }
 }
 
@@ -5024,15 +5135,17 @@ public struct ProposalResolveRequest: Codable, Sendable, Equatable {
   public var scope: String?
   public var confirmReplace: Bool?
   public var drop: [String]?
+  public var records: [RecordId]?
   public var authority: OwnerSigned?
 
-  public init(clientOpId: ClientOpId, decision: Decision, editedText: String? = nil, scope: String? = nil, confirmReplace: Bool? = nil, drop: [String]? = nil, authority: OwnerSigned? = nil) {
+  public init(clientOpId: ClientOpId, decision: Decision, editedText: String? = nil, scope: String? = nil, confirmReplace: Bool? = nil, drop: [String]? = nil, records: [RecordId]? = nil, authority: OwnerSigned? = nil) {
     self.clientOpId = clientOpId
     self.decision = decision
     self.editedText = editedText
     self.scope = scope
     self.confirmReplace = confirmReplace
     self.drop = drop
+    self.records = records
     self.authority = authority
   }
 
@@ -5576,7 +5689,7 @@ public struct EntitiesQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none.
+/// Where the name or an address of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. One of which nobody wrote it down has none.
 public enum EntityNameSource: OpenEnum {
   case owner
   case addressBook
@@ -5607,7 +5720,7 @@ public enum EntityNameSource: OpenEnum {
   }
 }
 
-/// The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays.
+/// The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. both_given: the owner gave each of the two its name, so they are asked which one stands, and name is that of into.
 public struct EntityJoined: Codable, Sendable, Equatable {
   public var name: String
   public var because: Because
@@ -5621,15 +5734,17 @@ public struct EntityJoined: Codable, Sendable, Equatable {
     case address
     case source
     case first
+    case bothGiven
     case unknown(String)
 
-    public static let known: [Self] = [.address, .source, .first]
+    public static let known: [Self] = [.address, .source, .first, .bothGiven]
 
     public init(rawValue: String) {
       switch rawValue {
       case "address": self = .address
       case "source": self = .source
       case "first": self = .first
+      case "both_given": self = .bothGiven
       default: self = .unknown(rawValue)
       }
     }
@@ -5639,6 +5754,7 @@ public struct EntityJoined: Codable, Sendable, Equatable {
       case .address: "address"
       case .source: "source"
       case .first: "first"
+      case .bothGiven: "both_given"
       case .unknown(let value): value
       }
     }
@@ -5656,8 +5772,9 @@ public struct EntityPerson: Codable, Sendable, Equatable {
   public var handles: [EntityHandle]
   public var state: String
   public var joined: EntityJoined?
+  public var withoutAddress: [EntityBare]?
 
-  public init(entityId: EntityId, name: String, nameFrom: EntityNameSource? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], state: String, joined: EntityJoined? = nil) {
+  public init(entityId: EntityId, name: String, nameFrom: EntityNameSource? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], state: String, joined: EntityJoined? = nil, withoutAddress: [EntityBare]? = nil) {
     self.entityId = entityId
     self.kind = "person"
     self.name = name
@@ -5668,10 +5785,11 @@ public struct EntityPerson: Codable, Sendable, Equatable {
     self.handles = handles
     self.state = state
     self.joined = joined
+    self.withoutAddress = withoutAddress
   }
 
   private enum CodingKeys: String, CodingKey {
-    case entityId, kind, name, nameFrom, audience, audienceConfirmed, voicePin, handles, state, joined
+    case entityId, kind, name, nameFrom, audience, audienceConfirmed, voicePin, handles, state, joined, withoutAddress
   }
 
   public init(from decoder: any Decoder) throws {
@@ -5687,6 +5805,18 @@ public struct EntityPerson: Codable, Sendable, Equatable {
     self.handles = try values.decode([EntityHandle].self, forKey: .handles)
     self.state = try values.decode(String.self, forKey: .state)
     self.joined = try values.decodeIfPresent(EntityJoined.self, forKey: .joined)
+    self.withoutAddress = try values.decodeIfPresent([EntityBare].self, forKey: .withoutAddress)
+  }
+}
+
+/// Somebody of whom no address is known, only the name.
+public struct EntityBare: Codable, Sendable, Equatable {
+  public var entityId: EntityId
+  public var name: String
+
+  public init(entityId: EntityId, name: String) {
+    self.entityId = entityId
+    self.name = name
   }
 }
 
@@ -5758,11 +5888,15 @@ public struct EntityHandle: Codable, Sendable, Equatable {
   public var kind: String
   public var value: String
   public var accountId: String?
+  public var from: EntityNameSource?
+  public var old: Bool?
 
-  public init(kind: String, value: String, accountId: String? = nil) {
+  public init(kind: String, value: String, accountId: String? = nil, from: EntityNameSource? = nil, old: Bool? = nil) {
     self.kind = kind
     self.value = value
     self.accountId = accountId
+    self.from = from
+    self.old = old
   }
 }
 
@@ -5782,14 +5916,16 @@ public struct EntityPart: Codable, Sendable, Equatable {
   public var audienceConfirmed: Bool
   public var voicePin: Nullable<Slug>
   public var handles: [EntityHandle]
+  public var isUnsure: Bool?
 
-  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle]) {
+  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
     self.entityId = entityId
     self.name = name
     self.audience = audience
     self.audienceConfirmed = audienceConfirmed
     self.voicePin = voicePin
     self.handles = handles
+    self.isUnsure = isUnsure
   }
 }
 
@@ -5808,11 +5944,37 @@ public struct EntityMergeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var from: EntityId
   public var seen: EntitiesSeen?
+  public var name: Name?
 
-  public init(clientOpId: ClientOpId, from: EntityId, seen: EntitiesSeen? = nil) {
+  public init(clientOpId: ClientOpId, from: EntityId, seen: EntitiesSeen? = nil, name: Name? = nil) {
     self.clientOpId = clientOpId
     self.from = from
     self.seen = seen
+    self.name = name
+  }
+
+  public enum Name: OpenEnum {
+    case into
+    case from
+    case unknown(String)
+
+    public static let known: [Self] = [.into, .from]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "into": self = .into
+      case "from": self = .from
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .into: "into"
+      case .from: "from"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -6008,11 +6170,13 @@ public struct RecordWritten: Codable, Sendable, Equatable {
   public var id: RecordId
   public var rev: Int
   public var change: Change
+  public var left: Int?
 
-  public init(id: RecordId, rev: Int, change: Change) {
+  public init(id: RecordId, rev: Int, change: Change, left: Int? = nil) {
     self.id = id
     self.rev = rev
     self.change = change
+    self.left = left
   }
 
   public enum Change: OpenEnum {
@@ -12986,6 +13150,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/accounts/{id}/oauth/finish", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/accounts/{id}/reauth", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/accounts/{id}/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/x-looked", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "GET", path: "/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/models", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/prices", auth: .device, approvalKey: nil, mutation: false, transient: false),

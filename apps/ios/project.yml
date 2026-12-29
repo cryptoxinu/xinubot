@@ -64,7 +64,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots.
+        INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots and the pictures that you give them.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots. Your words become text on this phone, and the sound never leaves it.
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: When you ask for the weather or for a place near you, your bot needs to know where you are. This phone says it for that one question. When you say in Rooms that you are home, it remembers that place and keeps it to itself.

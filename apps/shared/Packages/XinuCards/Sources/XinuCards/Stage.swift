@@ -137,7 +137,8 @@ extension StageHost {
     of name: String, as type: List.Type
   ) async -> ListRead<List>? {
     let before = purges
-    guard let copy = await storedList(name), isClean(before), let list = copy.read(as: type)
+    guard let copy = await storedList(name), let list = await copy.opened(as: type),
+      isClean(before)
     else { return nil }
     return ListRead(list: list, readAt: copy.readAt, purges: before)
   }
@@ -153,10 +154,10 @@ extension StageHost {
       let keep = await listKeeper(name)
       let list = try await read()
       guard purges == before else { continue }
-      if let keep, let json = try? JSONEncoder().encode(list) {
-        let isClean = await keep(ListCopy(json: json, readAt: at))
-        guard isClean, purges == before else { continue }
+      if let keep, let copy = await ListCopy.written(list, readAt: at) {
+        guard purges == before, await keep(copy) else { continue }
       }
+      guard purges == before else { continue }
       return ListRead(list: list, readAt: at, purges: before)
     }
   }
@@ -397,7 +398,9 @@ public final class Stage {
     case .openAtHome(let opening):
       if let card { try await host.open(opening, for: card.id) }
     case .openInMessages(let rev):
-      if let card { try await openInMessages(card, rev: rev) }
+      if let card { try await open(card, rev: rev, in: .messages) }
+    case .openOnX(let rev):
+      if let card { try await open(card, rev: rev, in: .x) }
     case .copy(let words):
       Compat.copy(words)
       done = DoneLine("Copied")

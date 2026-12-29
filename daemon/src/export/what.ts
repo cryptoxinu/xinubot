@@ -130,9 +130,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'work under way'),
   ),
   ...all(
-    ['shipped_updates', 'invited_starts', 'skill_loads', 'site_pace'],
-    out(null, 'records of this installation'),
+    ['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
+    out(null, 'which posts may stand on X, without their words'),
   ),
+  ...all(['shipped_updates', 'invited_starts', 'skill_loads', 'site_pace'], out(null, 'records of this installation')),
   ...all(
     ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods', 'plan_turns'],
     out(null, 'about the services'),
@@ -165,7 +166,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
 const OTHERS = out('working_copies', 'copies, programs and what is under way');
 export const PATHS: Readonly<Record<string, Use>> = {
   'xinu.db': { in: 'the tables above' },
-  'blobs/': { in: 'the messages and cards that name them' },
+  'blobs/': { in: 'the messages and cards that name them, and the pictures of the bots' },
   'home/': { in: 'the folder, the first lines or the marks of each file' },
   'logs/': out('log', 'about this Mac'),
   'ledger/revocations.jsonl': out('log', 'what was purged, without its words'),

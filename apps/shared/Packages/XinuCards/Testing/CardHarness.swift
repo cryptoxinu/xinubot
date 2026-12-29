@@ -247,6 +247,8 @@
     public var refusal: (any Error)?
     /// What happens at the daemon in the moment in which something arrives there.
     public var whenAsked: (@MainActor () -> Void)?
+    /// What happens while the outbox is taking an answer.
+    public var whenQueuing: (@MainActor () async -> Void)?
     /// What happens while an answer is on its way, by the path that was read.
     public var whenRead: (@MainActor (String) -> Void)?
 
@@ -268,6 +270,7 @@
 
     public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
       guard let history = histories[record] else { throw TransportError.hostSilent }
+      whenRead?("/records/\(record)/history")
       return history
     }
     public var restored: RestoreView?
@@ -288,6 +291,7 @@
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
+      await whenQueuing?()
       queued.append(mutation)
     }
 

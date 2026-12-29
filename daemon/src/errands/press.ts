@@ -1,3 +1,4 @@
+import { pressGateFor } from '../browser/press-gate.ts';
 import type { ActResult } from '../browser/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import { requireGoing } from '../tools/limits.ts';
@@ -47,6 +48,9 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
   return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
     async check(now) {
       const map = await tabs.again(e, now);
+      // What is posted there is claimed before it goes, and a form that is filled in says nothing of that.
+      if (pressGateFor(map.url) !== null)
+        throw new XinuError('unsupported', 'work on this site in `browser`, or draft the post');
       const { lines, e: got } = p.store().readTx((r) => {
         // The row says `pressed` since its dispatch, and that was allowed by what was signed.
         const found = signedLines(p, r, e.id, target);

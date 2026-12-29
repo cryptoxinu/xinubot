@@ -62,9 +62,9 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
   return {
     name: 'vault_use',
     core: false,
-    requires: ['audit', 'policy', 'spaceContext'],
+    requires: ['audit', 'policy', 'spaceContext', 'toolRegistry'],
     wants: [
-      ...(['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'] as const),
+      ...(['signInBrowser', 'guardedDialer', 'commands', 'addressRecord'] as const),
       ...(['documentWork', 'vaultFiles', 'blobs', 'redactor'] as const),
     ],
     wire(h) {

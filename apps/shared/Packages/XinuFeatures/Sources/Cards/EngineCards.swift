@@ -474,6 +474,10 @@ public enum NoticeModule: CardModule {
     switch place.place {
     case .connectionSheet:
       guard case .string(let service)? = place.values?["service"] else { return nil }
+      // This one is about the newest posts of an account that is connected already.
+      if service == "x", case .string(let account)? = place.values?["account"] {
+        return XLookSurface.open(account)
+      }
       var parameters = ["service": service]
       if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
       return .open(surface: ConnectionsSurface.id, parameters)

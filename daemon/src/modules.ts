@@ -39,6 +39,7 @@ import { appleMessagesModule } from './connectors/apple-messages/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
+import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -314,6 +315,8 @@ export const modules = (o: {
           },
           // The owner's Slack workspaces (L22). Nothing of it is asked before the owner has signed in there.
           { module: slackModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's own account at X (L44). It is off until the owner signs in there.
+          { module: xModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]

@@ -175,7 +175,7 @@ export async function sweepRoutes(as: Installation, other: Installation): Promis
   return reads;
 }
 
-type Own = Exclude<SignedKind, 'approval' | 'grant'>;
+type Own = Exclude<SignedKind, 'approval' | 'approval_series' | 'grant'>;
 /** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
 const SIGNED: Record<Own, JsonObject> = {
   unlock: { sessionId: 'ses_1', sessionPub: 'x' },

@@ -178,15 +178,17 @@ export function asksWhoWrites(text: string): string | null {
 }
 
 export const TAKE_OVER = 'Take over';
+/** Said on it for as long as a message that was to go to them by itself waits for the answer. */
+export const WAITS = ' A message to them waits until you have answered.';
 /**
- * The one card for it. What the owner types into its field is sent as written; `TAKE_OVER` gives them the talk. `waits`: a
- * message that was to go to them by itself.
+ * The one card for it. What the owner types into its field is sent as written; `TAKE_OVER` gives them the talk. `waits`: with
+ * `WAITS`.
  */
 export const whoWritesCard = (
   question: string,
   { to, waits = false }: { to?: string; waits?: boolean } = {},
 ): QuestionCard & { options: string[] } => ({
-  prompt: `They ask who is writing: “${question}” What you type here is sent${to === undefined ? '' : ` to ${to}`} as written.${waits ? ' A message to them waits until you have answered.' : ''}`,
+  prompt: `They ask who is writing: “${question}” What you type here is sent${to === undefined ? '' : ` to ${to}`} as written.${waits ? WAITS : ''}`,
   options: [TAKE_OVER],
   allowFreeText: true,
 });
