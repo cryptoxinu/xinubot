@@ -71,9 +71,11 @@ export class NodeHouse implements HostSide {
   }
   /** It says this again every few seconds, so that a line that has died is noticed. True: it stands elsewhere now. */
   moved(said: NetworkSeen): boolean {
-    const seen = seenIn(said);
-    if (this.#session() === null || seen === this.#seen) return false;
-    this.#tell(this.#is(seen));
+    if (this.#session() === null) return false;
+    const [before, seen] = [placeIn(this.#seen), seenIn(said)];
+    this.#is(seen);
+    if (placeIn(seen) === before) return false;
+    this.#tell(seen);
     return true;
   }
   /** Its line has ended, or it does this no more. The house is told that first, so that it does not try again meanwhile. */
@@ -150,3 +152,5 @@ export class NodeHouse implements HostSide {
 }
 
 const seenIn = ({ mark, unknown }: NetworkSeen): Seen => (unknown === true ? 'unknown' : (mark ?? null));
+/** Of one place each word is an object of its own. */
+const placeIn = (seen: Seen): string | null => (seen === null || seen === 'unknown' ? seen : seen.mark);

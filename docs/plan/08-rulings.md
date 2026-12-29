@@ -10529,6 +10529,8 @@ between two real Macs.
 
 1. **One code and one signature.** The Mac shows its code, the phone reads it, and the owner signs once (R-519). Such a Mac
    holds no approval key: an offer with one is refused, and so is one from the Mac of the server. At most three.
+   Other devices of the owner still get the card with "This was not me" (R-333), and nothing waits for its answer: until
+   something is signed for that Mac on another device, its line leads to nothing.
 2. **It is no device of the owner's that speaks.** No route is open to it, and no stream. It has one line, `WS /node`, and
    four words on it. It can sign, approve and order nothing. What it or a thing there says is content and never an order (R-700).
 3. **It may do nothing until that is chosen on one page.** Each call passes three gates: the owner's signature for that Mac

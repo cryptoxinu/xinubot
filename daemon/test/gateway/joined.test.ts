@@ -24,6 +24,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
     ...[
       'core-tools',
       'core-shell',
+      'nodes',
       'house',
       'skills',
       'documents',

@@ -56,7 +56,10 @@ export class FakeNode {
   /** Opens its line and says who it is. Resolves once the daemon has asked what it can do. */
   async comes(): Promise<void> {
     await this.device.connect({ path: '/node', after: 0 });
-    this.device.ws?.on('message', (data) => void this.#hears(JSON.parse(String(data)) as JsonObject));
+    this.device.ws?.on(
+      'message',
+      (data) => void this.#hears(JSON.parse((data as Buffer).toString()) as JsonObject),
+    );
     const before = this.#count('node.capabilities');
     await this.says('node.hello', HELLO);
     await until('the daemon has asked what it can do', () => this.#count('node.capabilities') > before);

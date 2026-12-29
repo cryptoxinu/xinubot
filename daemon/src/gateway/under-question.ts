@@ -144,7 +144,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
   'WS /notices': 'own',
-  'WS /node': 'refused',
+  // It is a line and no more: such a Mac may do nothing before the owner has signed that on another device (R-683).
+  'WS /node': 'own',
   'WS /computer/{id}': 'refused',
   'POST /computers/{id}/start': 'refused',
   'POST /computers/{id}/stop': 'refused',

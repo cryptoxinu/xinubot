@@ -168,9 +168,10 @@ export class House {
       ...{ clock, log, store },
       send: async (m) => {
         const { via, home } = store().readTx((r) => readPart(r, m.part)) ?? {};
+        // What goes through the account of a maker needs no program, so none is asked for here.
+        if (via !== undefined) return this.#throughMaker(via, m);
         const { client } = home === undefined ? this.keeper : this.homes.of(home).keeper;
-        if (via === undefined) return client.ask('act', m, m.deadlineMs + 200);
-        return this.#throughMaker(via, m);
+        return client.ask('act', m, m.deadlineMs + 200);
       },
       moved: (part) => this.#say(part),
       up: () => o.up?.() ?? null,

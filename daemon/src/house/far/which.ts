@@ -119,14 +119,13 @@ export function readIn<T>(
   const [one, two] = named;
   if (one === undefined) return { readings: houses.flatMap((h) => at(h, text)), isNamed: false };
   if (two !== undefined) return { readings: [], isNamed: true };
-  const readings = houses.flatMap((h) => {
-    const own = hasWithin(h, one.house.name) ? at(h, text) : [];
-    if (own.length > 0 || h.id !== one.house.id) return own;
-    const ways = one.ways.flatMap((way) => at(h, way));
-    // Two ways that differ: nobody can tell which was meant.
-    return new Set(ways.map((x) => JSON.stringify(x.means))).size === 1 ? ways.slice(0, 1) : [];
-  });
-  return { readings, isNamed: readings.length === 1 };
+  // "The office lamp" is a lamp of that name before it is any lamp in the house that is called Office.
+  const own = houses.flatMap((h) => (hasWithin(h, one.house.name) ? at(h, text) : []));
+  if (own.length > 0) return { readings: own, isNamed: own.length === 1 };
+  const ways = one.ways.flatMap((way) => at(one.house, way));
+  // Two ways that differ: nobody can tell which was meant.
+  const isClear = new Set(ways.map((x) => JSON.stringify(x.means))).size === 1;
+  return { readings: isClear ? ways.slice(0, 1) : [], isNamed: isClear };
 }
 
 /** Which house a talk was last about. It is kept in memory alone. */

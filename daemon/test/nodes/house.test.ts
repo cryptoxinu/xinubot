@@ -26,7 +26,10 @@ async function twoHouses(t: TestContext): Promise<Two> {
   const laptop = await pairs(t, d, { network: 'the lake' });
   laptop.hub = lake.hub.port;
   await laptop.comes();
-  await until('it says where it is', () => laptop.asked.includes('node.house_mark'));
+  await until('it says where it is', () => {
+    const { seen } = d.host.port('nodes').hostOf(laptop.device.id);
+    return seen !== null && seen !== 'unknown';
+  });
   await signsHouse(d, laptop, 'Lake house');
   await until('the lake house is there', () => placeOf(d) === 'here');
   return { d, home, lake, laptop };

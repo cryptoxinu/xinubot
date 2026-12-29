@@ -370,7 +370,7 @@ test('pairing.attacks: reuse, time, a restart, a cancel, other keys and other cl
   const elsewhere = phone.claim(qr, { daemonKeyHash: keyHashOf(newKey().publicKey) });
   assert.equal(code(await complete(phone, elsewhere)), 'unauthenticated');
   assert.equal(code(await complete(phone, phone.claim(qr, { deviceKind: 'mac' }))), 'policy_blocked');
-  assert.equal(code(await complete(phone, phone.claim(qr, { deviceKind: 'node' }))), 'unsupported');
+  assert.equal(code(await complete(phone, phone.claim(qr, { deviceKind: 'node' }))), 'policy_blocked');
   assert.equal(code(await complete(phone, phone.claim(qr, { deviceKind: 'cli' }))), 'policy_blocked');
   assert.equal(
     code(await complete(phone, phone.claim(qr, { approvePub: phone.sign.publicKey }))),

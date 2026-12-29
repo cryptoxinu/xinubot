@@ -77,10 +77,11 @@ test('house.which: a room with the name of a house keeps its own meaning, and a 
 });
 
 test('house.which: a name is text and no pattern, and with one house nothing is looked for', () => {
-  assert.deepEqual(without('turn it off at (a+)+$', '(a+)+$'), ['turn it off']);
+  assert.deepEqual(without('turn it off at (a+)+$', '(a+)+$'), ['turn it off', 'turn it off at']);
   assert.deepEqual(without('turn off the lamp', 'Lake house'), []);
   assert.deepEqual(without('at the lake '.repeat(40), 'Lake house'), []);
-  const { homes: _, ...one } = two();
+  const one = two();
+  delete one.homes;
   assert.deepEqual(
     housesIn(one).map((h) => h.view),
     [one],

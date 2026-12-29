@@ -23,6 +23,11 @@ import {
 const OPEN = { helpers: true as const };
 const isOnline = (d: WholeDaemon, n: FakeNode): boolean =>
   d.store.readTx((r) => d.host.port('nodes').list(r)).some((x) => x.id === n.device.id && x.online);
+/** The daemon has heard in which network that Mac is. */
+const stands = (d: WholeDaemon, n: FakeNode, network = n.network ?? ''): boolean => {
+  const { seen } = d.host.port('nodes').hostOf(n.device.id);
+  return seen !== null && seen !== 'unknown' && seen.mark === markOf(network);
+};
 
 test('daemon.nodes: while the switch is off no further Mac pairs, and the page says so', async (t) => {
   const d = await wholeDaemon(t, []);
@@ -38,7 +43,7 @@ test('node_pairing: one code and one signature let a Mac in, which may do nothin
   assert.deepEqual(await nodeOf(d, laptop).then((n) => [n.name, n.online]), ['The laptop', false]);
 
   await laptop.comes();
-  await until('it has said where it is', () => laptop.asked.includes('node.house_mark'));
+  await until('it has said where it is', () => stands(d, laptop));
   const seen = await nodeOf(d, laptop);
   assert.deepEqual(
     [seen.online, seen.canHouse, seen.here, seen.house],
@@ -81,12 +86,10 @@ test('node_role_limits: a further Mac approves nothing, and no route of the owne
     const { status } = await device.raw(method, path, method === 'POST' ? {} : null);
     assert.ok(status === 401 || status === 403, `${method} ${path} said ${status}`);
   }
-  await device.connect({ path: '/stream' }).catch(() => undefined);
-  await until('the stream is closed to it', () => (device.ws?.readyState ?? 3) === 3);
+  await assert.rejects(device.connect({ path: '/stream' }), codeIs('policy_blocked'));
   assert.equal(d.rows('SELECT id FROM messages').length, 0);
   // And no phone poses as a Mac that helps.
-  await d.phone.connect({ path: '/node', after: 0 }).catch(() => undefined);
-  await until('the phone is refused', () => (d.phone.ws?.readyState ?? 3) === 3);
+  await assert.rejects(d.phone.connect({ path: '/node', after: 0 }), codeIs('policy_blocked'));
 });
 
 test('node_pairing: a fourth Mac is refused, and there is room again once one has gone', async (t) => {
@@ -106,7 +109,7 @@ test('namespace_needs_face_id: only the house in which the Mac stands is signed,
   // It is away: nobody can say where it stands.
   await assert.rejects(signsHouse(d, laptop, 'Lake house'), codeIs('node_offline'));
   await laptop.comes();
-  await until('it is there', () => laptop.asked.includes('node.house_mark'));
+  await until('it is there', () => stands(d, laptop));
   await assert.rejects(signs(d, houseKey(laptop), value('elsewhere')), codeIs('conflict'));
   await assert.rejects(signs(d, houseKey(laptop), value('the lake', 'Home')), codeIs('invalid_argument'));
   await assert.rejects(signs(d, `node:${laptop.device.id}:ns:files`, { v: 1 }), codeIs('invalid_argument'));
@@ -114,16 +117,15 @@ test('namespace_needs_face_id: only the house in which the Mac stands is signed,
   const diff = await signsHouse(d, laptop, 'Lake house');
   assert.match(diff, /The laptop/);
   assert.match(diff, /Lake house/);
-  await until('the program of that house runs', () => laptop.asked.includes('node.house_mark'));
   assert.equal((await nodeOf(d, laptop)).house?.name, 'Lake house');
 
   // A second Mac cannot stand for the same house, and no other house has its name.
   const other = await pairs(t, d, { name: 'The other', network: 'the lake' });
   await other.comes();
-  await until('it is there', () => other.asked.includes('node.house_mark'));
+  await until('it is there', () => stands(d, other));
   await assert.rejects(signsHouse(d, other, 'Cabin'), codeIs('invalid_argument'));
   await other.moves('the city');
-  await until('it has moved', () => d.host.port('nodes').hostOf(other.device.id).seen !== null);
+  await until('it has moved', () => stands(d, other, 'the city'));
   await assert.rejects(signsHouse(d, other, 'lake HOUSE'), codeIs('invalid_argument'));
 
   await signs(d, houseKey(laptop), null);
@@ -181,7 +183,7 @@ test('three_gates, wrong_machine: files need the signature of the owner, the swi
 
   // It goes in the middle of a call: that call fails, and is not made again when the Mac is back.
   laptop.answers.set('node.file_find', () => new Promise(() => undefined));
-  const finds = files.find(id, { folder: 'f1', words: 'lease', limit: 5 });
+  const finds = files.find(id, { folder: 'f1', words: ['lease'], limit: 5 });
   finds.catch(() => undefined);
   await until('it was asked', () => laptop.asked.includes('node.file_find'));
   await laptop.goes();
@@ -199,7 +201,7 @@ test('revocation: a Mac that is removed loses its line at once, and what was sig
   const d = await wholeDaemon(t, [], OPEN);
   const laptop = await pairs(t, d, { network: 'the lake' });
   await laptop.comes();
-  await until('it is there', () => laptop.asked.includes('node.house_mark'));
+  await until('it is there', () => stands(d, laptop));
   await signsHouse(d, laptop, 'Lake house');
   await d.phone.change('POST', `/devices/${laptop.device.id}/revoke`);
   await until('its line has ended', () => laptop.device.closed !== null, 5_000);
