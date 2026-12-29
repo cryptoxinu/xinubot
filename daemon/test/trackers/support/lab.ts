@@ -192,7 +192,7 @@ export async function trackerLab(
       },
     };
     const context = ctx as unknown as ToolContext;
-    assert.ok(tool.resume);
+    if (tool.resume === undefined) assert.fail('tracker cannot resume');
     const out =
       card === undefined
         ? await tool.run(op, args, context)

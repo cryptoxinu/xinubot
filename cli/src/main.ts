@@ -6,6 +6,7 @@ import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
 import { exportKey, exportOpen } from './commands/export.ts';
 import { closeFolder, folders } from './commands/folders.ts';
+import { lockOff } from './commands/lock.ts';
 import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
 import { inspect, restoreStatus, restoreTest } from './commands/restore.ts';
@@ -114,7 +115,7 @@ const COMMANDS: Record<string, Command> = {
   diagnose: { args: [], does: 'health, devices, link and audit log', run: (c, out) => diagnose(c, out) },
 };
 
-/** What needs no daemon, and none that ever ran here. */
+/** What needs no daemon that answers. */
 const LOCAL: Record<string, Pick<Command, 'args' | 'does'> & { run(out: Output, a: string[]): unknown }> = {
   'restore inspect': {
     ...{ args: ['folder'], does: 'what lies in a folder of backups. It needs no key' },
@@ -127,6 +128,12 @@ const LOCAL: Record<string, Pick<Command, 'args' | 'does'> & { run(out: Output, 
   'export key': {
     ...{ args: [], does: 'print the key of an export in the form of the program age' },
     run: (out) => exportKey(out),
+  },
+  'lock off': {
+    ...{ args: [], does: 'switch the lock of your apps off, when none of them lets you in' },
+    run: (out) => {
+      lockOff(out);
+    },
   },
 };
 

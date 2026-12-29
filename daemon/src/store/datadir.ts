@@ -43,6 +43,8 @@ export interface DataDir {
   lock: string;
   /** Xinu Host leaves this file when the owner starts everything again after a Stop. */
   startPaused: string;
+  /** `xinu lock off` puts it there, also while the daemon is down. */
+  lockOff: string;
   /** Bytes for nothing, given up on a full disk for what must be written all the same: a pause, a start in rescue. */
   spare: string;
   blobs: string;
@@ -55,6 +57,7 @@ export const dataDir = (root: string): DataDir => ({
   database: join(root, 'xinu.db'),
   lock: join(root, 'run', 'writer.lock'),
   startPaused: join(root, 'run', 'start-paused'),
+  lockOff: join(root, 'run', 'lock-off'),
   spare: join(root, 'run', 'spare'),
   blobs: join(root, 'blobs'),
   temp: join(root, 'tmp'),

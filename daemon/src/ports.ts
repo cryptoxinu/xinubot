@@ -82,6 +82,8 @@ export interface CallContext {
   kind: DeviceKind;
   epoch: number;
   signed?: OwnerBody;
+  /** Verified by the gateway for this card and this exact answer. */
+  provedAnswer?: true;
 }
 
 /** Marks a stand-in that only a development build may use as the owner of a port. */

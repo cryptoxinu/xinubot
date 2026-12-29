@@ -120,6 +120,7 @@
           "values": ["owner", "agent", "untrusted", "imported", "system"],
           "mark": "metadata"
         },
+        "proof": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "answered_by": { "type": "json", "optional": true, "mark": "metadata" },
         "read_before": {
@@ -684,6 +685,81 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["n"]
+    },
+    "unlock_sessions": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "pub": { "type": "text", "mark": "metadata" },
+        "epoch": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "unlock_devices": {
+      "columns": {
+        "device_id": { "type": "text", "mark": "metadata" },
+        "proves": { "type": "flag", "mark": "metadata" },
+        "wrong_pins": { "type": "integer", "mark": "metadata" },
+        "last_wrong_at": {
+          "type": "integer",
+          "optional": true,
+          "mark": "metadata"
+        },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["device_id"]
+    },
+    "owner_pin": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "salt": { "type": "text", "mark": "metadata" },
+        "hash": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "owner_attempts": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "way": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "mark": "metadata" },
+        "who": { "type": "text", "mark": "content" },
+        "address": { "type": "text", "optional": true, "mark": "content" },
+        "asked": { "type": "text", "optional": true, "mark": "content" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "message_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "done": { "type": "text", "mark": "metadata" },
+        "count": { "type": "integer", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "standing_orders": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "automation": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "tool": { "type": "text", "mark": "metadata" },
+        "operation": { "type": "text", "mark": "metadata" },
+        "account": { "type": "text", "optional": true, "mark": "metadata" },
+        "people": { "type": "json", "mark": "content" },
+        "only_this": { "type": "json", "mark": "content" },
+        "key_id": { "type": "text", "mark": "metadata" },
+        "message_id": { "type": "text", "mark": "metadata" },
+        "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "blocked_ways": {
+      "columns": {
+        "way": { "type": "text", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["way", "digest"]
     },
     "device_deeds": {
       "columns": {
