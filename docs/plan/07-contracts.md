@@ -2709,9 +2709,10 @@ equal to the recorded one; otherwise that record is `identity_mismatch` and no a
 | `drop/<generation>/level.json` | `xinu-warden` | `{ level: 'green' \| 'amber' \| 'red', at }` |
 | `status/<generation>/status.json` | That installation's helper; the folder belongs to its account and is outside its volume | `{ v, at, state, appVersion, installId, daemonKeyHash, linkId, startedAt, carriedAt?, actsWritten, ready?: { version, digest }, retire?: { choice: 'copy' \| 'discard', set? }, restoredFrom? }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `waiting`, `retiring`, `needs_operator`, `fault:<health component>`. Read as untrusted input: only values from these lists, well-formed times, versions and hashes, at most 64 characters each. A file older than 10 minutes is shown as old, never as the present state |
 | `warden.json` | `xinu-warden` | For each generation: signed in or not, volume mounted or not, helper alive or not, memory now and at its peak, stops with their times; for the host: the level and the measurements of the last 30 days as hourly lows of free memory and free disk. No name of a process and no path |
-| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[], guestMayRun: boolean, inUse: boolean }`: the host's level and the days of the last week with `red`. `inUse` is true while a program of a hosted account takes more than a twentieth of a core, and for 10 minutes after. `guestMayRun` is false while `inUse`, and unless the reserve and the whole of the guest are free (R-677). A file older than 2 minutes counts as in use, and as no leave. It names nobody. Nothing that names an installation. The operator's own helper reads it for its Health notice, for `guestMayRun` (L60, rules 10 and 11) and for nothing else |
+| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[], guestMayRun: boolean, inUse: boolean }`: the host's level and the days of the last week with `red`. `inUse` is true while a program of a hosted account takes more than a twentieth of a core, and for 10 minutes after. `guestMayRun` is false while `inUse`, and unless the reserve and the whole of the guest are free (R-677). A file that is missing, damaged or older than 2 minutes says that nobody else is here: no fault of a hosted part refuses or slows the operator's own (R-677). It goes with the last record. It names nobody. Nothing that names an installation. The operator's own helper reads it for its Health notice, for `guestMayRun` (L60, rules 10 and 11) and for nothing else |
 | `heavy.lock` | `xinu-install add`; every account may read it, nobody can write it | Empty, owned by root, mode 0444. A helper opens it for reading and takes the system's lock while its installation runs a heavy job (R-246). It holds no byte and says taken or free |
-| `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean }` |
+| `adding.json` | `xinu-install add` | `{ generation, name, accountUUID?, volumeUUID? }`, written before the first step and gone after the last. What a power cut left is finished by the next `add`, or taken away after the operator typed "yes" |
+| `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean, offAt? }`. `offAt` is the time of the `off` that a failed `place` set itself, and only that one is cleared by `place --back` |
 | `receipts/<generation>.txt` | `xinu-install remove` | What was removed and when, what was not confirmed, what stays with others. No content of the installation |
 
 **The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator, from the
@@ -2719,20 +2720,22 @@ operator's own copy of the app. It talks to no daemon and opens no connection to
 
 | Act | Does | Prints |
 |---|---|---|
-| `add --name <operator's name>` | Installs the warden if it is not there. Admission (R-246). Then account, volume with its limit, record, app copy, start at sign-in; each step undone if a later one fails | The generation and the four steps only the operator can do |
+| `add --name <operator's name>` | Installs the warden if it is not there, and only from an app that root alone can change; else it names `scripts/install-mac.sh`. Admission (R-246). Then account, volume with its limit, record, app copy, start at sign-in; each step undone if a later one fails, and what could not be undone is said | The generation and the four steps only the operator can do |
 | `invite <n>` | Reads the status file. Replaces `reach` (R-360) | The invitation |
 | `list` | Reads records, `warden.json` and status files. Changes nothing | For each record the fields of R-247 |
 | `stop <n>`, `start <n>` | Stops every process of that account and sets `off`; clears it after admission | The new state |
 | `limits <n> ...` | Changes the limits after admission; a disk limit under the space in use is refused | The limits |
 | `place <n> <build>`, `place --back <n>` | R-254 | `healthy`, `needs_operator` or `back` |
-| `remove <n>`, `remove --discard <n>` | R-249, rule 6, after the operator typed the account, the volume's first characters and the generation | The receipt |
+| `remove <n>`, `remove --discard <n>` | R-249, rule 6, after the operator typed the account, the volume's first characters and the generation. With the last record the warden, `host.json` and `heavy.lock` go too | The receipt |
 
 **The warden.** `xinu-warden`, started by the system as root from the operator's copy of the app. It opens no socket
 and reads nothing an installation wrote. Every 5 seconds it reads the memory of all processes of each hosted account,
 free memory with the file cache, what was written to swap, and the free start disk; it writes `level.json`,
 `warden.json` and `host.json`; by the
 figures of R-246 it stops the processes of a hosted account, ending them 3 seconds after asking, and sets `off` with
-`warden` after the third stop in 24 hours. It never touches a process of another account.
+`warden` after the third stop in 24 hours. While an account is `off` or in its calm period, its Xinu Host rests: the system starts it
+again after each end, so it is neither ended again nor counted as use. Any other program of Xinu Bot there is ended. The warden
+never touches a process of another account.
 
 **The invitation.** Text for the operator to send: `{ v: 1, link, daemonKeyHash, hosted: true, operatorName,
 generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by itself.

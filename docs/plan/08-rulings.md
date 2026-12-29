@@ -10448,7 +10448,8 @@ to R-246 and to L60, rules 10 and 11.
 
 1. **What counts as in use** is processor time: a program of the hosted account that takes more than a twentieth of a core, and
    the 10 minutes after it. The warden asks no daemon and reads nothing that an installation wrote, so it does not know of a
-   run or a stream. Doubt counts as in use.
+   run or a stream. A Xinu Host that rests is no use, however often the system starts it again. A word of the host that is missing,
+   damaged or old counts as "nobody else here": no fault of a hosted part may refuse or slow what is the operator's own.
 2. **To begin,** the guest of the operator needs more: nobody uses the hosted one, and beside the reserve of the host the whole
    memory of the guest is free.
 3. **To stay,** only the first of the two counts. Memory that the guest has itself taken must not end it.
@@ -10456,7 +10457,7 @@ to R-246 and to L60, rules 10 and 11.
    being made goes on to its end, since a half one would be made again from the beginning.
 5. An installation of the operator without a hosted one beside it knows nothing of all this.
 
-*Tests:* `level.steps`, `warden.leaves_others`, and `lifecycle` in `daemon/test/desk/lifecycle.test.ts`.
+*Tests:* `level.steps`, `warden.leaves_others`, `warden.rests_alone`, `notice.nobody`, `heavy.own_never_held_up`, and `lifecycle` in `daemon/test/desk/lifecycle.test.ts`.
 
 **R-678. The data of a hosted installation lies on a volume as in R-561, and only a person who types its name removes it.** Adds to
 R-242, R-249 and R-260.
@@ -10470,8 +10471,13 @@ R-242, R-249 and R-260.
 5. **What removes asks.** `remove` names the account, the volume and the number, and wants all three typed. It works only on a
    record of the registry. The operator's own installation has none, so it cannot be named, and a volume that the record does not
    name is refused.
+6. **Nothing is left without a name.** `add` writes down what it is about to make before it makes it. After a power cut the next
+   `add` finishes that, or asks and takes away exactly that, and never an account or a volume that it did not make.
+7. **Root runs only what root alone can change.** The warden starts from an app that no other account can write to, or not at all.
+8. **Going back starts again** what ran before, when it was the failed update that had stopped it, and nothing that somebody stopped.
 
-*Tests:* `remove.asks`, `stop.one_account`, `limits.admission`, `place.needs_ready`, `registry.own_untouched`.
+*Tests:* `remove.asks`, `stop.one_account`, `limits.admission`, `place.needs_ready`, `place.back_from_unhealthy`, `add.undo_whole`,
+`add.power_cut`, `add.never_theirs`, `add.roots_app`, `registry.own_untouched`.
 
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
