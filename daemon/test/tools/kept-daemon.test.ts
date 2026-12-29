@@ -585,7 +585,7 @@ test('files.rename: recovery counts deliveries from the workspace journalled as 
   );
   const [first, second] = action.target['pairs'] as JsonObject[];
   assert.ok(first && second);
-  assert.equal(readFileSync(String(first['to']), 'utf8'), 'first');
+  assert.equal(readFileSync(textAt(first, 'to'), 'utf8'), 'first');
   assert.equal(d.rows("SELECT kind FROM kept_files WHERE kind='made'").length, 2);
   const recovered = await recoverMoves(d.host.port('fileParts'), action, [first, second]);
   assert.ok(typeof recovered === 'object' && recovered.state === 'applied');
