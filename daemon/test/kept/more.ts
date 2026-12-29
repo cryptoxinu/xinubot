@@ -60,7 +60,9 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /vault/save': NOT_DONE,
   'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
   'POST /house/act': NOT_DONE,
+  'POST /house/act/signed': NOT_DONE,
   'POST /house/find': NOT_DONE,
+  'POST /house/look': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,
   'POST /house/remove': NOT_DONE,
 };
@@ -77,6 +79,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',
+  'vault.openers': 'only once a device of the owner has set up the vault, which is switched off',
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */

@@ -80,9 +80,7 @@ export class TelegramSource implements TriggerSource<ByMessage> {
       keys: keys.filter((key) => {
         const [, account = '', chat = '', id = ''] = key.split(':');
         const m = account === a.id ? backend.now(r, a, chat, id) : null;
-        // Its words went by their age alone, so nobody has taken anything back.
-        if (m === null || m === 'gone_words') return m !== null;
-        return matches(filter, itemOf(r, a, m).facts, m.sender === 'owner');
+        return m !== null && matches(filter, itemOf(r, a, m).facts, m.sender === 'owner');
       }),
     };
   }

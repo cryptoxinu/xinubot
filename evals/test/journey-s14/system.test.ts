@@ -45,7 +45,7 @@ test('journey.S14: from a wish to thirty reports with one signature', async (t) 
   const before = y.cards().length;
   await y.noon();
   for (day = 1; day <= 30; day++) await y.morning(2);
-  assert.equal(y.cards().length - before, 30, 'each report has come');
+  assert.equal(y.cards().length - before, 30, `each report has come: ${y.failed()}`);
   assert.deepEqual([y.asked(), d.script.seen.length], [1, requests]);
   const { system: view } = await y.one('stock-picker');
   assert.deepEqual([view.health, view.why], ['ok', 'signed']);

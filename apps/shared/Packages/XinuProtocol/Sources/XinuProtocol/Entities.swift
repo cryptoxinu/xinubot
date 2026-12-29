@@ -253,15 +253,16 @@ public enum VaultChoice: OpenEnum {
   }
 }
 
-/// `not_paid`: a purchase that was asked about and not made.
+/// `not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked.
 public enum VaultUseEnd: OpenEnum {
   case done
   case pending
   case notPaid
   case failed
+  case notKnown
   case unknown(String)
 
-  public static let known: [Self] = [.done, .pending, .notPaid, .failed]
+  public static let known: [Self] = [.done, .pending, .notPaid, .failed, .notKnown]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -269,6 +270,7 @@ public enum VaultUseEnd: OpenEnum {
     case "pending": self = .pending
     case "not_paid": self = .notPaid
     case "failed": self = .failed
+    case "not_known": self = .notKnown
     default: self = .unknown(rawValue)
     }
   }
@@ -279,6 +281,7 @@ public enum VaultUseEnd: OpenEnum {
     case .pending: "pending"
     case .notPaid: "not_paid"
     case .failed: "failed"
+    case .notKnown: "not_known"
     case .unknown(let value): value
     }
   }
@@ -2667,9 +2670,10 @@ public struct HouseLimits: Codable, Sendable, Equatable {
     case radio
     case together
     case step
+    case favourite
     case unknown(String)
 
-    public static let known: [Self] = [.next, .radio, .together, .step]
+    public static let known: [Self] = [.next, .radio, .together, .step, .favourite]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2677,6 +2681,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case "radio": self = .radio
       case "together": self = .together
       case "step": self = .step
+      case "favourite": self = .favourite
       default: self = .unknown(rawValue)
       }
     }
@@ -2687,6 +2692,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
       case .radio: "radio"
       case .together: "together"
       case .step: "step"
+      case .favourite: "favourite"
       case .unknown(let value): value
       }
     }
@@ -2715,8 +2721,11 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var runs: String?
   public var asked: HouseSetting?
   public var untried: Bool?
+  public var ofAccount: Bool?
+  public var built: Bool?
+  public var look: HouseLookable?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, ofAccount: Bool? = nil, built: Bool? = nil, look: HouseLookable? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -2737,6 +2746,9 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.runs = runs
     self.asked = asked
     self.untried = untried
+    self.ofAccount = ofAccount
+    self.built = built
+    self.look = look
   }
 
   public enum NameBy: OpenEnum {
@@ -2788,6 +2800,19 @@ public struct HousePart: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.
+public struct HouseLookable: Codable, Sendable, Equatable {
+  public var rev: Int
+  public var picture: Bool
+  public var sound: Bool
+
+  public init(rev: Int, picture: Bool, sound: Bool) {
+    self.rev = rev
+    self.picture = picture
+    self.sound = sound
   }
 }
 

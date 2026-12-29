@@ -343,6 +343,11 @@ good(
     ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
   }),
 );
+good(
+  'owner, codes of one sender',
+  'OwnerBody',
+  owner('code_source', { account: id('acc'), source: id('acc'), sender: 'größe@shop.example' }),
+);
 const [KEY_LOCK, RECOVERY_LOCK] = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`];
 good(
   'owner, an export',
@@ -355,9 +360,67 @@ good(
   owner('export', { space: 'work', recipients: { key: KEY_LOCK } }),
 );
 good(
+  'owner, one call to a business',
+  'OwnerBody',
+  owner('call', {
+    sheet: {
+      ...{ actionId: id('act'), service: { accountId: id('acc'), generation: 1 } },
+      ...{ business: 'Trattoria Größe', number: '+12125550123', country: 'US', about: 'table' },
+      facts: {
+        page: 'https://www.example.com/contact',
+        line: 'landline',
+        country: 'US',
+        calledSidePays: false,
+      },
+      callback: { number: '+12125550188', provedAt: NOW },
+      opening: 'Hello, I am an automated assistant calling for Robin Lark. This call is not recorded.',
+      ...{ asks: 'A table for two at eight', tells: ['The name Lark'], mayAgree: ['Any time from 19:30'] },
+      hours: {
+        zone: 'America/New_York',
+        open: [{ days: [1, 2, 3, 4, 5], from: '11:00', to: '22:00' }],
+        said: 'Monday to Friday 11 am – 10 pm',
+      },
+      ...{ mostSeconds: 300, mostMicro: 250_000, until: NOW + 300 },
+    },
+  }),
+);
+good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
+);
+good(
+  'owner, a door that is unlocked once',
+  'OwnerBody',
+  owner('house_act', {
+    ...{ part: id('prt'), name: 'Haustür, “front”', ability: 'lock', value: 'unlocked' },
+    ...{ at: NOW, expiresAt: NOW + 30_000 },
+  }),
+);
+good(
+  'owner, a garage door that is opened once',
+  'OwnerBody',
+  owner('house_act', { part: id('prt'), name: 'Garage', ability: 'cover', value: 100, at: NOW }),
+);
+good(
+  'owner, a lock that a routine may open',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Haustür', choice: 'always' }),
+);
+good(
+  'owner, wider limits of the heating',
+  'OwnerBody',
+  owner('house_choice', { part: id('prt'), name: 'Heizung', min: 150, max: 260 }),
+);
+good(
+  'owner, the picture of a camera',
+  'OwnerBody',
+  owner('house_camera', { part: id('prt'), name: 'Tür, porch', on: true }),
+);
+good(
+  'owner, the sound of a camera taken back',
+  'OwnerBody',
+  owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
 );
 good(
   'owner, folder',
@@ -465,6 +528,11 @@ good(
   owner('vault_rekey', {
     ...{ former: otherKey, ownerPub: publicKey, wraps: vaultWraps(2), items: 41, digest: digest('locks') },
   }),
+);
+good(
+  'owner, what no device sees is shown',
+  'OwnerBody',
+  owner('vault_show', { items: 3, digest: digest('unseen') }),
 );
 // A sheet, and the terms that are signed under the same gesture (R-153).
 const term = (n: number, handle: string, extra: JsonObject = {}): JsonObject =>

@@ -298,6 +298,9 @@ const bad: [string, string, Parts, string][] = [
 const rulesOf = (file: string, source: string): string[] =>
   checkWorkflow(`.github/workflows/${file}`, source).map((f) => f.rule);
 
+/** What `mac` wants to hear of the daemon's tests before it is green. */
+const DAEMON_PARTS = '1/8 2/8 3/8 4/8 5/8 6/8 7/8 8/8';
+
 test('workflows.table: what is allowed passes', () => {
   for (const [name, file, parts] of good) assert.deepEqual(rulesOf(file, flow(parts)), [], name);
 });
@@ -415,7 +418,7 @@ const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
 test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
   assert.deepEqual(rulesOf('mac.yml', MAC), []);
   const condition = ' && github.event.pull_request.draft != true';
-  assert.equal(MAC.split(condition).length, 6, 'host, phone, shared, the Mac app and daemon');
+  assert.equal(MAC.split(condition).length, 7, 'host, distribution, phone, shared, the Mac app and daemon');
   const changes: [string, string][] = [
     [condition, ''],
     [condition, `${condition} || true`],
@@ -502,14 +505,17 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
     assert.equal(isChanged(file), false, file);
 });
 
+/** What `mac` wants to hear of the phone's tests before it is green. */
+const PHONE_PARTS = '1/9 2/9 3/9 4/9 5/9 6/9 7/9 8/9 9/9';
+
 test('workflows.draft: the job that tells for all is green only for what was tried, or needs no trial', () => {
   const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
   const run = mac.jobs.mac.steps[0]?.run ?? '';
   const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean => {
     const isTried = CHANGED === 'true' && DRAFT === 'false';
-    const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
-    const SHARED = isTried ? 'mac phone' : ' ';
-    const DAEMON = isTried ? '1/3 2/3 3/3' : '  ';
+    const PHONE = isTried ? PHONE_PARTS : '  ';
+    const SHARED = isTried ? 'mac phone mac_views phone_views' : ' ';
+    const DAEMON = isTried ? DAEMON_PARTS : '  ';
     const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
@@ -693,7 +699,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
 
   const green = (PHONE: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { SHARED: 'mac phone', DAEMON: '1/3 2/3 3/3' };
+    const others = { SHARED: 'mac phone mac_views phone_views', DAEMON: DAEMON_PARTS };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -726,6 +732,7 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
     }
   ).jobs;
   const places = shared.strategy.matrix.place;
+  assert.deepEqual(places, ['mac', 'phone', 'mac_views', 'phone_views']);
   assert.deepEqual(
     shared.outputs,
     Object.fromEntries(places.map((p) => [p, `\${{ steps.passed.outputs.${p} }}`])),
@@ -752,12 +759,12 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
 
   const green = (SHARED: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/3 2/3 3/3' };
+    const others = { PHONE: PHONE_PARTS, DAEMON: DAEMON_PARTS };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
-  assert.equal(green(places.join(' ')), true, 'both');
-  for (const some of ['mac ', ' phone', ' ', ''])
+  assert.equal(green(places.join(' ')), true, 'all four parts');
+  for (const some of [...places.map((_, i) => places.with(i, '').join(' ')), 'mac phone', ' ', ''])
     assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
 });
 
@@ -824,7 +831,7 @@ test('workflows.draft: every part of the daemon is counted, and together they ru
 
   const green = (DAEMON: string): boolean => {
     const RESULTS = Array(7).fill('success').join(' ');
-    const others = { PHONE: '1/3 2/3 3/3', SHARED: 'mac phone' };
+    const others = { PHONE: PHONE_PARTS, SHARED: 'mac phone mac_views phone_views' };
     const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
@@ -869,7 +876,7 @@ test(
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply', 'ci.yml/relay'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
-      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
+      ...['mac.yml/host', 'mac.yml/distribution', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],
     ]);
   },
@@ -917,11 +924,15 @@ test('workflows.trial: only a small trial, which has a lane.yml of its own, leav
 
 test('workflows.checks: what only a Mac can answer has a step on one', () => {
   const { jobs } = parsed(MAC) as {
-    jobs: Record<string, { steps: { run?: string; env?: Record<string, string> }[] }>;
+    jobs: Record<string, { steps: { run?: string; uses?: string; env?: Record<string, string> }[] }>;
   };
   const step = (job: string, run: string) => jobs[job]?.steps.find((s) => s.run === run);
   // On Linux these tests of the command line are skipped, and a skipped test is green there.
   assert.ok(step('host', 'pnpm --filter @xinu/cli test -- stop.elsewhere'));
+  assert.ok(step('distribution', 'pnpm test:area install'));
+  assert.ok(jobs['distribution']?.steps.some((s) => s.uses === './.github/actions/host-app'));
+  assert.ok(step('distribution', 'pnpm test:area owner-setup'));
+  assert.ok(jobs['distribution']?.steps.some((s) => s.run?.includes('apps/ios/Tools/take-project.sh')));
   const source = readFileSync(join(ROOT, 'cli/test/cli/stop-program.test.ts'), 'utf8');
   assert.equal(source.match(/'stop\.elsewhere: [^']+',\s*\{ skip \}/g)?.length, 2);
   // A Swift package that no project lists has its tests run by a step of its own, or by nobody.

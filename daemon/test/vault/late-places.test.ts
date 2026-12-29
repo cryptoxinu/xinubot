@@ -37,6 +37,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
   blob_notes: ['text'],
   picture_refs: ['name', 'description'],
+  made_pictures: ['prompt'],
   wiki_pages: ['title', 'aliases'],
   wiki_sources: ['ref', 'title', 'text'],
   wiki_lines: ['text'],
@@ -80,6 +81,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
     'proof',
   ],
   errand_lines: ['label', 'value', 'source'],
+  calls: ['request', 'sheet', 'authority', 'looked', 'note'],
+  call_callbacks: ['name', 'number'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -101,6 +104,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     ...{ envelope: VAULT, host_wrap: VAULT, next_owner: VAULT, blob: VAULT, hint: VAULT, plain: VAULT },
   },
   vault_takes: { said: VAULT },
+  vault_uses: { place: VAULT },
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },
@@ -181,6 +185,7 @@ test('late.places: the code of the late catch names each table of the first list
     'withdraw-space.ts',
     'withdraw-house.ts',
     'withdraw-errands.ts',
+    'withdraw-calls.ts',
     'space-scan.ts',
   ]
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))

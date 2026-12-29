@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
@@ -156,6 +157,11 @@ export function systemsModule(o: {
           return s === null ? null : healthOf(p, r, s).health;
         },
         onRemoved: (fn) => void removed.push(fn),
+        code: {
+          run: (x, signal) => runner.code({ id: `code_${randomUUID()}`, ...x }, signal),
+          tests: ({ files, tests }, signal) =>
+            runner.tests({ id: `code_${randomUUID()}-tests`, draft: { files }, files: tests }, signal),
+        },
       });
       registerBriefSection('Systems', (space) =>
         Promise.resolve({ accounts: [], items: h.store.readTx((r) => inMorningCard(p, r, space)) }),

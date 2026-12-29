@@ -104,7 +104,8 @@ export function modelControlModule(): DaemonModule {
           h.store.readTx((r: Reader) =>
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
-        answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
+        answered: (ctx, a) =>
+          noteStandIn(ctx, { clock, control: maybeControl, facts, store: () => h.store }, a),
         answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
         otherMaker: (r, where, o) =>

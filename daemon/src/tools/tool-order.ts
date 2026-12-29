@@ -9,6 +9,7 @@ export const TOOL_ORDER = [
   'web_fetch',
   'browser',
   'sign_in',
+  'vault',
   'memory',
   'session_search',
   'task',

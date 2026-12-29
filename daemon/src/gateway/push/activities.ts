@@ -14,8 +14,13 @@ export const STALE_MS = 15 * 60_000;
 const ALIVE_MS = 10 * 60_000;
 /** The system of the phone takes an activity away after eight hours. It ends in good order before that. */
 export const LONGEST_MS = 7.5 * 60 * 60_000;
-/** How long the last word stays to be seen. */
-const FAREWELL_MS = 15 * 60_000;
+/** How long the last word stays to be seen, and how long it is tried to say it. */
+export const FAREWELL_MS = 15 * 60_000;
+/**
+ * So long Apple keeps the last word for a phone that is switched off or has no connection. It is said once, and without it
+ * the lock screen would show a run at work that is over. The system takes every activity away by then.
+ */
+export const LAST_WORD_MS = 12 * 60 * 60_000;
 /** Swift counts the seconds of a date from the first day of 2001. */
 const SWIFT_EPOCH_MS = Date.UTC(2001, 0, 1);
 
@@ -49,6 +54,8 @@ export class Activities {
   readonly #h: () => Host;
   readonly #apns: Apns;
   readonly #told = new Map<string, Told>();
+  /** Since when this one is over and Apple has not taken its last word. */
+  readonly #over = new Map<string, number>();
   #timer: { cancel(): void } | null = null;
   #work: Promise<void> | null = null;
   #again = false;
@@ -70,6 +77,7 @@ export class Activities {
     this.#timer = null;
     await this.#work;
     this.#told.clear();
+    this.#over.clear();
   }
 
   saw(rows: readonly EventRow[]): void {
@@ -108,7 +116,8 @@ export class Activities {
       await this.#tell(f);
     }
     const addresses = new Set(all.map((f) => f.token));
-    for (const token of this.#told.keys()) if (!addresses.has(token)) this.#told.delete(token);
+    for (const kept of [this.#told, this.#over])
+      for (const token of kept.keys()) if (!addresses.has(token)) kept.delete(token);
     return all.length > 0;
   }
 
@@ -128,11 +137,17 @@ export class Activities {
     );
   }
 
-  /** Null: there is no such run, or it is not for this device. */
+  /** Null: the address has expired, nobody follows it any more, there is no such run, or it is not for this device. */
   #stand(f: Followed): Stand | null {
     return this.#h().store.readTx((r) => {
-      const run = r.prepare('SELECT thread_id, state, needs FROM runs WHERE id = ?').get([f.runId]);
+      // The owner may have tapped "Stop following" while Apple was told of another one.
+      const isThere = r.prepare('SELECT 1 AS n FROM push_tokens WHERE token = ? AND run_id = ?');
+      if (isThere.get([f.token, f.runId]) === undefined) return null;
+      const run = r.prepare('SELECT thread_id, state, needs, ended_at FROM runs WHERE id = ?').get([f.runId]);
       if (run === undefined || isHeld(r, f.deviceId)) return null;
+      // The engine keeps the end across a restart. Never retry an expired address, even if Apple is back.
+      const ended = run['ended_at'];
+      if (typeof ended === 'number' && this.#h().clock.now() - ended >= FAREWELL_MS) return null;
       if (!new Visibility(r, f.deviceId).thread(String(run['thread_id']))) return null;
       const steps = r
         .prepare("SELECT count(*) AS n FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done'")
@@ -147,6 +162,7 @@ export class Activities {
     const stand = this.#stand(f);
     if (stand === null) return this.#forget(f);
     const now = this.#h().clock.now();
+    if (now - f.since >= LONGEST_MS + FAREWELL_MS) return this.#forget(f);
     const last = this.#told.get(f.token);
     const isOver = !GOES_ON.has(stand.state) || now - f.since >= LONGEST_MS;
     const isDue =
@@ -156,9 +172,21 @@ export class Activities {
       now - last.at >= ALIVE_MS;
     if (!isOver && !isDue) return;
     const answer = await this.#send(f, stand, isOver, now);
-    if (answer === null || answer.was === 'again' || answer.was === 'cancelled') return;
+    if (answer === null || answer.was === 'again' || answer.was === 'cancelled') {
+      // Without a key or a way to Apple the last word stays unsaid. The address does not wait for that (rule 44): the
+      // phone says by itself that what it shows is old, and its system takes it away.
+      if (isOver && this.#open && this.#hasWaited(f, now)) this.#forget(f);
+      return;
+    }
     if (isOver || answer.was === 'gone' || answer.was === 'refused') this.#forget(f);
     else this.#told.set(f.token, { ...stand, at: now });
+  }
+
+  /** Also bound the retries of a run without a recorded end, or one still running at the system limit. */
+  #hasWaited(f: Followed, now: number): boolean {
+    const since = this.#over.get(f.token) ?? now;
+    this.#over.set(f.token, since);
+    return now - since >= FAREWELL_MS;
   }
 
   /** Null: there is no key yet. The next round tries again. */
@@ -175,7 +203,8 @@ export class Activities {
     const answer = await this.#apns
       .send({
         ...{ environment: f.environment, token: f.token, topic: f.topic, id: randomUUID() },
-        ...{ type: 'liveactivity', isQuiet: !isUrgent, expiresAt: now + STALE_MS, payload: { aps } },
+        ...{ type: 'liveactivity', isQuiet: !isUrgent, payload: { aps } },
+        expiresAt: now + (isOver ? LAST_WORD_MS : STALE_MS),
       })
       .catch(() => null);
     // Not the address, which names the phone at Apple.
@@ -186,6 +215,7 @@ export class Activities {
 
   #forget(f: Followed): void {
     this.#told.delete(f.token);
+    this.#over.delete(f.token);
     this.#h().store.tx((t) =>
       t
         .prepare("DELETE FROM push_tokens WHERE token = ? AND kind = 'live_activity' AND run_id = ?")

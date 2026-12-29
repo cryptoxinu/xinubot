@@ -7,6 +7,7 @@ const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
+const MAKES = 'Make and change pictures with an image model when you ask for one, with your own key';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
@@ -40,6 +41,8 @@ const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
+const CALLS =
+  'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -108,6 +111,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
+  'pictures.make': MAKES,
+  'pictures.change': MAKES,
   'docs.edit_online': ONLINE,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
@@ -170,10 +175,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
+  'memory.risk': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'vault.find': 'See the names of what is in your vault, never a value',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -196,6 +203,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.ask': FORMS,
   'errands.status': FORMS,
   'errands.close': FORMS,
+  'calls.propose': CALLS,
+  'calls.status': CALLS,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,
@@ -233,6 +242,8 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault:
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
+  'vault.use':
+    'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',

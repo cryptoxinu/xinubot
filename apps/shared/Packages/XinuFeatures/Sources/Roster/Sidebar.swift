@@ -42,12 +42,12 @@ struct Sidebar: View {
             UnreadHead(isEmpty: unread.isEmpty) { desk.toggleUnread() }
             rows(unread)
           } else {
-            if !model.pinned.isEmpty { pins }
+            if !model.pinned.isEmpty || desk.dragged != nil { pins }
             if let kept {
               KeptSideRows(
                 model: kept, views: kept.onHome, roster: model, stage: stage, desk: desk)
             }
-            rows(model.others)
+            rows(model.others, isOrdered: true)
           }
         }
         .padding(.bottom, Space.l)
@@ -67,6 +67,8 @@ struct Sidebar: View {
         if desk.isSearching { await SystemsModel(bot: nil, stage: stage).load() }
       }
       .accessibilityIdentifier("roster")
+      // While something is dragged no pointer is told of, so then that is over.
+      .onContinuousHover { _ in if desk.dragged != nil { desk.dragged = nil } }
       notes.padding(.horizontal, Space.s)
       foot
     }
@@ -176,19 +178,26 @@ struct Sidebar: View {
         }
         .buttonStyle(HoverStyle(.pin, isOpen: isOpen))
         .contextMenu { menu(entry) }
+        .modifier(BotTarget(entry: entry, model: model, desk: desk, isOrdered: true))
         .help(model.line(entry).words)
         .botLabel(entry, state: state, line: model.line(entry), time: nil)
         .accessibilityAddTraits(isOpen ? .isSelected : [])
       }
       // One or two pinned bots stay as wide as three would make them.
-      ForEach(model.pinned.count..<RosterModel.large, id: \.self) { _ in
-        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+      ForEach(model.pinned.count..<RosterModel.large, id: \.self) { place in
+        if place == model.pinned.count, takesPin {
+          PinPlace(desk: desk)
+        } else {
+          Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+        }
       }
     }
     .padding(.horizontal, Space.ten).padding(.top, Space.xs).padding(.bottom, Space.s)
   }
 
-  private func rows(_ entries: [RosterModel.Entry]) -> some View {
+  private var takesPin: Bool { desk.dragged.map { !model.pins.contains($0) } ?? false }
+
+  private func rows(_ entries: [RosterModel.Entry], isOrdered: Bool = false) -> some View {
     ForEach(entries) { entry in
       let state = model.state(entry)
       let line = model.line(entry)
@@ -204,6 +213,7 @@ struct Sidebar: View {
       .buttonStyle(HoverStyle(.row, isOpen: isOpen))
       .padding(.horizontal, Space.s)
       .contextMenu { menu(entry) }
+      .modifier(BotTarget(entry: entry, model: model, desk: desk, isOrdered: isOrdered))
       .botLabel(entry, state: state, line: line, time: time)
       .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
@@ -218,6 +228,12 @@ struct Sidebar: View {
     let isHidden = model.hidden.contains(entry)
     Button(entry.isPinned ? "Unpin" : "Pin", systemImage: entry.isPinned ? "pin.slash" : "pin") {
       Task { await model.pin(entry.id, !entry.isPinned) }
+    }
+    if entry.isPinned {
+      Button("Move up", systemImage: "arrow.up") { Task { await model.move(entry.id, -1) } }
+        .disabled(model.neighbour(of: entry.id, -1) == nil)
+      Button("Move down", systemImage: "arrow.down") { Task { await model.move(entry.id, 1) } }
+        .disabled(model.neighbour(of: entry.id, 1) == nil)
     }
     Button(isHidden ? "Show" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
       Task { await model.hide(entry.id, !isHidden) }

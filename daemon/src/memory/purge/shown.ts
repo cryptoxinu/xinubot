@@ -256,6 +256,9 @@ const RULES = {
   ern_: byThread('SELECT thread_id AS id FROM errands WHERE id = ?'),
   // `erl:<errand>:<rev>:<field>`
   'erl:': byThread("SELECT thread_id AS id FROM errands WHERE id = substr(?1, 1, instr(?1, ':') - 1)"),
+  'cll:': byThread('SELECT thread_id AS id FROM calls WHERE action_id = ?'),
+  // Under which name and number the owner is reached, for all calls.
+  'clb:': SHARED,
   vw_: byView,
   'vwr:': byView,
   'vws:': byView,
@@ -316,6 +319,8 @@ const RULES = {
   'vlv:': byItem,
   'vlt:': bySource,
   'vlf:': bySource,
+  // Where an item was used, by the work that used it.
+  'vlu:': byRun('SELECT run_id AS id FROM vault_uses WHERE id = ?'),
 
   // Files, and what was made of them.
   dfl_: DOCUMENT,
@@ -323,6 +328,7 @@ const RULES = {
   fjb_: byThread('SELECT thread_id AS id FROM file_jobs WHERE id = ?'),
   fpk_: byThread('SELECT thread_id AS id FROM find_picks WHERE id = ?'),
   pic_: PICTURE,
+  mpc_: byThread('SELECT thread_id AS id FROM made_pictures WHERE id = ?'),
   'pnt:': { rule: (x, key) => x.picture(key.split(':')[0] ?? '') },
 
   // Systems.

@@ -10,6 +10,7 @@ import type {
   DeviceRecord,
   HealthComponent,
   HealthResult,
+  HouseFrame,
   HouseNow,
   Json,
   JsonObject,
@@ -27,6 +28,7 @@ import type {
   SetupRow,
   SignedAuthority,
   SignedPairing,
+  VaultWrap,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
@@ -186,6 +188,8 @@ export interface DecisionPort {
       grant?: SignedAuthority;
       /** Of `always`: the everyday mandate with the new term (R-162). */
       selection?: MandateSelection;
+      /** The key of the item that the action uses, for the offer on its card (R-672). */
+      vaultWrap?: VaultWrap;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -363,6 +367,13 @@ export interface HealthParts {
   components(): HealthComponent[];
   dates(): DateRow[];
 }
+/** One uninterrupted stretch in the foreground, on one socket. */
+export interface LookScreen {
+  id: string;
+  signal: AbortSignal;
+  show(frame: HouseFrame): void;
+}
+
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
@@ -370,6 +381,7 @@ export interface DeltaSink {
   restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
+  lookScreen(deviceId: string): LookScreen | undefined;
 }
 
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */

@@ -4,7 +4,15 @@ import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 import { chip, visibleBlocks } from '../vault/chip.ts';
-import { showsStandIn, showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
+import { isReminder } from '../vault/restore.ts';
+import {
+  removedTalks,
+  showsNoted,
+  showsStandIn,
+  showsVault,
+  showsVaultEvent,
+  vaultTalk,
+} from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,6 +43,9 @@ export class Visibility {
   readonly #r: Reader;
   readonly #deviceId: string;
   #all: boolean | null = null;
+  /** Where a version came from. A replay of many saves asks it of the same few again and again. */
+  readonly #talks = new Map<string, string | null>();
+  #removed: ReadonlyMap<string, string> | null = null;
 
   constructor(r: Reader, deviceId: string) {
     this.#r = r;
@@ -64,11 +75,7 @@ export class Visibility {
 
   /** Project the stored copy for this reader only. Undo still needs the original ranges on disk. */
   cardForDevice(card: CardRecord): CardRecord {
-    if (
-      card.kind === 'notice' &&
-      (card.body.code === 'vault_were_always' || card.body.code === 'vault_new_value') &&
-      card.body.chips !== undefined
-    ) {
+    if (card.kind === 'notice' && isReminder(card.body.code) && card.body.chips !== undefined) {
       // Reminder events name items, not versions. A shared version today cannot vouch for an old label.
       const chips = card.body.chips.flatMap(({ item }) => {
         if (!this.vault(item)) return [];
@@ -146,7 +153,13 @@ export class Visibility {
 
   /** The version in force for a snapshot, or the version named by a save. */
   vault(item: string, version?: number): boolean {
-    return showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id));
+    const key = `${item} ${version ?? ''}`;
+    let talk = this.#talks.get(key);
+    if (talk === undefined) {
+      talk = vaultTalk(this.#r, item, version);
+      this.#talks.set(key, talk);
+    }
+    return showsVault(talk, (id) => this.thread(id));
   }
 
   standIn(item: string, source: string): boolean {
@@ -180,6 +193,23 @@ export class Visibility {
       return showsAutomationLimit(this.#r, bot, slug, this.#deviceId);
     const mandate = /(?:^|:)(mnd_[^:]+)/.exec(scope)?.[1];
     return mandate === undefined || this.mandate(mandate);
+  }
+
+  /**
+   * A row of the audit log. One about something in the vault is for the devices that see it, and once it is removed for
+   * those that saw it last. The others learn how many such things there are, and no more (R-691).
+   */
+  audit({ kind, body }: { kind: string; body: Json }): boolean {
+    if (!this.object(body)) return false;
+    if (!isObject(body) || (kind !== 'vault' && kind !== 'purge')) return true;
+    const items = Array.isArray(body['items']) ? body['items'] : [body['item']];
+    return items.every((x) => typeof x !== 'string' || this.vault(x) || this.#sawLast(x));
+  }
+  #sawLast(item: string): boolean {
+    if (chip(this.#r, item) !== null) return false;
+    this.#removed ??= removedTalks(this.#r);
+    const talk = this.#removed.get(item);
+    return talk !== undefined && showsNoted(this.#r, talk, (id) => this.thread(id));
   }
 
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
@@ -216,8 +246,7 @@ export class Visibility {
       const item = idIn(e.payload['chip'], 'item');
       const version = e.payload['version'];
       if (item === null || typeof version !== 'number' || !this.vault(item, version)) return false;
-      if (!showsVaultEvent(this.#r, e.seq, item, version, e.payload['how'], (id) => this.thread(id)))
-        return false;
+      if (!showsVaultEvent(this.#r, e.seq, (id) => this.thread(id))) return false;
     }
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
     if (this.all) return true;

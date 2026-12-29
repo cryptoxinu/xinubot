@@ -21,15 +21,18 @@ enum TalkWords {
     rate == 1 ? "normal" : "\(rate.formatted(.number.precision(.fractionLength(0...2))))×"
   }
 
+  static func speed(_ rate: Double) -> String { "\(self.rate(rate)) speed" }
+
   static func failure(_ failure: TalkFailure) -> String {
     switch failure {
     case .microphoneDenied: "Xinu Bot may not use the microphone. You can allow it in Settings."
     case .modelMissing: "This \(device) cannot turn speech into text by itself. You can type."
     case .languageUnsupported: "This \(device) does not understand your language yet. You can type."
-    case .interrupted: "Listening stopped. Your words are in the field."
+    case .interrupted: "Listening stopped before you were done."
     case .noSpeech: "I did not hear anything"
     case .tooLong: "Five minutes is the most at once. Your words are in the field."
     case .audioUnavailable: "The microphone is not available right now"
+    case .unfinished: "I may have missed the end. Look at your words before you send them."
     }
   }
 
@@ -39,6 +42,7 @@ enum TalkWords {
     case .notStopped: "Not stopped: no connection"
     case .downloaded: "It is here. You can talk now."
     case .downloadFailed: "The download did not work. Try again later."
+    case .allowed: "You can talk now."
     case .noVoice: "There is no voice for your language on this \(device)."
     }
   }
@@ -46,10 +50,21 @@ enum TalkWords {
   static let whyMicrophone =
     "Your words become text on this \(Compat.deviceWord). The sound never leaves it."
   static let inCall = "Not available during a call"
+  static let moment = "One moment"
   static let listening = "Listening"
   static let reading = "Reading aloud"
   static let leaving = "Goes in a moment"
   static let readAloud = "Read answers aloud when you speak to me?"
+
+  static func worn(_ device: String) -> String {
+    "Do you wear “\(device)”? I cannot tell headphones from a loudspeaker here."
+  }
+  static func isWorn(_ worn: Bool) -> String { worn ? "on my ears" : "a loudspeaker" }
+  static let isUnsaid = "not known yet"
+  static let overBluetooth =
+    "Over Bluetooth I read aloud only on a device that you have said you wear."
+
+  static let inEnglish = "I understand “Stop” and spoken settings only in English for now."
 
   static func download(_ language: String, bytes: Int64?) -> String {
     let size = bytes.map { " (\($0.formatted(.byteCount(style: .file))))" } ?? ""

@@ -222,6 +222,27 @@ enum VaultWords {
       + plain(sentence(item.kind, wish, all: true, name: name))
   }
 
+  // MARK: What only one device sees (R-691)
+
+  static let savedElsewhere =
+    "It belongs to something that only another of your devices can show. You find it in the vault there."
+  static let savedUnseen =
+    "It belongs to something that none of your devices can show now. The vault can show it on all of them again, with one \(Compat.isPhone ? "Face ID" : "Touch ID")."
+  /// Nobody could count what goes out of sight. The device may go all the same.
+  static func notCounted(on device: String) -> String {
+    "It is not known now whether something in your vault can be seen only on \(device). What is in the vault stays saved, and the vault then says how many things none of your devices shows."
+  }
+  static func onlyThere(_ count: Int) -> String { only(count, on: "that device") }
+  static func onlyHere(_ count: Int) -> String { only(count, on: "this \(Compat.deviceWord)") }
+  private static func only(_ count: Int, on device: String) -> String {
+    "\(count == 1 ? "One thing" : "\(count) things") in your vault can be seen only on \(device)"
+  }
+  static func afterRemoval(_ count: Int) -> String {
+    let them = count == 1 ? "it" : "them"
+    return
+      "Once the device is removed, no other shows \(them). \(count == 1 ? "It stays" : "They stay") saved, and you can show \(them) on your other devices from the vault."
+  }
+
   static func plain(_ parts: [Part]) -> String { parts.map(\.text).joined(separator: " ") }
 
   static func bots(_ wish: VaultWish, _ name: (Slug) -> String) -> String {
@@ -256,8 +277,17 @@ enum VaultWords {
     case .site(let site): address(site.origin)
     case .person(let person): person.handle
     case .service(let service): address(service.origin)
-    case .command(let command): command.prefix.joined(separator: " ")
+    case .command(let command): self.command(command)
     }
+  }
+
+  /// With where it starts and how many folders it may read, for "Always" holds for these alone.
+  private static func command(_ place: CommandPlace) -> String {
+    let folders = place.folders?.count ?? 0
+    return [
+      place.prefix.joined(separator: " "), place.cwd.map { "in \($0)" },
+      folders == 0 ? nil : "with \(folders) \(folders == 1 ? "folder" : "folders")",
+    ].compactMap(\.self).joined(separator: " ")
   }
 
   private static func address(_ origin: String) -> String {
@@ -371,7 +401,14 @@ enum VaultWords {
   // MARK: What bots did
 
   static func use(_ item: VaultItem, now: Date) -> String {
-    guard let last = item.lastUse else { return "No bot has used this." }
+    guard let last = item.lastUse else {
+      // Where it was is not said here: another device has the talk, or it was purged.
+      return switch item.uses {
+      case 0: "No bot has used this."
+      case 1: "Used once."
+      default: "Used \(item.uses) times."
+      }
+    }
     let when = VaultWords.when(last.at, now: now)
     return item.uses == 1
       ? "Used once, at \(last.place) \(when)."
@@ -387,6 +424,7 @@ enum VaultWords {
     return switch use.end {
     case .notPaid: "Not paid"
     case .failed: "Did not work"
+    case .notKnown: "Not known"
     case .pending: amount.map { "\($0), pending" } ?? "Pending"
     case .done, .unknown: amount ?? "Done"
     }

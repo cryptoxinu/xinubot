@@ -48,6 +48,7 @@ import { putAwayAgain } from './put-away.ts';
 import { RECIPE_FORM } from './recipe.ts';
 import { RightsChange } from './rights-change.ts';
 import { Roster } from './roster.ts';
+import { requireRoom } from './rules-text.ts';
 import { seed } from './seed.ts';
 import { SpaceContexts } from './space-context.ts';
 import { readProviders, readSharing } from './space-files.ts';
@@ -170,6 +171,11 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
 
   home.addCheck('**', (path, text, inForce) => {
     requireNoValue(redactor(), path, text, inForce);
+    return { ok: true };
+  });
+  home.addCheck('bots/*/corrections.md', (path, text, inForce, verb) => {
+    // What was there before comes back whole, also a list from before there was a limit.
+    if (verb !== 'revert') requireRoom(path, text, inForce ?? '');
     return { ok: true };
   });
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));

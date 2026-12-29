@@ -55,6 +55,7 @@ const TEXTS: readonly Texts[] = [
     ...{ ...OF_DRAFT, join: 'JOIN drafts d ON d.id = x.id' },
   },
   { table: 'style_events', columns: ['x.diff', 'x.recipients', 'x.lint'], ...OF_DRAFT },
+  { table: 'made_pictures', columns: ['x.prompt'], at: 'x.created_at', thread: 'x.thread_id' },
   // Its name is written again whenever the file is read.
   { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
   // What a job says of its files is written when it ends.

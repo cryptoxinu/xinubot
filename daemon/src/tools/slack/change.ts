@@ -4,7 +4,6 @@ import type { Account } from '../../connections/types.ts';
 import { accessOf } from '../../connectors/slack/access.ts';
 import { SlackRefused, isRefusal } from '../../connectors/slack/api.ts';
 import { type Conversation, slackRow } from '../../connectors/slack/index.ts';
-import { atOf } from '../../connectors/slack/types.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied, type LookedUp } from '../../engine/types.ts';
@@ -24,43 +23,26 @@ export interface ChangeArgs {
   ts: string;
   emoji?: string;
 }
-/** So long after it was posted it can be taken back. Later others have read it and answered. */
-const LONGEST_MS = 60 * 60_000;
 
-/** When a bot posted this message with a yes of the owner. Null: it is not one of ours. */
-function postedAt(r: Reader, account: string, { channelId, ts }: ChangeArgs): number | null {
+/** Whether a bot posted this message with a yes of the owner. How long ago is no matter: Slack says when it is too late. */
+function mustBeOurs(r: Reader, account: string, { channelId, ts }: ChangeArgs): void {
   const row = r
     .prepare(
-      `SELECT receipt ->> '$.at' AS at FROM actions
+      `SELECT 1 AS n FROM actions
        WHERE tool = 'draft_message' AND operation = 'send' AND state = 'confirmed' AND account = ?
-         AND target ->> '$.conversation' = ? AND receipt ->> '$.ref.ts' = ? ORDER BY created_at DESC LIMIT 1`,
+         AND target ->> '$.conversation' = ? AND receipt ->> '$.ref.ts' = ? LIMIT 1`,
     )
     .get([account, channelId, ts]);
-  // The receipt of a post that was looked for has the time at which it was found, and Slack has that of the post.
-  return row === undefined ? null : Math.min(Number(row['at']), atOf(ts));
-}
-function mustBeOurs(r: Reader, account: string, a: ChangeArgs, now: number): void {
-  const at = postedAt(r, account, a);
-  if (at === null)
+  if (row === undefined)
     throw new XinuError('policy_blocked', 'only a message that a bot has posted here can be taken back');
-  if (now - at > LONGEST_MS)
-    throw new XinuError(
-      'policy_blocked',
-      'it was posted more than an hour ago, so the owner takes it back in Slack',
-    );
 }
 /** The same is asked before the owner is, and again right before it is done. */
-function mustBeAllowed(p: SlackToolParts, account: string, op: ChangeOp, a: ChangeArgs, now: number): void {
+function mustBeAllowed(p: SlackToolParts, account: string, op: ChangeOp, a: ChangeArgs): void {
   p.store().readTx((r) => {
-    const access = accessOf(r, slackRow(r, account), a.channelId);
-    if (access === 'none')
+    // Where the owner has not posted yet the policy asks them, as for each of these, and nothing is opened by it.
+    if (accessOf(r, slackRow(r, account), a.channelId) === 'none')
       throw new XinuError('policy_blocked', 'the owner has closed this conversation to bots');
-    if (op === 'delete_own') mustBeOurs(r, account, a, now);
-    else if (access !== 'write')
-      throw new XinuError(
-        'policy_blocked',
-        'bots may not write in this conversation until the owner has sent a first message there',
-      );
+    if (op === 'delete_own') mustBeOurs(r, account, a);
   });
 }
 
@@ -73,7 +55,7 @@ export async function changeFacts(
 ): Promise<ActionFacts> {
   const account = oneAccount(p, a.account, ctx);
   if (account === null) throw new XinuError('not_found', 'no Slack account is connected in this space');
-  mustBeAllowed(p, account.id, op, a, ctx.clock.now());
+  mustBeAllowed(p, account.id, op, a);
   if (stateOf(account).use !== 'read_write')
     throw new Unlogged(
       'needs_sign_in',
@@ -126,6 +108,7 @@ export async function change(
   const account = oneAccount(p, a.account, ctx);
   if (account === null) throw new EffectNotApplied('no Slack account is connected in this space');
   const { id } = account;
+  const labels: Labels = { ...labelsOf(ctx.space, [sourceRef(id, a.channelId)]), untrusted: false };
   let isThereAlready = false;
   try {
     // Not through `at`, which would ask a second time after a new sign-in: a change is asked for once.
@@ -139,7 +122,7 @@ export async function change(
             ? { channel: a.channelId, timestamp: a.ts, name: a.emoji ?? '' }
             : { channel: a.channelId, ts: a.ts },
           () => {
-            mustBeAllowed(p, id, op, a, ctx.clock.now());
+            mustBeAllowed(p, id, op, a);
           },
         ),
       underOf(p, account, ctx),
@@ -148,12 +131,13 @@ export async function change(
     isThereAlready = op === 'react' && e instanceof SlackRefused && e.error === 'already_reacted';
     if (!isThereAlready) {
       if (!isRefusal(e) && !(e instanceof XinuError && e.code === 'policy_blocked')) throw e;
-      const why = e instanceof XinuError ? e.message : 'Slack was not reached';
-      throw e instanceof EffectNotApplied ? e : Object.assign(new EffectNotApplied(why), { cause: e });
+      if (e instanceof EffectNotApplied) throw e;
+      // It is known that nothing was done, and the owner who ordered it is to hear why.
+      const text = `${e instanceof XinuError ? e.message : 'Slack was not reached'}; nothing was done`;
+      return { content: [{ type: 'text', text }], origin: 'system', labels, isError: true, applied: false };
     }
   }
   const facts = op === 'react' ? { reacted: a.emoji ?? '' } : { deleted: a.ts };
-  const labels: Labels = { ...labelsOf(ctx.space, [sourceRef(id, a.channelId)]), untrusted: false };
   return {
     content: [
       {

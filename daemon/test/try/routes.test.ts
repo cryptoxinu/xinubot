@@ -55,6 +55,7 @@ const CLOSED: readonly string[] = [
     'POST /vault/items/{id}/use',
     'POST /vault/items/{id}/edge',
     'POST /vault/items/{id}/forget',
+    'POST /vault/throw-away',
     'POST /vault/save',
     'GET /vault/items',
     'GET /vault/items/{id}',
@@ -66,6 +67,7 @@ const CLOSED: readonly string[] = [
     'POST /vault/ask',
     'POST /vault/device',
     'POST /vault/rekey',
+    'POST /vault/show',
     'GET /vault/locks',
     'POST /vault/locks',
     'POST /secrets/vault',
@@ -78,6 +80,8 @@ const CLOSED: readonly string[] = [
     'POST /secrets/stage/{stageId}/{field}',
     'DELETE /secrets/stage/{stageId}',
     'POST /accounts/{id}/fill',
+    'POST /accounts/{id}/code-source',
+    'DELETE /accounts/{id}/code-source',
   ],
   // The real installation, its files and its pause.
   ...[
@@ -132,6 +136,7 @@ const CLOSED: readonly string[] = [
   // The house and the computers.
   ...[
     'GET /errands',
+    'POST /calls/{id}/sign',
     'GET /computers',
     'POST /computers/{id}/start',
     'POST /computers/{id}/stop',
@@ -148,9 +153,16 @@ const CLOSED: readonly string[] = [
     'POST /house/scenes',
     'POST /house/remove',
     'POST /house/parts/{id}/no-heat',
+    'POST /house/act/signed',
+    'POST /house/parts/{id}/choice',
+    'POST /house/parts/{id}/camera',
+    'POST /house/look',
+    'POST /house/look/{id}/open',
+    'DELETE /house/look/{id}',
     'PATCH /house/parts/{id}',
     'PATCH /house/rooms/{id}',
     'PATCH /house/groups/{id}',
+    'DELETE /house/groups/{id}',
     'PATCH /house/candidates/{id}',
   ],
 ];

@@ -25,8 +25,16 @@ async function runPlain(
   try {
     const env = { ...job.env, PATH: `${job.env['PATH'] ?? ''}:${dirname(process.execPath)}` };
     const child = spawn('/bin/bash', ['--noprofile', '--norc', job.commandFile], {
-      ...{ cwd: job.cwd, env, signal, timeout: job.limits.timeoutMs, stdio: ['ignore', file, 'ignore'] },
+      ...{
+        cwd: job.cwd,
+        env,
+        signal,
+        timeout: job.limits.timeoutMs,
+        stdio: [job.input === undefined ? 'ignore' : 'pipe', file, 'ignore'],
+      },
     });
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(job.input);
     const [exitCode] = (await once(child, 'close')) as [number | null];
     const durationMs = performance.now() - began;
     return {

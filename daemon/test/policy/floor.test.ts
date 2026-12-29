@@ -28,6 +28,7 @@ test('policy.floor', async (t) => {
     ['new_bot', 'floor.new_bot'],
     ['enable_script', 'floor.enable_script'],
     ['install_extension', 'floor.install_extension'],
+    ['install', 'floor.install'],
     ['bulk_trash', 'floor.bulk_trash'],
     ['permanent_delete', 'floor.permanent_delete'],
     ['lint_failed_twice', 'floor.lint_failed_twice'],

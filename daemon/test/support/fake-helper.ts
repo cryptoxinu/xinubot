@@ -20,7 +20,7 @@ import {
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from './folder-destination.ts';
 import { HostMemory } from './host-memory.ts';
 import { XinuError } from '../../src/errors.ts';
 import { FakeStage, StageRefusal } from './fake-stage.ts';
@@ -122,6 +122,8 @@ export class FakeHelper {
   freeDisk = 100_000_000_000;
   /** What is free on the whole start disk, where the data has a volume of its own. Undefined: it has none. */
   freeOutside: number | undefined;
+  /** What the disk holds that both speak of. Undefined: it is not said, and nobody is told early that it fills up. */
+  diskSize: number | undefined;
   /** How the volume of the data is, on a Mac where the setup made one. */
   volume: 'open' | 'locked' | 'missing' | 'wrong' | undefined;
   /** How the Mac is set. As a rule everything is as it has to be, on a Mac without a battery. */
@@ -309,6 +311,16 @@ export class FakeHelper {
         return this.vault.rekey((p as unknown as HelperParams['vault.rekey']).owner) as unknown as Json;
       if (method === 'vault.choose')
         return this.vault.choose(p as unknown as HelperParams['vault.choose']) as unknown as Json;
+      const { releases } = this.vault;
+      if (method === 'vault.offer')
+        return releases.offer(p as unknown as HelperParams['vault.offer']) as unknown as Json;
+      if (method === 'vault.release')
+        return releases.release(p as unknown as HelperParams['vault.release']) as unknown as Json;
+      if (method === 'vault.code')
+        return releases.code(p as unknown as HelperParams['vault.code']) as unknown as Json;
+      if (method === 'vault.scrub')
+        return releases.scrub(p as unknown as HelperParams['vault.scrub']) as unknown as Json;
+      if (method === 'vault.run_end') return releases.end(str((p as JsonObject)['run']));
       if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));
     } catch (e) {
       if (e instanceof VaultRefusal) throw new Refusal(e.code, e.message);
@@ -509,6 +521,7 @@ export class FakeHelper {
       ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: this.freeDisk },
       ...(this.macMemory === undefined ? {} : { memory: { ...this.macMemory } }),
       ...(this.freeOutside === undefined ? {} : { freeOutsideBytes: this.freeOutside }),
+      ...(this.diskSize === undefined ? {} : { diskBytes: this.diskSize }),
       ...(this.volume === undefined ? {} : { volume: this.volume }),
     };
   }

@@ -72,7 +72,7 @@ export const systems: Part = {
     const [keep] = w.d.rows(
       "SELECT id FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'system_keep'",
     );
-    assert.ok(keep, `nothing asks whether it is kept: ${w.shown()}`);
+    assert.ok(keep, `nothing asks whether it is kept: ${w.shown().slice(-2500)}`);
     await phone.answer(String(keep['id']), { action: 'other' });
     await starts(w);
     await phone.change('POST', `${AT}/state`, { state: 'pause' });

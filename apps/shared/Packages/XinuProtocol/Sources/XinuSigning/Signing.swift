@@ -167,15 +167,21 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, rollback, restart, device, mandate, takeover, export
+  case release, rollback, restart, device, mandate, takeover, export, call
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
+  case houseAct = "house_act"
+  case houseChoice = "house_choice"
+  case houseCamera = "house_camera"
+  case houseCameraSound = "house_camera_sound"
   case vaultSetup = "vault_setup"
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"
   case vaultRekey = "vault_rekey"
+  case vaultShow = "vault_show"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
+  case codeSource = "code_source"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

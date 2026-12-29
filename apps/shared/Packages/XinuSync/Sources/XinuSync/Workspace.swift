@@ -84,6 +84,9 @@ public final class Workspace {
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
 
+  /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
+  @ObservationIgnored var openSignIn: String?
+
   @ObservationIgnored public let now: @Sendable () -> Date
   /// `VaultSetUp.isOn`, except in tests and the demo.
   @ObservationIgnored public let setsUpVault: Bool
@@ -104,8 +107,10 @@ public final class Workspace {
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
+  /// Called on each connection, also after a snapshot, for which the link never says that it was away.
+  @ObservationIgnored public var onLive: (@MainActor @Sendable () async -> Void)?
   /// It never opens again. What was on its way to it may still arrive.
-  @ObservationIgnored private var isClosed = false
+  @ObservationIgnored private(set) var isClosed = false
   /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
   public var isOver: Bool { isClosed }
   /// Whether the system lets the app show notices.
@@ -237,6 +242,7 @@ public final class Workspace {
       // Also after a hole or a snapshot, for which the link never says that it was away.
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
+      await engine.whenLive { [weak self] in await self?.onLive?() }
       if let secret {
         await engine.whenLive { [weak engine] in
           guard let engine else { return }
@@ -365,10 +371,14 @@ public final class Workspace {
 
   func close() async {
     isClosed = true
+    onLive = nil
     for task in watching { task.cancel() }
+    // What is shown of the vault goes at once, and waits for no answer.
+    secrets.close()
+    // The page of a site waits for a login that this device will not type any more.
+    if let openSignIn { await dropSignIn(openSignIn) }
     connection.close()
     idling?.cancel()
-    secrets.close()
     earlier?.close()
     registering?.cancel()
     await engine.stop()
@@ -600,6 +610,12 @@ public final class Workspace {
           "environment": .string(environment), "topic": .string(topic),
           "pushKey": .string(key.publicKey),
         ]))
+  }
+
+  /// "Stop following". It is kept here until the Mac has heard it, so it goes also after a lost connection.
+  public func unfollow(token: String) async throws {
+    try await outbox.enqueue(
+      Mutation(kind: .other, route: "POST /push/unfollow", body: ["token": .string(token)]))
   }
 
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
@@ -1169,6 +1185,33 @@ public final class Workspace {
         expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
   }
 
+  /// One use of an item of the vault, and `always` for the uses after it, under one Face ID. The signed yes goes the way of
+  /// every other. False: the yes is on its way, and "Always" did not take.
+  public func allowUse(
+    _ approval: VerifiedApproval, always: VaultWish?, despite: Bool = false, reason: String,
+    thread: ThreadId?, card: CardId?, ifStill isAsked: StillAsked = { true }
+  ) async throws -> Bool {
+    let gate = try await gate()
+    let use = try await secrets.allow(approval, always: always, reason: reason)
+    let authority = try gate.allow(approval, despite: despite, with: use.gesture)
+    var choice: OwnerSigned?
+    if let body = use.always { choice = try await sign(body, with: use.gesture) }
+    guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
+    try await outbox.enqueue(
+      Mutation(
+        kind: .decision, route: "POST /actions/\(approval.actionId)/decision",
+        body: [
+          "decision": .string(ApprovalDecision.once.rawValue), "authority": try json(authority),
+          "vaultWrap": try json(use.wrap),
+        ],
+        expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
+    guard let choice else { return true }
+    do {
+      try await secrets.sendChoice(use.item, ["authority": try json(choice)])
+      return true
+    } catch { return false }
+  }
+
   /// Needs no Face ID and works without a connection.
   public func deny(_ action: ActionId, expiresAt: Millis?, thread: ThreadId?, card: CardId?)
     async throws
@@ -1226,15 +1269,18 @@ public final class Workspace {
   /// soon as Xinu Host answers.
   @discardableResult
   public func submit(
-    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
+    _ body: OwnerBody, reason: String, from card: CardId? = nil,
+    ifStill isAsked: StillAsked = { true }
   ) async throws -> Bool {
-    try await submit([body], reason: reason, ifStill: isAsked)
+    try await submit([body], reason: reason, from: card, ifStill: isAsked)
   }
 
   /// Several requests under one look at the face. They go one after the other, and the first that is refused ends it.
+  /// `card`: whose button asked for them. An amount from there only raises, whatever the owner has allowed meanwhile.
   @discardableResult
   public func submit(
-    _ bodies: [OwnerBody], reason: String, ifStill isAsked: StillAsked = { true }
+    _ bodies: [OwnerBody], reason: String, from card: CardId? = nil,
+    ifStill isAsked: StillAsked = { true }
   ) async throws -> Bool {
     let epoch = try await store.link().epoch
     let filled = try bodies.map { try fill($0, epoch: epoch) }
@@ -1246,6 +1292,7 @@ public final class Workspace {
     for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
       fields["authority"] = try json(authority)
+      if case .limit = asked, let card { fields["card"] = .string(card) }
       do {
         let answer = try await now(
           Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
@@ -1266,7 +1313,20 @@ public final class Workspace {
   public func signTake(
     _ take: OwnerTakeover, reason: String, ifStill isAsked: StillAsked
   ) async throws -> OwnerSigned {
-    let filled = try fill(.takeover(take), epoch: try await store.link().epoch)
+    try await signOne(.takeover(take), reason: reason, ifStill: isAsked)
+  }
+
+  /// The signature that lets one login into one page. It goes with `fill(_:shown:at:as:)` and nowhere else.
+  public func signFill(
+    _ fill: OwnerSiteFill, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    try await signOne(.siteFill(fill), reason: reason, ifStill: isAsked)
+  }
+
+  private func signOne(
+    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    let filled = try fill(body, epoch: try await store.link().epoch)
     guard
       let signed = try await signing(
         ifStill: isAsked, { try await $0.sign([filled], reason: reason) }
@@ -1323,9 +1383,14 @@ public final class Workspace {
     case .limit: ("POST /limits/raise", [:])
     case .automation: ("POST /automations/enable", [:])
     case .resume: ("POST /resume", [:])
+    case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
+    case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
+    case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
     case .export(let export):
       (
@@ -1350,6 +1415,9 @@ public final class Workspace {
     case .vaultChoice(let choice): ("POST /vault/items/\(choice.item)/choice", [:])
     case .vaultDevice: ("POST /vault/device", [:])
     case .vaultRekey: ("POST /vault/rekey", [:])
+    case .vaultShow: ("POST /vault/show", [:])
+    // `open` signs it at the tap and sends it at once, and no sheet offers it.
+    case .houseAct: throw GateError.notOffered
     // It goes with its terms (`confirm`).
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.

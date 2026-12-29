@@ -31,7 +31,7 @@ export function isMorningNear(p: Parts, r: Reader): boolean {
 }
 
 /** The automation whose work an item tells of, and its firing: by its run, or by the card that code wrote for it. */
-function automationOf(
+export function automationOf(
   r: Reader,
   { subject }: Pick<AttentionItem, 'subject'>,
 ): (AutomationId & { occurrence: string | null }) | null {

@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import { jobEnvironment } from '../tools/shell/developer.ts';
@@ -26,6 +27,8 @@ const MEMORY_MB = 256;
 const MB = 1024 ** 2;
 const OUTPUT_BYTES = 64 * 1024;
 const LOG_CHARS = 4000;
+/** Somebody has tapped and waits. */
+const CODE_SECONDS = 5;
 const TEST_SECONDS = 120;
 /** A test has the same clock always, so that it says today what it said when it was written. */
 const TEST_NOW = Date.UTC(2026, 0, 1);
@@ -94,14 +97,45 @@ export class StepRunner {
       ...Object.fromEntries(pages.map((p) => [where[p.url] ?? '', p.text])),
     };
     const inputSha = sha256Hex(JSON.stringify(texts));
+    const ran = await this.#twice(
+      {
+        ...{
+          id: o.id,
+          files: { ...draft.files, ...texts },
+          now: input.now,
+          seed: inputSha,
+          commands: step.run,
+        },
+        ...{ seconds: step.timeoutSeconds ?? SECONDS, memoryMb: step.memoryMb ?? MEMORY_MB },
+      },
+      draft.system.pages !== undefined,
+      signal,
+    );
+    return { ...ran.found, log: ran.log, inputSha, resultSha: ran.resultSha };
+  }
+
+  /** The same for a program that is no step of a system: its input is what whoever wrote it agreed on, and no clock. */
+  async code(
+    o: { id: string; files: Readonly<Record<string, string>>; entry: string; input: Json },
+    signal: AbortSignal,
+  ): Promise<string> {
+    const text = JSON.stringify(o.input);
+    const files = { ...o.files, 'in/input.json': text };
     const work = {
-      ...{ files: { ...draft.files, ...texts }, now: input.now, seed: inputSha, commands: step.run },
-      ...{ seconds: step.timeoutSeconds ?? SECONDS, memoryMb: step.memoryMb ?? MEMORY_MB },
+      ...{ id: o.id, files, now: TEST_NOW, seed: sha256Hex(text), commands: [['node', o.entry]] },
+      ...{ seconds: CODE_SECONDS, memoryMb: MEMORY_MB / 2 },
     };
-    const hasPages = draft.system.pages !== undefined;
+    return (await this.#twice(work, false, signal)).found.raw;
+  }
+
+  async #twice(
+    work: Work,
+    hasPages: boolean,
+    signal: AbortSignal,
+  ): Promise<{ found: Written; log: string; resultSha: string }> {
     const both = await Promise.allSettled(
       ['a', 'b'].map((x) =>
-        this.#run({ ...work, id: `${o.id}-${x}` }, signal, (at) => readWritten(at, hasPages)),
+        this.#run({ ...work, id: `${work.id}-${x}` }, signal, (at) => readWritten(at, hasPages)),
       ),
     );
     const [first, second] = both.map((x) => {
@@ -115,12 +149,12 @@ export class StepRunner {
         'the same input gave two results. A step uses only its input: no path, no order that chance decides',
         ...(['not_repeatable', first.log] as const),
       );
-    return { ...first.found, log: first.log, inputSha, resultSha };
+    return { ...first, resultSha };
   }
 
   /** Runs the tests, and says how many there were. A file without a test counts for nothing. */
   async tests(
-    o: { id: string; draft: Draft; files: readonly string[] },
+    o: { id: string; draft: Pick<Draft, 'files'>; files: readonly string[] },
     signal: AbortSignal,
   ): Promise<number> {
     const { found } = await this.#run(

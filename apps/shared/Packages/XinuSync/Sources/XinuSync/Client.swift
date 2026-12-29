@@ -64,6 +64,9 @@ public final class Client {
   /// What the Mac said of the one that was opened last. It stays after its end, which is of that one alone.
   public private(set) var tryOutStatus: TryStatus?
 
+  /// Whether the owner is home, as this phone tells it. Nil on a device that stays where it is.
+  public private(set) var home: HomeDesk?
+
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let transport: Ways
@@ -126,6 +129,12 @@ public final class Client {
     self.clock = clock
     self.now = now
     self.setsUpVault = setsUpVault
+    home = platform.home.map { watch in
+      HomeDesk(watch, clock: clock, now: now) { [weak self] said in
+        guard let self else { throw CancellationError() }
+        try await tell(said)
+      }
+    }
   }
 
   public func start() async {
@@ -319,6 +328,36 @@ public final class Client {
     return store
   }
 
+  /// Whether the owner is home, which a phone says also when it is locked.
+  private func tell(_ said: HomeBook.Said) async throws {
+    let body: JSONObject = [
+      "clientOpId": .string(UUID().uuidString.lowercased()), "state": .string(said.word.rawValue),
+      "at": .integer(Int64(said.at.millis)),
+    ]
+    try await direct { let _: Done = try await $0.call("POST", "/house/presence", body) }
+  }
+
+  /// Whether this device belongs to a server at all, which can be told without opening anything.
+  var isPairedOutside: Bool { (try? identities.identity())?.isBound == true }
+
+  /// Speaks to the server without the store, which a locked phone cannot read: that is how it is when its owner leaves,
+  /// and when they touch a control on the locked screen.
+  func direct<Answer: Sendable>(
+    _ work: @MainActor (Daemon) async throws -> Answer
+  ) async throws -> Answer {
+    guard let identity = try identities.identity(), identity.isBound else {
+      throw KeyVaultError.noKeys
+    }
+    let open = present
+    let way = open?.way ?? self.way(of: identity)
+    defer { if open == nil { Task { await way.close() } } }
+    var daemon = Daemon(
+      transport: way, signer: try platform.keys.signers(identity.keys).device,
+      deviceId: identity.deviceId, daemonPub: identity.daemonPub, epoch: identity.epoch, now: now)
+    daemon.spoken.max = try await daemon.hello()
+    return try await work(daemon)
+  }
+
   /// One after the other: two that open the store at the same moment would each see half of what the other does.
   private func alone(_ work: @escaping @MainActor () async throws -> Void) async throws {
     let before = storeTurn
@@ -340,24 +379,30 @@ public final class Client {
   /// for a moment, sends what is there and closes it again. It shows nothing and asks for no face, so nothing that has
   /// to be signed can go this way.
   ///
-  /// Returns false when it could not reach the Mac in this time. Then it waits here and goes when the app is opened.
-  public func carry(_ mutation: Mutation) async throws -> Bool {
+  /// `isKept` is called once it stands in the outbox, long before it is sent. Returns false when it could not reach the
+  /// Mac in this time. Then it waits here and goes when the app is opened.
+  public func carry(
+    _ mutation: Mutation, isKept: @escaping @MainActor () -> Void = {}
+  ) async throws -> Bool {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    if let workspace = present { return try await carry(mutation, over: workspace) }
+    if let workspace = present { return try await carry(mutation, over: workspace, isKept) }
     var (wasRevoked, isSent) = (false, false)
     try await alone {
       if let workspace = self.present {
-        isSent = try await self.carry(mutation, over: workspace)
+        isSent = try await self.carry(mutation, over: workspace, isKept)
       } else {
-        (wasRevoked, isSent) = try await self.carryQuietly(mutation)
+        (wasRevoked, isSent) = try await self.carryQuietly(mutation, isKept)
       }
     }
     if wasRevoked { await wipe(revoked: true) }
     return isSent
   }
 
-  private func carry(_ mutation: Mutation, over workspace: Workspace) async throws -> Bool {
+  private func carry(
+    _ mutation: Mutation, over workspace: Workspace, _ isKept: @MainActor () -> Void
+  ) async throws -> Bool {
     let id = try await workspace.outbox.enqueue(mutation)
+    isKept()
     // In front of the owner the app itself shows what waits.
     guard isAway || resting === workspace else { return true }
     carrying += 1
@@ -380,10 +425,13 @@ public final class Client {
   }
 
   /// Also returns whether the daemon ended this pairing meanwhile.
-  private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
+  private func carryQuietly(
+    _ mutation: Mutation, _ isKept: @escaping @MainActor () -> Void
+  ) async throws -> (wasRevoked: Bool, isSent: Bool) {
     var isSent = false
     let wasRevoked = try await quietly { workspace in
       let id = try await workspace.outbox.enqueue(mutation)
+      isKept()
       await workspace.open(isInFront: false)
       isSent = await workspace.sent(id, within: Self.sendLimit)
     }
@@ -530,6 +578,7 @@ public final class Client {
         // A wipe may have begun meanwhile.
         if case .locked = self.phase {
           self.resting = workspace
+          if let stage = workspace.openSignIn { await workspace.dropSignIn(stage) }
           return await workspace.left()
         }
       }
@@ -882,6 +931,7 @@ public final class Client {
       try identities.save(.paired(identity))
     }
     await begin(identity, former: former)
+    home?.tellAnew()
   }
 
   /// The identity counts already. What is left can be done again at the next start.
@@ -941,6 +991,15 @@ public final class Client {
   }
 
   // MARK: Wipe
+
+  /// How many things in the vault can be seen on this device alone, so that the owner knows it before it goes. Without the
+  /// Mac it is not known, which is nil.
+  public func seenOnlyHere() async -> Int? {
+    guard case .open(let workspace) = phase, workspace.link.isLive, let desk = workspace.secrets,
+      let own = desk.ownDevice
+    else { return nil }
+    return await desk.seenOnly(on: own)
+  }
 
   /// "Unpair". The Mac hears it first, so that it forgets this device and where its notices went. Where it cannot be
   /// reached, or does not take it, this device goes all the same: the owner may be about to give it away.
@@ -1006,6 +1065,7 @@ public final class Client {
     let failed = steps.count { (try? $0()) == nil }
     await carrier.drop()
     await platform.alarms?.forget()
+    home?.forget()
     await removeNotices()
     guard failed == 0, (try? identities.clear()) != nil else {
       phase = .notRemoved

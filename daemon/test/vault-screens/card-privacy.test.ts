@@ -7,7 +7,7 @@ import { says, withPaired } from '../support/strangers.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
 
-test('daemon.vault_cards: legacy answers and form chips follow the device in history and exports', async (t) => {
+test('daemon.vault_cards: answers and form chips follow the device in history and exports', async (t) => {
   const { d, other, threadId } = await withPaired(t, [says('Kept.'), says('Kept.')]);
   await vaultOwner(d.phone, d.mac.vault).setUp();
   const own = await d.thread();
@@ -29,11 +29,14 @@ test('daemon.vault_cards: legacy answers and form chips follow the device in his
     const form = { itemKind: 'login' as const, fields, why: 'To sign in.', saved };
     const q = tx.putCard({ ...base, kind: 'question', body: question });
     const f = tx.putCard({ ...base, kind: 'secret_form', body: form });
-    for (const id of [q, f])
+    for (const id of [q, f]) {
       tx.prepare(
         `INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
          VALUES (?, ?, 2, 'pending', '', 5)`,
       ).run([id, item]);
+      const payload = { chip: saved, version: 2, how: 'pending' as const, cardId: id };
+      tx.append({ type: 'vault.saved', threadId, payload, vaultChipThread: own });
+    }
     tx.updateCard(q, { body: question });
     tx.updateCard(f, { body: form });
     return [q, f];

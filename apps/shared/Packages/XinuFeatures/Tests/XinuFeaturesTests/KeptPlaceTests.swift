@@ -1,84 +1,210 @@
-import Foundation
+import CoreGraphics
 import Testing
-import XinuProtocol
 
 @testable import XinuFeatures
 
-/// Older messages come in above what the owner reads: a talk of 4000 points, read at 700.
-@Suite struct KeptPlaceTests {
-  private static let before = KeptPlace.Look(y: 700, length: 4000)
-  private static let grown = KeptPlace.Look(y: 690, length: 7900)
-  private static let landed = KeptPlace.Look(y: 4600, length: 7900)
+/// What the reader sees of a list while older messages come in above. Nothing here asks how it is done.
+@MainActor @Suite struct KeptPlaceTests {
+  /// Rows of one line and of many, the same in each run.
+  private static func heights(_ seed: Int, _ count: Int = 60) -> [CGFloat] {
+    (0..<count).map { CGFloat(20 + ($0 * 7 + seed * 13) % 23 * 17) }
+  }
 
-  /// Where the scroll is asked to go at each look.
-  private func moves(
-    _ looks: [(KeptPlace.Look, oldest: MessageId)], isAtEnd: Bool = false
-  ) -> [CGFloat?] {
-    var place = KeptPlace()
-    var last = Self.before
-    _ = place.move(last, last, oldest: "m2", isAtEnd: isAtEnd)
-    return looks.map { look, oldest in
-      defer { last = look }
-      return place.move(last, look, oldest: oldest, isAtEnd: isAtEnd)
+  /// Read near the top of the first page.
+  private func talk(_ seed: Int = 1, down: CGFloat = 500) -> FakeTalk {
+    let talk = FakeTalk(FakeTalk.page(0, Self.heights(seed)))
+    talk.frame()
+    talk.frame(by: down)
+    return talk
+  }
+
+  /// One frame, in which the row that is read goes as far as the reader scrolls and no further. What was drawn nowhere
+  /// near is looked for by its name, as the screen does it a moment later.
+  private func expectStill(
+    _ talk: FakeTalk, by way: CGFloat = 0, at place: SourceLocation = #_sourceLocation,
+    _ change: () -> Void = {}
+  ) {
+    let (read, was) = (talk.read, talk.top(talk.read))
+    change()
+    talk.frame(by: way)
+    if let row = talk.inView.line.missing() {
+      talk.show(row)
+      talk.frame()
+    }
+    let off = talk.top(read) - (was - way)
+    #expect(abs(off) < 1, "\(read) is off by \(off)", sourceLocation: place)
+  }
+
+  @Test(arguments: [false, true], [0, -47, 30, -160] as [CGFloat])
+  func olderMessagesOfAnyLengthLeaveWhatIsReadInItsPlace(rowsFirst: Bool, way: CGFloat) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      for page in 1...3 {
+        expectStill(talk, by: way) {
+          talk.add(FakeTalk.page(page, Self.heights(seed * 5 + page)))
+        }
+        // On to the next page, past rows that nobody has drawn yet. No step of the reader is taken back.
+        while talk.y > 600 { expectStill(talk, by: -90) }
+      }
     }
   }
 
-  @Test func whatIsReadKeepsItsDistanceToTheEnd() {
-    let next = KeptPlace.Look(y: 4580, length: 7900)
+  @Test(arguments: [false, true])
+  func twoPagesAtOnceAreAsGoodAsOne(rowsFirst: Bool) {
+    let talk = talk()
+    talk.tellsRowsFirst = rowsFirst
+    expectStill(talk, by: -20) {
+      talk.add(FakeTalk.page(1, Self.heights(3)))
+      talk.add(FakeTalk.page(2, Self.heights(9)))
+    }
+  }
+
+  @Test func aMoveThatIsTakenInPartsArrivesAllTheSame() {
+    let talk = talk()
+    talk.most = 2500
+    expectStill(talk, by: -20) { talk.add(FakeTalk.page(1, Self.heights(4))) }
+  }
+
+  /// Whoever reads further up is left alone, however much is said meanwhile, and a page finds its place as before.
+  @Test(arguments: [false, true]) func newWordsAtTheEndMoveNothing(rowsFirst: Bool) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      for (index, height) in Self.heights(seed * 3, 24).enumerated() {
+        expectStill(talk) { talk.append([.init(id: "new \(index)", height: height)]) }
+        // Under a finger too.
+        expectStill(talk, by: index.isMultiple(of: 2) ? -40 : 40) {
+          talk.append([.init(id: "more \(index)", height: height)])
+        }
+      }
+      expectStill(talk) { talk.add(FakeTalk.page(1, Self.heights(seed + 5))) }
+      expectStill(talk) { talk.append([.init(id: "last", height: 900)]) }
+    }
+  }
+
+  /// A page of a few short rows leaves the reader near the top, and the next one comes at once. They rest on one line all
+  /// the while, so no step of theirs says that the page before is in its place.
+  @Test(arguments: [false, true], [0, 1, 2])
+  func pagesAndNewWordsMayComeTogether(rowsFirst: Bool, between: Int) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      for page in 1...5 {
+        expectStill(talk) {
+          talk.add(FakeTalk.page(page, page == 5 ? Self.heights(seed) : [40, 25, 60]))
+          talk.append([.init(id: "at once \(page)", height: 400)])
+        }
+        for index in 0..<between {
+          expectStill(talk) { talk.append([.init(id: "later \(page).\(index)", height: 900)]) }
+        }
+      }
+    }
+  }
+
+  /// Whoever asked for the page and went down again before it came. Nothing near them has to be laid out anew.
+  @Test(arguments: [false, true], [0, -47, 30] as [CGFloat])
+  func aPageMayComeWhileOneReadsFurtherDown(rowsFirst: Bool, way: CGFloat) {
+    for seed in 1...12 {
+      let talk = talk(seed, down: 3000)
+      talk.tellsRowsFirst = rowsFirst
+      for page in 1...3 {
+        expectStill(talk, by: way) {
+          talk.add(FakeTalk.page(page, page == 2 ? [40, 25, 60] : Self.heights(seed + page)))
+        }
+        expectStill(talk)
+      }
+    }
+  }
+
+  /// The first message was deleted for good. An older one of any length takes its place, or none does.
+  @Test(arguments: [false, true], [nil, 0, 40, 394] as [CGFloat?])
+  func whatTakesThePlaceOfTheFirstMessageMovesNothing(rowsFirst: Bool, height: CGFloat?) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      // Nought stands for one that is as high as the one that goes.
+      let new = height.map { $0 == 0 ? Self.heights(seed)[0] : $0 }
+      expectStill(talk) {
+        talk.drop("0.0")
+        talk.add(FakeTalk.page(1, new.map { [$0] } ?? []))
+      }
+      expectStill(talk) { talk.append([.init(id: "last", height: 300)]) }
+      expectStill(talk, by: -30)
+      expectStill(talk) { talk.add(FakeTalk.page(2, Self.heights(seed + 5))) }
+    }
+  }
+
+  /// The day above the first message goes when what was said before on that day comes in.
+  @Test func theLineOfADayIsNoRowToHoldOnTo() {
+    let day = FakeTalk.Row(id: "day", height: 30, isMoment: true)
+    let talk = FakeTalk([day] + FakeTalk.page(0, Self.heights(1)))
+    talk.frame()
+    expectStill(talk) {
+      talk.drop("day")
+      talk.add(FakeTalk.page(1, Self.heights(2)))
+    }
+  }
+
+  @Test func aRowThatTheListNoLongerLaysOutIsNotBelieved() {
+    let talk = talk()
+    talk.lingers = true
+    talk.add(FakeTalk.page(1, Self.heights(8)))
+    let read = talk.read
+    talk.frame()
+    #expect(talk.y > 2000, "it went back to \(talk.y), to \(read)")
+  }
+
+  /// Long tables can make the guess wrong by more than a window, and then the row is not drawn where the talk went.
+  @Test func aRowThatWasMissedIsFoundByItsName() {
+    let still = StillTalk(y: 440)
+    let line = KeptPlace(still)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, page: 0)
     #expect(
-      moves([(Self.grown, "m1"), (Self.landed, "m1"), (next, "m1")]) == [4600, nil, nil])
+      !line.looked(page: 0, grew: 0, room: 700, inset: 60, isHeld: true) { ["read": read] })
+    #expect(line.missing() == nil)
+    #expect(line.looked(page: 1, grew: 4000, room: 700, inset: 60, isHeld: true) { [:] })
+    #expect(still.y == 4440)
+    #expect(line.missing() == "read")
+    // It is found a good deal further down, at the top of the window.
+    still.y = 6540
+    line.heard("read", .init(top: 0, bottom: 200, at: 6600, page: 1))
+    #expect(still.y == 6440)
+    #expect(line.missing() == nil)
   }
 
-  @Test func aMoveThatWasSwallowedIsAskedForAgain() {
-    let still = KeptPlace.Look(y: 680, length: 7900)
-    #expect(moves([(Self.grown, "m1"), (still, "m1")]) == [4600, 4590])
+  @Test func whoeverWentElsewhereIsNotFetchedBack() {
+    let still = StillTalk(y: 500)
+    let line = KeptPlace(still)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 600, page: 0)
+    _ = line.looked(page: 0, grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    _ = line.looked(page: 1, grew: 4000, room: 700, inset: 0, isHeld: true) { [:] }
+    still.y = 0
+    #expect(line.missing() == nil)
+    line.heard("read", .init(top: 4600, bottom: 4800, at: 4600, page: 1))
+    #expect(still.y == 0)
   }
 
-  @Test func aMoveThatTheFingerUndidIsAskedForAgain() {
-    #expect(
-      moves([(Self.grown, "m1"), (Self.landed, "m1"), (Self.grown, "m1")]) == [4600, nil, 4600])
-  }
-
-  @Test func atTheEndTheEndStays() {
-    #expect(moves([(Self.grown, "m1")], isAtEnd: true) == [nil])
-  }
-
-  /// The lengths said 3910. The row that is being read went down by more or less than that, for the rows above it had a
-  /// guessed height until they were drawn.
-  @Test(arguments: [21, -14, 0.2] as [CGFloat])
-  func theRowThatIsReadPutsAWrongGuessRight(off: CGFloat) {
-    var place = KeptPlace()
-    _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
-    let row = KeptPlace.Row(id: "read", at: 800)
-    _ = place.move(Self.before, Self.grown, oldest: "m1", isAtEnd: false) { row }
-    let now = KeptPlace.Row(id: "read", at: 800 + 3910 + off)
-    #expect(place.correct(now) == nil, "the move by the lengths comes first")
-    _ = place.move(Self.grown, Self.landed, oldest: "m1", isAtEnd: false)
-    #expect(place.correct(KeptPlace.Row(id: "other", at: 0)) == nil)
-    let more = place.correct(now)
-    if abs(off) < 0.5 { #expect(more == nil) } else { #expect(more == off) }
-    #expect(place.correct(now) == nil, "once is enough")
-  }
-
-  /// A second page before the scroll has made up for the first one: the row is still the one that was read.
-  @Test func twoPagesAreCorrectedTogether() {
-    var place = KeptPlace()
-    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
-    _ = place.move(Self.before, Self.grown, oldest: "m2", isAtEnd: false) {
-      KeptPlace.Row(id: "read", at: 800)
+  /// The key Home, or a tap at the top of the phone, in the frame after a page came in.
+  @Test func whoeverGoesToTheTopStaysThere() {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.add(FakeTalk.page(1, Self.heights(seed + 3)))
+      talk.frame()
+      talk.frame(by: -100_000)
+      if let row = talk.inView.line.missing() { talk.show(row) }
+      talk.frame()
+      // The list measures the rows up there and shifts a little by itself.
+      #expect(talk.y < FakeTalk.room, "it stands at \(talk.y)")
     }
-    let twice = KeptPlace.Look(y: 690, length: 10_900)
-    let next = place.move(Self.grown, twice, oldest: "m1", isAtEnd: false) {
-      KeptPlace.Row(id: "far above", at: 700)
-    }
-    let both: CGFloat = 690 + 6910
-    #expect(next == both)
-    _ = place.move(
-      twice, KeptPlace.Look(y: 7600, length: 10_900), oldest: "m1", isAtEnd: false)
-    #expect(place.correct(KeptPlace.Row(id: "read", at: 800 + 6910 + 30)) == 30)
   }
 
-  @Test func newWordsAtTheEndMoveNothing() {
-    #expect(moves([(KeptPlace.Look(y: 700, length: 4300), "m2")]) == [nil])
+  @Test func atTheEndTheEndIsHeldByOthers() {
+    let talk = talk()
+    talk.isHeld = false
+    let y = talk.y
+    talk.add(FakeTalk.page(1, Self.heights(2)))
+    talk.frame()
+    #expect(talk.y == y)
   }
 }

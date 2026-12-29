@@ -55,7 +55,7 @@ test('journey.OJ75: one sentence, and then thirty mornings that say only the thr
     assert.match(card, /Rye costs 90\n\n\*\*Told you because:\*\* A price is under 100 \(Rye: 90\)/);
   assert.match(told[0] ?? '', /As of \d{4}\\?-\d\d\\?-\d\d, from example\.com\.$/);
   const results = y.runs().map((r) => r['result']);
-  assert.deepEqual([results.filter((r) => r === 'nothing').length, results.length], [27, 30]);
+  assert.deepEqual([results.filter((r) => r === 'nothing').length, results.length], [27, 30], y.failed());
   assert.equal(d.script.seen.length, requests, 'no morning asks a model');
   const view = await y.one('morning-prices');
   assert.deepEqual([view.system.health, view.system.why, view.runs.length], ['ok', 'free', 30]);
@@ -137,7 +137,7 @@ test('journey.OJ74: "be my stock picker" shows its first pick at once, and one t
     stops[0] ?? '',
     /Told you because:\*\* A share is 10 percent under .*\(AAA: 85; bought at: 1\d\d\)/,
   );
-  assert.equal(told.length, 31);
+  assert.equal(told.length, 31, y.failed());
   assert.equal(d.script.seen.length, requests, 'no morning asks a model');
   assert.equal(y.asked(), 0);
 

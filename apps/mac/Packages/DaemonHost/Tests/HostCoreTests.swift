@@ -30,6 +30,7 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
   func freeOutsideBytes() -> Int? { nil }
+  func diskBytes() -> Int? { nil }
   func volume() -> DataVolume.State? { dataVolume }
   func memory() -> XinuProtocol.HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
@@ -480,7 +481,8 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         var parts = HouseKeeper.Parts(
           plan: { LaunchPlan(house: ["/bin/x"], profile: "(version 1)", data: data) },
           isOurs: { true }, secrets: Secrets(vault: HostMemory()), run: run, table: houses.table,
-          clock: clock, network: { NetworkNow(mark: mark) }, log: { _ in })
+          clock: clock, network: { NetworkNow(mark: mark) },
+          approvals: { HouseApprovals(HelperState()) }, log: { _ in })
         parts.launcher = houses
         let made = HouseKeeper(parts)
         keeper.withLock { $0 = made }

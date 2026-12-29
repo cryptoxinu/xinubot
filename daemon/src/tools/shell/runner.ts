@@ -58,6 +58,8 @@ export interface Job {
   ports?: readonly number[];
   /** For a program that ends when it cannot ask for its settings on this Mac. It is told none (`profile.ts`). */
   asksPreferences?: true;
+  /** What its standard input gives, and then ends. Without it there is nothing to read. */
+  input?: Uint8Array;
   /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
   background?: true;
 }
@@ -339,6 +341,7 @@ class RunningJob {
       };
       await this.#untilReady(begins);
       if (this.#child !== null) this.#up?.(this.#child);
+      if (this.#job.input !== undefined) this.#child?.stdin?.end(this.#job.input);
       this.#watch(over.resolve, looking.signal).catch(() => over.resolve('time'));
       void this.#watchDisk(over.resolve, looking.signal);
       const why = await Promise.race([this.#ended.promise.then(() => null), over.promise]);
@@ -416,8 +419,9 @@ class RunningJob {
       String(most),
       isPeakBound ? 'peak' : '',
     ];
+    const given = this.#job.input === undefined ? 'ignore' : 'pipe';
     const pipes: ('ignore' | 'pipe')[] =
-      this.#up === null ? ['ignore', 'pipe', 'ignore'] : ['pipe', 'pipe', 'pipe'];
+      this.#up === null ? [given, 'pipe', 'ignore'] : ['pipe', 'pipe', 'pipe'];
     const [program = SANDBOX, ...first] = this.#job.background === true ? BEHIND_OTHERS : [SANDBOX];
     const child = spawn(program, [...first, ...args], {
       ...{ cwd, detached: true },
@@ -436,9 +440,11 @@ class RunningJob {
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
     if (isPeakBound) this.#told = text(child.stdio[4] as Readable).catch(() => '');
+    // One that reads nothing has closed it already.
+    child.stdin?.on('error', () => undefined);
     if (this.#up === null) this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
     // Whoever writes to one that has just gone would else end the daemon.
-    else for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on('error', () => undefined);
+    else for (const pipe of [child.stdout, child.stderr]) pipe?.on('error', () => undefined);
     return true;
   }
 

@@ -73,6 +73,8 @@ public typealias DocFileId = String
 
 public typealias PictureId = String
 
+public typealias MadePictureId = String
+
 public typealias ExportId = String
 
 /// A lock of the kind X25519 of the format age: the public half of a key. It opens nothing.

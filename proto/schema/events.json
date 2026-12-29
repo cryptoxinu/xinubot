@@ -536,11 +536,14 @@
       "properties": { "expectedBackAt": { "$ref": "common.json#/$defs/Millis" } }
     },
     "HostLowPower": {
-      "description": "The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12).",
+      "description": "The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). source is missing for the battery inside.",
       "type": "object",
       "additionalProperties": false,
       "required": ["percent"],
-      "properties": { "percent": { "type": "integer", "minimum": 0, "maximum": 100 } }
+      "properties": {
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "source": { "type": "string", "enum": ["ups"] }
+      }
     },
     "HostReturned": {
       "description": "The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17).",
@@ -583,6 +586,23 @@
         "on": { "type": "integer", "minimum": 0 },
         "again": { "type": "boolean" }
       }
+    },
+    "HouseFrame": {
+      "description": "One piece of a look at a camera, sent live to the device that looks and to no other. look: its id. n: rises by one with each piece of this look. picture: a JPEG in base64. sound: in base64, 16 bits a sample, little-endian, one channel, 16,000 samples a second. over: it has ended, and nothing of this look follows. time: its end time has come. unseen: the device did not say in time that the view is still open. closed: the device closed it or opened another in the same view. device: the app is no longer in front. changed: the camera or a switch of it is another now. camera: it did not answer, or stopped. away: the server is not at home, or what speaks with the camera has ended.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["look", "n"],
+      "properties": {
+        "look": { "type": "string", "maxLength": 64 },
+        "n": { "type": "integer", "minimum": 1 },
+        "picture": { "type": "string", "maxLength": 1400000 },
+        "sound": { "type": "string", "maxLength": 100000 },
+        "over": {
+          "type": "string",
+          "enum": ["time", "unseen", "closed", "device", "changed", "camera", "away"]
+        }
+      },
+      "x-exactlyOne": ["picture", "sound", "over"]
     },
     "PlaceAsked": {
       "description": "A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.",
@@ -711,6 +731,7 @@
     "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "house.frame": { "payload": { "$ref": "#/$defs/HouseFrame" }, "live": true },
     "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
     "notes.asked": { "payload": { "$ref": "#/$defs/NotesAsked" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },

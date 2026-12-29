@@ -16,8 +16,8 @@ import { quoted, timeAt } from './runner.ts';
 
 // "Why did the hall light go on?" is answered from the log by code, with no model (R-483).
 
-type State = 'on' | 'off' | 'open' | 'closed' | 'locked' | 'unlocked';
-const STATES: Readonly<Record<string, State>> = {
+export type State = 'on' | 'off' | 'open' | 'closed' | 'locked' | 'unlocked';
+export const STATES: Readonly<Record<string, State>> = {
   ...{
     on: 'on',
     off: 'off',
@@ -30,7 +30,7 @@ const STATES: Readonly<Record<string, State>> = {
   ...{ locked: 'locked', lock: 'locked', unlocked: 'unlocked', unlock: 'unlocked' },
 };
 /** What stands between a thing and "on". */
-const MOVES = new Set([
+export const MOVES = new Set([
   ...[
     'go',
     'goes',
@@ -61,7 +61,7 @@ const MOVES = new Set([
     'now',
   ],
 ]);
-const DID = new Set(['did', 'is', 'was', 'has', 'does', 'are', 'were']);
+export const DID = new Set(['did', 'is', 'was', 'has', 'does', 'are', 'were']);
 const PUT = new Set(['turned', 'switched', 'put']);
 /** When it was, in his words, longest first. */
 const TIMES = [
@@ -80,21 +80,23 @@ export interface Question {
   state: State;
   when: string | null;
 }
-/** Null: it is no such question, and somebody else reads it. */
-export function questionIn(text: string): Question | null {
+/** The words of a question without what only ends it, and the time in it. */
+export function heardIn(text: string): { words: string[]; when: string | null } {
   let words = wordsOf(text);
   const trim = (): void => {
     while (LAST.has(words.at(-1) ?? '')) words = words.slice(0, -1);
   };
   trim();
-  let when: string | null = null;
   const said = words.join(' ');
   const time = TIMES.find((x) => said.endsWith(` ${x}`));
-  if (time !== undefined) {
-    when = time;
-    words = words.slice(0, -time.split(' ').length);
-    trim();
-  }
+  if (time === undefined) return { words, when: null };
+  words = words.slice(0, -time.split(' ').length);
+  trim();
+  return { words, when: time };
+}
+/** Null: it is no such question, and somebody else reads it. */
+export function questionIn(text: string): Question | null {
+  const { words, when } = heardIn(text);
   const [first = '', second = '', third = ''] = words;
   if (first === 'who' || first === 'what') {
     // "Who turned off the hall light", "who turned the hall light off", "who locked the front door".
@@ -116,7 +118,7 @@ const asked = (of: string[], state: State, when: string | null): Question | null
   of.length === 0 ? null : { thing: of, state, when };
 
 /** What of a part is in that state, and whether a value is it. Null: this thing knows no such state. */
-function lookFor(p: PartRow, state: State): { ability: Ability; is: (v: Value) => boolean } | null {
+export function lookFor(p: PartRow, state: State): { ability: Ability; is: (v: Value) => boolean } | null {
   const field = (v: Value, name: string): unknown =>
     typeof v === 'object' && v !== null && !Array.isArray(v) ? v[name] : undefined;
   if (state === 'on' || state === 'off')
@@ -138,7 +140,7 @@ function lookFor(p: PartRow, state: State): { ability: Ability; is: (v: Value) =
 
 const HOUR = 3_600_000;
 /** From when to when he means, on the clock of the house. */
-function span(when: string | null, now: number, zone: string): [number, number] {
+export function span(when: string | null, now: number, zone: string): [number, number] {
   if (when === null) return [0, now];
   const today = Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone).startOfDay();
   const start = today.epochMilliseconds;
@@ -155,7 +157,7 @@ const WENT: Readonly<Record<State, string>> = {
   ...{ on: 'went on', off: 'went off', open: 'opened', closed: 'closed' },
   ...{ locked: 'was locked', unlocked: 'was unlocked' },
 };
-const ASKED: Readonly<Record<State, string>> = {
+export const ASKED: Readonly<Record<State, string>> = {
   ...{ on: 'turn on', off: 'turn off', open: 'open', closed: 'close', locked: 'lock', unlocked: 'unlock' },
 };
 const parsed = (v: unknown): Value => (typeof v === 'string' ? (JSON.parse(v) as Value) : null);

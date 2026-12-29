@@ -157,6 +157,7 @@ const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
 const work = new Registry<'work', WorkRules>('rules of the work');
+const unread = new Registry<'work', () => WorkRules | null>('rules of a work that nobody can read');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
@@ -281,6 +282,12 @@ const botNames = new Registry<'names', NameOfBot>('names of bots');
 export const setBotNames = (fn: NameOfBot): void => botNames.add('names', fn);
 export const nameOfBot: NameOfBot = (t, bot) => botNames.get('names')?.(t, bot) ?? null;
 
+/** The name by which the owner signs, as it is known now. Null: nobody knows it. */
+type NameOfOwner = (r: Reader) => string | null;
+const ownerNames = new Registry<'owner', NameOfOwner>('name of the owner');
+export const setOwnerName = (fn: NameOfOwner): void => ownerNames.add('owner', fn);
+export const nameOfOwner: NameOfOwner = (r) => ownerNames.get('owner')?.(r) ?? null;
+
 /**
  * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers
  * one: without it nobody knows, and the effect asks.
@@ -340,8 +347,14 @@ export const unattendedGate = (): UnattendedGate => unattended.get('gate') ?? ((
 export const setWorkRules = (rules: WorkRules): void => {
   work.add('work', rules);
 };
+/** What holds while nobody has given the rules: null when this daemon is taught no work at all. */
+export const setUnreadWork = (fn: () => WorkRules | null): void => {
+  unread.add('work', fn);
+};
+/** Whether the rules are the owner's own. */
+export const isWorkRead = (): boolean => work.get('work') !== undefined;
 /** Null in a daemon that is taught no work. */
-export const workRules = (): WorkRules | null => work.get('work') ?? null;
+export const workRules = (): WorkRules | null => work.get('work') ?? unread.get('work')?.() ?? null;
 
 /** How often a grant may be used. A limit that is reached leaves the ask. */
 export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {
