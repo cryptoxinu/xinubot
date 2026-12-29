@@ -46,6 +46,8 @@ final class BotPictureChoice {
   }
 
   private(set) var preview: Avatar.Preview?
+  /// The one that the owner put away last, for the way back.
+  private(set) var before: Sha256?
   private var picked: Selection?
   var selection: UUID? { picked?.id }
   var preparing: Bool { picked != nil }
@@ -57,55 +59,56 @@ final class BotPictureChoice {
     defer { if selection == picked.id { self.picked = nil } }
     _ = try await BotPicture.prepare(picked.item, in: workspace) { verified in
       guard selection == picked.id else { return }
-      preview = verified
+      (preview, before) = (verified, nil)
       set(verified.digest)
     }
   }
 
-  func remove() { preview = nil }
+  /// From the picture that stands to the drawn face, and from there back to it.
+  func swap(_ standing: Sha256?) -> Sha256? {
+    let next = standing == nil ? before : nil
+    before = standing
+    return next
+  }
 }
 
-/// The same choice while making a bot and while changing its file. A failed replacement leaves the old one.
+/// The face of a bot, tapped like the photo of a contact: take one, choose one, or drop one on it. Beside it stands the
+/// other face that it can have, one tap away. A picture that fails leaves the one that is there.
 struct BotPicturePicker: View {
   let workspace: Workspace
+  let face: BotFace
+  var state = AvatarState.idle
+  let size: CGFloat
   @Binding var picture: Sha256?
   let choice: BotPictureChoice
-  let missing: Bool
+  @Environment(\.attachmentSources) private var sources
+  @State private var missing = false
   @State private var photos = false
   @State private var files = false
   @State private var photo: PhotosPickerItem?
+  @State private var page: AttachmentSources.OpenPage?
+  @State private var isUnderDrop = false
   @State private var problem: String?
 
   var body: some View {
     VStack(spacing: Space.s) {
-      Menu {
-        Button("Photos", systemImage: "photo") { photos = true }
-        Button("Files", systemImage: "paperclip") { files = true }
-      } label: {
-        PillWords(
-          title: Text(picture == nil ? "Choose a picture" : "Change picture"), symbol: "photo"
-        )
-        .font(Letters.act).foregroundStyle(Tint.ink).frame(minHeight: Size.target)
+      Avatar(
+        face, state: isUnderDrop ? .heard : state, size: size, pictureMissing: $missing,
+        preview: choice.preview
+      )
+      .overlay(alignment: .bottomTrailing) { if canChoose || choice.preparing { mark } }
+      .overlay { if canChoose { menu } }
+      .overlay(alignment: .bottomLeading) { if canChoose { other } }
+      if let problem {
+        note(problem)
+      } else if missing, picture != nil, choice.preview?.digest != picture {
+        note("The picture is unavailable. The bot shows its usual face.")
       }
-      .buttonStyle(.plain)
-      .accessibilityIdentifier("bot.picture.choose")
-      .disabled(!workspace.link.isLive || choice.preparing)
-      if choice.preparing {
-        note("Preparing the picture…")
-      } else {
-        if let problem { note(problem) }
-        if picture != nil {
-          if missing && choice.preview?.digest != picture {
-            note("The picture is unavailable. The bot shows its usual face.")
-          }
-          WordButton("Remove picture", .ink, id: "bot.picture.remove") {
-            problem = nil
-            choice.remove()
-            picture = nil
-          }
-        }
-        if !workspace.link.isLive { note("Connect to your Mac to choose a picture.") }
-      }
+    }
+    .onDrop(of: [.image], isTargeted: $isUnderDrop) { dropped in
+      guard canChoose, let first = dropped.first else { return false }
+      choose(PickedItem(first))
+      return true
     }
     .photosPicker(
       isPresented: $photos, selection: $photo, matching: .images, preferredItemEncoding: .current
@@ -122,6 +125,12 @@ struct BotPicturePicker: View {
         if (error as? CocoaError)?.code != .userCancelled { problem = Self.unreadable }
       }
     }
+    .cover(item: $page) { open in
+      open.page.view { items in
+        page = nil
+        if let first = items.first { choose(first) }
+      }
+    }
     .task(id: choice.selection) {
       do {
         try await choice.prepare(in: workspace) { picture = $0 }
@@ -132,6 +141,70 @@ struct BotPicturePicker: View {
       } catch {
         problem = Self.unreadable
       }
+    }
+  }
+
+  private var canChoose: Bool { workspace.link.isLive && !choice.preparing }
+
+  /// It lies over the face and is not around it, so that the face goes on moving while the menu is open.
+  private var menu: some View {
+    Menu {
+      if let camera = sources.camera {
+        Button("Camera", systemImage: "camera") { page = .init(id: "camera", page: camera) }
+      }
+      Button("Photos", systemImage: "photo") {
+        guard let stand = sources.photos else {
+          photos = true
+          return
+        }
+        Task { if let first = await stand().first { choose(first) } }
+      }
+      Button("Files", systemImage: "paperclip") { files = true }
+    } label: {
+      Circle().fill(.clear).contentShape(.circle)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(picture == nil ? "Choose a picture" : "Change the picture"))
+    .accessibilityIdentifier("bot.picture.choose")
+  }
+
+  private var mark: some View {
+    Group {
+      if choice.preparing {
+        ProgressView().controlSize(.small).accessibilityLabel("Preparing the picture")
+      } else {
+        Image(systemName: "camera.fill").font(Letters.caption).foregroundStyle(Tint.text2)
+          .accessibilityHidden(true)
+      }
+    }
+    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    .frame(width: Size.Avatar.header, height: Size.Avatar.header)
+    .background(Tint.raised, in: .circle)
+    .overlay { Circle().stroke(Tint.hairline) }
+    .allowsHitTesting(false)
+  }
+
+  /// The drawn face while a picture stands. After that the picture, until the page is left.
+  @ViewBuilder private var other: some View {
+    if picture != nil || choice.before != nil {
+      Button {
+        problem = nil
+        picture = choice.swap(picture)
+      } label: {
+        Avatar(
+          face.with(picture: picture == nil ? choice.before : nil), size: Size.Avatar.inline,
+          preview: choice.preview
+        )
+        .dynamicTypeSize(.large)
+        .frame(width: Size.Avatar.header, height: Size.Avatar.header)
+        .background(Tint.raised, in: .circle)
+        .overlay { Circle().stroke(Tint.hairline) }
+        .frame(width: Size.target, height: Size.target, alignment: .bottomLeading)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(picture == nil ? "Back to the picture" : "Back to the drawn face"))
+      .accessibilityIdentifier("bot.picture.other")
     }
   }
 

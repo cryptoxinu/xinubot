@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuRooms
 import XinuSecurity
+import XinuSigning
 
 @testable import XinuDemo
 @testable import XinuPhone
@@ -108,6 +109,58 @@ import XinuSecurity
     await desk.write(from: workspace)
     await desk.write(from: workspace)
     #expect(home.drawn == ["needs.you"])
+  }
+
+  /// The small copy lies beside the file while a widget shows its bot, and goes with the widget, with another picture
+  /// and with the pairing.
+  @Test func thePictureOfABotIsThereOnlyWhileAWidgetShowsIt() async throws {
+    defer { clean() }
+    let (demo, workspace) = try await opened()
+    let home = Home()
+    home.kinds = ["needs.you"]
+    let desk = desk(demo, home)
+    let pictures = (0..<2).map { Data("picture \($0)".utf8) }
+    let digests = pictures.map(sha256Hex)
+    let large = sha256Hex("the large one")
+    var roster = try #require(await SurfaceDesk.first(workspace.store.observeRoster()))
+    let slug = try #require(SurfaceDesk.needs(roster).entries.first?.bot.slug)
+    let place = try #require(roster.bots.firstIndex { $0.slug == slug })
+    func write(small: Sha256, gone: Bool? = nil) async {
+      roster.bots[place].look = BotLook(
+        shape: "egg", colour: "teal", picture: large, small: small, gone: gone)
+      await desk.write(from: workspace, roster: roster)
+    }
+
+    // The bytes are not there yet: the widget shows the drawn face, and is drawn anew once they are.
+    await write(small: digests[0])
+    #expect(files() == ["needs-you.json"] && home.drawn.count == 1)
+    for (bytes, digest) in zip(pictures, digests) {
+      try workspace.store.keepOwnFile(bytes, as: digest)
+    }
+    await write(small: digests[0])
+    #expect(files() == ["\(digests[0]).jpg", "needs-you.json"].sorted())
+    #expect(folder.picture(digests[0]) == pictures[0] && home.drawn.count == 2)
+    let shown = folder.read(NeedsYou.self, of: .needsYou)?.content.entries.first {
+      $0.bot.slug == slug
+    }
+    #expect(shown?.bot.face.smallest == digests[0])
+    await write(small: digests[0])
+    #expect(home.drawn.count == 2)
+
+    await write(small: digests[1])
+    #expect(folder.picture(digests[0]) == nil && folder.picture(digests[1]) == pictures[1])
+    await write(small: digests[1], gone: true)
+    #expect(files() == ["needs-you.json"])
+    await write(small: digests[1])
+    home.kinds = ["trip.next"]
+    await write(small: digests[1])
+    #expect(files() == ["next-trip.json"])
+
+    try folder.keep(pictures[0], as: digests[0])
+    try folder.keep(pictures[0], as: "../../elsewhere")
+    #expect(files() == ["\(digests[0]).jpg", "next-trip.json"].sorted())
+    try folder.clear()
+    #expect(files().isEmpty)
   }
 
   // MARK: The house
