@@ -91,10 +91,10 @@ export interface PolicyParts {
   verify: Verify;
   /** Says which words of the owner order an act. Null: there is no model to ask. */
   readOrder: () => ReadOrder | null;
-  /** Looks at what would go to others unasked. Null: there is no model, and then the owner is asked where it is on. */
-  secondLook: () => SecondLook | null;
   /** The same for what they said in their open app. */
   readOwner: () => ReadOwner | null;
+  /** Looks at what would go to others unasked. Null: there is no model, and then the owner is asked where it is on. */
+  secondLook: () => SecondLook | null;
 }
 
 interface Prepared {
@@ -407,9 +407,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
    * and where it is by the time of the judgement, nobody has looked.
    */
   async #look(p: ProposedAction, keys: SendKeys | null): Promise<Objection | null | undefined> {
-    const { clock, dataRoot, log, secondLook, store } = this.#o;
+    const { dataRoot, log, secondLook, store } = this.#o;
     const q = store().tx((t) => {
-      const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
+      const c = this.#caseOf(t, p, keys);
       if (!isLookedAt(c)) return undefined;
       return judge(c, { dataRoot, grant: undefined }).decision.answer === 'allow' ? lookAt(c) : undefined;
     });

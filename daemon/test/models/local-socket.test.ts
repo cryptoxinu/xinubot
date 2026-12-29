@@ -13,8 +13,8 @@ import { says, settings } from '../support/two-providers.ts';
 
 const HOME: ModelRef = { provider: 'home', model: 'own' };
 const AWAY: ModelRef = { provider: 'away', model: 'main' };
-const secret: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true };
-const open: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false };
+const secret: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: true, health: false };
+const open: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false, health: false };
 const model = (provider: string, id: string) => ({
   ...{ provider, model: id, contextTokens: 200_000, capabilities: [] },
 });

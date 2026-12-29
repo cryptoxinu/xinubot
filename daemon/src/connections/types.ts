@@ -333,6 +333,11 @@ export interface SetupGuide {
   steps: SetupStep[];
   /** Tries the values that were entered at the service. Null: they are good. Else one sentence that says what is wrong. */
   check?(entered: Readonly<Record<string, string>>, at: TokenAddress): Promise<string | null>;
+  /**
+   * The service turns a sign-in away on a page of its own, which leads nowhere, so nobody here would hear of it. So the
+   * values are tried before each sign-in, too.
+   */
+  triesFirst?: true;
 }
 
 export interface OAuthStart {

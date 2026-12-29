@@ -150,13 +150,13 @@ export class Runs {
             { text: 'At home: ' },
             { name: textOf(sentence(params as unknown as HouseRule, houseOf(this.#p.house, r))) },
           ],
+    hasBegun: (r, o) => idsOf(r, [`rule:${o.id}`]) !== null,
     cutOff: (r, o) => {
-      const its = { bot: o.bot, automation: o.slug };
-      const opened = this.#opened(r, o.id).flatMap((x) => this.#openedNotice(r, its, x));
+      const its = { bot: o.bot, automation: o.slug, occurrenceId: o.id };
       const rule = ruleIn(inForce(this.#p.host().p, r, o));
       const left = [...this.#unsaid(r, o.id).filter(isWatched), ...this.#cutSkips(r, o.id, o.key, rule)];
-      const told = [...opened, ...(left.length === 0 ? [] : this.#toldOf(r, its, left))];
-      return told.length === 0 ? null : report(told);
+      const told = this.#told(r, its, left);
+      return told.result === 'nothing' ? null : told;
     },
     ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
@@ -188,10 +188,12 @@ export class Runs {
     const cause: Cause = `rule:${i.occurrenceId}`;
     const first = firstOf(i.key);
     const asked = first === null && isByHand(i.key);
-    // One that a restart cut off goes on. What it did already was right to do.
+    // One that a restart cut off goes on, as what it did already was right to do. After its window nobody wants the rest.
     const hasBegun = store().readTx((r) => idsOf(r, [cause]) !== null);
+    const isLate = i.now - i.dueAt > (rule.window ?? WINDOW) * 1000;
+    if (hasBegun && isLate) return store().readTx((r) => this.#told(r, i, this.#unsaid(r, i.occurrenceId)));
     if (!hasBegun && !asked) {
-      if (i.now - i.dueAt > (rule.window ?? WINDOW) * 1000) return this.#missed(i);
+      if (isLate) return this.#missed(i);
       const isFit = store().readTx((r) => {
         const now = momentOf(houseOf(house, r), r, i.now);
         return first !== null || (rule.onlyIf ?? []).every((c) => holds(c, now));
@@ -259,21 +261,28 @@ export class Runs {
       again = new Set(silent.map((h) => keyOf({ part: h.part.id, ability: h.ability })));
       if (left > 0) await pause(clock, left, signal);
     }
-    // Read from the log, as it can have been opened before a restart that nobody was told of yet.
-    const opened = store().readTx((r) => this.#opened(r, i.occurrenceId));
-    if (failed.length + noted.length + opened.length === 0) return { result: 'nothing' };
-    return {
-      ...report(
-        store().readTx((r) => [
-          ...opened.flatMap((h) => this.#openedNotice(r, i, h)),
-          ...this.#toldOf(r, i, failed, noted),
-        ]),
-      ),
-      ...(opened.length > 0 || failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
-    };
+    return store().readTx((r) => this.#told(r, i, failed, noted));
   };
 
-  /** What this start has asked of things, as far as nobody knows that it is so. */
+  /** A confirmed opening may predate a restart, even when the rest of this rule can no longer run. */
+  #told(
+    r: Reader,
+    i: Named & Pick<JobInput, 'occurrenceId'>,
+    failed: readonly Happened[],
+    noted: readonly Happened[] = [],
+  ): JobOutput {
+    const opened = this.#opened(r, i.occurrenceId).flatMap((h) => this.#openedNotice(r, i, h));
+    if (failed.length + noted.length + opened.length === 0) return { result: 'nothing' };
+    return {
+      ...report([
+        ...opened,
+        ...(failed.length + noted.length === 0 ? [] : this.#toldOf(r, i, failed, noted)),
+      ]),
+      ...(opened.length > 0 || failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
+    };
+  }
+
+  /** What this start has asked of things, as far as nobody knows that it is so. Their own later word says it. */
   #unsaid(r: Reader, occurrence: string): Happened[] {
     const { acts } = this.#p.house;
     return r
@@ -286,6 +295,7 @@ export class Runs {
         const part = readPart(r, String(row['part_id']));
         if (part === null) return [];
         const { ability, asked: value } = askedIn(row);
+        if (acts.hasSaid(part, { ability, value }, Number(row['at']))) return [];
         const { name, kind, limits } = part;
         const words = didNot({
           ...{ name, kind, ability, value },

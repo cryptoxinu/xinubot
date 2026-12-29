@@ -19,6 +19,15 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "OwnerPlaceView": {
+      "description": "The phones that may say roughly where they are when the owner asks about something near. None: it is off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phones"],
+      "properties": {
+        "phones": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" }, "maxItems": 100 }
+      }
+    },
     "LimitRaise": {
       "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
       "type": "object",
@@ -539,7 +548,7 @@
       }
     },
     "PlaceAnswer": {
-      "description": "askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.",
+      "description": "askId: that of the place.asked which it answers. place: rounded by the phone as purpose says, and with more digits it is refused. Without place the phone does not say where it is, whatever the reason.",
       "type": "object",
       "additionalProperties": false,
       "required": ["askId"],
@@ -2583,8 +2592,25 @@
           "description": "What waits for the signature of the owner: this version, or that of `update`."
         },
         "update": { "$ref": "#/$defs/ExtensionUpdate" },
-        "off": { "$ref": "#/$defs/ExtensionOff" }
+        "off": { "$ref": "#/$defs/ExtensionOff" },
+        "routines": {
+          "description": "The names of the routines that are on and have used something of it, as far as this device may know of them.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "connections": {
+          "description": "The connections to a server that it names. They stay when it is removed.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ExtensionConnection" }
+        }
       }
+    },
+    "ExtensionConnection": {
+      "description": "`id`: for DELETE /accounts/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": { "id": { "$ref": "common.json#/$defs/AccountId" }, "name": { "type": "string" } }
     },
     "ExtensionUpdate": {
       "description": "Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed.",
@@ -4610,7 +4636,7 @@
       "properties": { "until": { "type": "string", "maxLength": 10 } }
     },
     "ReminderChange": {
-      "description": "Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
+      "description": "Exactly one of these, a boolean only as true; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4623,7 +4649,8 @@
         "resume": { "type": "boolean" },
         "end": { "type": "string", "enum": ["occurrence", "all"] },
         "done": { "type": "boolean" },
-        "anyway": { "type": "boolean" }
+        "anyway": { "type": "boolean" },
+        "alarm": { "description": "A real alarm for it.", "type": "boolean" }
       }
     },
     "ReminderStateRequest": {
@@ -4781,7 +4808,11 @@
         },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
-        "reason": { "type": "string", "enum": ["limit", "failed"] }
+        "reason": { "type": "string", "enum": ["limit", "failed"] },
+        "bare": {
+          "description": "Of one that is set: no usual notice of this phone stands behind it, so the other devices keep theirs.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmStateRequest": {
@@ -5128,10 +5159,10 @@
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
         "conversation": {
+          "description": "One conversation by its id, or a part of the name of some. A search by name also finds those that are too many for the list.",
           "type": "string",
-          "pattern": "^[CDG][A-Z0-9]{1,30}$",
-          "maxLength": 31,
-          "examples": ["C0TEAM"]
+          "maxLength": 80,
+          "examples": ["C0TEAM", "design"]
         }
       }
     },
@@ -5970,6 +6001,72 @@
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
       }
     },
+    "HealthDaysQuery": {
+      "description": "Without both: the last thirty days.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" }
+      }
+    },
+    "HealthDay": {
+      "description": "steps: a count. sleep and training: minutes. pulse: beats a minute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day", "value"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthSaid": {
+      "description": "One sentence of code about one number: the last value and how it stands to the days before, or that nothing came.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "text": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HealthDaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "from", "to", "days", "said"],
+      "properties": {
+        "state": { "$ref": "common.json#/$defs/HealthState" },
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthDay" }, "maxItems": 1600 },
+        "said": { "type": "array", "items": { "$ref": "#/$defs/HealthSaid" }, "maxItems": 4 }
+      }
+    },
+    "HealthReading": {
+      "description": "Without a value Health has none for this day now, and an earlier one goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthDaysReport": {
+      "description": "What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "revision", "zone", "readAt", "days"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "zone": { "type": "string", "maxLength": 64 },
+        "readAt": { "$ref": "common.json#/$defs/Millis" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthReading" }, "maxItems": 400 }
+      }
+    },
     "BlobAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -6053,7 +6150,7 @@
           "type": "boolean"
         },
         "alarm": {
-          "description": "The number of the newest command about the alarm of this firing that this phone was given. An older record there keeps no push silent.",
+          "description": "The number of the command for an alarm with these words at this time, when this phone was given that. Only a record there with this very number keeps the push silent; without a number it sounds.",
           "type": "integer",
           "minimum": 1
         }
@@ -8264,6 +8361,31 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
+    "GET /health-days": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HealthDaysQuery" },
+      "response": { "$ref": "#/$defs/HealthDaysAnswer" }
+    },
+    "POST /health-days": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HealthDaysReport" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "PUT /health-days/kinds": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["health_kinds"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "POST /health-days/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
     "GET /link": {
       "auth": "device",
       "mutation": false,
@@ -8287,6 +8409,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/LinkMoreRequest" },
       "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "GET /owner-place": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "PUT /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["owner_place"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
+    },
+    "DELETE /owner-place": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/OwnerPlaceView" }
     },
     "POST /resume": {
       "auth": "device",

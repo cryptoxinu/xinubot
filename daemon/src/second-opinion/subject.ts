@@ -16,6 +16,7 @@ import {
 import { askedOf, entriesFromRows } from '../runtime/input.ts';
 import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
+import { ofHealthRun } from '../tools/labels.ts';
 
 /** What a second opinion is about: one question of the owner, and the answer that it had. */
 export interface Subject {
@@ -124,7 +125,9 @@ export function subjectOf(r: Reader, runId: string): Subject | string {
       .map(said)
       .filter((t) => t !== '')
       .join('\n\n'),
-    labels: unionLabels(unionLabels(labelsOf(r, threadId), labelsOfParts(parts)), labelsIn(earlier)),
+    labels: [labelsOf(r, threadId), ofHealthRun(r, runId), labelsOfParts(parts), labelsIn(earlier)].reduce(
+      unionLabels,
+    ),
   };
 }
 

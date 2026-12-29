@@ -10308,9 +10308,13 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
-   suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
-   move or stop one.
+2. **In work that the owner ordered:** their own message began it, or it is a routine whose version in force they
+   signed. There, for a reminder or for a kind ("flights always with an alarm"), the bot sets an alarm, moves it or takes
+   it away, whatever was read on the way, says so in one line and offers Undo: an alarm harms nobody and can be taken
+   back, so no list of words decides what the owner meant. "Yes please" to an offer of the bot is enough. The first alarm
+   of a routine goes to the phone that signed it. In work that nobody ordered, such as a routine that runs without their
+   signature, a usual reminder is set, with the button "Make it an alarm"; once something from outside was read there, an
+   alarm that stands is not taken away either (CHANGES 1772, 1773).
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
    stands on every device that holds it until that phone has reported "set". The phone sets the alarm first, then takes
    its own notice away, then reports; only on that report are the other devices told to give up theirs, and each says
@@ -10336,8 +10340,8 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
    had begun is checked against the system's list. Where that part of the app can read the list and the alarm stands
    there, there is no second sound; where it cannot read the list, the push rings with the usual sound, as a second
    sound does less harm than a reminder that nobody hears.
-7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). The bot says so and offers a reminder of ours in
-   its place.
+7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). When an alarm is wanted, the reminder is kept here
+   in its place, and the bot says so.
 
 | State of the row | Who rings at the time |
 |---|---|
@@ -10348,7 +10352,7 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
 | `unknown` | The usual reminder, and perhaps the alarm |
 | `gone`: the alarm was given up or lost while the reminder stands | The usual reminder. The phone puts its own notice back before it takes the alarm away, and on its report the other devices hold theirs again |
 
-*Tests:* `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
+*Tests:* `alarm.ordered`, `alarm.signed`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
 Apple's list), `alarm.never_silent` (every state of the table, with a kill between any two steps and the phone offline
 before, during and after: something rings each time), `alarm.command_number` (a reminder is changed from A to B and back
 to A, and the first A's confirmation, its "notice gone" and its order to take away come late: none counts; the same
@@ -10378,9 +10382,11 @@ with a third party only "if they also provide a health or fitness service to the
    of a tool to a session that runs. **When a run comes to hold health data half-way,** the result does not go back to
    the cloud session. The run goes on with the installation's own model, or ends with the plain answer of code: the
    numbers, their trend, and that no model of the owner's own is there.
-5. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run,
-   a file of a session. It stays with that part and does not close the talk: for the owner's next message a cloud model
-   finds one line in its place, "a health answer stood here". No fact is learned from it. Personal space alone. What a run
+5. **The label `health_days`** in `Labels.privateSources` goes with every value and with anything made from it, including
+   an answer, a digest, a view, a child run or a session file. The label stays with that part. The conversation can continue.
+   On the owner's next message, a cloud model sees only this line in its place.
+   "(A health answer stood here. Only a model on the host of the owner may read it.)"
+   No fact is learned from it. Personal space alone. What a run
    with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
    of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
 6. **In no backup and no copy,** neither of the host nor of the phone: not the days, and not the messages, digests,
@@ -10596,7 +10602,8 @@ on or signs.
    purpose, `weather` or `places`.
 3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A
    child, a hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so
-   the bot asks for the place in words. For this the app asks the system for "while using the app" and nothing more.
+   the bot asks for the place in words. The message decides, and not what the talk has read before it, such as a map; one
+   that holds only pasted text is no message of the owner's own. For this the app asks the system for "while using the app" and nothing more.
 4. **Each question is good for one answer, and is asked last.** The phone is asked only when the service is connected,
    the permission is signed and nothing else has to be asked first, right before the request to the service; so never
    for a card that asks for the connection, and once in a run of the tool, also when it goes on after a yes. The
@@ -10613,8 +10620,14 @@ on or signs.
 6. **Without it** the weather is that of the usual town, where the owner has named one, and otherwise the bot asks "Near
    which place?", as today.
 
+7. **The place stays where it was asked for.** Once a talk holds what lies around the owner, an address that the bot wrote
+   or changed itself, for a site that the owner did not name, is one card with the whole address, and not a refusal as in
+   R-261. So is a web search with a street from there that the owner did not write (R-268). What they ordered goes on
+   without a question: the look around itself, an address as a source gave it, and a site that they named, within the
+   limits of R-261 and while nothing else that is private is in the talk.
+
 It loosens nothing else: "Always", "Ask me" and "Never" hold (R-316), and so does the list of what a bot refuses (R-547,
-point 7). *Tests:* `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
+point 7). *Tests:* `place.kept`, `address_record.place`, `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
 (words of a model change nothing), `place.once` (a second answer, a late one, one of another device),
 `place.after_consent` (the first use, with the connection still to be asked for: the phone is asked 0 times before the
 yes and once after it), `place.one_request` (few results, none, and a service that does not answer: one request each
@@ -11015,19 +11028,6 @@ differ, and adds to R-126.
 
 *Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
 
-**R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
-card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
-Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
-The badge stops it. A new document needs another click. Browser sign-ins stay in Chrome.
-
-**R-722. Separate connections for cards, to-dos, notes and issue notices.** Trello uses its cards API. Things
-offers AppleScript reads and URL changes. Bear answers by callback. Each needs the owner's connecting tap.
-Linear and Sentry notices get separate read credentials and use R-663's signed routine, daily limit and first quiet
-look. Issue titles are outside data. No tools go into those runs. Each route has its own switch, off until proof.
-
-*Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
-[connecting one Mac](../../apps/connect/README.md).
-
 **R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
 switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the
 lock off, everything is as it was before there was one.
@@ -11093,3 +11093,16 @@ lock off, everything is as it was before there was one.
 7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock. A field that
    nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
    two values makes it no answer.
+
+**R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
+card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
+Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
+The badge stops it. A new document needs another click. Browser sign-ins stay in Chrome.
+
+**R-722. Separate connections for cards, to-dos, notes and issue notices.** Trello uses its cards API. Things
+offers AppleScript reads and URL changes. Bear answers by callback. Each needs the owner's connecting tap.
+Linear and Sentry notices get separate read credentials and use R-663's signed routine, daily limit and first quiet
+look. Issue titles are outside data. No tools go into those runs. Each route has its own switch, off until proof.
+
+*Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
+[connecting one Mac](../../apps/connect/README.md).

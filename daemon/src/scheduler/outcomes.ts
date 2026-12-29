@@ -36,6 +36,7 @@ import {
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import {
+  type Over,
   type StillTrue,
   awayOf,
   findJob,
@@ -154,7 +155,8 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...kept });
+      const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
     if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
@@ -175,6 +177,8 @@ export class Outcomes {
       const notGiven = cards.length > 0 ? before : [];
       const still = atDelivery(t, f, notGiven);
       if (still.unknown === true && hasRun) {
+        // What is free finds the same again. Any other would do twice what it has done.
+        if (found.state !== undefined && !mayRepeat(f.a)) saveState(this.#p, t, f.s, found.state);
         this.#keptBack(t, f);
         return null;
       }
@@ -214,13 +218,21 @@ export class Outcomes {
     }
     const ids = deliver(this.#p, t, f, cards);
     if (found.over !== undefined) {
-      move(this.#p, t, o.id, 'skipped', { reason: found.over });
-      if (found.over === 'missed') this.#endOnce(t, f);
+      this.#over(t, f, found.over);
       return null;
     }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
+  }
+
+  /** It ends here, and its cards have said what there is to say. */
+  #over(t: Tx, f: Fired, why: Over): void {
+    if (why === 'failed' || why === 'not_known')
+      return this.#badly(t, f, why, { mayAgain: false, isTold: true });
+    const [o] = f.all;
+    if (o !== undefined) move(this.#p, t, o.id, why === 'changed' ? 'gated_out' : 'skipped', { reason: why });
+    if (why === 'missed') this.#endOnce(t, f);
   }
 
   /**
@@ -312,9 +324,11 @@ export class Outcomes {
     this.#badly(t, f, NO_SANDBOX, { isTold: true });
   }
   #unconfirmed(t: Tx, f: Fired): void {
+    const [o] = f.all;
+    const hasBegun = o !== undefined && findJob(f.a.job?.runner ?? '')?.hasBegun?.(t, o) === true;
     this.tell(
       ...([t, f.s, 'automation_failed'] as const),
-      `“${f.a.name}” did not start: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” did not ${hasBegun ? 'go on' : 'start'}: for a day nobody could check whether what started it still holds.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#badly(t, f, 'not_known', { isTold: true });

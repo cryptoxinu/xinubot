@@ -220,21 +220,21 @@ test('executor.gate: the answer to a question reaches a tool without a word of i
     ask: {
       effect: 'internal_write',
       does: (_: unknown, ctx: { cards: BotCards }) => {
-        ctx.cards.create('question', { prompt: 'Which day?', allowFreeText: true });
-        return words('', { wait: { needs: 'question', expiresAt: 9e12 } });
+        const card = ctx.cards.create('question', { prompt: 'Which day?', allowFreeText: true });
+        return words('', { wait: { needs: 'question', card, expiresAt: 9e12 } });
       },
     },
   });
   const x = await start(t, desk);
   const w = await atWork(x);
-  await x.call(w.ctx, 'desk', { op: 'ask' });
+  const { wait } = await x.call(w.ctx, 'desk', { op: 'ask' });
+  const ref = wait?.needs === 'question' ? wait.card : assert.fail('it waits for no card');
   // As the gateway keeps it: the plain words.
   x.tx((tx) => {
-    const id = String(tx.prepare('SELECT id FROM cards').get([])?.['id']);
+    const id = ref;
     const body = { prompt: 'Which day?', allowFreeText: true, answer: 'On Friday' };
     tx.updateCard(id, { body, state: 'resolved', resolvedBy: DEVICE });
   });
-  const ref = x.steps(w.run.id)[0]?.id ?? '';
   const [ended] = await x.executor.resume({ ...w.ctx, resumed: { ref, by: 'answer' } });
   assert.match(textIn(ended?.result ?? words('')), /"answer":"On Friday"/);
   await w.end();
@@ -251,7 +251,10 @@ test('executor.flush: a call before a compaction never waits and asks nothing, a
         } catch (e) {
           refused = String(e);
         }
-        return words('saved', { labels: MAIL, wait: { needs: 'question', expiresAt: 9e12 } });
+        return words('saved', {
+          labels: MAIL,
+          wait: { needs: 'question', card: 'crd_none', expiresAt: 9e12 },
+        });
       },
     };
     const x = await start(t, fakeTool('notes', { save }));

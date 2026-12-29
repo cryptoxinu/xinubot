@@ -601,7 +601,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'bring_over') return bringOver(ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
-    resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),
+    resume: (_, args, _ctx, end) => Promise.try(() => design.resume(args as DesignArgs, end)),
     about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
