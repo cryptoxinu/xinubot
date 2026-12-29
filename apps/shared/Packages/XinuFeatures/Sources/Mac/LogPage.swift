@@ -12,6 +12,8 @@ struct LogPage: View {
   @State private var reader: LogReader
   @State private var words = ""
   @State private var kind: String?
+  /// The last offer to undo that is over. Setting it draws the rows again, also while the Mac is away.
+  @State private var ended: Millis = 0
 
   init(workspace: Workspace, roster: RosterModel, stage: Stage) {
     (self.workspace, self.roster, self.stage) = (workspace, roster, stage)
@@ -62,6 +64,7 @@ struct LogPage: View {
       do {
         try await Task.sleep(for: .milliseconds(max(0, until - workspace.now().millis) + 150))
       } catch { return }
+      ended = until
       if workspace.link.isLive { await reader.refreshSent() }
     }
   }
@@ -122,29 +125,21 @@ struct LogPage: View {
           Pill("Open in talk", .pale, size: .small, id: "log.open") {
             stage.open(card, in: item.threadId)
           }
-          if let until = item.undoUntil, until > workspace.now().millis {
-            // Only the end of the offer changes the button.
-            let start = Date.now
-            let end = start.addingTimeInterval(
-              Date(millis: until).timeIntervalSince(workspace.now()))
-            TimelineView(.explicit([start, end])) { tick in
-              if tick.date < end && workspace.now().millis < until {
-                Pill("Undo", .pale, size: .small, id: "log.undo") {
-                  Task {
-                    do {
-                      guard let record = try await workspace.store.card(card) else {
-                        stage.open(card, in: item.threadId)
-                        return
-                      }
-                      await stage.perform(
-                        .answer(CardAnswerBody(action: "undo", ["actionId": .string(item.id)])),
-                        card: record)
-                      await begin()
-                    } catch { stage.problem = Words.problem(error) }
+          if let until = item.undoUntil, until > max(ended, workspace.now().millis) {
+            Pill("Undo", .pale, size: .small, id: "log.undo") {
+              Task {
+                do {
+                  guard let record = try await workspace.store.card(card) else {
+                    stage.open(card, in: item.threadId)
+                    return
                   }
-                }.disabled(!workspace.link.isLive)
+                  await stage.perform(
+                    .answer(CardAnswerBody(action: "undo", ["actionId": .string(item.id)])),
+                    card: record)
+                  await begin()
+                } catch { stage.problem = Words.problem(error) }
               }
-            }
+            }.disabled(!workspace.link.isLive)
           }
         }
       }
