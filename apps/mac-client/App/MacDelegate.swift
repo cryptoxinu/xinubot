@@ -11,6 +11,7 @@ import XinuSync
 @MainActor @Observable
 final class MacDelegate: NSObject, NSApplicationDelegate {
   let client: Client
+  let files: MacFiles
   /// What the window shows. It is here because the menu bar and the quick question lead there without a window too.
   let window = Desk()
   /// Of the demo, which has a client of its own.
@@ -29,8 +30,10 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 
   override init() {
     let keys = MacKeys.standard
+    files = MacFiles(vault: keys.mirror)
     client = Client(
-      platform: .mac(keys: keys.vault, mirror: keys.mirror), identities: keys.identities,
+      platform: .mac(keys: keys.vault, mirror: keys.mirror, files: files),
+      identities: keys.identities,
       transport: AppWays.standard,
       offers: OfferWays(
         place: AppWays.offered, hasHost: { HostApp.isHere() },

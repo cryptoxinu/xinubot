@@ -25,6 +25,7 @@ struct DevicePage: View {
         NoticesCard(workspace: workspace, stage: stage)
         AlarmsCard(workspace: workspace, stage: stage)
         if let macOptions { MacOptionsCard(options: macOptions) }
+        if macOptions != nil { MacFileSwitch().padding(Space.l).ground(.card) }
         showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)

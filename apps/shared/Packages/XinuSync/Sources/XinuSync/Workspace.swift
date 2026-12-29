@@ -205,7 +205,7 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      whereabouts: platform.whereabouts, notes: platform.notes, clock: clock,
+      whereabouts: platform.whereabouts, notes: platform.notes, files: platform.files, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     connection = Connection(
