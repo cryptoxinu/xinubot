@@ -158,7 +158,10 @@ test('finds.monthly: a bill of the next month is found while the last one is pai
   b.tx((t2) => x.finds.close(t2, x.all()[0] ?? first, 'It is paid.'));
   month('power.example:2027-02-28', '2027-02-28', NINE + 41 * DAY);
   assert.deepEqual(
-    x.all().map((f) => [f.fields.day, f.state]),
+    x
+      .all()
+      .map((f) => [f.fields.day ?? '', f.state])
+      .sort(),
     [
       ['2027-01-28', 'closed'],
       ['2027-02-28', 'found'],
@@ -174,7 +177,10 @@ test('finds.monthly: a bill of the next month is found while the last one is pai
     },
   });
   assert.deepEqual(
-    x.all().map((f) => f.title),
+    x
+      .all()
+      .map((f) => f.title)
+      .sort(),
     ['Due on 2027-01-28', 'Due on 2027-03-05'],
   );
 });

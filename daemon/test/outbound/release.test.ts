@@ -179,7 +179,10 @@ const NEWS = [
   'Nobody has found the second key yet, so we look for it again today.',
   'Please leave the garden gate open, because the wood comes early.',
 ];
-/** No word of the owner began the run that asks for the message: theirs belongs to another one, which is over. */
+/**
+ * No word of the owner began the run that asks for the message: theirs belongs to another one, which is over and passed
+ * on what is wanted.
+ */
 const byItself = (x: OutboundTest, text: string): void =>
   x.writes(() => {
     x.tx((tx) => {
@@ -190,6 +193,10 @@ const byItself = (x: OutboundTest, text: string): void =>
          SELECT ?1, ?1, thread_id, 'primary', 'work', 'owner', 'ask', 1, 'succeeded', '', 'native', 0, 0, 0, ?2, ?2
          FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1`,
       ).run([other, x.clock.now()]);
+      tx.prepare(
+        `UPDATE runs SET request_ref = 'msg:' || m.id
+         FROM (SELECT id, run_id FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1) AS m WHERE runs.id = m.run_id`,
+      ).run([]);
       tx.prepare("UPDATE messages SET run_id = ? WHERE role = 'owner'").run([other]);
     });
     return text;
