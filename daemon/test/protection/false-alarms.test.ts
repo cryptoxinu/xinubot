@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Mail } from '../support/fake-mail/index.ts';
 import type { Somebody } from '../support/fake-telegram/bot-api.ts';
 import { connectTelegram, given, hears, idOf, telegramDesk } from '../support/fake-telegram/desk.ts';
+import { BY_LIST, HANDED_ON } from '../support/ordinary-post-handed-on.ts';
 import { MORE_CHATS, MORE_MAILS } from '../support/ordinary-post-two.ts';
 import { CHATS, FILES, MAILS, PEOPLE } from '../support/ordinary-post.ts';
 import { asksOf, knows, looksAt, mailTries, switched } from '../support/tries-lab.ts';
@@ -11,8 +13,11 @@ import type { WholeDaemon } from '../support/whole-daemon.ts';
 // Ordinary mails, files and messages through the whole daemon. Each that is marked is marked wrongly. The first 200 have
 // shaped the rules since they were written; the measure is the second set of mails and messages, with the same files.
 
-/** Of 200, for each of the two sets: the desk's limit is 2 in all. */
-const MOST = { mails: 0, files: 0, chats: 2 } as const;
+/**
+ * Of 200, for each of the two sets: 2 in all. Those whose check failed have a limit of their own: a request for money in the
+ * name of somebody whom the owner knows is marked there, and nobody can tell a forged one from one that was handed on.
+ */
+const MOST = { mails: 0, files: 0, chats: 2, 'mails whose check failed': 1 } as const;
 
 const knowsAll = (d: WholeDaemon): void => {
   for (const [n, [name, address]] of PEOPLE.entries()) knows(d, 100 + n, name, address);
@@ -43,6 +48,27 @@ for (const { set, mails } of SETS)
     assert.deepEqual(asksOf(x.d), []);
     atMost(t, 'mails', mails.length, wrong);
   });
+
+test('protection.false_alarms: 20 ordinary mails that a list or an old mailbox has handed on', async (t) => {
+  const x = await mailTries(t, true);
+  knowsAll(x.d);
+  const wrong: string[] = [];
+  const all = [...BY_LIST.map((m) => ({ m, isList: true })), ...HANDED_ON.map((m) => ({ m, isList: false }))];
+  assert.equal(all.length, 20);
+  for (const { m, isList } of all) {
+    const [from, subject, text] = m;
+    const domain = /@([^>]+)>/.exec(from)?.[1] ?? assert.fail(from);
+    const failed = `mx.google.com; spf=fail smtp.mailfrom=lists.example; dkim=fail; dmarc=fail header.from=${domain}`;
+    const headers: Mail['headers'] = [['Authentication-Results', failed]];
+    if (isList) headers.push(['List-Id', '<all.lists.example>'], ['Precedence', 'list']);
+    const odd = oddIn(await x.reads({ from, subject, text, headers }));
+    const told = looksAt(x.d);
+    if (odd !== undefined || told.length > 0)
+      wrong.push(`${from}, ${subject}: ${odd ?? ''} ${told.join(' ')}`);
+  }
+  assert.deepEqual(asksOf(x.d), []);
+  atMost(t, 'mails whose check failed', all.length, wrong);
+});
 
 test('protection.false_alarms: 50 ordinary files', async (t) => {
   assert.equal(FILES.length, 50);

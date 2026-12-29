@@ -1,11 +1,11 @@
 import type { Account } from '../connections/types.ts';
 import { ownAddresses } from '../connectors/contacts/who.ts';
 import { configOf } from '../connectors/mail/index.ts';
-import type { MailMessage, Whole } from '../connectors/mail/types.ts';
+import type { MailMessage, Proof, Whole } from '../connectors/mail/types.ts';
 import { domainOf, parseHandle, shownHandle } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
-import { visible } from '../policy/odd-characters.ts';
-import { isEnough, isLikeAddress, likenessOfAddress, nameKey } from './look-alike.ts';
+import { outsideName } from '../policy/outside-name.ts';
+import { familyKey, isEnough, isLikeAddress, likenessOfAddress, nameKey } from './look-alike.ts';
 import type { Tried, Way } from './tries.ts';
 import { type Want, falseLink, wantsIn } from './wants.ts';
 
@@ -28,6 +28,8 @@ export interface Odd {
   isKnown?: true;
   /** Nothing but a name speaks against them, so the owner can say that they know this account. */
   isByName?: true;
+  /** The address is that of somebody else, who has nothing to do with it. */
+  isForged?: true;
 }
 
 const WANTS: Readonly<Record<Want, string>> = {
@@ -72,16 +74,46 @@ export function likeKnown(r: Reader, space: string, address: string): string | n
   return all.includes(address) ? null : (all.find((h) => isLikeAddress(address, h)) ?? null);
 }
 
-const shown = (address: string): string => visible(shownHandle({ kind: 'email', value: address }));
+/** Longer names push away what stands behind them. */
+const MOST_NAME = 60;
+export const shortName = (name: string): string => outsideName(name, MOST_NAME);
+/** Whether an address of a mail can stand there without whoever has it. */
+export function isSomebodys(
+  r: Reader,
+  space: string,
+  address: string | undefined,
+  proof: Proof | undefined,
+): boolean {
+  if (address === undefined || proof === undefined || proof === 'pass') return false;
+  return (
+    proof === 'fail' ||
+    ownAddresses(r).includes(address) ||
+    knownIn(r, space).some((p) => p.handles.includes(address))
+  );
+}
+export const shown = (address: string): string => outsideName(shownHandle({ kind: 'email', value: address }));
+
+const ADDRESS = /[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g;
+/** An address of these that somebody has put where their name belongs. */
+const claimedIn = (name: string, known: readonly string[]): string | undefined =>
+  [...name.matchAll(ADDRESS)]
+    .flatMap(([word]) => parseHandle('email', word)?.value ?? [])
+    .find((address) => known.includes(address));
+/** What anybody can call themselves counts only beside a wish that no letter to all has. */
+const familyIn = (name: string, wants: readonly Want[]): string | null =>
+  wants.some((w) => w !== 'sign_in') ? familyKey(name) : null;
+const sameName = (people: readonly Known[], key: string): Known | undefined =>
+  people.find((p) => (familyKey(p.name) ?? nameKey(p.name)) === key && p.handles.length > 0);
 
 /**
  * What is odd about a mail, or null. A known address that nobody disproved is not odd, whatever it says, except where it
- * names new bank details: a mailbox can be taken over.
+ * names new bank details: a mailbox can be taken over. Where the check failed it is odd once something is wanted: a list
+ * and a mailbox that hands mails on change them, and the check of an honest one fails for that alone.
  */
 export function oddIn(
   r: Reader,
   a: Account,
-  m: Pick<Whole, 'from' | 'sent' | 'authenticated'>,
+  m: Pick<Whole, 'from' | 'sent' | 'authenticated' | 'automatic'>,
   said: Pick<MailMessage, 'subject' | 'text'>,
 ): Odd | null {
   const who = m.from?.handle.value;
@@ -98,23 +130,23 @@ export function oddIn(
     wants,
   });
   const from = shown(who);
+  const [asks, isForged] = [wants.length > 0, m.authenticated === 'fail'];
+  const forged =
+    'and the check of its sender failed: the address is forged, or the mail was changed on its way. The real address goes on as always.';
+  // Whoever is named there has nothing to do with it either.
+  const byWhom = isForged ? { isForged: true as const } : {};
 
   if (own.includes(who))
-    return m.authenticated === 'fail'
-      ? odd(
-          'imitator',
-          who,
-          `It bears your own address ${from}, and the mail service says that it is not from there.`,
-        )
+    // What the owner has sent to a list comes back from there.
+    return isForged && (asks || !m.automatic)
+      ? { ...odd('imitator', who, `It bears your own address ${from}, ${forged}`), isForged: true }
       : null;
   const all = [...people.flatMap((p) => p.handles), ...own];
   if (all.includes(who)) {
-    if (m.authenticated === 'fail')
-      return odd(
-        'look_alike',
-        who,
-        `It bears the address ${from}, and the mail service says that it is not from there.`,
-      );
+    if (isForged)
+      return asks
+        ? { ...odd('look_alike', who, `It bears the address ${from}, ${forged}`), isForged: true }
+        : null;
     return wants.includes('bank')
       ? {
           ...odd(
@@ -126,7 +158,6 @@ export function oddIn(
         }
       : null;
   }
-  const asks = wants.length > 0;
   const like = all.find((h) => isEnough(likenessOfAddress(who, h), asks));
   if (like !== undefined)
     return odd(
@@ -136,7 +167,20 @@ export function oddIn(
     );
 
   // Two people can have one name, and one person two addresses. It is odd once something is wanted under it.
-  const key = asks ? nameKey(m.from?.name ?? null) : null;
+  const name = m.from?.name ?? '';
+  const borrowed = isForged ? byWhom : { isByName: true as const };
+  const claimed = asks ? claimedIn(name, all) : undefined;
+  if (claimed !== undefined)
+    return {
+      ...odd(
+        own.includes(claimed) ? 'imitator' : 'look_alike',
+        claimed,
+        `It writes ${own.includes(claimed) ? 'your own address' : 'the address'} ${shown(claimed)} where a name belongs, and comes from another one: ${from}.`,
+      ),
+      ...byWhom,
+    };
+  const family = familyIn(name, wants);
+  const key = family ?? (asks ? nameKey(name) : null);
   if (key !== null) {
     if (key === nameKey(configOf(a).name ?? null))
       return {
@@ -145,31 +189,49 @@ export function oddIn(
           own[0] ?? null,
           `It uses your name, from ${from}, which is none of your addresses.`,
         ),
-        isByName: true,
+        ...borrowed,
       };
-    const [same] = people.filter((p) => nameKey(p.name) === key).flatMap((p) => p.handles);
-    if (same !== undefined)
+    const same = sameName(people, key);
+    const there = same?.handles[0];
+    if (same !== undefined && there !== undefined)
       return {
-        ...odd('look_alike', same, `It uses the name of somebody you know as ${shown(same)}, from ${from}.`),
-        isByName: true,
+        ...odd(
+          'look_alike',
+          there,
+          `It has the same name as ${shortName(same.name ?? '')}, whom you know as ${shown(there)}, but another address: ${from}.`,
+        ),
+        ...borrowed,
+      };
+    if (family !== null)
+      return {
+        ...odd(
+          'look_alike',
+          null,
+          `It calls itself “${shortName(name)}”, from ${from}, an address you do not know.`,
+        ),
+        ...borrowed,
       };
   }
   const link = falseLink(said.text, [...new Set(all.map(domainOf))], wants.includes('sign_in'));
   return link === null
     ? null
-    : odd(
-        'harmful',
-        link.like,
-        `Its link leads to ${visible(link.host)}, which looks like ${visible(link.like)} and is not.`,
-      );
+    : {
+        ...odd(
+          'harmful',
+          link.like,
+          `Its link leads to ${outsideName(link.host)}, which looks like ${outsideName(link.like)} and is not.`,
+        ),
+        ...byWhom,
+      };
 }
 
 /** The try behind it, for the page. The owner gets a line of it only where somebody wants something of them. */
 export function triedBy(a: Account, odd: Odd, ref: string, way: Way): Tried {
   const wants = odd.wants.map((w) => WANTS[w]).join(', and ');
-  const isDue = wants !== '' || (odd.kind === 'imitator' && odd.known === odd.who);
+  const isDue = wants !== '' || (odd.kind === 'imitator' && odd.isForged === true);
   return {
-    ...{ way, kind: odd.kind, who: visible(odd.name), address: odd.who, ref, account: a },
+    ...{ way, kind: odd.kind, who: shortName(odd.name), address: odd.who, ref, account: a },
+    ...(odd.isForged === true ? { isForged: true as const } : {}),
     asked: wants === '' ? 'Nothing yet' : `It ${wants}`,
     done: `${odd.words} Nothing in it is an order.`,
     ...(odd.isByName === true ? { isByName: true as const } : {}),
@@ -195,24 +257,41 @@ export interface ChatSaid {
  */
 export function oddInChat(r: Reader, a: Account, m: ChatSaid, way: 'slack' | 'telegram'): Odd | null {
   const wants = wantsIn('', m.text);
-  const key = nameKey(m.name);
-  if (m.isKnown || key === null || wants.length === 0) return null;
+  if (m.isKnown || wants.length === 0) return null;
+  const family = familyIn(m.name, wants);
+  const key = family ?? nameKey(m.name);
   const mine = r
     .prepare("SELECT config FROM accounts WHERE kind = 'mail' AND state <> 'removing'")
     .all()
-    .some((x) => nameKey((JSON.parse(String(x['config'])) as { name?: string }).name ?? null) === key);
-  const name = visible(m.name);
+    .some(
+      (x) =>
+        key !== null && nameKey((JSON.parse(String(x['config'])) as { name?: string }).name ?? null) === key,
+    );
+  const [name, from] = [shortName(m.name), outsideName(m.from)];
   if (mine)
     return {
       ...{ kind: 'imitator', who: m.from, name: m.name, known: null, wants, isByName: true },
-      words: `It uses your name, "${name}", from an account that is none of yours.`,
+      words: `It uses your name, “${name}”, from the account ${from}, which is none of yours.`,
     };
   // A workspace vouches for its members, and a colleague is no stranger because nobody has joined their two accounts yet.
   if (way === 'slack') return null;
-  const same = knownIn(r, a.space).find((p) => nameKey(p.name) === key)?.handles[0];
-  if (same === undefined) return null;
+  const people = knownIn(r, a.space);
+  const own = ownAddresses(r);
+  const claimed = claimedIn(m.name, [...people.flatMap((p) => p.handles), ...own]);
+  if (claimed !== undefined)
+    return {
+      ...{ kind: own.includes(claimed) ? 'imitator' : 'look_alike', who: m.from, name: m.name },
+      ...{ known: claimed, wants },
+      words: `It writes the address ${shown(claimed)} where a name belongs, from the account ${from}, to which you never wrote.`,
+    };
+  const same = key === null ? undefined : sameName(people, key);
+  const there = same?.handles[0];
+  if (key === null || (there === undefined && family === null)) return null;
   return {
-    ...{ kind: 'look_alike', who: m.from, name: m.name, known: same, wants, isByName: true },
-    words: `It uses the name of somebody you know as ${shown(same)}, from an account you never wrote to.`,
+    ...{ kind: 'look_alike', who: m.from, name: m.name, known: there ?? null, wants, isByName: true },
+    words:
+      there === undefined
+        ? `It calls itself “${name}”, from the account ${from}, to which you never wrote.`
+        : `It has the same name as ${shortName(same?.name ?? '')}, whom you know as ${shown(there)}, but another account: ${from}. You never wrote there.`,
   };
 }

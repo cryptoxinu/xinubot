@@ -417,6 +417,24 @@ private let makers: [String: [String]] = {
     #expect(ids(.notice(bare)) == ["ack"], "without its words it is no button")
   }
 
+  /// The notice can be about somebody else by the time the tap arrives, so it says whom the owner had read of.
+  @Test func aTapAboutWhoeverTriedNamesThatTry() {
+    let tried = NoticeCard(
+      code: "who_tried", text: "Ann asks for money.", actions: [.other, .iKnowThem, .undo, .ack],
+      opens: NoticePlace(place: .attempts, id: "try_1"), other: NoticeOther(label: "Block sender"))
+    let answers = catalog.actions(samples.card(.notice(tried)), CardStatus()).map { action in
+      guard case .answer(let body) = action.effect else { return JSONValue.null }
+      return body.answer
+    }
+    func about(_ action: String) -> JSONValue {
+      .object(["action": .string(action), "about": .string("try_1")])
+    }
+    #expect(
+      answers == [
+        about("other"), about("i_know_them"), about("undo"), .object(["action": .string("ack")]),
+      ])
+  }
+
   @Test func aSheetIsFollowedAndLetGoByItsButtons() {
     let filled = Samples.notice("7 rows.", code: "tracker_filled", [.undo, .follow, .ack])
     #expect(ids(filled) == ["undo", "follow", "ack"])

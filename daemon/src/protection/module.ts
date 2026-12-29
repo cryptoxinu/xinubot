@@ -1,20 +1,35 @@
 import type { Account } from '../connections/types.ts';
-import type { MailMessage, Whole } from '../connectors/mail/types.ts';
+import type { MailMessage, Proof, Whole } from '../connectors/mail/types.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { Tries, type Way } from './tries.ts';
 import { type FileLook, KIND_WORDS, lookAt } from './true-kind.ts';
-import { type ChatSaid, type Odd, oddIn, oddInChat, triedBy } from './who-writes.ts';
+import {
+  type ChatSaid,
+  type Odd,
+  isSomebodys,
+  oddIn,
+  oddInChat,
+  shortName,
+  shown,
+  triedBy,
+} from './who-writes.ts';
 
 /** Who sent a file, as its service says it. */
 export interface FileFrom {
   way: Way;
   account: Pick<Account, 'id' | 'space'>;
+  /** The name that they chose. */
   who: string;
-  /** The address or number alone, by which they can be blocked. */
+  /** The address or number that the service gives, by which they can be blocked. */
   address: string | undefined;
+  /** Of a mail: whether that address is theirs. A chat vouches for its numbers. */
+  proof?: Proof;
+  /** The owner has sent it themself. */
+  isOwn?: true;
   ref: string;
 }
 /** `is`: what it is, in a few words, unless it is an ordinary file. */
@@ -103,14 +118,21 @@ export function protectionModule(): DaemonModule {
           orElse('file', undefined, () => {
             const look = lookAt(name, data);
             if (look.kind === 'other') return look;
-            const what = KIND_WORDS[look.kind];
+            const what = `${look.isInside === true ? 'an archive with ' : ''}${KIND_WORDS[look.kind]}${look.isInside === true ? ' in it' : ''}`;
             const is = look.isDisguised ? `${what}, though its name says something else` : what;
-            if (look.isDisguised || look.kind === 'test_virus')
+            if ((look.isDisguised || look.kind === 'test_virus') && from.isOwn !== true)
               h.store.tx((t) => {
+                const { way, address } = from;
+                const who = shortName(from.who);
+                const at = way === 'mail' ? shown(address ?? '') : outsideName(address ?? '');
+                const named = address === undefined || address === from.who ? who : `${who} (${at})`;
+                // Without a proof the address of somebody known can stand there by the will of another.
+                const isForged = isSomebodys(t, from.account.space, address, from.proof);
                 tries.note(t, {
-                  ...{ way: from.way, kind: 'harmful', who: from.who, address: from.address, ref: from.ref },
+                  ...{ way, kind: 'harmful', who, address, ref: from.ref },
+                  ...(isForged ? { isForged } : {}),
                   ...{ account: from.account, asked: `It sent ${what}`, done: 'It was not opened.' },
-                  line: `${from.who} sent a file that is ${what}${look.isDisguised ? ' under the name of something else' : ''}. I did not open it.`,
+                  line: `${isForged ? `Somebody who writes as ${named}` : named} sent a file that is ${what}${look.isDisguised ? ' under the name of something else' : ''}. I did not open it.`,
                 });
               });
             return { ...look, is };

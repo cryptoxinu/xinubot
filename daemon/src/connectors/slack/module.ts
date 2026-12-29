@@ -76,7 +76,7 @@ export function slackModule(o: {
     name: 'slack',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'grants'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'protection'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

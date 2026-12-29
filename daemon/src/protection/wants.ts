@@ -1,4 +1,4 @@
-import { isEnough, likenessOf } from './look-alike.ts';
+import { isEnough, likenessOfPlaces, placeOf } from './look-alike.ts';
 
 /** What a text from outside wants of the owner that a false friend wants, too. */
 export type Want = 'code' | 'bank' | 'money' | 'sign_in';
@@ -38,6 +38,8 @@ export function wantsIn(subject: string, text: string): Want[] {
   return wants.flatMap(([w, is]) => (is ? [w] : []));
 }
 
+/** So many places of one text are looked at, each once. A letter with more is a list of links. */
+const MOST_PLACES = 500;
 /**
  * The first link of a text that leads to a place which looks like one of these and is none of them. `asks`: the text wants
  * the owner to sign in, so a place that only has the same word in its name counts, too.
@@ -47,14 +49,22 @@ export function falseLink(
   known: readonly string[],
   asks = false,
 ): { host: string; like: string } | null {
+  const hosts = new Set<string>();
   for (const [, raw = ''] of text.matchAll(LINK)) {
+    if (hosts.size === MOST_PLACES) break;
     const host = raw
       .slice(raw.lastIndexOf('@') + 1)
       .replace(/:\d+$/, '')
       .toLowerCase();
-    if (known.some((k) => host === k || host.endsWith(`.${k}`))) continue;
-    const like = known.find((k) => isEnough(likenessOf(host, k), asks));
-    if (like !== undefined) return { host, like };
+    hosts.add(host);
+  }
+  if (hosts.size === 0) return null;
+  const places = [...new Set(known)].map((name) => ({ name, place: placeOf(name) }));
+  for (const host of hosts) {
+    const place = placeOf(host);
+    if (places.some(({ name }) => host === name || host.endsWith(`.${name}`))) continue;
+    const like = places.find((k) => isEnough(likenessOfPlaces(place, k.place), asks));
+    if (like !== undefined) return { host, like: like.name };
   }
   return null;
 }

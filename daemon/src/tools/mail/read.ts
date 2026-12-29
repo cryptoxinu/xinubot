@@ -158,7 +158,7 @@ export async function readThread(p: MailToolParts, a: ThreadArgs, ctx: ToolConte
 async function save(
   p: MailToolParts,
   account: Account,
-  { m, w }: { m: MailMessage; w: Pick<Whole, 'from'> },
+  { m, w }: { m: MailMessage; w: Pick<Whole, 'from' | 'authenticated'> },
   ids: readonly string[],
   ctx: ToolContext,
 ): Promise<JsonObject[]> {
@@ -187,7 +187,9 @@ async function save(
       out.push({ ...about, saved: false, why: e.message });
       continue;
     }
-    const from = { way: 'mail' as const, account, who: m.from, address: w.from?.handle.value };
+    const address = w.from?.handle.value;
+    const who = w.from?.name ?? address ?? m.from;
+    const from = { way: 'mail' as const, account, who, address, proof: w.authenticated };
     const look = p.protection?.()?.file(file.name, data, { ...from, ref: `${m.ref.messageId}/${id}` });
     const { sha256, size } = await ctx.blobs.put(once(data), {
       ...{ maxBytes: MOST_FILE_BYTES, mediaType: look?.mediaType ?? plainType(file.mediaType) },

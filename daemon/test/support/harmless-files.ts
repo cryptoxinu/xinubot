@@ -23,16 +23,16 @@ export function diskImage(): Uint8Array {
   b.write('koly', b.length - 512, 'latin1');
   return b;
 }
-/** The first lines of a zip with these names in it, which nobody can unpack. */
-export const zipOf = (...names: string[]): Uint8Array =>
-  Buffer.concat(
-    names.map((name) => {
-      const b = Buffer.alloc(30);
-      b.write('PK\x03\x04', 0, 'latin1');
-      b.writeUInt16LE(name.length, 26);
-      return Buffer.concat([b, Buffer.from(name)]);
-    }),
-  );
+/** The first lines of a zip with these names in it and its own list of them, which nobody can unpack. */
+export const zipOf = (...names: string[]): Uint8Array => {
+  const line = (mark: string, size: number, lengthAt: number) => (name: string) => {
+    const b = Buffer.alloc(size);
+    b.write(mark, 0, 'latin1');
+    b.writeUInt16LE(Buffer.byteLength(name), lengthAt);
+    return Buffer.concat([b, Buffer.from(name)]);
+  };
+  return Buffer.concat([...names.map(line('PK\x03\x04', 30, 26)), ...names.map(line('PK\x01\x02', 46, 28))]);
+};
 export const PDF = text('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
 export const PNG = head('89504e470d0a1a0a');
 export const PLAIN = text('Fish of the day, and a green salad.\n');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { Attempt, JsonObject, NoticeCard } from '@xinu/proto';
 import { PROTECTION } from '../../src/protection/open.ts';
 import { sam } from './fake-auth/profiles.ts';
 import type { Mail } from './fake-mail/index.ts';
@@ -45,6 +45,27 @@ export function looksAt(d: WholeDaemon): string[] {
   });
   return open.map((c) => (JSON.parse(String(c['body'])) as { text: string }).text);
 }
+export interface Told {
+  id: string;
+  state: string;
+  text: string;
+  actions: string[];
+  /** The try that it shows. */
+  about: string;
+}
+/** The newest notice about a try. */
+export function lastNotice(d: WholeDaemon): Told {
+  const [row] = d.rows(
+    `SELECT id, state, body FROM cards WHERE json_extract(body, '$.code') = 'who_tried' ORDER BY rowid DESC LIMIT 1`,
+  );
+  assert.ok(row !== undefined, 'nobody was told of anything');
+  const { text, actions, opens } = JSON.parse(String(row['body'])) as NoticeCard;
+  return { id: String(row['id']), state: String(row['state']), text, actions, about: opens?.id ?? '' };
+}
+/** The page "Who tried", the newest first. */
+export const triesOf = async (d: WholeDaemon): Promise<Attempt[]> =>
+  (await d.phone.call('GET', '/lock/attempts'))['attempts'] as unknown as Attempt[];
+
 /** The calls of tools since this row, and how each ended. */
 export const callsSince = (d: WholeDaemon, rowid: number): string[] =>
   d

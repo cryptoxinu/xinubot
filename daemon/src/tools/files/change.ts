@@ -195,9 +195,6 @@ export async function makeChange(
       await replaceFile(path, c.next, { old: c.old, folders: true });
     else if (keeps) await p.kept.replace({ ...own, folderId });
     else await p.kept.write({ ...own, folderId });
-    // What starts something and was written after reading a stranger's text is marked as from outside, too.
-    if (folderId !== undefined && c.starts !== undefined && isFromOutside(c.record.labels))
-      await p.outside.mark([path]);
   } finally {
     hold.release();
   }

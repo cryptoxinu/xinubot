@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
+import type { Reader } from '../../engine/rows.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Protection } from '../../protection/module.ts';
 import type { Odd } from '../../protection/who-writes.ts';
@@ -264,6 +265,15 @@ export function telegramTool(p: TelegramToolParts): Tool {
       return ended(account, error, ctx);
     }
   }
+  /** Whoever wrote the message, and never the chat: a group has many who send nothing. */
+  function senderOf(r: Reader, account: Account, a: Pick<SaveArgs, 'chat' | 'messageId'>) {
+    const m = telegram.of(account).now(r, account, a.chat, a.messageId);
+    const from = { way: 'telegram' as const, account };
+    if (m === null || m === 'gone_words') return { ...from, who: 'Somebody in a chat', address: undefined };
+    if (m.sender === 'owner') return { ...from, who: 'You', address: undefined, isOwn: true as const };
+    const address = m.sender.value;
+    return { ...from, who: m.senderName === '' ? address : m.senderName, address };
+  }
   async function save(a: SaveArgs, ctx: ToolContext): Promise<ToolResult> {
     const account = telegram.row(a.account, ctx.space);
     try {
@@ -272,7 +282,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
         .of(account)
         .file(account, a.chat, a.messageId, ctx.signal);
       const labels = readLabels(ctx.space, [sourceRef(account.id, a.chat)]);
-      const from = { way: 'telegram' as const, account, who: a.chat, address: a.chat };
+      const from = p.store().readTx((r) => senderOf(r, account, a));
       const look = p.protection?.()?.file(name, data, { ...from, ref: `${a.chat}/${a.messageId}` });
       const { sha256, size } = await ctx.blobs.put(once(data), {
         ...{ maxBytes: MOST_FILE_BYTES, mediaType: look?.mediaType ?? plainType(mediaType) },

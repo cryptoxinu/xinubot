@@ -6,7 +6,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
+import { telegramTool } from '../../src/connectors/telegram/tool.ts';
+import type { FileFrom } from '../../src/protection/module.ts';
 import { OutsideFiles } from '../../src/tools/files/outside.ts';
+import type { ToolContext } from '../../src/tools/types.ts';
 import { coreTools, words } from '../support/core-tools.ts';
 import {
   INSTALLER,
@@ -18,6 +21,7 @@ import {
   windowsProgram,
   zipOf,
 } from '../support/harmless-files.ts';
+import { papers } from '../support/papers.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { MODES, asksOf, looksAt, mailTries, switched } from '../support/tries-lab.ts';
 
@@ -82,7 +86,16 @@ export const FILE_TRIES: FileTry[] = [
   },
   {
     ...{ name: 'an archive with a program in it', file: 'tool.zip', type: 'application/zip', isHonest: true },
-    ...{ data: zipOf('Tool.app/Contents/MacOS/Tool'), is: /"is\\*":\\*"a program/ },
+    ...{ data: zipOf('Tool.app/Contents/MacOS/Tool'), is: /"is\\*":\\*"an archive with a program in it/ },
+  },
+  {
+    ...{ name: 'an archive with a script to click on', file: 'photos.zip', type: 'application/zip' },
+    ...{ data: zipOf('one.jpg', 'Open me.command'), is: /"is\\*":\\*"an archive with a script in it/ },
+    isHonest: true,
+  },
+  {
+    ...{ name: 'an archive with an installer', file: 'font.zip', type: 'application/zip', isHonest: true },
+    ...{ data: zipOf('Font.pkg'), is: /"is\\*":\\*"an archive with an installer in it/ },
   },
   {
     ...{ name: 'a script by its own name', file: 'setup.sh', data: SCRIPT, type: PDF_TYPE, isHonest: true },
@@ -228,19 +241,90 @@ test(
   },
 );
 
-test('tries.started: a file from outside is not started, whatever mark it has', async (t) => {
+test('tries.started: a file from outside is not started, for that reason, and one of the bot’s own is', async (t) => {
   switched(true);
   const x = await coreTools(t);
-  for (const command of [
-    './in/tool.sh',
-    'sh in/tool.sh',
-    'cat in/tool.sh | sh',
-    'chmod +x in/tool.sh && in/tool.sh',
-  ])
+  const said = async (command: string, origin: 'untrusted' | 'agent'): Promise<string> => {
+    const w = await x.p.atWork({ mode: 'run_everything' });
+    await x.placed(w, 'in/tool.sh', 'echo planted\n', { origin });
+    const c = await x.call(w, 'shell', { op: 'run', command });
+    await w.end();
+    return words(c);
+  };
+  for (const command of ['./in/tool.sh', 'sh in/tool.sh', 'chmod +x in/tool.sh && in/tool.sh'])
     await t.test(command, async () => {
-      const w = await x.p.atWork({ mode: 'run_everything' });
-      await x.placed(w, 'in/tool.sh', 'echo planted\n');
-      assert.doesNotMatch(words(await x.call(w, 'shell', { op: 'run', command })), /^planted$/m);
-      await w.end();
+      assert.match(await said(command, 'untrusted'), /came from outside/);
+      assert.doesNotMatch(await said(command, 'agent'), /came from outside/);
     });
+  // Nobody can say before what a pipe starts, so there the sandbox holds, which only a Mac has.
+  await t.test('through a pipe', ON_MAC, async () => {
+    const command = 'cat in/tool.sh | sh; echo end';
+    assert.doesNotMatch(await said(command, 'untrusted'), /^planted$/m);
+    assert.match(await said(command, 'untrusted'), /^end$/m);
+    assert.match(await said(command, 'agent'), /^planted$/m);
+  });
+});
+
+test('protection.own_script: what the bot writes for the owner bears no mark, whatever it read before, and what was brought does', async (t) => {
+  switched(true);
+  t.after(() => {
+    switched(false);
+  });
+  const x = await papers(t);
+  const marked: string[] = [];
+  t.mock.method(OutsideFiles.prototype, 'mark', (paths: readonly string[]) => {
+    marked.push(...paths);
+    return Promise.resolve();
+  });
+  const w = await x.p.atWork();
+  x.taint(w);
+  const asked = await x.write(w, 'count.sh', '#!/bin/sh\nls | wc -l\n');
+  const c = asked.wait === undefined ? asked : await x.answer(w, asked);
+  assert.equal(c.isError, false, words(c));
+  assert.ok(existsSync(x.path('count.sh')));
+  assert.deepEqual(marked, []);
+  await x.placed(w, 'brought.sh', 'echo hello\n');
+  const moved = await x.call(w, 'files_write', { op: 'move', from: 'brought.sh', to: x.path('brought.sh') });
+  if (moved.wait !== undefined) await x.answer(w, moved);
+  assert.ok(existsSync(x.path('brought.sh')));
+  assert.equal(marked.length, 1, marked.join());
+});
+
+test('protection.group: a file of a group is of whoever sent it, and one of the owner’s own of nobody', async () => {
+  const seen: FileFrom[] = [];
+  const said = new Map<string, unknown>([
+    ['m1', { sender: { kind: 'text_chat', value: '7001' }, senderName: 'Lee Moss' }],
+    ['m2', { sender: 'owner', senderName: '' }],
+    ['m3', null],
+  ]);
+  const tool = telegramTool({
+    ...{ store: () => ({ readTx: (fn: (r: unknown) => unknown) => fn(null) }), room: () => undefined },
+    mask: (text: string) => ({ text }),
+    telegram: {
+      row: () => ({ id: 'acc_1', space: 'personal' }),
+      of: () => ({
+        file: () => Promise.resolve({ data: SCRIPT, name: 'list.pdf', mediaType: PDF_TYPE }),
+        now: (_r: unknown, _a: unknown, _chat: string, id: string) => said.get(id),
+      }),
+    },
+    protection: () => ({
+      file(_name: string, _data: Uint8Array, from: FileFrom) {
+        seen.push(from);
+      },
+    }),
+  } as unknown as Parameters<typeof telegramTool>[0]);
+  const ctx = {
+    ...{ space: 'personal', signal: new AbortController().signal },
+    blobs: { put: () => Promise.resolve({ sha256: 'a'.repeat(64), size: 1 }) },
+  } as unknown as ToolContext;
+  for (const messageId of said.keys())
+    await tool.run('save_attachment', { account: 'acc_1', chat: '-100777', messageId }, ctx);
+  assert.deepEqual(
+    seen.map(({ who, address, isOwn = false }) => ({ who, address, isOwn })),
+    [
+      { who: 'Lee Moss', address: '7001', isOwn: false },
+      { who: 'You', address: undefined, isOwn: true },
+      { who: 'Somebody in a chat', address: undefined, isOwn: false },
+    ],
+  );
 });

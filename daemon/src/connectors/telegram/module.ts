@@ -63,7 +63,7 @@ export function telegramModule(o: {
       'revocationLedger',
       'signals',
     ],
-    wants: ['connections', 'guardedDialer'],
+    wants: ['connections', 'guardedDialer', 'protection'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

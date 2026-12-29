@@ -58,18 +58,34 @@ export type Likeness = 'drawn' | 'named';
 export const isEnough = (like: Likeness | null, asks: boolean): boolean =>
   like === 'drawn' || (like === 'named' && asks);
 
+/** A domain as an eye takes it, worked out once where one is held against many. */
+export interface Place {
+  letters: string;
+  look: string;
+  /** Of the part that somebody chose, and of each word in it. */
+  chosen: string;
+  words: ReadonlySet<string>;
+}
+export function placeOf(domain: string): Place {
+  const letters = lettersOf(domain);
+  return {
+    ...{ letters, look: lookOf(letters), chosen: lookOf(chosen(letters)) },
+    words: new Set(letters.split(/[.-]/).map(lookOf)),
+  };
+}
 /** How a domain can be taken for another one that it is not, and not a part of. */
-export function likenessOf(domain: string, known: string): Likeness | null {
-  const [a, b] = [lettersOf(domain), lettersOf(known)];
-  if (isBelow(a, b) || isBelow(b, a)) return null;
-  if (lookOf(a) === lookOf(b)) return 'drawn';
-  const [own, theirs] = [lookOf(chosen(a)), lookOf(chosen(b))];
+export function likenessOfPlaces(a: Place, b: Place): Likeness | null {
+  if (isBelow(a.letters, b.letters) || isBelow(b.letters, a.letters)) return null;
+  if (a.look === b.look) return 'drawn';
+  const theirs = b.chosen;
   if (theirs.length < 4) return null;
   // The known name with another end, or as a word of a longer one: `bank-help.example`, `bank.example.evil`.
-  if (own === theirs) return 'named';
-  if (isOneOff(own, theirs)) return 'drawn';
-  return theirs.length >= LONG && a.split(/[.-]/).some((word) => lookOf(word) === theirs) ? 'named' : null;
+  if (a.chosen === theirs) return 'named';
+  if (isOneOff(a.chosen, theirs)) return 'drawn';
+  return theirs.length >= LONG && a.words.has(theirs) ? 'named' : null;
 }
+export const likenessOf = (domain: string, known: string): Likeness | null =>
+  likenessOfPlaces(placeOf(domain), placeOf(known));
 
 /** How a mail address can be taken for another one. Two people of one firm have one domain and are two people. */
 export function likenessOfAddress(address: string, known: string): Likeness | null {
@@ -95,11 +111,27 @@ const PUBLIC = new Set([
 ]);
 const isPublic = (domain: string): boolean => PUBLIC.has(domain);
 
-/** The words of a name in one order, so that "Doe, Ann" is "Ann Doe". Null for one that many people have. */
-export function nameKey(name: string | null): string | null {
-  const words = (name ?? '')
+const wordsIn = (name: string | null): string[] =>
+  (name ?? '')
     .split(/[\s,;"'()<>]+/)
     .map(lookOf)
     .filter((w) => w.length > 1);
+/** What the owner calls somebody who has no other name with them, and what anybody can call themselves. No maker of things. */
+const FAMILY = new Set(
+  [
+    ...['mom', 'mommy', 'momma', 'mum', 'mummy', 'mama', 'mother', 'dad', 'daddy', 'papa', 'father'],
+    ...['grandma', 'grandmother', 'granny', 'nana', 'grandpa', 'grandfather', 'granddad', 'grandad'],
+    ...['son', 'daughter', 'sister', 'sis', 'wife', 'husband', 'aunt', 'auntie', 'uncle'],
+  ].map(lookOf),
+);
+const BESIDE = new Set(['my', 'your', 'new', 'number', 'phone', 'mobile'].map(lookOf));
+/** The same for "Mom" or "Your son (new number)". Null for a name that says no more than that. */
+export function familyKey(name: string | null): string | null {
+  const [word, ...more] = wordsIn(name).filter((w) => !BESIDE.has(w));
+  return word !== undefined && more.length === 0 && FAMILY.has(word) ? word : null;
+}
+/** The words of a name in one order, so that "Doe, Ann" is "Ann Doe". Null for one that many people have. */
+export function nameKey(name: string | null): string | null {
+  const words = wordsIn(name);
   return words.length < 2 ? null : words.toSorted().join(' ');
 }

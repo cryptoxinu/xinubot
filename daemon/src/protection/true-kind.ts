@@ -6,6 +6,8 @@ export interface FileLook {
   kind: TrueKind;
   /** Its name says that it is a document, a picture or data, and it is not. */
   isDisguised: boolean;
+  /** It is an archive, and what it is stands in there. */
+  isInside?: true;
   /** The media type that its bytes prove. Undefined: they prove none. */
   mediaType?: string;
 }
@@ -51,6 +53,18 @@ const WITH_MACROS = new Set([
   '.ppsm',
 ]);
 
+/** Source text that can begin with the line by which a shell starts it. Without that line it is a text like any other. */
+const SOURCE = new Set([
+  ...['.mjs', '.cjs', '.ts', '.mts', '.cts', '.tsx', '.jsx', '.fish', '.awk', '.sed', '.tcl', '.lua', '.r'],
+  ...['.jl', '.swift', '.kts', '.groovy', '.exs', '.nu', '.bats', '.raku', '.scala', '.hs', '.ml', '.go'],
+]);
+/** What one double click on an unpacked file starts. The scripts of a project in an archive are ordinary. */
+const STARTED = new Set([
+  ...['.command', '.tool', '.terminal', '.scpt', '.scptd', '.applescript', '.workflow', '.pkg', '.mpkg'],
+  ...['.dmg', '.mobileconfig', '.exe', '.scr', '.msi', '.com', '.bat', '.cmd'],
+  ...['.vbs', '.vbe', '.jse', '.wsf', '.hta', '.lnk', '.jar'],
+]);
+
 /** The ends of a name that a reader takes for the kind of a file. A long blank row pushes the real one out of sight. */
 const endOf = (name: string): string => extname(name.replaceAll(/[\p{Cf}\p{Cc}]/gu, '').trim()).toLowerCase();
 
@@ -91,6 +105,25 @@ function ofZip(data: Uint8Array): Pick<FileLook, 'kind' | 'mediaType'> {
   return all.includes('.app/Contents/MacOS/') ? { kind: 'program' } : { kind: 'other' };
 }
 
+const MOST_ENTRIES = 20_000;
+/** The names in an archive, as its own list of them has them. */
+function namesIn(data: Uint8Array): string[] {
+  const [all, names] = [Buffer.from(data), [] as string[]];
+  for (let from = 0; names.length < MOST_ENTRIES; from += 46) {
+    from = all.indexOf('PK\x01\x02', from, 'latin1');
+    if (from < 0 || from + 46 > all.length) break;
+    names.push(all.toString('utf8', from + 46, from + 46 + all.readUInt16LE(from + 28)));
+  }
+  return names;
+}
+/** What the first thing in an archive is that a double click would start. */
+function startedIn(data: Uint8Array): TrueKind {
+  // What macOS keeps beside each file has its name, too.
+  const ends = namesIn(data).flatMap((name) => (name.startsWith('__MACOSX/') ? [] : [endOf(name)]));
+  const first = ends.find((end) => STARTED.has(end));
+  return first === undefined ? 'other' : byName(first);
+}
+
 /** What the end of a name promises, where a computer would run or open it as a program. */
 function byName(end: string): TrueKind {
   if (PROGRAMS.has(end)) return 'program';
@@ -107,11 +140,13 @@ function byName(end: string): TrueKind {
 export function lookAt(name: string, data: Uint8Array): FileLook {
   const [found, end] = [byBytes(data), endOf(name)];
   const said = byName(end);
-  const kind = found.kind === 'other' ? said : found.kind;
-  const isRun = kind !== 'other';
   // An archive that holds a program is an archive all the same, and says so.
   const isArchive = end === '.zip' && at(data, 0, 2) === 'PK';
-  const isHonest = said !== 'other' || end === '' || isArchive;
+  const within = isArchive && found.kind === 'other' ? startedIn(data) : found.kind;
+  const kind = within === 'other' ? said : within;
+  const isRun = kind !== 'other';
+  const isHonest =
+    said !== 'other' || end === '' || isArchive || (found.kind === 'script' && SOURCE.has(end));
   const hidesEnd =
     said !== 'other' &&
     /\.(?:pdf|docx?|xlsx?|pptx?|jpe?g|png|gif|txt|csv|zip)[\s._-]*\.[a-z0-9]+$/i.test(name);
@@ -119,6 +154,7 @@ export function lookAt(name: string, data: Uint8Array): FileLook {
   return {
     kind,
     isDisguised: isRun && (!isHonest || hidesEnd || turnsRound),
+    ...(isArchive && isRun ? { isInside: true as const } : {}),
     ...(found.mediaType === undefined ? {} : { mediaType: found.mediaType }),
   };
 }

@@ -44,6 +44,7 @@ import {
   letGoOfInvitations,
   letGoOfReads,
   letGoOfThreads,
+  letGoOfTries,
   runsOf,
   writtenBy,
 } from './accounts.ts';
@@ -897,6 +898,7 @@ export class DataPurger implements Purger {
       endReplies(t, talks);
       letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
+      letGoOfTries(t, accountsIn(refs));
       letGoOfGroups(t, accountsIn(refs), clock.now());
       endLeavesForPurge(t, accountsIn(refs), clock.now());
       clearState(t, refs);

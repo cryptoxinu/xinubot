@@ -44,8 +44,13 @@ export function tell(
     ...(button === undefined ? {} : { other: { label: button } }),
   };
   if (there !== null && there.at >= since) {
-    const { text: was } = JSON.parse(there.body) as NoticeCard;
-    if (was !== text) t.updateCard(there.id, { body: { code, text, ...said } });
+    const was = JSON.parse(there.body) as NoticeCard;
+    const [isSame, hasButton] = [was.opens?.id === id, was.actions.includes('other')];
+    // A button is about one of them, and the owner can have read of another one. The page has a row for each.
+    const isShared = button !== undefined && !(isSame && hasButton);
+    const now = isShared ? { actions: ['open' as const, 'ack' as const], opens } : said;
+    if (was.text !== text || (isShared && (!isSame || hasButton)))
+      t.updateCard(there.id, { body: { code, text, ...now } });
     return;
   }
   if (there !== null) t.updateCard(there.id, { state: 'resolved', resolvedBy: null });

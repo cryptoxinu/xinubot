@@ -19,6 +19,8 @@ export interface Tried {
   /** As they call themselves, and the address or number that the service gives. */
   who: string;
   address?: string | undefined;
+  /** That address is somebody's who did not write this, so nobody is asked to block it. */
+  isForged?: true | undefined;
   asked: string;
   done: string;
   /** Which message or file it was. The same one is counted once. */
@@ -60,9 +62,10 @@ export class Tries {
     const ref = `${way}:${x.account.id}:${x.ref}`;
     if (t.prepare('SELECT 1 AS n FROM noted_tries WHERE ref = ?').get([ref]) !== undefined) return;
     const isBlocked = address !== undefined && this.isBlocked(t, way, address);
+    if (line !== undefined && !isBlocked) this.#makesWay(t);
     const id = this.#attempts().note(t, {
       ...{ way, who, asked },
-      ...(address === undefined ? {} : { address }),
+      ...(address === undefined || x.isForged === true ? {} : { address }),
       ...(isBlocked ? { kind: 'blocked', done: BLOCKED } : { kind: x.kind, done: x.done }),
       ...(line === undefined ? { isQuiet: true as const } : { line }),
     });
@@ -72,22 +75,42 @@ export class Tries {
       id,
       this.#clock.now(),
     ]);
-    if (x.isByName === true) this.#offerKnown(t, id);
+    this.#finish(t, id, x);
   }
 
-  /** Beside "Block sender" on the notice about this try, where it has one. */
-  #offerKnown(t: Tx, id: string): void {
-    const row = t
+  #notice(r: Reader): { id: string; body: NoticeCard } | null {
+    const row = r
       .prepare(
         `SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open'
-           AND json_extract(body, '$.code') = 'who_tried' AND json_extract(body, '$.opens.id') = ?`,
+           AND json_extract(body, '$.code') = 'who_tried' ORDER BY rowid DESC LIMIT 1`,
       )
-      .get([id]);
-    if (row === undefined) return;
-    const body = JSON.parse(String(row['body'])) as NoticeCard;
-    if (body.actions.includes('i_know_them')) return;
-    const actions = body.actions.flatMap((a) => (a === 'ack' ? ['i_know_them' as const, a] : [a]));
-    t.updateCard(String(row['id']), { body: { ...body, actions } });
+      .get();
+    return row === undefined
+      ? null
+      : { id: String(row['id']), body: JSON.parse(String(row['body'])) as NoticeCard };
+  }
+
+  /** The notice on which the owner has blocked or vouched for somebody keeps its way back. The next one is told anew. */
+  #makesWay(t: Tx): void {
+    const there = this.#notice(t);
+    if (there === null) return;
+    const { actions, other } = there.body;
+    if (!actions.includes('undo') && other?.label !== UNBLOCK) return;
+    t.updateCard(there.id, { state: 'resolved', resolvedBy: null });
+  }
+
+  /** The words of the notice go with the account that they came from. "I know them" stands beside "Block sender". */
+  #finish(t: Tx, id: string, x: Tried): void {
+    const there = this.#notice(t);
+    if (there === null || there.body.opens?.id !== id) return;
+    const { actions } = there.body;
+    // Without "Block sender" the notice is about several, or about somebody whose name was only borrowed.
+    const isOffered = x.isByName === true && actions.includes('other') && !actions.includes('i_know_them');
+    const next = actions.flatMap((a) => (a === 'ack' && isOffered ? ['i_know_them' as const, a] : [a]));
+    t.updateCard(there.id, {
+      body: { ...there.body, actions: next },
+      labels: { spaces: [], private: true, untrusted: true, privateSources: [x.account.id] },
+    });
   }
 
   /** The buttons of the notice about whoever tried last. Each stands there afterwards as the way back. */

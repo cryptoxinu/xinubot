@@ -9,8 +9,10 @@ import { wordsOfSkill } from '../../src/memory/purge/skill-words.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { DAY_MS } from '../../src/retention/night.ts';
 import { knownFile } from '../../src/store/file-records.ts';
+import { Tries } from '../../src/protection/tries.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { triesModule } from '../../src/tries/module.ts';
 import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../support/canary.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -80,6 +82,39 @@ test('purge.account: every table that can name an account is known to the purge 
     tablesOfAccounts(x).filter((table) => !COVERED.includes(table)),
     [],
   );
+});
+
+test('purge.account: what was noted as a try there goes, with its line and the words of the notice, and that of another stays', async (t) => {
+  const x = await memoryStart(t, { modules: [triesModule()] });
+  x.chat();
+  const tries = new Tries({
+    ...{ clock: x.clock, attempts: () => x.port('ownerAttempts') },
+    people: () => assert.fail('nobody is vouched for'),
+  });
+  const tried = (account: string, who: string): void => {
+    x.tx((tx) => {
+      tries.note(tx, {
+        ...{ way: 'mail', kind: 'look_alike', who, address: `${who.replaceAll(' ', '.')}@post.example` },
+        ...{
+          asked: 'It asks for money',
+          done: 'Nothing was done.',
+          ref: `m-${who}`,
+          account: { id: account },
+        },
+        line: `${who} asks for money.`,
+      });
+    });
+  };
+  tried(OTHER, 'Ben');
+  // Both share one notice, and this one stands on it last.
+  tried(ACCOUNT, CANARY);
+  assert.ok(columnsWith(x).some((c) => c.startsWith('cards.')));
+  await forgetAll(x);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  assert.equal(x.count('SELECT count(*) FROM noted_tries WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM noted_tries WHERE account_id = ?', OTHER), 1);
+  assert.equal(x.count("SELECT count(*) FROM owner_attempts WHERE who = 'Ben'"), 1);
 });
 
 test('purge.account: a leave of the sign-in ends, its held turns are settled, and the record names it no more (R-637)', async (t) => {

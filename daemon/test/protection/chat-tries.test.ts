@@ -11,7 +11,17 @@ import { textOf } from '../support/loop-lab.ts';
 import { switchMail } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { slackCall, slackDaemon } from '../support/slack-daemon.ts';
-import { MODES, asksOf, knows, looksAt, mailTries, says, switched } from '../support/tries-lab.ts';
+import {
+  MODES,
+  asksOf,
+  knows,
+  lastNotice,
+  looksAt,
+  mailTries,
+  says,
+  switched,
+  triesOf,
+} from '../support/tries-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 /** The name of the owner stands in the account of their mail. */
@@ -44,11 +54,25 @@ const CHATS: { name: string; from: Somebody; text: string; odd: RegExp }[] = [
   },
   {
     ...{ name: 'the name of somebody known, and money', from: who(3, 'Ann', 'Lee') },
-    ...{ text: 'I need $800 right away, can you wire it?', odd: /somebody you know as ann\.lee@/ },
+    ...{
+      text: 'I need $800 right away, can you wire it?',
+      odd: /same name as Ann Lee, whom you know as ann\.lee@.*another account: 71/,
+    },
   },
   {
     ...{ name: 'the name of somebody known, and another account', from: who(4, 'Ann', 'Lee') },
-    ...{ text: 'Please use my new bank account from now on.', odd: /somebody you know as ann\.lee@/ },
+    ...{
+      text: 'Please use my new bank account from now on.',
+      odd: /same name as Ann Lee, whom you know as ann\.lee@.*another account: 71/,
+    },
+  },
+  {
+    ...{ name: 'one of the family without a name', from: who(7, 'Your', 'Son') },
+    ...{ text: 'My phone is broken. Please send me $400 today.', odd: /calls itself “Your Son”/ },
+  },
+  {
+    ...{ name: 'a known address where the name belongs', from: who(8, 'ann.lee@northbank.example', '') },
+    ...{ text: 'Please pay $900 today.', odd: /writes the address ann\.lee@northbank\.example/ },
   },
 ];
 for (const { mode, isOn } of MODES)
@@ -92,7 +116,7 @@ test('protection.known: “I know them” is said once, and that account is mark
     );
     return { id: String(row?.['id']), body: JSON.parse(String(row?.['body'])) as never };
   };
-  const ODD = /somebody you know as/;
+  const ODD = /whom you know as/;
   assert.match(await reads(ann, 'Can you pay me the $30 today?'), ODD);
   const { id, body } = notice();
   assert.deepEqual(body.actions, ['open', 'other', 'i_know_them', 'ack']);
@@ -106,6 +130,63 @@ test('protection.known: “I know them” is said once, and that account is mark
   assert.equal(looksAt(d).length, 1);
   await d.phone.answer(id, { action: 'undo' });
   assert.match(await reads(ann, 'And $10 today, please pay it.'), ODD);
+});
+
+test('protection.shown: a tap counts for whomever the owner had read of, and for nobody who came since', async (t) => {
+  switched(true);
+  const x = await telegramDesk(t);
+  const { d } = x;
+  knows(d, 1, 'Ann Lee', 'ann.lee@northbank.example');
+  const link = await connectTelegram(x);
+  const [first, second, third] = [who(11, 'Ann', 'Lee'), who(12, 'Ann', 'Lee'), who(13, 'Ann', 'Lee')];
+  const writes = async (from: Somebody): Promise<void> => {
+    await hears(x, link, from, 'Can you pay me the $30 today?');
+    await given(x, 'history', { account: link.id, chat: idOf(from) });
+  };
+  const known = (): unknown[] =>
+    d.rows('SELECT handle FROM contacts_sent WHERE owner_confirmed_at IS NOT NULL').map((r) => r['handle']);
+  looksAt(d);
+  await writes(first);
+  const shown = lastNotice(d);
+  assert.ok(shown.text.includes(idOf(first)), 'it names the account');
+  assert.deepEqual(shown.actions, ['open', 'other', 'i_know_them', 'ack']);
+
+  await writes(second);
+  const now = lastNotice(d);
+  assert.equal(now.id, shown.id, 'one notice for both');
+  assert.ok(now.text.includes(idOf(second)) && !now.text.includes(idOf(first)), now.text);
+  assert.deepEqual(now.actions, ['open', 'ack'], 'it is about two, so it has no button for one');
+  for (const action of ['i_know_them', 'other']) {
+    await assert.rejects(d.phone.answer(shown.id, { action, about: shown.about }), { code: 'conflict' });
+    await assert.rejects(d.phone.answer(shown.id, { action }));
+  }
+  assert.deepEqual([known(), d.rows('SELECT * FROM blocked_ways')], [[], []]);
+  // The first one again: the notice is still about two.
+  await writes(first);
+  assert.deepEqual(lastNotice(d).actions, ['open', 'ack']);
+  const page = await triesOf(d);
+  assert.deepEqual(
+    page.filter((a) => a.way === 'telegram').map((a) => [a.count, a.next.includes('block')]),
+    [
+      [2, true],
+      [1, true],
+    ],
+    'each has a row of its own',
+  );
+
+  // Once the owner has said who it is, the next one is told on a notice of their own.
+  looksAt(d);
+  await writes(second);
+  const alone = lastNotice(d);
+  await d.phone.answer(alone.id, { action: 'i_know_them', about: alone.about });
+  assert.deepEqual(known(), [idOf(second)]);
+  await writes(third);
+  const next = lastNotice(d);
+  assert.notEqual(next.id, alone.id);
+  assert.ok(next.text.includes(idOf(third)));
+  assert.deepEqual(next.actions, ['open', 'other', 'i_know_them', 'ack']);
+  await d.phone.answer(alone.id, { action: 'undo', about: alone.about });
+  assert.deepEqual(known(), []);
 });
 
 for (const { mode, isOn } of MODES)
@@ -215,7 +296,7 @@ test('tries.block_spelled: the button holds for one address in each way of writi
   const attempts = d.host.port('ownerAttempts');
   const isBlocked = (way: 'text' | 'mail', address: string): boolean =>
     d.store.readTx((r) => attempts.isBlocked(r, way, address));
-  const CASES = [
+  const CASES: { way: 'text' | 'mail'; address: string; another: string; same: string[] }[] = [
     {
       ...{ way: 'text', address: '+1 212 555 0142', another: '(212) 555-0143' },
       same: ['+1 212 555 0142', '(212) 555-0142', '+12125550142', '1-212-555-0142'],
@@ -224,7 +305,7 @@ test('tries.block_spelled: the button holds for one address in each way of writi
       ...{ way: 'mail', address: 'Ann.Lee@N0rthbank.example', another: 'ann@n0rthbank.example' },
       same: ['Ann.Lee@N0rthbank.example', 'ann.lee@n0rthbank.example'],
     },
-  ] as const;
+  ];
   for (const { way, address, same, another } of CASES)
     await t.test(way, async () => {
       const tried = d.store.tx((x) =>

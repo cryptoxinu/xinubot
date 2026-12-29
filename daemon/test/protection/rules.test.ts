@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isLikeAddress, likenessOf, likenessOfAddress, nameKey } from '../../src/protection/look-alike.ts';
+import {
+  familyKey,
+  isLikeAddress,
+  likenessOf,
+  likenessOfAddress,
+  nameKey,
+} from '../../src/protection/look-alike.ts';
 import { lookAt } from '../../src/protection/true-kind.ts';
 import { falseLink, wantsIn } from '../../src/protection/wants.ts';
-import { TEST_FILE } from '../support/harmless-files.ts';
+import { TEST_FILE, zipOf } from '../support/harmless-files.ts';
 
 const text = (s: string): Uint8Array => new TextEncoder().encode(s);
 const from = (hex: string, more = 0): Uint8Array =>
@@ -35,6 +41,10 @@ test('protection.like: an address that looks like a known one is told from one t
   assert.equal(likenessOf('shop.example', 'shoe.example'), null, 'short names are other words');
   assert.equal(nameKey('Lee, Ann'), nameKey('ann lee'));
   assert.equal(nameKey('Ann'), null);
+  for (const x of ['Mom', 'DAD', 'Your son', 'Mum (new number)', 'M\u043em'])
+    assert.notEqual(familyKey(x), null, x);
+  for (const x of ['Ann', 'Mom and Pop Diner', 'Sister Act Tickets', 'New number', ''])
+    assert.equal(familyKey(x), null, x);
 });
 
 test('protection.like: a firm with the same word in its name is odd only where something is wanted', () => {
@@ -70,6 +80,20 @@ test('protection.wants: what a text wants is told, and an ordinary one wants not
   assert.equal(falseLink('see https://www.northbank.example/a', ['northbank.example']), null);
 });
 
+test('protection.links: a letter with two thousand links is looked at in no time, each place once', () => {
+  const known = Array.from({ length: 5_000 }, (_, n) => `place${n}of${n * 7}.example`);
+  const many = Array.from({ length: 2_000 }, (_, n) => `https://shop${n}.goods${n}.example/a`).join('\n');
+  const began = performance.now();
+  assert.equal(falseLink(many, known, true), null);
+  const took = performance.now() - began;
+  // One by one, each worked out anew, they took more than a minute.
+  assert.ok(took < 5_000, `${Math.round(took)} ms`);
+  const same = 'https://harmless.example/x\n'.repeat(2_000);
+  assert.deepEqual(falseLink(`${same}https://n0rthbank.example/in`, ['northbank.example']), {
+    ...{ host: 'n0rthbank.example', like: 'northbank.example' },
+  });
+});
+
 test('protection.kind: a file is what its bytes say, and an honest one passes', () => {
   const is = (name: string, data: Uint8Array): [string, boolean] => {
     const { kind, isDisguised } = lookAt(name, data);
@@ -86,6 +110,20 @@ test('protection.kind: a file is what its bytes say, and an honest one passes', 
   assert.deepEqual(is('readme.txt', TEST_FILE), ['test_virus', true]);
   assert.deepEqual(is('tool.command', text('#!/bin/sh\n')), ['script', false]);
   assert.deepEqual(is('app.dmg', from('00', 600)), ['disk_image', false]);
+  for (const name of ['build.mjs', 'build.ts', 'count.awk'])
+    assert.deepEqual(is(name, text('#!/usr/bin/env node\n')), ['script', false], name);
+  assert.deepEqual(is('build.ts', text('export {};\n')), ['other', false]);
+  assert.deepEqual(is('photos.zip', zipOf('a.jpg', '__MACOSX/._b.command')), ['other', false]);
+  assert.deepEqual(is('site.zip', zipOf('src/build.sh', 'index.js')), ['other', false], 'a project');
+  assert.deepEqual(is('sheet.xlsx', zipOf('xl/workbook.xml')), ['other', false]);
+  for (const [name, kind] of [
+    ['Open me.command', 'script'],
+    ['Font.pkg', 'package'],
+    ['Tool.dmg', 'disk_image'],
+  ] as const) {
+    const look = lookAt('photos.zip', zipOf('one.jpg', name));
+    assert.deepEqual([look.kind, look.isDisguised, look.isInside], [kind, false, true], name);
+  }
   for (const [name, data] of [
     ['report.pdf', text('%PDF-1.7')],
     ['MZ.txt', text(`MZ is how my notes begin. ${'word '.repeat(20)}`)],
