@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { Files } from '../../gateway/files.ts';
+import { orderKey } from '../../policy/standing-purge.ts';
 import { Visibility } from '../../gateway/private.ts';
 import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts';
 import type { Reader } from '../types.ts';
@@ -24,6 +25,7 @@ interface Context {
   other: (ref: string) => boolean;
   blob: (ref: string) => boolean;
   copy: (key: string) => boolean;
+  order: (key: string) => Row | undefined;
   home: (ref: string) => boolean;
   file: (ref: string) => boolean;
 }
@@ -89,6 +91,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'state:': ({ seen }, key) => seen.stateKey(key),
     run_: ({ seen }, _, ref) => seen.run(ref),
     msg_: itself('messageId'),
+    try_: ({ row, seen }, _, ref) => {
+      const id = row('SELECT message_id FROM owner_attempts WHERE id = ?', ref)?.['message_id'];
+      return typeof id !== 'string' || seen.messageWork(id);
+    },
     crd_: ({ row, seen }, _, ref) => {
       const card = row('SELECT * FROM cards WHERE id = ?', ref);
       return card === undefined || seen.card(cardRecord(card));
@@ -205,6 +211,14 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     /** `<errand>:<rev>:<field>` */
     'erl:': ofThread("SELECT thread_id FROM errands WHERE id = substr(?1, 1, instr(?1, ':') - 1)", 'key'),
     'aut:': automation,
+    'sto:': (x, key) => {
+      const order = x.order(key);
+      return (
+        order !== undefined &&
+        automation(x, String(order['bot']) + '/' + String(order['automation'])) &&
+        isIn(x, 'messageId', order['message_id'])
+      );
+    },
     'wat:': automation,
     occ_: (x, _, ref) => {
       const o = x.row('SELECT bot, automation, run_id FROM occurrences WHERE id = ?', ref);
@@ -349,6 +363,9 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
           .map((v) => blobRef(o.digest, String(v['blob']))),
       ),
   );
+  const orders = once(
+    () => new Map(rows('SELECT * FROM standing_orders').map((row) => [orderKey(row, o.digest), row])),
+  );
   const paths = once(() => pathsByRef(o.root, o.digest));
   /** Every file of `home/` that there was, and every folder, by the digest in their refs. */
   const inHome = once(() => {
@@ -363,6 +380,7 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
     row: (sql, ...args) => r.prepare(sql).get(args),
     other: (ref) => RULES.get(startOf(ref))?.(x, ref.slice(startOf(ref).length), ref) ?? seen.all,
     blob: (ref) => copies().blobs.get(ref) ?? (!sealed().has(ref) && (seen.all || !hiddenFiles().has(ref))),
+    order: (key) => orders().get(key),
     copy: (key) => copies().keys.get(key) ?? seen.all,
     file(ref) {
       if (seen.all) return true;

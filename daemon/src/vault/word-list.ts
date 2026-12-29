@@ -1,3 +1,4 @@
+import { UNIT } from './cues.ts';
 import type { Found } from './kinds.ts';
 import { bare, isSpoken, tokens, wordSet } from './text.ts';
 
@@ -95,11 +96,23 @@ export function wordLists(text: string): Found[] {
 }
 
 /**
+ * Read a web address as one thing. After several words, a number ending a clause or followed by a unit counts things.
+ * Numbers before individual words still number a list. Keep the offsets and leave named lists alone.
+ */
+function prose(text: string): string {
+  return text.replace(
+    /https?:\/\/\S+|(?<=\p{L}[ \t]\p{L}+[ \t])\d{1,2}(?=,|[ \t]+(\p{L}+))/giu,
+    (part: string, next?: string) =>
+      next === undefined || UNIT.test(next.toLowerCase()) ? '#'.repeat(part.length) : part,
+  );
+}
+
+/**
  * What a reader has to see, as code does not say that it is one: twelve plain words in a row or more, and a few of them
  * behind the name of a list, which people give in parts as well.
  */
 export const mayBeOfAList = (text: string): Place[] => [
-  ...runs(text, 0).filter((r) => r.count >= SHORTEST),
+  ...runs(prose(text), 0).filter((r) => r.count >= SHORTEST),
   ...[NAMES_ONE, OPENS_WITH_ONE].flatMap((names) => listsBehind(text, names, (n) => n >= PART)),
 ];
 

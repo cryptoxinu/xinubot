@@ -3,8 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { Visibility } from '../../src/gateway/private.ts';
 import { messageOf as pushOf } from '../../src/gateway/push/words.ts';
-import type { ProposedAction } from '../../src/policy/types.ts';
-import { type OrderAnswer, ownerOrder } from '../../src/voices/owner-acts.ts';
+import type { OrderAnswer, ProposedAction } from '../../src/policy/types.ts';
 import { soon } from '../support/engine-start.ts';
 import {
   IF_ALLOWED,
@@ -47,8 +46,11 @@ function answers(
   figures?: string[],
 ): ProposedAction[] {
   const asked: ProposedAction[] = [];
-  const before = { ...ownerOrder };
-  t.after(() => Object.assign(ownerOrder, before));
+  const ownerOrder = x.port('ownerOrder');
+  const before = ownerOrder.of.bind(ownerOrder);
+  t.after(() => {
+    ownerOrder.of = before;
+  });
   ownerOrder.of = (act) => {
     asked.push(act);
     return Promise.resolve(

@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { faultAt } from './fault.ts';
-import { findSpec, isClosedSpace, sentByEngine } from './registry.ts';
+import { findSpec, isClosedSpace, isOrdered, sentByEngine } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
 import type { Action } from './types.ts';
@@ -121,9 +121,10 @@ const approvedForNoRun = (r: Pick<Tx, 'prepare'>): Action[] =>
     "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*' OR undo_until IS NOT NULL)",
   );
 
-/** Takes the undo time of every send that waits, so that a pause or a start sends nothing by itself (rule 32). */
-export function holdAll(e: Engine, t: Tx): void {
+// A pause holds every send. A restart leaves the undo time on work already ordered in the app.
+export function holdAll(e: Engine, t: Tx, why: 'pause' | 'restart' = 'pause'): void {
   for (const a of approvedForNoRun(t)) {
+    if (why === 'restart' && isOrdered(a)) continue;
     const run = findRun(t, a.runId);
     if (sentByEngine(a) || run === null || !isActive(run.state)) e.effects.holdBack(t, a);
   }

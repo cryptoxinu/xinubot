@@ -47,6 +47,8 @@ export function withoutHealth(l: Labels): Labels {
   const privateSources = l.privateSources.filter((s) => s !== HEALTH);
   return { ...l, privateSources, private: l.private && privateSources.length > 0 };
 }
+/** Among the sources: what was found around the place that the owner's phone gave (R-589). */
+export const OWNER_PLACE = 'owner_place';
 /** What a later request reads in the place of such a part. */
 export const HEALTH_STOOD =
   '(A health answer stood here. Only a model on the host of the owner may read it.)';

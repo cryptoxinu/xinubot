@@ -7,14 +7,15 @@ import { validatorOf } from '../helpers.ts';
 const ULID = '01JZ0000000000000000000000';
 const request = (more: JsonObject): JsonObject => ({ clientOpId: 'op-1', ...more });
 
-test('a wiki page is asked for by its kind, with the fields of that kind', () => {
+test('a wiki page is started by a name, or changed by its id', () => {
   const validate = validatorOf('WikiPageRequest');
-  const list = (length: number): string[] => Array.from({ length }, (_, i) => `name ${i}`);
+  const pageId = `wkp_${ULID}`;
   const good: JsonObject[] = [
-    { kind: 'person', entityId: `ent_${ULID}` },
-    { kind: 'company', title: 'Acme', domains: ['acme.example'] },
-    { kind: 'project', title: 'Boathouse' },
-    { kind: 'trip', title: 'Lisbon', aliases: list(5) },
+    { name: 'Boathouse' },
+    { pageId, kind: 'company' },
+    { pageId, title: 'Acme' },
+    { pageId, alias: 'Acme Ltd' },
+    { pageId, domain: 'acme.example' },
   ];
   for (const g of good) {
     assert.ok(validate(request(g)), JSON.stringify(g));
@@ -22,17 +23,13 @@ test('a wiki page is asked for by its kind, with the fields of that kind', () =>
   }
   const bad: JsonObject[] = [
     {},
-    { kind: 'person' },
-    { kind: 'person', title: 'Somebody' },
-    { kind: 'person', entityId: `ent_${ULID}`, title: 'Somebody' },
-    { kind: 'company' },
-    { kind: 'company', title: 'Acme' },
-    { kind: 'company', domains: ['acme.example'] },
-    { kind: 'project' },
-    { kind: 'project', title: 'Boathouse', aliases: list(6) },
-    { kind: 'trip', aliases: list(1) },
-    { kind: 'trip', title: 'Lisbon', aliases: list(6) },
-    { kind: 'planet', title: 'Mars' },
+    { title: 'Acme' },
+    { name: 'Boathouse', pageId },
+    { name: 'x'.repeat(121) },
+    { pageId: 'wkp_1' },
+    { pageId, kind: 'trip' },
+    { pageId, domain: 'x'.repeat(254) },
+    { pageId, domains: ['acme.example'] },
   ];
   for (const b of bad) assert.equal(validate(request(b)), false, JSON.stringify(b));
 });

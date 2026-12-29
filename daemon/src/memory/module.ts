@@ -284,6 +284,10 @@ function build(h: Host, o: MemoryOptions) {
           return readSharing(text)[kind] === 'all';
         },
         forget: (refs, reason, where) => forgetter.forget(refs, reason, where),
+        forgetIn: (t, refs, reason, where) => {
+          forgetter.begin(t, refs, reason, where);
+          forgetSoon();
+        },
         note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
         unread: (why) =>
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),

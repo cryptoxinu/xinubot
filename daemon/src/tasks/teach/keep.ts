@@ -155,6 +155,14 @@ export interface KeepParts {
   useOffered: (t: Tx, item: string, source: Source) => ReplacedLine;
 }
 
+/** One unread part could be the limit on everything else in the message. */
+function requireRead(said: readonly Said[]): void {
+  if (said.some((s) => s.hasUnread === true))
+    throw new XinuError('invalid_argument', 'part of the instruction is still in the vault', {
+      unread: true,
+    });
+}
+
 const reply = (a: Asked | null): Doing | null => (a === null ? null : { reply: a });
 /** Work that people order every day. Said of a thing with the name of a task it is that work (R-529). */
 const ORDINARY = /(?<!\p{L})(?:cancel|call off|drop|call|return|change|switch|book|stop)(?!\p{L})/u;
@@ -256,6 +264,7 @@ export class Keep {
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
+    if ('messageId' in wish) requireRead(said.filter((s) => s.messageId === wish.messageId));
     if ((w.tapped !== true && doing.asks === true) || isAskedFirst(t, w, s))
       return this.#confirm(t, w, said, wish);
     try {
@@ -468,6 +477,7 @@ export class Keep {
   #fromRun(t: Tx, w: Where, did: Did, proposal: Proposal | null, madeBy: TaskJson['madeBy']) {
     const { view, tasks } = this.around(t, w);
     const now = this.#p.clock.now();
+    requireRead(did.said);
     const made = madeFromRun(proposal ?? draftOf(did.said, []), did, {
       ...{ id: this.#newTask(), places: this.#p.places(t, w.bot, w.space), at: now, madeBy },
       ...{ taken: takenNames(view, w.bot), today: dayIn(now, ownerZone(t)) },

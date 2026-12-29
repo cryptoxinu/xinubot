@@ -192,7 +192,12 @@ export class Teacher {
    * is written up once they have tapped.
    */
   async #written(w: Where, said: readonly Said[], all: readonly Placed[], signal: AbortSignal) {
-    const tasks = all.filter((s) => s.home === 'task' && s.act === undefined);
+    const tasks = all.filter(
+      (s) =>
+        s.home === 'task' &&
+        s.act === undefined &&
+        !said.some((x) => x.messageId === s.messageId && x.hasUnread === true),
+    );
     const making = this.#p.store().readTx((r) => tasks.filter((s) => !isAskedFirst(r, w, s)));
     if (making.length === 0) return new Map<Placed, Proposal | null>();
     const names = await this.#p.names(w.bot, w.space);
@@ -244,6 +249,7 @@ export class Teacher {
     names: Pick<Brief, 'tools' | 'sites'>,
     signal: AbortSignal,
   ): Promise<Proposal | null> {
+    if (said.some((s) => s.hasUnread === true)) return null;
     const brief = { ...w, said, task: null, ...names, items: [], did: { places } };
     const p = await writeUp(this.#p.writer, brief, signal).catch((e: unknown) => {
       this.#p.log().error('tasks.writer', e, { run: w.runId });
@@ -675,7 +681,9 @@ export function saved(
 /** Why something was not kept, in one line and without a word of what it was. */
 function notKept(e: XinuError): string {
   if (/ skills of its own that are on/u.test(e.message)) return SO_MANY;
-  const { field, limit, taskLimit } = e.details ?? {};
+  const { field, limit, taskLimit, unread } = e.details ?? {};
+  if (unread === true)
+    return 'I could not read all your instructions, so I did not save this change. Please send them again in shorter parts.';
   if (taskLimit === 'steps' || taskLimit === 'rules')
     return `I couldn’t save this teaching. A task can have up to ${LIMITS[taskLimit]} ${taskLimit}. Please split it into smaller tasks.`;
   if (limit !== undefined)

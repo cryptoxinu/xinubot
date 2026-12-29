@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardRecord, QuestionCard } from '@xinu/proto';
+import { LOCK } from '../../src/unlock/open.ts';
 import { readAction } from '../../src/engine/rows.ts';
 import { WHO_WRITES } from '../../src/gateway/asked.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import { itemOfCard, messageOf } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { isEnoughSaid, mustBeTyped } from '../../src/policy/typed-answer.ts';
-import { ownerOrder } from '../../src/voices/owner-acts.ts';
 import { rest, soon } from '../support/engine-start.ts';
 import { HOUR, IF_ALLOWED, actions, again, withThread } from '../support/if-allowed.ts';
 import {
@@ -24,6 +24,16 @@ import { calls, says as botSays } from '../support/loop-lab.ts';
 import { ASKED, MINE, type Question, asks, only, own, questions, says, told } from '../support/who-asks.ts';
 
 /* They ask outright who is writing, and the owner answers on the card of that question (R-547, point 6). */
+
+test('who.answer: a reply from a closed app waits on its draft', async (t) => {
+  const { x } = await asks(t);
+  t.mock.property(LOCK, 'open', true);
+  says(x, MINE);
+  await x.wait(UNDO_MS + 1);
+  assert.deepEqual(x.service.texts(), []);
+  assert.equal(own(x).state, 'open');
+  assert.match(told(x).join(), /app was closed/);
+});
 
 test('who.answer: what the owner types goes to who asked, as they typed it, and the draft of the bot stays', async (t) => {
   const { x, d, write } = await asks(t);
@@ -68,8 +78,11 @@ test('who.answer: what the owner types goes to who asked, as they typed it, and 
 
 test('who.own_words: what they typed needs no other word of theirs, and nobody is asked for one', async (t) => {
   const { x } = await asks(t);
-  const before = { ...ownerOrder };
-  t.after(() => Object.assign(ownerOrder, before));
+  const ownerOrder = x.port('ownerOrder');
+  const before = ownerOrder.of.bind(ownerOrder);
+  t.after(() => {
+    ownerOrder.of = before;
+  });
   let asked = 0;
   ownerOrder.of = () => {
     asked += 1;

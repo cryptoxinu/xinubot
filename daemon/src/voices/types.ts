@@ -1,4 +1,5 @@
 import type { ByHand, CanSend, Json, JsonObject, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { OrderAnswer } from '../policy/types.ts';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -260,13 +261,7 @@ export interface Was {
 }
 
 /** The owner has ordered an act in words of their own. */
-export interface Ordered {
-  answer: 'ordered';
-  /** The message that says so. */
-  message: string;
-  /** Those of the open figures of the act that they point to, as in "the number in the board mail". */
-  figures?: string[];
-}
+type Ordered = Extract<OrderAnswer, { answer: 'ordered' }>;
 
 /** Where the question who writes stands. */
 export interface AskedIn {
@@ -278,6 +273,8 @@ export interface AskedIn {
 }
 /** What the owner has typed on the card of that question. By digests, as the words stand on the cards. */
 export interface OwnAnswer {
+  /** The owner typed these words in an open app. */
+  proved?: true;
   card: string;
   /** The question, and the conversation in which it stands. */
   asked: string;
@@ -367,7 +364,7 @@ export interface DraftContext {
    * A bot is to send it by itself, since then. `held`: it was tried, and nothing but that question or "Take over" keeps it.
    * Once the owner has answered the question it goes, and it stands in the way of no other draft.
    */
-  toGo?: { since: number; held?: true };
+  toGo?: { since: number; held?: true; toSign?: number; closed?: number };
   ownAnswer?: OwnAnswer;
   /** What they wrote last could not be read, so nobody knows whether they ask that, and only the owner sends it. */
   unread?: true;

@@ -155,7 +155,7 @@ const TAKEN_BACK =
   'The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days';
 const RISKS = (sends: boolean): string[] => [
   sends
-    ? `${FOOLED}, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. ${TAKEN_BACK}, but cannot call back a message.`
+    ? `${FOOLED}, or into a message to people you set to "send". After such text a message that you did not order asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. ${TAKEN_BACK}, but cannot call back a message.`
     : `${FOOLED}. ${TAKEN_BACK}. Once you sign for a version that can send, it could also be a message to people you set to "send".`,
   'Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.',
   'Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.',
@@ -180,11 +180,11 @@ const STAYS_SO = 'What you set to ask each time, or turned off, stays so.';
  */
 export const noneSends = (): string =>
   sendIfAllowed() === null
-    ? `${NOT_BY_ACCESS}: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. ${STAYS_SO}`
-    : `${NOT_BY_ACCESS}. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. ${STAYS_SO}`;
+    ? `${NOT_BY_ACCESS}: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. ${STAYS_SO}`
+    : `${NOT_BY_ACCESS}. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. ${STAYS_SO}`;
 const COUNTS_LATER = 'This choice counts once you have signed for a version that can send.';
 const SENDS =
-  'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
+  'This counts for bots with full access. After a bot has read a web page, a mail or a file, a message that you did not order still asks you first, unless a permission that you signed covers text from outside.';
 
 /** To look something up is to tell somebody what is looked for. */
 export const LOOKS_OUTSIDE =

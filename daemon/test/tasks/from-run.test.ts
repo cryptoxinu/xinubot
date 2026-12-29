@@ -137,6 +137,16 @@ test('save-from-run: "save what you just did" makes a task of the words that ask
   assert.deepEqual(tasksIn(d), [name]);
 });
 
+test('save-from-run: a limit still held for reading cannot be dropped from a saved task', async (t) => {
+  const { d, work } = await day(t);
+  const list = 'amber birch coral delta elm forest gold hazel ivory jade maple oak';
+  const thread = await work(`${FINDS}. Leave out these hotels: ${list}.`, HOTELS);
+  assert.match(JSON.stringify(d.chats()), /\[vault: Held back/);
+  await d.ask(thread, 'Save what you just did as a task.');
+  assert.deepEqual(tasksIn(d), []);
+  assert.match(d.said(thread).text, /could not read all/i);
+});
+
 test('save-from-run: work that went well is picked up once a day, and never again after the owner took it back', async (t) => {
   const { d, work } = await day(t);
   const LEFT = `SELECT 1 FROM taught WHERE state = 'left' AND card_id IS NULL AND wish IS NOT NULL`;

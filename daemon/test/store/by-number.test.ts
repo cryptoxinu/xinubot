@@ -89,6 +89,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/ledger/clients.ts': {
     'created_at >': 'once a day',
   },
+  'daemon/src/mcp/extensions/leans.ts': {
+    'b.created_at >=': 'the run and the automation were created in different tables with no shared sequence',
+  },
   'daemon/src/memory/module.ts': {
     'min(created_at)': 'since when a device had a word, as engine/in-question.ts asks it: by the time',
     'max(ended_at)': 'how long nobody listened',
@@ -116,6 +119,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >':
       'since a "Not now", which has a time alone; a wrong one asks once more or later, and allows nothing',
     'run.createdAt <= last': 'as above',
+  },
+  'daemon/src/policy/owner-said.ts': {
+    'm.created_at >=': 'at most a day before in the talk; which came first says the number',
   },
   'daemon/src/policy/same-yes.ts': {
     'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',
