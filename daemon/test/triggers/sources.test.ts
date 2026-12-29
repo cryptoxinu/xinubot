@@ -193,6 +193,26 @@ test('source.confirm: a source asks its service before the work, and what does n
   );
 });
 
+test('source.confirm: a source that handles outages keeps its firing beyond a day, even across restart', async (t) => {
+  const feed = Object.assign(new Feed(), { keepsPending: true as const });
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.confirm = (_, keys) => Promise.resolve({ keys: [], later: keys });
+  feed.add('one');
+  await lab.tell('registered:places');
+  await lab.pass(26 * HOUR, 5 * MINUTE);
+  assert.deepEqual(lab.states('checks'), ['due']);
+  assert.equal(lab.stored('checks').failures, 0);
+  feed.confirm = (_, keys) => Promise.resolve({ keys });
+  await lab.b.crash();
+  await lab.pass(3 * MINUTE, MINUTE);
+  assert.deepEqual(lab.states('checks'), ['nothing_to_do']);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'one' }]],
+  );
+});
+
 test('source.confirm: while nobody knows nothing starts, nothing is lost, and after a day it has failed', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'registered:places': feed });

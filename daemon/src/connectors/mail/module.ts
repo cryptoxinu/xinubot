@@ -29,6 +29,8 @@ import { LEAVE } from '../../tools/mail/leave.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { MORE } from '../more/open.ts';
+import { localDraft } from '../more/mac.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
 import { MailChanges, imapChanger } from './change/index.ts';
@@ -89,7 +91,7 @@ export function mailModule(o: {
     name: 'mail',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -135,7 +137,15 @@ export function mailModule(o: {
         return Promise.resolve({ ref: label, access: 'only_owner', version: String(binding) });
       });
 
+      const out = new MailSender({
+        ...{ clock, store, backends, connections: () => h.port('connections') },
+        posters: { gmail: new GmailPoster(http), graph: new GraphPoster(http), imap: new SmtpPoster(line) },
+        ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
+      });
       const tool = mailTool({
+        ...(MORE.drafts
+          ? { save: { http, imap, local: localDraft, sender: out, drafts: () => h.port('drafts') } }
+          : {}),
         ...{ store, mail: connector, changes, mask, http },
         refused: () => h.port('refusedSearches'),
         room: () => h.port('quotas').assertRoom('files'),
@@ -175,11 +185,6 @@ export function mailModule(o: {
       registerDigestGaps(mailGaps({ clock, store }));
       registerDigestGaps(waiting.gaps);
 
-      const out = new MailSender({
-        ...{ clock, store, backends, connections: () => h.port('connections') },
-        posters: { gmail: new GmailPoster(http), graph: new GraphPoster(http), imap: new SmtpPoster(line) },
-        ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
-      });
       sender = out;
       registerSender('mail', out);
       const facts = { mail: connector, store };

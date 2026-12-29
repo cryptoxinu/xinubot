@@ -52,7 +52,7 @@ export function plainWords(text: string): string {
 }
 const holds = (words: string, part: string): boolean => part !== '' && ` ${words} `.includes(` ${part} `);
 // A request for the read-only connection never offers the directory server, even in a build without notices.
-const NOTICES = /\bgit ?hub notices\b/g;
+const NOTICES = /\b(git ?hub|linear|sentry) notices\b/g;
 const callsOf = (n: Nameable): string[] =>
   [n.name, ...n.aliases].map((w) => plainWords(w).replace(/^(?:an?|the) /, '')).filter((w) => w !== '');
 /** The words that are left once those around a name are gone. Of a name, too: "Bank of America". */
@@ -95,8 +95,8 @@ export function serviceCalled(text: string, all: readonly Nameable[]): Match {
 
   const whole = plainWords(text);
   const words = coreOf(whole);
-  if (whole.match(NOTICES) !== null && !all.some((n) => n.id === 'github_notices'))
-    return { is: 'none', nearest: [] };
+  for (const [, service] of whole.matchAll(NOTICES))
+    if (!all.some((n) => n.id === service?.replace(' ', '') + '_notices')) return { is: 'none', nearest: [] };
   if ((words === 'github' || words === 'git hub') && !all.some((n) => n.id === 'mcp.github'))
     return { is: 'none', nearest: [] };
   const none = (): Match => ({ is: 'none', nearest: nearest(words === '' ? whole : words, all) });
@@ -161,7 +161,9 @@ function distance(a: string, b: string): number {
  */
 export function isNamedIn(said: string, n: Nameable, byKind: readonly string[]): boolean {
   const plain = plainWords(said);
-  const words = n.id === 'mcp.github' ? plain.replace(NOTICES, '') : plain;
+  const words = ['mcp.github', 'mcp.linear', 'mcp.sentry'].includes(n.id)
+    ? plain.replace(NOTICES, '')
+    : plain;
   if (kindsIn(words).some((k) => byKind.includes(k) && n.kinds.includes(k))) return true;
   return callsOf(n).some((w) => new RegExp(`(?<![^ ])${w}\\p{L}{0,2}(?![^ ])`, 'u').test(words));
 }
