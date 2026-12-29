@@ -1,5 +1,6 @@
 import type { Json, Labels, Origin } from '@xinu/proto';
 import type { Proposals } from '../bots/proposals.ts';
+import { renameBehind } from '../engine/behind.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -24,7 +25,19 @@ import { TRIPS } from './domains.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import { originalAccount } from './evidence.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
-import { type OriginalAccount, keyFieldsOf, mailOf, receiptMail, receiptMails } from './receipts.ts';
+import {
+  type OriginalAccount,
+  type ReceiptSources,
+  isPictureKey,
+  isReceipts,
+  keyFieldsOf,
+  mailOf,
+  noteSent,
+  receiptSource,
+  receiptSources,
+} from './receipts.ts';
+import { broughtUpToDate, likenessOf, numberKey } from './same-purchase.ts';
+import { correctsInDocument, heldOf } from './metric-document.ts';
 import { lapseFigures, offerFigure, restoreFigure } from './metric-review.ts';
 import { askOwner } from './proposals.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
@@ -41,7 +54,7 @@ import {
   isEmpty,
   textOf,
 } from './types.ts';
-import { keyText, same } from './values.ts';
+import { keyText, same, sameKey } from './values.ts';
 
 FAULT: defineFaultPoints('trackers', ['tracker_after_row', 'tracker_after_history', 'tracker_after_event']);
 
@@ -95,36 +108,82 @@ export function requireRight(r: Reader, c: Collection, bot: string): void {
 export class Keys {
   readonly #by = new Map<string, string>();
   readonly #fields: readonly string[];
-  readonly #mails: Map<string, string> | null;
+  readonly #sources: ReceiptSources | null;
+  /** Of receipts: what each row holds, and which rows a shop has given one number. */
+  readonly #held = new Map<string, Values>();
+  readonly #numbers = new Map<string, string[]>();
   constructor(r: Reader, c: Collection, original?: OriginalAccount) {
     this.#fields = keyFieldsOf(c);
-    this.#mails = receiptMails(r, c, original);
+    this.#sources = receiptSources(r, c, original);
     for (const row of liveRows(r, c)) this.add(row.id, row.data);
   }
-  of(data: Values, mail?: string): string {
-    if (mail !== undefined) return `mail:${mail}`;
+  of(data: Values, source?: string): string {
+    if (source !== undefined) return `source:${source}`;
     return JSON.stringify(this.#fields.map((k) => keyText(data[k])));
   }
   find(data: Values, id?: string): string | null {
-    const mail = id === undefined ? undefined : this.#mails?.get(id);
-    return this.#by.get(this.of(data, mail)) ?? null;
+    const source = id === undefined ? undefined : this.#sources?.own.get(id);
+    return this.#by.get(this.of(data, source)) ?? null;
   }
-  forWrite(key: Values, values: Values, evidence: readonly Evidence[]): string | null {
-    if (this.#mails === null) return this.find(key);
+  /** `isList`: a list of the owner, of which each line is a row of its own. */
+  forWrite(
+    key: Values,
+    values: Values,
+    evidence: readonly Evidence[],
+    { isList = false }: { isList?: boolean } = {},
+  ): string | null {
+    if (this.#sources === null) return this.find(key);
     // Callers using the original key can still give the receipt number in values.
-    return this.#by.get(this.of({ ...values, ...key }, receiptMail(evidence))) ?? null;
+    const all = { ...values, ...key };
+    const source = receiptSource(evidence);
+    const own = this.#by.get(this.of(all, source));
+    if (own !== undefined || isList) return own ?? null;
+    const later = source === undefined ? undefined : this.#sources.later.get(source);
+    return later ?? this.#sameNumber(all, evidence);
+  }
+  /**
+   * The row of the purchase to which the shop gave this number, whatever its mail or its day is. With another total it is
+   * that one only where the later of the two says that it corrects the earlier, or the owner says it themselves.
+   */
+  #sameNumber(all: Values, evidence: readonly Evidence[]): string | null {
+    const ids = this.#numbers.get(numberKey(all) ?? '') ?? [];
+    const like = Map.groupBy(ids, (id) => likenessOf(this.#held.get(id) ?? {}, all));
+    const [same] = like.get('same') ?? [];
+    if (same !== undefined) return same;
+    const isTheirWord = receiptSource(evidence) === undefined && evidence.some((e) => e.kind === 'owner');
+    const now = evidence.find((e) => e.field === undefined);
+    const [one, ...more] = (like.get('perhaps') ?? []).filter((id) => {
+      const { last, corrected } = this.#sources?.sent.get(id) ?? {};
+      const at = now?.sentAt;
+      return (
+        isTheirWord ||
+        (now?.corrects === true && (at === undefined || last === undefined || last <= at)) ||
+        (at !== undefined && corrected !== undefined && at < corrected)
+      );
+    });
+    // Of several nobody says which one.
+    return one === undefined || more.length > 0 ? null : one;
   }
   /** The first keeps the key: two rows of one key come from a tracker whose key was changed. */
   add(id: string, data: Values, evidence?: readonly Evidence[]): void {
-    if (this.#mails !== null && evidence !== undefined) {
-      const mail = receiptMail(evidence);
-      if (mail !== undefined) this.#mails.set(id, mail);
+    if (this.#sources !== null) {
+      const source = evidence === undefined ? undefined : receiptSource(evidence);
+      if (source !== undefined) this.#sources.own.set(id, source);
+      for (const e of evidence ?? []) if (e.field === undefined) noteSent(this.#sources.sent, id, e);
+      this.#held.set(id, data);
+      const number = numberKey(data);
+      const same = number === null ? undefined : (this.#numbers.get(number) ?? []);
+      if (number !== null && same?.includes(id) === false) this.#numbers.set(number, [...same, id]);
     }
-    const key = this.of(data, this.#mails?.get(id));
+    const own = this.#sources?.own.get(id);
+    const key = this.of(data, own);
     if (!this.#by.has(key)) this.#by.set(key, id);
+    // Of a picture the owner speaks by its shop, its day and its total.
+    const name = this.of(data);
+    if (own !== undefined && isPictureKey(own) && !this.#by.has(name)) this.#by.set(name, id);
   }
   move(id: string, from: Values, to: Values): void {
-    if (this.#mails?.has(id)) return;
+    if (this.#sources?.own.has(id) === true) return this.add(id, to);
     if (this.#by.get(this.of(from)) === id) this.#by.delete(this.of(from));
     this.add(id, to);
   }
@@ -158,6 +217,13 @@ interface Way {
    * change of a trip from outside is a question to the owner, whoever writes it.
    */
   isGenuine?: boolean;
+  /**
+   * The owner has said it in the message that the run answers, as `orderIn` has found. Then it is done, also where they
+   * wrote something themselves, and whatever the bot has read before. It has an Undo.
+   */
+  isOrdered?: boolean;
+  /** Fields of an order whose values came from outside and stand in no word of the owner: they go the ordinary way. */
+  unseen?: readonly string[];
   /** All that waits for the owner is one question, with a line for each field. */
   isOneAsk?: boolean;
   /** An ordinary row edit from a device, without a proposal decision. */
@@ -170,7 +236,7 @@ interface Way {
 
 /** A card that just repeats the row can retire on a direct edit. A correction or fields held
  * only on a card need an explicit decision, even when the row revision has not advanced. */
-function requireNoPendingFigure(t: Tx, row: RowOf): void {
+function requireNoPendingFigure(t: Tx, row: RowOf, isApproving = false): void {
   const pending = t
     .prepare(
       `SELECT 1 FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
@@ -178,7 +244,9 @@ function requireNoPendingFigure(t: Tx, row: RowOf): void {
        AND (change ->> 'correction' OR json_array_length(change, '$.asks') > 0) LIMIT 1`,
     )
     .get([row.id, row.rev]);
-  if (pending !== undefined)
+  // On the card of a document a draft can be corrected: the card then shows what stands in the row, with the rest of it.
+  const isHeld = isApproving && (heldOf(t, row.id)?.asks.length ?? 0) > 0;
+  if (pending !== undefined || isHeld || correctsInDocument(t, row.id))
     throw new XinuError('conflict', 'review the proposed figure before changing it', {
       reason: 'changed_since',
     });
@@ -219,6 +287,7 @@ export class RecordStore {
   rename(t: Tx, from: string, to: string): void {
     t.prepare('UPDATE record_history SET change_id = ? WHERE change_id = ?').run([to, from]);
     t.prepare('UPDATE collections SET made_by = ? WHERE made_by = ?').run([to, from]);
+    renameBehind(t, from, to);
   }
 
   /** The tracker, made from its template when this is its first row (rule 44). */
@@ -280,13 +349,17 @@ export class RecordStore {
         : asked;
     const { schema } = c;
     for (const f of Object.keys({ ...w.key, ...w.values }))
-      // Not even in a clean run: only a hand on a device says that something is approved (rule 34).
+      // Not even in a clean run: only the owner says that something is approved (rule 34).
       if (
         way.isCode !== true &&
+        way.isOrdered !== true &&
         schema.owner_only.includes(f) &&
         (w.deviceId === undefined || w.said !== undefined)
       )
-        throw new XinuError('policy_blocked', `only the owner sets ${f}`, { reason: 'owner_only', field: f });
+        throw new XinuError('policy_blocked', `only the owner sets ${f}. ${IF_SAID}`, {
+          reason: 'owner_only',
+          field: f,
+        });
     const checked = { key: checkedValues(c, w.key), values: checkedValues(c, w.values) };
     const keyFields = keyFieldsOf(c);
     const odd = Object.keys(checked.key).find((k) => !keyFields.includes(k));
@@ -299,6 +372,7 @@ export class RecordStore {
         ...{ ...checked, collection: c, by: how, now: named?.data ?? null },
         ...(w.runId === undefined ? {} : { runId: w.runId }),
         ...(w.said === undefined ? {} : { said: w.said }),
+        ...(w.order === undefined ? {} : { order: w.order }),
       }) ?? checked;
     const thread = threadOfRun(t, w.runId) ?? threadOfMessage(t, w.said);
     const values = cleaned(t, given, thread);
@@ -316,7 +390,14 @@ export class RecordStore {
         record: { id: row.id, rev: row.rev, change: 'unchanged' },
         ...{ proposals: [], empty: [], older: true },
       };
-    const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
+    // A second source of one purchase, as the reminder of an invoice, tells more of the same row.
+    const more = row === null || named !== null ? null : this.#moreOf(t, c, row, { ...w, key, values });
+    const wanted =
+      row === null
+        ? { ...cleaned(t, key, thread), ...values }
+        : more === null
+          ? values
+          : cleaned(t, more, thread);
     if (row === null && keyFields.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');
 
@@ -358,11 +439,12 @@ export class RecordStore {
         way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const ofBooking = row !== null && c.slug === TRIPS && way.isGenuine !== true;
       const waits =
-        stands ||
-        (!isOwner(w.origin) &&
-          !isKey &&
-          fromOutside &&
-          (theirs || ofBooking || (isProtected && !(row === null && way.given === true))));
+        (way.isOrdered !== true || way.unseen?.includes(field) === true) &&
+        (stands ||
+          (!isOwner(w.origin) &&
+            !isKey &&
+            fromOutside &&
+            (theirs || ofBooking || (isProtected && !(row === null && way.given === true)))));
       const because = w.because?.[field];
       if (waits)
         asks.push({
@@ -382,16 +464,32 @@ export class RecordStore {
     // A legacy draft can gain a correction between the device's last read and any direct decision.
     const directChange = way.directEdit === true && Object.keys(take).length > 0;
     if (figure && row !== null && directChange && (!isApproved(was) || isApproved(wanted)))
-      requireNoPendingFigure(t, row);
-    const record = this.#put(t, c, { ...w, take, evidence, row }, way);
+      requireNoPendingFigure(t, row, isApproved(wanted));
+    // What stood on the card of its document alone goes on there.
+    const held = figure && row !== null && !isApproved(was) ? heldOf(t, row.id) : null;
+    let record = this.#put(t, c, { ...w, take, evidence, row }, way);
+    // It changes nothing, and is kept as one more place that the row is from. The next time it is known.
+    if (
+      row !== null &&
+      more !== null &&
+      record.change === 'unchanged' &&
+      receiptSource(evidence) !== undefined
+    ) {
+      const { rev } = this.revise(t, { ...w, id: row.id, data: row.data, before: {}, after: {}, evidence });
+      record = { ...record, rev };
+    }
     // What the owner says changes a row of it, so they go on with it. A new row says so whoever writes it.
     if (record.change === 'changed' && w.said !== undefined) bringBack(t, c, this.#p.clock.now());
-    const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
+    const fresh = asks.map((a) => ({ ...a, recordId: record.id }));
+    const isTaken = (field: string): boolean =>
+      field in take || fresh.some((a) => a.field === field) || isApproved({ ...was, ...take });
+    const waiting = [...fresh, ...(held?.asks ?? []).filter((a) => !isTaken(a.field))];
     const from = w.runId === undefined ? {} : { runId: w.runId };
     if (figure && (record.change !== 'unchanged' || waiting.length > 0)) {
       const current = findRow(t, record.id);
       if (current === null) throw new XinuError('not_found', 'there is no such figure');
       const proposals = offerFigure(t, this.#p.proposals(), c, current, waiting, {
+        ...(held?.threadId === undefined ? {} : { threadId: held.threadId }),
         ...from,
         correction: record.change === 'unchanged',
         ...(way.reviewThread === undefined ? {} : { threadId: way.reviewThread }),
@@ -513,24 +611,23 @@ export class RecordStore {
       evidence: Evidence[];
       changeId?: string;
     } & By,
-    way: Pick<Way, 'directEdit' | 'isTold'> = {},
+    way: Pick<Way, 'directEdit' | 'isOrdered' | 'isTold'> = {},
   ): Written {
     const row = this.#byId(t, c, w.recordId);
     if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
     if (way.directEdit === true && c.slug === FIGURES && keepsDrafts(c)) requireNoPendingFigure(t, row);
     const fromOutside = way.isTold !== true && (w.origin === 'untrusted' || w.labels.untrusted);
     // Taking a row away would replace all that the owner wrote in it (rule 12).
+    const isByOwner = isOwner(w.origin) || way.isOrdered === true;
     if (
-      !isOwner(w.origin) &&
+      !isByOwner &&
       ((fromOutside && this.#isTheirs(t, row.id)) || (keepsDrafts(c) && isApproved(row.data)))
     )
-      throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
+      throw new XinuError('policy_blocked', `the owner has written in this row. ${IF_SAID}`, {
         reason: 'owner_values',
       });
-    if (c.slug === TRIPS && (!isOwner(w.origin) || w.deviceId === undefined))
-      throw new XinuError('policy_blocked', 'only the owner removes a booking from their device', {
-        reason: 'booking',
-      });
+    if (c.slug === TRIPS && !(isByOwner && (w.deviceId !== undefined || way.isOrdered === true)))
+      throw new XinuError('policy_blocked', `no booking goes on its own. ${IF_SAID}`, { reason: 'booking' });
     const { rev } = this.revise(t, {
       ...{
         ...w,
@@ -560,8 +657,47 @@ export class RecordStore {
     return row;
   }
   #byKey(t: Tx, c: Collection, w: Pick<WriteRequest, 'key' | 'values' | 'evidence'>, way: Way): RowOf | null {
-    const id = (way.keys ?? this.keys(t, c, w.evidence)).forWrite(w.key, w.values, w.evidence);
+    const isList = way.isTheirSheet === true || way.isList === true;
+    const keys = way.keys ?? this.keys(t, c, w.evidence);
+    const id = keys.forWrite(w.key, w.values, w.evidence, { isList });
     return id === null ? null : findRow(t, id);
+  }
+  /**
+   * What a write gives to the row of a purchase that is there already, when it comes from another place than those that the
+   * row is from. Null: it is from one of them, or names the row as every other write does.
+   */
+  #moreOf(
+    t: Tx,
+    c: Collection,
+    row: RowOf,
+    { key, values, evidence }: Pick<WriteRequest, 'key' | 'values' | 'evidence'>,
+  ): Values | null {
+    if (!isReceipts(c)) return null;
+    const source = receiptSource(evidence);
+    const given = { ...values, ...key };
+    const isNamed = keyFieldsOf(c).every((k) => isEmpty(given[k]) || sameKey(given[k], row.data[k]));
+    if (source === undefined && isNamed) return null;
+    const from = revisionsOf(t, row.id).flatMap((x) =>
+      x.undoneBy === null || x.rev === 1 ? x.evidence : [],
+    );
+    // Older rows do not say of which account their mail was.
+    const mail = mailOf(evidence);
+    const isIt = (e: Evidence): boolean =>
+      receiptSource([e]) === source || (mail?.ref === e.ref && e.kind === 'mail' && e.account === undefined);
+    if (source !== undefined && from.some(isIt)) return null;
+    // What the owner says themselves is the newest word, also of the day.
+    if (source === undefined)
+      return Object.fromEntries(
+        Object.entries(given).filter(
+          ([f, v]) => f in values || (f !== 'shop' && f !== 'number' && !isEmpty(v)),
+        ),
+      );
+    const sent = (all: readonly Evidence[]): number | null =>
+      all.reduce<number | null>(
+        (n, e) => (e.sentAt === undefined ? n : Math.max(n ?? e.sentAt, e.sentAt)),
+        null,
+      );
+    return broughtUpToDate({ data: row.data, sentAt: sent(from) }, { data: given, sentAt: sent(evidence) });
   }
   /** A person is one of the same space. */
   #requirePeople(t: Tx, c: Collection, values: Values): void {
@@ -576,6 +712,9 @@ export class RecordStore {
   }
 }
 
+/** For the bot that has not said by whose word it does this. */
+const IF_SAID =
+  'If they told you to, call again with said: their whole sentence, exactly as they wrote it. Words from earlier in the talk ask them on a card';
 const isOwner = (o: Origin): boolean => o === 'owner';
 
 /** The data with these values; what is empty is not there. */

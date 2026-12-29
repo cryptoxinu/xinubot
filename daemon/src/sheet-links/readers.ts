@@ -1,3 +1,4 @@
+import { findRow, rootOf } from '../connections/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -16,6 +17,24 @@ export const readersOf = (r: Reader, at: Place): string[] | null =>
 export const endReaders = (t: Tx, at: Place): void => {
   dropSettings(t, settingKeysOf(t, sheetKey(at)));
 };
+
+/**
+ * What was signed for sheets of accounts that are gone or are being removed, and for sheets that no tracker names any more:
+ * a purge takes the link with its file, and a tracker that goes takes its own.
+ */
+export function orphansIn(r: Reader): string[] {
+  const keys = settingKeysOf(r, SHEET_KEYS.slice(0, -1));
+  if (keys.length === 0) return [];
+  const named = new Set(
+    linksIn(r, 'known', 'on', 'held', 'ended').flatMap(({ file }) =>
+      isOnline(file) ? [sheetKey(file)] : [],
+    ),
+  );
+  return keys.filter((key) => {
+    const a = findRow(r, key.split(':')[1] ?? '');
+    return !named.has(key) || a === null || a.state === 'removing' || rootOf(r, a).state === 'removing';
+  });
+}
 
 export const linksWith = (r: Reader, key: string): Link[] =>
   linksIn(r, 'known', 'on', 'held').filter(({ file }) => isOnline(file) && sheetKey(file) === key);
