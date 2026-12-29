@@ -85,6 +85,28 @@ public final class BodyFile: Sendable {
   private let writer: FileWriter
   /// So many of the bytes that come now are here already.
   private let known = Mutex(0)
+  private let allowance = Mutex((limit: Int?.none, expected: Int?.none))
+
+  /// On a new network even the part on disk counts against the new allowance.
+  func limit(to maximum: Int?) throws {
+    let total = allowance.withLock {
+      $0.limit = maximum
+      return $0.expected
+    }
+    let count = max(size, total ?? 0)
+    if let maximum, count > maximum { throw AnswerTooLarge(size: count) }
+  }
+
+  public func expectBody(_ length: Int, status: Int) throws {
+    let offset = status == 206 ? writer.size : 0
+    guard length >= 0, length <= Int.max - offset else { throw DaemonError.unreadable }
+    let total = offset + length
+    let limit = allowance.withLock {
+      $0.expected = total
+      return $0.limit
+    }
+    if let limit, total > limit { throw AnswerTooLarge(size: total) }
+  }
 
   public convenience init(_ url: URL) throws { self.init(try FileWriter(url)) }
   init(_ writer: FileWriter) { self.writer = writer }
@@ -109,7 +131,12 @@ public final class BodyFile: Sendable {
       known -= old
       return old
     }
-    if old < piece.count { try writer.write(old == 0 ? piece : Data(piece.dropFirst(old))) }
+    guard old < piece.count else { return }
+    let count = writer.size + (piece.count - old)
+    if let limit = allowance.withLock({ $0.limit }), count > limit {
+      throw AnswerTooLarge(size: count)
+    }
+    try writer.write(old == 0 ? piece : Data(piece.dropFirst(old)))
   }
 
   /// The digest of all that was written. Nothing can be written after it.

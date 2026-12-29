@@ -107,8 +107,13 @@ public final class LinkTransport: RelayedTransport {
     return stream
   }
 
+  public func pinDaemon(_ publicKey: String) { line.pinDaemon(publicKey) }
   public func follow(_ plan: LinkPlan) { line.follow(plan) }
-  public func apart(_ plan: LinkPlan) -> any Transport { another(plan) }
+  public func apart(_ plan: LinkPlan) -> any Transport {
+    let trial = another(plan)
+    if let key = line.pinned { trial.pinDaemon(key) }
+    return trial
+  }
 
   private func state(_ value: LinkState) -> LinkState {
     guard case .none = value else { return value }
@@ -273,10 +278,10 @@ final class LinkLine: Sendable {
   static let second: Duration = .seconds(2.5)
   /// How long the relay may be gone from under a connection before that counts as lost.
   static let gone: Duration = .seconds(1)
-  /// How often a line in front is asked whether it lives. With `question` a dead one is left within five seconds.
-  static let look: Duration = .seconds(3.5)
+  /// Two seconds to notice, one to doubt, two left for the replacement to answer.
+  static let look: Duration = .seconds(2)
   /// A better one is looked for every five minutes.
-  static let looksForBetter = 86
+  static let looksForBetter = 150
   /// Two full packets. The question whether a way lives is so large, and so is its answer, since a sick relay can pass
   /// small packets and lose large ones (R-355, point 2).
   static let fill = ["x-xinu-fill": String(repeating: "x", count: 2400)]
@@ -316,6 +321,7 @@ final class LinkLine: Sendable {
   private typealias Dial = Once<Result<Way, any Error>>
   private struct State {
     var plan: LinkPlan
+    var pinned: String?
     /// The app is in front.
     var watch: Task<Void, Never>?
     /// There was a connection before, so the next is wanted at once.
@@ -338,6 +344,9 @@ final class LinkLine: Sendable {
   private let others: [String]
   private let clock: any Clock<Duration>
   private let now: Mutex<State>
+
+  var pinned: String? { now.withLock { $0.pinned } }
+  func pinDaemon(_ key: String) { now.withLock { $0.pinned = key } }
 
   init(
     to host: LinkKey, by plan: LinkPlan, secret: Data, carrier: any LinkCarrier, others: [String],
@@ -370,13 +379,15 @@ final class LinkLine: Sendable {
     now.withLock { now in
       guard now.watch == nil, !now.isClosed else { return }
       now.watch = Task { [weak self, clock] in
-        await self?.better()
+        Task { [weak self] in await self?.better() }
         var looks = 0
         while (try? await clock.sleep(for: Self.look)) != nil {
           guard let self else { return }
           self.doubt()
           looks += 1
-          if looks % Self.looksForBetter == 0 || self.isElsewhere { await self.better() }
+          if looks % Self.looksForBetter == 0 || self.isElsewhere {
+            Task { [weak self] in await self?.better() }
+          }
         }
       }
     }
@@ -583,17 +594,18 @@ final class LinkLine: Sendable {
     }
   }
 
-  /// Any answer of the daemon will do, a refusal included, and so does the word that no daemon is there.
+  /// Only a fresh greeting signed by the daemon proves a candidate. The paired app supplies its pinned key.
   private func lives(_ way: Way) async -> Bool {
     let (connection, clock) = (way.connection, clock)
-    let answer = try? await limited(Self.silence, clock) {
+    let answer = try? await limited(Self.silence, clock) { [self] in
       let stream = try await connection.open()
       defer { stream.abort(.done) }
       let http = HttpStream(stream: stream, pulse: Pulse())
-      do {
-        _ = try await http.exchange(
-          WireRequest(method: "GET", path: "/v1/hello", headers: Self.fill, body: Data()))
-      } catch LinkError.noDaemon {}
+      try await checkLinkGreeting(pinned: pinned) { request in
+        var padded = request
+        padded.headers.merge(Self.fill) { _, value in value }
+        return try await http.exchange(padded, to: nil)
+      }
       return true
     }
     return answer == true

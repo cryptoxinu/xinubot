@@ -29,11 +29,12 @@ struct Neighbours: Sendable {
   var find: @Sendable (LinkKey) async -> [String]?
 
   static let bonjour = Neighbours(
-    show: { key, sockets in
-      guard let sign = NearSign(of: key, at: sockets) else { return nil }
-      return { @Sendable in sign.end() }
-    },
-    find: { await NearSearch.addresses(of: $0) })
+    show: advertise, find: NearSearch.addresses(of:))
+
+  private static func advertise(_ key: LinkKey, _ sockets: [String]) -> (@Sendable () -> Void)? {
+    guard let sign = NearSign(of: key, at: sockets) else { return nil }
+    return { sign.end() }
+  }
 }
 
 /// The sign of one endpoint, for as long as it stands. A host has an endpoint on each of its relays, and each its sign.

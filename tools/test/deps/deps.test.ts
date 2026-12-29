@@ -333,10 +333,12 @@ test('deps.vulns: the version of the relay is read from its image', () => {
   assert.throws(() => relayVersion('FROM scratch\n'), /names no version/);
 });
 
-test('deps.vulns: the library of the link is pinned by revision, and its manifest says which versions it has', () => {
+const resolvedLink = readFileSync(join(ROOT, 'apps/shared/Packages/XinuLink/Package.resolved'), 'utf8');
+
+test('deps.vulns: the link versions agree with the pinned inputs', () => {
   const manifest = readFileSync(join(ROOT, 'apps/shared/Packages/XinuLink/Package.swift'), 'utf8');
   assert.match(manifest, /iroh-ffi\.git",\s+revision: "[0-9a-f]{40}"/);
-  const { ffi, iroh, noq } = linkVersions(manifest);
+  const { ffi, iroh, noq } = linkVersions(manifest, resolvedLink);
   // Up to these any stranger can end a program that listens (GHSA-58v7-prvq-5462).
   for (const [version, last] of [
     [ffi, '1.2.0'],
@@ -348,15 +350,19 @@ test('deps.vulns: the library of the link is pinned by revision, and its manifes
   // `relay/test/sealed.sh` proves with the program of the spike what holds for the apps.
   const spike = readFileSync(join(ROOT, 'spikes/E22/link/Package.swift'), 'utf8');
   assert.ok(spike.includes(`iroh-ffi.git", exact: "${ffi}"`));
-  assert.throws(() => linkVersions('let package = Package()'), /does not say which version/);
+  assert.throws(() => linkVersions('let package = Package()', resolvedLink), /does not say which version/);
 });
 
 test('deps.vulns: changing a comment cannot change the pinned versions', () => {
   const manifest = readFileSync(join(ROOT, 'apps/shared/Packages/XinuLink/Package.swift'), 'utf8');
+  assert.throws(() => linkVersions(manifest, '{"pins":[]}'));
   const misleading = '// iroh-ffi 9.8.7 (iroh 9.8.7, noq 9.8.7)\n' + manifest;
-  assert.deepEqual(linkVersions(misleading), { ffi: '2.0.0', iroh: '1.7.0', noq: '1.7.0' });
+  assert.deepEqual(linkVersions(misleading, resolvedLink), { ffi: '2.0.0', iroh: '1.7.0', noq: '1.7.0' });
   assert.throws(() =>
-    linkVersions(manifest.replace(/revision: "[a-f0-9]{40}"/, 'revision: "' + '0'.repeat(40) + '"')),
+    linkVersions(
+      manifest.replace(/revision: "[a-f0-9]{40}"/, 'revision: "' + '0'.repeat(40) + '"'),
+      resolvedLink,
+    ),
   );
 });
 

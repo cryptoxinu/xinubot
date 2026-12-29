@@ -106,6 +106,7 @@ final class Memory: SecretVault, StateStorage, CommandRunner {
 
 /// Plays one socket of the daemon. It gives back how much came, its digest, or as many bytes as were asked for.
 final class Door: Sendable {
+  private let greeting = FakeDaemon()
   private let listener: SocketListener
   private let count = Mutex(0)
   var connections: Int { count.withLock { $0 } }
@@ -121,7 +122,7 @@ final class Door: Sendable {
       while let caller = await listener.next() {
         self?.count.withLock { $0 += 1 }
         Task {
-          try? await Self.serve(caller)
+          try? await self?.serve(caller)
           caller.abort(.done)
         }
       }
@@ -129,7 +130,7 @@ final class Door: Sendable {
   }
   func close() { listener.close() }
 
-  private static func serve(_ caller: SocketStream) async throws {
+  private func serve(_ caller: SocketStream) async throws {
     var got = Data()
     while got.range(of: Data("\r\n\r\n".utf8)) == nil {
       let piece = try await caller.read()
@@ -145,7 +146,14 @@ final class Door: Sendable {
     while body.count < length { body += try await caller.read() }
     let path = head.split(separator: " ")[1]
     if path == "/never" { while try await !caller.read().isEmpty {} }
-    let answer = Int(path.dropFirst(7)).map(bytes) ?? Data(sha256Hex(body).utf8)
+    let answer: Data
+    if path == "/v1/hello" {
+      answer = try await greeting.transport.send(
+        WireRequest(method: "POST", path: String(path), headers: [:], body: body)
+      ).body
+    } else {
+      answer = Int(path.dropFirst(7)).map(bytes) ?? Data(sha256Hex(body).utf8)
+    }
     try await caller.write(
       Data("HTTP/1.1 200 OK\r\nContent-Length: \(answer.count)\r\n\r\n".utf8))
     try await caller.write(answer)

@@ -123,14 +123,43 @@ struct RealRelayTests {
       #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file))
       #expect(try await way.send(request("GET", "/bytes/\(file.count)")).body == file)
       var usage = rusage_info_v4()
-      _ = withUnsafeMutablePointer(to: &usage) { pointer in
+      let result = withUnsafeMutablePointer(to: &usage) { pointer in
         pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
           proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
         }
       }
+      try #require(result == 0)
       let most = usage.ri_lifetime_max_phys_footprint
+      try #require(most > 0)
       print("measured: 50 MB in \(start.duration(to: .now)), xinu-link \(most >> 20) MB at most")
       #expect(most < 60 << 20)
+    }
+  }
+
+  @Test("link.dead_in_front: the next relay answers within five seconds of silence")
+  func foregroundLoss() async throws {
+    try await withHost(relays: 2) { _, relays, way in
+      try await eventually("both relay paths work") {
+        guard await answers(way), way.state == .free else { return false }
+        let other = way.apart(
+          LinkPlan(
+            choice: .own,
+            relays: [
+              LinkRelay(kind: .own, url: StockRelay.url(relays[1].port))
+            ]))
+        defer { other.close() }
+        return (try? await other.send(request("GET", "/bytes/1")).status) == 200
+      }
+      way.woke()
+      try #require(await answers(way))
+      let start = ContinuousClock.now
+      relays[0].freeze()
+      defer { relays[0].thaw() }
+      try await eventually("the other relay takes over", within: .seconds(5)) { way.state == .own }
+      try #require(await answers(way))
+      let elapsed = start.duration(to: .now)
+      print("measured: foreground failover including first answer \(elapsed)")
+      #expect(elapsed < .seconds(5))
     }
   }
 

@@ -4188,9 +4188,9 @@ that answers a signed `/hello` is taken. The limits:
 
 1. Nothing is lost or doubled at a change: that is the cursor and `clientOpId`, which know nothing of the way.
 2. **Lost** means: the connection ended, or the relay's own connection has been down for a second while it carries us. **In
-   doubt** means: a request has had no answer for 4 seconds, or, with the app in front, the link's own small question every 3.5
+   doubt** means: a request has had no answer for 4 seconds, or, with the app in front, the link's own small question every 2
    seconds had none for one (R-717). Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
-   silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
+   silent and the other answers. The old connection has up to 3 seconds to answer. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
    So the small question fills two packets each way, and a request that was given up leads to the other relay, when the daemon
    answers there.
@@ -10814,12 +10814,14 @@ the client that brings our relay its list choose by themselves where they send, 
 nothing about later.
 
 1. **Release requirement.** Xinu Host starts `xinu-link` in the macOS sandbox (`LinkSandbox`). For both clients the
-   system must refuse every connection and datagram to the Mac itself, including after a network change. L88 lists
-   the evidence still needed before enabling `RealCarrier.isBuilt`.
+   system must refuse unicast to this Mac, including after a network change. The link uses IPv4 for direct traffic
+   and relay connections. The sandbox restricts TCP and UDP over IPv6, so we give up direct IPv6. A subnet broadcast
+   can still reach this Mac. We accept that because any device on that subnet can send one. L88 lists the release checks.
 2. **Startup.** With the carrier enabled, `Confinement` checks for a system refusal of a TCP connection and a UDP
    datagram on IPv4 loopback before it starts the library. If either check fails, the program exits with 77. Xinu
    Host shows the link as blocked, leaves the daemon on its two sockets and retries. The check says nothing about
-   other destinations or later changes. `--check` reports only whether the carrier is enabled.
+   other destinations or later changes. Change 2101 supersedes the earlier `--check` behavior in 1253. It reports
+   only whether the carrier is enabled (0) or disabled (69).
 3. **Transport.** The pinned Swift package opens its own sockets and has no way to supply a separate transport.
    This build relies on the system for enforcement. The choice is still subject to the release requirement above.
 4. **On the same Mac** the chat app must use a relay to reach Xinu Host.
@@ -10833,14 +10835,16 @@ and R-519.
    nobody learns the key from it. The app asks for the sign beside the call through the relay, and the first that answers is
    taken. Where the sign leads is only a place to try: the key proves who is there. Nothing leaves the local network, so R-358 stands.
 2. **The question "Local Network"** (R-359) covers it. A no costs this way and nothing else.
-3. **With the app in front a dead line is left within five seconds.** The line is asked every 3.5 seconds whether it
-   lives, and one second without an answer starts the call of another beside it.
+3. **With the app in front a dead line is left within five seconds.** The foreground timer runs every two seconds,
+   independently of relay preference. One second without a signed greeting starts the other calls in parallel.
+   The remaining two seconds are for a replacement to answer. The five-second target requires a working alternative.
 4. **From Wi-Fi to mobile data.** The library moves a connection to the way that is left, and what is under way goes on. The
    app does not rely on it: at each change of the network the line is asked at once, and another one takes its place
    when it stays silent. What was sent has its `clientOpId`, the stream its cursor, a file that goes up its parts.
 5. **A file that comes down goes on from its last byte**, over whichever way there is by then: the app asks for the rest
    (`Range`), and the daemon signs for the whole file, so a rest that does not fit is thrown away. It is given up after 30
-   tries in a row that brought nothing.
+   tries in a row that brought nothing. An automatic preview checks the current network on each try. The limit of
+   25 MB on Wi-Fi or 5 MB on mobile data applies to the whole file, including bytes already received.
 
 *Tests:* `link.near`, `link.dead_in_front`, `link.offered_mac`, `files.rest`, `DownloadResume`, `link.real_relay`.
 

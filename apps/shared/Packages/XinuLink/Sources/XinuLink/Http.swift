@@ -74,8 +74,9 @@ struct HttpStream: Sendable {
       let kept = (200..<300).contains(head.status) ? file : nil
       kept?.begins(head.status)
       let most = request.largestAnswer ?? .max
-      if let size = head.headers["content-length"].flatMap(Int.init), size > most {
-        throw AnswerTooLarge(size: size)
+      if let size = head.headers["content-length"].flatMap(Int.init) {
+        try kept?.expectBody(size, status: head.status)
+        if size > most { throw AnswerTooLarge(size: size) }
       }
       // One without its size in the head ends at the byte that is one too many.
       var size = 0

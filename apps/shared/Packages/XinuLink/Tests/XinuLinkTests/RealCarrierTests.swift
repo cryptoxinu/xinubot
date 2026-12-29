@@ -79,7 +79,9 @@ struct RealCarrierTests {
   func wholeTransport() async throws {
     let host = try await host()
     defer { host.end() }
-    let way = host.phone(phone)
+    let network = Network()
+    let way = host.phone(phone, network: network)
+    var changes = way.pathChanges.makeAsyncIterator()
     let file = Server.bytes(5 << 20)
     let sum = try await way.send(request("POST", "/sum", file))
     #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file))
@@ -90,6 +92,11 @@ struct RealCarrierTests {
       }
       for try await count in group { #expect(count == 1000) }
     }
+    let start = ContinuousClock.now
+    network.change()
+    #expect(await changes.next() == .open)
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    print("measured: direct IPv4 after path notification \(start.duration(to: .now))")
     let socket = try await way.open(request("GET", "/v1/stream"))
     try await socket.send("hello")
     #expect(try await socket.receive() == "hello")

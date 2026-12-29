@@ -390,7 +390,7 @@ struct TransportTests {
     way.woke()
     _ = try await way.send(request("GET", "/bytes/1"))
     #expect(net.dials.count == 1, "it answered, so it is used again")
-    #expect(host.gateway.seen.requests.contains("GET /v1/hello"))
+    #expect(host.gateway.seen.requests.contains("POST /v1/hello"))
 
     // The system ended it while the app slept, and no word of that arrives.
     net.deaden()
@@ -412,7 +412,7 @@ struct TransportTests {
     defer { host.end() }
     let way = host.phone(phone, clock: FastClock())
     _ = try await way.send(request("GET", "/bytes/1"))
-    let asked = { host.gateway.seen.requests.count { $0 == "GET /v1/hello" } }
+    let asked = { host.gateway.seen.requests.count { $0 == "POST /v1/hello" } }
     way.woke()
     try await eventually("it is asked again and again") { asked() >= 3 }
     way.rested()
@@ -471,7 +471,7 @@ struct TransportTests {
     network.change()
     #expect(await changes.next() == .open)
     _ = try await way.send(request("GET", "/bytes/1"))
-    #expect(host.gateway.seen.requests.filter { $0 == "GET /v1/hello" }.count == 1)
+    #expect(host.gateway.seen.requests.filter { $0 == "POST /v1/hello" }.count == 1)
   }
 
   @Test("a connection that ended between two requests is made anew without a word to anybody")

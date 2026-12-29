@@ -2243,7 +2243,7 @@ Defaults that come with them:
 |---|---|
 | Start of the second way at first connecting; after a loss | 2.5 s; at once |
 | In doubt after; the present way's last word | 4 s without an answer; 3 s |
-| With the app in front: how often the line is asked whether it lives; the other way is dialled beside it | every 3.5 s; 1 s after a question without an answer, so within 5 s of its death (R-717) |
+| With the app in front: how often the line is asked whether it lives; the other way is dialled beside it | every 2 s. After 1 s without a signed greeting the other ways are dialled together, leaving 2 s for the first signed answer (R-717) |
 | One way's time to answer | 5 s |
 | A relay that `xinu-link` leaves keeps those who are on it directly, and takes nobody new | for 10 minutes at most |
 | Back to the free relay, under "Automatic" | at opening, and every 5 minutes |

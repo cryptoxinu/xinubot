@@ -62,9 +62,14 @@ struct Daemon: Sendable {
 
   /// The answer with the key that signed it, checked against itself only.
   static func hello(_ transport: any Transport) async throws -> HelloAnswer {
+    try await greeting { try await transport.send($0) }
+  }
+
+  static func greeting(_ send: (WireRequest) async throws -> WireAnswer) async throws -> HelloAnswer
+  {
     let nonce = Wire.nonce()
     let body = try JSONEncoder().encode(HelloRequest(nonce: nonce, protocol: .own))
-    let answer = try await transport.send(
+    let answer = try await send(
       WireRequest(method: "POST", path: prefix + "/hello", headers: json, body: body))
     if (502...504).contains(answer.status) { throw DaemonError.down }
     // Too many at once, for one. Nothing private was sent, and the next try asks again.
@@ -153,6 +158,7 @@ struct Daemon: Sendable {
   func fetch(_ path: String, to file: BodyFile, atMost limit: Int?) async throws -> Sha256 {
     var (request, nonce) = try signed(
       "GET", spoken.fit("GET", path), Data(), mutation: false)
+    try file.limit(to: limit)
     request.largestAnswer = limit
     if file.size > 0 { request.headers["Range"] = "bytes=\(file.size)-" }
     let answer = try await transport.fetch(request, to: file)

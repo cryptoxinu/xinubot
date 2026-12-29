@@ -181,6 +181,20 @@ struct RelayTests {
     #expect(way.way == .none)
   }
 
+  @Test("a replacement must answer with the paired daemon key")
+  func anotherDaemon() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    defer { way.close() }
+    try await ask(way)
+    way.pinDaemon(FakeDaemon().publicKey)
+    net.cut("free")
+    try await eventually("the old line is gone") { way.way == .none }
+    await #expect(throws: (any Error).self) { try await way.send(request("GET", "/bytes/1")) }
+    #expect(way.way == .none)
+  }
+
   @Test("a pending preference change cannot delay the foreground deadline")
   func preferenceDuringLoss() async throws {
     let host = try await host()
@@ -216,7 +230,7 @@ struct RelayTests {
     let way = way(to: host, factor: 2)
     try await ask(way)
     way.woke()
-    func looks() -> Int { host.gateway.seen.requests.count { $0 == "GET /v1/hello" } }
+    func looks() -> Int { host.gateway.seen.requests.count { $0 == "POST /v1/hello" } }
     let before = looks()
     try await eventually("a look") { looks() > before }
     let start = ContinuousClock.now

@@ -44,13 +44,29 @@ export function relayVersion(dockerfile: string): string {
   return version;
 }
 
-/** The library of the link in both apps and in `xinu-link`, with what it is made of. */
-export function linkVersions(manifest: string): { ffi: string; iroh: string; noq: string } {
-  const [, ffi, iroh, noq] =
-    /iroh-ffi (\d+\.\d+\.\d+) \(iroh (\d+\.\d+\.\d+), noq (\d+\.\d+\.\d+)\)/.exec(manifest) ?? [];
-  if (ffi === undefined || iroh === undefined || noq === undefined)
+// The three package versions in Cargo.lock at this exact iroh-ffi revision. SwiftPM locks the commit,
+// without recording a version for the binary or the two Rust libraries inside it. An update needs a new record.
+const linkPin = {
+  revision: 'ea9c213ac66d898a4c650c8ae6194ad2a6ed8ccb',
+  versions: { ffi: '2.0.0', iroh: '1.7.0', noq: '1.7.0' },
+};
+
+export function linkVersions(manifest: string, resolved: string): { ffi: string; iroh: string; noq: string } {
+  const location = 'https://github.com/n0-computer/iroh-ffi.git';
+  const lock = JSON.parse(resolved) as { pins: { location: string; state: { revision: string } }[] };
+  const pins = lock.pins.filter((pin) => pin.location === location);
+  const source = manifest.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  const declarations = [
+    ...source.matchAll(/\.package\(\s*url:\s*"([^"]+)",\s*revision:\s*"([a-f0-9]{40})"\s*\)/g),
+  ].filter((match) => match[1] === location);
+  if (
+    declarations.length !== 1 ||
+    declarations[0]?.[2] !== linkPin.revision ||
+    pins.length !== 1 ||
+    pins[0]?.state.revision !== linkPin.revision
+  )
     throw new Error('the package XinuLink does not say which version of the library it has');
-  return { ffi, iroh, noq };
+  return linkPin.versions;
 }
 
 function compare(a: string, b: string): number {
@@ -108,18 +124,27 @@ export function checkMaker(
 /** The list of one of its repositories. A run at GitHub has a token, since many machines share one address and its limit. */
 async function makersAdvisories(repository: string): Promise<string> {
   const token = process.env['GITHUB_TOKEN'] ?? '';
-  const answer = await fetch(
-    `https://api.github.com/repos/n0-computer/${repository}/security-advisories?state=published&per_page=100`,
-    {
-      headers: {
-        accept: 'application/vnd.github+json',
-        ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
+  const all: unknown[] = [];
+  const signal = AbortSignal.timeout(30_000);
+  for (let page = 1; ; page++) {
+    // Keep every request on the same repository even when a response supplies a link to another origin.
+    const answer = await fetch(
+      `https://api.github.com/repos/n0-computer/${repository}/security-advisories?state=published&per_page=100&page=${String(page)}`,
+      {
+        headers: {
+          accept: 'application/vnd.github+json',
+          ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
+        },
+        signal,
       },
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
-  if (!answer.ok) throw new Error(`the advisories of ${repository} were not given: ${String(answer.status)}`);
-  return answer.text();
+    );
+    if (!answer.ok)
+      throw new Error(`the advisories of ${repository} were not given: ${String(answer.status)}`);
+    const entries: unknown = await answer.json();
+    if (!Array.isArray(entries)) throw new Error("the maker's repository gave no list of advisories");
+    all.push(...entries);
+    if (!/\brel="next"/i.test(answer.headers.get('link') ?? '')) return JSON.stringify(all);
+  }
 }
 
 /** The notices of each repository of the makers, as GitHub gave them. */
@@ -135,7 +160,10 @@ export interface MakersVersions {
 
 export const makersVersions = (read: (path: string) => string): MakersVersions => ({
   relay: relayVersion(read('relay/Dockerfile')),
-  ...linkVersions(read('apps/shared/Packages/XinuLink/Package.swift')),
+  ...linkVersions(
+    read('apps/shared/Packages/XinuLink/Package.swift'),
+    read('apps/shared/Packages/XinuLink/Package.resolved'),
+  ),
 });
 
 export async function makersAnswers(): Promise<MakersAnswers> {

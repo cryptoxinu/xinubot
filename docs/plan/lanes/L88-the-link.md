@@ -211,6 +211,7 @@ These are pass criteria. A skipped test gives no evidence.
 | What | Passes when | Test |
 |---|---|---|
 | Files of 25 MiB each way through a relay, and the memory of `xinu-link` | whole, peak footprint below 60 MiB | `link.files` in `link.real_relay` |
+| A relay goes silent in the foreground | a request completes on the replacement within 5 seconds | `RealRelayTests.foregroundLoss` |
 | A relay ends, falls silent, or returns after both are gone | answers in under 15, 20 and 40 seconds respectively | `link.relay_fails` |
 | `xinu-link` killed | the same transport answers in under 20 seconds with a new process | `link.killed` in `link.real_relay` |
 | A removed phone and an unlisted phone | only the removed phone receives the daemon's word | `link.revoked`, `link.real` |
@@ -222,10 +223,11 @@ These are pass criteria. A skipped test gives no evidence.
 | Starting the enabled program outside the sandbox | exits with 77 | `ProcessTests.wrongOrders` |
 
 **Owed beyond the library (release gate, change 1253).** The startup check covers IPv4 loopback at one instant.
-On each supported macOS version, evidence must cover both the carrier and the relay list client. The system must
-refuse local TCP and UDP destinations, including mapped and unspecified addresses, the Mac's own LAN addresses and
-addresses added while sockets are open. The UDP case for mapped unspecified addresses remains unsettled. Other
-LAN and internet peers, direct IPv6 datagrams, relay failover and the daemon's two sockets must still work.
+On each supported macOS version, verify both the carrier and the relay list client across a network change.
+R-716 requires the system to refuse unicast to this Mac. It gives up direct IPv6 and accepts delivery of subnet
+broadcasts because any peer on that subnet can send them. Record IPv4 direct traffic, TCP relay traffic, DNS,
+Bonjour discovery and IPv6 refusal separately. A simulated path notification cannot establish a physical handover.
+`--check` reports carrier availability (0 or 69). The startup check alone can return 77 (change 2101).
 Keep the switch off until these requirements have been shown together.
 
 **To be shown on the host and a real phone**, allowing about 40 minutes of active work plus the hour idle in row 12.
@@ -255,7 +257,6 @@ Row 2 also settles when macOS asks its question for `xinu-link`, and row 9 wheth
   not reach the host. A socket of the daemon for it would close that.
 - A stream that is stuck in both directions keeps its place until the other side acts or the connection ends: at most 64 on one
   connection.
-- **TCP over IPv6 stays shut in the sandbox** (changes 1183, 1184), and no relay is lost by it: the library goes to the next
-  address, of the other family, as soon as one is refused, and after 250 ms beside one that is silent. `sh relay/test/family.sh`
-  shows it on Linux with the real library and our relay. A home with IPv6 alone and no NAT64 has no relay: Xinu Host says so,
-  and that direct ways still lead there.
+- **The host needs IPv4.** The sandbox restricts both IPv6 TCP and IPv6 UDP. On an IPv6-only network the host
+  cannot rely on either a direct path or a relay. The IPv4 fallback of the relay library was checked separately
+  (change 1184).
