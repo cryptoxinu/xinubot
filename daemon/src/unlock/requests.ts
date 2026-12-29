@@ -194,7 +194,9 @@ export class Requests {
     for (const q of all.filter(isOver)) {
       for (const m of q.messages) t.answerClosed(m.id, `over:${q.way}`);
       const text = `${byWhom(q)}. You have put that talk away, so nothing more is done about it.`;
-      putSure(t, this.#h(), { code: 'closed_request_over', text, labels: LABELS });
+      // What it quotes goes with the message in a purge.
+      const opens = { place: 'closed_requests' as const, id: q.id };
+      putSure(t, this.#h(), { code: 'closed_request_over', text, labels: LABELS, opens });
     }
     return all.filter((q) => !isOver(q));
   }

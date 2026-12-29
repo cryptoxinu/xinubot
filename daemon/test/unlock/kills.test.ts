@@ -154,8 +154,10 @@ test('unlock.kills: words of the open app go on in a talk of their own, and the 
   assert.equal((await x.heard()).get(x.run), 'needs_owner');
   assert.equal((await x.waiting()).length, 1);
   await kill(second);
-  assert.deepEqual(x.d.rows("SELECT run_id FROM messages WHERE thread_id = ? AND role = 'owner'", x.thread), [
-    { run_id: x.run },
-  ]);
+  const there = x.d.rows("SELECT run_id FROM messages WHERE thread_id = ? AND role = 'owner'", x.thread);
+  assert.deepEqual(
+    there.map((m) => m['run_id']),
+    [x.run],
+  );
   assert.equal(routines(x), 0);
 });

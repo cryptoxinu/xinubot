@@ -739,6 +739,7 @@
         "operation": { "type": "text", "mark": "metadata" },
         "account": { "type": "text", "optional": true, "mark": "metadata" },
         "people": { "type": "json", "mark": "content" },
+        "only_this": { "type": "json", "mark": "content" },
         "key_id": { "type": "text", "mark": "metadata" },
         "message_id": { "type": "text", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },

@@ -90,7 +90,7 @@ test('unlock.job: what the open app says joins no work of a request that waits, 
     /still waits here for your answer/,
   );
   // More of theirs goes there too, and more from outside stays with the request.
-  assert.equal((await app.say(thread, 'and Ben')).threadId, mine['threadId']);
+  assert.equal((await app.say(thread, 'and Ben'))['threadId'], mine['threadId']);
   assert.equal((await x.phone.send(thread, 'and a table', { way: 'siri' }))['threadId'], undefined);
 });
 

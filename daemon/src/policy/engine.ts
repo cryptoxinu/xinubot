@@ -94,6 +94,11 @@ interface Prepared {
   p: ProposedAction;
   keys: SendKeys | null;
 }
+/** `isOpen`: which one they meant is a question of its own. */
+interface AsRead {
+  p: ProposedAction;
+  isOpen?: boolean;
+}
 
 const MOST_ORDERS = 200;
 /** Acts that one order can be for: the same words, the same kind of act, the same account and the same site. */
@@ -178,7 +183,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** The question to a model has what is left of the time. Without an answer in it the act is judged as one that nobody read. */
-  async #inTime(until: number, { p, keys }: Prepared): ReturnType<StoredPolicy['#asOrdered']> {
+  async #inTime(until: number, { p, keys }: Prepared): Promise<AsRead> {
     const { clock } = this.#o;
     const late = new Error('the order was not read in time');
     try {
@@ -190,10 +195,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** With what a model has read of an order, where one could answer all that asks. One reader is asked, never both. */
-  async #asOrdered(
-    p: ProposedAction,
-    keys: SendKeys | null,
-  ): Promise<{ p: ProposedAction; isOpen?: boolean }> {
+  async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<AsRead> {
     const own = await this.#ownOf(p, keys, 'where it asks');
     if (own === 'which') return { p, isOpen: true };
     if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
@@ -206,7 +208,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const { clock, log, store } = this.#o;
     try {
       const late = (): Error => new XinuError('timeout', 'the order was not read in time');
-      const read = async (): Promise<Prepared & { own: Awaited<ReturnType<StoredPolicy['#ownOf']>> }> => {
+      const read = async (): Promise<Prepared & { own: OwnerRead | 'not proved' }> => {
         const prepared = await this.#prepare(copyOf(given));
         return { ...prepared, own: await this.#ownOf(prepared.p, prepared.keys, 'always') };
       };

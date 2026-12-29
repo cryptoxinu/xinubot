@@ -224,8 +224,8 @@ test('policy.lasts: a letter of a set that names a site, a person or a command i
     const { answer } = await p.judge(w.ctx, mcp(p.server, { do: 'create', body }), { labels: TAINTED });
     return `${answer} ${model.asked - had}`;
   };
-  assert.equal(await judged('They want 900.50 euros by 3.5.2027.'), 'allow 1');
-  assert.equal(await judged('They want 950.25 euros by 4.6.2027. It is fine.'), 'allow 0');
+  assert.equal(await judged('They want 900.50 euros by 3 May.'), 'allow 1');
+  assert.equal(await judged('They want 950.25 euros by 4 June. It is fine.'), 'allow 0');
   model.says = 'not';
   for (const more of ['see roof.zip', 'ask @everyone', '/close', 'Fixes #12', '<!channel>', 'offer.xyz/now'])
     assert.equal(await judged(`They want 910 euros. ${more}`), 'ask 1', more);
@@ -369,7 +369,8 @@ test('policy.routine: what the owner writes to a routine at work orders that act
 
     joins(p, w.run, 'and a ticket for it', 'closed:siri');
     model.says = 'not';
-    assert.match(await asks(ticket), /^ask .*while_closed/);
+    // One that was not read before, for what was read of an act stays.
+    assert.match(await asks(mcp(p.server, { do: 'create', about: 'it' })), /^ask .*while_closed/);
     assert.deepEqual(model.last?.whileClosed, ['and a ticket for it']);
     model.says = null;
     await w.end();

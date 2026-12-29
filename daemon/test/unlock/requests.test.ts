@@ -15,6 +15,8 @@ import { type Paired, paired } from '../support/paired.ts';
 // R-704: what is asked while the app is closed waits on its sheet, and one notice says who, by which way and what.
 
 const HOUR = 60 * 60_000;
+/** Nothing tells the lock of what a test has written past the engine, so it finds that at its next look. */
+const LOOK = 5 * 60_000;
 const DECISION = { answer: 'ask', rules: [{ step: 5, ruleId: 'while_closed' }] };
 
 interface Lab extends Paired {
@@ -84,7 +86,7 @@ test('unlock.requests: one notice says who, how and what, and “It was me” is
   assert.deepEqual(await app.mine(q.id, 'pay the plumber'), { threadId: q.thread });
   end(q.act, 'approved');
   assert.deepEqual(await waiting(), []);
-  await g.clock.advance(60_000);
+  await g.clock.advance(LOOK);
   assert.equal(notices('while_closed')[0]?.state, 'resolved');
   await assert.rejects(app.mine(q.id, 'pay the plumber'), { code: 'conflict' }, 'it is settled');
 });
@@ -162,7 +164,7 @@ test('unlock.requests: “Got it” is an answer until something new waits or a 
   await g.clock.advance(5 * 60_000);
   assert.equal(open(), 0);
   await asks('two');
-  await g.clock.advance(60_000);
+  await g.clock.advance(LOOK);
   assert.equal(open(), 1, 'a new one is told');
   await gotIt();
   await g.clock.advance(23 * HOUR);
@@ -176,7 +178,7 @@ test('unlock.requests: one whose talk was put away goes from the list, and one l
   const q = await asks('send Anna the times');
   end(q.act, 'superseded');
   g.host.store.tx((x) => x.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([q.thread]));
-  await g.clock.advance(2 * 60_000);
+  await g.clock.advance(LOOK);
   assert.deepEqual(await waiting(), []);
   const [line, ...more] = notices('closed_request_over');
   assert.equal(more.length, 0);
@@ -203,7 +205,7 @@ test('unlock.requests: switching the lock off takes its notices away and leaves 
     ...{ kind: 'lock', isOn: false, idleMinutes: 15, pausesStanding: false },
   }) as unknown as JsonObject;
   await phone.change('POST', '/lock/settings', { authority });
-  await g.clock.advance(60_000);
+  await g.clock.advance(LOOK);
   assert.deepEqual(
     notices('while_closed').map((n) => n.state),
     ['resolved'],
