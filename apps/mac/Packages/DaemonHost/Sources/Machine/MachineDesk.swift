@@ -9,8 +9,9 @@ import XinuProtocol
 extension MachineKeeper {
   /// Less than the ten seconds of the daemon's call, so that it hears why.
   static let deskPatience: Double = 9
-  /// As long as the daemon waits for a file.
-  static let filePatience = 5 * 60 * 1000
+  /// The daemon waits five minutes for a file. After this one more answer may take its nine seconds, and the daemon still hears
+  /// how it ended.
+  static let filePatience = (4 * 60 + 45) * 1000
 
   /// What `vm` offers besides the life of the guest.
   func atDesk(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -18,12 +19,13 @@ extension MachineKeeper {
     case .vmSubscribe, .vmWant:
       let p = try fromJSON(VmLook.self, params)
       let want = ScreenLook(number: p.look, maxEdge: p.maxEdge, fps: p.fps, kbps: p.kbps)
-      try await ask(.show(want), p.attempt)
+      try await look(want, p.attempt)
     case .vmKeyframe:
       let p = try fromJSON(VmLookId.self, params)
       try await ask(.again(look: p.look), p.attempt)
     case .vmClose:
       let p = try fromJSON(VmLookId.self, params)
+      desk.looks[p.look] = nil
       try await ask(.hide(look: p.look), p.attempt)
     case .vmFreeze:
       let p = try fromJSON(VmFreezeParams.self, params)
@@ -93,9 +95,25 @@ extension MachineKeeper {
 
   // MARK: The picture
 
-  /// The next one of this capture comes only once the daemon has answered.
+  /// Its pictures count from here on, as the first one may come before the answer.
+  private func look(_ want: ScreenLook, _ attempt: Int) async throws {
+    let isNew = desk.looks[want.number] == nil
+    if isNew { desk.looks[want.number] = false }
+    do { try await ask(.show(want), attempt) } catch {
+      if isNew {
+        desk.looks[want.number] = nil
+        say(.hide(look: want.number), of: attempt)
+      }
+      throw error
+    }
+  }
+
+  /// The next one of this capture comes only once the daemon has answered. `xinu-vm` holds the end of a computer in which
+  /// foreign programs run, so that is seen to here: what nobody has asked for, and what comes before that answer, goes no
+  /// further, and there is one open call for each capture.
   func pass(_ picture: ScreenPicture, of attempt: Int) {
-    guard let line else { return }
+    guard let line, desk.looks[picture.look] == false else { return }
+    desk.looks[picture.look] = true
     var cursor: ComputerCursor?
     if let x = picture.x, let y = picture.y { cursor = ComputerCursor(x: x, y: y) }
     let frame = MacFrame(
@@ -116,7 +134,8 @@ extension MachineKeeper {
   }
 
   private func taken(_ look: Int, of attempt: Int, isWanted: Bool) {
-    guard run?.attempt == attempt else { return }
+    guard run?.attempt == attempt, desk.looks[look] != nil else { return }
+    desk.looks[look] = isWanted ? false : nil
     guard isWanted else { return say(.hide(look: look), of: attempt) }
     send(.shown(attempt: attempt, look: look))
   }

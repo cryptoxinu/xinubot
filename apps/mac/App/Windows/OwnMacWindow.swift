@@ -88,7 +88,12 @@ struct OwnMacWindow: View {
 
   @ViewBuilder private func making(from seen: MacSeen) -> some View {
     Section("Before You Sign") {
-      Text("Allow 173 GB free on the startup disk, including 54 GB for the guest and download.")
+      // What the volume keeps for itself is gone from the free room of the startup disk already.
+      Text(
+        model.details?.volumeFree == nil
+          ? "Allow 173 GB free on the startup disk, including 54 GB for the guest and download."
+          : "Allow 119 GB free on the startup disk. The guest and the download have a volume of their own."
+      )
       if let free = model.details?.startFree {
         LabeledContent("Startup disk available", value: diskSize(free))
       }

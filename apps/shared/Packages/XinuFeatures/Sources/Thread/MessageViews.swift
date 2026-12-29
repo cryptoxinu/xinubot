@@ -97,6 +97,10 @@ struct MessageView: View {
   /// The bot that was called into this talk and says this.
   var guest: BotFace?
   var secondOpinion: (() -> Void)?
+  @Environment(\.voice) private var voice
+
+  /// This message is being read aloud.
+  private var isRead: Bool { voice?.talk.state == .speaking(messageId: message.id) }
 
   var body: some View {
     Group {
@@ -106,6 +110,15 @@ struct MessageView: View {
       } else {
         words(of: message.role)
       }
+    }
+    .overlay {
+      if isRead {
+        Color.clear.contentShape(.rect).onTapGesture { voice?.talk.stopSpeaking() }
+          .accessibilityHidden(true)
+      }
+    }
+    .accessibilityActions {
+      if isRead { Button("Stop speaking") { voice?.talk.stopSpeaking() } }
     }
     .contextMenu {
       MessageMenu(

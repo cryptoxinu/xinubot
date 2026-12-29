@@ -91,11 +91,14 @@ export function opening(p: OpeningParts): Opening {
       if (d.answer === 'ask')
         return refused('needs_approval', 'the owner has to allow this one: open it in a call of its own');
       const rule = d.rules.at(-1)?.ruleId ?? 'unknown';
-      const why = p.policy().refusalText(d) ?? `this is not allowed (rule ${rule})`;
+      const why = p.policy().refusalText(d) ?? `a rule stops this address (${rule}). Take another source`;
       return refused(p.policy().refusalCode(d), why);
     } catch (e) {
       if (e instanceof XinuError) return refused(e.code, e.message);
-      return refused('policy_blocked', 'this could not be judged, so it is not opened');
+      return refused(
+        'policy_blocked',
+        'this could not be judged just now, so it was not opened. Try it once more later',
+      );
     }
   };
   return { isLocal, readerOf, factsOf, mayGoFor, judge };

@@ -119,6 +119,15 @@
         "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
     },
+    "vault": {
+      "load": "always",
+      "lane": "L82b",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "find": { "effect": "read" },
+        "use": { "effect": "external_effect", "floor": "when a stored credential is released" }
+      }
+    },
     "earlier_assistant": {
       "load": "deferred",
       "lane": "L15",
@@ -132,7 +141,8 @@
       "operations": {
         "search": { "effect": "read" },
         "save": { "effect": "internal_write" },
-        "forget_request": { "effect": "internal_write" }
+        "forget_request": { "effect": "internal_write" },
+        "risk": { "effect": "internal_write" }
       }
     },
     "find_file": {
@@ -244,6 +254,12 @@
       "lane": "L48b",
       "labels": ["per_result"],
       "operations": { "at": { "effect": "read" } }
+    },
+    "picture": {
+      "load": "deferred",
+      "lane": "L48",
+      "labels": ["per_result"],
+      "operations": { "make": { "effect": "by_words" }, "change": { "effect": "by_words" } }
     },
     "tracker": {
       "load": "deferred",

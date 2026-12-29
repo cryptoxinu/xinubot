@@ -119,6 +119,7 @@ struct SigningPage: View {
       } else {
         ActPage(
           model: model, approval: approval, differences: differences, stage: stage, bot: bot,
+          bots: bots,
           now: workspace.now)
       }
       if model.handsOver, let handOver = model.handOver {
@@ -135,7 +136,8 @@ struct SigningPage: View {
       } else {
         OwnerPage(
           request: body, change: change, words: words, connector: connector, account: model.account,
-          warning: OwnerWords.warning(body, now: workspace.now()), before: model.before)
+          warning: OwnerWords.warning(body, now: workspace.now()), before: model.before,
+          place: model.codes?.sourceName)
       }
       ForEach(Array(OwnerWords.automations(body).enumerated()), id: \.offset) { _, item in
         AutomationTick(model: model, item: item, isOffered: OwnerWords.offersTicks(body))
@@ -146,6 +148,9 @@ struct SigningPage: View {
     case .errand(let errand):
       StrangeWarnings(strange: model.strange)
       ErrandPage(errand: errand, bots: bots, now: workspace.now())
+    case .call(let call):
+      StrangeWarnings(strange: model.strange)
+      CallPage(call: call, now: workspace.now())
     }
   }
 }
@@ -169,11 +174,13 @@ private struct AutomationTick: View {
       } else {
         name
       }
-      Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
-      Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
+      TechnicalDetails(id: "signing.automation.\(item.slug).exact") {
+        Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
+        Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
+      }
     }
     .padding(.top, Space.card)
-    .accessibilityElement(children: isOffered ? .contain : .combine)
+    .accessibilityElement(children: .contain)
   }
 
   private var name: some View {
@@ -206,6 +213,7 @@ private struct ActPage: View {
   let differences: [DraftDifference]
   let stage: Stage
   let bot: BotFace?
+  let bots: [BotFace]
   let now: @Sendable () -> Date
 
   var body: some View {
@@ -219,8 +227,9 @@ private struct ActPage: View {
     if !approval.earlier.isEmpty { earlier }
     StrangeWarnings(strange: model.strange)
     Facts {
+      if let use = approval.vault { SignedFact(VaultWords.kind(use.kind), UseWords.item(use)) }
       if let text = ShortText.of(approval.payloadText) {
-        SignedFact(content.tool == "sign_in" ? "Login" : "What", text)
+        SignedFact(content.tool == "sign_in" && approval.vault == nil ? "Login" : "What", text)
           .accessibilityIdentifier("signing.payload")
       }
       if let account = ActionWords.account(content.target) {
@@ -236,6 +245,7 @@ private struct ActPage: View {
       if let disclosure = approval.disclosure { SignedFact("Would leave", disclosure) }
     }
     .padding(.top, Space.l)
+    if approval.vault != nil { UseSheetPart(model: model, approval: approval, bots: bots) }
     // On the Mac it stands in the foot, where it takes no room from the facts.
     if Compat.isPhone, let changeRule = model.changeRule(on: stage) {
       QuietAction(to: Text("Change this rule"), id: "signing.rule", action: changeRule)
@@ -551,21 +561,29 @@ struct OwnerPage: View {
   let warning: String?
   /// How much each limit allows until now.
   var before: [String: Int] = [:]
+  /// Where codes are read.
+  var place: String?
+  /// For a picture of what stands behind the folds.
+  var opensFolds = false
 
   var body: some View {
+    let access = change.flatMap(fullAccess)
     if let connector {
       ConnectorPage(text: connector)
     } else {
-      SheetQuestion(question: OwnerWords.title(request, change, of: account) + "?")
+      SheetQuestion(
+        question: OwnerWords.title(request, change, of: account) + "?", place: access?.place)
     }
     if words.isEmpty {
-      Facts {
-        if case .limit(let limit) = request, let now = before[limit.limit] {
-          SignedFact("Until now", Money.words(now))
+      let fields = OwnerWords.fields(request)
+      if before[limit ?? ""] != nil || place != nil || !fields.isEmpty {
+        Facts {
+          if let limit, let now = before[limit] { SignedFact("Until now", Money.words(now)) }
+          if let place { SignedFact("Read in", place) }
+          ForEach(fields) { SignedFact($0) }
         }
-        ForEach(OwnerWords.fields(request)) { SignedFact($0) }
+        .padding(.top, Space.s)
       }
-      .padding(.top, Space.s)
     } else {
       VStack(alignment: .leading, spacing: Space.s) {
         ForEach(Array(words.enumerated()), id: \.offset) { _, line in
@@ -576,48 +594,95 @@ struct OwnerPage: View {
       .padding(.top, Space.s)
     }
     if let warning { SheetWarning("\(warning)") }
-    // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
     if connector == nil, let change {
-      let access = fullAccess(change)
       if let access {
-        VStack(alignment: .leading, spacing: Space.s) {
-          Label(access.title, systemImage: "lock.open")
-            .font(Letters.second.semibold).accessibilityIdentifier("signing.loosens")
-          ForEach(Array(access.consequences.enumerated()), id: \.offset) { _, line in
-            Text(verbatim: line)
-          }
-          if !access.risks.isEmpty {
-            Text("Risks if you sign").font(Letters.second.semibold).accessibilityAddTraits(
-              .isHeader
-            )
-            .padding(.top, Space.s)
-            ForEach(Array(access.risks.enumerated()), id: \.offset) { _, risk in
-              Text(verbatim: risk)
-            }
-          }
-          Text(verbatim: access.turnOff)
-          Hairline().padding(.vertical, Space.s)
-        }
-        .font(Letters.second).foregroundStyle(Tint.ink)
-        .fixedSize(horizontal: false, vertical: true).padding(.top, Space.s)
-      } else if ChangeWords.loosens(change) {
-        Label("Loosens: a bot may do more than before", systemImage: "lock.open")
-          .font(Letters.second.medium).foregroundStyle(Tint.ink)
-          .padding(.top, Space.m).accessibilityIdentifier("signing.loosens")
+        FullAccessPage(words: access, change: change, opensFolds: opensFolds)
+      } else {
+        signed(change)
       }
-      if !words.isEmpty, ChangeWords.isDiff(change) {
-        ChangeWords.theSame.padding(.top, Space.card)
+    }
+    let technical = OwnerWords.technical(request)
+    if !technical.isEmpty {
+      TechnicalDetails(id: "signing.exact", isOpen: opensFolds) {
+        Facts { ForEach(technical) { SignedFact($0) } }
       }
-      WholeChange(text: change, fullAccess: access != nil).padding(.top, Space.s)
     }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
   }
 
+  /// The words above it are the daemon's and are not signed. This is, so each of its sentences stands open. A text without
+  /// sentences stands open letter by letter, for nothing else that is signed says what it does.
+  @ViewBuilder private func signed(_ change: String) -> some View {
+    let saysItself = isRule && ChangeWords.saysItself(change)
+    if saysItself { ChangeSentences(text: change).padding(.top, Space.m) }
+    if ChangeWords.loosens(change) {
+      Label("This lets your bots do more than before", systemImage: "lock.open")
+        .font(Letters.second.medium).foregroundStyle(Tint.ink)
+        .padding(.top, Space.m).accessibilityIdentifier("signing.loosens")
+    }
+    if isRule, let back = RuleChange(change).takeBack {
+      Text(address: MarkedText.attributed(back)).font(Letters.second).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true).padding(.top, Space.s)
+    }
+    if saysItself {
+      TechnicalDetails(id: "signing.exact", isOpen: opensFolds) { ExactText(text: change) }
+    } else {
+      if !words.isEmpty, ChangeWords.isDiff(change) {
+        ChangeWords.theSame.padding(.top, Space.card)
+      }
+      WholeChange(text: change).padding(.top, Space.s)
+      if ChangeWords.turns(change) != nil {
+        TechnicalDetails(id: "signing.exact", isOpen: opensFolds) { ExactText(text: change) }
+      }
+    }
+  }
+
+  private var isRule: Bool { if case .policy = request { true } else { false } }
+  private var limit: String? { if case .limit(let limit) = request { limit.limit } else { nil } }
+
   private func fullAccess(_ change: String) -> FullAccessWords? {
     guard case .policy = request else { return nil }
     return FullAccessWords(change)
+  }
+}
+
+/// What full access does, what can go wrong and how to take it back. Each list of it is one tap away.
+private struct FullAccessPage: View {
+  let words: FullAccessWords
+  let change: String
+  let opensFolds: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.ten) {
+      ForEach(Array(words.news.enumerated()), id: \.offset) { _, line in
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+          Image(systemName: "plus").accessibilityLabel("New")
+          sentence(line)
+        }
+      }
+      ForEach(Array(words.consequences.enumerated()), id: \.offset) { _, line in sentence(line) }
+    }
+    .font(Letters.message).padding(.top, Space.m)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("signing.loosens")
+    if !words.risks.isEmpty {
+      SheetHeading("What can go wrong")
+      VStack(alignment: .leading, spacing: Space.ten) {
+        ForEach(Array(words.risks.enumerated()), id: \.offset) { _, line in sentence(line) }
+      }
+      .font(Letters.second).padding(.top, Space.s)
+    }
+    sentence(words.turnOff).font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.l)
+    SheetFold(
+      "Everything it changes", hide: "Show less", id: "signing.everything", isOpen: opensFolds
+    ) { ChangeSentences(text: change) }
+    TechnicalDetails(id: "signing.exact", isOpen: opensFolds) { ExactText(text: change) }
+  }
+
+  private func sentence(_ words: String) -> some View {
+    Text(address: MarkedText.attributed(words)).fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -773,6 +838,7 @@ struct SignPill: View {
     case .renewal: return "Renew"
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .errand(let errand): return ErrandWords.act(errand)
+    case .call: return CallWords.act
     case .limits: return "Allow these amounts"
     case .owner(let body, let change, _, let connector):
       if let connector { return ConnectorWords.act(connector) }

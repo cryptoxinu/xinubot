@@ -12,7 +12,6 @@ import type {
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
 import { forMorning, notInMorning } from '../attention/morning.ts';
-import { join } from 'node:path';
 import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
@@ -30,7 +29,6 @@ import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
-import { rulesEdits } from '../policy/rules-files.ts';
 import { RestoreFiles } from '../restore/journal.ts';
 import { RESTORE_UNREAD, restoreToRead } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
@@ -44,12 +42,14 @@ import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
 import { layToTry } from './lay.ts';
+import { leftOrAll } from './left.ts';
 import { type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
   type Left,
   dropEarlier,
+  dropOlder,
   dropSnapshot,
   keepSnapshotOf,
   leftBehind,
@@ -60,7 +60,7 @@ import {
 } from './snapshot.ts';
 import * as rows from './state.ts';
 import { type TakeAgain, TakesAgain } from './take-again.ts';
-import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
+import { ALL, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 import { wentWords } from './went.ts';
 
@@ -511,7 +511,17 @@ export class Updates {
       });
     });
   }
+  /** The Mac is about to go down, which would cut a change of the build off in the middle (R-665). */
+  #macStays(t: Tx): void {
+    if (isHeldBy(t, 'restart'))
+      throw new XinuError(
+        'conflict',
+        'the Mac is about to be restarted: do this after it, or say first that it is not restarted',
+        { reason: 'restart' },
+      );
+  }
   #free(t: Tx): void {
+    this.#macStays(t);
     const busy = this.#work !== null || rows.isUnderWay(rows.stateIn(t));
     if (busy || this.files.back() !== null) throw running();
     // Its files and ours would be of two times.
@@ -669,6 +679,10 @@ export class Updates {
     await backups.run('pre_update');
   }
 
+  /** On the computer of another person nothing here changes the build, but its way back needs the same copy (R-254). */
+  makeWayBack(): Promise<void> {
+    return this.#copy();
+  }
   async #copy(): Promise<void> {
     await this.#h.need('bots');
     try {
@@ -872,7 +886,8 @@ export class Updates {
   acceptBack(t: Tx, body: Rollback, authority: OwnerSigned): void {
     // In its trial a build may be left at any time. What watches it then lets go.
     const isTrial = this.#trial !== null && !this.#leaves && this.files.back() === null;
-    if (!isTrial) this.#free(t);
+    if (isTrial) this.#macStays(t);
+    else this.#free(t);
     const to = this.#previous(t);
     if (to === null)
       throw new XinuError('not_found', 'there is no build to go back to', { reason: 'no_previous' });
@@ -973,15 +988,8 @@ export class Updates {
   #leftBy(dataFrom: number | undefined): Left {
     const { waits, root } = this.#p;
     const { store, clock } = this.#h;
-    const since = dataFrom ?? clock.now();
-    if (waits === null) return store.readTx((r) => leftNow(r, root, store.head().epoch, since));
-    const known = leftBehind(waits.root, waits.database, since);
-    if (known !== null) return known;
-    const rules = rulesEdits(null, null, join(waits.root, 'home'));
-    return {
-      ...{ epoch: waits.note.epoch, accounts: null, added: {}, went: null, shown: [], ...rules },
-      ...{ taken: { features: [ALL] }, unread: TAKEN_KINDS },
-    };
+    if (waits !== null) return leftOrAll(waits.root, waits.database, waits.note);
+    return store.readTx((r) => leftNow(r, root, store.head().epoch, dataFrom ?? clock.now()));
   }
 
   /** The owner's way back was not taken, and what runs goes on. */
@@ -1138,7 +1146,11 @@ export class Updates {
         .catch((e: unknown) => this.#h.log.error('update.resume', e));
     }
     const isNeeded = [files.kept(), files.journal(), files.back()].some((j) => j !== null);
-    if (this.#p.waits === null && !isNeeded) dropSnapshot(files.root);
+    if (this.#p.waits === null && !isNeeded) {
+      // No journal here says when the operator puts the next build in place, so there the copy has its week.
+      if (this.#isHosted()) dropOlder(files.root, clock.now() - KEPT_MS);
+      else dropSnapshot(files.root);
+    }
     const kept = store.readTx((r) => rows.keptIn(r));
     if (kept === null || kept.until > clock.now()) return;
     if (snapshotNote(this.#p.root)?.version === kept.version) dropSnapshot(this.#p.root);
@@ -1198,8 +1210,9 @@ export class Updates {
       return;
     }
     const kept = files.kept();
-    if (kept === null || !isNewSchema(kept)) return;
+    if (!this.#isHosted() && (kept === null || !isNewSchema(kept))) return;
     dropSnapshot(files.root);
+    if (kept === null) return;
     this.#wayGone();
     this.#tell('update_new_key', NEW_KEY);
   }
@@ -1212,6 +1225,9 @@ export class Updates {
         this.#h.log.error('update.purge', e);
       }
     });
+  }
+  #isHosted(): boolean {
+    return this.#h.optional('installation')?.hosted() === true;
   }
   /** Without its copy a build that reads another schema cannot come back by itself. */
   #wayGone(): void {

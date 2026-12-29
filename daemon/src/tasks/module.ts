@@ -81,8 +81,8 @@ export function tasksModule(): DaemonModule {
   return {
     name: NAME,
     core: false,
-    requires: ['homeRepo', 'toolRegistry', 'policy', 'taskRules'],
-    wants: ['memoryService'],
+    requires: ['homeRepo', 'toolRegistry', 'policy'],
+    wants: ['memoryService', 'taskRules'],
     wire(h) {
       const { clock } = h;
       const newId = idMaker(clock);

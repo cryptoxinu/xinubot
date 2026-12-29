@@ -113,9 +113,25 @@ test('orders.replaced: what the owner says takes the place of what they wrote, a
   // It is the owner's row, and it goes when they say so.
   const args = { collection: 'pipeline', recordId: id, reason: 'They are out.' };
   await x.tell(talk, 'Yes');
-  assert.equal(await x.refused(talk, 'remove', args), 'policy_blocked: owner_values');
+  // Without a word of theirs it goes too, and the line says that something from outside was being read (R-709).
+  await x.use(talk, 'remove', args);
+  const told = lines(x).at(-1);
+  assert.match(told?.text ?? '', /^“Birch” was taken out of Pipeline while something from outside/);
+  undoes(x, told?.id ?? '');
+  assert.equal(x.row(id).deletedAt, null);
   await x.use(talk, 'remove', { ...args, said: 'yes.' });
-  assert.equal(x.records().filter((r) => r.deletedAt === null).length, 0);
+  assert.notEqual(x.row(id).deletedAt, null);
+  assert.equal(lines(x).at(-1)?.text, 'Removed from Pipeline: Birch.');
+
+  // The same line comes for a row that a bot wrote, also when it gives words that they have not said.
+  const put = await x.use(talk, 'upsert', { collection: 'pipeline', key: { firm: 'Larch' }, values: {} });
+  const recordId = put.value.records?.[0]?.id ?? assert.fail(put.text);
+  await x.use(talk, 'remove', { ...args, recordId, said: 'Take Larch out.' });
+  assert.notEqual(x.row(recordId).deletedAt, null);
+  assert.match(
+    lines(x).at(-1)?.text ?? '',
+    /^“Larch” was taken out of Pipeline while something from outside/,
+  );
 });
 
 test('orders.approved: a figure is approved by a word of the owner, and corrected only by a number that they said', async (t) => {

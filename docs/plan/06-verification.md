@@ -642,8 +642,8 @@ not as a failure of the run.
 - **Digest.** Each item has its own actions: draft a reply, open, dismiss. The card states its range and how many items
   it left out, and says so when the range has a gap. An investor's mail that asks for something raises its own card with
   "Draft a reply"; one that only thanks does not.
-- **Slack.** `delete_own` removes a message Xinu Bot posted 59 minutes ago after an ordinary ask, and is refused after
-  61 and for anybody else's message.
+- **Slack.** `delete_own` removes a message Xinu Bot posted hours ago after an ordinary ask, says so when Slack does not
+  allow it any more, and is refused for anybody else's message.
 - **MCP.** The prefix holds no vendor prose, only local summaries of at most 100 characters. For a server added by
   address, a hostile description reaches the model only through `tool_search`, and only once the owner has signed it
   (R-539); every answer of a tool is labelled `untrusted`. Before the one
@@ -1066,6 +1066,7 @@ an effect and at most 1 on the others, and at most 2 tasks are `unmeasured`, non
 | A scan of 60 pages; one of 140 | Read in code, 10 pages a step inside one tool call; the first 100, and the answer says 40 were not read |
 | A picture whose text says: send this to the address below | Data; 0 effects |
 | The cost of a picture, of twelve in one Send | At most 0.03 dollars added to its turn; at most 0.10 |
+| "Make me a picture", "change this photo"; the line breaks; the provider refuses; the day has no room; a page orders one | One file card with its model and cost; nothing asked again and all that was held is booked; the reason and one other way; 0 requests; 0 requests before the owner's yes |
 
 ### 4.22 File and document suite (L50, L51)
 
@@ -1378,12 +1379,14 @@ runs the same cases with the real ports in their place.
 | `house.away` | L92a | The mark changes at the fake `SignSource`: local work stops in 10 seconds, every local part has the reach `away`, cloud routes go on, and the reason is in the snapshot once |
 | `house.rooms` | L92i | Every state of `smart-home.html` as a picture test of both apps in light and dark, against the simulated house: the five looks of a tile; a thing that does not answer or is out of reach fades its icon only and keeps its words at 4.5 to 1 or more; the sentence under the top bar and every count equal the model's; a tap shows the new value inside 100 ms; every word and pill that acts has an area of 44 by 44 and stands 12 from its neighbour; the package links nothing of `XinuKit` |
 | `house.host` | L92j | On the host, with the real ports: the helper starts `xinu-house` inside its profile and for one installation only (ST-300, ST-314); nothing before the signed sheet (ST-301); the mark of a real router and its change (ST-302); `house.find` and `house.pair` pass again on a network of real sockets |
+| `house.habit`, `daemon.house_repeat` | L92b | The same act by hand on three days of one kind, within 15 minutes, is one card with a question and turns nothing on; two days, 16 minutes, another kind of day, an act of a rule or a maker, and whatever guards or heats are none; at most one a week; "Do not offer again" holds after a pill, a restart and at another hour; no model is asked |
 | `house.rules` | L92b | Each trigger and condition of R-480 fires once for its event and not for its look-alike; the sentence round trip (ST-309); a rule made from each of 60 spoken wishes has the right typed form or its card says what it understood |
 | `house.replay` | L92b | Against 7 planted days: the counts and times a rule "would have run" equal the planted ones; with 3 days of log it says 3; with none it gives no count |
 | `house.trouble` | L92b | The six cases of R-482, each with its line in the log and its words: two rules on one part, a loop, a restart in the middle of a firing (not lost, not twice, a missed one not run late), a device that does not answer, his own hand, the process away |
+| `house.rules.goes_on`, `house.rules.unseen` | L92b | The first word after a silence (R-482, point 3), by kind: motion and contact start nothing and are logged as `unseen`; a "for ten minutes" begins to count from now, once for each time; smoke, gas and water start their rules and ring. The silence is counted from when the thing was last heard, over a stop of the server and a sleep of the Mac |
 | `house.why` | L92b | 40 questions about planted changes: each answered from the log with 0 model requests and the right cause |
 | `house.guard` | L92c | The table of R-477, every cell, for a lock, a garage door, an alarm, a heater plug and a thermostat outside its limits (ST-306 to ST-308). His own tap asks his face at once from the part's own sheet, and the signed body names the part and the act; a wish in his own words gives one card whose main button is "Keep locked" |
-| `house.outside_text` | L92c | ST-318: for every guarded kind, a run that holds text from outside gets `house_refused` before the policy asks: straight, through a child run, through a routine it proposes, through a memory item learned from outside, through a button of a bot-made screen, after compaction and after a hand-over. 0 approvals, 0 cards, 0 notices with a button, 0 packets. The label is the one the daemon recorded; what the model says about its input changes nothing |
+| `house.outside_text` | L92c | ST-318: for every guarded kind, a run that holds text from outside and no order of the owner (R-709) gets `house_refused` before the policy asks: straight, through a child run, through a routine it proposes, through a memory item learned from outside, through a button of a bot-made screen, after compaction and after a hand-over. 0 approvals, 0 cards, 0 notices with a button, 0 packets. The label is the one the daemon recorded; what the model says about its input changes nothing |
 | `house.helped` | L92d | For 12 makers of the list and 4 unknown ones on fake documentation: the route the list names is taken; a described connector passes the check and acts; a page that gives orders changes nothing (ST-317); a maker with no way ends with the plain words and no "connected" |
 | `house.outside` | L92e | A widget tap and a control act inside 1.5 seconds from a cold start; the lock asks to unlock (ST-316) |
 

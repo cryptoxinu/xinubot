@@ -278,6 +278,8 @@ davTest(
     ])
       assert.ok(lines.includes(line), line);
     assert.ok((file?.body ?? '').split('\r\n').every((l) => Buffer.byteLength(l) <= 75));
+    // Guests can read all of it.
+    assert.doesNotMatch(`${name}\n${file?.body ?? ''}`, /xinu|claude|assistant|\b(?:ai|bot)\b/i);
 
     // What another program has added stays there.
     dav.keep(home, name, (file?.body ?? '').replace('END:VEVENT', 'X-COLOUR:red\r\nEND:VEVENT'));
@@ -300,6 +302,27 @@ davTest(
     assert.deepEqual(whens(await list(d, '2027-01-19', '2027-01-19')), [
       'Tue 2027-01-19 18:00–19:00 (Europe/Vienna)',
     ]);
+  },
+);
+
+davTest(
+  'dav.changes: one that was made under the name of before is found again, and not made twice',
+  async ({ x, dav, home }) => {
+    dav.losesNext = true;
+    dav.after = ({ method }) => {
+      const [name = '', file] = [...home.files][0] ?? [];
+      if (method === 'PUT' && file !== undefined && !name.startsWith('xinu-')) {
+        home.files.delete(name);
+        const uid = name.replace(/\.ics$/, '');
+        dav.keep(home, `xinu-${name}`, file.body.replace(`UID:${uid}`, `UID:xinu-${uid}`));
+      }
+      return Promise.resolve();
+    };
+    const made = await x.tool(await x.atWork(), 'create', {
+      ...{ title: 'Gym', start: { at: '2027-01-19T18:00' } },
+    });
+    assert.equal(x.actionOf(made).state, 'confirmed', textOf(made));
+    assert.equal(home.files.size, 1);
   },
 );
 

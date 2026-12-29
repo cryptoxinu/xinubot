@@ -114,10 +114,11 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
   public var freeOutsideBytes: Int?
+  public var diskBytes: Int?
   public var volume: Volume?
   public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, volume: Volume? = nil, memory: HostMemory? = nil) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, diskBytes: Int? = nil, volume: Volume? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -129,6 +130,7 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
     self.freeOutsideBytes = freeOutsideBytes
+    self.diskBytes = diskBytes
     self.volume = volume
     self.memory = memory
   }
@@ -603,20 +605,46 @@ public struct ReadinessResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.
+/// Null for what could not be read. percent is that of source: the battery inside, or without one a UPS beside the Mac. A Mac that has neither names no source, and percent is null. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.
 public struct HostPowerState: Codable, Sendable, Equatable {
   public var onMains: Nullable<Bool>
   public var hasBattery: Nullable<Bool>
   public var percent: Nullable<Int>
+  public var source: Source?
   public var minutesLeft: Int?
   public var n: Int?
 
-  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil, n: Int? = nil) {
+  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, source: Source? = nil, minutesLeft: Int? = nil, n: Int? = nil) {
     self.onMains = onMains
     self.hasBattery = hasBattery
     self.percent = percent
+    self.source = source
     self.minutesLeft = minutesLeft
     self.n = n
+  }
+
+  public enum Source: OpenEnum {
+    case battery
+    case ups
+    case unknown(String)
+
+    public static let known: [Self] = [.battery, .ups]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "battery": self = .battery
+      case "ups": self = .ups
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .battery: "battery"
+      case .ups: "ups"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -1000,6 +1028,270 @@ public struct UpdateOrderParams: Codable, Sendable, Equatable {
     self.authority = authority
     self.release = release
     self.until = until
+  }
+}
+
+/// What an installation may take of a host that it shares.
+public struct HostedLimits: Codable, Sendable, Equatable {
+  public var diskGB: Int
+  public var peakMB: Int
+  public var runs: Int
+
+  public init(diskGB: Int, peakMB: Int, runs: Int) {
+    self.diskGB = diskGB
+    self.peakMB = peakMB
+    self.runs = runs
+  }
+}
+
+/// What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves. back: the operator went back from that build to the one that runs now, and when (R-254).
+public struct HostedSeen: Codable, Sendable, Equatable {
+  public var generation: Int
+  public var operatorName: String
+  public var limits: HostedLimits
+  public var nightlyHour: Int
+  public var back: HostedBack?
+
+  public init(generation: Int, operatorName: String, limits: HostedLimits, nightlyHour: Int, back: HostedBack? = nil) {
+    self.generation = generation
+    self.operatorName = operatorName
+    self.limits = limits
+    self.nightlyHour = nightlyHour
+    self.back = back
+  }
+}
+
+/// from: the version that was taken out of its place.
+public struct HostedBack: Codable, Sendable, Equatable {
+  public var from: String
+  public var at: Millis
+
+  public init(from: String, at: Millis) {
+    self.from = from
+    self.at = at
+  }
+}
+
+/// Without a record it is the operator's own installation, or that of a Mac with one owner (R-242).
+public struct RecordAnswer: Codable, Sendable, Equatable {
+  public var record: HostedSeen?
+
+  public init(record: HostedSeen? = nil) {
+    self.record = record
+  }
+}
+
+/// How short the host is (R-246).
+public enum HostLevel: OpenEnum {
+  case green
+  case amber
+  case red
+  case unknown(String)
+
+  public static let known: [Self] = [.green, .amber, .red]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "green": self = .green
+    case "amber": self = .amber
+    case "red": self = .red
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .green: "green"
+    case .amber: "amber"
+    case .red: "red"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct LevelAnswer: Codable, Sendable, Equatable {
+  public var level: HostLevel
+
+  public init(level: HostLevel) {
+    self.level = level
+  }
+}
+
+public struct OperatorActsAsked: Codable, Sendable, Equatable {
+  public var after: Int
+
+  public init(after: Int) {
+    self.after = after
+  }
+}
+
+public enum OperatorAct: OpenEnum {
+  case stopped
+  case started
+  case limits
+  case placed
+  case removing
+  case unknown(String)
+
+  public static let known: [Self] = [.stopped, .started, .limits, .placed, .removing]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "stopped": self = .stopped
+    case "started": self = .started
+    case "limits": self = .limits
+    case "placed": self = .placed
+    case "removing": self = .removing
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .stopped: "stopped"
+    case .started: "started"
+    case .limits: "limits"
+    case .placed: "placed"
+    case .removing: "removing"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One act of the operator on this installation, numbered in their order.
+public struct OperatorActLine: Codable, Sendable, Equatable {
+  public var n: Int
+  public var kind: OperatorAct
+  public var askedAt: Millis
+  public var appliedAt: Millis?
+
+  public init(n: Int, kind: OperatorAct, askedAt: Millis, appliedAt: Millis? = nil) {
+    self.n = n
+    self.kind = kind
+    self.askedAt = askedAt
+    self.appliedAt = appliedAt
+  }
+}
+
+public struct OperatorActs: Codable, Sendable, Equatable {
+  public var acts: [OperatorActLine]
+
+  public init(acts: [OperatorActLine]) {
+    self.acts = acts
+  }
+}
+
+/// The one turn for heavy jobs on a host that is shared. on false lets go of it.
+public struct HeavyAsked: Codable, Sendable, Equatable {
+  public var on: Bool
+
+  public init(on: Bool) {
+    self.on = on
+  }
+}
+
+/// free: it is let go of, or there is nobody to wait for.
+public struct HeavyAnswer: Codable, Sendable, Equatable {
+  public var state: State
+
+  public init(state: State) {
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case held
+    case taken
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.held, .taken, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "held": self = .held
+      case "taken": self = .taken
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .held: "held"
+      case .taken: "taken"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What the person signed when they left. set: the copy that they carry and have checked.
+public struct HostedRetire: Codable, Sendable, Equatable {
+  public var choice: Choice
+  public var set: String?
+
+  public init(choice: Choice, set: String? = nil) {
+    self.choice = choice
+    self.set = set
+  }
+
+  public enum Choice: OpenEnum {
+    case copy
+    case discard
+    case unknown(String)
+
+    public static let known: [Self] = [.copy, .discard]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "copy": self = .copy
+      case "discard": self = .discard
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .copy: "copy"
+      case .discard: "discard"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What the daemon adds to the status file. The operator reads that file, so nothing here says anything of the person (R-247). ready: the digest of the build that Xinu Host has the owner's word for and that all is saved for. ended: it is being removed, and no connection to a service is left.
+public struct InstallationReport: Codable, Sendable, Equatable {
+  public var installId: String
+  public var daemonKeyHash: String
+  public var fresh: Bool
+  public var actsWritten: Int
+  public var carriedAt: Millis?
+  public var ready: String?
+  public var retire: HostedRetire?
+  public var restoredFrom: String?
+  public var ended: Bool?
+
+  public init(installId: String, daemonKeyHash: String, fresh: Bool, actsWritten: Int, carriedAt: Millis? = nil, ready: String? = nil, retire: HostedRetire? = nil, restoredFrom: String? = nil, ended: Bool? = nil) {
+    self.installId = installId
+    self.daemonKeyHash = daemonKeyHash
+    self.fresh = fresh
+    self.actsWritten = actsWritten
+    self.carriedAt = carriedAt
+    self.ready = ready
+    self.retire = retire
+    self.restoredFrom = restoredFrom
+    self.ended = ended
+  }
+}
+
+/// The owner's word for a build that the operator puts in place (R-254). Xinu Host checks it and keeps the version and the digest.
+public struct UpdateAgreeParams: Codable, Sendable, Equatable {
+  public var authority: OwnerSigned
+
+  public init(authority: OwnerSigned) {
+    self.authority = authority
   }
 }
 
@@ -2845,6 +3137,147 @@ public struct VaultChooseResult: Codable, Sendable, Equatable {
   }
 }
 
+public struct VaultOfferParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var digest: Sha256
+
+  public init(item: ItemId, version: Int, digest: Sha256) {
+    self.item = item
+    self.version = version
+    self.digest = digest
+  }
+}
+
+public struct VaultOfferResult: Codable, Sendable, Equatable {
+  public var offer: VaultWord
+
+  public init(offer: VaultWord) {
+    self.offer = offer
+  }
+}
+
+/// One use of an item. `content` and `payload` (base64) are of the action, whose target is a `VaultUseTarget`. With "Ask me" `authority` is the owner's approval of it and `wrap` the item's key, wrapped by their device for the key of the offer; with "Always" `hostWrap` is the way in of this Mac. `origin` and `root` say where the run comes from and which bot began it.
+public struct VaultReleaseParams: Codable, Sendable, Equatable {
+  public var content: ActionContent
+  public var payload: String
+  public var envelope: VaultEnvelope
+  public var run: RunId
+  public var origin: Origin
+  public var root: String
+  public var authority: SignedAuthority?
+  public var wrap: VaultWrap?
+  public var hostWrap: VaultWrap?
+  public var hold: Bool?
+
+  public init(content: ActionContent, payload: String, envelope: VaultEnvelope, run: RunId, origin: Origin, root: String, authority: SignedAuthority? = nil, wrap: VaultWrap? = nil, hostWrap: VaultWrap? = nil, hold: Bool? = nil) {
+    self.content = content
+    self.payload = payload
+    self.envelope = envelope
+    self.run = run
+    self.origin = origin
+    self.root = root
+    self.authority = authority
+    self.wrap = wrap
+    self.hostWrap = hostWrap
+    self.hold = hold
+  }
+
+  public enum Origin: OpenEnum {
+    case owner
+    case jobFired
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.owner, .jobFired, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "owner": self = .owner
+      case "job_fired": self = .jobFired
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .owner: "owner"
+      case .jobFired: "job_fired"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VaultReleasedField: Codable, Sendable, Equatable {
+  public var name: String
+  public var value: String
+
+  public init(name: String, value: String) {
+    self.name = name
+    self.value = value
+  }
+}
+
+/// The only answer that holds values of the vault for a bot. The daemon hands them to the one place and drops them.
+public struct VaultReleaseResult: Codable, Sendable, Equatable {
+  public var fields: [VaultReleasedField]
+
+  public init(fields: [VaultReleasedField]) {
+    self.fields = fields
+  }
+}
+
+/// The code of the sign-in whose password was released for this action in the last 5 minutes.
+public struct VaultCodeParams: Codable, Sendable, Equatable {
+  public var digest: Sha256
+  public var run: RunId
+
+  public init(digest: Sha256, run: RunId) {
+    self.digest = digest
+    self.run = run
+  }
+}
+
+public struct VaultCodeResult: Codable, Sendable, Equatable {
+  public var code: String
+
+  public init(code: String) {
+    self.code = code
+  }
+}
+
+/// Texts that a run is about to read. Each value that the run was given is taken out of them (R-319).
+public struct VaultScrubParams: Codable, Sendable, Equatable {
+  public var run: RunId
+  public var texts: [String]
+
+  public init(run: RunId, texts: [String]) {
+    self.run = run
+    self.texts = texts
+  }
+}
+
+public struct VaultScrubResult: Codable, Sendable, Equatable {
+  public var texts: [String]
+  public var found: Int
+
+  public init(texts: [String], found: Int) {
+    self.texts = texts
+    self.found = found
+  }
+}
+
+public struct VaultRunEndParams: Codable, Sendable, Equatable {
+  public var run: RunId
+
+  public init(run: RunId) {
+    self.run = run
+  }
+}
+
 /// Provisional versions, sealed again under new keys for the owner alone.
 public struct VaultSettleParams: Codable, Sendable, Equatable {
   public var items: [VaultSettleItem]
@@ -3152,17 +3585,20 @@ public struct VmSpaceParams: Codable, Sendable, Equatable {
   }
 }
 
+/// The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say.
 public struct VmVolume: Codable, Sendable, Equatable {
   public var used: Int
   public var free: Int
+  public var reserved: Int?
 
-  public init(used: Int, free: Int) {
+  public init(used: Int, free: Int, reserved: Int? = nil) {
     self.used = used
     self.free = free
+    self.reserved = reserved
   }
 }
 
-/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say.
+/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. hostInUse: another installation on this host is at work, or needs the room (R-246); absent, there is none.
 public struct VmHost: Codable, Sendable, Equatable {
   public var role: Role
   public var guestSpace: String?
@@ -3171,14 +3607,17 @@ public struct VmHost: Codable, Sendable, Equatable {
   public var place: Place
   public var startDiskFree: Int
   public var volume: VmVolume?
+  public var diskBytes: Int?
   public var liveHeld: Int
   public var copies: [Copies]
   public var hostOs: String
   public var imageOs: String?
   public var guestOs: String?
+  public var guestFits: Bool?
+  public var hostInUse: Bool?
   public var shares: [Shares]
 
-  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, shares: [Shares]) {
+  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, diskBytes: Int? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, guestFits: Bool? = nil, hostInUse: Bool? = nil, shares: [Shares]) {
     self.role = role
     self.guestSpace = guestSpace
     self.attempt = attempt
@@ -3186,11 +3625,14 @@ public struct VmHost: Codable, Sendable, Equatable {
     self.place = place
     self.startDiskFree = startDiskFree
     self.volume = volume
+    self.diskBytes = diskBytes
     self.liveHeld = liveHeld
     self.copies = copies
     self.hostOs = hostOs
     self.imageOs = imageOs
     self.guestOs = guestOs
+    self.guestFits = guestFits
+    self.hostInUse = hostInUse
     self.shares = shares
   }
 
@@ -3415,20 +3857,22 @@ public struct VmInside: Codable, Sendable, Equatable {
   }
 }
 
-/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.
+/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. hostInUse: another installation on this host is at work, so the guest goes; absent, there is none.
 public struct VmStatus: Codable, Sendable, Equatable {
   public var attempt: Int?
   public var stage: Stage
   public var volumeFree: Int?
   public var resting: Bool?
   public var inside: VmInside?
+  public var hostInUse: Bool?
 
-  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil, resting: Bool? = nil, inside: VmInside? = nil) {
+  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil, resting: Bool? = nil, inside: VmInside? = nil, hostInUse: Bool? = nil) {
     self.attempt = attempt
     self.stage = stage
     self.volumeFree = volumeFree
     self.resting = resting
     self.inside = inside
+    self.hostInUse = hostInUse
   }
 
   public enum Stage: OpenEnum {
@@ -3952,6 +4396,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vaultLetIn = "vault.let_in"
   case vaultSetup = "vault.setup"
   case vaultChoose = "vault.choose"
+  case vaultOffer = "vault.offer"
+  case vaultRelease = "vault.release"
+  case vaultCode = "vault.code"
+  case vaultScrub = "vault.scrub"
+  case vaultRunEnd = "vault.run_end"
   case vaultSettle = "vault.settle"
   case credStageBegin = "cred.stage_begin"
   case credStagePut = "cred.stage_put"
@@ -4049,5 +4498,12 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacFrame = "daemon.mac_frame"
   case daemonSecretTyped = "daemon.secret_typed"
   case daemonSecretLabels = "daemon.secret_labels"
+  case systemRecord = "system.record"
+  case systemLevel = "system.level"
+  case systemOperatorActs = "system.operator_acts"
+  case systemHeavyLock = "system.heavy_lock"
+  case systemInstallationReport = "system.installation_report"
+  case systemUpdateAgree = "system.update.agree"
+  case daemonInstallationChanged = "daemon.installation_changed"
   case daemonShutdown = "daemon.shutdown"
 }

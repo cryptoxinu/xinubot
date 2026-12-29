@@ -2,6 +2,7 @@ import Foundation
 import Look
 import XinuCards
 import XinuProtocol
+import XinuVerify
 
 /// What an action does, in words made here from its tool, operation and target. A bot's own description never gets on
 /// the signing sheet.
@@ -24,10 +25,12 @@ enum ActionWords {
     case ("web_search", _): return "Search the web"
     case ("browser", "act"): return "Act on a website"
     case ("browser", "download"): return "Download a file"
-    case ("sign_in", _): return "Sign in"
+    case ("sign_in", _):
+      return isVaultUse(content.target) ? "Sign in with your saved login" : "Sign in"
     case ("mail", "label"): return "Label mail"
     case ("mail", "archive"): return "Archive mail"
     case ("mail", "leave_list"): return "Leave a mailing list"
+    case ("vault", "use"): return use(content.target)
     case ("calendar", "create"): return "Create an event"
     case ("calendar", "update"): return "Change an event"
     case ("calendar", "delete"): return "Delete an event"
@@ -45,6 +48,15 @@ enum ActionWords {
     case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay at a shop"
     case ("computer", "act"): return "Control your Mac"
     default: return other(content)
+    }
+  }
+
+  /// By where it goes: the name of the item stands among the facts.
+  private static func use(_ target: JSONObject) -> String {
+    switch vaultUse(target)?.place {
+    case .command: "Give something from your vault to a command"
+    case .person: "Send something from your vault"
+    default: "Use something from your vault"
     }
   }
 
@@ -179,6 +191,9 @@ enum ActionWords {
       else { continue }
       return (host, address == "https://\(host)" ? key : nil)
     }
+    if isVaultUse(target), let (words, isWhole) = UseWords.site(target) {
+      return (words, isWhole ? "place" : nil)
+    }
     for key in ["path", "calendar", "list", "folder"] {
       if let words = target[key].flatMap(value) { return (words, key) }
     }
@@ -188,6 +203,8 @@ enum ActionWords {
     }
     return nil
   }
+
+  private static func isVaultUse(_ target: JSONObject) -> Bool { vaultUse(target) != nil }
 
   private static func isMailingList(_ target: JSONObject) -> Bool {
     target["listName"] != nil && target["sender"] != nil && target["addressDigest"] != nil
@@ -244,8 +261,15 @@ enum ActionWords {
     var shownElsewhere: Set = isOfConnector(target) ? ["channel"] : ["account", "channel"]
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     if sender(target) != nil { shownElsewhere.insert("from") }
+    // The number of the item and of its version. The sheet has its name, which is compared with the seal of just these.
+    if let use = vaultUse(target) {
+      shownElsewhere.formUnion(["item", "version", "fields"])
+      let names = use.fields.map(VaultWords.field).joined(separator: "\n")
+      return [Field(id: "fields", name: "Fills in", value: names)]
+        + fields(target.filter { !shownElsewhere.contains($0.key) })
+    }
     let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
-      target[key].flatMap { time(key, $0) ?? value($0) }
+      target[key].flatMap { time(key, $0) ?? site(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }
     let rest = target.keys.sorted()
@@ -256,6 +280,12 @@ enum ActionWords {
         }
       }
     return known + rest
+  }
+
+  /// The website of an act by its name.
+  private static func site(_ key: String, _ value: JSONValue) -> String? {
+    guard key == "origin", case .string(let origin) = value, !origin.isEmpty else { return nil }
+    return PlainPlace.site(origin)
   }
 
   /// A time in words. One that holds more than its known parts is shown as it is, so that nothing is left out.
@@ -321,7 +351,8 @@ enum ActionWords {
 
   /// Nil for a connector, whose account has a mere number here: `fields` names it by what the owner knows.
   static func account(_ target: JSONObject) -> String? {
-    isOfConnector(target) ? nil : sender(target) ?? target["account"].flatMap(value)
+    isOfConnector(target) || isVaultUse(target)
+      ? nil : sender(target) ?? target["account"].flatMap(value)
   }
 
   /// From whom a mail goes, in place of the number of its account. Nil when anything else stands there: `fields` has it

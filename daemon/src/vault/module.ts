@@ -17,7 +17,7 @@ import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
 import { CATCH_TOOL, catchTool } from './catch.ts';
-import { type Wanted, isClosing, withoutBot } from './choice.ts';
+import { type Wanted, disownChoices, isClosing, remindOutdated, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import {
@@ -49,6 +49,7 @@ import {
   setupWaits,
   wasSetUp,
 } from './setup.ts';
+import { tellUnseen } from './unseen.ts';
 
 FAULT: defineFaultPoints('vault_setup', ['vault.setup_noted', 'vault.setup_held']);
 FAULT: defineFaultPoints('vault_rekey', ['vault.rekey_noted', 'vault.rekey_held']);
@@ -476,6 +477,15 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     tried(() => {
       if (follows && wasSetUp(t)) sayWhoOpens(t);
     });
+    // What it signed for as "Always" ends with its key, and the owner is told.
+    tried(() => {
+      remindOutdated(t);
+    });
+    // The same holds for what only this device could see.
+    if (!approvalOnly)
+      tried(() => {
+        if (follows) tellUnseen(t, host.clock.now());
+      });
   }
 
   return {
@@ -489,7 +499,13 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
       h.extend('devices', (d) => {
         d.onRevoked((t, id, { approvalOnly }) => hasEnded(t, id, approvalOnly));
         d.onVouched((t, id) => countsNow(t, id, parts()));
-        d.onDisowned((t, { devices }) => saidOf(throwAway(t, devices, parts())));
+        d.onDisowned((t, { devices }) => {
+          const said = saidOf(throwAway(t, devices, parts()));
+          disownChoices(t, devices);
+          // Some of what only they could see is thrown away with them.
+          if (follows) tellUnseen(t, h.clock.now());
+          return said;
+        });
       });
       h.provide('vault', {
         ...{ settle, setUp, keysFor, letIn },
@@ -572,7 +588,11 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     reconcile(h) {
       const redactor = h.port('redactor');
       for (const words of h.store.readTx((r) => [...keptWords(r), ...keptInFiles(r)])) redactor.keep(words);
-      h.store.tx(reconcileReminders);
+      h.store.tx((t) => {
+        reconcileReminders(t);
+        remindOutdated(t);
+        tellUnseen(t, h.clock.now());
+      });
       return Promise.resolve();
     },
     async work(h) {

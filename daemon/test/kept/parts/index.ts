@@ -2,6 +2,7 @@ import type { Part } from '../part.ts';
 import { alarms } from './alarms.ts';
 import { automations } from './automations.ts';
 import { bots } from './bots.ts';
+import { calls } from './calls.ts';
 import { choices } from './choices.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
@@ -17,6 +18,7 @@ import { house } from './house.ts';
 import { imports } from './imports.ts';
 import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
+import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
@@ -51,6 +53,7 @@ export const PARTS: readonly Part[] = [
     files,
     found,
     pictures,
+    madePictures,
     sheets,
     onlineSheets,
     views,
@@ -58,6 +61,6 @@ export const PARTS: readonly Part[] = [
     connection,
   ],
   ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
-  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, savedExport],
+  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, calls, savedExport],
   ...MIDDLE,
 ];

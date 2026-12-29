@@ -14,6 +14,8 @@ import Testing
   private(set) var draws = 0
   private(set) var steps: [ScreenStep] = []
   private(set) var isClosed = false
+  /// No picture can be made of it.
+  var isBlank = false
 
   /// As when something moves inside.
   func change() {
@@ -22,6 +24,7 @@ import Testing
   }
   func draw() -> CGImage? {
     draws += 1
+    guard !isBlank else { return nil }
     let context = CGContext(
       data: nil, width: 1440, height: 900, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
@@ -42,6 +45,7 @@ import Testing
   init() {
     desk = GuestDesk(
       machine: machine, clock: clock, show: { [weak self] in self?.pictures.append($0) })
+    desk.trust(FakeMachine.value)
   }
 
   var screen: FakeScreen? { machine.screens.last }
@@ -191,6 +195,39 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(lab.machine.desks.count == calls, "it is not asked for each picture")
   }
 
+  /// The half second is for all of it: the connection, the first word and the answer.
+  @Test func aConnectionThatDoesNotComeHoldsNoPictureUpAndIsClosedWhenItComesLate() async {
+    let held = AsyncStream<Void>.makeStream()
+    lab.machine.whileCalling = { for await _ in held.stream {} }
+    lab.machine.inside = { _ in .front(app: "Notes", isSecret: false) }
+    _ = await lab.show()
+    await lab.eventually { lab.clock.waits(GuestDesk.frontWithin) }
+    #expect(lab.pictures.isEmpty)
+    lab.clock.advance(GuestDesk.frontWithin)
+    await lab.eventually { lab.pictures.count == 1 }
+    #expect(lab.pictures.first?.app == nil && lab.pictures.first?.isSecret == nil)
+    held.continuation.finish()
+    await lab.eventually { lab.machine.desks.first?.ended != nil }
+    #expect(lab.machine.written.isEmpty)
+  }
+
+  @Test func aViewOfWhichNoPictureCanBeMadeSaysSoAndAStillOneDoesNot() async {
+    _ = await lab.show()
+    await lab.inTime { lab.pictures.count == 1 }
+    lab.desk.shown(1)
+    await lab.looks(400)
+    #expect(await lab.show() == .done && lab.pictures.count == 1, "it stands still")
+    lab.screen?.isBlank = true
+    lab.screen?.change()
+    await lab.looks(100)
+    #expect(await lab.show() == .done, "that may pass")
+    await lab.looks(300)
+    #expect(await lab.show() == .refused(.timeout))
+    lab.screen?.isBlank = false
+    await lab.inTime { lab.pictures.count == 2 }
+    #expect(await lab.show() == .done)
+  }
+
   // MARK: The hands
 
   @Test func aTextIsKeysAndABreakNeverSends() async {
@@ -216,6 +253,27 @@ private func size(of jpeg: Data) -> CGSize? {
     }
     #expect(await lab.ask(.touch(.text("Grüße"))) == .done)
     #expect(typed.value == ["Grüße"] && lab.screen?.steps.isEmpty == true)
+  }
+
+  /// The end of the connection is what stops the one who types inside.
+  @Test func whoeverTakesTheHandsAwayEndsTheTypingInside() async {
+    let desk = lab.desk!
+    let ways: [(String, @MainActor () -> Void)] = [
+      ("a release", { desk.take(.releaseAll) { _ in } }),
+      ("a take", { desk.take(.freeze(gen: 1, isFrozen: true)) { _ in } }),
+      ("a hand-back", { desk.take(.freeze(gen: 2, isFrozen: false)) { _ in } }),
+      ("a rest", { desk.rest() }),
+    ]
+    lab.machine.inside = { _ in nil }
+    for (index, (name, end)) in ways.enumerated() {
+      #expect(await lab.ask(.touch(.key(code: "MetaLeft", isDown: true))) == .done)
+      let text = Task { await lab.ask(.touch(.text("Grüße"))) }
+      await lab.eventually { lab.machine.written.count == index + 1 }
+      #expect(lab.screen?.steps.last == .modifier(55, []), "nothing is held while it types")
+      end()
+      #expect(await text.value == .refused(.conflict), "\(name)")
+      await lab.eventually { lab.machine.desks[index].ended != nil }
+    }
   }
 
   @Test func whatIsHeldIsLetGoAndALongTextIsCutShort() async {
@@ -282,6 +340,47 @@ private func size(of jpeg: Data) -> CGSize? {
   }
 
   // MARK: What only a program inside does
+
+  /// Another program of the guest has taken the port. It would get what the owner types, and could say that nothing is left.
+  @Test func whoeverListensThereWithoutTheValueGetsNothingAndIsNotBelieved() async {
+    lab.machine.inside = {
+      $0 == .front
+        ? .front(app: "Notes", isSecret: false) : .left(isSecret: false, hasOwnerApps: false)
+    }
+    lab.desk.trust(nil)
+    #expect(await lab.ask(.inside(.left)) == .refused(.unsupported))
+    #expect(await lab.ask(.touch(.text("Grüße"))) == .refused(.unsupported))
+    #expect(lab.machine.desks.isEmpty, "nobody is connected to before the helper has said so")
+
+    lab.desk.trust(FakeMachine.value)
+    lab.machine.shows = String(repeating: "0", count: 64)
+    #expect(await lab.ask(.inside(.left)) == .refused(.unsupported))
+    #expect(await lab.ask(.touch(.text("Grüße"))) == .refused(.unsupported))
+    #expect(await lab.ask(.file(number: 1, ask: .open(name: "a"))) == .refused(.unsupported))
+    _ = await lab.show()
+    await lab.inTime { lab.pictures.count == 1 }
+    #expect(lab.pictures[0].app == nil && lab.pictures[0].isSecret == nil)
+
+    // One that waits for the host to speak first.
+    lab.machine.shows = nil
+    let silent = Task { await lab.ask(.touch(.text("Grüße"))) }
+    await lab.eventually { lab.clock.waits(GuestDesk.insideWithin) }
+    lab.clock.advance(GuestDesk.insideWithin)
+    #expect(await silent.value == .refused(.unsupported))
+    #expect(lab.machine.written.isEmpty, "\(lab.machine.written)")
+  }
+
+  @Test func anotherValueEndsWhatWasBegunUnderTheLast() async {
+    lab.machine.inside = { if case .open = $0 { .done } else { nil } }
+    #expect(await lab.ask(.file(number: 1, ask: .open(name: "a"))) == .done)
+    let asked = Task { await lab.ask(.inside(.note)) }
+    await lab.eventually { lab.machine.written.count == 2 }
+    lab.desk.trust(FakeMachine.value)
+    #expect(lab.machine.desks.allSatisfy { $0.ended == nil }, "the same one changes nothing")
+    lab.desk.trust(nil)
+    #expect(await asked.value == .refused(.conflict))
+    #expect(await lab.ask(.file(number: 1, ask: .next)) == .refused(.conflict))
+  }
 
   @Test func untilTheHelperAnswersThereItIsUnsupported() async {
     let asks: [InsideAsk] = [.left, .closeOwnerItems, .note, .files]

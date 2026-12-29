@@ -9,9 +9,12 @@ import type {
   PushRequest,
   RevokeRequest,
   SecretRequest,
+  UnfollowRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { noteSignIn } from '../../installation/payer.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import { onlyOn } from '../../vault/unseen.ts';
 import type { Tx } from '../../store/index.ts';
 import { keepSecret } from '../continuity.ts';
 import { workOf } from '../device-work.ts';
@@ -120,7 +123,12 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput, DeviceWorkAnswer>('GET /devices/{id}/work', {
     handle(t, { params }, c) {
       const { id } = known(t, params['id'] ?? '');
-      return { status: 200, response: { work: workOf(t, id, c.deviceId) } };
+      // The number is for whoever may take the device away: one of the owner's in an app, or the device itself.
+      const isTold = c.kind !== 'cli' && (id === c.deviceId || !isHeld(t, c.deviceId));
+      return {
+        status: 200,
+        response: { work: workOf(t, id, c.deviceId), ...(isTold ? { vault: onlyOn(t, id) } : {}) },
+      };
     },
   });
 
@@ -159,6 +167,9 @@ export function mountDevices(p: Parts): void {
       const { kind, token, environment, topic, pushKey, runId = null, buildExpiresAt } = body;
       if (!isPushKey(pushKey))
         throw new XinuError('invalid_argument', 'the push key of the app is no P-256 point');
+      // One without a run would never end.
+      if (kind === 'live_activity' && runId === null)
+        throw new XinuError('invalid_argument', 'an activity follows one run');
       // Behind another address the app may be a new one, which holds nothing of what the old one had set by itself.
       const isSame =
         t
@@ -183,6 +194,17 @@ export function mountDevices(p: Parts): void {
     after: () => h().optional('pushStatus')?.look(),
   });
 
+  // "Stop following". Nothing of it stays here, whether or not Apple can be reached.
+  mount<RouteInput<UnfollowRequest>, object>('POST /push/unfollow', {
+    handle(t, { body }, c) {
+      t.prepare("DELETE FROM push_tokens WHERE device_id = ? AND kind = 'live_activity' AND token = ?").run([
+        c.deviceId,
+        body.token,
+      ]);
+      return { status: 200, response: {} };
+    },
+  });
+
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
     async prepare({ params, body }, c) {
       const { entry, value } = body;
@@ -190,6 +212,8 @@ export function mountDevices(p: Parts): void {
       // The key of a provider is one text. As a bundle it would take the place of one that works, and work for nobody.
       if (entry !== undefined && name.startsWith('provider.'))
         throw new XinuError('invalid_argument', 'the key of a provider has no entries');
+      // Of a person who has no window at Xinu Host. A key that opens nothing must not take the place of one that does.
+      if (name === 'backup.key') await h().optional('installation')?.checkKey(value);
       const account = connectionOf(name);
       const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');
@@ -205,6 +229,7 @@ export function mountDevices(p: Parts): void {
         const waits = isHeld(t, c.deviceId);
         const body = { name, deviceId: c.deviceId, ...(waits ? { waits } : {}) };
         h().port('audit').append(t, { kind: 'secret', body });
+        if (name.startsWith('provider.')) noteSignIn(t, name, h().clock.now());
         if (!waits) p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
         return waits;
       });
@@ -234,6 +259,7 @@ export function mountDevices(p: Parts): void {
       const name = params['name'] ?? '';
       if (waits !== true) {
         h().optional('keptSecret')?.kept(t, name);
+        if (name === 'backup.key') h().optional('installation')?.tookKey(t);
         return { status: 200, response: {} };
       }
       p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });

@@ -22,6 +22,7 @@ import { XinuError } from '../../errors.ts';
 import { keptElsewhere } from '../../memory/pass/turns.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
@@ -733,14 +734,23 @@ export function trackerTool(o: TrackerToolParts): Tool {
       });
       const changeId = o.records().newChange();
       const row = findRow(t, recordId);
+      // Nobody has told the bot to. It goes at once all the same when something from outside is read here: the owner reads
+      // which row it was, whoever wrote it, and one tap brings it back (R-709). Where the bot gives words that are not
+      // theirs, they are asked first about a row that they wrote.
+      const isTold = order === null && labels.untrusted;
       const more =
         order === null || evidence.some((e) => e.ref === order.id) ? [] : [wordOf(t, order, ctx.clock.now())];
       o.records().remove(
         t,
         c,
         { recordId, origin, evidence: [...evidence, ...more], labels, runId: ctx.runId, changeId },
-        order === null ? {} : { isOrdered: true },
+        order === null ? { isTold: isTold && a['said'] === undefined } : { isOrdered: true },
       );
+      if (isTold) {
+        const name = outsideName(titleOf(c, row?.data ?? {}));
+        const text = `“${name}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
+        tell(t, c, { text, changeId, ctx, canFollow: false });
+      }
       if (order === null || row === null) return answer({ ok: true }, labelsOfRows(t, c, []));
       const text = `Removed from ${nameOf(c.slug)}: ${titleOf(c, row.data)}.`;
       tellOrder(t, c, ctx, { text, changeId, labels: unionLabels(labels, row.labels) });

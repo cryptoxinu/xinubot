@@ -287,6 +287,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 24. **The tool.** `house.act` and `house.scene` are `external_effect`; their facts hold the parts, kinds and
     classes from the rows. A part id that is not in the house is `invalid_argument`. An act on more than 8 parts,
     or on a part his own message did not name, makes the card of R-475 first unless the mode is `run_everything`.
+    Lights, music, blinds, fans and scenes do so only when a text from outside may have asked for them (R-709, point 6).
 25. **Everything.** "Everything" and "all" resolve to the parts of class `open` that are on (or off, for "on"),
     without parts marked `leave_alone` and without anything `guarded`. The answer names what was left out.
 26. **The grammar.** `HouseCommands.read` accounts for every word or returns null. It reads the owner's own typed
@@ -380,6 +381,12 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     the model once with the schema of the faulty part. Then `Automations.propose`.
 38. **The sentence.** The card shows `sentence(rule)` and never the model's words. Every pill edits one field
     through `PATCH` of the automation, which makes a new version with no model request.
+    **For the screens (CHANGES 1407):** a pill (`PATCH /house/rules/{bot}/{slug}`) and "Try it now" (`POST .../try`)
+    must send `version`, the one that the app shows: `ProposedRule.version` of the card, or the version of the
+    sheet of the rule. The answer `conflict` with the reason `changed` holds the version that is there by now: the
+    app draws the card or the sheet anew and says "This routine has changed." It never sends the act again by
+    itself. A card made before 1407 has no `version`, so its pills and its "Try it now" are not shown.
+    Both are on the card since CHANGES 1765.
 39. **Free or signed.** A rule whose acts are all `open` or `safer` is installed with `Authority` `free` when he
     taps "Turn it on". A rule with a `guarded` act is signed as an `AutomationRef`.
 40. **The cost line** is `{ form: 'code', modelRunsPerMonthMax: 0 }` with the words "Runs as code. No model." A
@@ -395,7 +402,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `Attention.offer`.
 45. **A restart.** Firings are L19's occurrences. The runner skips an occurrence older than `window` (300
     seconds by default) with the result `missed` and the line of R-482. `then.after` is a `once` occurrence made
-    in the transaction of the first run.
+    in the transaction of the first run. As built (CHANGES 1422): the watch of a rule for what goes on (`for`, or
+    smoke, gas, water) keeps the key of the start that it has had, `begun`. The first word after a silence starts it
+    from now when there is none, or when that one was left out; so does the end of a hold of the house. The program
+    tells `heardAt` with each device that it does not listen to.
 46. **No answer.** An act is tried for 10 seconds and twice more. The run goes on. Nothing is queued. A failed
     `safer` act offers an item with a clock of now and the words "[Name] did not lock."
 47. **His hand.** A state row with a cause other than the rule, for a part the rule set less than `then.after`
@@ -406,12 +416,26 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     Rooms and Routines say how many are held and why, once.
 49. **Presence.** The phone watches one region itself and posts `home` or `away` with its time. The daemon
     stores the word and the time. "Last leaves" fires when the last paired phone of the installation is away.
+    **In the app (CHANGES 1764):** it says the same word again when a day has passed and it is awake, also in the
+    background, with the time of now in `at` and not the time since when it is so. `unknown` says that it tells no more. The server keeps one
+    such row a day, and none starts a rule. A phone that is silent for 30 days counts as unknown, and then "the last
+    of us leaves" starts nothing.
 50. **The sun.** Rise and set are worked out by code from two numbers rounded to a tenth of a degree and the
     house's zone. No request leaves for it.
 51. **Why.** The handler `house_why`, of order 21, reads "why did/is [part] [state]" by the grammar, finds the
     newest log row that made that state, and answers with its cause in the words of R-483, with 0 model requests.
 52. **Habits.** The finder `house_repeat` reads `house_log` rows of the cause `you` and `switch` when one is
     written; three equal acts as R-484 says make one candidate of kind `repeat` with a staged rule.
+    **As built (CHANGES 1419), `rules/habits.ts`:** it stands alone, as `registerFinder` and `Attention.offer` of L91
+    are not there yet. Weekdays are one kind of day and the weekend the other, by the clock of the owner. It counts on, off,
+    a blind that is open or closed, and a temperature within the limits, all of the class `open` alone: never a
+    lock, a door, a gate, an alarm, what heats, a thing that is to be left alone, or one that nobody has tried.
+    One question a week; one without an answer comes again after 30 days; what a rule sets already, on or off, is
+    not asked. `house_habits` keeps the no for that thing and act at any hour.
+    **For the screens:** a card whose rule has `offer` shows that sentence first, then the sentence of the rule. Its yes is
+    "Turn it on", a tap. Its no is named "Do not offer again" and sends `reject` to
+    `POST /proposals/{id}/resolve`. Whoever only closes the card sends nothing. No app draws `offer` yet; until then the
+    card shows the same sentence as its `oneLine`.
 
 ### L92c, guarded things
 
@@ -427,9 +451,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 55. **The last hop.** `xinud` passes the signed authority with the act, and `xinu-house` checks key, epoch,
     expiry, part, ability and value before it sends anything, with the approval keys the helper gives it. A
     `guarded` act without it is refused in the process whatever `xinud` says.
-56. **A bot, on his own words.** In a run whose whole input is his own words (no label `untrusted` recorded),
-    with the part on "Ask me", the act is one proposal card (rule 108). With "Always" it runs. A run that holds
-    text from outside gets rule 106 whatever the choice.
+56. **A bot, on his own words.** When his own words ask for it, the act is one proposal card (rule 108). With the part on
+    "Always" it runs when his message is one plain order, and once for each order; anything less certain is the card. What else the run has read changes nothing (R-709). Where nothing of his asks
+    for it, rule 106 holds whatever the choice.
 57. **Never.** A part on "Never" refuses bots and rules with the words of R-488.
 58. **The choice.** `ChoiceControl` on the part's sheet. Narrowing is a tap; widening posts `house_choice`.
 59. **Limits.** A target inside the limits is `open`; outside it is `guarded`. The limits are pills in one
@@ -437,7 +461,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 60. **A rule and a lock.** As R-478, point 4. A rule unlocks, opens or disarms only on his signed arrival;
     `checkRule` refuses every other trigger when the rule is proposed, with "A routine can unlock only when you
     arrive." The runner checks the presence row itself: signed by an enrolled device, at most 120 seconds old,
-    not used by an earlier unlock. Otherwise it does nothing and says "[Rule] did not unlock: I could not be
+    after at least ten minutes away, not used by an earlier unlock. Only the signature on the rule's own card turns such
+    a rule on, and its page says so as long as that is missing (R-709). Otherwise it does nothing and says "[Rule] did not unlock: I could not be
     sure it was you.", in words with no button.
 61. **Confirmed or said.** A `guarded` act shows nothing as done before the device reports it. After 10 seconds
     the tile has the look "not known" of rule 30 and the words are "The lock did not confirm. Check the door."
@@ -446,9 +471,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 **L92c, added with the ruling on text from outside.**
 
-106. **Text from outside proposes nothing.** Before the policy asks anything, the subject rule of the house
-     reads the labels the daemon recorded for the run (SEC-024: `untrusted` with its sources). With that label
-     and a `guarded` act it answers `refuse` with `house_refused`: no approval, no card, no row in Needs you, no
+106. **Text from outside proposes nothing.** Before the policy asks anything, the house reads the labels the daemon
+     recorded for the run (SEC-024: `untrusted` with its sources). With that label, and with no word of his own about the
+     home (`orderOf`, R-709), a `guarded` act gets `house_refused`: no approval, no card, no row in Needs you, no
      notice with a button, on "Always", under `run_everything` and with full access too. The same check stands
      in `house.act`, in `house.scene`, in `Automations.propose` for a rule of the house, and in the action of a
      bot-made screen. What the model says about its input is not read.
@@ -457,23 +482,25 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
      sends) and it stays with a summary, a compaction, a child run, a hand-over, a memory row or proposal
      learnt from such text and recalled later, a routine such a run made or changed, and the button of a screen
      such a run composed. A part's name is his word once he set it (`name_by: 'owner'`); a name the device gave
-     is the device's. The refusal tells the model: "Refused: this run read text from outside. Say what it asked
-     and that nothing was done." The run goes on, and the bot's answer is words.
+     is the device's. The refusal tells the model that he has not asked for this, where it was read, and to tell
+     him so in one line. The run goes on, and the bot's answer is words. A label never holds up what he ordered himself
+     (R-709), and a name or a title of the house is on no card as what led a bot to it.
 108. **His own words.** The proposal is one card of kind `approval`: "Unlock [name]?", the main button "Keep
      locked", the quiet button "Unlock once". "Unlock once" asks for his face at once and posts `house_act`;
      "Keep locked" closes the card. The words follow the act: "Keep closed" and "Open once", "Keep armed" and
      "Disarm once".
 109. **The grammar.** From this slice `HouseCommands` reads "unlock", "open" and "disarm" with a part's name in
      his own typed or spoken message, resolves the part by R-470, and code makes the card of rule 108 with 0
-     model requests. A model reaches a `guarded` act only in a run that has read nothing but his words.
+     model requests. With "Always" it is done at once only when nothing in the message is told or quoted. A model reaches a
+     `guarded` act only on his own words, whatever its run has read beside it (R-709).
 
 ### L92d, the helped way
 
-63. **`hue`, `shelly` and `hass`.** Three more drivers of the interface of L92a. Each is built only when a
-    house of an installation announces its sign or its owner names such a device (R-461). Whichever is the first
-    with a lock, a door, an alarm or a contact that cannot tell by itself, or that it reaches through something else, settles R-537, points 8 and 9, first: until then
-    `xinu-house` refuses that driver. `hass` runs in `xinud` when the address is public and in the process when it is in
-    the home; its token is a secret entry of its connection.
+63. **`hue`, `shelly`, `hass` and `smartthings`.** Code of ours for makers that no description can hold (R-674). They run in
+    `xinud` and reach their maker as every account does: over the internet, or for a thing at home through `xinu-near`.
+    `xinu-house` has no TCP and knows nothing of them. Whichever is the first with a lock, a door, an alarm or a contact settles
+    R-537, points 8 and 9, first: until then each of them leaves such a thing out. `hass_away` is a Home Assistant at an address
+    of its own; the token of each is a secret entry of its connection.
 
 64. **The list first.** "Can you reach / I have a [maker] [thing]" is answered from `makers.json` by code: the
     route, his step, and the plain sentence of its row.
@@ -520,8 +547,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 81. Built as E26's result file says, and only what it proved.
 82. The phone takes a new device in over Bluetooth with the system's own flow, gives it the home's Wi-Fi or
     Thread network as the system offers it, and opens a pairing window for the host.
+    The system opens that window itself and hands its code to the extension of our app, which hands it to the app.
 83. The host then joins as one more controller over IP, as rule 10.
 84. No key of the fabric is on the phone. The phone holds nothing of a device after the hand-over.
+    iOS keeps the device in its own list of Matter accessories; the page after the adding says where that is.
+    The code of the window lies in the app group until the app looks, and is gone before it is used.
 85. With the host away from the home the flow says the words of R-487 and does not start.
 
 ### L92g, a house elsewhere
@@ -534,10 +564,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 ### L92h, a built connector
 
-91. A system of L41 with `house: { driver: true }` registers as the driver `built` for the devices it names.
-92. Its `Use` of kind `device` goes from the request pipe through `xinud` to `xinu-house` for that device alone.
-93. An act is a step of the system with a deadline of 5 seconds; its tile says "slower route" on its sheet.
-94. A password of his is a vault item released by L82a to the one origin the system declared.
+91. A signed description (rule 69) may hold `code` in the place of its tables: files, the paths it reads, the requests that set something, and what it sets. It registers as the driver `built` for the things it names. It is no system of L41, as nothing of it runs by the clock, and one signature of the owner covers the host, the requests and every line. The runner of L41a runs it.
+92. The program has no network, no key and no address. It says which request it wants; `xinud` looks whether that stands on the signed sheet, asks it by the way of every other description (through `xinu-near` for one thing at home), and runs the program again with all answers so far, 8 requests at most for a list and 4 for an act. In an act `{thing}` stands for the thing that was asked for alone, and a request that names another thing of the account is not sent. An answer with the key in it reaches no program.
+93. An act has 5 seconds with all of this; its page says "Slower route". Its word "confirmed" counts only after a request that sets something was answered well.
+94. The key is typed on the form, kept as an item of the vault and released to the one origin that was signed.
 95. R-537, points 8 and 9, hold for it as for every driver. It is `open` or `safer` only; a built connector never carries a `guarded` act.
 
 ## Files
@@ -557,8 +587,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 - **Group C.** `daemon/src/house/guard.ts`, `outside.ts`; `daemon/src/house/local/authority.ts`; the choice, the
   limits and "Unlock" on `RoomsPartSheet`; the proposal card.
 - **Group D.** `daemon/src/house/makers.json`, `helped.ts`, `accounts.ts`, `describe/` (`check.ts`, `run.ts`);
-  `daemon/src/house/local/drivers/hue.ts`, `drivers/shelly.ts`, `drivers/hass.ts`, each when a house needs it.
-- **Group E.** `apps/shared/HouseIntents/`, the widget and control targets.
+  `daemon/src/house/makers/` (`coded.ts`, `hue.ts`, `shelly.ts`, `hass.ts`, `smartthings.ts`; R-674).
+- **Group E.** `apps/ios/HouseIntents/` (R-673), the widget and control targets.
 - **Group F.** `apps/ios/HousePairing/`. **Group G.** the node's namespace. **Group H.** `daemon/src/house/built.ts`.
 
 ## Tests to write first

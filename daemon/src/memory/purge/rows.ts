@@ -6,6 +6,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
+import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
@@ -195,6 +196,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
+             OR (kind = 'call' AND 'cll:' || (body ->> 'callId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -240,6 +242,15 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ key: "x.source || ':' || x.item_id", at: 'x.created_at' },
     goes: `SELECT 'vlf:' || source || ':' || item_id AS ref FROM vault_files WHERE item_id IN ${REFS}`,
     remove: "DELETE FROM vault_files WHERE source || ':' || item_id = :key",
+  },
+  // Where a kept item was used. The row itself stays without it: by it the value is looked for until that work is over,
+  // and a login goes once to an account that is still here.
+  {
+    ...{ name: 'vault_uses.place', table: 'vault_uses', kind: 'vault', ids: 'vlu:', key: 'x.id' },
+    at: 'x.created_at',
+    goes: `SELECT 'vlu:' || id AS ref FROM vault_uses WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
+    remove: `UPDATE vault_uses SET place = '{}',
+               account_id = (SELECT a.id FROM accounts a WHERE a.id = vault_uses.account_id) WHERE id = :key`,
   },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {
@@ -423,6 +434,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...houseRows,
   ...documentRows,
   ...errandRows,
+  ...callRows,
   ...fileJobRows,
   ...systemRows,
   ...foundRows,
@@ -487,8 +499,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
            telegram_messages.attachment`.replace(/\s+/g, ' '),
     ...{ table: 'telegram_messages', kind: 'message', ids: 'tgm:', key: 'x.seq', at: 'x.at' },
     says: 'x.text',
-    remove: `UPDATE telegram_messages SET sender = '', chat_title = '', text = '', attachment = NULL
-             WHERE seq = :key`,
+    remove: `UPDATE telegram_messages SET sender = '', chat_title = '', text = '', attachment = NULL,
+               purged = 1 WHERE seq = :key`,
   },
   {
     ...{ name: 'folders.label folders.path folders.body', table: 'folders', kind: 'permission' },

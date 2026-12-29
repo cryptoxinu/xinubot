@@ -105,6 +105,22 @@ test('guide.slack: the workspace makes the app from one link that has everything
   assert.deepEqual(await x.check(id), { status: 'ready' });
 });
 
+test('guide.slack_older: an app that was made before is told which addresses it needs', async (t) => {
+  const x = await connectionsStart(t);
+  const { id } = await x.add('slack', { space: 'work' });
+  const { redirect_urls: all } = (
+    JSON.parse(slackManifest([])) as { oauth_config: { redirect_urls: string[] } }
+  ).oauth_config;
+  const says = slackGuide([]).steps.find((s) => s.kind === 'enter')?.say ?? '';
+  assert.match(says, /made before.*“Redirect URLs”/);
+  await x.check(id);
+  await x.check(id);
+  x.auth.slack.refuses = { error: 'bad_redirect_uri' };
+  await x.enter(id, { client_id: SLACK_CLIENT });
+  const wrong = String(await missing(x, id));
+  for (const url of all) assert.ok(says.includes(url) && wrong.includes(url), url);
+});
+
 test('guide.one_registration: a second account needs no guide, and a program that is gone starts one', async (t) => {
   const x = await connectionsStart(t);
   await x.connect('google', x.auth.google, sam);

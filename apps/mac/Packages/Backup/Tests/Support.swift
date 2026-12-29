@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import HelperCore
 import HelperTestSupport
+import Installations
 import Synchronization
 import XinuProtocol
 
@@ -81,6 +82,7 @@ struct OpenMac: MacFacts {
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 << 40 }
   func freeOutsideBytes() -> Int? { nil }
+  func diskBytes() -> Int? { nil }
   func volume() -> DataVolume.State? { nil }
   func memory() -> HostMemory? { nil }
 }
@@ -230,10 +232,11 @@ struct Bench {
   let service: HelperService
   let parts: BackupParts
 
-  init() throws {
+  init(installation: ThisInstallation = ThisInstallation()) throws {
     let killer = Killer()
     try self.init(
-      Scratch(), killer, MemoryVault(killer), MemoryStorage(killer), MemoryPlace(killer))
+      Scratch(), killer, MemoryVault(killer), MemoryStorage(killer), MemoryPlace(killer),
+      installation)
   }
   /// The next process, with what the one before has left.
   func restarted() throws -> Bench {
@@ -243,7 +246,7 @@ struct Bench {
 
   private init(
     _ scratch: Scratch, _ killer: Killer, _ vault: MemoryVault, _ storage: MemoryStorage,
-    _ place: MemoryPlace
+    _ place: MemoryPlace, _ installation: ThisInstallation = ThisInstallation()
   ) throws {
     (self.scratch, self.killer) = (scratch, killer)
     (self.vault, self.storage, self.place) = (vault, storage, place)
@@ -254,7 +257,8 @@ struct Bench {
       .init(
         state: state, secrets: Secrets(vault: vault), mac: OpenMac(), sleep: NoSleepBlock(),
         notices: NoNotices(), prompts: owner, permissions: NothingNeeded(), clock: clock,
-        appVersion: "1", posture: { [] }, dates: { [] }, wantsEnclave: false))
+        appVersion: "1", posture: { [] }, dates: { [] }, wantsEnclave: false,
+        installation: installation))
     parts = BackupParts(
       service: service, memory: place, control: control, clock: clock, data: data,
       vault: opening)

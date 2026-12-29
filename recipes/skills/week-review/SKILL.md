@@ -43,12 +43,12 @@ one you would leave out. They choose, not you.
 
 ## 4. The card
 
-One card in this order: open promises, next week, aims, done. Ten lines and no more. The first line is the one that would
+One card in this order: open promises, next week, aims, done. Ten lines, unless they want more. The first line is the one that would
 hurt most if it were forgotten.
 
 ## 5. Put it in its place
 
-After their yes, and only for what they said yes to: a task with `task.create`, a reminder with `schedule.remind`, an
+After their yes, or at once for what they told you to put somewhere: a task with `task.create`, a reminder with `schedule.remind`, an
 hour in the calendar with `calendar.create`. What they let go is closed and does not come back next week.
 
 If they liked it, offer once to do it each week at the same time. For that load the skill `automation-authoring`.

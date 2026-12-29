@@ -41,7 +41,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   wiki_pages: { in: 'its own space, and its labels' },
   wiki_lines: { in: 'the space of its page' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
-  ...all(['vault_takes', 'vault_kept'], out(null, 'marks of the vault about other rows')),
+  ...all(['vault_takes', 'vault_kept', 'vault_uses'], out(null, 'marks of the vault about other rows')),
   ...all(
     ['vault_keys', 'vault_asks'],
     out(null, 'keys that only a device paired with this installation opens'),
@@ -63,7 +63,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('permissions', 'about the devices and folders of this installation'),
   ),
   ...all(
-    ['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+    [
+      ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups'],
+      ...['house_names', 'house_habits'],
+    ],
     out('permissions', 'how the things of the house are set up here'),
   ),
   ...all(
@@ -79,6 +82,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
+  made_pictures: out('working_copies', 'its picture and the words for it stand on its card'),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
   extensions: out('permissions', 'which plug-ins are installed here'),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
@@ -91,6 +95,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['errands', 'errand_lines', 'errand_releases', 'run_legs', 'learn_findings', 'wishes'],
     out('working_copies', 'the work behind a chat, without the words on its cards'),
   ),
+  ...all(['calls'], out('working_copies', 'the work behind a call, whose words stand on its card')),
+  ...all(['call_callbacks', 'call_stops'], out(null, 'bookkeeping of this installation')),
   ...all(
     ['sessions', 'runs', 'steps', 'actions', 'tasks', 'task_runs', 'drafts', 'proposals', 'imports'],
     out('working_copies', 'what a bot worked with; its result stands in the chat'),
@@ -109,7 +115,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'marks about other rows'),
   ),
   ...all(
-    ['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
+    ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
     out(null, 'work under way'),
   ),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
@@ -118,7 +124,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
+    ['contacts_sent', 'host_state', 'house_cameras', 'house_seen', 'house_state', 'house_presence', 'pushes'],
     out(null, 'the state of this installation'),
   ),
   ...all(

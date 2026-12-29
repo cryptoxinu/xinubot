@@ -313,14 +313,31 @@ test('proposal-switches: no edit turns on what is off, and wider use takes a sig
   }
 });
 
-test('tainted-proposal: after something from outside the card says so, and brings no script and no tool', async (t) => {
-  const { x, w } = await withTrips(t, { trials: played() });
+test('tainted-proposal: after something from outside a script and a tool are on the sheet in full, and nothing runs before the signature (R-709)', async (t) => {
+  const trials = played();
+  const { x, w } = await withTrips(t, { trials });
   read(x, w);
-  const refuse = async (all: Files): Promise<void> =>
-    refusedWith(await propose(x, w, edit(all)), 'policy_blocked', /read something from outside/);
-  await refuse({ 'scripts/a.sh': SCRIPT });
-  await refuse({ [MAIN]: skillText('trips', 'Plans.', 'Go.\n', 'allowed-tools: shell\n') });
-  await refuse({ [MAIN]: skillText('trips', 'Plans.', 'Go.\n', 'metadata:\n  xinu-tools: shell\n') });
+  const signed = async (all: Files): Promise<string> => {
+    const id = idOf(await propose(x, w, edit(all)));
+    assert.deepEqual(taskOf(x).pasted, ['Text that you pasted or sent along']);
+    await assert.rejects(x.accept(id, { plain: true }), codeIs('needs_approval'));
+    return id;
+  };
+  await signed({ [MAIN]: skillText('trips', 'Plans.', 'Go.\n', 'allowed-tools: shell\n') });
+  assert.deepEqual(taskOf(x).wants, ['shell']);
+  const id = await signed({ 'scripts/a.sh': SCRIPT });
+  const diff = x.cards('proposal').at(-1)?.body['diff'] as string;
+  assert.ok(diff.includes('    #!/bin/bash\n    sort\n') && /its scripts were not tried/.test(diff), diff);
+  assert.deepEqual([trials.ran, taskOf(x).programs], [[], undefined], 'nor is it tried');
+  assert.equal(x.text(`${AT}/scripts/a.sh`), null);
+  await x.accept(id);
+  assert.equal(x.text(`${AT}/scripts/a.sh`), SCRIPT);
+  assert.deepEqual(await blocked(x), []);
+});
+
+test('tainted-proposal: after something from outside the card of a new text says so', async (t) => {
+  const { x, w } = await withTrips(t);
+  read(x, w);
   const id = idOf(await propose(x, w, edit({ [MAIN]: NEW })));
   const [p] = x.proposals('skill');
   assert.equal(p?.tainted, true);
