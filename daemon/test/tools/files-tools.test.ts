@@ -76,6 +76,18 @@ test('files: a bot writes, reads, edits, finds, moves and puts away its own file
   assert.deepEqual(labelsOf(x, w.run.threadId).untrusted, false, 'its own words taint nothing');
 });
 
+test('files.same_bytes: saving a whole file unchanged keeps its origin and labels', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  const content = 'Quarterly notes\n';
+  const path = await x.placed(w, 'notes.txt', content);
+  const expectedSha256 = sha256(Buffer.from(content));
+  const done = await x.call(w, 'files_write', { op: 'write', path, content, expectedSha256 });
+  assert.equal(done.isError, false, words(done));
+  const saved = x.p.port('workspace').labelsOf(w.run.id, 'files/notes.txt');
+  assert.deepEqual([saved.origin, saved.labels.untrusted], ['untrusted', true]);
+});
+
 test('files: a change that the owner wanted to see and that no longer fits is refused, and the run goes on', async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();
