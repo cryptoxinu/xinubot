@@ -17,7 +17,8 @@ import { textOf as sealedText, wrapOf } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import { plainRunner } from './plain-runner.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
+import { filesIn, withTables } from './spellings.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { PairOfKeys, sealFor } from './vault-keys.ts';
 import { type VaultOwner, vaultOwner } from './vault-owner.ts';
@@ -156,7 +157,7 @@ export interface UseLab {
  */
 export async function useLab(
   t: TestContext,
-  turns: Turn[] | (() => Turn | undefined),
+  turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
     isOpen?: boolean;
     again?: UseLab;
@@ -300,6 +301,16 @@ const withTexts = (m: DaemonModule, sent: readonly SentCode[]): DaemonModule => 
     m.wire(h);
   },
 });
+
+/** Every place that the daemon leaves something in, what the model was told, and the log. */
+export const placesOf = ({ d }: UseLab): Map<string, Buffer | string> =>
+  new Map<string, Buffer | string>([
+    ...filesIn(d.root),
+    ...withTables(d.root, ({ tables }) => tables),
+    ['the log', d.lines.join('')],
+    ['the requests to the model', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+    ['the mirror', JSON.stringify([d.phone.applied(), d.phone.frames(), d.phone.state()])],
+  ]);
 
 /** The browser of this daemon without a Chrome: a tab is a name, and the owner's own hand is only asked for. */
 async function withoutChrome(d: WholeDaemon): Promise<void> {

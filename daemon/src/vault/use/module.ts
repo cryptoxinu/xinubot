@@ -3,15 +3,15 @@ import type {} from '../../credentials/codes-module.ts';
 import { registerSignInTier } from '../../browser/module.ts';
 import { Fill } from '../../credentials/fill.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
-import { onRunEnd } from '../../engine/registry.ts';
-import { type Reader, findRun, readAction, readRun } from '../../engine/rows.ts';
+import { onWorkOver } from '../../engine/registry.ts';
+import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import type { Action, Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { registerFacts, registerHelperGated } from '../../policy/index.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
-import { type Tx, openOf } from '../../store/index.ts';
+import type { Tx } from '../../store/index.ts';
 import type {} from '../../tools/shell/module.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
 import type { ToolResult } from '../../tools/types.ts';
@@ -19,12 +19,12 @@ import { vaultTalk } from '../visibility.ts';
 import type {} from '../../web/module.ts';
 import { Http } from '../../web/http.ts';
 import { Giver } from './give.ts';
+import { HeldValues } from './held.ts';
 import { useOf } from './items.ts';
 import { type Offered, Offers } from './offers.ts';
 import { loginFor } from './plan.ts';
 import type {} from './port.ts';
-import { dropGoneUses, endLeftUses, holdsValues, usesSince } from './rows.ts';
-import { scrubbed } from './scrub.ts';
+import { endLeftUses, usesSince } from './rows.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
 import { VAULT_USE } from './switch.ts';
 import { VAULT_TOOL, vaultTool } from './tool.ts';
@@ -54,7 +54,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
   const isOpen = (): boolean => o.isOpen ?? VAULT_USE.open;
   let signIn: VaultSignIn | null = null;
   let begun = 0;
-  let isTidy = false;
+  let held: HeldValues | null = null;
   return {
     name: 'vault_use',
     core: false,
@@ -64,11 +64,12 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       begun = h.clock.now();
       const helper = () => h.optional('helper');
       const offers = new Offers({ clock: () => h.clock, helper });
-      const made = (): VaultSignIn => (signIn ??= signInOn(h, offers, o.fill));
+      const values = (held = new HeldValues({ clock: h.clock, log: h.log, store: () => h.store, helper }));
+      const made = (): VaultSignIn => (signIn ??= signInOn(h, { offers, held: values }, o.fill));
 
       const giver = (): Giver =>
         new Giver({
-          ...{ clock: h.clock, newId: idMaker(h.clock), store: () => h.store, helper, offers },
+          ...{ clock: h.clock, newId: idMaker(h.clock), store: () => h.store, helper, offers, held: values },
           ...{ audit: () => h.port('audit'), policy: () => h.port('policy') },
           used: (t, item) => {
             tellOfMany(t, item, h.clock.now());
@@ -115,35 +116,25 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
         allowed(a, wrap) {
           if (useIn(a) !== null) offers.take(a.id, wrap);
         },
-        holds: (root) => h.store.readTx((r) => holdsValues(r, root)),
-        scrub(root, content) {
+        holds: values.holds,
+        scrub(run, content) {
           dropPictures(h, content);
-          return scrubbed(helper(), root, content);
+          return values.scrub(run, content);
         },
       });
 
-      onRunEnd((t, runId) => {
-        const run = findRun(t, runId);
-        const isHeld = run?.rootId === runId && holdsValues(t, runId);
-        dropGoneUses(t, runId);
-        if (!isHeld) return;
-        openOf(t).afterCommit.push(() => {
-          // It forgets by itself after a day.
-          helper()
-            ?.call('vault.run_end', { run: runId })
-            .catch((e: unknown) => h.log.error('vault.run_end', e));
-        });
+      onWorkOver((t, root) => {
+        values.over(t, root);
       });
     },
     work(h) {
-      if (isTidy) return Promise.resolve();
-      isTidy = true;
       h.store.tx((t) => {
         endLeftUses(t, h.clock.now(), begun);
-        dropGoneUses(t);
       });
+      held?.begin();
       return Promise.resolve();
     },
+    stop: () => held?.stop() ?? Promise.resolve(),
   };
 }
 
@@ -189,10 +180,10 @@ function wanted(r: Reader, h: Host, a: Action, target: VaultUseTarget): Offered 
   return login?.item === target.item && login.version === target.version ? login : null;
 }
 
-function signInOn(h: Host, offers: Offers, fill?: UseParts['fill']): VaultSignIn {
+function signInOn(h: Host, own: Pick<UseParts, 'offers' | 'held'>, fill?: UseParts['fill']): VaultSignIn {
   const browser = h.port('signInBrowser');
   return new VaultSignIn({
-    ...{ clock: h.clock, log: h.log, newId: idMaker(h.clock), offers },
+    ...{ clock: h.clock, log: h.log, newId: idMaker(h.clock), ...own },
     ...{ store: () => h.store, helper: () => h.optional('helper'), codes: () => h.optional('signInCodes') },
     ...{ audit: () => h.port('audit'), policy: () => h.port('policy') },
     fill: fill ?? new Fill({ browser, clock: h.clock }),

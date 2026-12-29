@@ -548,9 +548,9 @@ export class Executor implements ToolExecutor {
   ): Promise<Outcome> {
     const out = await this.#tried(at, ready, o);
     const vault = this.#p.vaultUse?.() ?? null;
-    return vault === null || !vault.holds(at.ctx.run.rootId)
+    return vault === null || !vault.holds(at.ctx.run)
       ? out
-      : { ...out, content: await vault.scrub(at.ctx.run.rootId, out.content) };
+      : { ...out, content: await vault.scrub(at.ctx.run, out.content) };
   }
   async #tried(
     at: At,
@@ -584,7 +584,7 @@ export class Executor implements ToolExecutor {
 
   /** For the log: the words of an error can hold what a page showed, and so a login that was used in this work. */
   #sayable(at: At, e: unknown): unknown {
-    if (this.#p.vaultUse?.()?.holds(at.ctx.run.rootId) !== true) return e;
+    if (this.#p.vaultUse?.()?.holds(at.ctx.run) !== true) return e;
     return new Error(e instanceof XinuError ? e.code : 'it failed after a login of the vault was used');
   }
 

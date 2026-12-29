@@ -1748,7 +1748,11 @@
         "root": { "type": "string", "maxLength": 64 },
         "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
         "wrap": { "$ref": "#/$defs/VaultWrap" },
-        "hostWrap": { "$ref": "#/$defs/VaultWrap" }
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "hold": {
+          "description": "The work goes on after Xinu Host was started again: it looks for the values in what the work reads, and `fields` is empty.",
+          "type": "boolean"
+        }
       }
     },
     "VaultReleasedField": {

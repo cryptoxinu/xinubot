@@ -278,6 +278,26 @@ private struct Uses {
     #expect(await lateCode { try await uses.scrub(["x"]) } == .notFound)
   }
 
+  /// After a restart of Xinu Host the work goes on: "Always" has the values looked for again, and none comes out.
+  @Test func whatWasLostIsLookedForAgainAndDoesNotComeOut() async throws {
+    let uses = try await Uses()
+    let wrap = try await uses.always(.init(places: [shop], everyBot: false, bots: ["sage"]))
+    var again = uses.params(try uses.content(), hostWrap: wrap)
+    again.hold = true
+    #expect(await lateCode { try await uses.scrub(["x"]) } == .notFound)
+    #expect(try await uses.release(again).isEmpty)
+    #expect(try await uses.scrub(["it is \(password)."]).texts == ["it is [vault: Shop]."])
+    let digest = try actionDigest(uses.content())
+    #expect(
+      await lateCode {
+        let _: VaultCodeResult = try await uses.b.call(
+          .vaultCode, VaultCodeParams(digest: digest, run: "run_1"))
+      } == .notFound)
+    var other = uses.params(try uses.content(bot: "mara"), hostWrap: wrap)
+    other.hold = true
+    #expect(await lateCode { try await uses.release(other) } == .needsApproval)
+  }
+
   /// The code goes with the password of the same sign-in, and it is looked for like any other value.
   @Test func theCodeOfASignIn() async throws {
     let uses = try await used()

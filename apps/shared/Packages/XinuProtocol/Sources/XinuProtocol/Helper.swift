@@ -2832,8 +2832,9 @@ public struct VaultReleaseParams: Codable, Sendable, Equatable {
   public var authority: SignedAuthority?
   public var wrap: VaultWrap?
   public var hostWrap: VaultWrap?
+  public var hold: Bool?
 
-  public init(content: ActionContent, payload: String, envelope: VaultEnvelope, run: RunId, origin: Origin, root: String, authority: SignedAuthority? = nil, wrap: VaultWrap? = nil, hostWrap: VaultWrap? = nil) {
+  public init(content: ActionContent, payload: String, envelope: VaultEnvelope, run: RunId, origin: Origin, root: String, authority: SignedAuthority? = nil, wrap: VaultWrap? = nil, hostWrap: VaultWrap? = nil, hold: Bool? = nil) {
     self.content = content
     self.payload = payload
     self.envelope = envelope
@@ -2843,6 +2844,7 @@ public struct VaultReleaseParams: Codable, Sendable, Equatable {
     self.authority = authority
     self.wrap = wrap
     self.hostWrap = hostWrap
+    self.hold = hold
   }
 
   public enum Origin: OpenEnum {

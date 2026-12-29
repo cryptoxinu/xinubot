@@ -56,24 +56,103 @@ export function endLeftUses(t: Tx, at: number, before: number): void {
   ).run([at, before]);
 }
 
+/** Something left the vault, or may have. */
+const RELEASED = `phase <> 'asked' AND ifnull(outcome, '') <> '${REFUSED}'`;
+/** No run of its work is at work or waits. */
+const IS_OVER = `NOT EXISTS (SELECT 1 FROM runs WHERE ${OF_ACTIVE} root_id = vault_uses.root_id)`;
+
 /**
  * The uses of items that are no longer in the vault. The work that was given one can still read it somewhere, so its line
- * stays until no run of that work goes on. `ended`: a run that is ending now.
+ * stays until that work is over and Xinu Host has forgotten the value.
  */
-export function dropGoneUses(t: Tx, ended = ''): void {
+export function dropGoneUses(t: Tx): void {
   t.prepare(
     `DELETE FROM vault_uses WHERE item_id IN (SELECT id FROM vault_items WHERE state = 'removed')
-       AND NOT EXISTS (SELECT 1 FROM runs WHERE ${OF_ACTIVE} root_id = vault_uses.root_id AND id <> ?)`,
-  ).run([ended]);
+       AND (held = 'ended' OR (NOT (${RELEASED}) AND ${IS_OVER}))`,
+  ).run([]);
 }
 
-/** Whether anything of the vault may have come into the work that this run belongs to. */
-export const holdsValues = (r: Reader, root: string): boolean =>
+/**
+ * Whether what this run reads may hold anything of the vault: something was given to its work, and that work goes on. A
+ * call that comes back after its run has ended is looked at as well.
+ */
+export const holdsValues = (r: Reader, run: { id: string; rootId: string }): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM vault_uses WHERE root_id = ? AND phase <> 'asked' AND ifnull(outcome, '') <> '${REFUSED}' LIMIT 1`,
+      `SELECT 1 FROM vault_uses WHERE root_id = ?1 AND ${RELEASED}
+         AND (held IN ('held', 'lost') OR NOT EXISTS (SELECT 1 FROM runs WHERE ${OF_ACTIVE} id = ?2)) LIMIT 1`,
     )
-    .get([root]) !== undefined;
+    .get([run.rootId, run.id]) !== undefined;
+
+/** The work is over. True: Xinu Host has to hear of it. */
+export function endWork(t: Tx, root: string): boolean {
+  t.prepare(
+    `UPDATE vault_uses SET held = iif(${RELEASED}, 'ending', 'ended') WHERE root_id = ? AND held IN ('held', 'lost')`,
+  ).run([root]);
+  return isEnding(t, root);
+}
+/** The same at the start, for works whose end the last process did not see. */
+export function endLeftWorks(t: Tx): void {
+  const left = t
+    .prepare(`SELECT DISTINCT root_id AS root FROM vault_uses WHERE held IN ('held', 'lost') AND ${IS_OVER}`)
+    .all([]);
+  for (const { root } of left) endWork(t, String(root));
+}
+export const isEnding = (r: Reader, root: string): boolean =>
+  r.prepare("SELECT 1 FROM vault_uses WHERE root_id = ? AND held = 'ending' LIMIT 1").get([root]) !==
+  undefined;
+export const endingWorks = (r: Reader): string[] =>
+  r
+    .prepare("SELECT DISTINCT root_id AS root FROM vault_uses WHERE held = 'ending'")
+    .all([])
+    .map((row) => String(row['root']));
+/** Xinu Host has forgotten what that work was given. */
+export function noteEnded(t: Tx, root: string): void {
+  t.prepare("UPDATE vault_uses SET held = 'ended' WHERE root_id = ? AND held = 'ending'").run([root]);
+}
+
+/** Xinu Host knows nothing of what this work was given before now. One that is on its way at this moment is not meant. */
+export function noteLost(t: Tx, root: string): void {
+  t.prepare(
+    `UPDATE vault_uses SET held = 'lost' WHERE root_id = ? AND held = 'held' AND phase IN ('sent', 'over')`,
+  ).run([root]);
+}
+/** What one use has given, as far as the row says it. */
+export interface LostUse {
+  item: string;
+  version: number;
+  bot: string;
+  run: string;
+  origin: string;
+  place: VaultPlace;
+}
+/** Of what this work was given, what Xinu Host does not look for any more. */
+export const lostUses = (r: Reader, root: string): LostUse[] =>
+  r
+    .prepare(
+      `SELECT item_id, version, bot, run_id, origin, place FROM vault_uses
+       WHERE root_id = ? AND held = 'lost' AND ${RELEASED} ORDER BY rowid`,
+    )
+    .all([root])
+    .map((row) => ({
+      ...{ item: String(row['item_id']), version: Number(row['version']), bot: String(row['bot']) },
+      ...{ run: String(row['run_id']), origin: String(row['origin']) },
+      place: JSON.parse(String(row['place'])) as VaultPlace,
+    }));
+/** Xinu Host has it again. `place`: only what went there; without it the whole item. */
+export function noteFound(
+  t: Tx,
+  root: string,
+  { item, version, place }: Pick<LostUse, 'item' | 'version'> & { place?: VaultPlace },
+): void {
+  t.prepare(
+    `UPDATE vault_uses SET held = 'held'
+     WHERE root_id = ? AND item_id = ? AND version = ? AND held = 'lost' AND ifnull(?, place) = place`,
+  ).run([root, item, version, place === undefined ? null : JSON.stringify(place)]);
+}
+export const isWorkOver = (r: Reader, root: string): boolean =>
+  r.prepare(`SELECT 1 FROM runs WHERE ${OF_ACTIVE} root_id = ? LIMIT 1`).get([root]) === undefined;
+
 /** Whether a login was sent for this account in this work. It goes out once (L18, rule 27). */
 export const wasSent = (r: Reader, root: string, account: string): boolean =>
   r

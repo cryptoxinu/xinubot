@@ -4,13 +4,15 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { codeOf } from '../support/fake-release.ts';
-import { filesIn, finds, withTables } from '../support/spellings.ts';
+import { until } from '../support/model-lab.ts';
+import { finds } from '../support/spellings.ts';
 import {
   NAME,
   PASSWORD,
   PICTURE,
   SHOP,
   type UseLab,
+  placesOf as places,
   reads,
   says,
   sees,
@@ -20,15 +22,6 @@ import {
 
 const ASK = `Sign in to ${SHOP} and tell me about my orders.`;
 const place = { kind: 'site', origin: SHOP } as const;
-/** Every place that the daemon leaves something in, what the model was told, and the log. */
-const places = ({ d }: UseLab): Map<string, Buffer | string> =>
-  new Map<string, Buffer | string>([
-    ...filesIn(d.root),
-    ...withTables(d.root, ({ tables }) => tables),
-    ['the log', d.lines.join('')],
-    ['the requests to the model', d.script.seen.map((s) => JSON.stringify(s)).join('')],
-    ['the mirror', JSON.stringify([d.phone.applied(), d.phone.frames(), d.phone.state()])],
-  ]);
 const audits = ({ d }: UseLab): JsonObject[] =>
   d
     .rows("SELECT body FROM audit_log WHERE kind = 'vault' ORDER BY n")
@@ -58,6 +51,7 @@ test('ask.yes_once: one card for one site, one tap, and the login is typed witho
   const [told] = audits(x);
   assert.deepEqual([told?.['item'], told?.['place'], told?.['outcome']], [item, SHOP, 'ok']);
   assert.deepEqual(finds(PASSWORD, places(x)), []);
+  await until('Xinu Host hears that the work is over', () => x.uses()[0]?.['held'] === 'ended');
   assert.deepEqual(x.d.mac.vault.releases.ended, [run]);
   x.d.script.check();
 });
@@ -207,8 +201,8 @@ test('scrub.after_removal: a login that is removed while a run has it is looked 
   );
   assert.match(x.heard(), /Your password is \[vault: Shop\]\./);
   assert.deepEqual(finds(PASSWORD, places(x)), []);
+  await until('nothing is left of the item', () => x.uses().length === 0);
   assert.deepEqual(x.d.mac.vault.releases.ended, [run], 'Xinu Host hears that the work is over');
-  assert.deepEqual(x.uses(), [], 'and then nothing is left of the item');
 });
 
 test('scrub.after_removal: a login that is removed after the sign-in is still taken out of what the bot reads next', async (t) => {
@@ -226,7 +220,7 @@ test('scrub.after_removal: a login that is removed after the sign-in is still ta
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
   assert.match(x.heard(), /Your password is \[vault: Shop\]\./);
   assert.deepEqual(finds(PASSWORD, places(x)), []);
-  assert.deepEqual(x.uses(), []);
+  await until('nothing is left of the item', () => x.uses().length === 0);
 });
 
 test('scrub.no_picture: a picture that is held back is not kept either', async (t) => {

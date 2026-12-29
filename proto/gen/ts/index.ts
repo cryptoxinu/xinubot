@@ -8747,6 +8747,7 @@ export interface VaultReleaseParams {
   authority?: SignedAuthority;
   wrap?: VaultWrap;
   hostWrap?: VaultWrap;
+  hold?: boolean;
 }
 
 export interface VaultReleasedField {

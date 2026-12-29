@@ -11,7 +11,8 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { ToolContext, ToolResult } from '../../tools/types.ts';
-import { type Wish, askHost } from './ask-host.ts';
+import type { Wish } from './ask-host.ts';
+import type { HeldValues } from './held.ts';
 import { type ItemUse, useOf } from './items.ts';
 import type { Offers } from './offers.ts';
 import { stillMay } from './plan.ts';
@@ -30,6 +31,7 @@ export interface GiveParts {
   audit: () => AuditSink;
   policy: () => Pick<Policy, 'authority'>;
   offers: Offers;
+  held: Pick<HeldValues, 'ready' | 'release'>;
   /** After each use: many in a short time are told. */
   used(t: Tx, item: string): void;
 }
@@ -134,18 +136,21 @@ export class Giver {
     end: (outcome: string, why?: string) => void,
   ): Promise<Uint8Array> {
     const { use, id, payload, run, root, authority, content } = o;
+    const isReady = await this.#p.held.ready(run.rootId);
     this.#mustGo(use, authority === undefined, ctx);
     const helper = this.#p.helper();
-    if (helper === null) throw new XinuError('vault_unavailable', 'the vault on this Mac does not answer');
+    if (helper === null || !isReady)
+      throw new XinuError('vault_unavailable', 'the vault on this Mac does not answer');
     const wrap = authority === undefined ? null : this.#p.offers.wrapOf(id);
     this.#p.store().tx((t) => {
       moveUse(t, id, 'released');
     });
     FAULT: fault('vault.given_released');
-    const given = await askHost(helper, {
+    const wish = {
       ...{ content, payload, envelope: use.envelope, hostWrap: use.hostWrap, authority, wrap },
       ...{ run: run.rootId, root, origin: run.origin },
-    });
+    };
+    const given = await this.#p.held.release(wish, helper);
     if ('refused' in given) {
       if (given.isClear) end(REFUSED, given.refused);
       throw new XinuError(

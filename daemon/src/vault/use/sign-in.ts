@@ -19,7 +19,8 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { SignInTier } from '../../tools/sign-in/sign-in-tool.ts';
-import { type Wish, askHost } from './ask-host.ts';
+import type { Wish } from './ask-host.ts';
+import type { HeldValues } from './held.ts';
 import type { Offers } from './offers.ts';
 import { type LoginUse, PAYLOAD, loginFor, stillMay, targetOf } from './plan.ts';
 import { REFUSED, endUse, forgetWay, insertUse, moveUse, noteRefused, noteWay } from './rows.ts';
@@ -41,6 +42,7 @@ export interface UseParts {
   audit: () => AuditSink;
   policy: () => Pick<Policy, 'authority'>;
   offers: Offers;
+  held: Pick<HeldValues, 'ready' | 'release' | 'after'>;
   /** Where else a code can be read, when the vault has no seed for it. */
   codes: () => Pick<CodeSources, 'read'> | null;
   fill: { run(o: FillOrder): Promise<Filled> };
@@ -199,21 +201,23 @@ export class VaultSignIn implements SignInTier {
 
   /** The one place of the daemon where a kept login comes out of Xinu Host for a bot. */
   async #release(u: Use): Promise<Released | { refused: SignInFailure }> {
+    const isReady = await this.#p.held.ready(u.root);
     const why = this.#halted(u);
     if (why !== null) return { refused: why };
     const { content, authority, login, run } = u;
     const helper = this.#p.helper();
-    if (helper === null) return { refused: 'denied' };
+    if (helper === null || !isReady) return { refused: 'denied' };
     const wrap = authority === undefined ? null : this.#p.offers.wrapOf(u.id);
     const root = this.#p.store().readTx((r) => readRun(r, u.root).bot);
     this.#p.store().tx((t) => {
       moveUse(t, u.id, 'released');
     });
     FAULT: fault('vault.use_released');
-    const given = await askHost(helper, {
+    const wish = {
       ...{ content, payload: new TextEncoder().encode(PAYLOAD), envelope: login.envelope },
       ...{ hostWrap: login.hostWrap, authority, wrap, run: u.root, root, origin: run.origin },
-    });
+    };
+    const given = await this.#p.held.release(wish, helper);
     if ('refused' in given) {
       if (given.isClear) this.#end(u, REFUSED, given.refused);
       return { refused: given.refused === 'host_locked' ? 'host_locked' : 'denied' };
@@ -250,6 +254,7 @@ export class VaultSignIn implements SignInTier {
       const { code } = (await this.#p.helper()?.call('vault.code', {
         ...{ digest: actionDigest(u.content), run: u.root },
       })) ?? { code: null };
+      await this.#p.held.after(u.root);
       return code === null ? null : this.#given(u, [{ name: 'code', value: code }]);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;

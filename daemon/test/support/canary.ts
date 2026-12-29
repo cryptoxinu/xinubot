@@ -99,6 +99,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     origin: 'owner',
     under: 'once',
     phase: 'asked',
+    held: 'held',
   },
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },

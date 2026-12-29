@@ -17,6 +17,8 @@ export interface Wish {
   run: string;
   root: string;
   origin: RunOrigin;
+  /** Nothing comes out: Xinu Host only looks for the values in this work again. */
+  isHeld?: true;
 }
 export type Given =
   | { fields: { name: string; value: string }[] }
@@ -25,13 +27,14 @@ export type Given =
 
 /** The one call of `vault.release` in the daemon. */
 export async function askHost(helper: Helper, w: Wish): Promise<Given> {
-  const { content, envelope, hostWrap, authority, wrap, run, root, origin } = w;
+  const { content, envelope, hostWrap, authority, wrap, run, root, origin, isHeld } = w;
   try {
     const { fields } = await helper.call('vault.release', {
       ...{ content, payload: Buffer.from(w.payload).toString('base64'), envelope, run, origin, root },
       ...(authority === undefined ? {} : { authority }),
       ...(wrap === null ? {} : { wrap }),
       ...(authority !== undefined || hostWrap === null ? {} : { hostWrap }),
+      ...(isHeld === undefined ? {} : { hold: true }),
     });
     return { fields };
   } catch (e) {

@@ -52,6 +52,10 @@ export class FakeReleases {
   /** Each value that went out, for a test to look for. */
   readonly out: string[] = [];
   readonly ended: string[] = [];
+  /** Works that were taken up again after a restart, for which nothing came out. */
+  readonly heldAgain: string[] = [];
+  /** It does not hear that a work is over. */
+  isDeaf = false;
 
   constructor(behind: Behind) {
     this.#behind = behind;
@@ -81,6 +85,10 @@ export class FakeReleases {
     const under = p.authority === undefined ? ('always' as const) : ('once' as const);
     try {
       const fields = this.#release(p, use);
+      if (p.hold === true) {
+        this.heldAgain.push(p.run);
+        return { fields: [] };
+      }
       this.asked.push({ ...note, under, how: 'given' });
       this.out.push(...fields.filter((f) => f.name !== 'user').map((f) => f.value));
       return { fields };
@@ -106,7 +114,8 @@ export class FakeReleases {
       given.filter((f) => f.secret).map((f) => ({ title: e.title ?? e.kind, value: f.value })),
     );
     const seed = all.find((f) => f.name === 'seed');
-    if (seed !== undefined) this.#seeds.set(actionDigest(p.content), { seed: seed.value, run: p.run });
+    if (seed !== undefined && p.hold !== true)
+      this.#seeds.set(actionDigest(p.content), { seed: seed.value, run: p.run });
     return given.map(({ name, value }) => ({ name, value }));
   }
   #approved(p: HelperParams['vault.release'], use: VaultUseTarget): VaultField[] {
@@ -162,6 +171,7 @@ export class FakeReleases {
     return { texts: clean, found };
   }
   end(run: string): { ok: true } {
+    if (this.isDeaf) throw new VaultRefusal('nobody hears it', 'timeout');
     this.#given.delete(run);
     this.ended.push(run);
     return { ok: true };

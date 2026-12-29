@@ -155,7 +155,7 @@ export class StepRecords {
   together(at: At, op: Operation, fn: (t: Tx) => ToolResult): ToolResult {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     // Xinu Host looks for what this work was given only after this transaction, and then `close` writes the rest.
-    const isUnread = this.#p.vaultUse?.()?.holds(at.ctx.run.rootId) === true;
+    const isUnread = this.#p.vaultUse?.()?.holds(at.ctx.run) === true;
     let given: ToolResult | null = null;
     at.ctx.commit((t) => {
       const { out, flags } = this.#cleaned(at, op, fn(t));

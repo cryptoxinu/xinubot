@@ -167639,7 +167639,7 @@ return errors === 0;
 }
 
 const checkVaultReleaseParams = validate3991;
-const schema1431 = {"type":"object","additionalProperties":false,"required":["content","payload","envelope","run","origin","root"],"properties":{"content":{"$ref":"#/$defs/ActionContent"},"payload":{"type":"string","maxLength":65536},"envelope":{"$ref":"#/$defs/VaultEnvelope"},"run":{"$ref":"#/$defs/RunId"},"origin":{"type":"string","enum":["owner","job_fired","other"]},"root":{"type":"string","maxLength":64},"authority":{"$ref":"#/$defs/SignedAuthority"},"wrap":{"$ref":"#/$defs/VaultWrap"},"hostWrap":{"$ref":"#/$defs/VaultWrap"}}};
+const schema1431 = {"type":"object","additionalProperties":false,"required":["content","payload","envelope","run","origin","root"],"properties":{"content":{"$ref":"#/$defs/ActionContent"},"payload":{"type":"string","maxLength":65536},"envelope":{"$ref":"#/$defs/VaultEnvelope"},"run":{"$ref":"#/$defs/RunId"},"origin":{"type":"string","enum":["owner","job_fired","other"]},"root":{"type":"string","maxLength":64},"authority":{"$ref":"#/$defs/SignedAuthority"},"wrap":{"$ref":"#/$defs/VaultWrap"},"hostWrap":{"$ref":"#/$defs/VaultWrap"},"hold":{"type":"boolean"}}};
 
 function validate3991(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -167790,6 +167790,19 @@ var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.hold !== undefined){
+const _errs14 = errors;
+if(typeof data.hold !== "boolean"){
+validate3991.errors = [{instancePath:instancePath+"/hold",schemaPath:"#/properties/hold/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

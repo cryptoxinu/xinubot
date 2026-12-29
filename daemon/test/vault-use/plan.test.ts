@@ -83,7 +83,7 @@ test('log.rows: a use that a stop has left is known as sent, and one that only w
     insertUse(tx, { ...row, id: 'act_1' }, 10);
   });
   assert.equal(
-    store.readTx((r) => holdsValues(r, run)),
+    store.readTx((r) => holdsValues(r, { id: run, rootId: run })),
     false,
     'nothing was asked for',
   );
@@ -91,7 +91,7 @@ test('log.rows: a use that a stop has left is known as sent, and one that only w
     moveUse(tx, 'act_1', 'released');
   });
   assert.equal(
-    store.readTx((r) => holdsValues(r, run)),
+    store.readTx((r) => holdsValues(r, { id: run, rootId: run })),
     true,
   );
   assert.equal(
