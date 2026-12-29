@@ -44,7 +44,7 @@ test('shell.hints: a missing program and ended workers are reported as untrusted
   });
   const w = await x.p.atWork();
   const result = await run(x, w, 'echo one');
-  assert.match(String(said(result)['hint']), /npm install typescript.*Ended with the command.*sleep/);
+  assert.match(textAt(said(result), 'hint'), /npm install typescript.*Ended with the command.*sleep/);
   assert.equal(x.labels.read(w.run.threadId).labels.untrusted, true);
 });
 

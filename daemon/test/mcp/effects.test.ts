@@ -202,7 +202,8 @@ test('effects.once: a stop while the server is asked for its tools keeps the cal
   const asked = await x.call(w, make, { title: 'Too late' });
   // The list is old by now, so it is asked for first.
   await x.clock.advance(6 * 60_000);
-  s.before = (m) => Promise.resolve(void (m['method'] === 'tools/list' && x.e.cancel(w.run.id, 'owner')));
+  s.before = (m) =>
+    Promise.resolve(void (m['method'] === 'tools/list' && x.port('engine').cancel(w.run.id, 'owner')));
   await x.answer(w, asked).catch(() => null);
   assert.equal(s.calls.length, 0);
   assert.equal(x.action(x.actionOf(asked).id).state, 'failed');
