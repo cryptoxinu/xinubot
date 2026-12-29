@@ -209,7 +209,7 @@ private final class JobsLab: Sendable {
   var reachable: UInt16 { openPort ?? 0 }
 
   func start(
-    _ number: Int = 1, _ command: String, in folder: String = project, seconds: Int = 60,
+    _ number: Int, _ command: String, in folder: String = project, seconds: Int = 60,
     talks: Bool = false, disk: Int = 1 << 30, way: ProxyCredential? = nil
   ) async throws {
     try await jobs.start(
@@ -217,6 +217,12 @@ private final class JobsLab: Sendable {
         job: jobId(number), project: folder,
         argv: ["/bin/bash", "--noprofile", "--norc", "-c", command], way: way, talks: talks,
         seconds: seconds, diskBytes: disk))
+  }
+  /// The first job.
+  func start(
+    _ command: String, seconds: Int = 60, talks: Bool = false, way: ProxyCredential? = nil
+  ) async throws {
+    try await start(1, command, seconds: seconds, talks: talks, way: way)
   }
   func look(_ number: Int = 1) async -> (seen: WorkSeen, text: String) {
     let seen = await jobs.look(jobId(number), from: 0, most: 64 * 1024)
