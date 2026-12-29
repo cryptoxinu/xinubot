@@ -16,6 +16,8 @@ const NEEDS_OWNER = new Set([
 ]);
 /** Of those: a run stands still until it is answered. An approval always speaks, and a draft has a rule of its own. */
 export const HOLDS_UP: ReadonlySet<string> = new Set(['question', 'secret_form', 'files', 'screen_help']);
+/** The notice for all the questions of one routine, once there is more than one (R-707). */
+export const QUESTIONS_WAIT = 'automation_questions';
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
   'approval_flood',
@@ -43,7 +45,7 @@ const WORTH_KNOWING = new Set([
   ...['sandbox_off', 'held_summary', 'away_report'],
   // Work that the owner has ordered did not start, stopped or stands still, and they may be far from the app (R-707).
   ...['automation_failed', 'automation_missed', 'automation_budget', 'automation_changed', 'automation_held'],
-  'silence_limit',
+  ...['silence_limit', QUESTIONS_WAIT],
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
 ]);

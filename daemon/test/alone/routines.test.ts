@@ -94,7 +94,7 @@ test('alone.question: what a routine asks at night is asked in the morning and w
     }
     const text = last.includes('not_asked')
       ? 'Two lamps are left. Which shop is still open.'
-      : last.includes('answered')
+      : /status\W+answered\W+option\W+The market/.test(last)
         ? 'The lamp comes from the market.'
         : null;
     if (text === null)

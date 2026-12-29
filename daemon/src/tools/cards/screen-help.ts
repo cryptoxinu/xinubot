@@ -20,7 +20,7 @@ export const screenHelp: Operation = {
   labels: { readsPrivate: false, returnsUntrusted: false },
   schema: {
     type: 'object',
-    properties: { question: { type: 'string', minLength: 1, maxLength: QUESTION } },
+    properties: { question: { type: 'string', minLength: 1, maxLength: QUESTION }, another: { type: 'boolean' } },
     required: ['question'],
     additionalProperties: false,
   },

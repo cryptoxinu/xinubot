@@ -9,8 +9,9 @@ import { isOvertaken } from './beside.ts';
 import { threadFor } from './delivery.ts';
 import { labelsOfAll, move, saveState, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { causeOf } from './registries.ts';
+import { causeOf, hasShown } from './registries.ts';
 import { type Occurrence, type Stored, occurrencesWhere } from './rows.ts';
+import { workOf } from './tag.ts';
 
 const ALONE =
   'This work began by itself, and nobody is here. What the owner should read goes on a card, with `send_card`: nobody sees what you write besides. When there is nothing worth their time, end without one.';
@@ -63,6 +64,7 @@ export function queueRun(
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });
+  t.prepare('UPDATE occurrences SET begun_as = ? WHERE id = ?').run([workOf(s, a), o.id]);
   if (w.state !== undefined) keepPending(p, t, s, o.id, w.state);
   return id;
 }
@@ -119,8 +121,11 @@ export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json
   ]);
   return state;
 }
-/** What a check has found stands before the owner as a question, so it is told: the next one looks for what is new since. */
-export function keepAsked(p: Parts, t: Tx, id: AutomationId): void {
+/**
+ * The run before this one waits for the owner. What its check has found counts as told only when it has shown them that
+ * already: a question alone shows nothing of it, so the next check finds the same again.
+ */
+export function keepAsked(p: Parts, t: Tx, id: AutomationId, a: Automation): void {
   const newest = 'due_at DESC, id DESC LIMIT 1';
   const [o] = occurrencesWhere(
     t,
@@ -128,8 +133,9 @@ export function keepAsked(p: Parts, t: Tx, id: AutomationId): void {
     [id.bot, id.slug],
     newest,
   );
-  const state = o === undefined || isOvertaken(t, o) ? undefined : readPending(t, id, o.id);
-  if (state !== undefined) saveState(p, t, id, state);
+  if (o?.runId === undefined || isOvertaken(t, o)) return;
+  const state = readPending(t, id, o.id);
+  if (state !== undefined && hasShown(t, a, o.runId, state)) saveState(p, t, id, state);
 }
 
 /** A firing whose run is over, or gone, and that is not yet. */

@@ -12,6 +12,8 @@ interface AskArgs {
   options?: string[];
   allowFreeText?: boolean;
   missing?: NonNullable<QuestionCard['missing']>;
+  /** Not one of those that the answer `not_asked` has named. */
+  another?: boolean;
 }
 /** What a task that the owner taught makes of a question of its run (R-375, point 4). */
 export interface QuestionPort {
@@ -47,6 +49,7 @@ export function askOwnerTool(o: {
               items: { type: 'string', minLength: 1, maxLength: 80 },
             },
             allowFreeText: { type: 'boolean' },
+            another: { type: 'boolean' },
             missing: {
               ...{ type: 'array', minItems: 1, maxItems: 4 },
               items: {
@@ -67,13 +70,15 @@ export function askOwnerTool(o: {
       screen_help: screenHelp,
     },
     run(op, args, ctx): Promise<ToolResult> {
-      const no = notAsked(o.store(), ctx);
+      if (op === 'screen_help') {
+        const { question, another } = args as { question: string; another?: boolean };
+        const no = notAsked(o.store(), ctx, { kind: 'screen_help', words: question, another });
+        if (no !== null) return Promise.resolve(no);
+        return Promise.try(() => askForHelp({ place: o.computers?.() ?? null }, { question }, ctx));
+      }
+      const { prompt: asked, options, allowFreeText: free = true, missing, another } = args as AskArgs;
+      const no = notAsked(o.store(), ctx, { kind: 'question', words: asked, another });
       if (no !== null) return Promise.resolve(no);
-      if (op === 'screen_help')
-        return Promise.try(() =>
-          askForHelp({ place: o.computers?.() ?? null }, args as { question: string }, ctx),
-        );
-      const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];

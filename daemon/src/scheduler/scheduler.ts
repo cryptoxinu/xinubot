@@ -34,6 +34,7 @@ import {
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
+import { OUTDATED, outdatedAsks, tellOutdated, tellQuestions } from './questions.ts';
 import { awayOf, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { isExtra } from './reminder-form.ts';
 import { type Refusal, isBotThere, judge } from './right.ts';
@@ -210,6 +211,11 @@ export class Scheduler {
     store.tx((t) => noteWrongClock(t, now));
     const triggerOf = (r: Reader) => (id: AutomationId) => inForce(this.#p, r, id)?.trigger;
     for (const runId of store.readTx((r) => overtakenAsks(r, triggerOf(r)))) this.#p.cancel(runId, NEWER);
+    for (const o of store.readTx((r) => outdatedAsks(this.#p, r))) {
+      store.tx((t) => tellOutdated(t, o));
+      for (const runId of o.runs) this.#p.cancel(runId, OUTDATED);
+    }
+    store.tx((t) => tellQuestions(this.#p, t));
     for (const e of store.readTx(endedRuns)) {
       // Without what others know of it the run is over all the same.
       const more = await this.#askedFor(e).catch((error: unknown): Asked => {
@@ -565,7 +571,7 @@ export class Scheduler {
     const f = store.tx((t) => {
       const v = this.#look(t, occurrence);
       if (!v.go) return null;
-      keepAsked(this.#p, t, v.f.s);
+      keepAsked(this.#p, t, v.f.s, v.f.a);
       return begin(this.#p, t, occurrence) ? v.f : null;
     });
     FAULT: fault('after_occ_start');

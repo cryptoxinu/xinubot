@@ -7,6 +7,7 @@ import type { Action } from '../../engine/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { countingValue } from '../../policy/signed-items.ts';
+import { isBegunByOwner } from '../../policy/steps.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
 import type { AlarmDesk } from '../../scheduler/alarms.ts';
 import {
@@ -269,6 +270,16 @@ export function scheduleTool(p: ScheduleParts): Tool {
       );
     return { asks: { at: found.at }, isUnsure: true };
   }
+  /**
+   * Whether the owner's own message began the work that this run belongs to, or a routine whose version in force they have
+   * signed (R-641, R-707). Then its bot sets an alarm, whatever was read in it since: it harms nobody, one line says it, and
+   * one tap undoes it.
+   */
+  function isOrdered(r: Reader, { runId }: ToolContext): boolean {
+    const root = readRun(r, readRun(r, runId).rootId);
+    if (root.automation === undefined) return isBegunByOwner(r, root);
+    return findAutomation(r, { bot: root.bot, slug: root.automation })?.authority?.by === 'signed';
+  }
   const messagesOf = (r: Reader, ctx: ToolContext): OwnMessage[] =>
     ctx.attended ? ownMessages(r, ctx.runId) : [];
   function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
@@ -290,10 +301,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const isRead = said !== undefined && messages.some((x) => isOwnText(x, words));
     const isOwn = isRead || isOwnWish(messages, words, when, zone);
     const by = askedBy(ctx);
-    // The owner speaks, and the bot says what they want of it. Once something from outside was read, an alarm is one only at a
-    // time of their own words: what a mail or a page says never is.
+    // The owner speaks, and the bot says what they want of it.
     const isAsked = messages.some((x) => x.text.trim() !== '');
-    const isAlarm = alarm === true && isAsked && (isOwn || said !== undefined || !by.labels.untrusted);
+    const isAlarm = alarm === true && isOrdered(r, ctx);
     const asked: Asked = {
       ...{ ...by, provenance: isOwn ? 'user' : 'bot' },
       ...(isAsked ? { nagAsked: true } : {}),
@@ -896,7 +906,7 @@ const SUMMARY: Partial<Record<string, string>> = {
 };
 
 const NO_ALARM =
-  'It was set as a usual reminder, as its time does not stand in the owner’s own words. Ask them whether they want an alarm for it.';
+  'It was set as a usual reminder, as this work was not ordered by the owner. They ask for an alarm in a chat.';
 /** Its version with the alarm that was asked for, or with a no that counts more than its kind. */
 const withAlarm = (a: Automation, alarm: boolean): Automation =>
   a.job === undefined ? a : { ...a, job: { ...a.job, params: { ...a.job.params, alarm } } };
