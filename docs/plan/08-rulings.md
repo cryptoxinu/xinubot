@@ -10663,8 +10663,9 @@ either rounding in the database, the files, the logs, a backup set or a model re
 until the desk has seen it work with a real account.
 
 1. **What counts.** A failed check of the owner's own, or one on the default branch that only somebody who may write there
-   can cause: a push, the timetable, the merge queue or a start by hand. With one more signed choice the checks of
-   everybody inside count too, which adds a pull request from a branch of the repository. Anything else that others cause,
+   can cause: a push, the timetable, the merge queue, or a start by hand or by a call. With one more signed choice the
+   checks of everybody inside count too, which adds a pull request from a branch of the repository and a colleague's
+   release, which runs on its tag. Anything else that others cause,
    such as a comment, an issue, a review or the end of another run, is outside on every branch, and so is an event that is
    not known here. It starts nothing, takes nothing of the day, and its green run takes back no failure. A fork is always
    outside, and so is a pull request from a branch of one, whoever wrote it. Of reviews, one that somebody inside asks the

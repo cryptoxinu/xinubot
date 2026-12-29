@@ -53,9 +53,12 @@ extension WindowTests {
     windows.open(id)
     let first = try #require(windows.windows[id] as? RecordingWindow)
     #expect(first.visits == [.key])
+    windows.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: first))
+    #expect(app.desk.hasOtherInFront, "the keys of a talk have nothing to do there")
 
     app.session.send(.locked)
     try await app.wait("the kept window closes") { windows.windows.isEmpty }
+    #expect(!app.desk.hasOtherInFront)
     app.session.send(.active)
     try await app.wait("the kept window returns") { windows.windows[id] != nil }
     let restored = try #require(windows.windows[id] as? RecordingWindow)
