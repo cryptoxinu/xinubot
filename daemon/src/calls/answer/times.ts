@@ -65,4 +65,6 @@ export const spoken = (at: number, zone: string): string =>
   }).format(at);
 /** Of a promise, in words for the note to the owner. */
 export const promiseWords = (p: Promised): string =>
-  p.event === null ? p.what : `${p.what} (${spoken(p.event.start, p.event.zone)})`;
+  p.event === null
+    ? p.what
+    : `${p.kind === 'move' ? 'Moved to' : 'Appointment:'} ${spoken(p.event.start, p.event.zone)}`;

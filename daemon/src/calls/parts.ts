@@ -15,6 +15,8 @@ export interface CallParts {
   newId: ReturnType<typeof idMaker>;
   /** Null while the switch in `open.ts` is off. */
   phone: Phone | null;
+  /** This build and the connected line both support answering with a time limit. */
+  canAnswer: boolean;
   log: () => Logger;
   store: () => Store;
   budget: () => Pick<Budget, 'beside'>;

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { callsModule } from '../../../src/calls/module.ts';
-import { telnyx as carrierOf } from '../../../src/calls/lines/telnyx.ts';
-import { FakeClock } from '../../support/fake-clock.ts';
 import type { TestContext } from 'node:test';
 import type { CallSheet, CallVoice, Json, JsonObject, PhoneLineSheet, SignInAnswer } from '@xinu/proto';
+import { telnyx as carrierOf } from '../../../src/calls/lines/telnyx.ts';
+import { callsModule } from '../../../src/calls/module.ts';
+import { FakeClock } from '../../support/fake-clock.ts';
 import { finds, plays, says } from '../../kept/talk.ts';
 import { app as accountsApp } from '../../support/connections-journey.ts';
 import { startFixtureWeb } from '../../support/fixture-web.ts';
@@ -42,25 +42,35 @@ export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = 
   // The test service can enforce a deadline at pickup without the daemon's clock or a hangup request.
   const carrierClock = new FakeClock();
   const d = await wholeDaemon(t, talk, {
-    web, rules: mayConnect, calls: { port },
-    swap: (m) => m.name !== 'calls' ? m : callsModule({
-      isOpen: true, answering: true, port, ca: web.ca,
-      carrier: (http) => {
-        const carrier = carrierOf(http);
-        if (!timed) return carrier;
-        return {
-          ...carrier, keepsAnswerTime: true,
-          answer(l, id, o) {
-            const c = telnyx.calls.find((item) => item.id === id);
-            if (c !== undefined) carrierClock.setTimer(o.mostSeconds * 1000, () => {
-              c.isOver = true;
-              c.ws?.close();
-            });
-            return carrier.answer(l, id, o);
-          },
-        };
-      },
-    }),
+    web,
+    rules: mayConnect,
+    calls: { port },
+    swap: (m) =>
+      m.name !== 'calls'
+        ? m
+        : callsModule({
+            isOpen: true,
+            answering: true,
+            port,
+            ca: web.ca,
+            carrier: (http) => {
+              const carrier = carrierOf(http);
+              if (!timed) return carrier;
+              return {
+                ...carrier,
+                keepsAnswerTime: true,
+                answer(l, id, o) {
+                  const c = telnyx.calls.find((item) => item.id === id);
+                  if (c !== undefined)
+                    carrierClock.setTimer(o.mostSeconds * 1000, () => {
+                      c.isOver = true;
+                      c.ws?.close();
+                    });
+                  return carrier.answer(l, id, o);
+                },
+              };
+            },
+          }),
   });
   for (const name of ['calls', 'connections'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));

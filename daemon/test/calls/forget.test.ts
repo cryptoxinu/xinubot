@@ -83,7 +83,7 @@ test('forget.promise: with an appointment go its card, its note and its text, an
   const entries = x.calendars.book(sam).entries.filter((e) => !e.gone);
   assert.deepEqual(
     entries.map((e) => e.title),
-    ['Ash Bell: The quokka'],
+    ['Ash Bell: Appointment'],
   );
 });
 

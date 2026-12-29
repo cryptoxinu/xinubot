@@ -77,11 +77,13 @@ export interface Carrier {
   rules: string | null;
   /** That it ends a call which it has dialled at the time that was given with the order, whether or not we live. */
   keepsTime: boolean;
+  /** The service enforces mostSeconds on answer, even if we disappear immediately. */
+  keepsAnswerTime: boolean;
   facts(l: Lent): Promise<CarrierFacts>;
   lookUp(l: Lent, number: string): Promise<NumberFacts>;
   dial(l: Lent, o: DialTo & { from: string; meets: Meets }): Promise<{ id: string }>;
   /** False: whoever called has gone. */
-  answer(l: Lent, id: string, o: { command: string; meets: Meets }): Promise<boolean>;
+  answer(l: Lent, id: string, o: { command: string; meets: Meets; mostSeconds: number }): Promise<boolean>;
   hangUp(l: Lent, id: string): Promise<void>;
   press(l: Lent, id: string, o: { command: string; keys: string }): Promise<void>;
   isAlive(l: Lent, id: string): Promise<boolean>;

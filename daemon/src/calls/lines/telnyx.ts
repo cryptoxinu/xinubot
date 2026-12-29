@@ -76,6 +76,8 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
 
   return {
     ...{ id: 'telnyx', name: 'Telnyx', model: 'call-control', keepsTime: true },
+    // Call Control supports time_limit_secs on Dial. Answer has no documented equivalent.
+    keepsAnswerTime: false,
     rules:
       'Telnyx forbids calls in which a made voice leads anybody to believe that a person is speaking, and it can close the account for that and take the number back.',
 

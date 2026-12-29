@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { callsModule } from '../../../src/calls/module.ts';
 import type { TestContext } from 'node:test';
 import type { AnsweringSheet, CallCard, Json, JsonObject } from '@xinu/proto';
+import { callsModule } from '../../../src/calls/module.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { finds, plays, says } from '../../kept/talk.ts';
 import { FakeCalendars } from '../../support/fake-calendar/index.ts';
@@ -52,8 +52,10 @@ export async function desk(t: TestContext): Promise<Desk> {
   line.way = 'stays';
   const talk = plays({ [LOOKS]: [finds('contacts', 'search', { query: 'vale' }), says('Found.')] });
   const d = await wholeDaemon(t, talk, {
-    web, phone: line.phone, rules: mayConnect,
-    swap: (m) => m.name === 'calls' ? callsModule({ phone: line.phone, answering: true }) : m,
+    web,
+    phone: line.phone,
+    rules: mayConnect,
+    swap: (m) => (m.name === 'calls' ? callsModule({ phone: line.phone, answering: true }) : m),
   });
   for (const name of ['calls', 'connections', 'calendar-contacts'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));

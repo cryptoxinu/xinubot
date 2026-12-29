@@ -165,8 +165,10 @@ test('lines.owner_media: losing only the owner sound ends that leg and leaves ro
   first.ws?.terminate();
   await until('the bot resumes', () => owner(x) === null);
   await d.phone.answer(cardId(x), { kind: 'take' });
-  await until('the first leg ends and the next rings', () => first.actions.includes('hangup') && telnyx.newest() !== first)
-    .catch(() => assert.fail('the lost leg still occupies the phone'));
+  await until(
+    'the first leg ends and the next rings',
+    () => first.actions.includes('hangup') && telnyx.newest() !== first,
+  );
   await telnyx.picksUp(telnyx.newest());
   await isPlayed(() => telnyx.newest());
   telnyx.presses(telnyx.newest(), '1');

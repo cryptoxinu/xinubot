@@ -72,7 +72,7 @@ test('caller.two_at_once: two callers want the same time, and one of them has it
     [one, two].every((c) => has(c, /That's set/) || has(c, /gone, sorry/)),
   );
   assert.equal([one, two].filter((c) => has(c, /That's set/)).length, 1);
-  assert.equal(book.entries.filter((e) => /A visit/.test(e.title) && !e.gone).length, 1);
+  assert.equal(book.entries.filter((e) => /: Appointment$/.test(e.title) && !e.gone).length, 1);
 });
 
 test('caller.gone_before: they hang up before they hear that it is set, and the owner reads that', async (t) => {
@@ -89,8 +89,11 @@ test('caller.gone_before: they hang up before they hear that it is set, and the 
   x.line.now().isOver = true;
   const body = await x.over();
   assert.equal(body.promises?.[0]?.state, 'made');
-  assert.deepEqual(body.left, ['Nobody can say whether they heard it: A visit']);
-  assert.match(notes(x.d)[0] ?? '', /Still open: Nobody can say whether they heard it: A visit/);
+  const date = body.promises?.[0]?.what.slice('Appointment: '.length) ?? '';
+  assert.ok(date.length > 0);
+  const doubt = `Nobody can say whether they heard it: All right, ${date}. That's set.`;
+  assert.deepEqual(body.left, [doubt]);
+  assert.ok(notes(x.d)[0]?.includes(`Still open: ${doubt}`));
 });
 
 test('caller.said_again: they talk into the words that it is set, and hear them with the next ones', async (t) => {

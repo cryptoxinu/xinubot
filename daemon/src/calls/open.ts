@@ -4,4 +4,7 @@
  * (R-697), so it waits for what only they can give: the account at the service, a number, and the sum of a month that they
  * sign. The first real calls go to their own telephone.
  */
-export const CALLS: { readonly open: boolean } = { open: false };
+export const CALLS: { readonly open: boolean; readonly answering: boolean } = {
+  open: false,
+  answering: false,
+};

@@ -61,9 +61,10 @@ export class CallsPage {
     const { keepText, takes, opening, voice } = chosenOf(r);
     const [line, answering] = [lastSheet(r, 'line'), lastSheet(r, 'answering')];
     const isOn = phone !== null && line?.state === 'on';
+    const canAnswer = isOn && this.#p.canAnswer;
     const [me, asked] = [provedCallback(r), askedCallback(r, now)];
     return {
-      ...{ canCall: isOn, canAnswer: isOn, keepsText: keepText, takes, opening, voice },
+      ...{ canCall: isOn, canAnswer, keepsText: keepText, takes, opening, voice },
       ...{ lines: phone?.line.accounts(r) ?? [], voices: phone?.voice.ready(r) ?? [] },
       ...(line === null || line.state === 'offered'
         ? {}
@@ -73,12 +74,12 @@ export class CallsPage {
               ...(line.problem === null ? {} : { problem: line.problem }),
             },
           }),
-      answers: isOn && answeringOn(r) !== null,
-      ...(answering === null ? {} : { sheet: answering.sheet }),
+      answers: canAnswer && answeringOn(r) !== null,
+      ...(!canAnswer || answering === null ? {} : { sheet: answering.sheet }),
       ...(me === null ? {} : { name: me.name, number: me.number }),
       ...(asked === null ? {} : { asked: asked.number }),
       ...(this.#problem === null ? {} : { problem: this.#problem.slice(0, 300) }),
-      ...{ calendars: phone === null ? [] : this.#calendars(r), spentMicro: spentInMonth(r, now).all },
+      ...{ calendars: !this.#p.canAnswer ? [] : this.#calendars(r), spentMicro: spentInMonth(r, now).all },
     };
   }
 

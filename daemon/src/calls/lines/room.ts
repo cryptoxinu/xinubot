@@ -2,6 +2,7 @@ import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import type { LineNews, LineSound, VoiceUsed } from '../line.ts';
 import { FIRST, UNHEARD } from '../line.ts';
+import { isMenu } from '../talk/hears.ts';
 import type { Mouth, Used } from '../voices/mouth.ts';
 import type { Ear, EarOrder, Spoken } from '../voices/port.ts';
 import type { Media } from './carrier.ts';
@@ -119,6 +120,9 @@ class Side {
       then();
     });
   }
+  get isPending(): boolean {
+    return this.pauses.isOpen || this.#open.length > 0;
+  }
   #begins(): void {
     const { key, isEarly } = this.#o;
     this.#open.push({
@@ -154,6 +158,7 @@ class Side {
     if (!this.#open.includes(s)) return;
     this.#closes(s);
     if (s.text !== '' || isHeard) this.#tells(s, { text: s.text === '' ? UNHEARD : s.text, broken: true });
+    else this.#o.paused();
     if (this.#open.length === 0) this.#whole?.();
   }
   #tells({ key, at, early }: Sentence, o: { text: string; whole?: boolean; broken?: true }): void {
@@ -319,6 +324,11 @@ export class Room {
   /** The owner wants nothing of it kept. It only waits for its end now. */
   forget(): void {
     this.#isForgotten = true;
+    this.#stop.abort();
+    this.#p.mouth.close();
+    this.#greeting?.cancel();
+    this.#waitsForGreeting = false;
+    this.#speaking = null;
     this.#news.length = 0;
     this.#held = null;
     this.#botSound = new Uint8Array();
@@ -363,12 +373,10 @@ export class Room {
     if (isBack) return;
     if (!this.#o.greets) return this.#begins();
     this.#waitsForGreeting = true;
-    this.#greeting = this.#p.clock.setTimer(GREETS_MS, () => {
-      if (!side.pauses.isOpen) this.#begins();
-    });
+    this.#greeting = this.#p.clock.setTimer(GREETS_MS, () => this.#greeted());
   }
   #greeted(): void {
-    if (this.#waitsForGreeting) this.#begins();
+    if (this.#waitsForGreeting && this.#them?.side.isPending === false) this.#begins();
   }
   #begins(): void {
     this.#waitsForGreeting = false;
@@ -384,6 +392,12 @@ export class Room {
   #heard(news: News): void {
     if (this.#isMusic) this.#music(false);
     this.#tell(news);
+    if (!this.#waitsForGreeting || news.is !== 'heard' || !news.whole) return;
+    // A pause ends the audio. Only the final words tell whether a menu or a person answered.
+    if (news.broken !== true && isMenu(news.text)) {
+      this.#waitsForGreeting = false;
+      this.#greeting?.cancel();
+    } else this.#greeted();
   }
   #theySay(pcm: Uint8Array): void {
     const them = this.#them;
@@ -415,7 +429,7 @@ export class Room {
     return this.#p.mouth.turn(asks, AbortSignal.any([signal, this.#stop.signal]));
   }
   hold(spoken: Spoken): void {
-    this.#held = spoken;
+    if (!this.#isForgotten) this.#held = spoken;
   }
   reads(text: string): Promise<Spoken> {
     return this.#p.mouth.reads(text, this.#stop.signal);
@@ -425,7 +439,7 @@ export class Room {
     this.#held = null;
     const { sound } = held !== null && held.words === text ? held : await this.reads(text);
     const them = this.#them;
-    if (them === null || this.isOver) throw new Error('nobody is on the line');
+    if (them === null || this.isOver || this.#isForgotten) throw new Error('nobody is on the line');
     // The owner has come while it was read out.
     if (this.#isOwnerOn) return this.#tell({ is: 'spoken', key, text: '', cut: true });
     this.#speaking = { key, text, ms: msOf(sound.length), at: this.#p.clock.now(), isCut: false };
@@ -464,9 +478,14 @@ export class Room {
   get #isOwnerOn(): boolean {
     return this.#speaker !== null || this.#phone?.isOn === true;
   }
+  /** The service charges from pickup, even when a machine answers and no key is pressed. */
+  ownerConnected(): void {
+    if (!this.isOver) this.#tell({ is: 'owner_connected' });
+  }
   /** Their telephone is there. It takes the call over once they press a key: a machine that answers for them does not. */
-  ownerJoins(media: Media, asks: string): void {
+  ownerJoins(media: Media, asks: string, lost?: () => void): void {
     if (this.isOver) return;
+    this.ownerConnected();
     const side = this.#ownerSide();
     const phone = { media, side, isOn: false, asks: new AbortController() };
     this.#phone = phone;
@@ -488,7 +507,11 @@ export class Room {
     media.onSound((pcm) => {
       if (phone.isOn && this.#phone === phone) this.#ownerSays(pcm, side, null);
     });
-    media.onEnd(() => this.ownerLeaves(phone.media));
+    media.onEnd(() => {
+      if (this.#phone !== phone) return;
+      if (lost === undefined) this.ownerLeaves(phone.media);
+      else lost();
+    });
   }
   ownerLeaves(media?: Media): void {
     const phone = this.#phone;

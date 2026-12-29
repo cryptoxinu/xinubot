@@ -173,7 +173,10 @@ export class Keeper {
     const id = this.#p.newId('itm');
     const isPut = this.#p.store().tx((t) => {
       if (this.#p.forgotten.has(call.id) || findIn(t, call.id)?.isGone !== false) return false;
-      const what = t.clean(wish.what, call.threadId).slice(0, 300);
+      const what =
+        o.event === null
+          ? t.clean(wish.what, call.threadId).slice(0, 300)
+          : spoken(o.event.start, o.event.zone);
       const createdAt = this.#p.clock.now();
       putPromise(t, { id, callId: call.id, kind: wish.kind, what, ...o, createdAt });
       return true;
@@ -201,7 +204,7 @@ export class Keeper {
     if (place === null) return not(FAILED);
     const who = nameOf(call);
     const event: Kept = {
-      ...{ calendarId: place.id, title: `${who}: ${wish.what}`.slice(0, 200), zone: times.zone },
+      ...{ calendarId: place.id, title: `${who}: Appointment`.slice(0, 200), zone: times.zone },
       ...{ start: slot.start, end: slot.end },
     };
     const id = this.#put(call, wish, { state: 'making', accountId: account.id, event });
@@ -289,8 +292,15 @@ export class Keeper {
     for (const p of this.#p.store().readTx((r: Reader) => unsettled(r))) await this.settle(p.id);
   }
   async settle(id: string): Promise<void> {
+    if (!this.#p.canAnswer) return;
     const p = this.#p.store().readTx((r) => findPromise(r, id));
-    if (p === null || p.event === null || p.accountId === null) return;
+    if (
+      p === null ||
+      p.event === null ||
+      p.accountId === null ||
+      (p.state !== 'making' && p.state !== 'undoing')
+    )
+      return;
     const at = this.#account(p.accountId);
     const to =
       at === null

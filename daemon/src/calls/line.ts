@@ -97,6 +97,8 @@ export type LineNews = { n: number; at: number } & (
   | { is: 'tone' }
   /** The telephone of the owner is on the line, or not any more. */
   | { is: 'owner'; on: boolean }
+  /** The owner's telephone was answered. A key is still needed to speak. */
+  | { is: 'owner_connected' }
 );
 
 /** Somebody calls the number of the bot, and it rings there. */
@@ -142,6 +144,8 @@ export class NotTaken extends Error {}
  * connects it with a sheet of its own (R-697).
  */
 export interface PhoneLine {
+  /** An incoming call can end at the signed deadline without any further order from us. */
+  readonly canAnswer: boolean;
   /** Its accounts that are connected here. One of them can be put on a sheet. */
   accounts(r: Reader): { accountId: string; label: string }[];
   /** Of the account that is signed for, or of this one, before anybody signs. */

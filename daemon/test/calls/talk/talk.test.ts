@@ -91,7 +91,10 @@ test('talk.unsigned: what is not on the sheet is not said, and after a second tr
   assert.ok(!x.line.now().said.some((s) => s.includes('Nine works')));
   assert.equal(x.line.thoughts.length, 2);
   assert.match(x.line.thoughts[1]?.not ?? '', /not on the sheet/);
-  assert.deepEqual([body.agreed, body.left], [undefined, ['They said: We only have nine.']]);
+  assert.deepEqual(
+    [body.agreed, body.left],
+    [undefined, ['Get back to them. They said: We only have nine.']],
+  );
 });
 
 test('talk.yes_cut: a yes that they did not hear to its end is not agreed, and the owner reads that nobody can say', async (t) => {
@@ -610,12 +613,25 @@ test('talk.closed_at_the_dial: the account is closed right after the signature, 
 test('talk.fragment: a broken sentence is not a menu or an answer', async (t) => {
   const x = await talking(t);
   x.line.thinks = () => ({ keys: '2' });
-  x.line.tells({ is: 'heard', who: 'them', key: 'm', text: 'For tables, press two', whole: true, broken: true });
-  await until('it asks again or tries to act', () => x.line.now().said.length > 1 || x.line.thoughts.length > 0);
+  x.line.tells({
+    is: 'heard',
+    who: 'them',
+    key: 'm',
+    text: 'For tables, press two',
+    whole: true,
+    broken: true,
+  });
+  await until(
+    'it asks again or tries to act',
+    () => x.line.now().said.length > 1 || x.line.thoughts.length > 0,
+  );
   assert.equal(x.line.thoughts.length, 0);
   assert.match(x.line.now().said.at(-1) ?? '', /didn't catch that/);
   assert.deepEqual(x.line.now().pressed, []);
   assert.equal((await x.text()).lines.find((l) => l.who === 'them')?.state, 'cut');
+  x.line.they('How can I help?');
+  await until('a complete sentence is heard', () => x.line.thoughts.length > 0);
+  assert.ok(!x.line.thoughts[0]?.lines.some((l) => l.text.includes('press two')));
 });
 
 test('talk.key_failed: a rejected menu press never reads as successful', async (t) => {
@@ -623,7 +639,10 @@ test('talk.key_failed: a rejected menu press never reads as successful', async (
   x.line.phone.line.press = () => Promise.reject(new Error('not sent'));
   x.line.thinks = () => ({ keys: '2' });
   x.line.they('For tables, press two.');
-  await until('a note about the key', () => x.d.rows("SELECT 1 FROM call_lines_now WHERE who = 'note'").length > 0);
+  await until(
+    'a note about the key',
+    () => x.d.rows("SELECT 1 FROM call_lines_now WHERE who = 'note'").length > 0,
+  );
   const lines = await x.lines();
   assert.ok(!lines.includes('note: Pressed 2'));
   assert.ok(lines.some((s) => /could not confirm.*2/i.test(s)));

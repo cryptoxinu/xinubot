@@ -43,9 +43,10 @@ export class Mouth {
   }
 
   async turn(text: string, signal: AbortSignal): Promise<Spoken> {
+    if (this.#isClosed) throw new Error('the call is over');
     const one = await this.#next();
     this.#prepare();
-    if (signal.aborted) {
+    if (this.#isClosed || signal.aborted) {
       one.close();
       throw new Error('it was stopped');
     }
@@ -53,6 +54,7 @@ export class Mouth {
   }
   /** These very words, or an error: other words than those are never given out. */
   reads(text: string, signal: AbortSignal): Promise<Spoken> {
+    if (this.#isClosed) return Promise.reject(new Error('the call is over'));
     const known = this.#read.get(text);
     if (known !== undefined) return known;
     const work = this.#readNow(text, signal);
@@ -87,6 +89,7 @@ export class Mouth {
   }
   close(): void {
     this.#isClosed = true;
+    this.#read.clear();
     const ahead = this.#ahead;
     this.#ahead = null;
     void ahead?.turn.then(

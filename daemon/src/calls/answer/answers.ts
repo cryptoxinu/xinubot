@@ -113,6 +113,7 @@ export class Answers implements AnsweredCalls {
 
   async offer(w: AnsweringWish): Promise<AnsweringSheet> {
     const p = this.#p;
+    if (!p.canAnswer) return late('answering is not available on this line');
     if (w.monthMicro <= 0) return wrong('say how much answering may cost in a month');
     const { appointments: times } = w;
     if (times !== undefined) requireTimes(times);
@@ -137,6 +138,7 @@ export class Answers implements AnsweredCalls {
   }
   sign(t: Tx, authority: OwnerSigned, c: CallContext): void {
     const { signed } = c;
+    if (!this.#p.canAnswer) return late('answering is not available on this line');
     if (signed?.kind !== 'answering') return wrong('this is no signature for answering');
     const line = lineOn(t);
     if (line === null || line.service.accountId !== signed.sheet.service.accountId)
@@ -154,6 +156,8 @@ export class Answers implements AnsweredCalls {
   }
   start(): void {
     for (const c of this.#p.store().readTx(insUnderWay)) this.#go(c.id, (live) => this.#resume(c, live));
+    // Still close any call left by a previous build. Do no new work on the calendar or line.
+    if (!this.#p.canAnswer) return;
     void this.#o.keeper.settleAll().catch((e: unknown) => this.#p.log().error('calls.promise', e));
     this.#listening = this.#listen();
   }
@@ -524,6 +528,7 @@ export class Answers implements AnsweredCalls {
         });
         return;
       case 'undo': {
+        if (!p.canAnswer) return late('answering is not available on this line');
         const is = this.#o.keeper.undo(t, id, a.promise);
         if (is === 'none') return late('this cannot be taken back any more');
         drawIn(p, t, c);

@@ -113,7 +113,11 @@ export class Exchange implements Phone {
         if (leg === undefined) return false;
         if (leg.is !== 'owner') leg.room.joins(media);
         // One that was let go is being hung up, and nobody hears it any more.
-        else if (this.#byCall.get(leg.room.callId)?.owner?.id === id) leg.room.ownerJoins(media, ASKS_OWNER);
+        else if (this.#byCall.get(leg.room.callId)?.owner?.id === id)
+          leg.room.ownerJoins(media, ASKS_OWNER, () => {
+            if (this.#legs.get(id) === leg && this.#byCall.get(leg.room.callId)?.owner?.id === id)
+              this.#ownerGoes(leg.room);
+          });
         return true;
       },
     });
@@ -153,7 +157,12 @@ export class Exchange implements Phone {
     const leg = this.#legs.get(news.call);
     switch (news.is) {
       case 'rings':
-        if (news.to !== this.#p.signed()?.number || this.#ringing.has(news.call)) return;
+        if (
+          !this.#p.carrier.keepsAnswerTime ||
+          news.to !== this.#p.signed()?.number ||
+          this.#ringing.has(news.call)
+        )
+          return;
         this.#ringing.set(news.call, { id: news.call, number: news.from, at: this.#p.clock.now() });
         return this.#wake();
       case 'answered':
@@ -162,6 +171,7 @@ export class Exchange implements Phone {
           return this.#strange(news.call);
         }
         if (leg.is !== 'owner') leg.room.answered();
+        else if (this.#byCall.get(leg.room.callId)?.owner?.id === news.call) leg.room.ownerConnected();
         return;
       case 'tone':
         if (leg?.is === 'call') leg.room.tone();
@@ -344,6 +354,7 @@ export class Exchange implements Phone {
   #line(): PhoneLine {
     const { carrier, loans } = this.#p;
     return {
+      canAnswer: carrier.keepsAnswerTime,
       accounts: (r) =>
         working(r, carrier.id).map((a) => ({ accountId: a.id, label: a.label || carrier.name })),
       service: async (signal, accountId) => {
@@ -359,7 +370,7 @@ export class Exchange implements Phone {
           ...{ accountId: id, generation, provider: carrier.id, model: carrier.model },
           // Each minute has one price, so the time is a limit for the money too.
           ...{ keepsTime: carrier.keepsTime, keepsPrice: carrier.keepsTime, recording: 'off' },
-          ...{ handsOver: true, answers: true, rules: carrier.rules, numbers },
+          ...{ handsOver: true, answers: carrier.keepsAnswerTime, rules: carrier.rules, numbers },
         };
         return facts;
       },
@@ -502,7 +513,7 @@ export class Exchange implements Phone {
     return [...this.#ringing.values()].map(({ id, number }) => ({ id, number }));
   }
   async #take(id: string, o: TakeOrder): Promise<'taken' | 'gone'> {
-    if (!this.#ringing.delete(id)) return 'gone';
+    if (!this.#ringing.delete(id) || !this.#p.carrier.keepsAnswerTime) return 'gone';
     const meets = this.#meets(this.#mustBeSigned().accountId);
     const room = await this.#room({
       ...{ callId: o.actionId, first: o.greeting, greets: false, mostSeconds: o.mostSeconds },
@@ -524,7 +535,7 @@ export class Exchange implements Phone {
     // Its end is set before it is answered: when the word of that is lost, it is hung up at its time all the same.
     this.#joined(id, { is: 'call', room }, o.mostSeconds);
     try {
-      const answers = { command: o.actionId, meets };
+      const answers = { command: o.actionId, meets, mostSeconds: o.mostSeconds };
       const isUp = await this.#lend(
         async (l) => o.isWanted() && (await this.#p.carrier.answer(l, id, answers)),
       );

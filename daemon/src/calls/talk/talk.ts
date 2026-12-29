@@ -236,7 +236,7 @@ export class Talk {
   }
   result(): TalkEnd {
     const now = this.#p.clock.now();
-    const open = this.#ownerFrom === null ? 0 : Math.ceil((now - this.#ownerFrom) / 1000);
+    const open = this.#ownerFrom === null ? 0 : Math.max(0, Math.ceil((now - this.#ownerFrom) / 1000));
     return { ...this.#end, ownerSeconds: this.#end.ownerSeconds + open };
   }
 
@@ -333,14 +333,16 @@ export class Talk {
     }
   }
   /** One order to the line after the other. One that fails changes nothing for those after it. */
-  #send(fn: () => Promise<void>, failed?: () => void): void {
+  #send(fn: () => Promise<void>, failed?: () => void, done?: () => void): void {
     this.#sends = this.#sends.then(async () => {
       try {
         await asked(this.#p.clock, fn, { ms: SAY_MS });
       } catch (e) {
         this.#p.log().info('calls.line', { why: e instanceof Error ? e.name : 'failed' });
         failed?.();
+        return;
       }
+      done?.();
     });
   }
   #row(): TalkRow | null {
@@ -383,7 +385,7 @@ export class Talk {
   #one(x: LineNews): void {
     switch (x.is) {
       case 'heard':
-        if (x.who === 'them') this.#hear(x.text, x.whole, x.early === true);
+        if (x.who === 'them') this.#hear(x.broken === true ? UNHEARD : x.text, x.whole, x.early === true);
         return;
       case 'begins':
         this.#isBegun = true;
@@ -404,14 +406,22 @@ export class Talk {
       case 'tone':
         this.#voicemail = this.#voicemail === 'left' ? 'left' : 'greets';
         return this.#leaveMessage();
-      case 'owner':
-        if (x.on) return this.#phoneIsOn();
-        this.#phoneLeft();
+      case 'owner_connected':
+        this.#ownerFrom ??= x.at;
+        return;
+      case 'owner': {
+        if (x.on) {
+          this.#ownerFrom ??= x.at;
+          return this.#phoneIsOn();
+        }
+        const connected = this.#ownerFrom !== null;
+        this.#phoneLeft(x.at);
         if (this.#mode === 'bot') {
-          if (this.#rings === 0) this.#notAnswered('Your telephone was not answered');
+          if (connected || this.#rings === 0) this.#notAnswered('Your telephone was not answered');
         } else if (this.#app === null) this.#botGoesOn(true);
         else this.#set({ by: 'app' });
         return;
+      }
     }
   }
 
@@ -430,7 +440,7 @@ export class Talk {
     if (this.#o.way === 'out' && isWhole && hears.isFull(text)) return this.#isFull();
     if (this.#isEnding) return;
     if (this.#o.way === 'out' && isWhole && !this.#end.wantsNoCalls && this.#isElsewhere(text)) return;
-    if (hears.isVoicemail(text) && this.#o.way === 'out') return this.#isMachine(isWhole);
+    if (isWhole && hears.isVoicemail(text) && this.#o.way === 'out') return this.#isMachine();
     if (this.#voicemail !== 'no') return;
     if (hears.isNod(text) && this.#speaking !== null) return;
     const isMenu = this.#o.way === 'out' && isWhole && hears.isMenu(text);
@@ -444,8 +454,8 @@ export class Talk {
     this.#thinking = null;
     if (!isWhole) return;
     this.#turn += 1;
-    this.#heard.push(text);
-    this.#heardMenu ||= isMenu;
+    if (text !== UNHEARD) this.#heard.push(text);
+    this.#heardMenu = isMenu;
     if (isMenu && !this.#hasTalked) this.#owesFirst = true;
     this.#patience = hears.asksToWait(text);
     this.#hasTalked ||= !isMenu && !this.#patience;
@@ -551,7 +561,7 @@ export class Talk {
     this.#say(words.WRONG_NUMBER, { ends: true });
     return true;
   }
-  #isMachine(isWhole: boolean): void {
+  #isMachine(): void {
     this.#end.isMachine = true;
     if (this.#voicemail === 'left') return;
     this.#voicemail = 'greets';
@@ -559,7 +569,7 @@ export class Talk {
     this.#thinking?.abort();
     this.#thinking = null;
     // Some give no tone that can be heard.
-    if (isWhole) this.#timer('tone', TONE_MS, () => this.#leaveMessage());
+    this.#timer('tone', TONE_MS, () => this.#leaveMessage());
   }
   #leaveMessage(): void {
     if (this.#o.way !== 'out' || this.#voicemail === 'left' || this.#mode === 'owner') return;
@@ -615,11 +625,9 @@ export class Talk {
     return {
       ...{ actionId: this.#o.callId, brief: this.#o.brief(), whispers: [...this.#whispers] },
       lines: lines.flatMap(({ who, text, state }) => {
-        if (who === 'note' || text === '') return [];
+        if (who === 'note' || text === '' || (who !== 'bot' && state !== 'said')) return [];
         if (state !== 'cut') return [{ who, text }];
-        return [
-          { who, text: `${text} (${who === 'bot' ? 'they did not hear the rest' : 'not heard to its end'})` },
-        ];
+        return [{ who, text: `${text} (they did not hear the rest)` }];
       }),
       ...(not === undefined ? {} : { not }),
       ...(this.#fillers > 0 ? { isLate: true as const } : {}),
@@ -651,7 +659,6 @@ export class Talk {
       return isSecond ? this.#giveUp(reply) : this.#think(why);
     }
     if (reply.promise !== undefined && this.#o.keep !== undefined) {
-      const { what } = reply.promise;
       const [n, turn] = [this.#n, this.#turn];
       const became = await this.#o.keep(reply.promise).catch((): Became => ({
         is: 'not',
@@ -660,7 +667,7 @@ export class Talk {
       const says = became.is === 'kept' ? became.says : undefined;
       if (says !== undefined) {
         this.#hasSet = true;
-        const sets = { agreed: [], doubts: [unheard(what)], again: says };
+        const sets = { agreed: [], doubts: [unheard(says)], again: says };
         this.#untold = { says, sets };
         this.#settle([], sets.doubts);
       }
@@ -669,7 +676,7 @@ export class Talk {
       if (n !== this.#n || turn !== this.#turn) {
         // What was done stays done, and whoever thinks next has to know it.
         if (says !== undefined)
-          this.#whispers.push(`Done already, and it is said for you with your next words: ${what}`);
+          this.#whispers.push(`Done already, and it is said for you with your next words: ${says}`);
         return;
       }
       if (became.is === 'not') return isSecond ? this.#giveUp(reply) : this.#think(became.why);
@@ -693,7 +700,14 @@ export class Talk {
   }
   #giveUp(reply?: Reply): void {
     const topic = this.#heard.at(-1);
-    this.#settle([], [...(reply?.left ?? []), ...(topic === undefined ? [] : [`They said: ${topic}`])]);
+    // On an outgoing call the callback already includes their last words.
+    this.#settle(
+      [],
+      [
+        ...(reply?.left ?? []),
+        ...(topic === undefined || this.#o.way === 'out' ? [] : [`They said: ${topic}`]),
+      ],
+    );
     this.#passes();
   }
   /** Nothing better may be said. A caller is owed what these words promise. */
@@ -703,9 +717,14 @@ export class Talk {
   }
   /** Written down before anybody waits for it, and once for each call. */
   #owes(kind: 'message' | 'call_back' | null, text = this.#last): string | null {
-    if (kind === null || this.#o.way !== 'in') return null;
+    if (kind === null) return null;
     const said = text === '' ? '' : ` They said: ${text}`;
     const what = kind === 'message' ? text : `Get back to them.${said}`;
+    if (this.#o.way === 'out') {
+      // The business has no incoming-call promise card. The owner sees it with the other open matters.
+      if (kind === 'call_back') this.#settle([], [what]);
+      return null;
+    }
     return what === '' ? null : (this.#o.owes?.({ kind, what: what.slice(0, 300) }) ?? null);
   }
   /** The words of an emergency are with the owner whatever becomes of the call. */
@@ -753,8 +772,11 @@ export class Talk {
     // Whoever it leads to may take a while.
     this.#patience = true;
     const key = this.#key();
-    this.#write(key, 'note', `Pressed ${keys}`, 'said');
-    this.#send(() => this.#phone.line.press(this.#o.serviceId, { key, keys }));
+    this.#send(
+      () => this.#phone.line.press(this.#o.serviceId, { key, keys }),
+      () => this.#write(key, 'note', `Could not confirm the menu key ${keys}`, 'said'),
+      () => this.#write(key, 'note', `Pressed ${keys}`, 'said'),
+    );
   }
 
   #key(): string {
@@ -812,7 +834,8 @@ export class Talk {
       this.#asked = asks;
       this.#settle([], [asks]);
     }
-    this.#owed = this.#owes(need === 'urgent' ? 'message' : 'call_back') ?? this.#owed;
+    if (this.#o.way === 'in')
+      this.#owed = this.#owes(need === 'urgent' ? 'message' : 'call_back') ?? this.#owed;
     this.#needs = need;
     this.#set({ needs: need, needsUntil: this.#p.clock.now() + OWNER_MS });
     this.#say(words.HOLD);
@@ -856,7 +879,6 @@ export class Talk {
     this.#thinking = null;
     this.#clear('needs', 'silence', 'filler', 'tone');
     if (this.#speaking !== null) this.#hush();
-    if (by === 'phone') this.#ownerFrom ??= this.#p.clock.now();
     this.#set({ owner: 'on', by, needs: null, needsUntil: null });
     if (isNew) this.#write(this.#key(), 'note', 'You took over', 'said');
   }
@@ -867,9 +889,9 @@ export class Talk {
     [this.#asked, this.#owed] = [null, null];
   }
   /** From here on the second line costs nothing any more. */
-  #phoneLeft(): void {
+  #phoneLeft(at = this.#p.clock.now()): void {
     if (this.#ownerFrom === null) return;
-    this.#end.ownerSeconds += Math.ceil((this.#p.clock.now() - this.#ownerFrom) / 1000);
+    this.#end.ownerSeconds += Math.max(0, Math.ceil((at - this.#ownerFrom) / 1000));
     this.#ownerFrom = null;
   }
   #botGoesOn(isLost: boolean): void {

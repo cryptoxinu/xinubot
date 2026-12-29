@@ -19,6 +19,8 @@ import { openai } from './voices/openai.ts';
 export interface AdapterOptions {
   /** Where the phone service comes in on this Mac. Null: nowhere, so nothing can be called. */
   port: number | null;
+  /** A test can supply a service with its own clock for incoming calls. */
+  carrier?: typeof telnyx;
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
 }
@@ -39,7 +41,7 @@ export function adapters(h: Host, o: AdapterOptions): Adapters {
   const { clock } = h;
   const dialer = () => h.port('guardedDialer');
   const ca = o.ca === undefined ? {} : { ca: o.ca };
-  const carrier = telnyx(new Http({ clock, dialer, ...ca }));
+  const carrier = (o.carrier ?? telnyx)(new Http({ clock, dialer, ...ca }));
   const wires = wiresBy(dialer, o.ca);
   const voices = [gemini(wires), openai(wires), grok(wires, clock)];
   registerConnection(lineConnection(clock, carrier));

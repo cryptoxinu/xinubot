@@ -5,6 +5,7 @@ import { plays } from '../kept/talk.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
+import { next as restarted } from '../support/parts-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { CALLER, LOOKS, ZONE, day, desk, notes } from './support/desk.ts';
 import { RATES, mostOf } from './support/office.ts';
@@ -304,8 +305,10 @@ test('answer.saved_time: the card, calendar and note use the saved time alone', 
   const [first = ''] = await x.free();
   const wrong = 'Tuesday at 11:59 PM';
   x.line.thinks = () => ({
-    say: 'Good.', caller: { name: 'Ash Bell' },
-    promise: { kind: 'appointment', what: wrong, slot: 1 }, ends: true,
+    say: 'Good.',
+    caller: { name: 'Ash Bell' },
+    promise: { kind: 'appointment', what: wrong, slot: 1 },
+    ends: true,
   });
   x.line.they('The first one, please.');
   const body = await x.over();
@@ -320,19 +323,24 @@ test('answer.build_off: a signed line still calls but a pending calendar undo st
   x.line.thinks = () => ({});
   await x.rings();
   await x.free();
-  x.line.thinks = () => ({ say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 }, ends: true });
+  x.line.thinks = () => ({
+    say: 'Good.',
+    promise: { kind: 'appointment', what: 'A visit', slot: 1 },
+    ends: true,
+  });
   x.line.they('The first one, please.');
   assert.equal((await x.over()).promises?.[0]?.state, 'made');
   x.d.store.tx((tx) => tx.prepare("UPDATE call_promises SET state = 'undoing'").run([]));
-  await x.d.stop();
-  const d = await wholeDaemon(t, plays({}), {
-    web: x.web, phone: x.line.phone, rules: mayConnect,
-    again: { root: x.d.root, secrets: Object.fromEntries(x.d.mac.secrets) },
-  });
+  const d = await restarted(t, x.d, { web: x.web, phone: x.line.phone, rules: mayConnect });
   assert.equal(await d.host.need('calls'), 'ready');
   await d.waited(60_000);
   const view = await d.phone.call('GET', '/calls');
-  assert.deepEqual(d.rows('SELECT state FROM call_promises').map((r) => r['state']), ['undoing']);
+  assert.deepEqual(
+    d.rows('SELECT state FROM call_promises').map((r) => r['state']),
+    ['undoing'],
+  );
   assert.deepEqual([view['canCall'], view['canAnswer'], view['answers']], [true, false, false]);
-  await assert.rejects(d.phone.change('POST', '/calls/answering/offer', { minutes: 5, monthMicro: 100_000_000 }));
+  await assert.rejects(
+    d.phone.change('POST', '/calls/answering/offer', { minutes: 5, monthMicro: 100_000_000 }),
+  );
 });

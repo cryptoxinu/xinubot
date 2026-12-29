@@ -55,8 +55,9 @@ const without = (part: 'models' | 'web'): never => {
 export function callsModule({
   phone: given,
   isOpen = CALLS.open,
+  answering = CALLS.answering,
   ...way
-}: { phone?: Phone; isOpen?: boolean } & Partial<AdapterOptions> = {}): DaemonModule {
+}: { phone?: Phone; isOpen?: boolean; answering?: boolean } & Partial<AdapterOptions> = {}): DaemonModule {
   let begin = (): void => undefined;
   let end = (): Promise<void> => Promise.resolve();
   return {
@@ -74,6 +75,7 @@ export function callsModule({
         ...{ budget: () => h.port('budget'), prices },
         ...{ ledger: () => h.port('revocationLedger'), fetchPage: () => h.optional('fetchPage') },
         ...{ deltas: () => h.optional('deltas'), followed: () => h.optional('pushStatus')?.look() },
+        canAnswer: answering && phone?.line.canAnswer === true,
         forgotten: new Set(),
       };
       const lines = new Live(p);
