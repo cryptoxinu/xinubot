@@ -13,6 +13,12 @@ const ADA: JsonObject = {
   ...{ slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'Ada reads.\n', reason: 'The owner asked' },
   tools: ['fixture_send'],
 };
+/** Work that a schedule began, in which the owner has said nothing. */
+async function onTime(b: BotsTest, thread = b.thread('work')) {
+  const w = await b.atWork({ thread, source: 'automation', attended: 0 });
+  b.tx((x) => x.prepare("UPDATE messages SET source = 'automation' WHERE run_id = ?").run([w.run.id]));
+  return w;
+}
 const has = (b: BotsTest, slug: string): boolean => b.read((r) => b.port('roster').find(r, slug)) !== null;
 
 test('bot.create_floor', async (t) => {
@@ -215,7 +221,7 @@ test('bot.right_said: what the owner lets a bot do is one sheet with exactly tha
   });
 
   // Nobody has said it in work that a schedule began.
-  const timed = await b.atWork({ words: 'Post may look into my calendar', source: 'automation' });
+  const timed = await onTime(b);
   await assert.rejects(ask(timed, withTool), codeIs('policy_blocked'));
   await timed.end();
   assert.deepEqual(b.proposals('rule'), []);
@@ -238,6 +244,26 @@ test('bot.right_said: what the owner lets a bot do is one sheet with exactly tha
   assert.deepEqual(rights()?.allow, [...allow, 'calendar']);
 });
 
+test('bot.right_said: also while an automation works in that talk, once it has read what the owner said', async (t) => {
+  const b = await botsStart(t);
+  await b.made('post');
+  const path = 'bots/post/BOT.yaml';
+  const now = b.read((r) => b.port('roster').find(r, 'post'))?.rights ?? assert.fail('there is no such bot');
+  const rights = { ...now, allow: [...(now.allow ?? []), 'calendar'] };
+  const newText = withRights(b.text(path) ?? '', { rights, archived: false });
+  const w = await onTime(b);
+  const ask = () => {
+    const args = { bot: 'post', path: 'BOT.yaml', newText, reason: 'You said so' };
+    return b.result(w, 'propose_edit', { ...args, baseCommit: b.commitOf(path) }, { attended: false });
+  };
+  assert.equal(b.say(w.run.threadId, 'Let Post use my calendar'), w.run.id);
+  await assert.rejects(ask(), codeIs('policy_blocked'), 'it has not read it yet');
+  w.ctx.commit((x) => void w.ctx.takeInputs(x));
+  assert.equal(((await ask()).said as { status: string }).status, 'pending');
+  assert.match(b.proposals('rule')[0]?.diff ?? '', /calendar/);
+  await w.end();
+});
+
 test('proposal.said_again: an earlier no does not stand in the way of what the owner says later', async (t) => {
   const b = await botsStart(t);
   await b.made('ada');
@@ -258,7 +284,7 @@ test('proposal.said_again: an earlier no does not stand in the way of what the o
   await assert.rejects(soul(first), codeIs('conflict'));
   await first.end();
   await b.clock.advance(1000);
-  const timed = await b.atWork({ thread, source: 'automation' });
+  const timed = await onTime(b, thread);
   await assert.rejects(soul(timed), codeIs('conflict'));
   await timed.end();
 

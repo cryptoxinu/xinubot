@@ -1,38 +1,89 @@
+import { automationWork } from '../engine/registry.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
-import { isBegunByOwner } from './steps.ts';
 
-/** The newest message of the owner in the work that they began, and the device in their hand that it came from. */
+/** The newest message of the owner that this work has read, and the device in their hand that it came from. */
 export interface OwnersRun {
   threadId: string;
   deviceId: string;
   /** When they said it. */
   at: number;
 }
+/** A message of the owner, and the run that has read it. */
+export interface OwnersMessage extends OwnersRun {
+  messageId: string;
+  runId: string;
+}
 /** Work is passed on a few times at most. */
 const MOST_ABOVE = 20;
 
-/**
- * Whether a message of the owner began this work, by itself or through the bot that passed it on. What they said is not
- * read, so this says who is asking and never that something was ordered: it is enough for what harms nobody and has "Undo",
- * and for showing the owner a sheet. Null for a mail, a page or a schedule that began it. Nothing else asks whose run it is.
- */
-export function ownersRun(r: Reader, runId: string): OwnersRun | null {
+/** This run, and those it came from: the one that it takes up again, and those that passed the work on. */
+function cameFrom(r: Reader, runId: string): string[] {
+  const ids = new Set<string>();
   let run = findRun(r, runId);
-  for (let n = 0; n < MOST_ABOVE && run?.parentId !== undefined; n += 1) run = findRun(r, run.parentId);
-  // One that was taken up again has the message at the run before it.
-  const first = run === null || !run.attended ? null : findRun(r, run.rootId);
-  if (run === null || first === null || !isBegunByOwner(r, first)) return null;
+  for (let n = 0; n < MOST_ABOVE && run !== null; n += 1) {
+    ids.add(run.id).add(run.rootId);
+    run = run.parentId === undefined ? null : findRun(r, run.parentId);
+  }
+  return [...ids];
+}
+
+/**
+ * The messages of the owner that this run has read, or that one it came from had read when it passed the work on. The newest
+ * is the last. One that waits is not among them, so what a run did before it read a message rests on nothing.
+ */
+export const ownersMessages = (r: Reader, runId: string): OwnersMessage[] =>
+  r
+    .prepare(
+      `SELECT m.id, m.run_id, m.thread_id, m.device_id, m.created_at FROM messages m
+       WHERE m.run_id IN (SELECT value FROM json_each(?1)) AND m.role = 'owner' AND m.source = 'owner'
+         AND (m.run_id = ?2 OR m.created_at <= (SELECT created_at FROM runs WHERE id = ?2)) AND m.id NOT IN (${HIDDEN})
+         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND} AND disowned_at IS NULL) ORDER BY m.created_at, m.n`,
+    )
+    .all([JSON.stringify(cameFrom(r, runId)), runId])
+    .map((m) => ({
+      ...{ messageId: String(m['id']), runId: String(m['run_id']), threadId: String(m['thread_id']) },
+      ...{ deviceId: String(m['device_id']), at: Number(m['created_at']) },
+    }));
+
+/**
+ * Whether the owner has a word in this work. Who or what began it does not count: a message goes to the run that is at work
+ * in its talk, also to one that a time began, and there it is an order like any other. What they said is not read, so this is
+ * enough for what harms nobody and has "Undo", and for showing the owner a sheet, and for nothing else. It says nothing of the
+ * run beside them either: `attended` stays what it was. Null where no message of theirs was read, as in work that a mail, a
+ * page or a schedule began and that goes on by itself. Nothing else asks whose run it is.
+ */
+export const ownersRun = (r: Reader, runId: string): OwnersRun | null =>
+  ownersMessages(r, runId).at(-1) ?? null;
+
+/**
+ * What the owner asks for in a talk where an automation is at work goes to that very run, whose list of tools was made for
+ * something else. These do nothing but read a bot's own texts, change its picture with "Undo" and show the owner a sheet.
+ */
+const ALSO_ASKED = new Set(['bot_admin.read', 'bot_admin.propose_edit', 'bot_admin.set_picture']);
+export const isAlsoAsked = (r: Reader, runId: string, tool: string, operation: string): boolean =>
+  ALSO_ASKED.has(`${tool}.${operation}`) && ownersRun(r, runId) !== null;
+
+/**
+ * The same for an automation that is about just this: the version that the owner has signed names this one operation among its
+ * tools, and not the whole tool. The device is the one that signed it.
+ */
+export function signedFor(r: Reader, runId: string, operation: string): OwnersRun | null {
+  const run = findRun(r, runId);
+  const root = run === null ? null : findRun(r, run.rootId);
+  if (run === null || root?.automation === undefined) return null;
+  if (automationWork(r, root)?.tools.includes(operation) !== true) return null;
   const row = r
     .prepare(
-      `SELECT m.device_id, m.created_at FROM messages m WHERE m.run_id IN (?, ?) AND m.role = 'owner'
-         AND m.source = 'owner' AND m.id NOT IN (${HIDDEN})
-         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND} AND disowned_at IS NULL) ORDER BY m.n DESC LIMIT 1`,
+      `SELECT k.device_id FROM automations a JOIN approval_keys k ON k.key_id = a.authority ->> '$.keyId'
+         JOIN devices d ON d.id = k.device_id
+       WHERE a.bot = ? AND a.slug = ? AND a.authority ->> '$.by' = 'signed' AND d.is_owners = 1 AND d.disowned_at IS NULL`,
     )
-    .get([run.id, first.id]);
-  if (row === undefined) return null;
-  return { threadId: run.threadId, deviceId: String(row['device_id']), at: Number(row['created_at']) };
+    .get([root.bot, root.automation]);
+  return row === undefined
+    ? null
+    : { threadId: run.threadId, deviceId: String(row['device_id']), at: run.createdAt };
 }
 
 /** Whether the owner has said something in this work since they refused this proposal. Then their no is not the last word. */
@@ -47,3 +98,12 @@ export function hasSpokenSince(r: Reader, runId: string | undefined, proposalId:
     .get([proposalId]);
   return no !== undefined && at > Number(no['at']);
 }
+
+/** Whether a message that this work has read came by the command line, where nobody can tell the owner from a program. */
+export const isFromCommandLine = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id
+       WHERE m.run_id IN (SELECT value FROM json_each(?)) AND m.role = 'owner' AND d.kind = 'cli' LIMIT 1`,
+    )
+    .get([JSON.stringify(cameFrom(r, runId))]) !== undefined;

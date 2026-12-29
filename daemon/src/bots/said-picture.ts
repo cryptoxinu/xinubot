@@ -3,7 +3,7 @@ import { putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { DrawnPhoto } from '../pictures/desk.ts';
-import { type OwnersRun, ownersRun } from '../policy/owners-run.ts';
+import { type OwnersRun, isFromCommandLine, ownersRun, signedFor } from '../policy/owners-run.ts';
 import type { Clock } from '../ports.ts';
 import { SWEEP_AGE_MS } from '../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -117,23 +117,38 @@ function lineOf({ bot, from }: Wish, isDrawnFace: boolean): string {
   return from === 'made' ? `${name} has a new picture.` : `${name} has your picture now.`;
 }
 
+/** How an automation names this, when the owner signs one that changes a picture. */
+const OPERATION = 'bot_admin.set_picture';
+/** A message of the owner that this work has read, or a signed automation that is about just this. */
+const orderOf = (r: Reader, runId: string): OwnersRun | null =>
+  ownersRun(r, runId) ?? signedFor(r, runId, OPERATION);
+
+/** Nothing changed. `in_app`: they wrote on the command line, where anybody could have, so they do it in the app. */
+export type Unchanged = 'nobody_said' | 'in_app';
+
 /**
- * In work that the owner's own message began, the picture is changed as if they had chosen it on the page of the bot, with
- * one line and "Undo". Null in any other work: nothing changes there, and nobody is asked.
+ * Where the owner has said it, the picture is changed as if they had chosen it on the page of the bot, with one line and
+ * "Undo". In any other work nothing changes, and nobody is asked.
  */
-export async function changeAsSaid(o: SaidPictureParts, w: Wish): Promise<{ commit: string } | null> {
+export async function changeAsSaid(
+  o: SaidPictureParts,
+  w: Wish,
+): Promise<{ commit: string } | { unchanged: Unchanged }> {
   const { store, blobs, clock } = o;
-  const source = store().readTx((r) => {
-    const at = ownersRun(r, w.runId);
-    return at === null ? null : sourceOf(r, o, w, at);
+  const no = (r: Reader): { unchanged: Unchanged } => ({
+    unchanged: isFromCommandLine(r, w.runId) ? 'in_app' : 'nobody_said',
   });
-  if (source === null) return null;
+  const source = store().readTx((r) => {
+    const at = orderOf(r, w.runId);
+    return at === null ? no(r) : sourceOf(r, o, w, at);
+  });
+  if ('unchanged' in source) return source;
   const drawn = 'draw' in source ? await o.draw(source.draw) : null;
   const picture = 'draw' in source ? (drawn?.sha256 ?? null) : source.ready;
   return store().tx((t) => {
     // It took a while, and a device can be gone by then.
-    const at = ownersRun(t, w.runId);
-    if (at === null) return null;
+    const at = orderOf(t, w.runId);
+    if (at === null) return no(t);
     const { deviceId } = at;
     const now = clock.now();
     if (picture !== null) notePreview(t, deviceId, picture, now);

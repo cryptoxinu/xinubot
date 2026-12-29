@@ -118,7 +118,7 @@ test('bot.said_picture: a picture that the bot made in this chat can be its face
   d.script.check();
 });
 
-test('bot.said_picture: work that no message of the owner began changes no picture, and asks nobody', async (t) => {
+test('bot.said_picture: work in which the owner has said nothing changes no picture, and asks nobody', async (t) => {
   const { d, look, lines, drawn, results } = await lab(t, [
     ...[sets(), answers('That is me now.')],
     ...[sets({ remove: true }), answers('Done.')],
@@ -137,11 +137,77 @@ test('bot.said_picture: work that no message of the owner began changes no pictu
   await until('it is over', () => ![undefined, 'queued', 'running'].includes(state() as string | undefined));
   assert.equal(state(), 'nothing_to_do', 'it waits for nobody and has nothing to tell');
   assert.deepEqual(look(), now);
-  assert.match(results(), /no message of the owner began this work/);
+  assert.match(results(), /this work has read no message of the owner/);
   assert.equal(lines().length, 1, 'only of the picture that the owner chose');
   assert.deepEqual(
     d.rows("SELECT kind FROM cards WHERE state = 'open' AND kind IN ('approval', 'question')"),
     [],
   );
+  d.script.check();
+});
+
+/** Work that a time begins, with these tools. It is on, and the owner starts it by hand so that the test need not wait. */
+async function begins(d: Awaited<ReturnType<typeof lab>>['d'], tools: string[]) {
+  assert.equal(await d.host.need('scheduler'), 'ready');
+  const app = automationApp(d.phone);
+  const { ref } = await app.put(automation({ prompt: 'Look at the shop.', why: WHY, tools }));
+  await app.enable(ref);
+  await app.run('shop');
+  const run = () => d.rows("SELECT id, thread_id, state, attended FROM runs WHERE automation = 'shop'")[0];
+  const isOver = (): boolean => !['undefined', 'queued', 'running'].includes(String(run()?.['state']));
+  return { run, over: () => until('it is over', isOver) };
+}
+
+test('bot.said_picture: a photo that the owner sends while an automation works is their order, and not before it is read', async (t) => {
+  const { events } = sets();
+  const { d, look, lines, drawn, results } = await lab(t, [
+    { events: [{ stall_ms: 60_000 }, ...events] },
+    ...[sets(), answers('That is me now.')],
+  ]);
+  // Its version names no tool at all.
+  const { run, over } = await begins(d, []);
+  await until('the model is asked', () => d.script.seen.length === 1);
+  const { bytes, blob } = d.eyes.picture();
+  const read = await d.sends(String(run()?.['thread_id']), 'Use this as your picture', {
+    ...{ bytes, name: 'IMG_1.HEIC' },
+  });
+  assert.equal(read, run()?.['id'], 'it goes to the work that is there');
+  await d.waited(60_000);
+  await over();
+  assert.match(results(), /this work has read no message of the owner/, 'what it did by itself before');
+  assert.deepEqual(look(), { ...drawn, ...withPicture(blob) }, results());
+  assert.equal(lines().length, 1);
+  assert.equal(run()?.['attended'], 0, 'for all else nobody watches it');
+  d.script.check();
+});
+
+test('bot.said_picture: an automation that is signed for just this changes the picture', async (t) => {
+  const { d, look, line, drawn, results } = await lab(t, [
+    ...[sets(), answers('That is me now.')],
+    ...[sets({ remove: true }), answers('Done.')],
+  ]);
+  const { bytes, blob } = d.eyes.picture();
+  await d.shows(await d.thread(), 'Wear this', { bytes, name: 'IMG_1.HEIC' });
+  assert.deepEqual(look(), { ...drawn, ...withPicture(blob) }, results());
+  const { over } = await begins(d, ['bot_admin.set_picture']);
+  await over();
+  assert.deepEqual(look(), drawn, results());
+  assert.match(line().text, /has its drawn face again/);
+  d.script.check();
+});
+
+test('bot.said_picture: from the command line nothing changes, and the bot says where it can be done', async (t) => {
+  const { d, look, lines, drawn, results } = await lab(t, [
+    ...[sets(), answers('That is me now.')],
+    ...[sets({ remove: true }), answers('You can do that in the app.')],
+  ]);
+  const { bytes, blob } = d.eyes.picture();
+  const thread = await d.thread();
+  await d.shows(thread, 'Wear this', { bytes, name: 'IMG_1.HEIC' });
+  d.store.tx((x) => x.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([d.phone.id]));
+  assert.equal(await d.ask(await d.thread(), 'Take your picture away'), 'succeeded');
+  assert.deepEqual(look(), { ...drawn, ...withPicture(blob) });
+  assert.match(results(), /Tell the owner in one line that they can change it in the app/);
+  assert.equal(lines().length, 1);
   d.script.check();
 });

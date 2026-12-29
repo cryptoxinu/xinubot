@@ -15,7 +15,12 @@ import { isBotSlug, isSpace } from '../../bots/names.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
-import { type PictureFrom, type SaidPictureParts, changeAsSaid } from '../../bots/said-picture.ts';
+import {
+  type PictureFrom,
+  type SaidPictureParts,
+  type Unchanged,
+  changeAsSaid,
+} from '../../bots/said-picture.ts';
 import { recipeOf, recipeText } from '../../bots/recipe-export.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/recipe.ts';
 import type { Bot, Roster } from '../../bots/roster.ts';
@@ -432,7 +437,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
-  /** Only in work that the owner's own message began. Anywhere else nothing changes, and nobody is asked. */
+  /** Only where the owner has said it, or signed an automation for it. Anywhere else nothing changes, and nobody is asked. */
   async function setPicture(
     args: { bot?: string; from?: PictureFrom; which?: number; remove?: boolean },
     ctx: ToolContext,
@@ -443,11 +448,8 @@ export function botAdmin(o: BotAdminParts): Tool {
       ...{ from: args.from ?? 'sent', isRemoval: args.remove === true },
       ...(args.which === undefined ? {} : { which: args.which }),
     });
-    if (changed === null)
-      return answer({
-        ...{ status: 'unchanged', bot: bot.slug },
-        note: 'The picture stays here: no message of the owner began this work. Go on, and do not ask them about it',
-      });
+    if ('unchanged' in changed)
+      return answer({ status: 'unchanged', bot: bot.slug, note: UNCHANGED[changed.unchanged] });
     return answer({
       ...{ status: 'changed', bot: bot.slug, commit: changed.commit },
       note: 'The owner sees one line about it, with Undo',
@@ -490,7 +492,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
     localSummary:
       'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {
@@ -541,6 +543,12 @@ export function botAdmin(o: BotAdminParts): Tool {
   };
 }
 
+const UNCHANGED: Record<Unchanged, string> = {
+  nobody_said:
+    'The picture stays: this work has read no message of the owner. Go on, and do not ask them about it',
+  in_app:
+    'The picture stays: this came by the command line. Tell the owner in one line that they can change it in the app, on the page of the bot, or by asking there',
+};
 const SUMMARY: Partial<Record<string, string>> = {
   ...{
     design: 'Working out a new bot with you',
