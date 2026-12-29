@@ -66,11 +66,8 @@ export interface TelegramBackend {
   ): Promise<{ items: TelegramMessage[]; cursor: string; more: boolean }>;
   /** For `newSince`: after everything that is known in this transaction. */
   newest(r: Reader, a: Account): string;
-  /**
-   * What a message says in this transaction. Null: it was deleted or purged, or may not be read now. `gone_words`: only its
-   * words went, because the owner has nothing kept for longer.
-   */
-  now(r: Reader, a: Account, chat: string, id: string): TelegramMessage | 'gone_words' | null;
+  /** What a message says in this transaction. Null: it was deleted or purged, or may not be read now. */
+  now(r: Reader, a: Account, chat: string, id: string): TelegramMessage | null;
   /** Throws `not_found` for a chat that is out of reach. */
   describe(a: Account, chat: string): Promise<ChatFacts>;
   /** Of the connection that is in force: an approval given under another one fits no target of this one. */

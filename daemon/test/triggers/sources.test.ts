@@ -765,7 +765,7 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
   assert.deepEqual([last(), cards(), deliveries()], [['failed', 'not_known'], ['superseded'], 0]);
   assert.deepEqual([lab.pushes.sent, lab.stored('car').failures], [[], 1]);
   assert.equal(lab.notices('automation_failed').length, 1);
-  assert.match(lab.notices('automation_failed').join(), /“On car” is done, but .* was not sent\./);
+  assert.match(lab.notices('automation_failed').join(), /“On car” has run, but .* was not sent\./);
 
   // Neither time nor another process pays for it again, tells of it again or lets it out.
   await lab.b.crash();
