@@ -507,7 +507,7 @@ export class Updates {
     if (now < night.from) return;
     store.tx((t) => {
       if (!isQuiet(t, now) || !this.#mayBegin(t)) return;
-      rows.putNight(t, null, now);
+      // Keep the signed window until handover. A restart during preparation can still honour it.
       this.#say(t, { state: 'checking', version: night.release.version });
       openOf(t).afterCommit.push(() => this.#begin(() => this.#update(night.release, null, night)));
     });
@@ -538,7 +538,7 @@ export class Updates {
   /** The owner has thought better of it. */
   notTonight(t: Tx): void {
     const night = rows.nightIn(t);
-    if (night === null)
+    if (night === null || rows.isUnderWay(rows.stateIn(t)))
       throw new XinuError('not_found', 'no update waits for the night', { reason: 'not_tonight' });
     const now = this.#h.clock.now();
     rows.putNight(t, null, now);
@@ -618,6 +618,7 @@ export class Updates {
       otherwise = 'not_placed';
       FAULT: await faultAt('before_update_verified');
       await helper.call('system.update.verify', { digest: r.sha256 });
+      signal.throwIfAborted();
       this.#h.store.tx((t) => this.#say(t, { state: 'verified', version: r.version }));
       FAULT: await faultAt('after_update_verified');
       // The bots go on during the backup, which may take hours. They stand still for the copy and the change alone.
@@ -625,6 +626,7 @@ export class Updates {
       FAULT: await faultAt('before_update_backed_up');
       await this.#backUp();
       FAULT: await faultAt('after_update_backed_up');
+      signal.throwIfAborted();
       if (night !== null) await this.#quietIn(night);
       otherwise = 'snapshot_failed';
       await this.#still();
@@ -632,21 +634,24 @@ export class Updates {
       FAULT: await faultAt('before_update_copied');
       await this.#away(this.#copy());
       FAULT: await faultAt('after_update_copied');
+      signal.throwIfAborted();
       otherwise = 'not_placed';
       // The copy may take long too. After this it is a matter of a moment.
       stillNight(night, this.#h.clock.now());
       this.#h.store.tx((t) => this.#say(t, { state: 'installing', version: r.version }));
-      files.write({ ...j, step: 'installing' });
       otherwise = 'not_reached';
       await this.#prove(seen.repository, r, checked);
       stillNight(night, this.#h.clock.now());
       otherwise = 'not_placed';
       FAULT: await faultAt('before_update_asked');
+      signal.throwIfAborted();
+      files.write({ ...j, step: 'installing' });
+      if (night !== null) this.#h.store.tx((t) => rows.putNight(t, null, this.#h.clock.now()));
       asked = true;
       await helper.call('system.update.install', { digest: r.sha256 });
       FAULT: await faultAt('after_update_asked');
     } catch (e) {
-      if (signal.aborted && asked) return;
+      if (signal.aborted) return;
       this.#h.log.error('update.stopped', e, { version: r.version });
       // The answer was lost, not the yes: where it stands says Xinu Host.
       if (!(asked && e instanceof XinuError && e.code === 'outcome_unknown'))
@@ -666,9 +671,13 @@ export class Updates {
     const { clock } = this.#h;
     if (night === null || why !== 'not_reached' || clock.now() >= night.until)
       return this.#giveUp(why, version);
+    await this.#resumeNight(night);
+  }
+
+  async #resumeNight(night: Night): Promise<void> {
     await this.#withoutSwitch((t) => {
-      rows.putNight(t, night, clock.now());
-      this.#say(t, { state: 'tonight', version, from: night.from });
+      rows.putNight(t, night, this.#h.clock.now());
+      this.#say(t, { state: 'tonight', version: night.release.version, from: night.from });
     });
     this.#over('and goes on');
   }
@@ -833,6 +842,7 @@ export class Updates {
   async #giveUp(why: Why, version: string): Promise<void> {
     const isByHand = why === 'by_hand';
     await this.#withoutSwitch((t) => {
+      rows.putNight(t, null, this.#h.clock.now());
       if (why === 'withdrawn') rows.putOffer(t, null, this.#h.clock.now());
       if (isByHand) rows.putKept(t, null, this.#h.clock.now());
       this.#say(t, { state: 'refused', version, reason: why });
@@ -885,6 +895,7 @@ export class Updates {
     dropSnapshot(this.#p.root);
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
+      rows.putNight(t, null, now);
       this.#say(t, { state: 'went_back', version: j.to, reason: why });
       this.#audit(t, { what: 'went_back', version: j.from, from: j.to, reason: why });
       // The build before this one went when the new one was put in place.
@@ -1111,9 +1122,23 @@ export class Updates {
     const isLeft = (about === 'returned' || about === 'back') && reason !== undefined && to === kept?.to;
     if (kept !== null && isLeft && kept.from === this.#p.version())
       return this.#wentBack(kept, isWhy(reason) ? reason : 'not_good');
+    const state = this.#h.store.readTx(rows.stateIn);
+    const night = this.#h.store.readTx(rows.nightIn);
+    // Only before the handover can the original order still be here. night() checks Xinu Host,
+    // the deadline and quiet hours again after the hold has been released.
+    if (
+      night !== null &&
+      state?.version === night.release.version &&
+      (j === null
+        ? rows.isUnderWay(state)
+        : j.step !== 'trial' &&
+          j.from === this.#p.version() &&
+          j.digest === night.release.sha256 &&
+          j.until === night.until)
+    )
+      return this.#resumeNight(night);
     if (j !== null && j.step !== 'preparing')
       return this.#begin(() => (j.to === this.#p.version() ? this.#tryOut(j) : this.#follow(j, 0)));
-    const state = this.#h.store.readTx((r) => rows.stateIn(r));
     if (j !== null || rows.isUnderWay(state))
       await this.#giveUp('interrupted', j?.to ?? state?.version ?? '');
   }
@@ -1146,6 +1171,7 @@ export class Updates {
       });
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
+      rows.putNight(t, null, now);
       this.#say(t, { state: 'went_back', version: back.from });
       this.#audit(t, { what: 'back', version: back.to, from: back.from, dataFrom: back.dataFrom ?? 0 });
       rows.putKept(t, null, now);

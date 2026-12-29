@@ -253,6 +253,54 @@ test('tonight: a line that is down is tried again while the night lasts', async 
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
 });
 
+for (const during of ['backup', 'pause'] as const)
+  test(`tonight: stopping during the ${during} leaves the original order to the next start`, async (t) => {
+    const u = await atNoon(t);
+    const { d } = u;
+    await signsForTonight(u);
+    const signed = metaOf(d, 'update_night');
+    let stopped: Promise<void> | undefined;
+    function interrupt(): never {
+      stopped = d.host.port('updates').stop();
+      throw new Error('the process stopped');
+    }
+    t.after(() => watchFaults(null));
+    watchFaults((at) => {
+      if (during === 'backup' && at === 'before_update_backed_up') {
+        const backup = d.host.port('backupService');
+        t.mock.method(backup, 'state', () => 'ok');
+        t.mock.method(backup, 'run', interrupt);
+      }
+      if (during === 'pause' && at === 'after_update_paused') interrupt();
+    });
+    await goesTo(u, 2, 1);
+    await looks(u);
+    await until('the interrupted update', () => stopped !== undefined);
+    await stopped;
+    watchFaults(null);
+    assert.deepEqual(notices(u, 'update_refused'), []);
+    assert.equal(metaOf(d, 'update_night'), signed);
+    assert.equal(metaOf(d, 'paused'), during === 'pause' ? '1' : '0');
+    const again = Promise.withResolvers<void>();
+    u.check.hold = again.promise;
+    const n = await u.asBefore(Promise.resolve(), now(u) - Date.now());
+    try {
+      await n.host.settled(['update']);
+      assert.equal(metaOf(n, 'paused'), '0');
+      assert.equal(metaOf(n, 'update_night'), signed);
+      assert.doesNotMatch(String(metaOf(n, 'update_state')), /refused/);
+      assert.deepEqual(
+        n.rows("SELECT id FROM cards WHERE json_extract(body, '$.code') = 'update_refused'"),
+        [],
+      );
+    } finally {
+      again.resolve();
+    }
+    await u.asksToInstall();
+    assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'verify', 'install, paused 1']);
+    assert.equal(metaOf(n, 'update_night'), undefined);
+  });
+
 test('tonight: a proof outage after copying resumes the parked run and due reminder immediately', async (t) => {
   const u = await atNoon(
     t,
