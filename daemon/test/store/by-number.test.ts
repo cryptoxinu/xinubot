@@ -194,6 +194,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'x.createdAt > end': 'of a file',
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/tools/late-yes.ts': {
+    'p.endsAt > a.createdAt': 'whether what it is about had ended when it was asked for, against the time of an event',
+  },
   'daemon/src/tools/session-search/index.ts': {
     'm.created_at >=': 'dates that somebody names',
     'm.created_at <': 'dates that somebody names',

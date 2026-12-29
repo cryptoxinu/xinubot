@@ -118,7 +118,8 @@ test('child.deadline: a card of a child whose talk has ended stays as long as it
   await x.talk(x.chat(), 'Split it again.');
   await soon(x, 'it asks', () => x.asks().length === 1);
   const second = x.asks()[0]?.id ?? '';
-  await x.wait(LONGEST_MS + MINUTE);
+  await x.clock.jump(LONGEST_MS);
+  await x.wait(MINUTE);
   await x.quiet();
   assert.equal(x.action(second).state, 'expired');
   assert.equal(x.runs("link = 'spawn'").at(-1)?.state, 'succeeded');
