@@ -35,7 +35,10 @@ public actor MeetingTaker {
   private var open: [UUID: TakenMeeting] = [:]
   private var writing: [UUID: Task<Void, Never>] = [:]
   private var bells: [UUID: Bell] = [:]
-  private var listening: (id: UUID, task: Task<Void, Never>)?
+  /// `hears`: sound comes in. Otherwise the microphone is gone and is tried again.
+  private var listening: (id: UUID, task: Task<Void, Never>, hears: Bool)?
+  /// The microphone goes off, and what it gave before is still taken.
+  private var quieting: (id: UUID, task: Task<Void, Never>)?
   private var packers: [HeardBy: SoundPacker] = [:]
   private var trouble: MeetingNow.Trouble?
   private var isAsleep = false
@@ -110,19 +113,20 @@ public actor MeetingTaker {
   }
 
   private func goOn() async {
+    await quieting?.task.value
     guard let meeting = current, listening == nil, !isAsleep else { return }
     let last = meeting.startedAt.addingTimeInterval(TimeInterval(meeting.heardUntil) / 1000)
     guard now().timeIntervalSince(last) < Self.quiet else { return await end(at: last) }
     do { try await listen(to: meeting) } catch {
       trouble = .deaf
-      listening = (meeting.id, Task { await self.tryAgain(meeting.id) })
+      listening = (meeting.id, Task { await self.tryAgain(meeting.id) }, false)
     }
     say(meeting.id)
   }
 
   /// The owner has deleted it. Nothing of it stays here.
   public func forget(_ id: UUID) async {
-    if listening?.id == id { await silence() }
+    if listening?.id == id || quieting?.id == id { await silence() }
     open[id] = nil
     writing.removeValue(forKey: id)?.cancel()
     bells.removeValue(forKey: id)?.ring()
@@ -147,7 +151,8 @@ public actor MeetingTaker {
   private func listen(to meeting: TakenMeeting) async throws {
     let sounds = try await source.start(meeting.sources)
     // Whoever ended it meanwhile has the last word.
-    guard open[meeting.id]?.endedAt == nil, open[meeting.id] != nil, !isAsleep else {
+    guard open[meeting.id]?.endedAt == nil, open[meeting.id] != nil, !isAsleep, quieting == nil
+    else {
       return await source.stop()
     }
     trouble = nil
@@ -159,21 +164,18 @@ public actor MeetingTaker {
     listening = (
       id,
       Task {
-        for await chunk in sounds {
-          guard !Task.isCancelled else { return }
-          self.take(chunk, of: id)
-        }
-        guard !Task.isCancelled else { return }
+        for await chunk in sounds { self.take(chunk, of: id) }
         self.flush(id)
         await self.brokeOff(id)
-      }
+      }, true
     )
   }
 
   private func take(_ chunk: SoundChunk, of id: UUID) {
-    guard listening?.id == id, let pieces = packers[chunk.who]?.take(chunk) else { return }
+    guard listening?.id == id || quieting?.id == id, let pieces = packers[chunk.who]?.take(chunk)
+    else { return }
     keep(pieces, of: id)
-    guard let meeting = open[id] else { return }
+    guard quieting == nil, let meeting = open[id] else { return }
     // As long as something waits to be written down, nobody knows how quiet it was.
     let heard = Int(chunk.ended.timeIntervalSince(meeting.startedAt) * 1000)
     let isBehind = meeting.sources.contains {
@@ -205,22 +207,31 @@ public actor MeetingTaker {
     packers = [:]
   }
 
-  /// The microphone is off when this returns, and what it gave is on the disk.
+  /// The microphone is off when this returns, and all that it gave is on the disk, also what nobody had taken yet.
   private func silence() async {
-    guard let (id, task) = listening else { return }
+    if let quieting { return await quieting.task.value }
+    guard let (id, task, hears) = listening else { return }
     listening = nil
-    task.cancel()
-    flush(id)
-    await source.stop()
+    let work = Task {
+      if !hears { task.cancel() }
+      // Its stream ends with that, and so does the task that reads it.
+      await source.stop()
+      await task.value
+      flush(id)
+      quieting = nil
+    }
+    quieting = (id, work)
+    await work.value
   }
 
   /// Other headphones, or a microphone that was pulled out.
   private func brokeOff(_ id: UUID) async {
     guard listening?.id == id else { return }
     await source.stop()
+    guard listening?.id == id else { return }
     trouble = .deaf
+    listening = (id, Task { await self.tryAgain(id) }, false)
     say(id)
-    await tryAgain(id)
   }
 
   private func tryAgain(_ id: UUID) async {

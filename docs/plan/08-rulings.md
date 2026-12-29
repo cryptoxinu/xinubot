@@ -10530,7 +10530,7 @@ rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The
 5. **The end is the owner's order.** It puts one ordinary message of theirs into the talk, and the bot writes the notes
    in a run like any other, also with every app closed. What the owner writes in that talk before or during the
    meeting are the instructions for it.
-6. **What was said there is outside text (R-700).** A bot reads it as `private` and `untrusted`, and nobody in the
+6. **What was said there is outside text.** A bot reads it as `private` and `untrusted`, and nobody in the
    meeting gives it an order.
 7. **Each point of the notes names its lines,** and the code looks whether the transcript has them. The app leads from
    the point to the place.

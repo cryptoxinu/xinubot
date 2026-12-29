@@ -194,6 +194,7 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     #expect(mac.spool.pieces(of: .room, in: meeting.id).isEmpty)
   }
 
+  /// Also the last of it, which came just before the end and had not been taken yet.
   @Test func theSoundStaysWhereTheOwnerWantsIt() async throws {
     let mac = Mac()
     let meeting = TakenMeeting(startedAt: start, keepsSound: true)
@@ -203,6 +204,7 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     await mac.taker.end()
     try await eventually("all is written") { mac.last?.meeting.isWritten == true }
     #expect(mac.spool.pieces(of: .room, in: meeting.id) == [0, 2_000])
+    #expect(mac.texts == ["word 1", "word 2"])
   }
 
   @Test func aBeginningWithoutSoundLeavesNothing() async throws {
