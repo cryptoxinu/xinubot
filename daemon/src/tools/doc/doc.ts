@@ -10,7 +10,7 @@ import { DOC_PARTS } from '../../documents/text.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { type Given, sourceOf } from '../../documents/source-of.ts';
-import { SIGNED, SOURCE, documentTool } from '../files/document-tool.ts';
+import { AGAIN, SIGNED, SOURCE, documentTool } from '../files/document-tool.ts';
 import type { WriteOperation } from '../files/document-writes.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
@@ -48,6 +48,7 @@ const EDIT = object(
     fill: { ...values(text(20_000, 0)), description: 'for marks such as {{name}}' },
     untracked: { type: 'boolean', description: 'only when the owner agreed to a change without a mark' },
     signed: SIGNED,
+    again: AGAIN,
   },
   ['source', 'baseTag'],
 );
@@ -83,11 +84,12 @@ const WRITES: Record<string, WriteOperation> = {
   edit: {
     schema: EDIT,
     ask(args) {
-      const { source, baseTag, edits, fill, untracked, signed } = args as unknown as {
+      const { source, baseTag, edits, fill, untracked, signed, again } = args as unknown as {
         source: Given;
         baseTag: string;
         untracked?: boolean;
         signed?: OwnersWord;
+        again?: string;
       } & Partial<{ edits: { find: string; replace: string; in?: string }[]; fill: Record<string, string> }>;
       const from = sourceOf(source);
       if ((edits === undefined) === (fill === undefined))
@@ -99,7 +101,7 @@ const WRITES: Record<string, WriteOperation> = {
       };
       return typeof from === 'string'
         ? { op: 'text', path: from, ...how }
-        : { op: 'online_text', given: from, ...how };
+        : { op: 'online_text', given: from, ...how, ...(again === undefined ? {} : { again }) };
     },
   },
   create: {

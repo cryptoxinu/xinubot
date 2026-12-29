@@ -104,6 +104,7 @@ const STEP: Record<keyof StoredStep, Place> = {
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
   ...{ name: 'form', operation: 'form', args: 'content', left: 'form', asked: 'form', made: 'record' },
+  inputStarted: 'number',
 };
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
@@ -128,6 +129,7 @@ test('content.steps: the same for what a run keeps of its steps', () => {
     operation: 'send',
     args: { text: 'x', op: 'send' },
     callId: 'c',
+    inputStarted: true,
     late: 'over',
   };
   assert.deepEqual(seen(CALL, call), said(CALL));

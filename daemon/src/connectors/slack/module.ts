@@ -15,6 +15,7 @@ import {
   signature,
   term,
 } from '../../policy/index.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -76,7 +77,7 @@ export function slackModule(o: {
     name: 'slack',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'grants'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'protection'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

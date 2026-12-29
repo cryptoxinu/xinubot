@@ -161,16 +161,12 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
   const names = people.map((p) => outsideName(p.name ?? p.handle, 60));
   const { prompt, options } = whoWritesCard(asksWho, { to: names.join(', '), waits: waitsAt(t, place) });
   if (same !== undefined) return sayWhatWaits(t, askedIn);
-  for (const { cardId } of open) takeBack(t, cardId);
-  putQuestion(
-    t,
-    {
-      ...{ kind: WHO_WRITES, prompt, options, allowFreeText: true, threadId: d.threadId },
-      labels: unionLabels(drafts.labelsOf(t, d), { ...NONE, private: true, untrusted: true }),
-      kept: { draftId: d.id, place, asked, to },
-    },
-    clock.now(),
-  );
+  // Another question in the same conversation takes the place of the one before.
+  putQuestion(t, {
+    ...{ kind: WHO_WRITES, asks: place, prompt, options, allowFreeText: true, threadId: d.threadId },
+    labels: unionLabels(drafts.labelsOf(t, d), { ...NONE, private: true, untrusted: true }),
+    kept: { draftId: d.id, place, asked, to },
+  });
 }
 /**
  * The owner's own answer stands there as the newest message, and the draft knows all that was written before it. Then it says
@@ -227,26 +223,50 @@ const saidOf = (d: Draft): { notSent?: string } =>
 /** In `wire`: what follows when the owner answers the card. */
 export function onWhoAnswer(o: WhoAsksParts): void {
   const { clock, drafts, edit } = o;
-  onQuestion(WHO_WRITES, (t, card, { answer, kept }, c) => {
-    // A script or a bot can have a command line in its hand, and then no person has said it.
-    const isTheirs = t.prepare(`SELECT 1 AS n FROM devices WHERE ${IN_HAND} AND id = ?`).get([c.deviceId]);
-    if (isTheirs === undefined)
-      throw new XinuError('policy_blocked', 'only the owner answers this, in the app on a device of theirs');
-    const d = drafts.read(t, kept['draftId'] as string);
-    if (answer === TAKE_OVER) return takeOver(t, d);
-    const people = answeredTo(d.context);
-    const { askedIn } = d.context;
-    // The card has named them, and they asked in one conversation: nobody else gets it, and nowhere else.
-    if (askedIn === undefined || placeOf(askedIn.thread) !== kept['place'] || peopleIn(people) !== kept['to'])
-      throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
-    const id = answerOf(t, d, people, askedIn, {
-      ...kept,
-      card: card.id,
-      text: answer.trim(),
-      proved: c.provedAnswer,
-    });
-    openOf(t).afterCommit.push(() => o.send(id));
+  onQuestion(WHO_WRITES, {
+    takes: (t, { kept, answer }, c) => {
+      // A script or a bot can have a command line in its hand, and then no person has said it.
+      const isTheirs = t.prepare(`SELECT 1 AS n FROM devices WHERE ${IN_HAND} AND id = ?`).get([c.deviceId]);
+      if (isTheirs === undefined)
+        throw new XinuError(
+          'policy_blocked',
+          'only the owner answers this, in the app on a device of theirs',
+        );
+      const d = draftOf(t, kept);
+      // The card has named them, so nobody else gets it.
+      if (d !== null && answer !== TAKE_OVER && placeIn(d, kept) === null)
+        throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
+    },
+    act: (t, card, { answer, kept }, c) => {
+      const d = draftOf(t, kept);
+      if (d === null) return;
+      if (answer === TAKE_OVER) return takeOver(t, d);
+      const at = placeIn(d, kept);
+      if (at === null) return;
+      const id = answerOf(t, d, at.people, at.askedIn, {
+        ...kept,
+        card: card.id,
+        text: answer.trim(),
+        proved: c.provedAnswer,
+      });
+      openOf(t).afterCommit.push(() => o.send(id));
+    },
+    // An answer in another way ends it at once (`askNoMore`).
+    over: (r, { kept }) =>
+      draftOf(r, kept) === null ? 'The message that this was about is gone, so nothing was sent.' : null,
   });
+  function draftOf(r: Reader, kept: JsonObject): Draft | null {
+    const id = kept['draftId'] as string;
+    const isThere = r.prepare('SELECT 1 AS n FROM drafts WHERE id = ?').get([id]) !== undefined;
+    return isThere ? drafts.read(r, id) : null;
+  }
+  function placeIn({ context }: Draft, kept: JsonObject): { people: Recipient[]; askedIn: AskedIn } | null {
+    const people = answeredTo(context);
+    const { askedIn } = context;
+    // They asked in one conversation, so nobody else gets it and it goes nowhere else.
+    const isThere = askedIn !== undefined && placeOf(askedIn.thread) === kept['place'];
+    return isThere && peopleIn(people) === kept['to'] ? { people, askedIn } : null;
+  }
 
   function takeOver(t: Tx, d: Draft): void {
     const now = clock.now();
@@ -308,6 +328,25 @@ function targetIn(before: Json, thread: ThreadRef, to: readonly Recipient[]): Js
   return thread.channel === 'slack'
     ? { ...target, conversation, ...(threadTs === '' ? {} : { threadTs }) }
     : target;
+}
+/**
+ * Whether the newest message there is what the owner has typed on the card of that question. It answers that alone, so the
+ * bot may go on with its own.
+ */
+export function isTypedThere(r: Reader, thread: ThreadRef, newest: Excerpt['newest']): boolean {
+  if (!newest.own) return false;
+  const row = r
+    .prepare(
+      `SELECT k.body ->> 'text' AS text FROM drafts d JOIN cards k ON k.id = d.card_id
+       WHERE d.account_id = ? AND d.state IN ('sent', 'sending') AND d.context ->> '$.ownAnswer.place' = ?
+       ORDER BY d.rowid DESC LIMIT 1`,
+    )
+    .get([thread.account, placeOf(thread)]);
+  // Its words can be purged by now.
+  if (typeof row?.['text'] !== 'string') return false;
+  // A mail breaks its lines anew.
+  const inOne = (text: string): string => text.replace(/\s+/g, ' ').trim();
+  return inOne(newest.text) === inOne(row['text']);
 }
 /** Answers that a stop has kept from going. */
 export const answersDue = (r: Reader): string[] =>

@@ -240,7 +240,17 @@ private struct ActPage: View {
   var body: some View {
     let content = approval.content
     let place = ActionWords.place(content.target)
-    SheetQuestion(question: ActionWords.question(approval), place: place?.words)
+    let people = ActionWords.people(content.target, in: place?.key)
+    SheetQuestion(
+      question: ActionWords.question(approval),
+      place: FirstOfMany.isLong(people) ? nil : place?.words)
+    if FirstOfMany.isLong(people) { FirstOfMany(people, id: "signing.people") }
+    if let oneYes = ActionWords.oneYes(content.target) {
+      Text(verbatim: oneYes).font(Letters.second).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Space.xs)
+        .accessibilityIdentifier("signing.oneYes")
+    }
     if content.tool == "computer", case .string(let picture)? = content.target["screenPicture"] {
       MacConfirmationPicture(encoded: picture)
     }
@@ -267,7 +277,17 @@ private struct ActPage: View {
         ActionWords.fields(content).filter {
           $0.id != place?.key && !(content.tool == "computer" && $0.id == "screenPicture")
         }
-      ) { SignedFact($0) }
+      ) { field in
+        let copies = ActionWords.people(content.target, in: field.id)
+        if FirstOfMany.isLong(copies) {
+          FactRow(Text(verbatim: field.name)) {
+            FirstOfMany(copies, id: "signing.people.\(field.id)")
+          }
+          .accessibilityElement(children: .contain)
+        } else {
+          SignedFact(field)
+        }
+      }
       SignedFact(
         "Asked by",
         "\(bot?.name ?? content.bot), in \(Words.space(content.space)), on \(ActionWords.machine(content.machine))",

@@ -193,6 +193,7 @@ const ON: OnRow[] = [
   op('trackers.remove', 'tracker.remove', 'internal_write', 'L24'),
   op('trackers.define', 'tracker.define', 'internal_write', 'L24'),
   op('trackers.fill', 'tracker.fill', 'internal_write', 'L24'),
+  op('trackers.aim', 'tracker.aim', 'internal_write', 'L24'),
   ...FORM_ROWS,
   ...CALL_ROWS,
   ...HANDS_ROWS,

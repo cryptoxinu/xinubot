@@ -140,8 +140,11 @@ export interface Edited {
   labels: Labels;
   origin: Origin;
   pictures: Buffer[];
-  /** Whether the new bytes were read at their place afterwards. */
-  isSeen: boolean;
+  /**
+   * `written`: the new bytes were read at their place afterwards. `crossed`: somebody saved over them at once, so they stand
+   * nowhere. `unseen`: nobody could read what stands there.
+   */
+  seen: Seen;
 }
 
 /**
@@ -301,17 +304,19 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
 
   /** What became of an action after a stop: the files themselves say it. */
-  async outcome(actionId: string): Promise<'applied' | 'not_applied' | 'unknown'> {
+  async outcome(actionId: string): Promise<'applied' | 'in_part' | 'not_applied' | 'unknown'> {
     const { journal } = this.#p;
     const row = journal.ofAction(actionId);
-    // It is written down before the first byte of the file.
-    if (row === null) return 'not_applied';
+    // It is written down before the first byte of the file. No set has these rows, so after a restore that proves nothing.
+    if (row === null) return journal.standing(actionId).isOfNow ? 'not_applied' : 'unknown';
     // It is too old for anything to be left of it but its days.
     if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();
-    if (row.state !== 'staged') return 'applied';
+    if (row.state !== 'staged' && row.state !== 'overwritten') return 'applied';
     const now = await digestAt(row);
     if (now === undefined) return 'unknown';
+    // Somebody saved over it once already. Only what stands there now says whether the copy of it is whole.
+    if (row.state === 'overwritten') return now === row.afterTag ? 'applied' : 'in_part';
     return (await journal.settle(row.id, digestAt))
       ? 'applied'
       : now === row.beforeTag || now === null
@@ -756,7 +761,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...plan.told,
     };
     const { tag, labels, origin, pictures } = plan;
-    return { answer, path: at.real, tag, labels, origin, pictures, isSeen };
+    return { answer, path: at.real, tag, labels, origin, pictures, seen };
   }
 
   /** Writes the new bytes. In a folder of the owner through the keeper alone. */

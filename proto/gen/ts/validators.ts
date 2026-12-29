@@ -137824,7 +137824,7 @@ return errors === 0;
 }
 
 const checkAutomationLast = validate3264;
-const schema1116 = {"type":"object","additionalProperties":false,"required":["at","state"],"properties":{"at":{"$ref":"#/$defs/Millis"},"state":{"type":"string"},"reason":{"type":"string"},"runId":{"$ref":"#/$defs/RunId"},"standIns":{"type":"array","items":{"type":"string"}}}};
+const schema1116 = {"type":"object","additionalProperties":false,"required":["at","state"],"properties":{"at":{"$ref":"#/$defs/Millis"},"state":{"type":"string"},"reason":{"type":"string"},"runId":{"$ref":"#/$defs/RunId"},"standIns":{"type":"array","items":{"type":"string"}},"did":{"type":"array","items":{"type":"string"}}}};
 
 function validate3264(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -137839,7 +137839,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "at") || (key0 === "state")) || (key0 === "reason")) || (key0 === "runId")) || (key0 === "standIns"))){
+if(!((((((key0 === "at") || (key0 === "state")) || (key0 === "reason")) || (key0 === "runId")) || (key0 === "standIns")) || (key0 === "did"))){
 validate3264.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -137922,6 +137922,37 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.did !== undefined){
+let data6 = data.did;
+const _errs12 = errors;
+if(errors === _errs12){
+if(Array.isArray(data6)){
+var valid2 = true;
+const len1 = data6.length;
+for(let i1=0; i1<len1; i1++){
+const _errs14 = errors;
+if(typeof data6[i1] !== "string"){
+validate3264.errors = [{instancePath:instancePath+"/did/" + i1,schemaPath:"#/properties/did/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid2 = _errs14 === errors;
+if(!valid2){
+break;
+}
+}
+}
+else {
+validate3264.errors = [{instancePath:instancePath+"/did",schemaPath:"#/properties/did/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+return false;
+}
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
