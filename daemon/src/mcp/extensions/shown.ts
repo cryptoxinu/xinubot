@@ -39,7 +39,7 @@ function addedOf(all: readonly Server[], id: string, digest: string): AddedAs {
     const { networkHosts, plugIn } = s.definition;
     // Until the newest is signed, the one before it works on.
     return {
-      ...{ accountId: s.id, older: plugIn?.digest !== digest, hosts: networkHosts },
+      ...{ accountId: s.id, space: s.space, older: plugIn?.digest !== digest, hosts: networkHosts },
       refused: s.refused ?? [],
     };
   };

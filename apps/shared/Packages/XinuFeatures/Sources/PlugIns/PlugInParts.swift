@@ -12,7 +12,12 @@ struct PlugInParts: View {
 
   private var skills: [ExtensionSkill] { PlugInWords.skills(one.items) }
   private var others: [ExtensionItem] {
-    one.items.filter { if case .skill = $0 { false } else { true } }
+    one.items.filter { if case .skill = $0 { false } else { !PlugInWords.runs($0) } }
+  }
+  /// What the bot’s own Mac runs.
+  private var programs: [ExtensionItem] { one.items.filter(PlugInWords.runs) }
+  private var runsScripts: Bool {
+    programs.contains { if case .script = $0 { true } else { false } }
   }
   /// Before the signature, and while its files are not the signed ones, nothing of it can be turned on.
   private var hasSwitches: Bool { one.state == .installed }
@@ -22,7 +27,7 @@ struct PlugInParts: View {
       GroupLabel("Skills")
       ForEach(skills, id: \.id) { skill in
         SkillRow(
-          skill: skill, hasSwitch: hasSwitches,
+          skill: skill, hasSwitch: hasSwitches, runsScripts: runsScripts,
           canTurn: model.canAct && model.workspace.canApprove
         ) { isOn in Task { await model.turn([skill], on: isOn) } }
       }
@@ -37,6 +42,16 @@ struct PlugInParts: View {
         }
         .disabled(!model.canAct || !model.workspace.canApprove)
         .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
+      }
+    }
+    if !programs.isEmpty {
+      GroupLabel("In the bot’s own Mac")
+      ForEach(programs, id: \.id) { item in
+        if case .localServer(let server) = item {
+          PlugInServer(server: server, plugIn: one.id, isInstalled: hasSwitches, model: model)
+        } else {
+          OtherRow(item: item, connect: connect)
+        }
       }
     }
     if !others.isEmpty {
@@ -72,7 +87,7 @@ struct PlugInParts: View {
 }
 
 /// Words of somebody else, each letter as it is.
-private struct PartRow: View {
+struct PartRow: View {
   let symbol: String
   let title: String
   let lines: [String]
@@ -90,6 +105,7 @@ private struct PartRow: View {
 private struct SkillRow: View {
   let skill: ExtensionSkill
   let hasSwitch: Bool
+  let runsScripts: Bool
   let canTurn: Bool
   let turn: (Bool) -> Void
 
@@ -116,7 +132,7 @@ private struct SkillRow: View {
         Text(MarkedText.attributed(skill.description)).exactly().font(Letters.second)
           .foregroundStyle(Tint.text2)
       }
-      ForEach(PlugInWords.notes(skill), id: \.self) { note in
+      ForEach(PlugInWords.notes(skill, runsScripts: runsScripts), id: \.self) { note in
         Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.ink)
       }
     }
@@ -137,7 +153,7 @@ private struct OtherRow: View {
     case .localServer(let server):
       PartRow(
         symbol: "terminal", title: server.name,
-        lines: PlugInWords.wants(server) + [PlugInWords.notYet])
+        lines: PlugInWords.wants(server) + [PlugInWords.off(server)])
     case .remoteServer(let server):
       VStack(alignment: .leading, spacing: 0) {
         PartRow(symbol: "network", title: server.name, lines: PlugInWords.wants(server))

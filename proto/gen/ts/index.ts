@@ -5287,6 +5287,7 @@ export interface ExtensionLocalServer {
 /** `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not. */
 export interface ExtensionServerAdded {
   accountId: AccountId;
+  space: Slug;
   older: boolean;
   hosts: string[];
   refused: string[];

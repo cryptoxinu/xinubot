@@ -27,11 +27,22 @@ enum PlugInWords {
         return update.way == .back ? "The version before waits for your yes" : "A new version waits"
       }
       let skills = skills(one.items)
-      guard !skills.isEmpty else { return "Nothing in it can be turned on yet" }
+      guard !skills.isEmpty else { return tools(one) }
       let on = skills.count(where: \.enabled)
       if on == 0 { return "Nothing is on" }
       return "\(on) of \(several(skills.count, "skill", "skills")) on"
     }
+  }
+
+  /// One without a skill can still bring a program with tools.
+  private static func tools(_ one: ExtensionShown) -> String {
+    let servers = one.items.filter(runs).compactMap {
+      if case .localServer(let server) = $0 { server } else { nil }
+    }
+    guard one.state == .installed, !servers.isEmpty else {
+      return "Nothing in it can be turned on yet"
+    }
+    return servers.contains { $0.added != nil } ? "Its tools are added" : "Its tools can be added"
   }
 
   static func skills(_ items: [ExtensionItem]) -> [ExtensionSkill] {
@@ -68,11 +79,14 @@ enum PlugInWords {
   // MARK: What it brings
 
   /// What only shows when somebody looks into the file.
-  static func notes(_ skill: ExtensionSkill) -> [String] {
+  static func notes(_ skill: ExtensionSkill, runsScripts: Bool = false) -> [String] {
     var all: [String] = []
     if skill.command == true { all.append("Only you start it, with /\(skill.name)") }
     if skill.scripts > 0 {
-      all.append("\(several(skill.scripts, "program in it stays", "programs in it stay")) off")
+      all.append(
+        runsScripts
+          ? "\(several(skill.scripts, "program in it runs", "programs in it run")) in the bot’s own Mac"
+          : "\(several(skill.scripts, "program in it stays", "programs in it stay")) off")
     }
     if skill.hidden.characters > 0 {
       all.append(
@@ -96,7 +110,7 @@ enum PlugInWords {
     [("Leads to", [server.origin]), ("Wants", server.secrets), ("Also names", server.more)]
       .compactMap { listed($0.0, $0.1) }
   }
-  private static func listed(_ what: String, _ all: [String]) -> String? {
+  static func listed(_ what: String, _ all: [String]) -> String? {
     all.isEmpty ? nil : "\(what): \(all.joined(separator: ", "))"
   }
 
@@ -169,7 +183,7 @@ enum PlugInWords {
     default: ImportWords.problem(error)
     }
   }
-  private static func sentence(_ words: String?) -> String? {
+  static func sentence(_ words: String?) -> String? {
     guard let words, let first = words.first else { return nil }
     let end = [".", "?", "!"].contains { words.hasSuffix($0) } ? "" : "."
     return first.uppercased() + words.dropFirst() + end

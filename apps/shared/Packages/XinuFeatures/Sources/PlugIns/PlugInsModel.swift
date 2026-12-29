@@ -16,7 +16,7 @@ final class PlugInsModel {
   /// Why there is nothing to show.
   private(set) var unread: String?
   /// Why the last tap did not go through.
-  private(set) var problem: String?
+  var problem: String?
   private(set) var isBusy = false
 
   init(_ workspace: Workspace, _ stage: Stage, pause: Duration = .seconds(2)) {
@@ -111,7 +111,7 @@ final class PlugInsModel {
     }
   }
 
-  private func attempt(_ work: () async throws -> Void) async {
+  func attempt(_ work: () async throws -> Void) async {
     guard !isBusy else { return }
     isBusy = true
     defer { isBusy = false }

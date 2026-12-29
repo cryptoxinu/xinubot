@@ -2377,9 +2377,10 @@
       "description": "`older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["accountId", "older", "hosts", "refused"],
+      "required": ["accountId", "space", "older", "hosts", "refused"],
       "properties": {
         "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
         "older": { "type": "boolean" },
         "hosts": { "type": "array", "items": { "type": "string" } },
         "refused": { "type": "array", "items": { "type": "string" } }

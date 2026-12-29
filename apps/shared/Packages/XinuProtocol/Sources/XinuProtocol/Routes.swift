@@ -4237,12 +4237,14 @@ public struct ExtensionLocalServer: Codable, Sendable, Equatable {
 /// `older`: it still is that of the version before, until the owner adds it once more. `hosts`: where it may go. `refused`: where it wanted to go and may not.
 public struct ExtensionServerAdded: Codable, Sendable, Equatable {
   public var accountId: AccountId
+  public var space: Slug
   public var older: Bool
   public var hosts: [String]
   public var refused: [String]
 
-  public init(accountId: AccountId, older: Bool, hosts: [String], refused: [String]) {
+  public init(accountId: AccountId, space: Slug, older: Bool, hosts: [String], refused: [String]) {
     self.accountId = accountId
+    self.space = space
     self.older = older
     self.hosts = hosts
     self.refused = refused

@@ -89,6 +89,9 @@
       case "plug_ins.update":
         await quiet()
         await daemon.turn { $0.plugIns.all = [FakePlugIns.withUpdate] }
+      case "plug_ins.programs":
+        await quiet()
+        await daemon.turn { $0.plugIns.all = [FakePlugIns.withPrograms] }
       case "plug_ins.none": await quiet()
       // The Mac packs a space at once.
       case "export":

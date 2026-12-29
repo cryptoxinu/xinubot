@@ -142,7 +142,7 @@ test('shell.guest_servers: a server that came with a plug-in gives its tools to 
   assert.equal(await asks(d, job, 'other.example:443'), 403);
   const { added } = (await servers(d))['beans'] ?? {};
   assert.deepEqual(added, {
-    ...{ accountId: id, older: false, hosts: ['beans.example', 'more.example'] },
+    ...{ accountId: id, space: 'personal', older: false, hosts: ['beans.example', 'more.example'] },
     refused: ['other.example'],
   });
   const again = await owner.add({ plugIn, hosts: ['more.example', 'other.example'] });

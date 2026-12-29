@@ -30,6 +30,20 @@ final class PlugInUITests: DemoCase {
     picture("plug-in-on")
   }
 
+  func testAServerOfItBecomesAConnection() {
+    start("scene.plug_ins.programs")
+    tap("roster.you")
+    goDown(to: "you.plug_ins")
+    tap("you.plug_ins")
+    tap("plug_ins.garden-helper")
+    goDown(to: "plug_in.add.beds")
+    picture("plug-in-programs")
+    tap("plug_in.add.beds")
+    app.buttons["For Work"].firstMatch.tap()
+    see("signing.sheet")
+    picture("plug-in-program-added")
+  }
+
   func testAnUpdateAndTheWayOut() {
     start("scene.plug_ins.update", ["XINU_DARK": "1"])
     tap("roster.you")

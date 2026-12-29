@@ -14,6 +14,8 @@
     public var fails: String?
     /// What is no plug-in itself but a list of them, as an archive can be.
     public var isList = false
+    /// Why no server of one becomes a connection.
+    public var refuses: String?
     /// It takes until this is taken back.
     public var isSlow = false
     public private(set) var stopped = false
@@ -45,6 +47,24 @@
       "unsupported":[{"kind":"hook","path":"hooks/hooks.json"}],
       "skipped":[{"path":"photos.zip","reason":"an archive in it is not unpacked"}]}
       """)
+
+    /// The same one, installed on a daemon whose bots have a Mac of their own.
+    public static var withPrograms: ExtensionShown {
+      var one = garden
+      (one.state, one.proposalId) = (.installed, nil)
+      one.items = one.items.map { item in
+        switch item {
+        case .script(var script):
+          script.unsupported = nil
+          return .script(script)
+        case .localServer(var server):
+          server.unsupported = nil
+          return .localServer(server)
+        default: return item
+        }
+      }
+      return one
+    }
 
     /// The same one, installed, with a new version that waits.
     public static var withUpdate: ExtensionShown {
@@ -208,6 +228,34 @@
       )
       (all[at].source, all[at].git, all[at].files) = (update.source, update.git, update.files)
     }
+    /// A server of it becomes a connection. Nil: this names none of these.
+    public mutating func add(_ fields: JSONObject, as account: AccountId) -> AccountAnswer? {
+      guard case .object(let given)? = fields["definition"],
+        case .object(let named)? = given["plugIn"], case .string(let space)? = fields["space"],
+        case .string(let id)? = named["id"], case .string(let name)? = named["server"],
+        let at = all.firstIndex(where: { $0.id == id && $0.state == .installed })
+      else { return nil }
+      var hosts: [String] = []
+      if case .array(let more)? = given["hosts"] {
+        hosts = more.compactMap { if case .string(let host) = $0 { host } else { nil } }
+      }
+      var isHere = false
+      all[at].items = all[at].items.map { item in
+        guard case .localServer(var server) = item, server.name == name else { return item }
+        server.added = ExtensionServerAdded(
+          accountId: account, space: space, older: false,
+          hosts: Set(server.hosts + hosts).sorted(), refused: [])
+        isHere = true
+        return .localServer(server)
+      }
+      guard isHere else { return nil }
+      return AccountAnswer(accounts: [
+        ConnectionView(
+          id: account, service: "mcp.address", space: space, label: name, rev: 1,
+          words: .notFinished, paused: false, next: .key, deadlines: [], bots: [],
+          can: ConnectionCan(reads: [], asks: []))
+      ])
+    }
     fileprivate mutating func remove(_ id: String) -> Bool {
       guard all.contains(where: { $0.id == id }) else { return false }
       all.removeAll { $0.id == id }
@@ -225,6 +273,9 @@
       case ("DELETE", "extensions", 2):
         guard plugIns.remove(words[1]) else { throw refusal(.notFound) }
         return try json(["id": words[1]])
+      case ("POST", "accounts", 1):
+        if let why = plugIns.refuses { throw Refusal(.notFound, why) }
+        return try plugIns.add(fields, as: "acc_plug_in").map { try json($0) }
       case ("POST", "imports", 1) where fields["kind"] == .string("extension"):
         guard case .object(let input)? = fields["input"], let source = input["source"] else {
           throw refusal(.invalidArgument)
