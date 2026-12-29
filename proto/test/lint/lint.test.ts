@@ -93,7 +93,7 @@ test('each rule on routes, cards and tables refuses its case', () => {
     ['route-auth', route('GET /snapshot', 'auth', 'anyone')],
     ['route-method', route('GET /snapshot', 'mutation', true)],
     ['mutation-client-op', route('POST /threads', 'mutation', false)],
-    ['mutation-client-op', withChange(['routes', '$defs', 'WikiTripPage', 'required'], ['kind', 'title'])],
+    ['mutation-client-op', withChange(['routes', '$defs', 'WikiPageRequest', 'required'], [])],
     ['route-approval-key', route('POST /threads', 'approvalKey', ['wish'])],
     ['request-unbounded', route('POST /hooks/{hook}', 'request', { 'x-json': true })],
     ['request-unbounded', route('POST /hooks/{hook}', 'request', { $ref: 'common.json#/$defs/JsonObject' })],

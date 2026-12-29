@@ -6,7 +6,7 @@ import { actsNamed } from '../teach/bans.ts';
 import { stepIds } from '../teach/keep-parts.ts';
 import { type Proposed, doingOf } from './acts.ts';
 import { type Progress, isInOrder, isOfSource, isSeen, stepInFront, stepsOf } from './order.ts';
-import { hasPlace } from './places.ts';
+import { hasPlace, isNamedIn } from './places.ts';
 
 /** How far a run of a task is, as its row holds it: so a later leg and a new start of the daemon know the same. */
 export interface Reached {
@@ -22,7 +22,8 @@ export function progressOf(task: Pick<TaskJson, 'steps'>, now: Reached): Progres
   const ids = stepIds(task.steps);
   const nOf = (id: string | undefined): number | undefined =>
     id === undefined ? undefined : task.steps[ids.indexOf(id)]?.n;
-  const at = nOf(now.at);
+  // A page may lead to another page of the same step. An action receipt ends that step.
+  const at = now.steps.some((s) => s.id === now.at && s.action !== undefined) ? undefined : nOf(now.at);
   return {
     over: new Set(now.steps.flatMap((s) => nOf(s.id) ?? [])),
     closed: new Set(now.steps.flatMap((s) => (s.state === 'closed' ? (nOf(s.id) ?? []) : []))),
@@ -44,14 +45,20 @@ const WHY: Readonly<Partial<Record<ErrorCode, NotChecked>>> = {
  * Which step a call is for: the one at work, else the first open one whose turn it is, else the first that is not done, so
  * that a place which led to nothing is tried again before a later step at the same place counts as begun.
  */
-function stepFor(task: Of, now: Reached, p: Proposed): TaskStep | undefined {
-  const { over, at } = progressOf(task, now);
+function stepFor(task: Of, now: Reached, p: Proposed, isAct: boolean): TaskStep | undefined {
+  const { over, closed, at } = progressOf(task, now);
   const mine = stepsOf(task, p);
+  const isItsTurn = (s: TaskStep): boolean =>
+    task.steps.every((x) => x.n >= s.n || over.has(x.n) || !isSeen(task, x));
+  // A fresh receipt belongs to an open step. Only the original action can settle an unknown one.
+  if (isAct)
+    return (
+      mine.find((s) => !over.has(s.n) && (!isInOrder(task) || isItsTurn(s))) ??
+      mine.find((s) => closed?.has(s.n))
+    );
   const ids = stepIds(task.steps);
   const isDone = (s: TaskStep): boolean =>
     now.steps.some((x) => x.id === ids[task.steps.indexOf(s)] && x.state === 'done');
-  const isItsTurn = (s: TaskStep): boolean =>
-    task.steps.every((x) => x.n >= s.n || over.has(x.n) || !isSeen(task, x));
   return (
     mine.find((s) => s.n === at) ??
     mine.find((s) => !over.has(s.n) && isItsTurn(s)) ??
@@ -78,21 +85,23 @@ export function reachedAfter(
 ): Reached | null {
   const ids = stepIds(task.steps);
   const known = action === undefined ? undefined : now.steps.find((s) => s.action === action);
+  if (known?.state === 'done') return null;
+  const isAct = doingOf(p).is.length > 0;
+  if (isAct && p.effect === 'external_effect' && action === undefined) return null;
   // What was held back for its order has not been tried.
   if (known === undefined && stepInFront(task, progressOf(task, now), p) !== null) return null;
   const why = came.is === 'failed' ? WHY[came.code ?? 'tool_failed'] : undefined;
-  const isAct = doingOf(p).is.length > 0;
   let next = now;
-  const step = stepFor(task, now, p);
+  const step = stepFor(task, now, p, isAct);
   const id = known?.id ?? (step === undefined ? undefined : ids[task.steps.indexOf(step)]);
   if (id !== undefined) {
     const was = now.steps.find((s) => s.id === id);
     // A look at the place of an act begins it and does not end it.
     const ends = known !== undefined || isAct || actsNamed(step?.text ?? '').length === 0;
-    if (came.is !== 'failed') next = { ...next, at: id };
+    if (came.is !== 'failed' && known === undefined) next = { ...next, at: id };
     if (ends && was?.state !== 'done') {
       const by = action === undefined ? {} : { action };
-      if (came.is === 'done') next = { ...next, steps: withRow(next.steps, { id, state: 'done' }) };
+      if (came.is === 'done') next = { ...next, steps: withRow(next.steps, { id, state: 'done', ...by }) };
       else if (came.is === 'unknown')
         next = { ...next, steps: withRow(next.steps, { id, state: 'unknown', ...by }) };
       else if (isAct) next = { ...next, steps: next.steps.filter((s) => s.id !== id) };
@@ -102,7 +111,8 @@ export function reachedAfter(
   }
   if (!isAct && came.is !== 'unknown')
     for (const s of task.sources) {
-      if (!isOfSource(p, s, task.sources)) continue;
+      // Of a place without an address code knows only the name that the owner gave it.
+      if (!isOfSource(p, s, task.sources) && (hasPlace(s) || !isNamedIn(p, s))) continue;
       const was = next.sources.find((x) => x.id === s.id);
       if (came.is === 'done')
         next = { ...next, sources: withRow(next.sources, { id: s.id, state: 'read', rows: was?.rows ?? 0 }) };
@@ -145,7 +155,8 @@ export function closedByWord(task: Of, now: Reached, step: TaskStep, why: SaidWh
   if (isInOrder(task) && task.steps.some(isOpen)) return 'too_early';
   const place = task.sources.find((s) => s.id === step.source);
   const was = now.sources.find((s) => s.id === step.source);
-  const isTried = now.at === id || stateOf(id) !== undefined || was !== undefined;
+  const isTried =
+    now.at === id || stateOf(id) !== undefined || (was !== undefined && was.state !== 'waiting');
   if (place !== undefined && hasPlace(place) && !isTried) return 'not_tried';
   const steps = withRow(now.steps, { id, state: 'closed', why, isSaid: true });
   // What another step has brought from the same place stays read.

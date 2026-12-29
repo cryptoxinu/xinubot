@@ -252,6 +252,7 @@ export function lookTool(p: LookParts): Tool {
           additionalProperties: false,
         },
         effect: (args, ctx): Effect => readEffect(p.files(), (args as LookArgs).file, ctx.runId),
+        deletes: false,
         ...{ reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
       },
     },

@@ -14,6 +14,8 @@ struct ModelsPage: View {
   @State private var usage = Reading<Usage>()
   @State private var signIns = Reading<SignIns>()
   @State private var prices = Reading<Prices>()
+  @State private var leaves = Reading<ModelLeavesAnswer>()
+  @State private var isStopping = false
   @State private var models: ModelPickerAnswer?
   /// The amounts of the days in words, below their picture.
   @State private var showsDays = false
@@ -28,6 +30,7 @@ struct ModelsPage: View {
             .accessibilityIdentifier("models.who")
         }
         ways.padding(.horizontal, -Space.l).padding(.bottom, Space.s)
+        if let answer = leaves.value, !answer.plans.isEmpty { inBackground(answer) }
         ForEach(prices.value?.missing ?? [], id: \.self) { model in
           PriceCard(model: model, workspace: workspace, stage: stage) { await read() }
         }
@@ -51,18 +54,46 @@ struct ModelsPage: View {
     async let two: Void = signIns.read("/models/usage", of: workspace)
     async let three: Void = prices.read("/prices", of: workspace)
     async let four: Void = roster.access.load()
-    _ = await (one, two, three, four)
+    // A Mac that does not know it yet has no such part of the page.
+    async let five: Void = leaves.read("/models/leaves", of: workspace)
+    _ = await (one, two, three, four, five)
   }
 
   private var ways: some View {
     PageCards {
       PageCard("brain", "Who answers", line: PickerWords.short(models), id: "models.choose") {
-        let opens = PickerSurface.route()
-        Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
+        open(PickerSurface.route())
       }
       PageCard("key", "Sign-ins", line: "Your plans and keys", id: "models.sign_ins") {
         go(.surface(SignInsSurface.list))
       }
+    }
+  }
+
+  private func open(_ route: SurfaceRoute) {
+    Task { await stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
+  }
+
+  // MARK: What may use a plan unasked
+
+  @ViewBuilder private func inBackground(_ answer: ModelLeavesAnswer) -> some View {
+    GroupLabel("Your plans, for work in the background").padding(.horizontal, -Space.l)
+    PlanLeavesList(answer: answer, now: workspace.now(), isBusy: isStopping, open: open) {
+      stop($0, $1)
+    }
+  }
+
+  /// One tap, and it holds.
+  private func stop(_ plan: ModelLeavePlan, _ leave: ModelLeave) {
+    guard !isStopping else { return }
+    isStopping = true
+    Task {
+      defer { isStopping = false }
+      do {
+        _ = try await workspace.now(.less(plan.account, leave.work, 0))
+        stage.done = DoneLine(PlanLeaveWords.stopped(leave, of: plan))
+        await leaves.read("/models/leaves", of: workspace)
+      } catch { stage.problem = Words.problem(error) }
     }
   }
 

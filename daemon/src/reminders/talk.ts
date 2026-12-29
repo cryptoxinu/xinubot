@@ -34,7 +34,7 @@ export class ReminderTalk {
   answer = (m: FirstMessage, ctx: HandlerContext): HandlerAnswer =>
     ctx.read((r) => {
       // Then they are made in the app of Apple and nowhere else (L19, rule 52).
-      if (remindersStore(r) === 'apple') return 'pass';
+      if (m.space === 'personal' && remindersStore(r) === 'apple') return 'pass';
       const deviceId = senderOf(r, m.id);
       const here: Here = { ...m, deviceId, now: this.#p.clock.now(), zone: ownerZone(r) };
       const said = grammar.read(m.words, here.now, here.zone, this.#acts.parts(), m.space);

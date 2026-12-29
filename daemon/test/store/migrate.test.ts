@@ -313,6 +313,8 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   assert.equal(before.drafts.length, 3);
   const now = tempStore(t, { dir: s.dir });
   now.raw((db) => {
+    const index = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'drafts_by_act'");
+    assert.ok(index.get());
     assert.deepEqual(
       rows(db, 'drafts'),
       before.drafts.map((r) => ({ ...r, step_id: null, context: '{}' })),
@@ -345,7 +347,8 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
 test('migrate.numbers: what the owner said before has its number in the order in which it was written', (t) => {
   const shipped = shippedMigrations();
   const s = tempStore(t, {
-    migrations: shipped.filter((m) => !m.name.endsWith('_numbers_of_what_was_said.sql')),
+    // Both draft repairs read the signature boundary added by 0068.
+    migrations: shipped.filter((m) => ![68, 196, 201].includes(m.version)),
   });
   const thread = s.thread();
   s.close();

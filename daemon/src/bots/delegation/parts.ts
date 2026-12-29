@@ -1,4 +1,5 @@
 import type { Host } from '../../host.ts';
+import type { Reader } from '../../engine/rows.ts';
 import type { LinkedRunsPort } from '../../engine/types.ts';
 import type { Logger } from '../../log.ts';
 import type { AllowedChain } from '../../models/types.ts';
@@ -13,10 +14,11 @@ import { Telling } from './sensitive.ts';
 import { wasTakenBack } from './told.ts';
 
 /**
- * The part of a task that the owner has taught, for a child of the run that follows it (L89b, R-376): its own part of the
- * plan and every rule of the owner, word for word. Null when the run follows none. It throws when it cannot say.
+ * What goes along with whatever this run gives to another bot or run (L89b, R-376): every rule of the owner for the tasks
+ * that it works on, word for word, which code tells the other one in each of its requests. Null when there is none. It
+ * throws when it cannot say, or when they are too long to go along, and then nothing goes.
  */
-export type TaskBlock = (runId: string) => string | null;
+export type TaskBlock = (r: Reader, runId: string) => string | null;
 
 declare module '../../host.ts' {
   interface PortMap {

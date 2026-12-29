@@ -6,11 +6,11 @@ import { waitsWith } from '../connections/words.ts';
 import { bindingIn, needsOwner, reasonIn } from '../connectors/shared/account-work.ts';
 import { Unlogged, XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { untilAnswer } from './cards/for-answer.ts';
 import type { ToolContext, ToolResult } from './types.ts';
 
 // What the tools over the owner's accounts (mail, calendar, people) say alike: what was read, and what was not.
 
-const DAY_MS = 24 * 60 * 60_000;
 type Parts = { store: () => Store };
 
 /** What an account did not give, and why. */
@@ -80,13 +80,13 @@ const waitingOf = (p: Parts, a: Account): Account | undefined =>
 export const untilSignedIn = (
   p: Parts,
   a: Account,
-  ctx: Pick<ToolContext, 'clock'>,
+  ctx: Pick<ToolContext, 'clock' | 'attended'>,
   text: string,
 ): ToolResult => ({
   ...ours(text),
   wait: {
     ...{ needs: 'sign_in', accountId: a.id, binding: bindingOf(p, a) },
-    expiresAt: ctx.clock.now() + DAY_MS,
+    expiresAt: untilAnswer(ctx),
   },
 });
 /** The answer when nothing was read. What is no trouble of the account is thrown as it came. */

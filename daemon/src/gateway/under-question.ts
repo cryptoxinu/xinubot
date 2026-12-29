@@ -101,6 +101,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // which device it was, as what is done there goes on after the answer.
   'POST /models/automatic': 'kept',
   'POST /models/allow': 'refused',
+  'PUT /models/leaves': 'refused',
+  'POST /models/leaves/less': 'refused',
   'POST /models/doors/{id}': 'refused',
   'POST /models/sign-ins/{id}': 'refused',
   'DELETE /models/sign-ins/{id}': 'refused',
@@ -145,6 +147,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /lock/face-failed': 'own',
   'POST /lock/requests/{id}': 'refused',
   'POST /lock/attempts/{id}/block': 'refused',
+  'POST /lock/attempts/{id}/known': 'refused',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
@@ -152,6 +155,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
+  'POST /today/device': 'refused',
   'POST /notes/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
@@ -248,6 +252,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
   'POST /attention/less': 'refused',
+  // It puts a thing away for good, or makes a reminder or a draft of it.
+  'POST /finds/{id}/state': 'refused',
+  // Off, the owner would hear of nothing any more that the bot finds.
+  'POST /finds/noticing': 'refused',
   // What the owner says of how they decide holds for every bot.
   'POST /ways': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.

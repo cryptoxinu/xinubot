@@ -259,6 +259,36 @@ test('five-ends: what a part did not do is told where the whole was asked for', 
   assert.match(told()[0] ?? '', /Not all of this was done\.\nNo sign that step 2/);
 });
 
+test('five-ends: work that was given away is done when the part has done it, and what is missing is told once then', async (t) => {
+  const { d, web, turns, thread, row, lines } = await day(t);
+  web.set('example.com/fares', { body: page('Fares', LONG) });
+  const gives = async (...part: Turn[]): Promise<string> => {
+    turns.part = part;
+    turns.talk = [
+      calls('spawn_task', {
+        ...{ op: 'spawn', title: 'Fares', instructions: `Read ${ORG} and ${COM}.`, tools: ['web_fetch'] },
+      }),
+      says('It has started.'),
+    ];
+    const { runId } = await d.phone.send(thread, ASKS);
+    await d.settled(runId as string);
+    await until('nothing runs', () => d.rows('SELECT 1 FROM runs WHERE ended_at IS NULL').length === 0);
+    return runId as string;
+  };
+  const told = (): string =>
+    linesOf(d.rows("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'system' ORDER BY n", thread));
+  const first = await gives(fetches(ORG, COM), says('Both are read.'));
+  assert.deepEqual(row(), { end: 'done', steps: ['done', 'done'] });
+  assert.equal(lines(first), '');
+  assert.doesNotMatch(told(), /Not all of this|No sign/);
+
+  d.store.tx((tx) => tx.prepare('DELETE FROM task_runs').run([]));
+  await gives(says('All of it is done.'));
+  assert.equal(row().end, 'partly');
+  assert.equal(told().match(/Not all of this was done\./g)?.length, 1, told());
+  assert.match(told(), /No sign that step 1.*\nNo sign that step 2/);
+});
+
 test('five-ends: a run that nobody reads along with puts what it did not do on a card', async (t) => {
   const { d, turns } = await day(t);
   const app = automationApp(d.phone);

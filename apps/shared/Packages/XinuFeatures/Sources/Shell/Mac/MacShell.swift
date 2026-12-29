@@ -100,7 +100,7 @@ struct MacShell: View {
       guard let route else { return }
       stage.pageSurface = nil
       stage.open(nil)
-      desk.go(to: .surface(route))
+      desk.go(to: route.surface == Stage.folderSurface ? .folder : .surface(route))
     }
     .onChange(of: stage.rule, initial: true) { _, rule in
       guard let rule else { return }

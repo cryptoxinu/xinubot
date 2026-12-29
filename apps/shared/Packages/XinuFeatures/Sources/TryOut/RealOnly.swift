@@ -11,7 +11,8 @@ extension Place {
       .update, .export, .fromPhone, .nearMe:
       true
     case .surface(let route): route.isRealOnly
-    case .thread, .bot, .botEdit, .card, .view, .inbox, .you, .mandates, .access, .rules, .rule,
+    case .thread, .bot, .botEdit, .card, .view, .inbox, .today, .heldBack, .activity, .you,
+      .mandates, .access, .rules, .rule,
       .allow, .log, .voices, .voice, .audiences, .file, .history, .suggestions, .limits, .models,
       .memory, .ways, .people, .person, .library, .newBot:
       false
@@ -22,6 +23,7 @@ extension Place {
 extension SurfaceRoute {
   private static let realOnly: Set<String> = [
     UpdateSurface.id, OfferSurface.id, ConnectionsSurface.id, SignInsSurface.id, PutBackSurface.id,
+    PlanLeaveSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
     SystemsSurface.id, SystemSurface.id,
     HostedSurface.id, RecoverySurface.id,

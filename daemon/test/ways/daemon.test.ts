@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, WaysAnswer } from '@xinu/proto';
+import { endQuestions } from '../../src/gateway/asked.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { calendarDaemon } from '../support/calendar-daemon.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -153,6 +154,29 @@ test('daemon.ways: what the owner declines and signs reaches the next run, with 
   // The other space knows nothing of all this, and a space that is not there is not there.
   await assert.rejects(d.phone.call('GET', '/ways?space=nowhere'), { code: 'not_found' });
   await assert.rejects(x.act({ act: 'correct', key: 'health', text: 'x' }), { code: 'invalid_argument' });
+});
+
+test('daemon.ways_cleared: a question keeps its time and ends with its talk', async (t) => {
+  const x = await played(t);
+  const { d } = x;
+  const threadId = await d.thread();
+  await x.act({ act: 'talk', threadId });
+  const [asked] = d.rows(`SELECT c.id, c.created_at AS shown, x.created_at AS asked,
+      x.position ->> '$.asks' AS digest, x.position ->> '$.step' AS step, x.position ->> '$.space' AS space
+      FROM cards c JOIN cursors x ON x.stream = 'card:' || c.id
+      WHERE c.state = 'open' AND x.account_id = 'question:way_talk'`);
+  assert.ok(asked);
+  assert.equal(asked['asked'], asked['shown']);
+  assert.deepEqual([asked['step'], asked['space']], [0, 'personal']);
+  assert.equal(typeof asked['digest'], 'string');
+  await x.act({ act: 'clear' });
+  d.store.tx((tx) => endQuestions(tx));
+  assert.equal(
+    d.rows('SELECT state FROM cards WHERE id = ?', String(asked['id']))[0]?.['state'],
+    'superseded',
+  );
+  await x.act({ act: 'talk', threadId });
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'").length, 1);
 });
 
 test('daemon.ways_killed: the first talk goes on after a kill, and no answer is kept twice', async (t) => {

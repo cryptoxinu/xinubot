@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { forAnswer } from '../../src/tools/cards/ask-owner.ts';
+import { forAnswer } from '../../src/tools/cards/for-answer.ts';
 import { uses } from '../documents/support/talk.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { NOT_LEFT_OVER, upkept } from '../support/upkeep.ts';

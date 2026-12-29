@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { ownerGate } from '../../src/attention/gate.ts';
-import { Decisions } from '../../src/attention/log.ts';
 import { isWaitingDraft } from '../../src/gateway/asked.ts';
-import { itemOfCard } from '../../src/gateway/push/words.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { soon } from '../support/engine-start.ts';
 import { HOUR, IF_ALLOWED, actions, knowsThreads, told as botHeard } from '../support/if-allowed.ts';
 import { MIRA, type OutboundTest, UNDO_MS, WORDS, toMira } from '../support/outbound-start.ts';
-import { ASKED, MINE, asks, only, own, questions, says, told } from '../support/who-asks.ts';
+import { ASKED, MINE, asks, only, own, questions, says, speaks, told } from '../support/who-asks.ts';
 
 /*
  * A message that was to go by itself waits while somebody asks who is writing. The owner knows that it waits, and once they
@@ -40,16 +37,6 @@ async function scene(
   const answers = (): void =>
     void talk.messages.push({ id: 'q2', from: null, at: x.clock.now(), text: MINE });
   return { x, talk, answers };
-}
-/** Whether the gate of the owner lets this card speak, although the work behind it may only fill the inbox. */
-function speaks(x: OutboundTest, d: Draft): boolean {
-  const gate = ownerGate({
-    read: (fn) => x.store.readTx(fn),
-    decisions: new Decisions({ store: () => x.store, log: () => ({ error: () => undefined }) }),
-    work: { behind: () => ({ notify: 'inbox', isTheirs: false }), isMorningNear: () => false },
-  });
-  const item = x.store.readTx((r) => itemOfCard(r, x.card(d)));
-  return gate({ ...item, asked: false }, 'time_sensitive', x.clock.now()).as === 'send';
 }
 
 test('who.waits: a second one while the question is open is told of, and after the answer both go, once each', async (t) => {
@@ -99,6 +86,92 @@ test('who.waits: the owner has answered elsewhere, so the question goes and the 
   await x.wait(2 * LOOK);
   assert.equal(x.service.done.length, 1);
   assert.deepEqual([x.now(d).state, questions(x), told(x, 'draft_not_sent')], ['sent', [], []]);
+});
+
+test('who.waits: an outside reply in the same thread takes back the draft once, even after a look at its card', async (t) => {
+  const { x, d, talk } = await asks(t);
+  talk.messages.push({ id: 'm3', from: null, at: x.clock.now(), text: 'It is me. I sent the plan.' });
+  await x.seen(d);
+  await x.wait(LOOK);
+  await x.crash();
+  await x.wait(LOOK);
+  assert.deepEqual(
+    [...x.states(d), questions(x), x.service.texts()],
+    ['discarded', null, 'resolved', [], []],
+  );
+  assert.deepEqual(told(x, 'draft_not_sent'), [
+    'You already replied in this conversation, so I withdrew the draft.',
+  ]);
+});
+
+test('who.waits: an answer typed on the question card lets the thread draft go', async (t) => {
+  const { x, d, talk } = await asks(t);
+  says(x, MINE);
+  await x.wait(1);
+  talk.messages.push({ id: 'm3', from: null, at: x.clock.now(), text: MINE });
+  await x.wait(UNDO_MS);
+  await x.wait(LOOK);
+  await soon(x, 'the draft followed the answer', () => x.now(d).state === 'sent');
+  assert.deepEqual([x.service.texts().length, told(x, 'draft_not_sent')], [2, []]);
+});
+
+test('who.waits: a second held mail cannot overtake one still being sent to that person', async (t) => {
+  const { x, answers } = await scene(t);
+  const first = await x.mail(IF_ALLOWED);
+  const second = await x.mail(IF_ALLOWED);
+  // Simulate two insertions in the same millisecond and restart with both still waiting.
+  x.tx((t) => t.prepare('UPDATE drafts SET created_at = ? WHERE id = ?').run([first.createdAt, second.id]));
+  await x.crash();
+  const receipt = Promise.withResolvers<void>();
+  x.service.gate = receipt.promise;
+  answers();
+  try {
+    await x.wait(LOOK);
+    await soon(x, 'the first mail reached the service', () => x.service.done.length > 0);
+    assert.equal(x.now(first).state, 'sending');
+    assert.equal(x.now(second).state, 'open');
+    assert.equal(actions(x), 1);
+  } finally {
+    receipt.resolve();
+  }
+  await soon(x, 'both mails are settled', () => x.now(second).state === 'sent');
+  const texts = x.service.texts();
+  assert.equal(texts.length, 2);
+  assert.ok(texts[0]?.includes(WORDS));
+  assert.ok(texts[1]?.includes(MORE));
+});
+
+test('who.waits: the sixth and seventh held mails follow in order once the hour has passed', async (t) => {
+  const { x, answers } = await scene(t);
+  const texts = [
+    WORDS,
+    MORE,
+    'The kitchen is ready, so you can bring the boxes in tomorrow.',
+    'Nobody has found the second key yet, so we look for it again today.',
+    'Please leave the garden gate open, because the wood comes early.',
+    'We have moved the big table into the cellar and covered it well.',
+    'The lamp in the attic works again, and it needed only a new switch.',
+  ];
+  x.writes(...texts);
+  const drafts: Draft[] = [];
+  for (const brief of texts) drafts.push(await x.mail({ ...IF_ALLOWED, brief }));
+  assert.ok(drafts.every((d) => x.now(d).context.toGo?.held === true));
+  answers();
+  await x.wait(LOOK);
+  await soon(x, 'the first five have gone', () => x.service.done.length === 5);
+  await x.wait(LOOK);
+  assert.deepEqual(
+    drafts.slice(5).map((d) => x.now(d).context.toGo?.held),
+    [true, true],
+  );
+  assert.deepEqual([x.service.done.length, told(x, 'draft_not_sent')], [5, []]);
+  await x.crash();
+  await x.wait(HOUR + LOOK);
+  await soon(x, 'the last two have gone', () => x.service.done.length === texts.length);
+  await x.wait(LOOK);
+  assert.equal(x.service.texts().length, texts.length);
+  for (const [index, text] of texts.entries()) assert.ok(x.service.texts()[index]?.includes(text), text);
+  assert.deepEqual(told(x, 'draft_not_sent'), []);
 });
 
 test('who.waits: who gets only a copy asks, and the answer goes to them', async (t) => {

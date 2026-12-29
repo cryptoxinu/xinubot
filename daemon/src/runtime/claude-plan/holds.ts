@@ -50,6 +50,7 @@ export function planHolds(o: {
   store: () => Store;
   clock: Clock;
   runtime: PlanRuntime;
+  wake?: () => void;
 }): PlanHolds {
   const { breakers, store, clock, runtime } = o;
   const of = (p: PlanSignInKey): PlanProfile => ({
@@ -62,10 +63,17 @@ export function planHolds(o: {
     limit: (p, resetsAt) => breakers.trip(of(p), 'limit', 'the plan limit was reached', resetsAt),
     signInLost: (p, why) => breakers.trip(of(p), 'sign_in', why),
     signInOk: (p, heard) => {
+      if (heard === undefined) {
+        // A fresh login can have different limits. A reply to an earlier request cannot lift them.
+        const known = breakers.heard(of(p));
+        breakers.clear(of(p), new Map([...known].filter(([cause]) => cause !== 'vendor')));
+        o.wake?.();
+        return true;
+      }
       const now = heardSignIn(p);
       // What `clear` answers is about every cause, so it cannot say it of this one.
-      breakers.clear(of(p), new Map([['sign_in', heard ?? now]]));
-      return heard === undefined || heard === now;
+      breakers.clear(of(p), new Map([['sign_in', heard]]));
+      return heard === now;
     },
     billingLapsed: (p) => store().tx((t) => lapseBilling(t, p.profile, clock.now())),
     accountChanged: (p) =>
@@ -78,6 +86,7 @@ export function planHolds(o: {
     forget: (profile) => {
       breakers.forget(profile);
       store().tx((t) => forgetRefusals(t, profile));
+      o.wake?.();
     },
     limitedUntil: (p) => breakers.limited(of(p)),
     signInLostSince: (p) => breakers.signInLostSince(of(p)),

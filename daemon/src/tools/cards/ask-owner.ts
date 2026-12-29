@@ -1,10 +1,12 @@
-import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import type { Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
 import { IS_ASKED } from '../../engine/after-break.ts';
 import { XinuError } from '../../errors.ts';
+import { endQuestions } from '../../gateway/asked.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
-import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './for-answer.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -13,28 +15,17 @@ interface AskArgs {
   allowFreeText?: boolean;
   missing?: NonNullable<QuestionCard['missing']>;
 }
+export interface TaskAnswer {
+  task: JsonObject;
+  labels: Labels;
+}
 /** What a task that the owner taught makes of a question of its run (R-375, point 4). */
 export interface QuestionPort {
   /** The words to ask with, with everything that is missing. Null: the run works on no such task. It throws for a second one. */
   question(runId: string, prompt: string): string | null;
   /** Reads the answer for what was missing, and says what is known now. */
-  answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
+  answered(ctx: ToolContext, answer: string): Promise<TaskAnswer | null>;
 }
-/** For a run that began by itself: the next one of its kind asks again, and must not find this one still waiting. */
-const UNATTENDED_MS = 24 * 60 * 60_000;
-const NO_END = Number.MAX_SAFE_INTEGER;
-/**
- * The wait of a run for the answer to its question on that card. What the owner has asked for waits until they answer, write something
- * else or stop it: no time takes a question from them, however long they were away.
- */
-export const forAnswer = (
-  ctx: Pick<ToolContext, 'clock' | 'attended'>,
-  card: string,
-): ToolWait & { needs: 'question' } => ({
-  needs: 'question',
-  card,
-  expiresAt: ctx.attended ? NO_END : ctx.clock.now() + UNATTENDED_MS,
-});
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
@@ -47,11 +38,12 @@ export function askOwnerTool(o: {
   return {
     name: 'ask_owner',
     description:
-      'Ask once and wait. Answers grant no approval. List needs in missing. Use screen_help for help on your computer.',
+      'Ask once and wait. Answers grant no approval. List needs in missing. For computer help use screen_help.',
     load: 'always',
     operations: {
       ask: {
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: false },
         schema: {
           type: 'object',
@@ -106,8 +98,9 @@ export function askOwnerTool(o: {
       if (op === 'screen_help') return afterHelp(o.store(), end);
       const { answer, told } = questionEnded(o.store(), end);
       if (answer === null) return { origin: 'system', content: facts(told) };
-      const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
-      return { origin: 'owner', content: facts({ ...told, ...(task === null ? {} : { task }) }) };
+      const result = await o.tasks?.()?.answered(ctx, answer);
+      if (result == null) return { origin: 'owner', content: facts(told) };
+      return { origin: 'owner', labels: result.labels, content: facts({ ...told, task: result.task }) };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: (op) => (op === 'screen_help' ? 'Asking you for a hand' : 'Asking you a question'),
@@ -148,17 +141,25 @@ export function questionEnded(
 }
 
 /**
- * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code asks beside a
- * run is not among them: code acts on the answer itself, and the run is mostly over before the owner has read the question.
+ * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code has asked by
+ * itself stands for as long as its own rule says (`gateway/asked.ts`), and so do the buttons at the end of a task from before
+ * that rule.
  */
 export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
+           OR c.kind IN ('redact_review', 'file_handoff') AND NOT EXISTS (
+             SELECT 1 FROM file_jobs j WHERE j.id = c.body ->> '$.jobId' AND j.ended_at IS NULL)
            OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
-         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+         AND c.state = 'open' AND r.ended_at IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
+         AND NOT EXISTS (SELECT 1 FROM taught a WHERE a.card_id = c.id AND a.state = 'asked')
+         AND NOT EXISTS (
+           SELECT 1 FROM cursors q WHERE q.stream = 'card:' || c.id AND q.account_id GLOB 'question:*')`,
     )
     .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
+  endQuestions(t);
 }

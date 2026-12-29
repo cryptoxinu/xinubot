@@ -41,7 +41,10 @@ export const followedOnline: Part = {
       finds('tracker', 'fill', { collection: 'trees', source: { fileId: FILE } }),
       says('They are in.'),
     ],
-    [KEEP]: [finds('tracker', 'link', { collection: 'trees' }), says('It follows the sheet now.')],
+    [KEEP]: [
+      finds('tracker', 'link', { collection: 'trees', said: KEEP }),
+      says('It follows the sheet now.'),
+    ],
     [END]: [finds('tracker', 'unlink', { collection: 'trees' }), says('It does not any more.')],
   },
   async put(w) {

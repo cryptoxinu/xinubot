@@ -14,7 +14,12 @@ export type FloorRule = (a: ProposedAction) => readonly Ask[];
 /** Reads who has access to the place that a target names. */
 export type StoreAccessRule = (target: JsonObject) => Promise<StoreAccess>;
 /** What is found out of a folder before the owner is shown its sheet: who else may have it. */
-export type FolderPlace = (path: string) => Promise<{
+export type FolderPlace = (
+  path: string,
+  choice?: string,
+  verified?: (id: string) => void,
+) => Promise<{
+  hostChoice?: string;
   place: 'own' | 'copied' | 'shared' | 'unknown';
   copiedBy?: string;
 }>;
@@ -41,8 +46,8 @@ export interface WorkSays {
 }
 /** What came of a call. `failed` without a code: its tool says no more than that. */
 export type WorkCame = { is: 'done' } | { is: 'unknown' } | { is: 'failed'; code?: ErrorCode };
-/** The rule in the owner's own words; or, where the order of the work speaks and no rule, a sentence of ours. */
-export type WorkWords = { work: string; rule: string } | { work: string; sentence: string };
+/** The rule in the owner's own words, with a sentence on what code cannot tell of this very call; or, where the order of the work speaks and no rule, a sentence of ours. */
+export type WorkWords = { work: string; rule: string; unsure?: string } | { work: string; sentence: string };
 /** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
 export interface WorkRules {
   /** Whether the owner gave any rule for what this run works on. */

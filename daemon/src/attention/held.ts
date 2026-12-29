@@ -9,6 +9,7 @@ const MOST = 200;
 /** The reasons of R-441, by those of the log. What the owner has set for one piece of work holds nothing back. */
 const REASONS = {
   ...{ quiet: 'quiet_hours', cap: 'budget', brief: 'bundled', less: 'you_said_less' },
+  ...{ learned: 'learned_less', first: 'first_days' },
 } as const satisfies Record<string, HeldBackRow['reason']>;
 type Kept = keyof typeof REASONS;
 
@@ -41,6 +42,8 @@ const WORDS: Readonly<Record<HeldBackRow['reason'], string>> = {
   budget: 'came after the last notification of a day',
   bundled: 'went into the morning card',
   you_said_less: 'came from work you want to hear less of',
+  learned_less: 'was of a kind you hardly ever use',
+  first_days: 'came in the first days, when I tell you little',
 };
 /** The answer to "What did you hold back?", in one line of ours. */
 export function heldWords(rows: readonly HeldBackRow[]): string {

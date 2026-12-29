@@ -263,6 +263,7 @@ test('doors.plan: what the program of a plan says is what the page shows, and no
     models: () => [{ id: 'big', efforts: ['low', 'high'], takesImages: true }],
     room: () => room,
     training: { ask: 'Is training off in Claude?', where: 'Settings, then Privacy' },
+    unasked: '',
   };
   const d = await wholeDaemon(t, [], { without: ['claude-plan'], rules: () => registerPlanDoor(door) });
   const made = await open(d, 'claude-plan');
@@ -361,7 +362,7 @@ class Program {
         return Promise.resolve();
       },
       removeBy: 'open the page of the vendor.',
-      ...{ models: () => this.models, room: () => null, training: { ask: '', where: '' } },
+      ...{ models: () => this.models, room: () => null, training: { ask: '', where: '' }, unasked: '' },
     };
   }
 }
