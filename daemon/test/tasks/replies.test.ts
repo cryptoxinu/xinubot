@@ -40,6 +40,7 @@ async function answer(
   readings?: readonly JsonObject[],
 ) {
   const requests: string[] = [];
+  const steps: unknown[] = [];
   const inputs = [
     { name, type, required: true, choices, assume: null },
     { name: HOTEL, type: 'money', required: true, choices: [], assume: null },
@@ -69,6 +70,7 @@ async function answer(
           .flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')))
           .join('');
         requests.push(body);
+        if ('step' in r.attempts) steps.push(r.attempts.step);
         const verdict = readings?.[requests.length - 1];
         await Promise.resolve();
         yield { type: 'text', index: 0, text: JSON.stringify(verdict ?? reply(body)), done: true };
@@ -78,7 +80,14 @@ async function answer(
     ...{ allowed: () => (chain: unknown) => chain, chain: () => Promise.resolve([ref]) },
     budget: () => ({ quiet: () => ({}) }),
   } as unknown as WriterParts;
-  const ctx = { runId: 'run', bot: 'primary', space: 'personal', threadId: 'thread', signal: t.signal };
+  const ctx = {
+    stepId: 'step',
+    runId: 'run',
+    bot: 'primary',
+    space: 'personal',
+    threadId: 'thread',
+    signal: t.signal,
+  };
   // Exercise the field reader separately for the clause, label and number tables.
   const reviewed =
     readings === undefined ? undefined : await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
@@ -97,7 +106,7 @@ async function answer(
     } as JsonObject,
     labels: { ...labelsOfInputs(all, 'personal') } as JsonObject,
   });
-  return { inputs: all, missing, result, requests, reviewed };
+  return { inputs: all, missing, result, requests, reviewed, steps };
 }
 
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
@@ -1489,4 +1498,57 @@ test('tasks.prices: ask only about the budget still in doubt', async (t) => {
     questionFor({ title: 'Trip', inputs: [] }, a.missing, a.inputs, result.maybe, result.refused),
     'Is 180 EUR your hotel budget?',
   );
+});
+
+test('audit.step: both budget calls belong to the tool step', async (t) => {
+  const a = await answer(
+    t,
+    'flight budget',
+    'money',
+    'I can pay 120 EUR',
+    undefined,
+    'flight',
+    [],
+    [{ [HOTEL]: { is: 'gives', value: '120 EUR' } }, { [HOTEL]: { is: 'other', value: '120 EUR' } }],
+  );
+  assert.deepEqual(a.steps, Array(2).fill({ runId: 'run', stepId: 'step' }));
+  assert.deepEqual(a.reviewed?.values, []);
+});
+test('audit.one: two readers cannot spend one unlabelled amount on two fields', async (t) => {
+  const flight = 'flight budget';
+  const gives = { is: 'gives', value: '120 EUR' };
+  const a = await answer(
+    t,
+    flight,
+    'money',
+    'I can spend 120 EUR.',
+    undefined,
+    false,
+    [],
+    [
+      { [HOTEL]: gives, [flight]: gives },
+      { [flight]: gives, [HOTEL]: { is: 'gives', value: '120 eur' } },
+    ],
+  );
+  assert.deepEqual(a.reviewed, { values: [], maybe: [], refused: [] });
+});
+test('audit.currency: the whole currency and period stay with the amount', async (t) => {
+  const a = await answer(
+    t,
+    'flight budget',
+    'money',
+    'I can pay C$120 per night.',
+    undefined,
+    'flight',
+    [],
+    [
+      { [HOTEL]: { is: 'gives', value: 'C$120 per night' } },
+      { [HOTEL]: { is: 'gives', value: 'c$120 per night' } },
+    ],
+  );
+  assert.deepEqual(a.reviewed?.values, [{ name: HOTEL, value: '120 CAD per night', from: 'answer' }]);
+});
+test('audit.correction: a named change replaces a past answer', async (t) => {
+  const a = await answer(t, 'flight budget', 'money', 'Hotel budget 180 EUR', undefined, 'hotel', [], []);
+  assert.equal(a.inputs.find((i) => i.name === HOTEL)?.value, '180 EUR');
 });

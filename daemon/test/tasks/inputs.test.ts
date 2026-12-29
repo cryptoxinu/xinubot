@@ -109,3 +109,18 @@ test('one-question: a message that leaves it open is asked about, and nothing ol
   assert.deepEqual(await tell(thread, 'Hotel search for 800 euros.'), [[['800 EUR', 'message']], []]);
   assert.deepEqual(await tell(thread, 'Hotel search for 900 euros or 1,200 euros.'), [[], ['budget']]);
 });
+
+test('audit.latest: the last answer wins and a refused budget has no fallback', (t) => {
+  const s = ledgerLab(t);
+  const name = 'hotel budget';
+  const task = { title: 'Stay', inputs: [input(name, 'money')] };
+  const known = ['120 EUR', '180 EUR'].map((value) => ({ name, value, from: 'answer' as const }));
+  assert.equal(s.store.readTx((r) => resolveInputs(r, task, w, known)).inputs[0]?.value, '180 EUR');
+  const resolve = resolveInputs as (
+    ...args: [...Parameters<typeof resolveInputs>, string[]]
+  ) => ReturnType<typeof resolveInputs>;
+  assert.deepEqual(
+    s.store.readTx((r) => resolve(r, task, w, known, [name])),
+    { inputs: [], missing: [name] },
+  );
+});

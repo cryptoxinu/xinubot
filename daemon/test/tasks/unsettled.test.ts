@@ -348,3 +348,42 @@ for (const { kind, ask, text, writer, remembered, inputs, missing, requests } of
     assert.equal(labels['private'], isPrivate);
     assert.deepEqual(labels['privateSources'], isPrivate ? ['memory:personal'] : []);
   });
+
+test('audit.daemon: one price in the initial request names only the hotel', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        title: 'Trip search',
+        when: 'Whenever I ask for a trip',
+        sources: [{ label: 'Wayline', name: null, site: null }],
+        inputs: ['hotel budget', 'flight budget'].map((name) => ({
+          name,
+          type: 'money',
+          required: true,
+          choices: [],
+          assume: null,
+        })),
+      }),
+    reads: (request) => (request.includes('<owner_said>') ? { items: [] } : undefined),
+    chat: decidesBy(
+      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+      (seen) =>
+        seen.blocks.some((b) => b.text?.includes('Trip search, please'))
+          ? calls('ask_owner', { op: 'ask', prompt: 'What else?' })
+          : says('All right.'),
+    ),
+  });
+  assert.equal(
+    await d.ask(
+      await d.thread(),
+      'Whenever I ask for a trip, look at Wayline with a hotel budget and a flight budget.',
+    ),
+    'succeeded',
+    tail(d),
+  );
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Trip search, please. Hotel budget 120 EUR.'), 'needs_owner', tail(d));
+  const card = d.question(thread) ?? assert.fail();
+  assert.match(card.prompt, /flight budget/);
+  assert.doesNotMatch(card.prompt, /hotel budget/);
+});

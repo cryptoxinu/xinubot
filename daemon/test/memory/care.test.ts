@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { unsettle } from '../../src/memory/pass/apply.ts';
+import { unanswered } from '../../src/memory/retrieve/unsettled.ts';
+import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { question, unsettle } from '../../src/memory/pass/apply.ts';
 import { type CaptureLab, captureLab, item } from '../support/capture-lab.ts';
 
 const drug = (name: string, amount = '', more: JsonObject = {}): JsonObject => ({
@@ -336,3 +339,164 @@ test('care.import: saying the same dose in person gives it its own source', asyn
   assert.match(rows(s)[0]?.source ?? '', /^msg_/);
   assert.deepEqual(s.cards(), []);
 });
+
+const active = (s: CaptureLab) => s.cards().filter((c) => c.state === 'open');
+const values = (s: CaptureLab) => rows(s).map((f) => f.value);
+
+test('audit.amount: a point cannot go missing, including in a stored dose', async (t) => {
+  const s = captureLab(t);
+  s.judge = () => [drug('Ramipril', '.5 mg')];
+  await tell(s, 'I take ramipril .5 mg', dose('.5 mg'));
+  assert.deepEqual(values(s), ['.5 mg']);
+  s.judge = () => [drug('Ramipril', '5 mg')];
+  await tell(s, 'I take ramipril 5 mg now', first);
+  assert.deepEqual(values(s), ['5 mg']);
+  await tell(s, 'I take ramipril .5 mg now', first);
+  assert.equal(active(s).length, 1);
+});
+test('audit.words: a dose in words changes without becoming a time', async (t) => {
+  const s = captureLab(t);
+  s.judge = () => [drug('Ramipril', 'two tablets')];
+  await tell(s, 'Ramipril two tablets', dose('two tablets'));
+  s.judge = () => [drug('Ramipril', 'one tablet')];
+  await tell(s, 'Ramipril one tablet', dose('one tablet'));
+  assert.deepEqual(values(s), ['one tablet']);
+});
+for (const words of [
+  'I take ramipril. Mother takes cetirizine 20 mg.',
+  'Mother takes ramipril 20 mg.',
+  'I take ramipril and Mother takes cetirizine 20 mg.',
+]) {
+  test('audit.whose: ' + words, async (t) => {
+    const s = captureLab(t);
+    s.keep({ subject: 'owner', predicate: 'medication/ramipril', value: '5 mg' });
+    s.judge = () => [drug('Ramipril', '20 mg')];
+    await tell(s, words, dose('20 mg'));
+    assert.deepEqual(values(s), ['5 mg']);
+    assert.equal(active(s).length, 1);
+    assert.equal(
+      s.store.readTx((r) =>
+        unanswered(
+          r,
+          rows(s).map((f) => f.id),
+        ),
+      ).length,
+      1,
+    );
+  });
+}
+test('audit.only: confirming one of two as the entire intake ends the other', async (t) => {
+  const s = captureLab(t);
+  s.judge = () => [
+    drug('Ramipril', '5 mg', { schedule: 'mornings' }),
+    drug('Ramipril', '10 mg', { schedule: 'evenings' }),
+  ];
+  await tell(
+    s,
+    'Ramipril 5 mg mornings and 10 mg evenings',
+    dose('5 mg', { schedule: 'mornings' }),
+    dose('10 mg', { schedule: 'evenings' }),
+  );
+  assert.equal(rows(s).length, 2);
+  s.judge = () => [drug('Ramipril', '5 mg', { schedule: 'mornings' })];
+  await tell(s, 'Ramipril only 5 mg mornings now', dose('5 mg', { schedule: 'mornings' }));
+  assert.deepEqual(values(s), ['5 mg mornings']);
+});
+test('audit.pause: no permanent stop where a pause has an end', async (t) => {
+  const s = captureLab(t);
+  s.keep({ subject: 'owner', predicate: 'medication/ramipril', value: '5 mg' });
+  s.judge = () => [drug('Ramipril', '', { is: 'stops' })];
+  await tell(s, 'Pause ramipril until Friday', dose('', { is: 'stops' }));
+  assert.deepEqual(values(s), ['5 mg']);
+  assert.equal(active(s).length, 1);
+  assert.match(JSON.stringify(active(s)), /until Friday/);
+});
+for (const imported of [true, false])
+  test('audit.source: no borrowing from ' + (imported ? 'imports' : 'a private row'), async (t) => {
+    const s = captureLab(t);
+    s.keep({
+      subject: 'owner',
+      predicate: 'medication/ramipril',
+      value: '5 mg daily',
+      ...(imported ? { source: 'prp_example' } : { knownBy: 'owner', knownTo: ['two'] }),
+    });
+    s.judge = () => [drug('Ramipril', '10 mg')];
+    await tell(s, 'My ramipril is 10 mg now', now);
+    assert.deepEqual(values(s), ['10 mg']);
+    assert.deepEqual(rows(s)[0]?.knownTo, ['one']);
+    assert.doesNotMatch(JSON.stringify(active(s)), /daily/);
+  });
+async function disputed(s: CaptureLab, n: number) {
+  const names = ['ramipril', 'cetirizine', 'metformin', 'aspirin', 'candesartan'].slice(0, n);
+  const ids = names.map(
+    (name) => s.keep({ subject: 'owner', predicate: 'medication/' + name, value: '5 mg' }).id,
+  );
+  s.judge = () => names.map((name) => drug(name, '10 mg', { is: 'maybe' }));
+  await tell(s, names.map((name) => name + ' 10 mg').join('. '), ...names.map((name) => drug(name, '10 mg')));
+  assert.equal(active(s).length, 1);
+  return ids;
+}
+test('audit.two: one decision leaves the other in doubt', async (t) => {
+  const s = captureLab(t);
+  const ids = await disputed(s, 2);
+  const card = active(s)[0] ?? assert.fail();
+  const options = card.body['options'] as string[];
+  await s.tap(card.id, options.find((o) => /ramipril/i.test(o)) ?? assert.fail());
+  assert.equal(active(s).length, 1);
+  assert.equal(s.store.readTx((r) => unanswered(r, ids.slice(1))).length, 1);
+  const next = active(s)[0] ?? assert.fail();
+  await s.tap(
+    next.id,
+    (next.body['options'] as string[]).find((o) => /cetirizine/i.test(o)) ?? assert.fail(),
+  );
+  assert.deepEqual(values(s), ['10 mg', '10 mg']);
+});
+test('audit.refs: all five rows are disputed even with four buttons', async (t) => {
+  const s = captureLab(t);
+  const ids = await disputed(s, 5);
+  for (const id of ids)
+    assert.equal(
+      s.store.readTx((r) => unanswered(r, [id])[0]?.rows.length),
+      5,
+    );
+});
+test('audit.forget: a card cannot offer an amount that went away', async (t) => {
+  const s = captureLab(t);
+  const [id] = await disputed(s, 2);
+  assert.ok(id);
+  s.store.tx((tx) =>
+    putTombstone(tx, {
+      id: s.newId('tmb'),
+      kind: 'fact',
+      reason: '',
+      mode: 'suppress',
+      at: s.clock.now(),
+      match: matchOf(tx, [id]),
+    }),
+  );
+  assert.doesNotMatch(JSON.stringify(active(s)), /ramipril/i);
+});
+for (const op of ['amend', 'over'] as const)
+  test('audit.legacy: answer a waiting ' + op + ' card', async (t) => {
+    const s = captureLab(t);
+    const threadId = s.chat();
+    const old = { subject: 'owner', predicate: 'medication/ramipril', value: '5 mg' };
+    const { id } = s.keep(old);
+    const { messageId } = s.sent(threadId, '10 mg');
+    const fact = s.fact({ ...old, value: '10 mg', source: messageId });
+    const beside = s.keep({
+      subject: 'owner',
+      predicate: 'said_of_test',
+      value: '10 mg',
+      source: messageId,
+    }).id;
+    const p =
+      op === 'amend'
+        ? { do: op, options: { Yes: id }, fact, beside, messageId }
+        : { do: op, options: { Yes: [id] }, messageId };
+    const card = s.store.tx((tx) =>
+      question(tx, s.ledger, { threadId, labels: NO_LABELS }, 'Is that right?', ['Yes', 'No'], p as never),
+    );
+    await s.tap(card, 'Yes');
+    assert.deepEqual(values(s), op === 'amend' ? ['10 mg'] : []);
+  });
