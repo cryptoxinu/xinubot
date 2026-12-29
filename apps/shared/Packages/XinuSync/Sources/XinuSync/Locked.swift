@@ -143,7 +143,8 @@ extension Workspace {
   func lockOpened() async {
     await keepOpening()
     guard let prove = lock?.prover else { return }
-    try? await store.ownerIsHere { item in
+    let cutoff = now().addingTimeInterval(-AppLock.openingCounts).millis
+    try? await store.ownerIsHere(renewingBefore: cutoff) { item in
       guard let thread = item.mutation.threadId, let words = item.mutation.body["blocks"] else {
         return nil
       }

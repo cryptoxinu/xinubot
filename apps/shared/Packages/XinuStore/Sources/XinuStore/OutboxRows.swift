@@ -141,7 +141,7 @@ public enum OutboxLimits {
   /// Stop and Deny have as much room again, which nothing else can fill, and leave before everything else.
   public static let urgent = 50
   public static let age: Millis = 48 * 60 * 60 * 1000
-  /// A message with files is tried for a day (R-182), as long as the daemon knows them.
+  /// An ordinary message with files is tried for a day (R-182). An order can bring its files again.
   public static let ageWithFiles: Millis = 24 * 60 * 60 * 1000
 }
 
@@ -250,15 +250,16 @@ extension Store {
     }
     if namesRevision { body[revisionKey] = .null }
     let hasFiles = mutation.kind == .message && !mutation.files.isEmpty
-    let end = hasFiles ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
+    let keepsOrder = mutation.kind == .message && body["session"] != nil
+    let end = hasFiles && !keepsOrder ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
     try db.execute(
       sql: """
-        INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
-        VALUES (?, ?, ?, sealed(?), sealed(?), 'queued', ?, ?, ?, ?)
+        INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id, keeps_order)
+        VALUES (?, ?, ?, sealed(?), sealed(?), 'queued', ?, ?, ?, ?, ?)
         """,
       arguments: [
         id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
-        try encoded(body), now, end, mutation.threadId, mutation.cardId,
+        try encoded(body), now, end, mutation.threadId, mutation.cardId, keepsOrder,
       ])
   }
 
@@ -381,21 +382,31 @@ extension Store {
       var body = item.mutation.body
       body.removeValue(forKey: "session")
       try db.execute(
-        sql:
-          "UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?) WHERE client_op_id = ?",
+        sql: """
+          UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?), keeps_order = 1
+          WHERE client_op_id = ? AND kind = 'message' AND state IN ('queued', 'sending')
+          """,
         arguments: [ErrorCode.needsApproval.rawValue, encoded(body), id])
     }
   }
 
   /// The owner has opened the app: what waited for that goes now, oldest first. `proof` is made with the key of this
   /// opening, over the words that wait. Nil: it goes without one. `only`: of all that waits just this one.
+  /// Renew old proofs only before a first try. After a lost answer the same bytes must travel again.
   public func ownerIsHere(
-    only id: String? = nil,
+    only id: String? = nil, renewingBefore cutoff: Millis? = nil,
     proving proof: @escaping @Sendable (OutboxItem) throws -> JSONValue? = { _ in nil }
   ) async throws {
     try await db.write { db in
-      for item in try XinuStore.outbox(db, where: "state = 'queued' AND last_error IS NOT NULL")
-      where item.waitsForOwner && (id == nil || item.id == id) { try prove(item, proof(item), db) }
+      for item in try XinuStore.outbox(db, where: "state = 'queued' AND keeps_order = 1")
+      where id == nil || item.id == id {
+        if !item.waitsForOwner {
+          guard let cutoff, case .object(let session)? = item.mutation.body["session"],
+            case .integer(let at)? = session["at"], at < Int64(cutoff)
+          else { continue }
+        }
+        try prove(item, proof(item), db)
+      }
     }
   }
 
