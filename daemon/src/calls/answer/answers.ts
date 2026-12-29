@@ -254,8 +254,12 @@ export class Answers implements AnsweredCalls {
     });
     if (this.#stop.signal.aborted) return;
     if (taken === 'gone') {
-      settleCall(p, c, { micro: 0, units: {} });
-      this.#over(c, 'failed', { costMicro: 0 });
+      // The greeting was made before anybody picked up.
+      const none = { callId: c.id, mostMicro: c.mostMicro, lookUpMicro: 0, seconds: 0, ownerSeconds: 0 };
+      const spent = await spentOn(conn, none, (work) => this.#ask(work));
+      if (this.#stop.signal.aborted) return;
+      settleCall(p, c, spent);
+      this.#over(c, 'failed', { costMicro: spent.micro });
       return;
     }
     const slots = this.#slotsFor(sheet);

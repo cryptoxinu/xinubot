@@ -2,7 +2,7 @@ import type { Rates } from './money.ts';
 import type { Tx } from '../store/index.ts';
 import { type Callback, askCode, askedCallback, proveCode } from './callback.ts';
 import type { Phone } from './line.ts';
-import { asked } from './look.ts';
+import { asked, requireMonth } from './look.ts';
 import { paid } from './money.ts';
 import { forbidden, plainNumber } from './numbers.ts';
 import type { CallParts } from './parts.ts';
@@ -29,8 +29,8 @@ export function beginReach(
   return { callback, code: askCode(t, callback) };
 }
 
-/** What one code costs: it is read out in a call of a minute. */
-export const reachMicro = (rates: Rates): number => rates.line(60);
+/** What one code costs at most, and is counted with: it is read out in a call of a minute. */
+export const reachMicro = (rates: Rates): number => rates.line(60) + rates.voiceMost(60);
 
 /** Sends it, and counts the minute that it takes. */
 export async function sendReach(
@@ -38,6 +38,7 @@ export async function sendReach(
   o: { phone: Phone; rates: Rates; runId: string; of: string; number: string; code: string },
 ): Promise<void> {
   const { phone, rates, number, code, runId } = o;
+  p.store().readTx((r) => requireMonth(r, reachMicro(rates), p.clock.now()));
   const stepId = `call_code:${o.of}:${String(p.clock.now())}`;
   await paid(
     p.budget().beside(),

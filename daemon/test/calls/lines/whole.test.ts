@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { CallCosts, CallSheet } from '@xinu/proto';
 import { until } from '../../support/model-lab.ts';
 import { isPlayed } from '../support/fake-telnyx.ts';
 import { BOTS_NUMBER, NUMBER } from '../support/office.ts';
@@ -56,7 +57,16 @@ for (const voice of ['gemini', 'openai', 'grok'] as const)
     assert.match(JSON.stringify(body), /They keep a table for two at seven/);
     // What it has cost is counted, and it is less than what was signed.
     const cost = Number(x.row()['cost_micro']);
-    assert.ok(cost > 15_000 && cost < Number(x.row()['most_micro'] ?? Infinity), String(cost));
+    const { mostMicro } = JSON.parse(String(x.row()['sheet'])) as CallSheet;
+    assert.ok(cost > 15_000 && cost < mostMicro, `${String(cost)} of ${String(mostMicro)}`);
+    const { lookUpMicro, lineMicro, voiceMicro } = body['costs'] as unknown as CallCosts;
+    assert.ok(voiceMicro > 0);
+    assert.equal(lookUpMicro + lineMicro + voiceMicro, cost, 'the card says what it was for');
+    const booked = d.rows(
+      "SELECT sum(cost_micro) AS micro FROM usage WHERE step_id GLOB 'call:' || ? || '*'",
+      x.row()['action_id'] as string,
+    );
+    assert.equal(booked[0]?.['micro'], cost, 'and that is what the budget has booked');
     // The voice heard the sentences and not the silence between them.
     assert.ok(voices.heardBytes > 0 && voices.heardBytes < 200_000, String(voices.heardBytes));
     assert.equal(voices.keys.size, 1);

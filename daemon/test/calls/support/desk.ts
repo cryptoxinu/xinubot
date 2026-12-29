@@ -26,7 +26,13 @@ export interface Desk extends Phoned {
   calendars: FakeCalendars;
   accountId: string;
   /** Signs the sheet for answering, with appointments or without. */
-  answers(o?: { appointments?: false; mayMove?: false; from?: string; to?: string }): Promise<AnsweringSheet>;
+  answers(o?: {
+    appointments?: false;
+    mayMove?: false;
+    from?: string;
+    to?: string;
+    monthMicro?: number;
+  }): Promise<AnsweringSheet>;
   /** What the one who talks was told of the free times, once they are there: each as it is said. */
   free(): Promise<string[]>;
   /** Somebody calls, and the bot has said its first words. */
@@ -64,13 +70,13 @@ export async function desk(t: TestContext): Promise<Desk> {
   const now = (): CallCard => x.card().body;
   return {
     ...{ ...x, d, line, web, calendars, accountId, now },
-    async answers({ appointments, mayMove, from = '09:00', to = '17:00' } = {}) {
+    async answers({ appointments, mayMove, from = '09:00', to = '17:00', monthMicro = 100_000_000 } = {}) {
       const times = {
         ...{ accountId, zone: ZONE, minutes: 30, mayMove: mayMove !== false },
         open: [{ days: [0, 1, 2, 3, 4, 5, 6], from, to }],
       };
       const { sheet } = await d.phone.change('POST', '/calls/answering/offer', {
-        ...{ minutes: 5, monthMicro: 100_000_000 },
+        ...{ minutes: 5, monthMicro },
         ...(appointments === false ? {} : { appointments: times }),
       });
       const authority = d.phone.own({ kind: 'answering', sheet: sheet as Json }) as unknown as JsonObject;

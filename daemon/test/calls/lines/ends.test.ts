@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { CallCosts } from '@xinu/proto';
 import { until } from '../../support/model-lab.ts';
 import { isPlayed } from '../support/fake-telnyx.ts';
 import { CALLER, OWNERS, type Real, answers, real } from '../support/real.ts';
@@ -44,6 +45,17 @@ test('lines.not_wanted: answering is switched off while the greeting is made, so
   await until('it is given up', () => d.rows("SELECT 1 FROM call_ins WHERE state = 'failed'").length === 1);
   assert.ok(voices.read.some((w) => /how can I help/.test(w)));
   assert.ok(!c.actions.includes('answer'), c.actions.join());
+});
+
+test('lines.busy_costs: the words that were made for a line that is busy are paid for, and are counted', async (t) => {
+  const x = await real(t);
+  const c = await x.calls();
+  await x.telnyx.hangsUp(c, 'user_busy');
+  await until('it is over', () => x.body()['step'] === 'over');
+  const costs = x.body()['costs'] as unknown as CallCosts;
+  assert.equal(x.body()['outcome'], 'busy');
+  assert.ok(costs.voiceMicro > 0);
+  assert.equal(x.row()['cost_micro'], costs.lookUpMicro + costs.lineMicro + costs.voiceMicro);
 });
 
 test('lines.take_again: a telephone that nobody answers can be rung once more, and it ends with the call', async (t) => {

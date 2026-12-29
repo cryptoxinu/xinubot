@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CallSheet, Json } from '@xinu/proto';
+import type { CallSheet, CallsView, Json } from '@xinu/proto';
 import type { Wish } from '../../src/calls/types.ts';
 import type { NumberFacts } from '../../src/calls/line.ts';
 import { until } from '../support/model-lab.ts';
@@ -259,13 +259,37 @@ test('call.only_signed: no sheet has the number of a card, and what the owner al
 
 test('call.month: what the owner has signed for all calls of one month is never passed', async (t) => {
   const x = await office(t, { isSigned: false });
-  // Enough for one such call at its dearest, and not for another one after it.
-  await signLine(x.d, mostOf() + 20_000);
+  // Enough for the code, the look-up and one such call at its dearest, and not for another one after it.
+  const code = RATES.minute + 60 * RATES.second;
+  await signLine(x.d, mostOf() + code + RATES.lookUp);
   const { sheet, id } = await x.sheet();
   await x.sign(sheet);
   assert.equal((await x.shows('over', id)).body.outcome, 'done');
   assert.match(await x.orders(), /signed for all calls of one month/);
   dialled(x, 1);
+});
+
+test('call.month_whole: codes, look-ups that failed and calls count in the month, each once', async (t) => {
+  const x = await office(t);
+  const spent = async (): Promise<number> =>
+    ((await x.d.phone.call('GET', '/calls')) as unknown as CallsView).spentMicro;
+  const code = RATES.minute + 60 * RATES.second;
+  x.line.before = (q) => {
+    if (q === 'lookUp') throw new Error('the service does not answer');
+  };
+  await x.orders();
+  assert.equal(await spent(), RATES.lookUp, 'a look-up that failed is paid for');
+  x.line.before = () => undefined;
+  const { sheet, id } = await x.sheet();
+  const before = 2 * RATES.lookUp + code;
+  assert.equal(await spent(), before);
+  x.line.way = 'stays';
+  await x.sign(sheet);
+  await until('they talk', () => x.row(sheet.actionId)['state'] === 'connected');
+  assert.equal(await spent(), before + mostOf(), 'as long as it runs all of it can still be spent');
+  await x.answer(x.card(), { kind: 'hang_up' });
+  const { body } = await x.shows('over', id);
+  assert.equal(await spent(), before + (body.costMicro ?? assert.fail()));
 });
 
 test('call.outside_starts_none: a business that only a page or the bot has named is not called', async (t) => {

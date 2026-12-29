@@ -33,15 +33,16 @@ export async function spentOn(
     ...(lookUpMicro === 0 ? {} : { number_lookup: 1 }),
     ...(minutes === 0 ? {} : { call_minute: minutes }),
   };
-  if (seconds === 0) return { micro: lookUpMicro + line, units };
   try {
+    // Also where nobody answered: the first words were made before the number was dialled.
     const used = await ask(() => phone.voice.used(o.callId));
     const voice = rates.voiceUsed(used);
     return {
       ...{ micro: lookUpMicro + line + voice, units: { ...units, ...unitsOf(used) } },
-      costs: { lookUpMicro, lineMicro: line, voiceMicro: voice },
+      ...(seconds + voice === 0 ? {} : { costs: { lookUpMicro, lineMicro: line, voiceMicro: voice } }),
     };
   } catch {
-    return { micro: Math.max(mostMicro, lookUpMicro + line), units, estimated: true };
+    const most = seconds === 0 ? lookUpMicro + line + rates.voiceMost(60) : mostMicro;
+    return { micro: Math.max(most, lookUpMicro + line), units, estimated: true };
   }
 }

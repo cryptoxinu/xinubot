@@ -165,6 +165,10 @@ export class Dialler {
     // The next start asks the service what became of it.
     if (this.#stop.signal.aborted) return;
     if (taken === 'not_taken') {
+      const none = { callId: c.id, mostMicro: sheet.mostMicro, seconds: 0, ownerSeconds: 0 };
+      const took = { ...none, lookUpMicro: spent.now.micro };
+      spent.now = await spentOn(conn, took, (work) => this.#ask(work));
+      if (this.#stop.signal.aborted) return;
       settleCall(p, marked, spent.now);
       this.#over(marked, DIALLED, 'failed', {
         ...{

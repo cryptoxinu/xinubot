@@ -1,19 +1,26 @@
 import { periodsNow } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 
-/** What calls have cost in the owner's month, with what may still come of those that are under way. */
+/** Everything that calls pay for stands under one of these steps: a call, a look-up before a sheet, and a code. */
+const OF_CALLS = `(step_id GLOB 'call:act_*' OR step_id GLOB 'call_lookup:*' OR step_id GLOB 'call_code:*')`;
+/** The step of a call has its id behind the word, and what was booked later has one more word behind that. */
+const ANSWERED = `(step_id GLOB 'call:act_*' AND substr(step_id, 6, 30) IN (SELECT call_id FROM call_ins))`;
+
+/**
+ * What calls have cost in the owner's month, with what is still held for those that are under way. It is read where the
+ * money itself is booked, so each charge counts, and counts once: also a code, a look-up that failed, and words that were
+ * made for a line that was busy.
+ */
 export function spentInMonth(r: Reader, now: number): { all: number; answered: number } {
   const { from } = periodsNow(r, now).month;
-  const sum = (sql: string): number => Number(r.prepare(sql).get([from])?.['micro'] ?? 0);
-  const answered = sum(
-    `SELECT coalesce(sum(coalesce(cost_micro, most_micro)), 0) AS micro FROM call_ins WHERE created_at >= ?`,
-  );
-  // A sheet that was offered in one month and signed in the next counts in the month of the signature.
-  const made = sum(
-    `SELECT coalesce(sum(CASE
-       WHEN cost_micro IS NOT NULL THEN cost_micro
-       WHEN state IN ('signed', 'checked', 'dialling', 'connected') THEN coalesce(sheet ->> '$.mostMicro', 0)
-       ELSE 0 END), 0) AS micro FROM calls WHERE coalesce(signed_at, created_at) >= ?`,
-  );
-  return { all: answered + made, answered };
+  const sum = (which: string): number =>
+    Number(
+      r
+        .prepare(
+          `SELECT (SELECT coalesce(sum(cost_micro), 0) FROM usage WHERE created_at >= ? AND ${which})
+             + (SELECT coalesce(sum(amount_micro), 0) FROM reservations WHERE state = 'held' AND ${which}) AS micro`,
+        )
+        .get([from])?.['micro'] ?? 0,
+    );
+  return { all: sum(OF_CALLS), answered: sum(ANSWERED) };
 }

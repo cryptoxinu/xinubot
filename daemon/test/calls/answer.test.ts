@@ -7,6 +7,7 @@ import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { CALLER, LOOKS, ZONE, day, desk, notes } from './support/desk.ts';
+import { RATES, mostOf } from './support/office.ts';
 
 const NEVER = /assistant|robot|machine|human|automated|behalf/i;
 
@@ -259,7 +260,7 @@ test('answer.restart: a caller who is on the line at a start is hung up until th
   await until('it is written down', () => !['taken', 'connected'].includes(String(state())));
 });
 
-test('answer.limits: at most three callers at a time, none beyond the sum of the month, and none while all is paused', async (t) => {
+test('answer.limits: at most three callers at a time, and none while all is paused', async (t) => {
   const x = await desk(t);
   await x.answers({ appointments: false });
   for (const number of ['+12125550101', '+12125550102', '+12125550103']) await x.rings(number);
@@ -270,4 +271,27 @@ test('answer.limits: at most three callers at a time, none beyond the sum of the
   await until('all are over', () => x.line.calls().every((c) => c.isOver));
   await x.d.waited(60_000);
   assert.equal(x.line.takes.length, 3);
+});
+
+test('answer.month: nobody is answered beyond the sum that was signed for a month, and again once there is room', async (t) => {
+  const x = await desk(t);
+  const most = mostOf() - RATES.lookUp;
+  // Room for one call at its dearest beside what another one has cost, and not for two at a time.
+  await x.answers({ appointments: false, monthMicro: most + 100_000 });
+  await x.rings('+12125550101');
+  x.line.rings('+12125550102');
+  await x.d.waited(20_000);
+  assert.equal(x.line.takes.length, 1, 'the one that runs may still cost all of it');
+  x.line.pass(30);
+  await x.answer(x.card(), { kind: 'hang_up' });
+  await until('the next one is answered', () => x.line.takes.length === 2);
+  await until('it has its card', () => x.cards().length === 2);
+  x.line.pass(90);
+  await x.answer(x.card(), { kind: 'hang_up' });
+  await x.over();
+  const spent = x.d.rows('SELECT sum(cost_micro) AS micro FROM call_ins')[0]?.['micro'];
+  assert.ok(Number(spent) > 100_000, String(spent));
+  x.line.rings('+12125550103');
+  await x.d.waited(60_000);
+  assert.equal(x.line.takes.length, 2, 'the month has no room for another one');
 });
