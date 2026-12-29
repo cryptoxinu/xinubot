@@ -188,6 +188,18 @@ test('document.selection: answering a correction by row cannot approve another f
   const staff = rowOf(x, 'Staff');
   await assert.rejects(x.accept(card.proposal, { records: [staff.id] }), codeIs('invalid_argument'));
   assert.deepEqual(theCard(x), card);
+
+  // Once the owner fills in both protected fields, only Staff has pending fields. Both figures still need approval.
+  const offices = rowOf(x, 'Offices');
+  await x.edit(
+    { type: 'upsert', recordId: offices.id, rev: offices.rev, values: { value: 5, unit: 'sites' } },
+    path,
+  );
+  const edited = theCard(x);
+  assert.deepEqual(edited.items.map((i) => i.id).sort(), [staff.id, offices.id].sort());
+  assert.ok(edited.items.some((i) => i.text === 'Offices, Q3 2026: 5 sites, page 7'));
+  await assert.rejects(x.accept(edited.proposal, { records: [staff.id] }), codeIs('invalid_argument'));
+  assert.deepEqual(theCard(x), edited);
   assert.equal(rowOf(x, 'Staff').data['value'], 61);
   assert.notEqual(rowOf(x, 'Offices').data['status'], 'approved');
 });
