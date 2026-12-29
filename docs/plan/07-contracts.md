@@ -2678,6 +2678,8 @@ says `open: false`, and nothing of the house changes.
 | signed key **K** | `node:<deviceId>:ns:house` (`thing_setting`) | `{ v: 1, name, mark }`: the name of that house and the network that is meant. Without it the Mac may do nothing. `null` takes it back at once and needs no signature |
 | signed key | `node:<deviceId>:ns:files` | Reserved for the lane that reads files. It has no words yet, so it cannot be signed, and no Mac says that it has it |
 | channel | `node.house_start { run, mark }`, `node.house_say`, `node.house_said`, `node.house_ended` | The lines of `xinu-house` as they are, for one run of it. What another run says counts for nothing. The Mac starts it only in the network `mark` |
+| word of the Mac | `node.house_moved` | In which network it stands, at each change and every 20 seconds. The same again is no news. By the answer the Mac knows that its line lives |
+| refusal of the signed key | `details.reason` | `same_house` (the house of the server), `has_mac` (another Mac is there for that house), `name_taken`, `moved` (the Mac stands in another network than the signed one), `other_house` (things of the house before are still connected; `details.name` names it). At the pairing `too_many` |
 | port | `nodes` (`daemon/src/nodes/ports.ts`) | Below. It is there with the switch off too, and lists nobody then |
 
 ```ts

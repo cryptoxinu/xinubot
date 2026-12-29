@@ -10533,11 +10533,15 @@ between two real Macs.
    four words on it. It can sign, approve and order nothing. What it or a thing there says is content and never an order (R-700).
 3. **It may do nothing until that is chosen on one page.** Each call passes three gates: the owner's signature for that Mac
    and that kind of help, the switch on that Mac, and the Mac being there. A house is signed with its name and the network in
-   which the Mac stands at that moment; in any other network it does nothing. Taking it back needs no signature.
+   which the Mac stands at that moment; in any other network it does nothing. Taking it back needs no signature. While
+   things of a house are connected, that Mac is signed for another network only under the same name, and for another name only
+   in the same network: the things of one house never get the name of another.
 4. **What it can do in this version:** be there for a house, and offer files by a port that a later lane opens. Its screen,
    its cursor, a shell, its keys, camera, microphone and place are not offered by it, whatever it says that it has.
 5. **A house elsewhere has one Mac, one network and one name.** `xinu-house` runs on that Mac and its lines come over that
-   Mac's own line, so there is no second connection. What it says of a thing of another house counts for nothing.
+   Mac's own line, so there is no second connection. What it says of a thing of another house counts for nothing. The files,
+   the keys and the record of that program are apart from those of a bot that lives on the same Mac, and neither ends the
+   other. Stop at that Mac ends it, and it helps nobody until it is started there again.
 6. **Which house an order means:** the one that is named; else the only one in which it means something; else the one the owner
    is in; else the one this talk was last about; else one short question, whose answer is the order. A name is looked for as
    the owner signed it, never by a list of words. A rule that says "everything" means the house of the server.
@@ -10545,12 +10549,16 @@ between two real Macs.
    makes safe, switches off or heats, 10 minutes for the rest, and not at all for music, a vacuum or "stop". It is done once
    the Mac is back, unless something newer was asked of that thing, and the owner is told. A bot and a rule wait for nothing.
    Nothing ever goes to the server's own house instead.
-8. **It comes back by itself,** and nobody has to do anything for that. A call that was cut off is not made again.
+8. **It comes back by itself,** and nobody has to do anything for that. A call that was cut off is not made again. Every 20
+   seconds the Mac says in which network it is, and leaves a line on which nothing was heard for 45. With the line its
+   program ends, by that Mac's own doing.
 9. **Taking the permission back** stops that house at once and keeps its things in the list, out of reach. **Removing the Mac**
-   takes everything: its line within five seconds, what was signed for it, and the house with its things and its name.
+   takes everything: its line within five seconds, what was signed for it, and the house with its things and its name. That
+   Mac believes only a signed word of the server for this, and then deletes the pairing, the keys of the things and the files.
 
 *Tests:* `daemon.nodes`, `node_pairing`, `node_role_limits`, `three_gates`, `namespace_needs_face_id`, `offline_is_not_host`,
-`wrong_machine`, `revocation`, `daemon.house_node`, `house.which`.
+`wrong_machine`, `revocation`, `daemon.house_node`, `house.which`; in Swift `helper.mac`, `helper.house`, `helper.desk`,
+`helper.page` and `house.elsewhere`.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
