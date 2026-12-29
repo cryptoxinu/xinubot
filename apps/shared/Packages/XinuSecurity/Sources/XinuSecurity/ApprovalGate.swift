@@ -190,10 +190,12 @@ public struct ApprovalGate: Sendable {
     }
     let day = 86_400_000
     let duration = order.expiresAt - order.issuedAt
+    guard let terms = TextWorkTerms(order) else { throw GateError.notOffered }
     switch order.scope {
     case .once:
       guard duration <= day else { throw GateError.expired }
-      guard order.revision == 1, order.perRun == 1, order.perDay == 1,
+      guard order.revision == 1, order.perRun == terms.destinations.count,
+        order.perDay == order.perRun, (order.total ?? order.perRun) == order.perRun,
         order.workDigest == sha256Hex(order.purpose)
       else { throw GateError.notOffered }
     case .routine:
@@ -201,19 +203,12 @@ public struct ApprovalGate: Sendable {
     case .unknown: throw GateError.notOffered
     }
     guard order.v == 1, order.kind == "text_work", order.deviceId == deviceId,
-      order.revision > 0, order.binding >= 0, order.perRun > 0, order.perDay >= order.perRun,
-      order.epoch > 0, !order.participants.isEmpty, order.group == (order.participants.count > 1),
-      Set(order.participants).count == order.participants.count,
-      ([
-        order.orderId, order.workId, order.messageId, order.bot, order.space, order.account,
-        order.chat, order.purpose,
-      ] + order.participants).allSatisfy({
+      order.revision > 0, order.epoch > 0,
+      [order.orderId, order.workId, order.messageId, order.bot, order.space].allSatisfy({
         !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }),
-      [order.workDigest, order.exactSha256].compactMap({ $0 }).allSatisfy({
-        $0.utf8.count == 64
-          && $0.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-      })
+      order.workDigest.utf8.count == 64,
+      order.workDigest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
     else { throw GateError.notOffered }
     let signed = try await sign([.textWork(order)], reason: "Allow texts for this order")[0]
     guard order.expiresAt > now().millis else { throw GateError.expired }

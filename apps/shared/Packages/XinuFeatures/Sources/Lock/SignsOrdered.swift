@@ -5,6 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuStore
 import XinuSync
+import XinuVerify
 
 /// Signs what the owner has just ordered in the open app and the Mac still wants a signature for (R-703). It is tried
 /// once for each card. Whatever goes wrong, the card is there as always, with its button.
@@ -36,15 +37,35 @@ final class OrderedSigner {
   /// Share the signing queue with ordinary cards. A missed answer or a cancelled look leaves
   /// the normal draft for the owner. Neither a timer nor a background task tries again.
   func takeTexts() {
-    guard workspace.textOrders != nil, isOpen() else { return }
+    guard let orders = workspace.textOrders, workspace.link.isLive else { return }
     let before = work
     work = Task { [weak self] in
       await before?.value
-      guard let self, self.isOpen(), let cards = try? await self.workspace.readTextOrders()
-      else { return }
-      for card in cards where card.ordered && card.state == .pending {
+      guard let self, self.workspace.link.isLive else { return }
+      do {
+        try await self.workspace.refreshTextOrders()
+      } catch {
+        // The conversation and lock page both offer Check again on a failed read.
+        if !orders.couldNotRead && !(error is CancellationError) {
+          self.stage.problem = Words.problem(error)
+        }
+        return
+      }
+      for card in orders.cards where card.ordered && card.state == .pending && card.renewal != true
+      {
         guard self.isOpen() else { return }
-        try? await self.workspace.signTextOrder(card) { self.isOpen() }
+        guard let terms = TextWorkTerms(card.order),
+          StrangeAddress.all(in: terms.destinations.flatMap(\.participants).joined(separator: "\n"))
+            .isEmpty
+        else { continue }
+        do {
+          try await self.workspace.signTextOrder(card) { self.isOpen() }
+        } catch {
+          // A reserved order already has a recovery button in its conversation.
+          if !orders.interrupted.contains(card.order.orderId) {
+            self.stage.problem = Words.problem(error)
+          }
+        }
       }
     }
   }
@@ -93,17 +114,22 @@ struct SignsOrdered: ViewModifier {
 
   func body(content: Content) -> some View {
     content.onFront { isFront = $0 }
-      .task(id: isReady) {
+      .task(id: [isReady, canReadTexts]) {
         let isReady = isReady
         signer.isOpen = { [workspace] in isReady && workspace.signsOrdered }
+        if canReadTexts { signer.takeTexts() }
         guard isReady else { return }
-        signer.takeTexts()
         for await cards in workspace.store.observeOrdered() { signer.take(cards) }
       }
-      .onChange(of: workspace.textOrders?.changes) { signer.takeTexts() }
+      .onChange(of: workspace.textOrders?.changes) { if canReadTexts { signer.takeTexts() } }
       .onChange(of: workspace.textOrders == nil ? 0 : workspace.news.textOrders) {
-        signer.takeTexts()
+        if canReadTexts { signer.takeTexts() }
       }
+  }
+
+  private var canReadTexts: Bool {
+    workspace.textOrders != nil && isFront && scenePhase == .active && stage.signing == nil
+      && workspace.isAttended && workspace.link.isLive
   }
 
   /// Not under a sheet that the owner is reading: that one is signed by them or put away.

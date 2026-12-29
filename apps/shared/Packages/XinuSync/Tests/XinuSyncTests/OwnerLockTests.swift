@@ -734,7 +734,7 @@ private let route = "/threads/\(thread)/messages"
   }
 
   @Test(arguments: [
-    "once", "routine", "changed", "closed", "wrongMessage", "wrongRun", "unapproved",
+    "once", "routine", "changed", "closed", "wrongMessage", "wrongRun", "unapproved", "lost",
   ])
   func aTextOrderNeedsTheSameProvedMessageAndWork(_ test: String) async throws {
     let device = try await phone()
@@ -764,15 +764,32 @@ private let route = "/threads/\(thread)/messages"
     var returned = card
     if test == "changed" { returned.order.participants = ["other@example.org"] }
     await daemon.turn { [returned] in
+      if test == "lost" { $0.lostRoutes["/text-orders"] = 1 }
       $0.beside = { _, path, _ in
         switch path {
-        case "/text-orders": return try JSONEncoder().encode(TextWorkList(orders: [returned]))
+        case "/text-orders":
+          return try JSONEncoder().encode(TextWorkList(orders: [returned]))
         case "/text-orders/one/sign": return try JSONEncoder().encode(TextWorkResult(active: true))
         default: return nil
         }
       }
     }
-    if test == "changed" {
+    if test == "lost" {
+      await #expect(throws: TransportError.hostSilent) {
+        try await workspace.signTextOrder(card) { true }
+      }
+      try await workspace.signTextOrder(card) { true }
+      #expect(await daemon.seen.allSatisfy { $0.path != "/text-orders/one/sign" })
+      try await workspace.refreshTextOrders()
+      #expect(orders.cards == [card])
+      #expect(orders.needsReview(card))
+      #expect(orders.interrupted.contains(work.orderId))
+      await workspace.touched()
+      let before = faces(device).count
+      try await workspace.finishTextOrder(card)
+      #expect(faces(device).count == before + 1)
+      #expect(!orders.needsReview(card))
+    } else if test == "changed" {
       await #expect(throws: WorkspaceError.askedNoLonger) {
         try await workspace.signTextOrder(card) { true }
       }
@@ -781,7 +798,7 @@ private let route = "/threads/\(thread)/messages"
     }
     if test != "closed" { try await workspace.signTextOrder(card) { true } }
     let sent = await daemon.seen.filter { $0.path == "/text-orders/one/sign" }
-    if test == "once" || test == "routine" {
+    if test == "once" || test == "routine" || test == "lost" {
       #expect(sent.count == 1)
       let post = try #require(sent.first)
       let request = try JSONDecoder().decode(SignTextWork.self, from: post.body)
@@ -793,7 +810,9 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
-  @Test func renewalNeedsTheExactSameTermsAndAnOwnerTap() async throws {
+  @Test(arguments: [true, false]) func renewalNeedsTheExactSameTermsAndAnOwnerTap(expired: Bool)
+    async throws
+  {
     let device = try await phone()
     let workspace = try await device.open()
     workspace.textOrders = TextOrders()
@@ -804,12 +823,14 @@ private let route = "/threads/\(thread)/messages"
       account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
       group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: time - 1_000,
       expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1")
-    let active = TextWorkCard(ordered: true, order: old, state: .active)
+    var previous = old
+    if expired { previous.expiresAt = time - 1 }
+    let active = TextWorkCard(ordered: true, order: previous, state: .active)
     var next = old
     next.orderId = "next"
     next.issuedAt = time
     next.expiresAt = time + 180 * 86_400_000
-    let renewal = TextWorkCard(ordered: false, order: next, state: .pending)
+    let renewal = TextWorkCard(ordered: false, order: next, state: .pending, renewal: true)
     #expect(workspace.renewal(of: active, among: [renewal]) == renewal)
     for change in ["people", "words", "count", "binding", "work", "scope", "exact", "date"] {
       var other = renewal
@@ -825,11 +846,12 @@ private let route = "/threads/\(thread)/messages"
       }
       #expect(workspace.renewal(of: active, among: [other]) == nil)
     }
+    let available = expired ? [renewal] : [active, renewal]
     await daemon.turn {
       $0.beside = { _, path, _ in
         switch path {
         case "/text-orders":
-          return try JSONEncoder().encode(TextWorkList(orders: [active, renewal]))
+          return try JSONEncoder().encode(TextWorkList(orders: available))
         case "/text-orders/next/sign": return try JSONEncoder().encode(TextWorkResult(active: true))
         default: return nil
         }
@@ -837,7 +859,11 @@ private let route = "/threads/\(thread)/messages"
     }
     try await workspace.signTextOrder(renewal) { true }
     #expect(await daemon.seen.allSatisfy { $0.path != "/text-orders/next/sign" })
-    try await workspace.renewText(active, with: renewal)
+    try await workspace.refreshTextOrders()
+    await workspace.touched()
+    let before = faces(device).count
+    try await workspace.finishTextOrder(renewal)
+    #expect(faces(device).count == before + 1)
     #expect(await daemon.seen.count { $0.path == "/text-orders/next/sign" } == 1)
     await workspace.close()
   }

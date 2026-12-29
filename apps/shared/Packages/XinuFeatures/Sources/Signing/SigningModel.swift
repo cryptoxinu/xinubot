@@ -15,6 +15,7 @@ import XinuVerify
 final class SigningModel {
   enum Content {
     case loading
+    case textOrder(TextWorkCard, TextWorkTerms)
     case decision(VerifiedApproval, differences: [DraftDifference])
     /// `leftOut`: so many are for an address that looks like another. Those are never allowed for longer.
     case renewal([GrantRenewal], leftOut: Int = 0)
@@ -430,6 +431,7 @@ final class SigningModel {
     else { return }
     card = now
     switch item.request {
+    case .textOrder: break
     case .decision:
       do {
         let approval = try verify(now)
@@ -485,6 +487,8 @@ final class SigningModel {
 
   private static func strange(in content: Content) -> [StrangeAddress] {
     switch content {
+    case .textOrder(_, let terms):
+      StrangeAddress.all(in: terms.destinations.flatMap(\.participants).joined(separator: "\n"))
     case .decision(let approval, _):
       StrangeAddress.all(in: approval.content, payload: approval.payloadText)
     case .owner(_, let change, _, _): change.map(StrangeAddress.all(in:)) ?? []
@@ -554,6 +558,17 @@ final class SigningModel {
   private func read() async {
     await readLimits()
     switch item.request {
+    case .textOrder(let card):
+      guard card.state == .pending, let terms = TextWorkTerms(card.order) else {
+        return refuse("The words or recipients could not be verified. Open the order again.")
+      }
+      let order = Content.textOrder(card, terms)
+      guard card.order.scope == .once || Self.strange(in: order).isEmpty else {
+        return refuse(
+          "An address has letters that can pass for others. You can only allow one text at a time to this address."
+        )
+      }
+      show(order)
     case .decision(let approval, let decision):
       show(.decision(approval, differences: []))
       choice = strange.isEmpty && approval.choices.contains(decision) ? decision : .once
@@ -855,7 +870,7 @@ final class SigningModel {
   /// Sheets of what a bot does alone, of a form and of a call. They go on waiting when their page is left.
   var isMandate: Bool {
     switch content {
-    case .mandate, .errand, .call: true
+    case .mandate, .errand, .call, .textOrder: true
     default: false
     }
   }
@@ -967,6 +982,7 @@ final class SigningModel {
     case .mandate(let sheets, _): return !sheets.isEmpty
     case .errand(let errand): return errand.record.limit.until > workspace.now().millis
     case .call(let call): return call.sheet.until > workspace.now().millis
+    case .textOrder(let card, _): return card.order.expiresAt > workspace.now().millis
     case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
@@ -1013,6 +1029,8 @@ final class SigningModel {
     guard canSign, isMeant else { return }
     await signing { [workspace, card, covering, termsCover, choice, leftOut] in
       switch self.content {
+      case .textOrder(let card, _):
+        try await workspace.finishTextOrder(card, ifStill: self.isStillAsked)
       case .decision(let approval, _) where approval.vault != nil:
         let always = self.allowsUsesAfter ? self.usesAfter : nil
         // The line has gone since the owner turned it on.
@@ -1141,6 +1159,9 @@ final class SigningModel {
     } catch WorkspaceError.notSigned {
       // A closed Face ID changes nothing.
     } catch WorkspaceError.askedNoLonger {
+      if case .textOrder = item.request {
+        refuse("The order changed or ended. Open it again to check the latest details.")
+      }
       // `follow` shows what became of the card.
     } catch DaemonError.refused(let body) where body.asksToReadRestore {
       close()

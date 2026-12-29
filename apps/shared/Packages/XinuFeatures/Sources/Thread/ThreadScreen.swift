@@ -110,6 +110,9 @@ public struct ThreadScreen: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         VStack(spacing: Space.s) {
           if let line = stage.done { DoneBanner(stage: stage, line: line) }
+          if let orders = workspace.textOrders, !isBlocked {
+            TextOrderReminder(orders: orders, stage: stage, thread: model.id, workspace: workspace)
+          }
           if isBlocked {
             Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
               .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)

@@ -5,12 +5,13 @@ import Testing
 import XinuDemo
 import XinuProtocol
 import XinuSecurity
+import XinuSigning
 import XinuStore
-import XinuSync
 import XinuVerify
 
 @testable import XinuCards
 @testable import XinuFeatures
+@testable import XinuSync
 
 /// The lock of the app on its screens (R-703, R-704): what stays in the field, what a page signs, and what is signed
 /// without one. The rules behind it are in `OwnerLockTests`.
@@ -360,6 +361,82 @@ import XinuVerify
   private func openApp(_ it: Scene) async {
     await it.workspace.openAgain()
     #expect(it.workspace.signsOrdered)
+  }
+
+  @Test(arguments: [true, false])
+  func aPendingOrderAfterRestartUsesOneSheetForAllRecipientsAndTimes(changed: Bool) async throws {
+    let it = try await scene()
+    await openApp(it)
+    let orders = TextOrders()
+    it.workspace.textOrders = orders
+    let time = it.workspace.now().millis
+    let destinations = ["studio", "east"].map {
+      TextWorkDestination(
+        account: "Messages", binding: 1, chat: $0,
+        participants: ["\($0)@example.org"], group: false)
+    }
+    let order = TextWorkOrder(
+      orderId: "weekly", workId: "opening", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("plan"), scope: .routine, bot: "poppy", space: "home",
+      account: "Messages", binding: 1, chat: "studio", participants: ["studio@example.org"],
+      group: false, purpose: "Remind the studios when we open.", perRun: 2, perDay: 4,
+      issuedAt: time, expiresAt: time + 86_400_000, epoch: 1, deviceId: it.workspace.deviceId,
+      destinations: destinations, timeZone: "America/New_York", total: 24,
+      schedule: "Fridays at 8 am and 9 am")
+    let card = TextWorkCard(ordered: true, order: order, state: .pending)
+    await it.demo.daemon.turn {
+      $0.beside = { _, path, _ in
+        switch path {
+        case "/text-orders": return try JSONEncoder().encode(TextWorkList(orders: [card]))
+        case "/text-orders/weekly/sign":
+          return try JSONEncoder().encode(TextWorkResult(active: true))
+        default: return nil
+        }
+      }
+    }
+    let before = it.faces()
+    let reader = signer(it)
+    reader.takeTexts()
+    await reader.settled()
+    #expect(orders.needsReview(card))
+    #expect(it.faces() == before)
+    await it.stage.perform(.sign(.textOrder(card)), card: nil)
+    let item = try #require(it.stage.signing)
+    let model = SigningModel(item, workspace: it.workspace, close: it.stage.endSigning)
+    await model.load()
+    guard case .textOrder(_, let terms) = model.content else {
+      Issue.record("The order did not open on the signing sheet.")
+      return
+    }
+    #expect(terms.destinations == destinations && terms.order.schedule == order.schedule)
+    #expect(!model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+    if changed {
+      var updated = card
+      updated.order.schedule = "Every day at 8 am and 9 am"
+      await it.demo.daemon.turn { [updated] in
+        $0.beside = { _, path, _ in
+          guard path == "/text-orders" else { return nil }
+          return try JSONEncoder().encode(TextWorkList(orders: [updated]))
+        }
+      }
+    }
+    await it.workspace.touched()
+    await model.sign()
+    let posts = await it.demo.daemon.seen.filter { $0.path == "/text-orders/weekly/sign" }
+    if changed {
+      #expect(posts.isEmpty && it.faces() == before)
+      #expect(!model.canSign && orders.needsReview(card))
+      return
+    }
+    #expect(it.stage.signing == nil && !orders.needsReview(card))
+    #expect(it.faces() == before + 1)
+    #expect(posts.count == 1)
+    let post = try #require(posts.first)
+    let signed = try JSONDecoder().decode(SignTextWork.self, from: post.body)
+    let expected = try canonicalJson(order)
+    #expect(signed.signed.body == expected)
   }
 
   @Test("ordered.once: signed without a sheet, and never a second time for the same card")

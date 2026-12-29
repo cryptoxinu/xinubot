@@ -6,7 +6,7 @@ import XinuStore
 import XinuVerify
 
 /// Only a message that actually left this app with a proof can start an automatic text order.
-/// Losing these receipts (including a restart) leaves the ordinary approval sheet.
+/// Losing these receipts (including a restart) leaves the order for explicit review.
 @MainActor @Observable
 public final class TextOrders {
   static let enabled = false
@@ -18,12 +18,44 @@ public final class TextOrders {
     let session: String
     let digest: String
     let at: Millis
+    var tried = false
   }
 
   @ObservationIgnored private var receipts: [Receipt] = []
   @ObservationIgnored private var routines: [AutomationRef] = []
   public private(set) var changes = 0
   private static let capacity = 100
+  public fileprivate(set) var cards: [TextWorkCard] = []
+  public fileprivate(set) var couldNotRead = false
+  public fileprivate(set) var busy: Set<MessageId> = []
+  public fileprivate(set) var interrupted: Set<String> = []
+  @ObservationIgnored fileprivate var generation = 0
+
+  public func needsReview(_ card: TextWorkCard) -> Bool {
+    card.state == .pending && !busy.contains(card.order.messageId)
+      && cards.contains(where: { $0.order.orderId == card.order.orderId && $0.state == .pending })
+  }
+
+  fileprivate func beginReview(_ message: MessageId) -> Bool {
+    guard busy.insert(message).inserted else { return false }
+    for index in receipts.indices where receipts[index].message == message {
+      receipts[index].tried = true
+    }
+    return true
+  }
+
+  fileprivate func finished(_ card: TextWorkCard) {
+    generation += 1
+    let order = card.order
+    receipts.removeAll { $0.message == order.messageId }
+    interrupted.remove(order.orderId)
+    cards.removeAll {
+      $0.order.orderId == order.orderId
+        || ($0.order.messageId == order.messageId && $0.order.workId == order.workId
+          && (card.renewal == true || $0.renewal == true))
+    }
+    changes += 1
+  }
 
   func accepted(_ item: OutboxItem, as answer: MessageAccepted, at: Millis) {
     guard let session = item.session, let thread = item.mutation.threadId else { return }
@@ -53,16 +85,18 @@ public final class TextOrders {
     changes += 1
   }
 
-  /// Take the receipt before the first suspension. Neither another window nor a changed order
-  /// with a new ID may sign for the same message a second time.
-  fileprivate func take(_ order: TextWorkOrder, in session: String?) -> ThreadId? {
+  /// Reserve the message across windows. An interrupted attempt requires an explicit tap.
+  fileprivate func reserve(_ order: TextWorkOrder, in session: String?) -> ThreadId? {
     guard
       let index = receipts.firstIndex(where: {
         $0.message == order.messageId && $0.session == session
       })
     else { return nil }
     let receipt = receipts[index]
-    guard receipt.digest == sha256Hex(order.purpose) else { return nil }
+    guard !receipt.tried, receipt.digest == sha256Hex(order.purpose),
+      !interrupted.contains(order.orderId),
+      !busy.contains(order.messageId)
+    else { return nil }
     switch order.scope {
     case .once:
       guard receipt.run == order.workId, order.expiresAt > 0,
@@ -76,7 +110,8 @@ public final class TextOrders {
       else { return nil }
     case .unknown: return nil
     }
-    receipts.remove(at: index)
+    busy.insert(order.messageId)
+    receipts[index].tried = true
     return receipt.thread
   }
 }
@@ -85,7 +120,27 @@ extension Workspace {
   public func readTextOrders() async throws -> [TextWorkCard] {
     guard textOrders != nil, !isTryOut else { return [] }
     let list: TextWorkList = try await read("/text-orders")
-    return list.orders.filter { $0.order.deviceId == deviceId }
+    let cards = list.orders.filter { $0.order.deviceId == deviceId }
+    guard Set(cards.map(\.order.orderId)).count == cards.count else { throw DaemonError.unreadable }
+    return cards
+  }
+
+  public func refreshTextOrders() async throws {
+    guard let orders = textOrders else { return }
+    orders.generation += 1
+    let generation = orders.generation
+    do {
+      let latest = try await readTextOrders()
+      guard generation == orders.generation else { return }
+      orders.cards = latest
+      orders.couldNotRead = false
+      orders.interrupted.formIntersection(latest.map(\.order.orderId))
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      if generation == orders.generation { orders.couldNotRead = true }
+      throw error
+    }
   }
 
   private func textRoute(_ id: String, _ action: String) throws -> String {
@@ -105,6 +160,7 @@ extension Workspace {
     guard case .object(let fields) = result, fields["active"] == .bool(false) else {
       throw DaemonError.unreadable
     }
+    textOrders?.finished(card)
   }
 
   /// The daemon resolves the recipients. A pending order that no longer agrees with the
@@ -116,9 +172,15 @@ extension Workspace {
     func ready() -> Bool {
       !isOver && signsOrdered && whileOpen() && lock?.session == session
     }
-    guard ready(), card.ordered, card.state == .pending, order.deviceId == deviceId,
-      let thread = textOrders?.take(order, in: session)
+    guard ready(), card.ordered, card.renewal != true, card.state == .pending,
+      order.deviceId == deviceId,
+      let orders = textOrders, let thread = orders.reserve(order, in: session)
     else { return }
+    var finished = false
+    defer {
+      orders.busy.remove(order.messageId)
+      if !finished { orders.interrupted.insert(order.orderId) }
+    }
     let talk = try await store.thread(thread, limit: 1).thread
     guard talk?.bot == order.bot, talk?.space == order.space, ready() else { return }
     let signed = try await signText(order, keepsLook: true) {
@@ -129,6 +191,8 @@ extension Workspace {
     }
     guard ready(), now().millis < order.expiresAt else { return }
     try await sendTextSignature(signed, to: route)
+    finished = true
+    orders.finished(card)
   }
 
   /// During the last day, renewal changes only the ID and dates. Compare bytes, including
@@ -138,13 +202,15 @@ extension Workspace {
     let time = now().millis
     let day = 86_400_000
     guard active.state == .active, old.scope == .routine, old.deviceId == deviceId,
-      old.expiresAt > time, old.expiresAt - time <= day
+      old.expiresAt > 0, old.expiresAt - time <= day
     else { return nil }
     return cards.first { card in
       let next = card.order
-      guard card.state == .pending, !card.ordered, next.orderId != old.orderId,
+      guard card.state == .pending, !card.ordered, card.renewal == true,
+        next.orderId != old.orderId,
         next.issuedAt >= 0, next.issuedAt <= time, next.issuedAt > old.issuedAt,
-        next.expiresAt > old.expiresAt, next.expiresAt - next.issuedAt <= 180 * day
+        next.expiresAt > time, next.expiresAt > old.expiresAt,
+        next.expiresAt - next.issuedAt <= 180 * day
       else { return false }
       var expected = old
       expected.orderId = next.orderId
@@ -156,20 +222,45 @@ extension Workspace {
     }
   }
 
-  public func renewText(_ active: TextWorkCard, with renewal: TextWorkCard) async throws {
-    let route = try textRoute(renewal.order.orderId, "sign")
+  /// Manual recovery, setup and renewal use the same sheet. Even after the old order
+  /// expires, a pending renewal can be read and signed in full with a fresh look.
+  public func finishTextOrder(_ card: TextWorkCard, ifStill shown: StillAsked = { true })
+    async throws
+  {
+    let order = card.order
+    guard let orders = textOrders, card.state == .pending, order.deviceId == deviceId,
+      TextWorkTerms(order) != nil, orders.beginReview(order.messageId)
+    else { throw WorkspaceError.askedNoLonger }
+    var finished = false
+    defer {
+      orders.busy.remove(order.messageId)
+      if !finished { orders.interrupted.insert(order.orderId) }
+    }
+    let route = try textRoute(order.orderId, "sign")
     func current() async throws -> Bool {
-      guard !isOver, isAttended, link.isLive, textOrders != nil else { return false }
+      guard !isOver, isAttended, link.isLive, !isTryOut else { return false }
       let list = try await readTextOrders()
-      guard let old = list.first(where: { $0 == active }),
-        let next = self.renewal(of: old, among: list), next == renewal
+      guard let next = list.first(where: { $0.order.orderId == order.orderId }),
+        try canonicalJson(next).utf8.elementsEqual(canonicalJson(card).utf8)
       else { return false }
-      return try canonicalJson(next.order).utf8.elementsEqual(canonicalJson(renewal.order).utf8)
+      if card.renewal == true {
+        guard !card.ordered, order.scope == .routine else { return false }
+        if let old = list.first(where: {
+          $0.state == .active && $0.order.workId == order.workId && $0.order.bot == order.bot
+            && $0.order.space == order.space
+        }), renewal(of: old, among: [next]) == nil {
+          return false
+        }
+      }
+      guard try await shown() else { return false }
+      return !isOver && isAttended && link.isLive && now().millis < order.expiresAt
     }
     guard try await current() else { throw WorkspaceError.askedNoLonger }
-    let signed = try await signText(renewal.order, keepsLook: false, ifStill: current)
+    let signed = try await signText(order, keepsLook: false, ifStill: current)
     guard isAttended, !isOver else { throw WorkspaceError.askedNoLonger }
     try await sendTextSignature(signed, to: route)
+    finished = true
+    orders.finished(card)
   }
 
   private func sendTextSignature(_ signed: SignedTextWork, to route: String) async throws {

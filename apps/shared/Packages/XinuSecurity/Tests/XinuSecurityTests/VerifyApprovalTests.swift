@@ -252,7 +252,7 @@ private func card(
       account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
       group: false, purpose: "Send the time", exactSha256: sha256Hex("Ten"),
       perRun: 1, perDay: 1, issuedAt: start.millis, expiresAt: start.millis + 60_000,
-      epoch: 4, deviceId: "dev_1")
+      epoch: 4, deviceId: "dev_1", exactText: "Ten")
     let signed = try await gate.signText(order)
     let key = try #require(try vault.signers(keys).approval).publicKey
     let canonical = try canonicalJson(order)
@@ -262,6 +262,13 @@ private func card(
     changed.participants = ["two@example.org"]
     let other = try canonicalJson(changed)
     #expect(!verifySignature(other, signed.signature, key))
+    changed = order
+    changed.exactText = nil
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed.exactText = "Eleven"
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed.exactSha256 = nil
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
     changed = order
     changed.deviceId = "dev_2"
     await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
@@ -276,10 +283,26 @@ private func card(
     await #expect(throws: GateError.expired) { try await gate.signText(changed) }
     changed = order
     changed.scope = .routine
-    changed.perDay = 5
+    changed.destinations = [
+      TextWorkDestination(
+        account: "home", binding: 1, chat: "chat_1", participants: order.participants, group: false),
+      TextWorkDestination(
+        account: "home", binding: 1, chat: "chat_2", participants: ["two@example.org"], group: false
+      ),
+    ]
+    changed.perRun = 2
+    changed.perDay = 4
+    changed.total = 40
+    changed.timeZone = "Europe/Paris"
+    changed.schedule = "Every day at 8 am and 6 pm"
     changed.expiresAt = start.millis + 180 * 86_400_000
     let routine = try await gate.signText(changed)
     #expect(verifySignature(routine.body, routine.signature, key))
+    let all = try JSONDecoder().decode(TextWorkOrder.self, from: Data(routine.body.utf8))
+    #expect(all == changed)
+    changed.participants = ["other@example.org"]
+    await #expect(throws: GateError.notOffered) { try await gate.signText(changed) }
+    changed = all
     changed.expiresAt += 1
     await #expect(throws: GateError.expired) { try await gate.signText(changed) }
     #expect(vault.state.withLock { $0.prompts.count } == 2)

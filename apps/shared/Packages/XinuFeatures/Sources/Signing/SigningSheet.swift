@@ -104,6 +104,12 @@ struct SigningPage: View {
 
   var body: some View {
     switch model.content {
+    case .textOrder(let card, let terms):
+      SheetQuestion(question: card.renewal == true ? "Renew these texts?" : "Allow these texts?")
+      StrangeWarnings(strange: model.strange)
+      TextOrderDetails(terms: terms)
+      Text("You can take this order back in Lock.").font(Letters.second).foregroundStyle(Tint.text2)
+      TechnicalDetails(id: "signing.exact") { ExactText(text: terms.canonical) }
     case .loading:
       SheetQuestion(question: "One moment")
       Text("Checking what will be sent").font(Letters.second).foregroundStyle(Tint.text2)
@@ -867,6 +873,7 @@ struct SignPill: View {
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .errand(let errand): return ErrandWords.act(errand)
     case .call: return CallWords.act
+    case .textOrder(let card, _): return card.renewal == true ? "Renew" : "Allow these texts"
     case .limits: return "Allow these amounts"
     case .owner(let body, let change, _, let connector):
       if let connector { return ConnectorWords.act(connector) }
