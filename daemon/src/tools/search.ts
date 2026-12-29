@@ -56,14 +56,26 @@ function score(asked: ReadonlySet<string>, f: Named): number {
   return whole + 4 * named + 2 * share(operation, asked) + share(asked, all);
 }
 
-/** The best first. A server gets a third place only when no other tool wants it. */
+/**
+ * The best first. Of tools that fit alike each has one place before one of them gets a second, or a tool with many operations
+ * would push the others out. A server gets a third place only when no other tool wants it.
+ */
 export function ranked<F extends Named>(query: string, all: readonly F[], limit: number): F[] {
   const asked = wordsOf(query);
+  const alike = new Map<string, number>();
   const fits = all
     .map((f) => ({ f, n: score(asked, f) }))
     .filter(({ n }) => n > 0)
     // Those of one tool stay in its own order: what comes first is what one begins with.
-    .sort((a, b) => b.n - a.n || (a.f.name === b.f.name ? 0 : a.f.name < b.f.name ? -1 : 1))
+    .map((x) => {
+      const mark = `${x.n} ${x.f.name}`;
+      const turn = alike.get(mark) ?? 0;
+      alike.set(mark, turn + 1);
+      return { ...x, turn };
+    })
+    .sort(
+      (a, b) => b.n - a.n || a.turn - b.turn || (a.f.name === b.f.name ? 0 : a.f.name < b.f.name ? -1 : 1),
+    )
     .map(({ f }) => f);
   const taken = new Map<string, number>();
   const isEarly = new Map(

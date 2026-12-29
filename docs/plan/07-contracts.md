@@ -1583,7 +1583,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Undo time of a send from a card | 10 seconds; the owner may set 0 to 30 (`undo_seconds`) |
 | Window of the duplicate check after a confirmed send | 24 hours |
 | Draft retention | 7 days from the last edit; an expired draft offers "Reopen" |
-| Wait of a run on its draft (`draft_review`) | 24 hours |
+| Wait of a run on its draft (`draft_review`) | as a question with no answer: no end in a run that the owner began, 24 hours in one that began by itself |
 | Hand-off to Messages | recorded by itself when the store shows the text in that chat within 10 minutes |
 | Slack `delete_own` | a message Xinu Bot posted within the last hour |
 | Same text to several people | the fifth recipient within 24 hours is a floor prompt |
@@ -1836,7 +1836,7 @@ lanes are codes that exist.
 | L50a | table | `file_jobs` | Section 2; id prefix `fjb`. `args`, `checks`, `outputs` and `fault` are `content` |
 | L50a | event | `filejob.changed` | `jobId`, `state` |
 | L50a | helper | `docs.start`, `docs.status`, `docs.cancel` | One step on the files of one job's folder in a worker without network: `render`, `read`, `ocr`, `print`; L50b adds `rebuild`. `ocr` gives the words of a picture and where they stand; the text layer is written by the daemon's own library, so that another program checks it. `start` answers at once; `status` is kept for 24 hours |
-| L50a | notice codes | `file_job_ready`, `file_job_ended`, `file_job_unknown` | A job on files is over after the run that asked for it: what came of it, or what is missing (L50 rule 22a); a crash fell into the moment of giving out, and nobody knows whether the file is there |
+| L50a | notice codes | `file_job_ready`, `file_job_ended`, `file_job_unknown` | A job on files is over after the run that asked for it: what came of it, or what is missing (L50 rule 22a); it was stopped, or a crash fell into the moment of giving out a file that came back, and nobody knows whether it had ended |
 | L50a | folder | `work/file-jobs/<job id>/` | In the data folder, mode 0700, removed when the job ends; `content` |
 | L50a | error | `route_unavailable` | No row of the table can do this kind now, as on a system that it was never tried on; L50b offers the hand-off |
 | L50b | cards | `redact_review`; `file_handoff` | Each place found, with "These are all" and "One is missing". The file, what is wanted, "Open in {app}", "Give back the file" |

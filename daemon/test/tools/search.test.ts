@@ -87,6 +87,26 @@ test('tool_search.writing: what the owner says when somebody is to hear somethin
   assert.ok(!names('close my account at the bank', all).includes(name));
 });
 
+test('tool_search.alike: a tool with many operations leaves room for others that fit as well', () => {
+  const { name, description } = draftTool({} as never);
+  const all = [
+    ...['read', 'find', 'edit', 'create', 'pdf', 'undo'].map((op) => tool('doc', 'Writes files', op)),
+    ...['start', 'write', 'render', 'deliver'].map((op) => tool('document', 'You write letters', op)),
+    tool(name, description, 'draft'),
+  ];
+  const found = ranked('write Anna that I come later', all, 5);
+  assert.ok(
+    found.some((f) => f.name === name),
+    found.map((f) => `${f.name}.${f.operation}`).join(),
+  );
+  // Those of one tool still stand in its own order, and take every place that nobody else wants.
+  const [, ...docs] = all;
+  assert.deepEqual(
+    ranked('writes files', docs.slice(0, 5), 5).map((f) => f.operation),
+    ['find', 'edit', 'create', 'pdf', 'undo'],
+  );
+});
+
 test('tool_search.lookups: the weather, opening hours and "near me" find their own tool first', () => {
   const own = [weatherTool({} as never), placesTool({} as never), draftTool({} as never)].map((x) => {
     const [operation = ''] = Object.keys(x.operations);
