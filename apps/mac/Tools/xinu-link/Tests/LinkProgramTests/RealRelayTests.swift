@@ -180,6 +180,21 @@ struct RealRelayTests {
     }
   }
 
+  @Test("link.offered_mac: the host dials a new Mac through the relay, and answers it as pairing")
+  func offeredMac() async throws {
+    try await withHost { host, _, _ in
+      let place = try await CalledPlace(
+        secret: LinkKeys.newSecret(), carrier: carrier, relays: [host.relay.url])
+      defer { place.close() }
+      await host.keeper.admit(LinkAdmitParams(devices: [key], offered: [place.link.id]))
+      let called = Task { await place.next() }
+      #expect(try await host.keeper.dial(place.link)?.id == host.id)
+      let back = try #require(await called.value)
+      #expect(try await back.send(request("GET", "/bytes/5")).body == bytes(5))
+      back.close()
+    }
+  }
+
   @Test("a relay without the host is told from no relay at all, and a call names its key")
   func whatIsMissing() async throws {
     let relay = try StockRelay()
