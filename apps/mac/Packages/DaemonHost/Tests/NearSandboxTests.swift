@@ -59,7 +59,8 @@ import Testing
         }
         withExtendedLifetime(here) {}
       }
-      #expect(reached == [], "\(reached.count) of 40 ports")
+      let target = address.isLoopback ? "loopback" : "this Mac’s network interface"
+      #expect(reached == [], "TCP/IPv4 \(target), \(reached.count) of 40 ports \(reached)")
     }
   }
 

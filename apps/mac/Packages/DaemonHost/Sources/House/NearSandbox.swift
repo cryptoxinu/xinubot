@@ -45,8 +45,8 @@ enum NearSandbox {
     (allow file-read-metadata (literal "/etc") (literal "/var") (literal "/tmp"))
     (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow system-socket)
-    ; The exception names the same port as the permission. All other ports are closed by default.
+    ; Only the device port is allowed. The host exclusion applies to every port in both address families.
     (allow network-outbound (remote tcp4 "*:@PORT@"))
-    (deny network-outbound (remote tcp4 "localhost:@PORT@") (remote tcp6 "localhost:@PORT@"))
+    (deny network-outbound (remote ip4 "localhost:*") (remote ip6 "localhost:*"))
     """
 }
