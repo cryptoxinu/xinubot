@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { ModelRequest } from '../../src/models/types.ts';
-import { replyInputs } from '../../src/tasks/inputs/reply.ts';
+import { readFields, replyInputs } from '../../src/tasks/inputs/reply.ts';
 import {
   type InputValue,
   type Resolved,
@@ -36,6 +36,7 @@ async function answer(
   fallback?: string | JsonObject,
   remembered: Remembered = true,
   choices = type === 'choice' ? ['Hertz', 'Sixt'] : [],
+  readings?: readonly JsonObject[],
 ) {
   const requests: string[] = [];
   const inputs = [
@@ -67,8 +68,9 @@ async function answer(
           .flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')))
           .join('');
         requests.push(body);
+        const verdict = readings?.[requests.length - 1];
         await Promise.resolve();
-        yield { type: 'text', index: 0, text: JSON.stringify(reply(body)), done: true };
+        yield { type: 'text', index: 0, text: JSON.stringify(verdict ?? reply(body)), done: true };
         yield { type: 'stop', ref, reason: 'end' };
       },
     }),
@@ -76,7 +78,10 @@ async function answer(
     budget: () => ({ quiet: () => ({}) }),
   } as unknown as WriterParts;
   const ctx = { runId: 'run', bot: 'primary', space: 'personal', threadId: 'thread', signal: t.signal };
-  const found = await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
+  // Exercise the field reader separately for the clause, label and number tables.
+  const reviewed =
+    readings === undefined ? undefined : await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
+  const found = reviewed?.values ?? (await readFields(writer, ctx, inputs, run, text, '2026-12-28'));
   const all = inputs.flatMap(
     (i) => found.find((f) => f.name === i.name) ?? before.find((b) => b.name === i.name) ?? [],
   );
@@ -91,7 +96,7 @@ async function answer(
     } as JsonObject,
     labels: { ...labelsOfInputs(all, 'personal') } as JsonObject,
   });
-  return { inputs: all, missing, result, requests };
+  return { inputs: all, missing, result, requests, reviewed };
 }
 
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
@@ -1327,7 +1332,7 @@ for (const words of [
   'Hotel 180 EUR\nFlight 320 EUR',
 ])
   test(`tasks.pairs: each price settles the budget that it stands beside in "${words}"`, async (t) => {
-    const plan = await answer(t, 'flight budget', 'money', words, '999 EUR', false);
+    const plan = await answer(t, 'flight budget', 'money', words, '999 EUR', false, [], []);
     checkReply(plan, { 'flight budget': '320 EUR', 'hotel budget': '180 EUR' }, []);
     assert.deepEqual(plan.requests, []);
   });
@@ -1340,7 +1345,7 @@ for (const words of [
   'The hotel was 180 EUR, the flight 320 EUR',
 ])
   test(`tasks.pairs: nothing is settled by "${words.replace('\n', ' ')}"`, async (t) => {
-    const plan = await answer(t, 'flight budget', 'money', words, undefined, false);
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, false, [], [{}, {}]);
     checkReply(plan, {}, ['flight budget', 'hotel budget']);
   });
 
@@ -1361,19 +1366,23 @@ for (const words of [
   'Their offer is 400 EUR',
 ])
   test(`tasks.told: a price that is only told of settles no budget: ${words.replaceAll('\n', ' ')}`, async (t) => {
-    const plan = await answer(t, 'flight budget', 'money', words, '220 EUR', 'flight');
+    const plan = await answer(t, 'flight budget', 'money', words, '220 EUR', 'flight', [], [{}, {}]);
     assert.deepEqual(plan.missing, [HOTEL]);
   });
 
 for (const [words, value] of [
   ['I paid 400 EUR last time, now 250 EUR.', '250 EUR'],
+  ['I paid 400 EUR last time, 250 EUR is fine', '250 EUR'],
+  ['Their rate is 240 EUR, I take that', '240 EUR'],
   ['I was thinking 200 EUR.', '200 EUR'],
   ['200 EUR is enough.', '200 EUR'],
   ['It can cost 200 EUR.', '200 EUR'],
 ] as const)
   test(`tasks.told: what is wanted beside it still counts: ${words}`, async (t) => {
-    const plan = await answer(t, 'flight budget', 'money', words, undefined, 'flight');
+    const gives = { [HOTEL]: { is: 'gives', value } };
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, 'flight', [], [gives, gives]);
     assert.equal(plan.inputs.find((i) => i.name === HOTEL)?.value, value);
+    assert.equal(plan.requests.length, 2);
   });
 
 for (const [type, words, value] of [
@@ -1391,3 +1400,58 @@ for (const [type, words, value] of [
     const plan = await answer(t, 'wanted', type, words, refused, 'hotel');
     assert.equal(plan.inputs.find((i) => i.name === 'wanted')?.value, value);
   });
+
+test('tasks.prices: a refusal needs no confirmation, quoted prices never reach either reader', async (t) => {
+  const no = { [HOTEL]: { is: 'refuses', value: '400 EUR' } };
+  const refused = await answer(
+    t,
+    'flight budget',
+    'money',
+    '400 EUR is too much this time.',
+    undefined,
+    'flight',
+    [],
+    [no, no],
+  );
+  assert.deepEqual(refused.reviewed, { values: [], maybe: [], refused: [HOTEL] });
+  for (const words of ['> Our offer, 320 EUR', 'Ben wrote:\n400 EUR', '> Yes']) {
+    const ignored = await answer(t, 'flight budget', 'money', words, undefined, 'flight', [], [no, no]);
+    assert.deepEqual(ignored.requests, []);
+    assert.deepEqual(ignored.reviewed?.values, []);
+  }
+});
+
+test('tasks.prices: a swap, a missing answer and a partial amount never settle a budget', async (t) => {
+  const flight = 'flight budget';
+  const gives = (value: string) => ({ is: 'gives', value });
+  const one = { [HOTEL]: gives('180 EUR'), [flight]: gives('320 EUR') };
+  for (const two of [{ [HOTEL]: gives('320 EUR'), [flight]: gives('180 EUR') }, {}]) {
+    const a = await answer(
+      t,
+      flight,
+      'money',
+      'I can spend 180 EUR on the hotel and 320 EUR on the flight',
+      undefined,
+      false,
+      [],
+      [one, two],
+    );
+    assert.deepEqual(a.reviewed?.values, []);
+    assert.equal(a.requests.length, 2);
+    assert.equal(a.requests[0], a.requests[1]);
+  }
+  for (const value of ['40 EUR', '400 USD', '400']) {
+    const wrong = { [HOTEL]: gives(value) };
+    const a = await answer(
+      t,
+      flight,
+      'money',
+      'Their offer is 400 EUR',
+      undefined,
+      'flight',
+      [],
+      [wrong, wrong],
+    );
+    assert.deepEqual(a.reviewed, { values: [], maybe: [], refused: [] });
+  }
+});

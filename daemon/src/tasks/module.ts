@@ -319,7 +319,7 @@ export function tasksModule(): DaemonModule {
                 { reason: 'second_question' },
               );
             writeInputs(t, run, { ...run, asked: true, ...(run.asked ? { again: 'used' } : {}) });
-            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs);
+            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs, run.maybe);
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
@@ -373,7 +373,11 @@ export function tasksModule(): DaemonModule {
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        const known = await replyInputs(writer, ctx, task.inputs, run, answer, today);
+        const {
+          values: known,
+          maybe,
+          refused,
+        } = await replyInputs(writer, ctx, task.inputs, run, answer, today);
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
           const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
@@ -384,9 +388,15 @@ export function tasksModule(): DaemonModule {
           const isOpen =
             run.again === undefined &&
             next.missing.length > 0 &&
-            run.missing.every((name) => next.missing.includes(name)) &&
-            !isWaved(ownPart(answer));
-          writeInputs(t, run, { ...next, asked: true, ...(isOpen ? { again: 'open' } : {}) });
+            (maybe.length > 0 || run.missing.every((name) => next.missing.includes(name))) &&
+            next.missing.some((name) => !refused.includes(name)) &&
+            (maybe.length > 0 || !isWaved(ownPart(answer)));
+          writeInputs(t, run, {
+            ...next,
+            asked: true,
+            maybe: isOpen ? maybe : [],
+            ...(isOpen ? { again: 'open' } : {}),
+          });
           return { ...next, isOpen };
         });
         ctx.progress(headOf(task.title, after.inputs));
@@ -398,7 +408,7 @@ export function tasksModule(): DaemonModule {
             ? {}
             : {
                 note: after.isOpen
-                  ? 'The answer settled none of it. Ask once more, and say of each price or day what it is for.'
+                  ? `Ask once more: ${questionFor(task, after.missing, after.inputs, maybe)}`
                   : 'Do not ask again: leave it out and say so in the result.',
               }),
         };
