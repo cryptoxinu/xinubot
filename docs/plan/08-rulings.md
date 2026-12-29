@@ -11315,8 +11315,8 @@ lock off, everything is as it was before there was one.
 3. **Such words and the work of an order never join.** They are answered beside it, in a talk of their own, and what the owner
    says in the open app while such a request waits goes on in one of its own too. So nobody can stop or steer
    what the owner has ordered. When the owner then writes only "yes, do it" and either can be meant, the bot asks which.
-4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. "Pause these too" is a choice,
-   off at first, and its page says that scheduled work then stops.
+4. **What the owner set up before goes on:** routines, alarms, reminders and rules of the home. The owner can choose to pause
+   routines while every app is closed. This is off at first, and its page says that scheduled work then stops.
 5. **"Who tried" is a page of its own, and works without the lock.** It tells when, by which way, from where, what was asked and
    what was done, and what can be done now. Other parts write to it. Many tries are one notice, and many of one kind push out
    none of another. A new PIN, a PIN that is taken away and a changed lock are told on every device.
