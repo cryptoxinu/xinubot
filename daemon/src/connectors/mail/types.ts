@@ -182,8 +182,10 @@ export interface MailBackend {
     ids: readonly string[],
     found: (id: string, m: Whole | null) => void,
   ): Promise<void>;
-  /** All of a thread, oldest first, but for drafts; at most `limit` of the newest. */
-  thread(c: Credentials, id: string, limit: number): Promise<Whole[]>;
+  /** The headers that match a sender, following the provider's pages. Check the exact address before use. */
+  fromHeads(c: Credentials, from: string, since: number): AsyncIterable<Head>;
+  /** The newest page of a thread, oldest first, ending before the named mail when given. */
+  thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]>;
   attachment(c: Credentials, messageId: string, attachmentId: string, maxBytes: number): Promise<Uint8Array>;
   /** Sent mails since then, newest first, page by page. Headers alone. */
   sentHeads(c: Credentials, since: number, limit: number): AsyncIterable<Head>;

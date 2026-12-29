@@ -4,6 +4,7 @@ import { type TimeTrigger, followsOwner } from '../automation.ts';
 import { type Firing as DueTime, decide, moved, nextFiring } from '../missed.ts';
 import type { Firing } from '../occurrences.ts';
 import type { Parts } from '../parts.ts';
+import { timesOf } from '../registries.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { TriggerSource } from './port.ts';
 
@@ -25,14 +26,17 @@ export function timeSource(p: Pick<Parts, 'store' | 'clock'>): TriggerSource<Tim
       if (nextFiring(w.trigger, ownerZone(r), p.clock.now()) === null)
         throw new XinuError('invalid_argument', 'that time is over, or never comes', { field: 'trigger' });
     },
-    begin: (r, w) => from(nextFiring(w.trigger, ownerZone(r), p.clock.now())),
+    begin: (r, w) => from(nextFiring(timesOf(w.a, w.trigger), ownerZone(r), p.clock.now())),
     nextAt: (_, state) => (state as Next).next?.at ?? null,
     poll(w, state) {
       const { next } = state as Next;
       if (next === null) return Promise.resolve({ firings: [], state: from(null) });
       const now = p.clock.now();
       const owner = p.store().readTx(ownerZone);
-      const due = followsOwner(w.trigger) && next.zone !== owner ? moved(w.trigger, next, owner, now) : next;
+      const due =
+        followsOwner(w.trigger) && next.zone !== owner
+          ? moved(timesOf(w.a, w.trigger), next, owner, now)
+          : next;
       if (due === null || due.at > now) return Promise.resolve({ firings: [], state: from(due) });
       const m = decide({ ...w.a, trigger: w.trigger }, due, owner, now);
       const over = (f: DueTime): Firing => ({ key: f.key, dueAt: f.at, over: 'missed', labels: NONE });

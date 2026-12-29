@@ -19,6 +19,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const SOUND =
+  'Write down what is said in recordings you send or that lie in those folders. That happens on your Mac';
 const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
@@ -122,6 +124,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
+  'files.transcript': SOUND,
   'pictures.make': MAKES,
   'pictures.change': MAKES,
   'docs.edit_online': ONLINE,
@@ -143,6 +146,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.x_search': WEB,
   'web.fetch': WEB,
   'web.check': WEB,
+  'web.feeds': WEB,
+  'web.transcript': WEB,
   'browse.open': BROWSE,
   'browse.read': BROWSE,
   'browse.picture': BROWSE,

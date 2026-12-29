@@ -254,6 +254,15 @@
       "lane": "L48b"
     },
     {
+      "rowId": "files.transcript",
+      "kind": "operation",
+      "tool": "transcript",
+      "operation": "file",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "W37"
+    },
+    {
       "rowId": "pictures.make",
       "kind": "operation",
       "tool": "picture",
@@ -441,6 +450,24 @@
       "reach": "own",
       "effect": "read",
       "lane": "W40"
+    },
+    {
+      "rowId": "web.feeds",
+      "kind": "operation",
+      "tool": "feeds",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W41"
+    },
+    {
+      "rowId": "web.transcript",
+      "kind": "operation",
+      "tool": "transcript",
+      "operation": "link",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W37"
     },
     {
       "rowId": "browse.open",

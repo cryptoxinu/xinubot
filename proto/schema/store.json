@@ -1484,7 +1484,8 @@
         "undone_by": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "online": { "type": "json", "optional": true, "mark": "content" }
+        "online": { "type": "json", "optional": true, "mark": "content" },
+        "records": { "type": "json", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -2357,7 +2358,17 @@
         "state": { "type": "text", "values": ["known", "on", "held", "ended"], "mark": "metadata" },
         "why": {
           "type": "text",
-          "values": ["gone", "unreadable", "outside", "shape", "undone", "shared", "review", "account"],
+          "values": [
+            "gone",
+            "unreadable",
+            "outside",
+            "shape",
+            "undone",
+            "shared",
+            "review",
+            "account",
+            "failed"
+          ],
           "optional": true,
           "mark": "metadata"
         },
@@ -2393,9 +2404,19 @@
         "is_own": { "type": "flag", "mark": "metadata" },
         "change_id": { "type": "text", "mark": "metadata" },
         "was": { "type": "json", "optional": true, "mark": "content" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "sent": { "type": "json", "optional": true, "mark": "content" },
+        "marks": { "type": "json", "optional": true, "mark": "content" }
       },
       "primaryKey": ["space", "collection", "key"]
+    },
+    "work_behind": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id", "run_id"]
     },
     "systems": {
       "columns": {

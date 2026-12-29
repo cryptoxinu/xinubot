@@ -69,6 +69,7 @@ const ON: OnRow[] = [
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
   op('pictures.look', 'look.at', 'by_call', 'L48b'),
+  op('files.transcript', 'transcript.file', 'by_call', 'W37'),
   // One that the owner did not ask for in their own words asks each time, whatever was signed (X57).
   op('pictures.make', 'picture.make', 'by_call', 'L48'),
   op('pictures.change', 'picture.change', 'by_call', 'L48'),
@@ -91,6 +92,8 @@ const ON: OnRow[] = [
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
   op('web.check', 'web_check.check', 'read', 'W40'),
+  op('web.feeds', 'feeds.find', 'read', 'W41'),
+  op('web.transcript', 'transcript.link', 'read', 'W37'),
   op('browse.open', 'browser.open', 'by_call', 'L17'),
   op('browse.read', 'browser.snapshot', 'read', 'L17'),
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),

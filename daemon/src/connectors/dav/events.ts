@@ -389,6 +389,46 @@ export function wholeOf(e: Entry, n: Named): FoundEvent | null {
   const comesBack = isPlain(e.master) && e.changed.size === 0;
   return eventOf(e.master, e, n, { id: n.id, seriesId: null, start: from, end: to, comesBack });
 }
+
+/** An event as a file tells it that came with a mail. It stands in no calendar. */
+export interface SaidEvent {
+  title: string;
+  place: string;
+  notes: string;
+  start: EventTime;
+  /** Null: it names none. */
+  end: EventTime | null;
+  /** Those of its times that name no zone, so that they are on the clock of the place that they are about. */
+  onItsClock: ('start' | 'end')[];
+  isOff: boolean;
+}
+/** The single events of a file, in its order. What comes again and again was not booked, and is left out. */
+export function saidEvents(text: string, most: number): SaidEvent[] {
+  const file = componentsIn(text).find((c) => c.name === 'VCALENDAR');
+  if (file === undefined || file.parts.filter((p) => p.name === 'VTIMEZONE').length > MOST_ZONES)
+    throw unreadable();
+  const isAllOff = lineOf(file, 'METHOD')?.value.trim().toUpperCase() === 'CANCEL';
+  const e: Reading = { file, owners: 'UTC' };
+  const events = file.parts.filter((v) => v.name === 'VEVENT' && lineOf(v, 'RRULE') === undefined);
+  return events.slice(0, most).map((v) => {
+    const start = timeIn(v, 'DTSTART', e);
+    if (start === null) throw unreadable();
+    const said = (name: string): string => textIn(lineOf(v, name)?.value ?? '').trim();
+    const hasEnd = lineOf(v, 'DTEND') !== undefined || lineOf(v, 'DURATION') !== undefined;
+    const isFloating = (l: Line | undefined): boolean =>
+      l !== undefined && paramOf(l, 'TZID') === undefined && !/z$/i.test(l.value.trim());
+    const begins = lineOf(v, 'DTSTART');
+    return {
+      ...{ title: said('SUMMARY'), place: said('LOCATION'), notes: said('DESCRIPTION') },
+      ...{ start, end: hasEnd ? endOf(v, start, e) : null },
+      onItsClock: [
+        ...(isFloating(begins) ? (['start'] as const) : []),
+        ...(isFloating(lineOf(v, 'DTEND') ?? begins) ? (['end'] as const) : []),
+      ],
+      isOff: isAllOff || said('STATUS').toUpperCase() === 'CANCELLED',
+    };
+  });
+}
 export const oneId = (id: string, key: string): string => `${id}.${key}`;
 
 /** Those of an entry that touch the range: each of a series, those that were moved where they are now. */
