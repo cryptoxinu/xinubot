@@ -59,6 +59,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'x',
       'lookups',
       'policy',
+      'health-days',
       'access',
       'silence',
       'attention-rules',

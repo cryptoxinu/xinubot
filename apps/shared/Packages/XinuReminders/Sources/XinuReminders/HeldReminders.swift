@@ -88,7 +88,7 @@ public enum HeldReminders: WakeWork {
     let notifier = workspace.notices
     let waiting = try await workspace.store.outbox().compactMap { Answered($0) }
     for one in waiting { await AlarmRound.end(one, in: workspace) }
-    let alarms = await AlarmRound(workspace)
+    let alarms = await AlarmRound(workspace, calendar)
     let list = try JSONDecoder().decode(
       Upcoming.self,
       from: try await workspace.read("/reminders/upcoming?days=\(days)&limit=\(most)"))
@@ -102,8 +102,11 @@ public enum HeldReminders: WakeWork {
         let time = time(of: firing, now: workspace.now(), in: calendar)
       else { continue }
       let words = [firing.text, firing.unchecked].compactMap(\.self).joined(separator: "\n")
-      if let alarms, let at = moment(time, in: calendar) {
-        let one = AlarmRound.Due(named: named, rev: firing.rev, at: at, words: words)
+      // What is said only when the Mac could not look comes later than its time, and is no alarm.
+      if let alarms, firing.unchecked == nil, let at = moment(time, in: calendar) {
+        let one = AlarmRound.Due(
+          named: named, rev: firing.rev, at: at, clock: clock(time),
+          net: later(time, by: AlarmRound.net, in: calendar), words: words, version: list.seq)
         due.append(one)
         if await alarms.speaks(for: one) { continue }
       }
@@ -123,6 +126,8 @@ public enum HeldReminders: WakeWork {
       if firing.unchecked != nil { one["backup"] = .bool(true) }
       held.append(.object(one))
     }
+    let end = list.firings.count < most ? nil : list.firings.last.map { Date(millis: $0.at) }
+    try await alarms?.dropUnlisted(due, end: end)
     let swapped = try await alarms?.carryOut(due) ?? []
     kept.subtract(swapped.map { FiringNotice.id(of: $0) })
     held.removeAll {
@@ -166,6 +171,23 @@ public enum HeldReminders: WakeWork {
     case .at(let date): date
     case .clock(let parts): calendar.date(from: parts)
     case .region: nil
+    }
+  }
+
+  private static func clock(_ time: NoticeTime) -> DateComponents? {
+    if case .clock(let parts) = time { parts } else { nil }
+  }
+
+  private static func later(
+    _ time: NoticeTime, by wait: TimeInterval, in calendar: Calendar
+  ) -> NoticeTime {
+    switch time {
+    case .at(let date): .at(date + wait)
+    case .clock(let parts):
+      calendar.date(from: parts).map {
+        NoticeTime.clock(calendar.dateComponents(Answered.clockParts, from: $0 + wait))
+      } ?? time
+    case .region: time
     }
   }
 

@@ -98,6 +98,8 @@ const ON: OnRow[] = [
   op('browse.close', 'browser.close', 'read', 'L17'),
   op('weather.forecast', 'weather.forecast', 'read', 'W36'),
   op('places.find', 'places.find', 'read', 'W36'),
+  // Their switch has a signature of its own, and full access turns none on (R-642).
+  op('health.read', 'health_numbers.read', 'read', 'L25e'),
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),

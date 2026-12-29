@@ -506,6 +506,15 @@
       "lane": "W36"
     },
     {
+      "rowId": "health.read",
+      "kind": "operation",
+      "tool": "health_numbers",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L25e"
+    },
+    {
       "rowId": "mail.search",
       "kind": "operation",
       "tool": "mail",

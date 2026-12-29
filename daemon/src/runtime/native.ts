@@ -94,6 +94,8 @@ export interface NativeParts extends CompactionParts {
   chosenAt: (r: Reader, run: Run) => number;
   /** What becomes of an answer that may turn the order down. */
   judging: Judging;
+  /** The models of this host itself, for a talk with numbers from Apple Health (R-642). */
+  ownModels?: () => ModelRef[];
 }
 
 /** Of the size that a provider refused, what its model counts as taking from then on (rule 13). */
@@ -364,13 +366,15 @@ export class NativeRuntime implements AgentRuntime {
       const shows = [...this.#history, ...turn.next].some(hasPicture);
       const sees = (r: ModelRef): boolean => this.#canSee(turn, r);
       const chosen = shows ? (spec.vision ?? []) : [];
-      const wanted = unique([...chosen, ...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
+      const policy = this.#policy(turn);
+      // With a number from Apple Health only a model on this host may go on, also one that nobody has put into a chain.
+      const own = this.#ownFor(policy);
+      const wanted = unique([...chosen, ...(this.#last === null ? [] : [this.#last]), ...spec.chain, ...own]);
       const passed = [...turn.broken, ...turn.small, ...this.#refused];
       const open = wanted.filter((r) => !passed.some((b) => sameModel(b, r)) && !this.#hasDeclined(r));
       const rest = [...open.filter((r) => !this.#isTouchy(r)), ...open.filter((r) => this.#isTouchy(r))];
       // A new picture goes to a model that can see it, when there is one.
       const chain = shows ? [...rest.filter(sees), ...rest.filter((r) => !sees(r))] : rest;
-      const policy = this.#policy(turn);
       const left = checked(this.#p.allowed(), chain, policy).chain;
       const [now] = this.#open(chain, policy);
       const at = left.findIndex((r) => now !== undefined && speaksFor(r, now));
@@ -503,6 +507,11 @@ export class NativeRuntime implements AgentRuntime {
     return contextPolicy(unionLabels(labels, added), turn.ctx.run.space);
   }
 
+  /** The models of this host, for a context that no other may see. They need not be in the chain of the bot (R-642). */
+  #ownFor(policy: ContextPolicy): ModelRef[] {
+    return policy.health ? (this.#p.ownModels?.() ?? []) : [];
+  }
+
   /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */
   #open(chain: ModelRef[], policy: ContextPolicy): ModelRef[] {
     return openNow(this.#p, chain, policy);
@@ -610,8 +619,8 @@ export class NativeRuntime implements AgentRuntime {
   async #background(turn: Turn): Promise<{ chain: ModelRef[]; info: ModelInfo } | null> {
     try {
       const { run } = turn.ctx;
-      const wanted = await this.#p.resolveModels('background', run);
       const policy = this.#policy(turn);
+      const wanted = [...(await this.#p.resolveModels('background', run)), ...this.#ownFor(policy)];
       const [first] = this.#open(wanted, policy);
       if (first === undefined) return null;
       return { chain: checked(this.#p.allowed(), wanted, policy).chain, info: this.#info(turn.known, first) };
@@ -722,7 +731,8 @@ export class NativeRuntime implements AgentRuntime {
   #anyLeft(turn: Turn): boolean {
     const { spec } = this.#here();
     const policy = this.#policy(turn);
-    const chain = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]).filter(
+    const wanted = [...(this.#last === null ? [] : [this.#last]), ...spec.chain, ...this.#ownFor(policy)];
+    const chain = unique(wanted).filter(
       (r) => !this.#refused.some((x) => sameModel(x, r)) && !this.#hasDeclined(r),
     );
     return checked(this.#p.allowed(), chain, policy).chain.length > 0;
@@ -758,7 +768,7 @@ export class NativeRuntime implements AgentRuntime {
   /** Only when somebody of the chain is left who can be asked now. */
   #mayGoOn(turn: Turn): boolean {
     const policy = this.#policy(turn);
-    const rest = this.#here().spec.chain.filter((r) => !this.#hasDeclined(r));
+    const rest = [...this.#here().spec.chain, ...this.#ownFor(policy)].filter((r) => !this.#hasDeclined(r));
     const { chain } = checked(this.#p.allowed(), rest, policy);
     const choices = this.#p.control()?.choices(chain, policy);
     return choices === undefined ? chain.length > 0 : choices.some((c) => c.skipped === undefined);
