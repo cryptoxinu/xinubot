@@ -58,22 +58,31 @@
     document.querySelector('canvas').replaceWith(canvas);
     const url = URL.createObjectURL(new Blob([code, '\n', source], { type: 'text/javascript' }));
     worker = new Worker(url);
+    const current = worker;
+    const accepted = [];
     URL.revokeObjectURL(url);
     last = performance.now();
     worker.onmessage = ({ data }) => {
+      if (worker !== current) return;
       if (data?.pong === true) {
         last = performance.now();
         return;
       }
       if (blocked || !allowed.has(data?.op)) return;
+      const now = performance.now();
+      while (accepted.length && now - accepted[0] >= 1000) accepted.shift();
+      if (accepted.length >= 10) return;
+      accepted.push(now);
       try {
-        notify(data);
+        const text = JSON.stringify(data);
+        if (text.length <= 68 * 1024) bar.postMessage(text);
       } catch {
         window.finishPage();
         notify('loop');
       }
     };
     worker.onerror = () => {
+      if (worker !== current) return;
       window.finishPage();
       notify('loop');
     };

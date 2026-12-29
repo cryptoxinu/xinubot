@@ -186,18 +186,6 @@ class BotViews {
       ...cardBody(whole, asPage),
       then: (card) => {
         const { bot, space, threadId } = ctx;
-        if (
-          whole.free &&
-          t
-            .prepare(
-              "SELECT 1 FROM views WHERE bot=? AND removed_at IS NULL AND json_type(body,'$.free')='object' LIMIT 1 OFFSET 4",
-            )
-            .get([bot])
-        )
-          throw new XinuError(
-            'conflict',
-            'Five free pages are already kept for this bot. Remove one to add another.',
-          );
         const row = { ...{ bot, space, threadId, cardId: card, whole }, untrusted: labels.untrusted };
         this.#p.rows().add(t, row, { by: 'bot', labels });
         if (whole.free) {

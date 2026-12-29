@@ -12,17 +12,18 @@ const no = (says: string, line = 1): Refusal => ({ says, line });
 const mark = /(?:#|0x)?(?:5b3df5|a99bff)|(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\s*\(/i;
 const outside =
   /(?:\b[a-z][a-z0-9+.-]*:\/\/|\b(?:data|blob|file|javascript|mailto|tel|sms|xinufree):|\b(?:[a-z0-9-]+\.)+(?:com|net|org|app|example|test|invalid|dev|io)\b|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i;
-const denied =
-  /\b(?:import|importScripts|eval|Function|Worker|SharedWorker|prefetch|speculationrules|icon|serviceWorker|href|FontFace|RTCPeerConnection)\b|url\s*\(/i;
+const denied = /\b(?:import|importScripts|eval|Function|Worker|SharedWorker|FontFace|RTCPeerConnection)\b/;
+const attributes = /\b(?:prefetch|speculationrules|icon|serviceWorker|href)\b|url\s*\(/i;
 
 /** Parse only. A script is never run by the host. Runtime isolation is independent of this diagnostic. */
 function checked(text: string): Refusal | undefined {
   let fault: Refusal | undefined;
+  let previous = '';
   function words(value: string, line: number, literal: boolean): void {
     if (fault) return;
-    if (value !== 'function' && denied.test(value))
+    if (denied.test(value) || ((literal || previous === '.' || previous === '?.') && attributes.test(value)))
       fault = no('This name is unavailable inside a free page.', line);
-    else if (literal && outside.test(value))
+    else if (literal && (outside.test(value) || /\b[a-z][a-z0-9+.-]*:[^\s]/i.test(value)))
       fault = no('Declare an address as a link outside the script.', line);
     else if (literal && /<\s*\/?[a-z]/i.test(value)) fault = no('Draw on the canvas without markup.', line);
     else if (mark.test(value))
@@ -43,6 +44,7 @@ function checked(text: string): Refusal | undefined {
           if (token.value === 0x5b3df5 || token.value === 0xa99bff) fault = no('Use the page palette.', line);
         } else if (typeof token.value === 'string')
           words(token.value, line, kind === 'string' || kind === 'template');
+        previous = kind;
       },
     });
   } catch (error) {

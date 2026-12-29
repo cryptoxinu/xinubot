@@ -137,3 +137,17 @@ test('free.touch: coalesce moves, suppress system shortcuts and stop input and c
   f.emit('keydown', { key: 'q' });
   assert.equal(f.events.at(-1)?.event['key'], 'q');
 });
+
+test('free.bridge: drop excess and oversized calls before they reach the app', () => {
+  const f = mounted();
+  for (let n = 0; n < 11; n++) f.response({ op: 'get' });
+  assert.equal(f.calls.length, 11, 'ready and ten calls');
+  f.tick(1000);
+  f.response({ op: 'set', values: { data: 'x'.repeat(1024 * 1024) } });
+  assert.equal(f.calls.length, 11);
+  f.response({ op: 'size', height: 200 });
+  assert.deepEqual(f.calls.at(-1), { op: 'size', height: 200 });
+  f.page.finishPage();
+  f.response({ op: 'get' });
+  assert.equal(f.calls.length, 12, 'nothing from a former worker');
+});

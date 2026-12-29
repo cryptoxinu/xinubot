@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundle, sketch } from '../../src/views/bundle.ts';
 import { says } from '../support/loop-lab.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { only, sends, viewLab } from './lab.ts';
 
 const script = (text: string) => ({ files: [{ name: 'wheel.js', text }] });
@@ -43,6 +44,11 @@ for (const [rule, text] of bad)
     assert.ok(result.says.length > 8);
   });
 test('free.check.size and declarations, the digest covers links and fields', () => {
+  for (const name of ['icon', 'prefetch', 'speculationrules', 'serviceWorker', 'href', 'filter', 'model']) {
+    assert.ok('digest' in bundle(script(`const ${name} = 42; page.size(${name} * 3)`)), name);
+  }
+  assert.ok('says' in bundle(script('const x = navigator.serviceWorker')));
+  assert.ok('says' in bundle(script("const x = 'customscheme:sample'")));
   assert.ok('digest' in bundle(script("function draw(){return 3} page.on('start',draw)")));
   const comment = bundle(script('/* No calls here\nhttps://example.org\n*/'));
   assert.ok('says' in comment);
@@ -93,4 +99,30 @@ test('free.page: only a page holds a script and its ordinary view still renders'
   const read = await lab.get(made.id);
   assert.deepEqual(read.view.free, made.body.free);
   assert.equal(lab.rows('SELECT kept_at FROM views')[0]?.['kept_at'] !== null, true);
+});
+
+test('free.store: removing a page makes one place and restore also respects the five-page limit', async (t) => {
+  const lab = await viewLab(t, []);
+  async function send(n: number) {
+    const view = {
+      title: 'Wheel ' + n,
+      blocks: [{ type: 'text', id: 'caption', text: 'A circle.' }],
+      free: wheel,
+    };
+    lab.x.script.add(sends('page', { view }), says('Done.'));
+    await lab.x.ask(lab.thread, 'Draw wheel ' + n);
+  }
+  for (let n = 1; n <= 5; n++) await send(n);
+  assert.equal(lab.views().length, 5);
+  const id = lab.views()[0]?.id ?? assert.fail('no page');
+  await send(6);
+  assert.equal(lab.views().length, 5);
+  await lab.x.route('DELETE /views/{id}', { id }, { clientOpId: 'remove-wheel' });
+  await send(7);
+  assert.equal(lab.rows('SELECT id FROM views WHERE removed_at IS NULL').length, 5);
+  await assert.rejects(
+    lab.x.route('POST /views/{id}/restore', { id }, { clientOpId: 'restore-wheel' }),
+    codeIs('conflict'),
+  );
+  await assert.rejects(lab.get(id), codeIs('not_found'));
 });
