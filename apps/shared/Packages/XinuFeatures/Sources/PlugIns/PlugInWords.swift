@@ -7,7 +7,7 @@ import XinuSync
 enum PlugInWords {
   static let title = "Plug-ins"
   static let card = "More that your bots can do"
-  static let promise = "Nothing in it runs, and nothing is on before you say so."
+  static let promise = "Nothing runs before you say so."
   static let stopped = "You stopped it. Nothing was installed."
   static let noBot = "You have no bot yet that you could ask."
   /// What stands in the field of the chat with a bot. The owner says the rest, or sends it as it is.
@@ -18,6 +18,11 @@ enum PlugInWords {
   static let makersWords = "In the words of its maker."
   static let answered = "This was answered already, or it is no longer asked."
   static let notYet = "Not yet: programs run only once Xinu Bot has a closed-off place for them."
+  /// A program of a skill. Newer daemons run it in the bot's own Mac and say nothing against it.
+  static func program(_ one: ExtensionScript) -> String {
+    one.unsupported == nil
+      ? "Runs in the bot’s own Mac alone, once you turn on what uses it." : notYet
+  }
 
   // MARK: How one is
 
@@ -74,8 +79,19 @@ enum PlugInWords {
   private static func isOn(_ one: ExtensionShown) -> String {
     let skills = skills(one.items)
     let on = skills.count(where: \.enabled)
-    if skills.isEmpty { return "Nothing to turn on" }
+    if skills.isEmpty { return tools(one) }
     return on == 0 ? "Off" : on == skills.count ? "On" : "\(on) of \(skills.count) on"
+  }
+
+  /// One without a skill can still bring a program with tools.
+  private static func tools(_ one: ExtensionShown) -> String {
+    let servers: [ExtensionLocalServer] = one.items.filter(runs).compactMap {
+      if case .localServer(let server) = $0 { server } else { nil }
+    }
+    guard one.state == .installed, !servers.isEmpty else {
+      return "Nothing in it can be turned on yet"
+    }
+    return servers.contains { $0.added != nil } ? "Its tools are added" : "Its tools can be added"
   }
 
   static func skills(_ items: [ExtensionItem]) -> [ExtensionSkill] {
@@ -125,7 +141,9 @@ enum PlugInWords {
       default: false
       }
     }
-    if hasPrograms
+    if one.items.contains(where: runs) {
+      all.append("The programs listed below can run in the bot’s own Mac. Other programs stay off.")
+    } else if hasPrograms
       || one.unsupported.contains(where: { [.hook, .agent, .program].contains($0.kind) })
     {
       all.append("It also holds programs. They stay off.")
@@ -143,9 +161,14 @@ enum PlugInWords {
   }
 
   /// What only shows when somebody looks into the file.
-  static func notes(_ skill: ExtensionSkill) -> [String] {
+  static func notes(_ skill: ExtensionSkill, runsScripts: Bool = false) -> [String] {
     var all: [String] = []
     if skill.command == true { all.append("Only you start it, with /\(skill.name)") }
+    if runsScripts && skill.scripts > 0 {
+      all.append(
+        "\(several(skill.scripts, "program in it runs", "programs in it run")) in the bot’s own Mac"
+      )
+    }
     if skill.hidden.characters > 0 {
       all.append(
         "Holds \(several(skill.hidden.characters, "character", "characters")) that nobody sees")
@@ -168,7 +191,7 @@ enum PlugInWords {
     [("Leads to", [server.origin]), ("Wants", server.secrets), ("Also names", server.more)]
       .compactMap { listed($0.0, $0.1) }
   }
-  private static func listed(_ what: String, _ all: [String]) -> String? {
+  static func listed(_ what: String, _ all: [String]) -> String? {
     all.isEmpty ? nil : "\(what): \(all.joined(separator: ", "))"
   }
 
@@ -301,7 +324,7 @@ enum PlugInWords {
     default: sentence(failure.message) ?? "Your Mac could not go through it. Try it once more."
     }
   }
-  private static func sentence(_ words: String?) -> String? {
+  static func sentence(_ words: String?) -> String? {
     guard let words, let first = words.first else { return nil }
     let end = [".", "?", "!"].contains { words.hasSuffix($0) } ? "" : "."
     return first.uppercased() + words.dropFirst() + end

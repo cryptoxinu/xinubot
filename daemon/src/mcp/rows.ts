@@ -42,6 +42,8 @@ export interface ServerConfig {
   entry?: Known;
   /** The files of the copy are not those that were signed. It never starts again. */
   spoiled?: true;
+  /** Where one that came with a plug-in wanted to go and may not, so that the owner can say yes to it. */
+  refused?: string[];
   /** How many times in a row the weekly look at this service of our own list found nobody there (L36 rule 39). */
   failedProbes?: number;
   /** It is being asked for the first time. Whoever finds this at a start knows that the last one ended in it. */
@@ -68,12 +70,14 @@ export const keyOf = (server: string, tool?: string): string =>
  * source: what the one before told is not for it.
  */
 export const sourceOf = (s: Server): string => sourceRef(s.id, `${s.server}/${String(s.account.binding)}`);
+const hostIn = (d: Definition): string =>
+  d.kind === 'remote' ? new URL(d.url).host : d.plugIn === undefined ? 'this Mac' : "the bot's own Mac";
 /** What the owner calls it, where it is, and as whom it is asked. Its id says nothing of that: a vendor may have chosen it. */
 export function wordsOf(s: Server): ServerWords {
   const { definition: d, label, account, entry } = s;
   const signedInAs = account.connection?.shown;
   return {
-    ...{ label, host: d.kind === 'remote' ? new URL(d.url).host : 'this Mac' },
+    ...{ label, host: hostIn(d) },
     ...(signedInAs === undefined ? {} : { signedInAs }),
     ...(entry === undefined ? {} : { listed: true as const }),
   };
