@@ -525,7 +525,8 @@ export class Worker implements RunWorker {
         ref: PLAN_QUOTA,
         until: quotaRetry(this.#p.clock.now(), details['resetsAt']),
       };
-    const waits = NOBODY.has(code) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
+    const waits =
+      NOBODY.has(code) && !loginChanged(details?.['reason']) ? (this.#p.waitsForPlan?.(run) ?? null) : null;
     if (waits !== null) return { state: 'needs_owner', needs: 'limit', ref: PLAN_BUSY, until: waits.until };
     // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
     if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#isLong(run)) {
@@ -764,8 +765,14 @@ export class Worker implements RunWorker {
  */
 function isPlanLimit(err: ErrorBody): boolean {
   if (err.code === 'out_of_budget' || isLeaveRefusal(err)) return true;
-  return err.code === 'provider_quota' && err.details?.['ownText'] === true;
+  return (
+    (err.code === 'provider_quota' ||
+      (err.code === 'provider_auth' && loginChanged(err.details?.['reason']))) &&
+    err.details?.['ownText'] === true
+  );
 }
+
+const loginChanged = (reason: unknown): boolean => reason === 'plan_signed_out' || reason === 'plan_changed';
 
 const isLeaveRefusal = (err: ErrorBody): boolean =>
   err.code === 'provider_not_allowed' && err.details?.['leave'] !== undefined;

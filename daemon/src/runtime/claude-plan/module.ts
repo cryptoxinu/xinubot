@@ -134,7 +134,13 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
-      const holds = planHolds({ breakers, store: () => h.store, clock: h.clock, runtime: 'claude' });
+      const holds = planHolds({
+        wake: () => h.optional('signals')?.limitChanged(),
+        breakers,
+        store: () => h.store,
+        clock: h.clock,
+        runtime: 'claude',
+      });
       const signIns: PlanLogins = new PlanLogins({
         runtime: 'claude',
         ...{ root: o.loginRoot ?? join(dataDir, 'claude', 'logins'), store: () => h.store, clock: h.clock },

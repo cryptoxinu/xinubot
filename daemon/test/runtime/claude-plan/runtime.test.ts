@@ -1220,11 +1220,7 @@ test('LN-4: a changed account hands the turn to the next model, not a hard failu
     chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }],
   });
   const d = done(events);
-  assert.equal(
-    d.error?.code,
-    'provider_quota',
-    'a changed account hands on like a limit, not a hard failure',
-  );
+  assert.equal(d.error?.code, 'provider_auth', 'a changed account requires a new billing decision');
   assert.equal(d.error?.details?.['ownText'], true, 'the plan-specific sentence is shown');
   assert.ok(!taken, 'the owner message is left for the next model to pick up');
 });
@@ -2137,7 +2133,8 @@ test('LN-42: a sign-in that is taken away ends its turn wherever that is, and th
   for (const [place, at] of Object.entries(places)) {
     const { events, taken, reports } = await takenAway(at);
     const d = done(events);
-    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_quota'], place);
+    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_auth'], place);
+    assert.equal(d.error?.details?.['reason'], 'plan_signed_out');
     assert.equal(d.error?.details?.['ownText'], true, 'only this form hands the message on');
     assert.deepEqual(reports, [], `${place}: nothing is held against a sign-in that is gone`);
     assert.equal(taken, place !== 'while it opens', place);
@@ -2154,7 +2151,8 @@ test('LN-42: a sign-in on its way out opens no child, and the message is left fo
     admit: { ...fakeAdmit(), billing: () => ({ planOnly: false, overageEnabled: false }) },
   });
   const { events, taken } = await turn(m);
-  assert.equal(done(events).error?.code, 'provider_quota');
+  assert.equal(done(events).error?.code, 'provider_auth');
+  assert.match(done(events).error?.message ?? '', /signed out/);
   assert.deepEqual([m.transport.sessions.length, taken], [0, false]);
 });
 

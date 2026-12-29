@@ -1282,9 +1282,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // nobody until the message after it (LN-4). The owner message is not consumed, so the next model picks it up here.
       await this.#closeSession();
       throw new XinuError(
-        'provider_quota',
-        'the signed-in account changed, so the plan is held; your next model will answer',
-        { ownText: true },
+        'provider_auth',
+        'The signed-in account changed. Confirm the new account before using this plan again.',
+        { ownText: true, reason: 'plan_changed' },
       );
     }
   }
@@ -1910,7 +1910,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
           e.type === 'waiting' ? 'tool_calls' : e.type === 'done' && e.reason === 'end' ? 'end' : null;
         this.#close(turn, status, reason);
         // Put up or clear the owner's sign-in card (LN-7): a lost sign-in raises one, any other good answer clears it.
-        if (e.type === 'done' && e.reason === 'error' && e.error?.code === 'provider_auth')
+        if (
+          e.type === 'done' &&
+          e.reason === 'error' &&
+          e.error?.code === 'provider_auth' &&
+          e.error.details?.['ownText'] !== true
+        )
           this.#settleSignIn(turn, true);
         else if (!errored) this.#settleSignIn(turn, false);
         // The present answer is complete and kept (rule from native #answered): announce it when it held text.
@@ -2154,8 +2159,17 @@ export class ClaudePlanRuntime implements AgentRuntime {
         if (marked !== null && hold === undefined) this.#deps.planLeaves?.settleIn(t, marked.id);
       });
     } catch (e) {
-      if (!(e instanceof LeaseLost)) throw e;
-      return null;
+      if (e instanceof LeaseLost) return null;
+      // A failed answer write rolls its whole transaction back. Close the step as failed with
+      // the actual counts, under the same lease. If storage itself is down, run-end or recovery
+      // can still settle the outstanding mark without sending the prompt again.
+      if (marked !== null && settlement !== undefined) {
+        ctx.endStep(stepId, { status: 'failed', settlement }, (t) =>
+          this.#deps.planLeaves?.settleIn(t, marked.id),
+        );
+        this.#planTurn = null;
+      }
+      throw e;
     }
     // One that waits has not answered, and who goes on is a new child, which has to see them itself. What may be a
     // refusal says nothing of them until it was judged.

@@ -84,5 +84,6 @@ export function signedInAs(
     closeSignInCards(t, profile);
     rememberAccount(t, profile, who, now, isOther ? null : before);
   });
-  o.holds.signInOk({ provider: o.provider(profile), profile });
+  const key = { provider: o.provider(profile), profile };
+  o.holds.signInOk(key, wasThere ? o.holds.heardSignIn(key) : undefined);
 }

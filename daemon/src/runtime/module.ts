@@ -232,6 +232,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
       // this for the queued-owner half of that question (a planner resolve), so a still-queued owner message holds the
       // wait instead of flapping it. One reentrant read, no write and no model call — safe inside the lease engine's tx.
+      h.provide('planQuotaReady', (r, id) => {
+        const run = findRun(r, id);
+        return (
+          run !== null && allowedFor(run, true).some((ref) => planOf(ref)?.planLimited(signInOf(ref)) == null)
+        );
+      });
       h.provide('planShareUsed', (r, run, account) => {
         if (planLeaves.usedUp(r, run, account) === null) return false;
         const waiting = findRun(r, run.id);

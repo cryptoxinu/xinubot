@@ -98,6 +98,9 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     e.budget.settleLeft(t, run.id);
   });
   tried(() => {
+    settlePlanTurns(t, run.id);
+  });
+  tried(() => {
     e.leases.endOf(t, run.id);
   });
   const wasMeant = end !== undefined && (end.state === 'cancelled' || end.reason === RESTORE);
@@ -188,12 +191,22 @@ function leftOver(ended: Run, news: StoredInput[]): StoredInput[] {
   return !isSilent(ended) && goesOn ? news : [];
 }
 
+/** A failed answer write can leave the turn held even though its worker has finished.
+ * A marked prompt went to the vendor. Only an unsent one can give its turn back. */
+function settlePlanTurns(t: Tx, runId: string): void {
+  t.prepare(
+    `UPDATE plan_turns SET state = CASE WHEN marked_at IS NULL THEN 'released' ELSE 'used' END
+             WHERE run_id = ? AND state = 'held'`,
+  ).run([runId]);
+}
+
 function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   const now = e.clock.now();
   const inDoubt = isInDoubt(t, run);
   // First, so that no hook and no parent sees an ended run with a live action.
   endWork(e, t, run, 'ends');
   e.budget.settleLeft(t, run.id);
+  settlePlanTurns(t, run.id);
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
   const inputs = storedInputs(t, run.id);

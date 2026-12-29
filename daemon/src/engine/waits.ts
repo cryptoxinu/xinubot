@@ -33,7 +33,11 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // It reads "the sign-in is free" by the same queued-owner check the runtime gate began the wait with (the port), so a
   // still-queued owner message holds the wait rather than flapping it; absent the port, only the row-level owner check.
   if (w.needs === 'limit' && w.ref === PLAN_QUOTA)
-    return w.until === null || w.until <= e.clock.now() ? 'limit' : null;
+    return w.until === null ||
+      w.until <= e.clock.now() ||
+      e.h.optional('planQuotaReady')?.(t, run.id) === true
+      ? 'limit'
+      : null;
   if (w.needs === 'limit' && w.ref === PLAN_BUSY)
     return planBusyEnd(t, run, e.clock.now(), {
       queued: e.h.optional('planBusyQueued') ?? undefined,

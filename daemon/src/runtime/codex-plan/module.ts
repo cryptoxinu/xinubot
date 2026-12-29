@@ -108,6 +108,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
         });
       const program: ProgramParts = { start, clock, log: h.log, version: pins.programVersion };
       const holds = planHolds({
+        wake: () => h.optional('signals')?.limitChanged(),
         ...{ breakers: new Breakers(store, clock), store, clock, runtime: 'codex' },
       });
       const logins: PlanLogins = new PlanLogins({

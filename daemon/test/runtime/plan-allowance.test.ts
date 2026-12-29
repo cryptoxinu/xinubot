@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, ModelLeavesAnswer, PlanLeaveWork } from '@xinu/proto';
-import { reconcilePlanTurns } from '../../src/engine/recovery.ts';
+import { Breakers } from '../../src/models/breakers.ts';
+import { planHolds } from '../../src/runtime/claude-plan/holds.ts';
 import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
 import { Contexts } from '../../src/runtime/context.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
@@ -305,23 +306,61 @@ test('allowance.atomic: no used turn can commit ahead of its answer and usage', 
   const run = await fire();
   assert.ok(broken.mock.callCount() >= 2);
   assert.equal(sent(d), 1);
+  assert.equal(run.state, 'failed');
   assert.deepEqual(
-    d.store.tx((tx) => reconcilePlanTurns(tx)),
-    [run.id],
+    d.rows('SELECT state FROM plan_turns').map((r) => r['state']),
+    ['used'],
   );
-  assert.equal(d.rows("SELECT id FROM plan_turns WHERE state = 'used'").length, 1);
   assert.deepEqual(
-    d.store.tx((tx) => reconcilePlanTurns(tx)),
-    [],
+    d.rows('SELECT input, output FROM usage WHERE run_id = ?', run.id).map((r) => [r['input'], r['output']]),
+    [[10, 5]],
   );
+  broken.mock.restore();
+  assert.equal((await fire('post')).state, QUIET);
+  assert.equal(sent(d), 2);
+});
+
+const limited: Step = () =>
+  Promise.resolve<SdkMessage[]>([
+    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
+    resultOk(),
+  ]);
+test('allowance.quota_wake: another allowed plan ends a vendor wait at once', async (t) => {
+  const { d, account, fire } = await withPlan(t, { signIns: [BEHIND] }, [
+    limited,
+    answers('From the other plan.'),
+  ]);
+  const other = planSignIn(d, { account: accountId(BEHIND.id), slug: 'other', model: 'second' });
+  await allow(d, account, 5);
+  assert.equal((await fire()).ref, 'plan_quota');
+  await allow(d, other, 5, only('shop'));
+  await until('the new plan answered', () => runsOf(d).at(-1)?.state === QUIET, 20_000);
+  assert.equal(d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", other).length, 1);
+});
+
+test('allowance.reauth: only a fresh sign-in lifts the hold early', async (t) => {
+  const { d, account, fire } = await withPlan(t, {}, [limited, answers('Back again.')]);
+  await allow(d, account, 5);
+  assert.equal((await fire()).ref, 'plan_quota');
+  const store = () => d.store;
+  const clock = d.host.clock;
+  const holds = planHolds({
+    breakers: new Breakers(store, clock),
+    store,
+    clock,
+    runtime: 'claude',
+    wake: () => d.host.port('signals').limitChanged(),
+  });
+  const key = { provider: 'fake', profile: account };
+  holds.signInOk(key, holds.heardSignIn(key));
+  assert.ok(holds.limitedUntil(key));
+  holds.signInOk(key);
+  assert.equal(holds.limitedUntil(key), null);
+  await until('the new sign-in answered', () => runsOf(d).at(-1)?.state === QUIET, 20_000);
+  assert.equal(sent(d), 2);
 });
 
 test('allowance.quota: a first vendor limit leaves an ordinary routine waiting for the reset', async (t) => {
-  const limited: Step = () =>
-    Promise.resolve<SdkMessage[]>([
-      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.now() + HOUR } },
-      resultOk(),
-    ]);
   const { d, account, fire } = await withPlan(t, {}, [limited, answers('Back again.')]);
   await allow(d, account, 5);
   const waiting = await fire();
