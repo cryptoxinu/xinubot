@@ -24,6 +24,7 @@ import {
   type Frozen,
   LeaseLost,
   type NewAction,
+  NotNow,
   type Refusal,
   isUnseen,
   unknownBy,
@@ -172,6 +173,7 @@ export class StoredEffects implements Effects {
       payload = await payloadOf(e, a);
       await this.#precheck(a, spec);
     } catch (error) {
+      if (error instanceof NotNow) throw error;
       this.#leave(id, holder, (t) => e.states.supersede(t, id, errorFields(error).error));
       throw error;
     }

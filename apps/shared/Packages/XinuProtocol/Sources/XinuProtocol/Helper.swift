@@ -1988,9 +1988,357 @@ public struct TextMessage: Codable, Sendable, Equatable {
 
 public struct TextMessages: Codable, Sendable, Equatable {
   public var messages: [TextMessage]
+  public var lookedBackTo: Millis?
 
-  public init(messages: [TextMessage]) {
+  public init(messages: [TextMessage], lookedBackTo: Millis? = nil) {
     self.messages = messages
+    self.lookedBackTo = lookedBackTo
+  }
+}
+
+/// handles: only chats with exactly these people. chat: only this one.
+public struct TextChatsParams: Codable, Sendable, Equatable {
+  public var handles: [String]?
+  public var chat: String?
+  public var limit: Int
+
+  public init(handles: [String]? = nil, chat: String? = nil, limit: Int) {
+    self.handles = handles
+    self.chat = chat
+    self.limit = limit
+  }
+}
+
+/// own: the chat that the owner has with their own number or address.
+public struct TextChat: Codable, Sendable, Equatable {
+  public var chat: String
+  public var group: Bool
+  public var members: [String]
+  public var name: String?
+  public var service: Service
+  public var lastAt: Millis
+  public var own: Bool
+  public var ownerWrote: Bool?
+
+  public init(chat: String, group: Bool, members: [String], name: String? = nil, service: Service, lastAt: Millis, own: Bool, ownerWrote: Bool? = nil) {
+    self.chat = chat
+    self.group = group
+    self.members = members
+    self.name = name
+    self.service = service
+    self.lastAt = lastAt
+    self.own = own
+    self.ownerWrote = ownerWrote
+  }
+
+  public enum Service: OpenEnum {
+    case imessage
+    case sms
+    case rcs
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.imessage, .sms, .rcs, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "imessage": self = .imessage
+      case "sms": self = .sms
+      case "rcs": self = .rcs
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .imessage: "imessage"
+      case .sms: "sms"
+      case .rcs: "rcs"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TextChats: Codable, Sendable, Equatable {
+  public var chats: [TextChat]
+
+  public init(chats: [TextChat]) {
+    self.chats = chats
+  }
+}
+
+/// What can be done with texts now. not_proven: no test text was seen to leave under this version of macOS.
+public struct TextState: Codable, Sendable, Equatable {
+  public var reading: Reading
+  public var sending: Sending
+
+  public init(reading: Reading, sending: Sending) {
+    self.reading = reading
+    self.sending = sending
+  }
+
+  public enum Reading: OpenEnum {
+    case ok
+    case permissionMissing
+    case noStore
+    case unknownLayout
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .permissionMissing, .noStore, .unknownLayout]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "permission_missing": self = .permissionMissing
+      case "no_store": self = .noStore
+      case "unknown_layout": self = .unknownLayout
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .permissionMissing: "permission_missing"
+      case .noStore: "no_store"
+      case .unknownLayout: "unknown_layout"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Sending: OpenEnum {
+    case ok
+    case switchedOff
+    case notProven
+    case hostLocked
+    case cannotRead
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .switchedOff, .notProven, .hostLocked, .cannotRead]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "switched_off": self = .switchedOff
+      case "not_proven": self = .notProven
+      case "host_locked": self = .hostLocked
+      case "cannot_read": self = .cannotRead
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .switchedOff: "switched_off"
+      case .notProven: "not_proven"
+      case .hostLocked: "host_locked"
+      case .cannotRead: "cannot_read"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TextWorkOrder: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var orderId: String
+  public var workId: String
+  public var revision: Int
+  public var messageId: String
+  public var workDigest: String
+  public var scope: Scope
+  public var bot: String
+  public var space: String
+  public var account: String
+  public var binding: Int
+  public var chat: String
+  public var participants: [String]
+  public var group: Bool
+  public var purpose: String
+  public var exactSha256: String?
+  public var perRun: Int
+  public var perDay: Int
+  public var issuedAt: Millis
+  public var expiresAt: Millis
+  public var epoch: Int
+  public var deviceId: String
+
+  public init(orderId: String, workId: String, revision: Int, messageId: String, workDigest: String, scope: Scope, bot: String, space: String, account: String, binding: Int, chat: String, participants: [String], group: Bool, purpose: String, exactSha256: String? = nil, perRun: Int, perDay: Int, issuedAt: Millis, expiresAt: Millis, epoch: Int, deviceId: String) {
+    self.v = 1
+    self.kind = "text_work"
+    self.orderId = orderId
+    self.workId = workId
+    self.revision = revision
+    self.messageId = messageId
+    self.workDigest = workDigest
+    self.scope = scope
+    self.bot = bot
+    self.space = space
+    self.account = account
+    self.binding = binding
+    self.chat = chat
+    self.participants = participants
+    self.group = group
+    self.purpose = purpose
+    self.exactSha256 = exactSha256
+    self.perRun = perRun
+    self.perDay = perDay
+    self.issuedAt = issuedAt
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, orderId, workId, revision, messageId, workDigest, scope, bot, space, account, binding, chat, participants, group, purpose, exactSha256, perRun, perDay, issuedAt, expiresAt, epoch, deviceId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "text_work", "kind")
+    self.orderId = try values.decode(String.self, forKey: .orderId)
+    self.workId = try values.decode(String.self, forKey: .workId)
+    self.revision = try values.decode(Int.self, forKey: .revision)
+    self.messageId = try values.decode(String.self, forKey: .messageId)
+    self.workDigest = try values.decode(String.self, forKey: .workDigest)
+    self.scope = try values.decode(Scope.self, forKey: .scope)
+    self.bot = try values.decode(String.self, forKey: .bot)
+    self.space = try values.decode(String.self, forKey: .space)
+    self.account = try values.decode(String.self, forKey: .account)
+    self.binding = try values.decode(Int.self, forKey: .binding)
+    self.chat = try values.decode(String.self, forKey: .chat)
+    self.participants = try values.decode([String].self, forKey: .participants)
+    self.group = try values.decode(Bool.self, forKey: .group)
+    self.purpose = try values.decode(String.self, forKey: .purpose)
+    self.exactSha256 = try values.decodeIfPresent(String.self, forKey: .exactSha256)
+    self.perRun = try values.decode(Int.self, forKey: .perRun)
+    self.perDay = try values.decode(Int.self, forKey: .perDay)
+    self.issuedAt = try values.decode(Millis.self, forKey: .issuedAt)
+    self.expiresAt = try values.decode(Millis.self, forKey: .expiresAt)
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+  }
+
+  public enum Scope: OpenEnum {
+    case once
+    case routine
+    case unknown(String)
+
+    public static let known: [Self] = [.once, .routine]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "once": self = .once
+      case "routine": self = .routine
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .once: "once"
+      case .routine: "routine"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct SignedTextWork: Codable, Sendable, Equatable {
+  public var body: String
+  public var keyId: String
+  public var signature: String
+
+  public init(body: String, keyId: String, signature: String) {
+    self.body = body
+    self.keyId = keyId
+    self.signature = signature
+  }
+}
+
+public struct EndTextWork: Codable, Sendable, Equatable {
+  public var orderId: String?
+  public var all: Bool
+
+  public init(orderId: String? = nil, all: Bool) {
+    self.orderId = orderId
+    self.all = all
+  }
+}
+
+public struct OrderedTextParams: Codable, Sendable, Equatable {
+  public var signed: SignedTextWork
+  public var runId: String
+  public var actionId: ActionId
+  public var content: ActionContent
+  public var payload: String
+
+  public init(signed: SignedTextWork, runId: String, actionId: ActionId, content: ActionContent, payload: String) {
+    self.signed = signed
+    self.runId = runId
+    self.actionId = actionId
+    self.content = content
+    self.payload = payload
+  }
+}
+
+public struct TextSentParams: Codable, Sendable, Equatable {
+  public var actionId: ActionId
+  public var chat: String
+
+  public init(actionId: ActionId, chat: String) {
+    self.actionId = actionId
+    self.chat = chat
+  }
+}
+
+/// What the list of Messages says now of this very text. waiting: Messages has it and has not sent it. not_found: nobody knows. Only sent has a receipt.
+public struct TextSent: Codable, Sendable, Equatable {
+  public var state: State
+  public var receipt: Receipt?
+
+  public init(state: State, receipt: Receipt? = nil) {
+    self.state = state
+    self.receipt = receipt
+  }
+
+  public enum State: OpenEnum {
+    case sent
+    case waiting
+    case notDelivered
+    case notFound
+    case unknown(String)
+
+    public static let known: [Self] = [.sent, .waiting, .notDelivered, .notFound]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sent": self = .sent
+      case "waiting": self = .waiting
+      case "not_delivered": self = .notDelivered
+      case "not_found": self = .notFound
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sent: "sent"
+      case .waiting: "waiting"
+      case .notDelivered: "not_delivered"
+      case .notFound: "not_found"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4352,6 +4700,12 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case appleMessagesSearch = "apple.messages.search"
   case appleMessagesHistory = "apple.messages.history"
   case appleMessagesNewSince = "apple.messages.new_since"
+  case appleMessagesChats = "apple.messages.chats"
+  case appleMessagesState = "apple.messages.state"
+  case appleMessagesSent = "apple.messages.sent"
+  case appleMessagesOrder = "apple.messages.order"
+  case appleMessagesEndOrder = "apple.messages.end_order"
+  case appleMessagesSendOrdered = "apple.messages.send_ordered"
   case appleMessagesSend = "apple.messages.send"
   case filesStat = "files.stat"
   case filesList = "files.list"

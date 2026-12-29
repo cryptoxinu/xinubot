@@ -77,8 +77,17 @@ extension PermissionRow {
     without: "Every text waits for your yes.",
     symbol: "message", order: 140, namespace: Switches.textGrants, settings: nil)
 
+  /// The switch itself asks for a finger, has macOS ask whether Xinu Host may use Messages, and sends the test.
+  public static let texting = PermissionRow(
+    id: "texting", title: "Send texts from this Mac",
+    why:
+      "Sends a text that you have signed. Turning it on sends one test to your own number, so write yourself "
+      + "one text in Messages first.",
+    without: "Your phone opens Messages with the text filled in, and you send it.",
+    symbol: "paperplane", order: 210, namespace: Switches.texting, settings: nil)
+
   public static let all = [
     notifications, login, accessibility, screen, folders, calendars, contacts, backup, otherMacs,
-    textGrants, fullDisk,
+    textGrants, fullDisk, texting,
   ]
 }

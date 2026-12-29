@@ -359,7 +359,11 @@
       "load": "deferred",
       "lane": "L23",
       "labels": ["private", "untrusted"],
-      "operations": { "search": { "effect": "read" }, "history": { "effect": "read" } }
+      "operations": {
+        "chats": { "effect": "read" },
+        "search": { "effect": "read" },
+        "history": { "effect": "read" }
+      }
     },
     "telegram": {
       "load": "deferred",

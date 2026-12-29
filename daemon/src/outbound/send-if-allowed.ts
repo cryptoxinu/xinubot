@@ -64,6 +64,13 @@ const LATER: ReadonlySet<string> = new Set([
 export const tellNotAfterAll = (t: Tx, d: Pick<Draft, 'threadId'>, notSent: string): void =>
   void putNotice(t, { code: 'draft_not_sent', threadId: d.threadId, text: notAfterAll(notSent) });
 
+/** One that the owner signed, and that did not go although it was on its way or waited for its moment. */
+export const tellSignedNotSent = (t: Tx, d: Pick<Draft, 'threadId'>, why: string): void =>
+  void putNotice(t, {
+    ...{ code: 'draft_not_sent', threadId: d.threadId },
+    text: `${why.replace(/^(?:It|This time it) was/, 'A message that you sent was')} It is on its card.`,
+  });
+
 /** Of an answer of the owner that did not go, or came back. */
 export const tellNotSent = (t: Tx, d: Pick<Draft, 'threadId'>, why: string): void =>
   void putNotice(t, {
@@ -132,7 +139,7 @@ const UNREAD: ForCard = {
  * Why nothing but the owner's own Send may send this draft, or null. What is new in its thread counts as well: the owner
  * may have answered, or somebody has written what the draft knows nothing of (rule 44).
  */
-function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
+function keptFor(d: Draft, forSignature = false): { code: ErrorCode; why: string } | null {
   // The owner asked for it to look at it, has had a hand in it, or has just said who this is.
   const theirs: string | null =
     d.context.seeFirst === true
@@ -143,7 +150,7 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
           ? 'voice_changes'
           : null;
   if (theirs !== null) return { code: 'needs_approval', why: theirs };
-  const why = grantMaySend(d);
+  const why = grantMaySend(d, forSignature);
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
   if (d.context.takenOver === true) return { code: 'needs_approval', why: 'taken_over' };
@@ -397,12 +404,13 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (d.state !== 'open') return { came: stood(d) };
       if (d.rev !== by.rev) return MOVED;
       // Whoever asked who writes can have the owner's answer since, and what could not be read may be there now: it is looked at.
-      const kept = keptFor({ ...d, context: without(d.context, 'asksWho', 'unread') });
+      const forSignature = d.channel === 'text' && requiresProof(r);
+      const kept = keptFor({ ...d, context: without(d.context, 'asksWho', 'unread') }, forSignature);
       if (kept !== null) return { came: not(kept.code, kept.why) };
-      return { noted: note(r, draftId), text: o.drafts().textOf(r, d) };
+      return { noted: note(r, draftId), text: o.drafts().textOf(r, d), forSignature };
     });
     if ('came' in first) return first;
-    const { noted, text } = first;
+    const { noted, text, forSignature } = first;
     try {
       await inTime(
         clock,
@@ -415,7 +423,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
       return { came: not('needs_approval', 'the conversation could not be read again'), card: UNREAD };
     }
     const d = asNoted(noted);
-    const kept = keptFor(d);
+    const kept = keptFor(d, forSignature);
     if (kept !== null) return { came: not(kept.code, kept.why), card: heldFor(d.context) };
 
     const j = await judged({ ...noted, d }, text, by);
@@ -430,9 +438,23 @@ export function sendIfAllowedBy(o: SendIfParts): {
     if (decision.isOrdered === true)
       return {
         came: not('needs_approval', 'the app of the owner signs it'),
-        card: { toGo: { since: clock.now(), toSign: d.rev } },
+        card: {
+          toGo: { since: clock.now(), toSign: d.rev },
+          ...(d.channel === 'text' ? { notSent: 'This text is waiting for your signature in the app.' } : {}),
+        },
       };
-    if (decision.answer !== 'allow') return heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
+    if (decision.answer !== 'allow') {
+      if (
+        forSignature &&
+        decision.earlier.length === 0 &&
+        decision.rules.some((r) => r.ruleId === 'floor.text_signature')
+      )
+        return {
+          came: not('needs_approval', 'signature'),
+          card: { notSent: 'Open the app to review and sign this text.' },
+        };
+      return heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
+    }
     const frozen = await o.effects().freeze(action);
     if (by.signal.aborted) return STOPPED;
 
@@ -517,6 +539,10 @@ export function sendIfAllowedBy(o: SendIfParts): {
     const decision = await o.policy().evaluate(p);
     if (decision.answer === 'block') {
       const why = o.policy().refusalText(decision) ?? 'the rules of the owner do not allow this';
+      if (decision.which !== undefined && d.channel === 'text')
+        return {
+          refused: { came: not('ambiguous_target', why), card: { notSent: 'Who should get this text?' } },
+        };
       return { refused: heldBy(decision, o.policy().refusalCode(decision), why) };
     }
     return {
