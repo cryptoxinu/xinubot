@@ -1,5 +1,8 @@
 import { isBusyRef } from '../connections/registry.ts';
+import { findSource } from '../scheduler/triggers/port.ts';
+import { answeringOf } from '../voices/answering.ts';
 import type { Case } from './case.ts';
+import { subjectFits, termsFor } from './mandates/match.ts';
 import { neededFacts, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { Sink } from './types.ts';
@@ -66,14 +69,23 @@ const isOutward = ({ a, account, recipients }: Case): boolean =>
  * Whether anything private here is from outside this conversation, the record of its reader, the everyday facts of this
  * space and the voice that a drafted message is written in. Private content of which nobody said where it came from is.
  */
-function isFromElsewhere({ a }: Case): boolean {
+function isFromElsewhere(c: Case): boolean {
+  const { a } = c;
   const known = new Set([...(a.ownRecords ?? []), `memory:${a.run.space}`]);
   if (typeof a.destination === 'string') known.add(a.destination);
   if (a.ownVoice !== undefined && a.tool === 'draft_message' && a.operation === 'send')
     known.add(`voice:${a.ownVoice}`);
   const { privateSources } = a.labels;
   // Whoever is answered in their own conversation may hear when the owner is free (R-164, point 3), and nothing more of it.
-  const isAnswer = a.tool === 'draft_message' && a.operation === 'send' && a.subject?.kind === 'conversation';
+  const isAnswer =
+    a.tool === 'draft_message' &&
+    a.operation === 'send' &&
+    privateSources.some(isBusyRef) &&
+    findSource('registered:conversation') !== null &&
+    answeringOf(c.t, a.runId) !== null &&
+    termsFor(c, a.tool, a.operation).some(
+      (g) => g.body.subject.kind === 'conversation' && subjectFits(c, g.id, g.body.subject),
+    );
   return privateSources.some(
     (s) => /^memory:.*:sensitive$/.test(s) || !(known.has(s) || (isAnswer && isBusyRef(s))),
   );

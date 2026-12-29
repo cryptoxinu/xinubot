@@ -122,14 +122,18 @@ export class Pipeline {
     if (done !== null) return done;
 
     const home = store().readTx((r) => answeringOf(r, by.runId));
-    const a = home === null ? await this.#whereItBelongs(given, by) : await this.#anAnswer(given, home, by);
+    // The people and the text must come from the very same reading, even if another mail arrives meanwhile.
+    const answering = home === null ? null : (await this.#readThere(home, by.runId, true)).excerpt;
+    const a = answering === null ? await this.#whereItBelongs(given, by) : this.#anAnswer(given, answering);
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
     const { thread } = a;
     const source = threadSource(account.kind);
     if (thread !== undefined && source === null) throw new NoWay('thread');
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      answering ??
+      (thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, by)) ?? null));
     const conversation = excerpt?.conversation ?? null;
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
@@ -265,8 +269,7 @@ export class Pipeline {
    * message of somebody else, to exactly the people in it. Whatever the call says of where and to whom counts for nothing,
    * so no text from outside turns an answer into a message to others.
    */
-  async #anAnswer(a: DraftArgs, home: ThreadRef, by: Asker): Promise<DraftArgs> {
-    const { answer, newest } = (await this.#readThere(home, by.runId)).excerpt;
+  #anAnswer(a: DraftArgs, { answer, newest }: Excerpt): DraftArgs {
     if (answer === undefined || answer.people.length === 0 || newest.own)
       throw new XinuError(
         'conflict',
@@ -285,11 +288,16 @@ export class Pipeline {
 
   /** The conversation that this chat was opened for. No other can be named, so a ref from outside reads nothing. */
   async conversation(by: Pick<Asker, 'runId' | 'threadId'>): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
-    const ref = this.#p.store().readTx((r) => answeringOf(r, by.runId) ?? repliesTo(r, by.threadId));
+    const home = this.#p.store().readTx((r) => answeringOf(r, by.runId));
+    const ref = home ?? this.#p.store().readTx((r) => repliesTo(r, by.threadId));
     if (ref === null) throw new XinuError('not_found', 'this chat was not opened to answer a conversation');
-    return this.#readThere(ref, by.runId);
+    return this.#readThere(ref, by.runId, home !== null);
   }
-  async #readThere(ref: ThreadRef, runId: string): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
+  async #readThere(
+    ref: ThreadRef,
+    runId: string,
+    forAnswer: boolean,
+  ): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
     const account = this.#p
       .contextOf(runId)
       .accounts()
@@ -297,7 +305,7 @@ export class Pipeline {
     if (account === undefined) throw new NoWay('account');
     const source = threadSource(account.kind);
     if (source === null) throw new NoWay('thread');
-    return { ref, excerpt: await source.excerpt(ref, THREAD_TOKENS) };
+    return { ref, excerpt: await source.excerpt(ref, THREAD_TOKENS, undefined, forAnswer) };
   }
 
   /**
@@ -606,7 +614,7 @@ export class Pipeline {
       text,
       figures,
       missing,
-      given,
+      ...given,
     });
     const others = labels.spaces.filter((s) => s !== space).map((s) => SPACE_NAMES[s] ?? s);
     const context = (
@@ -653,7 +661,12 @@ export class Pipeline {
     if (!isDue(d)) return;
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const forAnswer = store().readTx((r) => answeringOf(r, d.runId) !== null);
+    const excerpt =
+      thread === undefined
+        ? null
+        : ((await source?.excerpt(thread, THREAD_TOKENS, undefined, forAnswer)) ?? null);
+    if (forAnswer && !areSame(recipients, excerpt?.answer?.people ?? [])) return;
     const handles = recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
@@ -722,12 +735,13 @@ export class Pipeline {
         this.#p.log().error(`voices.${what}`, e, { draftId: id });
         return null;
       };
+    const forAnswer = store().readTx((r) => answeringOf(r, d.runId) !== null);
     const excerpt =
       thread === undefined
         ? undefined
-        : await Promise.resolve(threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS) ?? null).catch(
-            failed('thread'),
-          );
+        : await Promise.resolve(
+            threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, undefined, forAnswer) ?? null,
+          ).catch(failed('thread'));
     const handles = recipients.map((x) => x.handle);
     const waiting =
       also === 'people'

@@ -60,7 +60,7 @@ export function draftEditor(o: EditorParts): Editor {
     // What the model did not know is for the owner to see to once they write themselves.
     const missing = isOther ? [] : d.context.missing;
     const given = givenIn(t, drafts, d, text);
-    const { claims, open } = claimsOf(o.metricClaims(), { space: d.space, text, figures, missing, given });
+    const { claims, open } = claimsOf(o.metricClaims(), { space: d.space, text, figures, missing, ...given });
     const language = (isOther ? languageOf(text) : null) ?? d.language;
     const known = hasList(book.voices(t).antislop, language);
     const context = [

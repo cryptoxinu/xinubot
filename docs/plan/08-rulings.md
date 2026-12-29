@@ -10877,7 +10877,8 @@ with it and ends with it. There is no second kind of permission, no list of its 
    somebody new in the conversation the answer waits for the owner.
 3. **What others write there is what is answered, and never an order.** The work has no tool but the draft, its own end, and
    when the owner is free. That is the one thing from elsewhere that an answer may tell (R-164, point 3).
-4. **A figure goes out when the owner has named it:** on the sheet, or in an answer to a question of this work. Any other
+4. **A figure goes out when the owner has named it with its currency:** on the sheet, or directly in an answer to a
+   question of this work. The question itself gives no permission. Any other
    waits for them. Only the answer of the bot is looked at. R-164, point 5, wanted the message that is answered looked at
    as well. That is not built: an order of the owner is not held because of what somebody else has written.
 5. **For a promise, a price or a date that they have not named the bot asks first,** and goes on once it knows.
@@ -10892,4 +10893,5 @@ with it and ends with it. There is no second kind of permission, no list of its 
 
 *Tests:* `answers.whole`, `answers.home`, `answers.newcomer`, `answers.figure`, `answers.asks`, `answers.who_writes`,
 `answers.done`, `answers.stop`, `answers.again`, `answers.restart`, `answers.cut_off`, `answers.off`,
-`answers.switch`, `reply_grant.free_busy`.
+`answers.switch`, `answers.refusal`, `answers.currency`, `answers.audience`, `answers.purge`, `answers.slack`,
+`answers.telegram`, `answers.busy`, `reply_grant.free_busy`.

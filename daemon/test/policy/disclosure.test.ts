@@ -194,7 +194,7 @@ test('reply_grant.elsewhere', async (t) => {
   assert.equal((await judge({ ...call, ...send(post(p.slack, 'C3')) }, from('mail:box'))).answer, 'ask');
 });
 
-test('reply_grant.free_busy: whoever is answered may hear when the owner is free, and nothing more of a calendar', async (t) => {
+test('reply_grant.free_busy: ordinary grants do not disclose the calendar, even free times', async (t) => {
   const { p, judge } = await table(t, {
     wire() {
       registerFacts('draft_message', 'send', []);
@@ -211,7 +211,7 @@ test('reply_grant.free_busy: whoever is answered may hear when the owner is free
   const from = (...privateSources: string[]): Labels => ({ ...BOTH, privateSources });
   const [own, busy] = ['acc_calendar', busyRef('acc_calendar')];
   assert.equal((await judge(call, from('slack:C1'))).answer, 'allow');
-  assert.equal((await judge(call, from('slack:C1', busy))).answer, 'allow');
+  assert.equal((await judge(call, from('slack:C1', busy))).answer, 'ask');
   for (const source of [own, `${own}/team`]) {
     const d = await judge(call, from('slack:C1', busy, source));
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);

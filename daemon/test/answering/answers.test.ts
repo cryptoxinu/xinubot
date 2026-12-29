@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { busyRef } from '../../src/connections/registry.ts';
 import { answeredUnder, keepAnswered } from '../../src/voices/answering.ts';
 import { finds, says, uses } from '../kept/talk.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
@@ -171,6 +172,31 @@ test('answers.who_writes: asked whether a bot writes, nothing goes out and the o
   assert.match(asked?.body ?? '', /What you type here is sent to Dana/);
 });
 
+test('answers.busy: a signed reply in its own thread may tell when the owner is free', async (t) => {
+  const x = await talk(t);
+  await begun(x);
+  x.comes('m-2', 'When are you free?');
+  x.turns.push(uses('ask_owner', { op: 'ask', prompt: 'What day suits you?' }));
+  x.answers({ brief: 'Tuesday suits me' });
+  x.words.push('Tuesday suits me.');
+  await x.looks();
+  await until('the owner is asked', () => x.questions().length === 1);
+  const [asked] = x.questions();
+  assert.ok(asked);
+  const [card] = x.d.rows('SELECT thread_id FROM cards WHERE id = ?', asked.id);
+  assert.ok(card);
+  const labels = {
+    private: true,
+    untrusted: true,
+    spaces: ['work'],
+    privateSources: [busyRef('acc_calendar')],
+  };
+  x.d.store.tx((tx) => x.d.host.port('labels').add(tx, String(card['thread_id']), labels, ''));
+  await x.d.phone.change('POST', `/cards/${asked.id}/answer`, { answer: { text: 'Tuesday.' } });
+  await x.over(2);
+  assert.equal(x.mails.taken.length, 2, x.log());
+});
+
 test('answers.done: once the matter is done the last answer still goes, the owner is told, and it is over', async (t) => {
   const x = await talk(t);
   await begun(x);
@@ -301,4 +327,66 @@ test('answers.cut_off: a daemon that ended after "it is done" and before the end
   const state = (): unknown => next.rows('SELECT state FROM mandates')[0]?.['state'];
   await until('its right has ended', () => state() !== 'in_force');
   assert.deepEqual(next.rows("SELECT key FROM meta WHERE key GLOB 'answering:*'"), []);
+});
+
+for (const answer of ['No.', 'Do not agree to $900.'])
+  test(`answers.refusal: the owner answers “${answer}” to a question about a price`, async (t) => {
+    const x = await talk(t);
+    await begun(x);
+    x.comes('m-2', 'What does it cost? Is $900 right?');
+    x.turns.push(uses('ask_owner', { op: 'ask', prompt: 'May I agree to $900?' }));
+    x.answers({ brief: 'the plan costs $900' });
+    x.words.push(PRICED);
+    await x.looks();
+    await until('the owner is asked', () => x.questions().length === 1);
+    const [asked] = x.questions();
+    await x.d.phone.change('POST', `/cards/${asked?.id ?? ''}/answer`, { answer: { text: answer } });
+    await x.over(2);
+    assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 1], x.log());
+  });
+
+test('answers.currency: a signature for dollars says nothing of euros', async (t) => {
+  const x = await talk(t);
+  await begun(x, { aim: `${AIM}, and that it costs $900` });
+  x.comes('m-2', 'Can I pay €900?');
+  x.answers({ brief: 'the plan costs €900' });
+  x.words.push(PRICED.replace('$900', '€900'));
+  await x.looks();
+  await x.over(2);
+  assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 1], x.log());
+});
+
+test('answers.audience: only proved mail between the same people reaches the answering bot and its writer', async (t) => {
+  const x = await talk(t);
+  await begun(x);
+  const start = x.d.script.seen.length;
+  const now = x.d.host.clock.now();
+  x.comes('m-2', 'Kim has the blue envelope.', { at: now - 3000, cc: [KIM] });
+  x.comes('m-3', 'The green envelope arrived.', { at: now - 2000, headers: [] });
+  x.comes('m-4', 'The yellow envelope arrived.', { at: now - 1000 });
+  x.comes('m-5', 'And when does the plan come?');
+  x.answers();
+  x.words.push(NEXT);
+  await x.looks();
+  await x.over(2);
+  const seen = x.d.script.seen.slice(start).map(textOf);
+  for (const writing of [false, true]) {
+    const given = seen.filter((s) => /^BRIEF /m.test(s) === writing).join('\n');
+    assert.match(given, /yellow envelope/);
+    assert.doesNotMatch(given, /blue envelope|green envelope/);
+  }
+  assert.equal(x.mails.taken.length, 2, x.log());
+});
+
+test('answers.purge: the account and its conversation are forgotten in the purge transaction', async (t) => {
+  const x = await talk(t);
+  const { mandateId } = await begun(x);
+  await x.asks();
+  assert.equal(kept(x).length, 2);
+  x.d.store.tx((tx) => {
+    x.d.host.port('mandates').purge(tx, { account: x.account }, 'tmb_01JZ0000000000000000000001');
+    assert.equal(answeredUnder(tx, mandateId), null);
+    assert.equal(tx.prepare("SELECT 1 FROM meta WHERE key GLOB 'answering:*'").get(), undefined);
+  });
+  assert.equal(isOn(x), false);
 });

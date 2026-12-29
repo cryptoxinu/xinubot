@@ -3,6 +3,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { findMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { amountsIn } from './claims.ts';
 import type { ThreadRef } from './types.ts';
 
 /*
@@ -38,19 +39,28 @@ export function answeringOf(r: Reader, runId: string): ThreadRef | null {
 }
 
 /**
- * What the owner has said for the answers of this run: what they signed that it is for, and what they were asked in it, with
- * their answer. A figure in these is their own, and any other that a text of the bot names is for them to see first.
+ * Only the signed purpose and a figure the owner gave directly. The question is the bot's own text. A bare "yes",
+ * a refusal or conditions around a figure give it no authority to name that figure.
  */
 export function saidForAnswers(r: Reader, runId: string): string[] {
   const run = findRun(r, runId);
   if (run?.mandate === undefined || run.automation?.startsWith(ANSWERS) !== true) return [];
   const asked = r
     .prepare(
-      `SELECT c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer
+      `SELECT c.body ->> 'answer' AS answer
        FROM cards c JOIN devices d ON d.id = c.resolved_by AND d.is_owners = 1 AND d.kind <> 'cli'
        WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' ORDER BY c.rowid`,
     )
     .all([runId]);
   const purpose = findMandate(r, run.mandate)?.purpose;
-  return [purpose, ...asked.flatMap((c) => [c['prompt'], c['answer']])].filter((x) => typeof x === 'string');
+  const prices = asked.flatMap((c) => {
+    const answer = c['answer'];
+    if (typeof answer !== 'string') return [];
+    const value = answer
+      .trim()
+      .replace(/^(?:yes[,!]?\s+)?(?:(?:it is|it's|it costs|the price is)\s+)?/iu, '')
+      .replace(/[.!]$/, '');
+    return amountsIn(value).filter((f) => f === value);
+  });
+  return purpose === undefined ? prices : [purpose, ...prices];
 }

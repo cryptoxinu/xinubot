@@ -159,7 +159,7 @@ export function askForThemselves(t: Tx, o: FigureParts): void {
 }
 
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
-export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): string[] {
+export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): ReturnType<typeof givenBy> {
   const owner = [ownerWords(r, d.runId), ...newFigures(text, d.context.modelText)];
   const { untrusted } = drafts.labelsOf(r, d);
   const signed = saidForAnswers(r, d.runId);
@@ -176,7 +176,7 @@ function judged(r: Reader, o: FigureParts, d: Draft): ClaimState {
   const text = drafts.textOf(r, d);
   const { missing, ask } = d.context;
   const { space } = d;
-  const q = { space, text, missing, given: givenIn(r, drafts, d, text) };
+  const q = { space, text, missing, ...givenIn(r, drafts, d, text) };
   const had = d.claims.filter(isClaim);
   const now = claimsOf(metricClaims(), { ...q, figures: had });
   if (now.open.length > 0) return now;

@@ -67,6 +67,7 @@ export async function slackDaemon(
   o: {
     space?: string;
     isConnected?: false;
+    answersAlone?: true;
     /** What the model says, by what it was asked alone. Where it has nothing to say, `next` does. */
     answers?: (seen: Seen) => Turn | undefined;
     /** What the writer of drafts writes, when it is not `WROTE`. */
@@ -82,7 +83,12 @@ export async function slackDaemon(
     /^BRIEF /m.test(textOf(seen))
       ? says(JSON.stringify({ text: o.writes?.() ?? WROTE, missing: [] }))
       : (o.answers?.(seen) ?? besideIt(seen) ?? next.shift() ?? says('Done.'));
-  const d = await wholeDaemon(t, answers, { web, rules: mayConnect, spaces: ['personal', 'work'] });
+  const d = await wholeDaemon(t, answers, {
+    ...(o.answersAlone === undefined ? {} : { answersAlone: o.answersAlone }),
+    web,
+    rules: mayConnect,
+    spaces: ['personal', 'work'],
+  });
   const there = new FakeSlack(web, auth, () => d.host.clock.now());
   acorn(there, sam);
   for (const name of ['connections', 'slack', 'outbound', 'voices', 'scheduler', 'triggers'])

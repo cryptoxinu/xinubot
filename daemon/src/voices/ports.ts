@@ -20,7 +20,13 @@ export interface Waiting {
 }
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
-  excerpt(ref: ThreadRef, maxTokens: number): Promise<Excerpt>;
+  /** For a delegated answer only messages proved to belong to that audience may enter the excerpt. */
+  excerpt(
+    ref: ThreadRef,
+    maxTokens: number,
+    by?: { runId: string; stepId: string },
+    forAnswer?: boolean,
+  ): Promise<Excerpt>;
   /**
    * At most two of the owner's own newest messages to exactly these people there, from this thread first: without quoted
    * text and signature block, masked.

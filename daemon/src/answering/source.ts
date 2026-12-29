@@ -67,7 +67,7 @@ export class ConversationSource implements TriggerSource<ByEvent> {
     if (found === null) return null;
     if (found.source === null)
       throw new XinuError('unsupported', 'nothing here can read this conversation now');
-    return found.source.excerpt(found.ref, TOKENS);
+    return found.source.excerpt(found.ref, TOKENS, undefined, true);
   }
 
   async poll(w: OfTalk): Promise<Look> {

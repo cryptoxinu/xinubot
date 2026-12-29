@@ -57,17 +57,19 @@ const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().r
 
 /** Reads the thread that a draft answers, and how the owner wrote to the same people before (rule 18). */
 export const mailThreads = (p: VoiceParts): ThreadSource => ({
-  async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
+  async excerpt(thread, maxTokens, _by, forAnswer): Promise<Excerpt> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
-    const all = await p.mail.wholeThread(a, ref, MOST_IN_THREAD);
+    const history = await p.mail.wholeThread(a, ref, MOST_IN_THREAD);
     // The mail that is named must be of this thread of this account, and of no other one.
-    if (!all.some((w) => w.id === ref.messageId)) await p.mail.whole(a, ref);
-    const newest = all.at(-1);
+    if (!history.some((w) => w.id === ref.messageId)) await p.mail.whole(a, ref);
+    const newest = history.at(-1);
     if (newest === undefined) throw new XinuError('not_found', 'there is no such mail in this account');
     const textOf = (w: Whole): string => p.mail.message(a, w).text;
     const isOwn = (w: Whole): boolean => w.sent;
-    const last = all.findLast((w) => !isOwn(w));
+    const last = history.findLast((w) => !isOwn(w));
+    const all = forAnswer === true ? sharedMail(a, history, last) : history;
+    const visible = all.includes(newest);
     return {
       text: within(
         all.map((w) => `${headLine(p, a, w)}\n${textOf(w)}`),
@@ -79,16 +81,16 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         privateSources: [sourceRef(a.id, ref.threadId)],
       },
       conversation: ref.threadId,
-      subject: p.mail.message(a, newest).subject,
-      newest: { id: newest.id, own: isOwn(newest), at: newest.date, text: textOf(newest) },
+      ...(visible ? { subject: p.mail.message(a, newest).subject } : {}),
+      newest: { id: newest.id, own: isOwn(newest), at: newest.date, text: visible ? textOf(newest) : '' },
       people: [
         ...new Set(
           all.flatMap((w) => [w.from, ...w.to, ...w.cc].flatMap((x) => (x === null ? [] : [x.handle.value]))),
         ),
       ].filter((h) => !ownOf(a).includes(h)),
-      newestIncomingId: last?.id ?? null,
+      newestIncomingId: last !== undefined && all.includes(last) ? last.id : null,
       unanswered: unanswered(all, isOwn).map((w) => ({ id: w.id, text: textOf(w), ...writerOf(a, w) })),
-      ...answerOf(a, last),
+      ...answerOf(a, last !== undefined && all.includes(last) ? last : undefined),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
@@ -124,6 +126,26 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
     }));
   },
 });
+/** A thread can change readers. Never fall back to answering an older mail if the latest author is unproved. */
+function sharedMail(a: Account, history: Whole[], last: Whole | undefined): Whole[] {
+  const own = ownOf(a);
+  const proven = (w: Whole): boolean => {
+    if (w.from === null || w.draft || w.away) return false;
+    const from = w.from.handle.value;
+    if (w.sent) return own.includes(from);
+    return (
+      w.authenticated === 'pass' && !own.includes(from) && w.replyTo.every((p) => p.handle.value === from)
+    );
+  };
+  if (last === undefined || !proven(last)) return [];
+  const readers = (w: Whole): string[] => answerOf(a, w).answer?.people.map((p) => p.handle) ?? [];
+  const audience = new Set(readers(last));
+  return history.filter((w) => {
+    if (!proven(w)) return false;
+    const seen = readers(w);
+    return seen.length === audience.size && seen.every((h) => audience.has(h));
+  });
+}
 /** Who wrote it and whoever it went to, less the owner. One without an author is answered by nobody. */
 function answerOf(a: Account, w: Whole | undefined): Pick<Excerpt, 'answer'> {
   if (w === undefined || w.from === null) return {};

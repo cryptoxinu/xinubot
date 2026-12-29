@@ -92,12 +92,15 @@ export function answeringTool(o: AnsweringParts): Tool {
     const [source, builder] = [threadSource(account.kind), targetBuilder(account.kind)];
     if (source === null || builder === null)
       return { content: [], origin: 'system', isError: true, notYet: 'channel' };
-    const { answer, people = [] } = await source.excerpt(ref, FEW_TOKENS);
+    const { answer, people = [] } = await source.excerpt(ref, FEW_TOKENS, undefined, true);
     const at = answer?.ref ?? ref;
     const to = answer?.people ?? people.map((handle) => ({ handle, kind: 'to' as const }));
     const target = await builder.build(account, to, undefined, at);
     const rule = subjectRule({ tool: 'draft_message', operation: 'send', kind: account.kind });
-    const talk = rule?.(target as unknown as JsonObject, new Uint8Array())[0];
+    // Where the service names both a room and a thread, only the latter belongs on the sheet.
+    const talk = rule?.(target as unknown as JsonObject, new Uint8Array()).findLast(
+      (s) => s.kind === 'conversation',
+    );
     if (talk?.kind !== 'conversation')
       throw new XinuError('unsupported', 'nothing here can answer in this conversation by itself');
 
