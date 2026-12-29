@@ -605,6 +605,12 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
             blocks: [.text(TextBlock(text: "old \(n)"))], origin: .agent, createdAt: old))
       }
     }
+    // Anything arriving after the first page opens extends that page by design.
+    try await eventually("all 150 messages are on this device") {
+      try await workspace.store.thread(id, limit: 1000).messages.contains {
+        $0.blocks == [.text(TextBlock(text: "old 149"))]
+      }
+    }
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }

@@ -122,9 +122,13 @@ struct LogPage: View {
           Pill("Open in talk", .pale, size: .small, id: "log.open") {
             stage.open(card, in: item.threadId)
           }
-          if let until = item.undoUntil {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-              if workspace.now().millis < until {
+          if let until = item.undoUntil, until > workspace.now().millis {
+            // Only the end of the offer changes the button.
+            let start = Date.now
+            let end = start.addingTimeInterval(
+              Date(millis: until).timeIntervalSince(workspace.now()))
+            TimelineView(.explicit([start, end])) { tick in
+              if tick.date < end && workspace.now().millis < until {
                 Pill("Undo", .pale, size: .small, id: "log.undo") {
                   Task {
                     do {

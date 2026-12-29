@@ -151,9 +151,13 @@ import XinuSync
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private func check(_ view: some View, _ name: String, _ size: DynamicTypeSize, _ width: CGFloat) {
+  private func check(
+    _ view: some View, _ name: String, _ size: DynamicTypeSize, _ width: CGFloat,
+    hasField: Bool = false
+  ) {
     let largest = size == .large ? "" : "-largest"
-    let problems = LookPicture.check(view, name + largest, width: width, size: size)
+    let problems = LookPicture.check(
+      view, name + largest, width: width, size: size, hasField: hasField)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -182,10 +186,10 @@ import XinuSync
     for (name, id) in zip(["arrange", "arrange-scene", "arrange-group"], open) {
       check(
         RoomsArrange(model: model, opened: id).content.padding(.bottom, Space.xl), name, size,
-        width)
+        width, hasField: true)
     }
     check(
       RoomsArrange(model: model, opened: model.rooms[1].id).content.padding(.bottom, Space.xl),
-      "arrange-room", size, width)
+      "arrange-room", size, width, hasField: true)
   }
 }
