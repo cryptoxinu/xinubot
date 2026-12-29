@@ -102,6 +102,10 @@ export interface TrustReport {
   previous?: { digest: string; changes?: ExtensionDifference[]; git?: GitAt };
   proposalId?: string;
 }
+/** A link that can mean more than one thing. Each is a source of the kind `git`, and whoever pasted it says which. */
+export interface MeaningsReport {
+  meanings: ({ kind: 'git' } & GitWish)[];
+}
 export interface CatalogueReport {
   catalogue: { name: string; entries: CatalogueEntry[] };
 }
@@ -112,6 +116,8 @@ export interface CatalogueEntry {
   /** `later`: from a place that this version does not fetch from. `not_pinned`: nobody could say what would come. */
   state: 'can_import' | 'later' | 'not_pinned';
   text: string;
+  /** Of a catalogue on the web: what to import to get this entry. */
+  source?: { kind: 'git' } & GitWish;
 }
 
 /** Another part of Xinu Bot is off or could not start. What needs it says so, and everything else goes on. */

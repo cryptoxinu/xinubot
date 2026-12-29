@@ -21,6 +21,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var auditNote: AuditNote?
   /// Whether notices on this device say who asks and what for. Off until the owner switches it on (S2).
   public var previews: Bool?
+  /// Whether this phone may say roughly where it is: the owner signed it here, or turned it off here. Nil: neither.
+  public var nearMe: Bool?
   /// The other devices that the owner knows about. Nil until this one looked for the first time.
   public var knownDevices: [DeviceId]?
   /// When the others came, until the owner says whether they know them.
@@ -58,7 +60,7 @@ public struct Identity: Codable, Sendable, Equatable {
   /// A name that is missing here is never written, and nothing else says so.
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
-    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, lock
+    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link, nearMe, lock
     case awaitsNotice, hostedBy
   }
   private enum OldKeys: String, CodingKey { case host }
@@ -81,6 +83,7 @@ public struct Identity: Codable, Sendable, Equatable {
     auditEpoch = try values.decodeIfPresent(Int.self, forKey: .auditEpoch)
     auditNote = try values.decodeIfPresent(AuditNote.self, forKey: .auditNote)
     previews = try values.decodeIfPresent(Bool.self, forKey: .previews)
+    nearMe = try values.decodeIfPresent(Bool.self, forKey: .nearMe)
     knownDevices = try values.decodeIfPresent([DeviceId].self, forKey: .knownDevices)
     arrivals = try values.decodeIfPresent([DeviceId: Millis].self, forKey: .arrivals)
     hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)

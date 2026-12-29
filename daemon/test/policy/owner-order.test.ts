@@ -680,14 +680,28 @@ test('policy.owner: words that are read again in new work do nothing twice', asy
   const thread = p.thread();
   const w = await p.atWork({ thread, words: 'Send Anna the times', proof: OPEN, mode: 'ask' });
   model.says = yes('Anna');
-  assert.equal((await p.act(w.ctx, to('anna@example.com'))).action?.state, 'confirmed');
+  const first = await p.act(w.ctx, to('anna@example.com'));
+  assert.equal(first.action?.state, 'confirmed');
+  assert.ok(first.decision.own);
+  const message = first.decision.own.message;
   await w.end();
   const again = await p.atWork({ thread, words: 'x', proof: OPEN, mode: 'ask' });
+  assert.notEqual(again.run.rootId, w.run.rootId);
   p.tx((x) => {
     x.prepare('UPDATE messages SET run_id = NULL WHERE run_id = ?').run([again.run.id]);
-    x.prepare('UPDATE messages SET run_id = ? WHERE run_id = ?').run([again.run.id, w.run.id]);
+    x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([again.run.id, message]);
   });
-  assert.equal((await p.judge(again.ctx, to('anna@example.com'))).answer, 'ask');
+  const copy = await p.judge(again.ctx, to('anna@example.com'));
+  assert.equal(copy.answer, 'ask');
+  assert.ok(copy.rules.some((r) => r.ruleId === 'dup.recent'));
+  // The same order can be read into a different draft. The check for identical text cannot catch that.
+  const before = model.asked;
+  const draft = send(mail(p.mail, { to: ['anna@example.com'] }), 'Lunch starts at noon');
+  const second = await p.judge(again.ctx, draft);
+  assert.equal(model.asked, before + 1);
+  assert.equal(model.last?.said.at(-1)?.id, message);
+  assert.ok(!second.rules.some((r) => r.ruleId.startsWith('dup.')));
+  assert.equal(second.answer, 'ask');
   await again.end();
 });
 

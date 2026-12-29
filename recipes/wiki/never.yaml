@@ -1,0 +1,62 @@
+# Words that keep a line, a title or a name off every page of the wiki (rule 12 of L38). Whole words, case ignored.
+health:
+  - diagnosis
+  - diagnosed
+  - cancer
+  - tumour
+  - tumor
+  - depression
+  - depressed
+  - pregnant
+  - pregnancy
+  - miscarriage
+  - therapy
+  - therapist
+  - surgery
+  - chemotherapy
+  - medication
+  - prescription
+  - disability
+  - hiv
+  - rehab
+  - sick leave
+  - psychiatrist
+pay and debt:
+  - salary
+  - salaries
+  - wage
+  - wages
+  - payslip
+  - overdraft
+  - bankruptcy
+  - bankrupt
+  - debt
+  - debts
+  - credit score
+  - severance
+identity papers:
+  - passport number
+  - social security
+  - ssn
+  - driving licence
+  - driver's license
+  - identity card
+  - tax id
+  - date of birth
+home address:
+  - home address
+  - lives at
+payment and access:
+  - iban
+  - bic
+  - swift code
+  - sort code
+  - routing number
+  - account number
+  - card number
+  - cvv
+  - password
+  - passcode
+  - pin code
+  - one-time code
+  - verification code

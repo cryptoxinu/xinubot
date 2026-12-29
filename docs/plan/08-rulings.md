@@ -1300,19 +1300,30 @@ The rest of the same rule (CHANGES 1391):
 1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
    named in a private talk is used there and becomes nobody's usual town.
 2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
-   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
-   on, and "From now on" in a private talk makes a sheet of its own.
+   question about it. It covers only work of that audience. A private talk that changes a shared sheet makes a mandate of
+   its own, for its own work; the shared terms stay with the shared work (CHANGES 1412). "From now on" in a private talk
+   makes a sheet of its own. A card offers sheets of one audience alone.
 3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
    work, its history and its Undo are for the device of that work, also after the work was opened to all.
 4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
-5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
-   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
-   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+5. **A device that is removed or paired anew.** Its private work ends at once where it is at work or waits: runs, scripts,
+   errands, and acts that nobody has let go yet. An act that has gone out keeps its honest end. The rest pauses, and does
+   not start again by itself. The devices that are left get one card in all, which says only that private work of a removed
+   device is paused, or that something is still allowed there, and offers to end it. Ending it takes away that work and the
+   mandates of it, and never a mandate that shared work stands on. Nothing of it is opened to another device.
 6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
-   work takes another free name, the same one each time.
+   work takes another free name, the same one each time. Nothing that a talk may not know of is written over from there.
+7. **What is allowed there** (CHANGES 1412). Another device is told of a private mandate only that there is one, and can
+   end all of it: not how much it allows, how often it was used, until when, or why it rests. What was refused in a private
+   talk is not on its list. What a private talk uses of a shared "From now on" counts for all, and nothing says where.
+8. **Bots, rules and a purge** (CHANGES 1412). A bot in a shared talk neither lists, reads nor exports a file of private
+   work. A change of a bot's rights names to a device only the work that it may see; private work that the change touches
+   pauses, and asks in its own talk. A purge shows and takes nothing that is kept from the asking device, and every kind of
+   thing that it can name has a rule for that.
 
 Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
-`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`, `apart.*`, `removed.*`,
+`house.rules.apart`, `purge.private`.
 
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
@@ -6878,7 +6889,7 @@ it, each with a reader of its own.
    are built; reminders 20 (L91a); capture 30 (L91c); the house 40 (R-527). A later lane takes a number above 40 by
    a ruling.
 2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
-   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
+   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`).
 3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
    tracker (R-454). What he holds or paid: a row of the money trackers, by the same path (R-507). "Add this to the
    wiki", "start a page on ...", "... is also called ...": the wiki, from his own words alone (R-145, R-512).
@@ -8315,7 +8326,8 @@ Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
 
-1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
+1. A run that the device began goes on, so that work is not lost, unless it is of a talk that is private to that device,
+   where nobody could read, answer or stop it (R-127, point 5). It goes on without "run everything": what would have
    passed by that choice asks, and the question goes to the owner's other devices. The same holds for full access, and for
    every run below that one, whoever signed the choice.
 2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
@@ -10285,9 +10297,13 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
-   suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
-   move or stop one.
+2. **In work that the owner ordered:** their own message began it, or it is a routine whose version in force they
+   signed. There, for a reminder or for a kind ("flights always with an alarm"), the bot sets an alarm, moves it or takes
+   it away, whatever was read on the way, says so in one line and offers Undo: an alarm harms nobody and can be taken
+   back, so no list of words decides what the owner meant. "Yes please" to an offer of the bot is enough. The first alarm
+   of a routine goes to the phone that signed it. In work that nobody ordered, such as a routine that runs without their
+   signature, a usual reminder is set, with the button "Make it an alarm"; once something from outside was read there, an
+   alarm that stands is not taken away either (CHANGES 1772, 1773).
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
    stands on every device that holds it until that phone has reported "set". The phone sets the alarm first, then takes
    its own notice away, then reports; only on that report are the other devices told to give up theirs, and each says
@@ -10313,8 +10329,8 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
    had begun is checked against the system's list. Where that part of the app can read the list and the alarm stands
    there, there is no second sound; where it cannot read the list, the push rings with the usual sound, as a second
    sound does less harm than a reminder that nobody hears.
-7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). The bot says so and offers a reminder of ours in
-   its place.
+7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). When an alarm is wanted, the reminder is kept here
+   in its place, and the bot says so.
 
 | State of the row | Who rings at the time |
 |---|---|
@@ -10325,7 +10341,7 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
 | `unknown` | The usual reminder, and perhaps the alarm |
 | `gone`: the alarm was given up or lost while the reminder stands | The usual reminder. The phone puts its own notice back before it takes the alarm away, and on its report the other devices hold theirs again |
 
-*Tests:* `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
+*Tests:* `alarm.ordered`, `alarm.signed`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
 Apple's list), `alarm.never_silent` (every state of the table, with a kill between any two steps and the phone offline
 before, during and after: something rings each time), `alarm.command_number` (a reminder is changed from A to B and back
 to A, and the first A's confirmation, its "notice gone" and its order to take away come late: none counts; the same
@@ -10355,9 +10371,11 @@ with a third party only "if they also provide a health or fitness service to the
    of a tool to a session that runs. **When a run comes to hold health data half-way,** the result does not go back to
    the cloud session. The run goes on with the installation's own model, or ends with the plain answer of code: the
    numbers, their trend, and that no model of the owner's own is there.
-5. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run,
-   a file of a session. It stays with that part and does not close the talk: for the owner's next message a cloud model
-   finds one line in its place, "a health answer stood here". No fact is learned from it. Personal space alone. What a run
+5. **The label `health_days`** in `Labels.privateSources` goes with every value and with anything made from it, including
+   an answer, a digest, a view, a child run or a session file. The label stays with that part. The conversation can continue.
+   On the owner's next message, a cloud model sees only this line in its place.
+   "(A health answer stood here. Only a model on the host of the owner may read it.)"
+   No fact is learned from it. Personal space alone. What a run
    with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
    of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
 6. **In no backup and no copy,** neither of the host nor of the phone: not the days, and not the messages, digests,
@@ -10573,7 +10591,8 @@ on or signs.
    purpose, `weather` or `places`.
 3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A
    child, a hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so
-   the bot asks for the place in words. For this the app asks the system for "while using the app" and nothing more.
+   the bot asks for the place in words. The message decides, and not what the talk has read before it, such as a map; one
+   that holds only pasted text is no message of the owner's own. For this the app asks the system for "while using the app" and nothing more.
 4. **Each question is good for one answer, and is asked last.** The phone is asked only when the service is connected,
    the permission is signed and nothing else has to be asked first, right before the request to the service; so never
    for a card that asks for the connection, and once in a run of the tool, also when it goes on after a yes. The
@@ -10590,8 +10609,14 @@ on or signs.
 6. **Without it** the weather is that of the usual town, where the owner has named one, and otherwise the bot asks "Near
    which place?", as today.
 
+7. **The place stays where it was asked for.** Once a talk holds what lies around the owner, an address that the bot wrote
+   or changed itself, for a site that the owner did not name, is one card with the whole address, and not a refusal as in
+   R-261. So is a web search with a street from there that the owner did not write (R-268). What they ordered goes on
+   without a question: the look around itself, an address as a source gave it, and a site that they named, within the
+   limits of R-261 and while nothing else that is private is in the talk.
+
 It loosens nothing else: "Always", "Ask me" and "Never" hold (R-316), and so does the list of what a bot refuses (R-547,
-point 7). *Tests:* `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
+point 7). *Tests:* `place.kept`, `address_record.place`, `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
 (words of a model change nothing), `place.once` (a second answer, a late one, one of another device),
 `place.after_consent` (the first use, with the connection still to be asked for: the phone is asked 0 times before the
 yes and once after it), `place.one_request` (few results, none, and a service that does not answer: one request each
@@ -10808,6 +10833,38 @@ posted is never taken back, and nothing is done in a conversation that the owner
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
 
+**R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
+
+1. **Only their own acts teach**: an answer on a card, a signature, a press on Undo, a send, from a device in their hand. No
+   text by others does, no act of a bot alone, and nothing in a chat that is private to a device. No model reads anything
+   for it. What they did on an old phone holds when it is put away, and ends when it is removed as lost.
+2. **A way is worked out, not stored.** Code reads the rows that hold the acts of the last 180 days each time. So a purge, a
+   forgetting, a device that was not theirs and a restore need no second place to reach, and new acts change or end a way
+   by themselves. Only what no row holds is kept beside: that Undo was pressed, what the owner said of a way or an area,
+   what a run was given, how fast a past mail was answered, whether an answer is everyday. Those are ids, codes and
+   numbers.
+3. **What they say of it is a fact of theirs** in memory, under the key of the way, and wins over what the acts show.
+4. **The keys are a fixed list in code**: times, lengths, days, prices, answers to a person, the length of messages, what is
+   said yes or no to. Nothing can be concluded about health, beliefs or the like, as there is no key for it.
+5. **Thin evidence says nothing.** Evidence that goes two ways leads to one question, once for each key.
+
+**R-696. A learned way never gives a right (L98).**
+
+1. What is sent, paid, deleted, signed or shown to others stays with the policy engine and the owner's signatures. Nothing in
+   `policy/` reads a way, and no card is left out for one.
+2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
+3. A way stays in its space, and one about a person comes up only in a task that names that person.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area. What is
+   removed or off reaches no run on any road: not as a way, not as an answer of before, not by a search of memory.
+5. An order stands above every way. A way fills in what the order leaves open; it never holds back what they ask for, and
+   nobody is sent to ask because nothing is known.
+6. **An answer goes to another bot only for a reason.** It is an option of its card and says nothing sensitive, or the
+   reading that a message gets anyway says in a field of its own that the owner's words are everyday and about the task. No
+   list of words decides that. In doubt, or without a reading, it stays with the bot that asked. "Only you" (R-291) and
+   what memory keeps for some bots win over everything. No standing order covers that such words go to somebody else.
+
+*Tests:* `ways.*`, `capture.on_cards`, `policy.owner_words`, `daemon.ways`, `daemon.ways_everyday`.
+
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.
 
@@ -10865,6 +10922,63 @@ record of the sweep is in `does-as-told.md`.
 
 *Tests:* `installs.order`, `installs.real`, `installs.again`, `corpus.door`, the corpus files
 `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.
+
+**R-675. What forgetting a source does to a page of the wiki (L38).** Goes before rules 21 to 23 of L38.
+
+1. A line can rest on a source without naming it, for the model had all sources of the page before it. So with a forgotten
+   source go all lines that were written from the first writing that had it up to the forgetting, and not only those that
+   name it. A line that the owner wrote or corrected stays, whatever is forgotten, and also when a source is deleted for good.
+2. They are hidden at once and by code. The other sources of those lines wait again, and the next night writes the page
+   anew without the forgotten one.
+3. The page says that it hides lines, and names each source that hides them by its kind and its time alone: no word of it,
+   no title. Beside each stands what takes the forget back and what deletes it for good.
+4. Taking it back brings the hidden lines back as they were. Deleting for good removes them, and those of every page that
+   the source was worked into, but for the lines of the owner.
+5. A page and a line that were forgotten are listed nowhere. Whoever starts a page of that name again is told so, with what
+   takes the forget back.
+
+*Tests:* `forget.*`, `daemon.wiki`, `page.by_hand`, and in the app `aForgottenSourceHidesItsLinesUntilItIsBack`.
+
+**R-676. The wiki, learning, and two brakes, as built (L38, L27, W14, W23, WISH-10).** Goes before the briefs where they
+differ, and adds to R-126.
+
+1. **What is read.** One signature for a space names every kind that is read: first the mail of the last 30 days with what
+   the owner says and adds, then one more kind at a time, each offered once. An account that is moved to another space is
+   read there from the next day on. Of Slack, Telegram and texts one writer on one day is one source, read once that day is
+   over. Texts come in once their connector is there: a chat with one person who has a page, and of a group the owner's own
+   words alone.
+2. **What is written.** At night, once, within one allowance for both spaces. A page keeps its lines unless the model gives
+   a reason that code can check, and at most a third of them (two at least) go in one night. What goes stands in the section
+   `history` from then on, and so does a line for which the 24 that hold now leave no room: nothing is lost. A long text is
+   read on in parts, up to 48,000 characters, and beyond that the page Health says so. A request that costs more than what is
+   left of the night is made from half as much, down to 1,500 characters; a page for which that is still too much waits behind
+   the others. Tokens are counted by what the last requests to the model came to. A limit of the owner is told by its name.
+3. **The owner's words** are read by the bot, and no phrase of a list stands before it. Its tool `wiki` has `start`, `name`
+   and `add` for them. They work only in work that the owner began with their own words, in no private talk, and only while
+   the wiki of the space is on. What is added is a file or an address of the owner, their message or the bot's last answer,
+   and never a text that the bot writes for it. A line that the owner corrects is theirs: no night writes over it, it may be
+   about anything, and it goes along when two people become one, with the way back.
+4. **A skill from outside is text until the owner accepts it.** It is shown with where it is from, it gives no right, and a
+   bot that learns from a page or a book (`/learn`) writes a proposal and names the source. Repositories are looked at each
+   day; something newer is put before the owner and changes nothing. A page or a page of Notion is looked at again when they
+   ask. What a bot learned stands on its page with how it came by it.
+5. **An old bot's own text** comes over with `bot_admin.bring_over`: a draft of a bot in the form of a recipe, which the
+   owner reads as a file and signs. Whatever such a text says about rights is no right.
+6. **A bot's own mailbox** is one that the owner makes and connects. They sign whose it is, and from
+   which addresses nobody but them writes. That an address is connected here is no such word: others may write from it too.
+   Only a proved mail of a person from a named address is read there, and all of it is content (R-700). The bot can only read
+   it and say in the chat what it could do; the owner's word there has it done. Nothing in the mailbox counts as their own:
+   not for the morning mail, the wiki, whom they write to or how they write. Of a bot the mailbox that was given last starts
+   the work, one in each space. The signature that gives it carries the work over from the one before, and its sheet says so.
+7. **The second look** can turn a yes of the rules into a question and nothing else. No answer in 8 seconds is a question
+   too. What the owner has signed for one by one is never looked at.
+8. **Starter skills** are kept short; the one about companies that sell personal data is called `data-sellers`.
+   What the owner asks for in one of them is the order (R-699): "have them delete me", "book it", "buy it", "send it to them"
+   is done without a second question, and what still needs a yes gets its card by the rules and not by the skill. Asked only
+   for a list or a plan, the bot shows it with a draft and an offer. A skill asks one thing at a time, and only what it needs
+   for the next step.
+
+*Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
 
 **R-703. The owner opens the app once, and what they then order in their own words asks for no signature again.** The build
 switch `LOCK.open` stays off until all of this is proven with the real models. While it is off, or the owner has turned the
@@ -10931,3 +11045,16 @@ lock off, everything is as it was before there was one.
 7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock. A field that
    nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
    two values makes it no answer.
+
+**R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
+card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
+Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
+The badge stops it. A new document needs another click. Browser sign-ins stay in Chrome.
+
+**R-722. Separate connections for cards, to-dos, notes and issue notices.** Trello uses its cards API. Things
+offers AppleScript reads and URL changes. Bear answers by callback. Each needs the owner's connecting tap.
+Linear and Sentry notices get separate read credentials and use R-663's signed routine, daily limit and first quiet
+look. Issue titles are outside data. No tools go into those runs. Each route has its own switch, off until proof.
+
+*Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
+[connecting one Mac](../../apps/connect/README.md).

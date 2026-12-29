@@ -8,6 +8,7 @@ import { textTokens } from '../prompt/estimate.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { holdsHealth } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import {
   type Entry,
@@ -116,7 +117,10 @@ export async function openingAfter(
   const { end, zone } = store().readTx((r) => ({ end: lastEnd(r, threadId, o.runId), zone: ownerZone(r) }));
   const kept = await keptRows(p, threadId, DIGEST_TOKENS);
   const room = DIGEST_TOKENS - textTokens(kept.text);
-  const given = await digestOf(p, threadId);
+  const found = await digestOf(p, threadId);
+  // One that was made with a number from Apple Health is none for a talk that goes on without those (R-642).
+  const isLeft = found !== null && holdsHealth(found.labels) && !holdsHealth(labelsOf(o.entries));
+  const given = isLeft ? null : found;
   const reaches = given !== null && given.text !== '' && given.throughTseq >= end;
   const notes = reaches
     ? shorter(given.text, room)

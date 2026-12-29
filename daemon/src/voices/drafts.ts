@@ -7,7 +7,7 @@ import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { unionLabels } from '../store/tx.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { cardPart } from './ports.ts';
@@ -477,7 +477,7 @@ export class StoredDrafts implements Drafts {
         "SELECT * FROM drafts WHERE state IN ('open', 'prepared', 'handed_off') AND edited_at <= ? ORDER BY id",
       )
       .all([now - KEEPS_FOR]);
-    const locked = isLockOn(t);
+    const locked = requiresProof(t);
     const due = rows
       .map(draftOf)
       .filter(

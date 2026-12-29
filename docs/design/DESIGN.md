@@ -835,7 +835,7 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 - **A speaker:** the title that plays in 17 medium and who it is by under it in `text2`, then the bar for the volume,
   then "Pause" or "Play" in black with "Next" and "Radio" beside it on `fill`. Under "Plays together with" stands one
   small pill for each other room: a tap brings it in or lets it go, and one that plays along has `checkmark`. Last a
-  sentence with one pill: "Never louder than 50%". What a speaker cannot do is not drawn. Its tile says what plays and
+  sentence with one pill: "By itself, never louder than 50%". What a speaker cannot do is not drawn. Its tile says what plays and
   with whom ("“Blue Morning” · with Kitchen"). No picture of an album.
 - **A lock:** a disc of 96 with the lock at 40, "Locked since 18:05, by hand at the door", the black pill "Unlock",
   and under "Bots and routines may unlock it" the three-way choice Always, Ask me, Never. It starts at "Ask me".

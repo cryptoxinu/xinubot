@@ -25,6 +25,8 @@ export interface Place extends Point {
 export interface Found extends Place {
   /** From where it was looked for, as the crow flies. */
   km?: number;
+  /** That place is only roughly known, and so is the way from it. */
+  isRough?: true;
 }
 export interface Looked {
   found: Found[];
@@ -128,7 +130,9 @@ export class PlaceFinder {
     this.#desk = desk;
   }
 
-  async find(w: Wish, o: Asker): Promise<Looked> {
+  async find(w: Wish, asked: Asker): Promise<Looked> {
+    // A point comes from the phone of the owner alone.
+    const o = { ...asked, isKept: w.near === undefined || !('point' in w.near) };
     const area = w.near === undefined ? null : await this.#areaOf(w.near, o);
     if (area === undefined) return { found: [], unknownArea: true, readAt: 0 };
     // The name says more than the kind, which some places do not have at the source.
@@ -138,11 +142,13 @@ export class PlaceFinder {
       return { found: value, readAt };
     }
     let best: Looked = { found: [], readAt: 0 };
-    for (const km of w.name === undefined ? AROUND.kind : AROUND.name) {
+    const around = w.name === undefined ? AROUND.kind : AROUND.name;
+    // The place of the owner's phone goes out once, so its one request has the widest area (R-589).
+    for (const km of o.isKept ? around : around.slice(-1)) {
       const values = { q, limit: MOST, viewbox: boxAround(area.point, km), bounded: '1' };
       const { value, readAt } = await this.#ask(values, o);
       const found = value
-        .map((p) => ({ ...p, km: kmBetween(area.point, p) }))
+        .map((p) => ({ ...p, km: kmBetween(area.point, p), ...(o.isKept ? {} : { isRough: true as const }) }))
         .toSorted((a, b) => a.km - b.km);
       best = { found, readAt, ...(area.name === undefined ? {} : { around: area.name }) };
       if (found.length >= (w.name === undefined ? ENOUGH : 1)) break;
@@ -163,7 +169,10 @@ export class PlaceFinder {
       : { point: { lat: first.lat, lon: first.lon }, name: withTown(first) };
   }
 
-  async #ask(values: Record<string, string | number>, o: Asker): Promise<{ value: Place[]; readAt: number }> {
+  async #ask(
+    values: Record<string, string | number>,
+    o: Asker & { isKept?: boolean },
+  ): Promise<{ value: Place[]; readAt: number }> {
     const { value, readAt } = await this.#desk.ask({
       ...{ service: 'places', row: 'places', ...o, values, freshMs: DAY, keepMs: 7 * DAY },
       read: (answer) => readPlaces(answer) as unknown as JsonObject[],

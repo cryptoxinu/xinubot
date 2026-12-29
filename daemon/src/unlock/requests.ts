@@ -1,4 +1,5 @@
 import type { ClosedRequest, MessageBlock, NoticeCard, RequestWay, SessionProof } from '@xinu/proto';
+import { type Audience, audienceOfRun, mayHear } from '../engine/automation-visibility.ts';
 import { type Reader, isActive, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -35,7 +36,7 @@ interface Request {
   messages: { id: string; runId: string; blocks: MessageBlock[]; isTheirs: boolean }[];
   threadId: string;
   bot: string;
-  isPrivate: boolean;
+  audience: Audience;
   way: RequestWay;
   who: string;
   deviceId: string;
@@ -68,6 +69,7 @@ function waiting(r: Reader): Request[] {
     byRun.set(runId, request);
     if (request === null) continue;
     const at = found.get(request.id) ?? { request, last: '' };
+    at.request.audience = commonAudience(at.request.audience, request.audience);
     at.last = String(act['state']);
     if (at.last === 'proposed') at.request.actions.push(String(act['id']));
     found.set(request.id, at);
@@ -83,6 +85,7 @@ function waiting(r: Reader): Request[] {
     const request = byRun.get(runId) ?? requestOf(r, runId);
     if (request === null || request.messages.every((m) => m.isTheirs)) continue;
     const at = found.get(request.id) ?? { request, last: '' };
+    at.request.audience = commonAudience(at.request.audience, request.audience);
     at.request.drafts.push(String(d['id']));
     found.set(request.id, at);
   }
@@ -94,6 +97,10 @@ function waiting(r: Reader): Request[] {
     .map(({ request }) => request)
     .sort((a, b) => a.n - b.n);
 }
+// A request can cover work in several talks. A device has to see all of it to answer.
+const commonAudience = (a: Audience, b: Audience): Audience =>
+  a === 'space' ? b : mayHear(a, b) ? a : 'nobody';
+
 /** The owner has put the talk away in which it was asked, and nothing of it is at work. */
 const isOver = (q: Request): boolean => q.isPutAway && q.actions.length === 0;
 /** Its work ended before anybody answered. */
@@ -103,7 +110,7 @@ const isLeftOver = ({ messages }: Request, last: string): boolean =>
 function requestOf(r: Reader, runId: string): Request | null {
   const rows = r
     .prepare(
-      `SELECT m.id, m.n, m.run_id, m.blocks, m.proof, m.created_at, m.thread_id, m.device_id, d.name, h.bot, h.private_to, h.archived_at
+      `SELECT m.id, m.n, m.run_id, m.blocks, m.proof, m.created_at, m.thread_id, m.device_id, d.name, h.bot, h.archived_at, h.private_to
        FROM messages m JOIN threads h ON h.id = m.thread_id LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.id IN (${ASKED_WORDS}) ORDER BY m.n`,
     )
@@ -117,7 +124,12 @@ function requestOf(r: Reader, runId: string): Request | null {
   }));
   return {
     ...{ id: String(last['id']), messages, threadId: String(last['thread_id']), bot: String(last['bot']) },
-    ...{ isPrivate: last['private_to'] !== null, who: String(last['name'] ?? 'A device') },
+    audience: rows.reduce<Audience>(
+      (current, m) =>
+        typeof m['private_to'] === 'string' ? commonAudience(current, { device: m['private_to'] }) : current,
+      audienceOfRun(r, runId),
+    ),
+    who: String(last['name'] ?? 'A device'),
     ...{
       way: (String(last['proof']).split(':').at(-1) ?? 'app') as RequestWay,
       at: Number(last['created_at']),
@@ -150,7 +162,7 @@ export class Requests {
   list(r: Reader, deviceId: string): ClosedRequest[] {
     const sees = new Visibility(r, deviceId);
     return waiting(r)
-      .filter((q) => !isOver(q) && sees.thread(q.threadId))
+      .filter((q) => !isOver(q) && sees.thread(q.threadId) && mayHear({ device: deviceId }, q.audience))
       .map(({ id, way, who, bot, asks, at, threadId, actions, deviceId }) => ({
         ...{ id, way, who, bot, asks, at, threadId, actions, deviceId },
       }));
@@ -191,7 +203,7 @@ export class Requests {
         ...{ threadId: q.threadId, role: 'system', source: 'system', origin: 'system' },
         blocks: [{ type: 'text', text: GO_ON }],
       });
-      for (const m of q.messages) t.readAgain(m.id);
+      for (const m of q.messages) t.readAgain(m.id, { starts: true, why: 'closed' });
     }
     this.tell(t);
     return { threadId: q.threadId, isNew };
@@ -232,7 +244,11 @@ export class Requests {
 
   #find(t: Tx, id: string, deviceId: string): Request {
     const q = waiting(t).find((x) => x.id === id && !isOver(x));
-    if (q === undefined || !new Visibility(t, deviceId).thread(q.threadId))
+    if (
+      q === undefined ||
+      !new Visibility(t, deviceId).thread(q.threadId) ||
+      !mayHear({ device: deviceId }, q.audience)
+    )
       throw new XinuError('conflict', 'this request does not wait any more');
     return q;
   }
@@ -277,9 +293,9 @@ export class Requests {
   }
 }
 
-const byWhom = ({ who, way, asks, isPrivate }: Request): string => {
+const byWhom = ({ who, way, asks, audience }: Request): string => {
   // Words out of a private talk stand in no card that every device shows.
-  const said = isPrivate || asks === '' ? '' : `: “${insideQuotes(short(asks))}”`;
+  const said = audience !== 'space' || asks === '' ? '' : `: “${insideQuotes(short(asks))}”`;
   return `${outsideName(who)} asked ${BY[way]}${said}`;
 };
 

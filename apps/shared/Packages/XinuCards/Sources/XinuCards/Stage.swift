@@ -309,6 +309,8 @@ public final class Stage {
   public var page: CardId?
   /// The same for a screen that is no card.
   public var pageSurface: SurfaceRoute?
+  /// A kept view opened from a screen. It gets the same place as from Home.
+  public var pageView: ViewId?
   /// A rule to change. The shell of the app takes it from here and gives it a place.
   public var rule: RuleAsk?
   public var link: LinkPrompt?

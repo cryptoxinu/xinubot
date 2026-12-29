@@ -510,6 +510,12 @@ public enum NoticeModule: CardModule {
     case .closedRequests: return open(ClosedRequestsSurface.page)
     case .attempts: return open(AttemptsSurface.page)
     case .routines: return open(RoutinesSurface.route())
+    case .wiki:
+      guard case .string(let space)? = place.values?["space"] else { return nil }
+      guard case .string(let page)? = place.values?["page"] else {
+        return open(WikiSurface.route(space))
+      }
+      return open(WikiPageSurface.route(page, in: space))
     case .unknown: return nil
     }
   }
