@@ -49,7 +49,7 @@ import XinuProtocol
     var reader = ReplyReader(device: "dev_a")
     _ = reader.take(Self.now([Self.before]))
     let other = Self.message(
-      "m4", .owner, ["And tomorrow?"], .typed, device: "dev_b", op: "op_b", run: "run_b", at: 3)
+      "m4", .owner, ["And tomorrow?"], .typed, device: "dev_b", run: "run_b", op: "op_b", at: 3)
     let theirs = Self.message("m5", .bot, ["Sun."], run: "run_b", at: 5)
     _ = reader.take(Self.now([Self.before, Self.spoken, other]))
     #expect(
