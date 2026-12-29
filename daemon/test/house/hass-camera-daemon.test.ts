@@ -150,14 +150,11 @@ test('daemon.house_stills_routine: a routine looks through the camera that its o
   const routines = automationApp(d.phone);
   const runs = async (slug: string, prompt: string, ...played: Turn[]): Promise<void> => {
     turns.splice(0, turns.length, ...played);
-    const at = d.host.clock.now() + 5_000;
-    await routines.on(
-      automation({ slug, prompt, why: WHY, tools: ['house'], trigger: { kind: 'once', at } }),
-    );
-    await d.waited(5_000);
-    const isDone = () =>
-      d.rows("SELECT 1 FROM runs WHERE automation = ? AND state = 'succeeded'", slug).length === 1;
-    await until(`${slug} is over`, isDone, 30_000);
+    await routines.on(automation({ slug, prompt, why: WHY, tools: ['house'] }));
+    await routines.run(slug);
+    const run = () => d.rows('SELECT id FROM runs WHERE automation = ?', slug)[0]?.['id'];
+    await until(`${slug} has a run`, () => run() !== undefined);
+    assert.equal(await d.settled(String(run())), 'succeeded', d.lines.slice(-12).join(''));
     assert.deepEqual(turns, [], l.told().slice(-900));
   };
   await runs('news', 'Tell me what is new.', looks(), says('I did not look.'));

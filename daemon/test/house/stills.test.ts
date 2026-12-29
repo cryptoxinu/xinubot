@@ -14,12 +14,12 @@ const silent = (): Promise<Uint8Array> => Promise.reject(new XinuError('house_no
 
 async function lab(t: TestContext) {
   const l = await cameraLab(t);
-  l.signs('house_camera', true);
   l.store.tx((x) =>
     x
       .prepare('UPDATE house_devices SET account_id = ?, ref = ?')
       .run([`acc_${'0'.repeat(26)}`, 'camera.yard']),
   );
+  l.signs('house_camera', true);
   const shown: HouseFrame[] = [];
   const life = new AbortController();
   const maker = {
