@@ -38,9 +38,10 @@ test('rates.read: only a list of one day with a rate for each currency is one', 
 
 /** The port on a real desk, with a service that is switched on. `answer` plays the bank. */
 function lab(t: TestContext, answer: (now: number) => string) {
-  const { store, blobs, clock, thread, newId } = tempStore(t);
-  const runId = newId('run');
-  const threadId = thread();
+  const db = tempStore(t);
+  const { store, blobs, clock } = db;
+  const runId = db.newId('run');
+  const threadId = db.thread();
   store.tx((tx) =>
     tx
       .prepare(

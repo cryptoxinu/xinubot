@@ -18,7 +18,9 @@ function lab(t: TestContext, answer: string | null) {
       async *stream(q: { messages: { content: { text: string }[] }[] }, signal: AbortSignal) {
         seen.push(q.messages[0]?.content[0]?.text ?? '');
         if (answer === null)
-          await new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)));
+          await new Promise((_, reject) =>
+            signal.addEventListener('abort', () => reject(new Error('Aborted', { cause: signal.reason }))),
+          );
         yield { type: 'text', text: answer };
       },
     }),

@@ -11,6 +11,7 @@ import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { CALENDAR_CHANGED } from '../../src/tools/calendar/undo.ts';
+import type { ReadAudience } from '../../src/tools/contacts/audience-reader.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import { type ConnectionsTest, type SignInOptions, connectionsStart } from './connections-start.ts';

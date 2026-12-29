@@ -26,7 +26,8 @@ test('sums.one: each currency is converted as a whole, the parts add up, and day
     ],
   });
   assert.deepEqual((out['rates'] as JsonObject)['day'], DAY);
-  assert.match(String(out['oneSumNote']), /the European Central Bank of 2027-01-14/);
+  assert.ok(typeof out['oneSumNote'] === 'string');
+  assert.match(out['oneSumNote'], /the European Central Bank of 2027-01-14/);
   // Between two that are not the euro, and into one without a smaller coin.
   assert.equal(first(oneSumOf(sums({ GBP: 80n }), { to: 'USD', found: { rates } }))['sum'], '1.08 USD');
   assert.equal(first(oneSumOf(sums({ USD: 108n }), { to: 'JPY', found: { rates } }))['sum'], '162 JPY');
@@ -48,7 +49,8 @@ test('sums.one: what has no rate is in no sum and is named, and without rates th
     ['EUR', { why: 'It is switched off.' }, /switched off/],
   ] as const) {
     const out = oneSumOf(sums({ EUR: 100n, USD: 900n }), { to, found });
-    assert.match(String(out['noOneSum']), why);
+    assert.ok(typeof out['noOneSum'] === 'string');
+    assert.match(out['noOneSum'], why);
     assert.equal(out['oneSum'], undefined);
   }
 });
