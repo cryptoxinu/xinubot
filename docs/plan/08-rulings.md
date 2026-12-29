@@ -849,7 +849,7 @@ list; a part that is not in the list does not exist, and nothing starts itself w
 | 5 `wire` | Each module hands over its ports, hooks, routes, tools and jobs. No reading, no writing, no network. Then every registry closes: a later registration throws, a missing required port or a second owner of one stops the start by name | stops |
 | 6 `reconcile` | The core modules alone, from local data and without the network: the restore transaction, the audit chain, the ledger, unfinished purges, then runs and actions, whose look-ups are only noted | stops |
 | 7 `serve` | The gateway listens. This is the moment the 3 seconds are measured to | stops |
-| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. Until then it shows as "starting" | that module is off |
+| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. One that may have left something running outside, as a telephone call, begins right behind the core modules. Until then it shows as "starting" | that module is off |
 
 **Core** modules are those of L01 to L03, L05, L06 and L08, L34's `restore` and `ledger`, and L12's purge. `HomeRepo`
 (L11) is called by the purge in `reconcile` and needs no `work`. A module registers fixed resolvers in `wire`;
@@ -1095,8 +1095,8 @@ container host is enrolled one subject at a time from Settings, and a code sourc
 
 **R-107. Undo.** An action the owner sends from a card is dispatched when the undo time ends: 10 seconds, or 0 to 30 as
 the owner sets. Undo moves it to `superseded` and reopens the draft. The card shows the seconds on both apps. A crash in
-that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted
-within the last hour, an ordinary ask. The undo time never applies to an action of an automation.
+that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted,
+an ordinary ask (R-692). The undo time never applies to an action of an automation.
 
 **R-108. Opening Messages.** The compose action works on the phone and on the Mac, through the system's own share
 service; where E6 finds it missing on the Mac the button is "Copy and open Messages". The draft becomes `handed_off`
@@ -10690,3 +10690,11 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 *Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
+
+**R-692. Taking back a post in Slack, and a reaction, go on the owner's order.** A message that a bot posted can be taken
+back however long ago that was: the limit of one hour of R-107 is gone, and when Slack itself does not allow it any more
+the bot says that. A reaction can be ordered in a conversation where the owner has not posted yet. Each is asked for once,
+as before, and a yes to it opens nothing else there: the first post is still a question of its own. A message that no bot
+posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
+
+*Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.

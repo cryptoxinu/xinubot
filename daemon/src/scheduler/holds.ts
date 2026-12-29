@@ -73,6 +73,7 @@ export function holdWords(cause: string): string {
 
 /** The cause that stands while this connection does not work. */
 const ofAccount = (id: string): HoldCause => `account:${id}`;
+export const isOfAccount = (cause: string): boolean => cause.startsWith('account:');
 /** What Connections says of one of them, in its own transaction (L36, rule 23). */
 export const accountHolds = (holds: Holds): AccountHolds => ({
   hold: (t, account) => holds.add(t, { account }, ofAccount(account)),
