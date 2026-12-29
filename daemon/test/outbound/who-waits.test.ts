@@ -128,6 +128,32 @@ test('who.waits: an answer typed on the question card lets the thread draft go',
   assert.deepEqual([x.service.texts().length, told(x, 'draft_not_sent')], [2, []]);
 });
 
+test('who.waits: a second held mail cannot overtake one still being sent to that person', async (t) => {
+  const { x, answers } = await scene(t);
+  const first = await x.mail(IF_ALLOWED);
+  const second = await x.mail(IF_ALLOWED);
+  // Simulate two insertions in the same millisecond and restart with both still waiting.
+  x.tx((t) => t.prepare('UPDATE drafts SET created_at = ? WHERE id = ?').run([first.createdAt, second.id]));
+  await x.crash();
+  const receipt = Promise.withResolvers<void>();
+  x.service.gate = receipt.promise;
+  answers();
+  try {
+    await x.wait(LOOK);
+    await soon(x, 'the first mail reached the service', () => x.service.done.length > 0);
+    assert.equal(x.now(first).state, 'sending');
+    assert.equal(x.now(second).state, 'open');
+    assert.equal(actions(x), 1);
+  } finally {
+    receipt.resolve();
+  }
+  await soon(x, 'both mails are settled', () => x.now(second).state === 'sent');
+  const texts = x.service.texts();
+  assert.equal(texts.length, 2);
+  assert.ok(texts[0]?.includes(WORDS));
+  assert.ok(texts[1]?.includes(MORE));
+});
+
 test('who.waits: the sixth and seventh held mails follow in order once the hour has passed', async (t) => {
   const { x, answers } = await scene(t);
   const texts = [

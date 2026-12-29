@@ -60,8 +60,11 @@ cloudTest(
       box.put({ id: 'note-' + n, from, thread: 'note-0', at: now - (n + 1) * DAY, text: 'More mail.' });
     const account = { id, kind: 'mail', label: x.account(id).label };
     const found = await inTime(x, Promise.resolve(x.mailPort.threads.waiting?.(account, [from])));
-    assert.ok(imap.said.length - before <= 160);
-    assert.equal(found?.length, 22);
+    const commands = imap.said.slice(before);
+    assert.ok(commands.length <= 160);
+    assert.equal(found?.length, 22, commands.join('\n'));
+    assert.equal(commands.filter((s) => s.startsWith('LIST ')).length, 1);
+    assert.equal(commands.filter((s) => s.startsWith('UID FETCH') && s.includes('BODY.PEEK[1]')).length, 3);
     assert.equal(found?.[0]?.text.trim(), 'Are you a bot?');
   },
 );

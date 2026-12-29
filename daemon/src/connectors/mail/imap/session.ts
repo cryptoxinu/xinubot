@@ -66,6 +66,7 @@ export class Session {
   readonly #clock: Clock;
   readonly #signal: AbortSignal | undefined;
   #beforeCommand: (() => void) | undefined;
+  #selected: { raw: string; at: Opened } | undefined;
   #n = 0;
   #isLate = false;
 
@@ -139,6 +140,9 @@ export class Session {
   }
   /** Every further question is about this one. */
   async examine(raw: string): Promise<Opened> {
+    // A bounded read never selects a mailbox for writing or changes its contents.
+    if (this.#selected?.raw === raw) return this.#selected.at;
+    this.#selected = undefined;
     const now: { validity: string; next: number | null; count: number } = {
       ...{ validity: '', next: null, count: 0 },
     };
@@ -155,6 +159,7 @@ export class Session {
       },
     );
     if (now.validity === '') throw new XinuError('provider_error', 'the mail service names no mailbox');
+    if (this.#beforeCommand !== undefined) this.#selected = { raw, at: now };
     return now;
   }
   /** The numbers of those that match, the oldest first. */

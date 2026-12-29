@@ -17,7 +17,7 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
-import { sameJson } from '../policy/case.ts';
+import { recipientsOf, sameJson } from '../policy/case.ts';
 import { isEnoughSaid } from '../policy/typed-answer.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
@@ -96,6 +96,21 @@ type Judged =
   | { refused: Came }
   /** Who gets it, or the signature block, is not what the card says any more. */
   | { live: SendTarget; signature?: string };
+
+const destinations = (target: SendTarget): string[] =>
+  recipientsOf(target, []).map(({ account, handle }) => JSON.stringify([account, handle]));
+
+/** A previous pass can have approved a send whose receipt has yet to come. */
+export function sendingHeld(r: Reader): Set<string> {
+  const active = r
+    .prepare(
+      `SELECT d.target FROM drafts d JOIN actions a ON a.id = d.action_id
+       WHERE d.state IN ('prepared','sending') AND d.context ->> '$.toGo.held' = 1
+         AND a.state IN ('approved','dispatched')`,
+    )
+    .all();
+  return new Set(active.flatMap((row) => destinations(JSON.parse(String(row['target'])) as SendTarget)));
+}
 
 const not = (code: ErrorCode, why?: string): SentOrNot => ({
   notSent: { code, ...(why === undefined ? {} : { why }) },
@@ -198,7 +213,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
   /** What the owner has typed on the card of the question who writes, as they typed it. */
   answer: (draftId: string) => Promise<void>;
   /** One that has waited for the owner's word: it goes, once, when nothing keeps it any more. It never throws. */
-  release: (draftId: string) => Promise<void>;
+  release: (draftId: string, busy: Set<string>) => Promise<void>;
 } {
   const { clock, log } = o;
   const note = (r: Reader, id: string): Noted => {
@@ -223,7 +238,7 @@ export function sendIfAllowedBy(o: SendIfParts): {
     }
   }
 
-  async function release(draftId: string): Promise<void> {
+  async function release(draftId: string, busy: Set<string>): Promise<void> {
     try {
       const d = o.store().readTx((r) => (isPaused(r) ? null : o.drafts().read(r, draftId)));
       if (d?.state !== 'open' || d.actionId !== null || d.context.takenOver === true || isOwners(d)) return;
@@ -231,6 +246,13 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (toGo?.held !== true) return;
       if (clock.now() - toGo.since > WAITS_MS)
         return giveUp(d, { notSent: heldBack('It has waited for your answer for a day.') });
+      // Keep a place for the whole pass. If the receipt arrives after we skip the second draft,
+      // the third must still wait for the next pass, which the receipt itself schedules.
+      const to = destinations(d.target as unknown as SendTarget);
+      const reserve = (): void => {
+        for (const key of to) busy.add(key);
+      };
+      if (to.some((key) => busy.has(key))) return reserve();
       // The run that wrote it is over, as a rule, so it is judged for that run and sent by the engine.
       const by = {
         runId: d.runId,
@@ -239,9 +261,13 @@ export function sendIfAllowedBy(o: SendIfParts): {
         signal: new AbortController().signal,
       };
       const made = await allowed(draftId, by, null);
-      if ('id' in made) return o.signals().decided(made.id);
+      if ('id' in made) {
+        reserve();
+        return o.signals().decided(made.id);
+      }
       const { came, card, isBehind } = made;
-      if ('sent' in came || isBehind) return;
+      if (isBehind) return reserve();
+      if ('sent' in came) return;
       const { code, why } = came.notSent;
       if (FOR_THEIR_WORD.has(why)) tell(draftId, d.rev, card, true);
       else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card, why);
