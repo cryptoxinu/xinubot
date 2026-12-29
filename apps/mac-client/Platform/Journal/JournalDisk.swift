@@ -28,9 +28,11 @@ struct JournalDisk: Sendable {
   }
 
   func load() throws -> WorkDay {
+    dispatchPrecondition(condition: .notOnQueue(.main))
     let saved = try read(entries, "journal/")
     var day = try read(preferences, "journal-settings/") ?? saved ?? WorkDay()
     day.entries = saved?.entries ?? []
+    day.purgeGeneration = saved?.purgeGeneration
     return day
   }
 

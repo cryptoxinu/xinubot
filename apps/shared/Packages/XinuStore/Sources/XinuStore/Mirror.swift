@@ -47,6 +47,11 @@ extension Store {
   public func replace(with snapshot: Snapshot) async throws {
     try await db.write { db in
       let before = try XinuStore.link(db)
+      if (before.epoch != 0 && before.epoch != snapshot.epoch)
+        || snapshot.missed.contains(where: { $0.kind == .purge })
+      {
+        try db.execute(sql: "UPDATE link SET purge_generation = purge_generation + 1")
+      }
       for entry in snapshot.missed {
         try remove(refs: entry.refs, seqs: entry.seqs ?? [], db)
         try drop(reworded: entry.reworded ?? [], db)
@@ -146,7 +151,8 @@ extension Store {
       }
       try db.execute(
         sql: """
-          UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
+          UPDATE link SET purge_generation = purge_generation + 1,
+            last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
             last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = 0, inbox = NULL
           """)
       try dropVault(db)
@@ -223,7 +229,8 @@ extension Store {
           n: purge.n, db)
       }
       try db.execute(
-        sql: "UPDATE link SET ledger_n = max(ledger_n, ?)", arguments: [purge.n])
+        sql: "UPDATE link SET ledger_n = max(ledger_n, ?), purge_generation = purge_generation + 1",
+        arguments: [purge.n])
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
       if let entry = change.entry { try keepEntry(entry, n: 0, db) }

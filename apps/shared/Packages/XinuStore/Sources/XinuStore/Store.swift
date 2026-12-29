@@ -294,6 +294,10 @@ public final class Store: Sendable {
           WHERE type = 'action.state' AND json IS NOT NULL
           """)
     }
+    migrator.registerMigration("purge generation") { db in
+      try db.execute(
+        sql: "ALTER TABLE link ADD COLUMN purge_generation INTEGER NOT NULL DEFAULT 0")
+    }
     return migrator
   }
 }

@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import XinuFeatures
 import XinuPlatform
+import XinuStore
 import XinuSync
 
 /// Facts from the titles that macOS already makes visible. No screenshots, key events, accessibility access or timer.
@@ -14,6 +15,7 @@ struct WorkDay: Codable, Equatable, Sendable {
   var enabled = false
   var chosen: Set<String> = []
   var entries: [Entry] = []
+  var purgeGeneration: Int?
 
   mutating func today(_ now: Date) {
     entries.removeAll { !Calendar.current.isDate($0.time, inSameDayAs: now) }
@@ -42,14 +44,13 @@ struct WorkDay: Codable, Equatable, Sendable {
   private var disk: JournalDisk?
   private var titles: URL?
   private var session = UUID()
-  private var seenPurges = 0
+  var ready: Bool { device != nil }
   private(set) var day = WorkDay()
   private(set) var problem: String?
   @ObservationIgnored private var observer: (any NSObjectProtocol)?
   @ObservationIgnored private var midnight: (any NSObjectProtocol)?
   @ObservationIgnored private var sessions: Task<Void, Never>?
   @ObservationIgnored private var changes: Task<Void, Never>?
-  @ObservationIgnored private weak var news: News?
 
   init(
     vault: any MirrorVault, calendar: NotificationCenter = .default,
@@ -68,43 +69,33 @@ struct WorkDay: Codable, Equatable, Sendable {
     sessions = Task { [weak self] in
       for await session in Observations({ WindowSession(client) }) {
         guard let self, !Task.isCancelled else { return }
+        self.close()
         if case .open(let workspace) = session, !workspace.isTryOut {
-          self.follow(workspace.news)
-          self.open(workspace.deviceId, purges: workspace.news.library.purges)
-        } else {
-          self.close()
-          if case .forget = session {
-            self.changes?.cancel()
-            self.news = nil
-            self.titles = nil
+          self.changes = Task { [weak self] in
+            await self?.open(workspace.deviceId, store: workspace.store)
+            guard !Task.isCancelled else { return }
+            for await link in workspace.store.observeLink() {
+              guard let self, !Task.isCancelled else { return }
+              self.purged(link.purgeGeneration)
+            }
           }
+        } else if case .forget = session {
+          self.titles = nil
         }
       }
     }
   }
 
-  /// News counts both live purges and purges missed while disconnected. A title has no source id,
-  /// so clear all titles on a purge. Keep observing even when the settings view or the app locks.
-  private func follow(_ news: News) {
-    guard self.news !== news else { return }
-    changes?.cancel()
-    self.news = news
-    seenPurges = 0
-    changes = Task { [weak self] in
-      for await count in Observations({ news.library.purges }) {
-        guard let self, !Task.isCancelled else { return }
-        self.purged(count)
-      }
-    }
-  }
-
-  private func purged(_ count: Int) {
-    guard count > seenPurges else { return }
-    seenPurges = count
+  /// Titles have no source IDs. The mirror advances this value even behind the lock.
+  func purged(_ count: Int) {
+    guard ready, day.purgeGeneration != count else { return }
+    day.purgeGeneration = count
     clear()
   }
 
   func close() {
+    changes?.cancel()
+    changes = nil
     unwatch()
     session = UUID()
     device = nil
@@ -113,26 +104,39 @@ struct WorkDay: Codable, Equatable, Sendable {
     problem = nil
   }
 
-  func open(_ id: String, purges: Int = 0) {
-    guard device != id else {
-      purged(purges)
-      return
-    }
-    close()
-    device = id
-    titles = nil
+  func open(_ id: String, store: Store) async {
+    guard !Task.isCancelled else { return }
+    let turn = session
     do {
-      disk = try JournalDisk(vault, id: id)
-      titles = disk?.entries
-      // A quick lock and unlock must not restore an older snapshot over a pending purge.
-      if let disk {
-        day = try writes.sync { try disk.load() }
-        if !day.entries.isEmpty { save(settings: true) }
+      // Opening follows pending writes, including deletes, without blocking the main actor.
+      let (disk, saved): (JournalDisk?, WorkDay) = try await withCheckedThrowingContinuation {
+        done in
+        writes.async { [vault] in
+          done.resume(
+            with: Result {
+              let disk = try JournalDisk(vault, id: id)
+              return (disk, try disk?.load() ?? WorkDay())
+            })
+        }
       }
-      purged(purges)
+      let generation = try await store.link().purgeGeneration
+      guard session == turn, !Task.isCancelled else { return }
+      self.disk = disk
+      titles = disk?.entries
+      device = id
+      var current = saved
+      let stale = saved.purgeGeneration != generation && !saved.entries.isEmpty
+      if stale { current.entries = [] }
+      current.purgeGeneration = generation
+      day = current
+      if !saved.entries.isEmpty { save(settings: true) }
+      if stale { clear() }
       newDay()
       watch()
-    } catch { problem = "The journal could not be opened. Recording is off." }
+    } catch {
+      guard session == turn, !Task.isCancelled else { return }
+      problem = "The journal could not be opened. Recording is off."
+    }
   }
 
   func set(_ enabled: Bool) {

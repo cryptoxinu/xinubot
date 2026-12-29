@@ -338,6 +338,14 @@ export class Sender implements PushSender, NotifyPort {
       if (type === 'card.seen') this.#end(t, 'subject = ?', `card:${card.id}`, 'seen');
       else if (card.state !== 'open') this.#end(t, 'subject = ?', `card:${card.id}`, card.state);
       if (type === 'card.seen' || card.state !== 'open') this.#endOwn(t, card);
+      // A Mac can supply the first choices long after the run started waiting.
+      else if (
+        card.kind === 'files' &&
+        card.body.waits === true &&
+        card.body.candidates.length > 0 &&
+        !t.prepare('SELECT 1 FROM pushes WHERE subject = ? LIMIT 1').get([`card:${card.id}`])
+      )
+        this.#offer(t, itemOfCard(t, card), card);
       // Whoever it is for has asked who writes only after it was written, and no run waits for it.
       else if (card.kind === 'draft' && isWaitingDraft(t, card.id, true))
         this.#offer(t, itemOfCard(t, card), card);
@@ -481,6 +489,7 @@ export class Sender implements PushSender, NotifyPort {
   }
 
   #offer(t: Tx, item: AttentionItem, card: CardRecord): void {
+    if (card.kind === 'files' && !card.body.candidates.length) return;
     // A connection that is lost again and again rings once a day.
     if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
       return;

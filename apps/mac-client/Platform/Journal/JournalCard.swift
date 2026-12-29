@@ -9,7 +9,7 @@ struct JournalCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       Toggle("Work journal", isOn: Binding(get: { day.enabled }, set: { journal.set($0) }))
-        .toggleStyle(.switch).accessibilityIdentifier("journal.enabled")
+        .toggleStyle(.switch).disabled(!journal.ready).accessibilityIdentifier("journal.enabled")
       Text(
         "When you switch to a chosen app, save its name, the time and the window title if available. Only on this Mac, for today."
       ).font(Letters.small)

@@ -6,6 +6,29 @@ import XinuProtocol
 @testable import XinuMac
 
 @Suite struct MacFilesTests {
+  @Test func concurrentSearchesTakeTurns() async {
+    let desk = MacFiles(vault: MemoryVault())
+    let (events, record) = AsyncStream<Int>.makeStream()
+    await withTaskGroup(of: Void.self) { tasks in
+      for n in 0..<10 {
+        tasks.addTask {
+          await desk.inTurn { _ in
+            record.yield(n)
+            await Task.yield()
+            record.yield(n)
+          }
+        }
+      }
+    }
+    record.finish()
+    var order = [Int]()
+    for await event in events { order.append(event) }
+    #expect(order.count == 20)
+    for i in stride(from: 0, to: order.count, by: 2) {
+      #expect(order[i] == order[i + 1])
+    }
+  }
+
   @Test func macFilesSwitchStartsOffAndPathsAreNotCandidates() async throws {
     let desk = MacFiles(vault: MemoryVault())
     #expect(try await desk.selected("a") == nil)
@@ -17,7 +40,7 @@ import XinuProtocol
     #expect(try await desk.choose([], spaces: [], device: "a") == .null)
   }
 
-  @Test func macFilesNeverRead() throws {
+  @Test func macFilesNeverRead() async throws {
     let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
       .appendingPathComponent(UUID().uuidString)
     let work = root.appendingPathComponent("Office")
@@ -54,6 +77,10 @@ import XinuProtocol
     #expect(found.namesOnly)
     let match = try #require(found.matches.first?.1)
     #expect(try MacSearch.bytes(letter, expected: match) == Data("draft".utf8))
+    let withdrawn = MacFiles.Candidate(
+      file: letter, match: match, space: "work", selection: "former", device: "a")
+    let desk = MacFiles(vault: MemoryVault())
+    #expect(try await desk.bytesIfAllowed(withdrawn) == nil)
     try Data("later".utf8).write(to: letter, options: .atomic)
     #expect(throws: (any Error).self) { try MacSearch.bytes(letter, expected: match) }
   }

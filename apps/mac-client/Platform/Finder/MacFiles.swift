@@ -97,6 +97,7 @@ actor MacFiles: OwnerFiles {
   private var memory: [DeviceId: Selection] = [:]
   private var candidates: [String: Candidate] = [:]
   private var busy = false
+  private var queued: [CheckedContinuation<Void, Never>] = []
   private let log = Logger(subsystem: "dev.example.xinubot", category: "Files")
   init(vault: any MirrorVault) { self.vault = vault }
 
@@ -156,13 +157,34 @@ actor MacFiles: OwnerFiles {
     ])
   }
 
+  /// The two live connections can both have a search in flight. Open scopes only on our turn.
+  func inTurn<T: Sendable>(_ work: @Sendable (isolated MacFiles) async -> T) async -> T {
+    if busy {
+      await withCheckedContinuation { queued.append($0) }
+    } else {
+      busy = true
+    }
+    defer {
+      if queued.isEmpty { busy = false } else { queued.removeFirst().resume() }
+    }
+    return await work(self)
+  }
+
   func answer(_ request: MacFileRequest, device: DeviceId) async -> (MacFileAnswer, Data?) {
+    if request.what == .find {
+      return await inTurn { await $0.respond(request, device: device) }
+    }
+    return await respond(request, device: device)
+  }
+
+  private func respond(_ request: MacFileRequest, device: DeviceId) async -> (MacFileAnswer, Data?)
+  {
     let id = request.askId
     func failed(_ reason: MacFileAnswer.Reason) -> (MacFileAnswer, Data?) {
       log.notice("File request did not complete: \(reason.rawValue, privacy: .public)")
       return (MacFileAnswer(askId: id, reason: reason), nil)
     }
-    guard let grant = try? selected(device), grant.id == request.selection else {
+    guard !Task.isCancelled, let grant = try? selected(device), grant.id == request.selection else {
       return failed(.off)
     }
     var folders: [MacFolder] = []
@@ -181,11 +203,9 @@ actor MacFiles: OwnerFiles {
       let space = request.space
       switch request.what {
       case .find:
-        guard !busy, let words = request.words, !words.isEmpty, !words.contains("") else {
+        guard let words = request.words, !words.isEmpty, !words.contains("") else {
           return failed(.failed)
         }
-        busy = true
-        defer { busy = false }
         let result = await MacSearch.find(words, space: space, folders: folders)
         guard try selected(device)?.id == grant.id else { return failed(.off) }
         if candidates.count > 380 { candidates.removeAll() }
@@ -206,11 +226,20 @@ actor MacFiles: OwnerFiles {
         else { return failed(.changed) }
         if request.what == .check { return (MacFileAnswer(askId: id, matches: [item.match]), nil) }
         guard item.match.size <= 50 * 1024 * 1024 else { return failed(.changed) }
-        let data = try MacSearch.bytes(item.file, expected: item.match)
         candidates[ref] = nil
+        guard let data = try await bytesIfAllowed(item) else { return failed(.off) }
         return (MacFileAnswer(askId: id), data)
       default: return failed(.failed)
       }
     } catch { return failed(.changed) }
+  }
+
+  /// Leave the actor free for a folder withdrawal while reading. Recheck before releasing any bytes.
+  func bytesIfAllowed(_ item: Candidate) async throws -> Data? {
+    let data = try await Task.detached {
+      try MacSearch.bytes(item.file, expected: item.match)
+    }.value
+    guard !Task.isCancelled, try selected(item.device)?.id == item.selection else { return nil }
+    return data
   }
 }
