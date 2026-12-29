@@ -155,3 +155,15 @@ test('policy.reader: it is told what a file does by itself, and how the site cam
   await plain.read(ASKED);
   assert.doesNotMatch(plain.words().system, /starts by itself|hands values|reached/);
 });
+
+test('policy.reader: what a message tells a person is shown to it as what a bot is told, without a bot', async () => {
+  const person = lab(YES);
+  await person.read({ ...ASKED, tells: { what: 'The test came back fine.' } });
+  const { system, body } = person.words();
+  assert.match(system, /the person who\s+gets this message/);
+  assert.ok(body.includes('The test came back fine.'));
+  assert.ok(!body.includes('tells_bot'));
+  const bot = lab(YES);
+  await bot.read({ ...ASKED, tells: { bot: 'fitness', what: 'A bad back.' } });
+  assert.match(bot.words().body, /tells_bot[^,]*fitness/);
+});

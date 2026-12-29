@@ -183,7 +183,7 @@ export interface StandingOnly {
   /** An empty version is any. */
   installs?: Installed[];
   /** What it is about, for the reader of the order. Each time only the bot is compared. */
-  tells?: { bot: string; what: string };
+  tells?: { bot?: string; what: string };
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */
@@ -220,8 +220,8 @@ export interface StoredFacts extends EffectFacts {
   installs?: Installed[];
   /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
   sites?: Place;
-  /** Of an act that tells another bot something private: which one, and only the sentences that tell it. */
-  tells?: { bot: string; what: string };
+  /** Of an act that tells something private: the bot, or none where a person gets the message, and only the sentences that tell it. */
+  tells?: { bot?: string; what: string };
   /** Of a draft: the amounts, days and numbers in it that nothing of the owner's backs. */
   figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */

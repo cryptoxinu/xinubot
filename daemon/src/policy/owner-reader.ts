@@ -39,8 +39,8 @@ export interface OwnerAsked {
   target: JsonObject;
   /** The site where a kept login is used for it. */
   signsInAt?: string;
-  /** It tells this to another bot. */
-  tells?: { bot: string; what: string };
+  /** It tells this to another bot, or to the person who gets the message. */
+  tells?: { bot?: string; what: string };
   /** Of a file: something starts it unasked. */
   startsByItself?: true;
   /** Of a file: opened in its app, it hands values to a service. */
@@ -172,9 +172,10 @@ read there, as a title, a description or a comment. In them the other acts of th
 says what is done or to which thing, and none with a command, a query, code, a path, an id or a person. Else empty.`;
 const TELLING = `
 
-This act tells another bot of the owner something private: \`what_it_is_told\`. "yes" only when their words send this matter to that
-bot, or send that bot to work on it: "get Fitness to plan around my bad back", "tell Post this". "no" when they sent the bot to work and did
-not mention the matter, asked whether it knows, or said that it stays from that bot, or stays here.`;
+This act tells something private: \`what_it_is_told\`. It goes to another bot of the owner, \`tells_bot\`, or without that to the person who
+gets this message. "yes" only when their words send this matter there, or send that bot to work on it: "get Fitness to plan around my bad
+back", "tell Post this", "tell Lee my test results came back fine". "no" when they ordered the message or the work and the bot added the
+matter by itself, when they asked whether it is known there, or said that it stays from them, or stays here.`;
 const FIGURED = `
 
 \`open_figures\` stand in the text, and nothing of the owner's says that they are right. \`figures\`: those of them, copied, that the owner said
@@ -225,7 +226,8 @@ export const ownerReader =
       ...(q.installs === undefined ? {} : { installs: q.installs.map((x) => ({ ...x })) }),
       ...(q.place === undefined ? {} : { goes_to: q.place.name, other_places: [...q.place.others] }),
       ...(q.reached === undefined ? {} : { reached: q.reached }),
-      ...(q.tells === undefined ? {} : { tells_bot: q.tells.bot, what_it_is_told: q.tells.what }),
+      ...(q.tells?.bot === undefined ? {} : { tells_bot: q.tells.bot }),
+      ...(q.tells === undefined ? {} : { what_it_is_told: q.tells.what }),
       ...(q.figures === undefined ? {} : { open_figures: [...q.figures] }),
       ...(isAgain ? { refused: q.refused?.map((x) => cut(JSON.stringify(x))) ?? [] } : {}),
       ...(q.startsByItself === true ? { starts_by_itself: true } : {}),

@@ -63,10 +63,11 @@ const ANSWERS: ReadonlySet<string> = new Set([
   ...['automation', 'first_contact', 'several_people', 'group', 'invitation', 'text', 'same_text', 'new_bot'],
   ...['desktop_commit', 'bulk_trash', 'bulk_move', 'shared_calendar', 'permanent_delete'],
   ...['answers_invitation', 'whole_series', 'many_events', 'no_way_back', 'books_room', 'leaves_list'],
+  'telegram',
 ]);
-/** These only where code has stated which site it is, or which bot is told. */
+/** These only where code has stated which site it is, or what is told. */
 const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login']);
-const ANSWERS_TO_BOT: ReadonlySet<string> = new Set(['sensitive', 'crossing']);
+const ANSWERS_TELLING: ReadonlySet<string> = new Set(['sensitive', 'crossing', 'health_or_money']);
 const ANSWERS_START: ReadonlySet<string> = new Set([
   ...['mode.ask', 'mode.run_everything', 'unattended_cap', 'ask_first', 'calendar.many'],
   ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', 'picture.unasked', 'mandate.sheet'],
@@ -107,7 +108,7 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
     if (reason === 'credential_release') return isInPlace(a.kept);
     if (reason === 'install') return (a.installs ?? []).length > 0;
     if (ANSWERS_AT_SITE.has(reason)) return a.sites !== undefined;
-    if (ANSWERS_TO_BOT.has(reason)) return a.tells !== undefined;
+    if (ANSWERS_TELLING.has(reason)) return a.tells !== undefined;
     return reason === 'money' ? a.pays !== undefined : ANSWERS.has(reason);
   }
   if (step === 5) return ANSWERS_START.has(ruleId) || /^full_access\.(?:asks|show)\./.test(ruleId);
