@@ -27,10 +27,10 @@ const nearMe: Turn = {
 };
 const says: Turn = { events: [{ text: 'Café Central [s1].' }, { stop: 'end' }] };
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, turns: Turn[] = [nearMe, says]) {
   const web = await startFixtureWeb(t);
   openServices(web, { places: () => [place('Café Central', { tag: ['amenity', 'cafe'] })] });
-  const d = await wholeDaemon(t, [nearMe, says], { web });
+  const d = await wholeDaemon(t, turns, { web });
   await turnOn(d);
   const isInFront = ({ id }: ScriptedDevice): boolean =>
     d.host
@@ -82,6 +82,28 @@ test('lookups.near_me: the phone in front says where it is, once, and nothing ke
     const text = readFileSync(join(f.parentPath, f.name), 'latin1');
     assert.ok(!TRACE.test(text), `${f.name} holds the place`);
   }
+});
+
+test('lookups.near_me: what the bot then writes into an address itself is one card with all of it', async (t) => {
+  const url = 'https://example.org/find?q=12+High+Street';
+  const opens: Turn = {
+    events: [{ tool_call: { name: 'web_fetch', args: { op: 'fetch', urls: [url] } } }, { stop: 'tool_calls' }],
+  };
+  const { d, web, inFront, send, asked, say } = await lab(t, [nearMe, opens, says]);
+  web.set('/find', { body: '<p>Open until six.</p>' });
+  const finds = (): number => web.asked.filter((x) => x.path.startsWith('/find')).length;
+  await inFront(d.phone);
+  const runId = await send();
+  await say(d.phone, { askId: await asked(d.phone), place: HERE });
+  assert.equal(await d.settled(runId), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.equal(web.hits(PLACES), 1, 'what the owner ordered went without a question');
+  const cards = d.rows("SELECT body FROM cards WHERE kind = 'approval'");
+  assert.equal(cards.length, 1);
+  assert.ok(String(cards[0]?.['body']).includes(url), String(cards[0]?.['body']));
+  assert.equal(finds(), 0);
+  await d.approve();
+  assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(finds(), 1);
 });
 
 test('lookups.near_me: a phone that says nothing, or not where it is, leaves the question to the owner', async (t) => {

@@ -60,7 +60,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   const before = tightenersOf(c, access);
   const tight = errand === null ? before : tightenersOf(c, access, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
-  if (tight.address !== 'none' && tight.address !== 'logged')
+  if (tight.address !== 'none' && tight.address !== 'logged' && tight.address !== 'place')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
@@ -101,7 +101,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     leavesOwner(c) ||
     movesRows(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
-  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
+  const uncovered = tight.typed === 'ask' || tight.control || tight.place || doubt !== null || isEachTime;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -120,6 +120,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
+    ['tight.place', tight.place, false],
     ['order.owner', false, isAsTold],
   ];
   for (const [ruleId, asks, noted] of step7)
@@ -147,7 +148,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
       ...choicesFor(c, allowed, {
         ...{ onFloor, uncovered, conditions, stopped, taskFirst },
-        isErrand: errand !== null,
+        ...{ isErrand: errand !== null, isPlace: tight.place },
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
@@ -184,6 +185,8 @@ interface Asked {
   taskFirst: boolean;
   /** It only looks something up on a site: one card for the site, for this task, for good, or not. */
   isErrand: boolean;
+  /** It holds what lies around the owner, and is answered alone: no yes or no to it stands for another one. */
+  isPlace: boolean;
 }
 function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
   if (allowed) return { choices: [] };
@@ -215,7 +218,7 @@ function startOfErrand(
  */
 function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
-  if (o.onFloor) return ['once', 'deny'];
+  if (o.onFloor || o.isPlace) return ['once', 'deny'];
   // Another term, or one for this task, would stand under the same limit. Only its own number can be changed.
   if (o.stopped !== null) {
     const { grant, limit, alone } = o.stopped;

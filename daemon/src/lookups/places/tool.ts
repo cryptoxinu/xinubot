@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { refuseLocalOnly } from '../../tools/web/search-tool.ts';
 import type { Tool, ToolContext, ToolResult } from '../../tools/types.ts';
 import { webResult } from '../../web/results.ts';
+import { streetIn } from '../../web/streets.ts';
 import { CANNOT, answered, askFirst } from '../first-ask.ts';
 import { asItLeaves, lookupFacts } from '../leaving.ts';
 import { LOOKS_UP, type LookupParts, answerWith, askerOf, object, unitsFor } from '../parts.ts';
@@ -170,12 +171,12 @@ function isTime(at: string): boolean {
   }
 }
 
+const eachIn = ({ places }: JsonObject, field: 'website' | 'address'): string[] =>
+  (Array.isArray(places) ? places : []).flatMap((x) => {
+    const value = typeof x === 'object' && x !== null && !Array.isArray(x) ? x[field] : undefined;
+    return typeof value === 'string' ? [value] : [];
+  });
 /** The websites of the places, which the bot may open. What else a place says of itself is no address. */
-export const websitesIn = (facts: JsonObject): string[] => {
-  const { places } = facts;
-  return (Array.isArray(places) ? places : []).flatMap((x) =>
-    typeof x === 'object' && x !== null && !Array.isArray(x) && typeof x['website'] === 'string'
-      ? [x['website']]
-      : [],
-  );
-};
+export const websitesIn = (facts: JsonObject): string[] => eachIn(facts, 'website');
+export const streetsIn = (facts: JsonObject): string[] =>
+  eachIn(facts, 'address').flatMap((a) => streetIn(a) ?? []);

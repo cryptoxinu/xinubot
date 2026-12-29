@@ -10461,8 +10461,14 @@ on or signs.
 6. **Without it** the weather is that of the usual town, where the owner has named one, and otherwise the bot asks "Near
    which place?", as today.
 
+7. **The place stays where it was asked for.** Once a talk holds what lies around the owner, an address that the bot wrote
+   or changed itself, for a site that the owner did not name, is one card with the whole address, and not a refusal as in
+   R-261. So is a web search with a street from there that the owner did not write (R-268). What they ordered goes on
+   without a question: the look around itself, an address as a source gave it, and a site that they named, within the
+   limits of R-261 and while nothing else that is private is in the talk.
+
 It loosens nothing else: "Always", "Ask me" and "Never" hold (R-316), and so does the list of what a bot refuses (R-547,
-point 7). *Tests:* `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
+point 7). *Tests:* `place.kept`, `address_record.place`, `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
 (words of a model change nothing), `place.once` (a second answer, a late one, one of another device),
 `place.after_consent` (the first use, with the connection still to be asked for: the phone is asked 0 times before the
 yes and once after it), `place.one_request` (few results, none, and a service that does not answer: one request each

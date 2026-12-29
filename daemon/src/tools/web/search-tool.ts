@@ -13,6 +13,7 @@ import type { AddressRecord } from '../../web/address-record.ts';
 import { type Checked, MAX_QUERY, checkQuery, wordsOf } from '../../web/query-check.ts';
 import { FROM_WEB, webResult } from '../../web/results.ts';
 import type { Answer, Freshness, Ladder, SearchOpts, SearchResult, Try, XPost } from '../../web/types.ts';
+import { OWNER_PLACE } from '../labels.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 
 interface SearchArgs {
@@ -29,7 +30,7 @@ export interface SearchParts {
   store: () => Store;
   redactor: () => Redactor;
   labels: () => LabelStore;
-  addresses: Pick<AddressRecord, 'handles'>;
+  addresses: Pick<AddressRecord, 'handles' | 'tellsPlace'>;
   ladder: Ladder;
   searches: Searches;
   citations: Citations;
@@ -150,11 +151,13 @@ export function searchTool(p: SearchParts): Tool {
       const places = p.listed(ctx.space, op === 'x_search' ? 'x' : 'web');
       const names = places.map((s) => s.name).join(', ');
       const [first] = places;
+      const isAround = p.labels().read(ctx.threadId).labels.privateSources.includes(OWNER_PLACE);
       return {
         ...{ ...none, payload: new TextEncoder().encode([`Search for: ${sent}`, ...limitsOf(x)].join('\n')) },
         subject: first === undefined ? null : { kind: 'site', origin: first.origin },
         target: { query: sent, providers: places.map((s) => s.name), ...x },
         sink: { kind: 'listed_search', names, query: sent },
+        ...(isAround ? { tellsPlace: await p.addresses.tellsPlace(ctx.threadId, sent) } : {}),
       };
     },
 
