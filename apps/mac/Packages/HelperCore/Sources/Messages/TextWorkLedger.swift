@@ -49,6 +49,10 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
   private static func checked(_ signed: SignedTextWork, state: HelperState, store: TextStore) throws
     -> TextWorkOrder
   {
+    guard state.switches.contains("apple.messages"), state.switches.contains(Switches.texting)
+    else {
+      throw switchedOff(Switches.texting)
+    }
     let key = try AuthorityVerifier.key(signed.keyId, state)
     guard verifySignature(signed.body, signed.signature, key.pub),
       let o = try? JSONDecoder().decode(TextWorkOrder.self, from: Data(signed.body.utf8)),
@@ -74,7 +78,9 @@ struct TextWorkLedger: Codable, Sendable, Equatable {
       Set(chat.members) == Set(o.participants)
     else { throw mismatch }
     if o.group {
-      guard chat.name?.isEmpty == false, try store.ownerWrote(line, in: chat) else {
+      guard o.participants.count > 1, chat.name?.isEmpty == false,
+        try store.ownerWrote(line, in: chat)
+      else {
         throw mismatch
       }
     } else if o.participants.count != 1 {

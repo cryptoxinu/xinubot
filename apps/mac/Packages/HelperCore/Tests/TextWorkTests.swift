@@ -126,6 +126,12 @@ import XinuSigning
       await lateCode { try await desk.handle(.appleMessagesOrder, jsonValue(envelope)) }
         == .badSignature)
   }
+  @Test func theSwitchStillHasTheLastWord() async throws {
+    let signed = try await install(order())
+    try w.host.state.change { _ = $0.switches.remove("apple.messages") }
+    #expect(await lateCode { try await send(signed, "act_1") } != nil)
+    #expect(w.app.taken.withLock { $0.isEmpty })
+  }
   @Test func expiryAndDeviceRemoval() async throws {
     let signed = try await install(order())
     w.host.clock.advance(120)
