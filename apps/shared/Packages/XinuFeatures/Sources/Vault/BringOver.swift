@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCards
 import XinuCompat
 import XinuProtocol
 import XinuSync
