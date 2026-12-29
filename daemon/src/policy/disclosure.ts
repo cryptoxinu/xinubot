@@ -1,7 +1,8 @@
-import { isBusyRef } from '../connections/registry.ts';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { isBusyRef, sourceRef } from '../connections/registry.ts';
 import { findSource } from '../scheduler/triggers/port.ts';
 import { answeringOf } from '../voices/answering.ts';
-import type { Case } from './case.ts';
+import { type Case, handleOf } from './case.ts';
 import { subjectFits, termsFor } from './mandates/match.ts';
 import { neededFacts, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
@@ -66,15 +67,34 @@ const isOutward = ({ a, account, recipients }: Case): boolean =>
   (account !== null && a.reach !== 'own');
 
 /**
- * Whether anything private here is from outside this conversation, the record of its reader, the everyday facts of this
- * space and the voice that a drafted message is written in. Private content of which nobody said where it came from is.
+ * How `privateSources` names what the owner has told exactly these people from this account. Said to them again it tells
+ * nobody anything. With one more or one fewer it is another name, and that is private from elsewhere. No address is in it, and
+ * no id of a conversation has a space.
+ */
+export const toldTo = (account: string, handles: readonly string[]): string =>
+  sourceRef(account, `told ${sha256Hex(canonicalJson([...new Set(handles.map(handleOf))].toSorted()))}`);
+
+/** How `privateSources` names an earlier draft in a voice that says nothing of what its samples say. */
+export const freeOfVoice = (voice: string): string => `voice:${voice}:free`;
+
+/**
+ * Whether anything private here is from outside this conversation, what the owner has told exactly those who get this, the
+ * record of its reader, the everyday facts of this space and the voice that a drafted message is written in. Private content
+ * of which nobody said where it came from is.
  */
 function isFromElsewhere(c: Case): boolean {
-  const { a } = c;
+  const { a, recipients } = c;
   const known = new Set([...(a.ownRecords ?? []), `memory:${a.run.space}`]);
   if (typeof a.destination === 'string') known.add(a.destination);
+  if (typeof a.account === 'string' && recipients.length > 0)
+    known.add(
+      toldTo(
+        a.account,
+        recipients.map((p) => p.handle),
+      ),
+    );
   if (a.ownVoice !== undefined && a.tool === 'draft_message' && a.operation === 'send')
-    known.add(`voice:${a.ownVoice}`);
+    for (const source of [`voice:${a.ownVoice}`, freeOfVoice(a.ownVoice)]) known.add(source);
   const { privateSources } = a.labels;
   // Whoever is answered in their own conversation may hear when the owner is free (R-164, point 3), and nothing more of it.
   const isAnswer =

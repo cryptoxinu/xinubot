@@ -34,6 +34,7 @@ export interface MailFile {
   data: Uint8Array;
   /** A picture inside of the text. */
   inline?: boolean;
+  contentId?: string;
   /** Microsoft: only a link to where the file lies. */
   link?: boolean;
 }

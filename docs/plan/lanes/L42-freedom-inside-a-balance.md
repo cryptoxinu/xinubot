@@ -210,6 +210,10 @@ off by its switch). It comes before what stands below wherever the two differ.
 | 40 | **A failed point** gives one draft whose first line names it. Zero in `send.replies_per_day` fails with `off`; a signed term for the thread still sends, and "always ask" still asks. |
 | 41 | **Done for you.** `GET /activity` lists acts done unasked: what, to whom, under which rule or term, the state (waiting, sent and not confirmed, confirmed) and Undo while it lasts. A device sees an entry only if it may see the thread. The morning card has one line with the count. No push, unless the mandate's report is `each`; such a push is asked of L91a's one function, so quiet hours and the daily cap hold for it. "Never send without showing me" and "at most five a day", said in a chat, make the bot propose `send.replies_per_day` at 0 or at that number as a `rule` (the built proposals). It is stricter than before (`loosenedBy` names nothing), so one tap accepts it and no signature is asked; a higher number is a signed change as ever. No screen has to be opened for it. |
 
+As built (R-667): the wait with Undo before any message that a bot sends by itself, the number `send.replies_per_day`, and
+the list. Not built: `replyEligible`, so a reply that a bot writes after it has read something from outside still asks; the
+proposal from words in a chat (the number stands in Rules); and the push of a mandate whose report is `each`.
+
 ### L42e: does as told
 
 | # | Rule |

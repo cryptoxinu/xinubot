@@ -80,6 +80,22 @@ function clear(t: Tx, id: string, by: Values, out: ReadonlySet<string>, gone: { 
   if (!isOver) settle(t, id);
 }
 
+/**
+ * The aims of a tracker go with it, and with the message in which the owner said them. What was told of one has figures
+ * of the rows in it, so it also goes with any row of that tracker (R-653).
+ */
+const OF_AIM = (labels: string): string => `EXISTS (SELECT 1 FROM json_each(${labels}, '$.privateSources') s
+    WHERE s.value GLOB 'tracker:*' AND ('col:' || substr(s.value, 9) IN ${REFS}
+      OR EXISTS (SELECT 1 FROM aims a WHERE 'aim:' || a.n IN ${REFS}
+        AND s.value = 'tracker:' || a.space || '/' || a.collection)
+      OR EXISTS (SELECT 1 FROM records k WHERE s.value = 'tracker:' || k.space || '/' || k.collection
+        AND (k.id IN ${REFS} OR EXISTS (SELECT 1 FROM record_history h
+          WHERE h.record_id = k.id AND 'rch:' || h.id IN ${REFS})))))`;
+/** Among the cards. */
+export const TELLS_OF_AIM = `(kind = 'notice' AND body ->> 'code' GLOB 'aim_*' AND ${OF_AIM('labels')})`;
+/** Among the views `v`. */
+export const SHOWS_AIMS = `(v.body ->> '$.ready' = 'aims' AND ${OF_AIM('v.labels')})`;
+
 /** What a purge takes out of the trackers, also while their module is off. */
 export const trackerRows: RowPlace[] = [
   {
@@ -101,6 +117,14 @@ export const trackerRows: RowPlace[] = [
     ...{ key: "x.space || '/' || x.slug", at: 'x.created_at' },
     title: "'The columns of a tracker'",
     remove: "UPDATE collections SET schema = :marker, views = '[]' WHERE space || '/' || slug = :key",
+  },
+  {
+    ...{ name: 'aims.what aims.before', table: 'aims', kind: KIND, ids: 'aim:', key: 'x.n' },
+    ...{ at: 'x.created_at', title: "'An aim'", shows: "''" },
+    goes: `SELECT 'aim:' || a.n AS ref FROM aims a WHERE a.said IN ${REFS}
+             OR a.before ->> '$.said' IN ${REFS}
+             OR 'col:' || a.space || '/' || a.collection IN ${REFS}`,
+    remove: 'DELETE FROM aims WHERE n = :key',
   },
   {
     // When somebody was last heard from. It goes with that person, with the mail or the meeting, and with a row or a day

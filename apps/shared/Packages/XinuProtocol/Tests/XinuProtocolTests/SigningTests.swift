@@ -70,7 +70,9 @@ private let ownerKinds = SignedKind.allCases.filter {
 }
 
 /// Their signatures are good, and yet no version takes their shape any more.
-private let retired: Set = ["offer, with a link key", "offer, another link key"]
+private let retired: Set = [
+  "offer, with a link key", "offer, another link key", "owner, how the app locks",
+]
 
 /// Swift calls two spellings of one character equal, so texts are compared by their bytes.
 private func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }

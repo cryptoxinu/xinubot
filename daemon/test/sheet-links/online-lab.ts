@@ -3,6 +3,7 @@ import type { TestContext } from 'node:test';
 import { Drives } from '../../src/connections/files/drives.ts';
 import { googleDrive } from '../../src/connections/files/google.ts';
 import { insertRow } from '../../src/connections/rows.ts';
+import type { Tells } from '../../src/connections/turns.ts';
 import { DocFiles } from '../../src/documents/index.ts';
 import { OnlineReads } from '../../src/documents/online/reads.ts';
 import { Snapshots } from '../../src/documents/online/source.ts';
@@ -44,6 +45,8 @@ export interface OnlineSheetLab extends SheetLab {
   goesOnline(lines: Cell[][]): Promise<void>;
   /** What the service was asked since the last look at this, one after the other. */
   since(): Question[];
+  /** What a request of the account waits for before it goes out. */
+  queue: { turn: (signal: AbortSignal, tells?: Tells) => Promise<void> };
   /** The only open notice with this code. */
   card(code: string): { id: string; text: string; actions: string[] };
 }
@@ -76,7 +79,11 @@ const documents = (folder: string): DaemonModule => ({
   },
 });
 /** The files of accounts at the service of the test. The sign-in is ours. */
-const cloudFiles = (http: ReturnType<typeof httpOn>, quarantine: string): DaemonModule => ({
+const cloudFiles = (
+  http: ReturnType<typeof httpOn>,
+  quarantine: string,
+  queue: OnlineSheetLab['queue'],
+): DaemonModule => ({
   ...{ name: 'cloud-files', core: false, requires: [] },
   wire(h) {
     const credentials = {
@@ -90,8 +97,7 @@ const cloudFiles = (http: ReturnType<typeof httpOn>, quarantine: string): Daemon
           ...{ workspace: () => h.port('workspace'), blobs: () => h.port('blobs') },
           connections: () => ({
             use: (_id, _space, fn, signal) => fn(credentials, signal ?? new AbortController().signal),
-            // Nobody waits here, as the clock of the test stands still.
-            turn: () => Promise.resolve(),
+            turn: (_id, signal, tells) => queue.turn(signal, tells),
             ...{ quiet: () => undefined, reportFailure: () => undefined, noteSync: () => undefined },
           }),
         },
@@ -108,10 +114,12 @@ export async function onlineSheetLab(t: TestContext, text?: string): Promise<Onl
   const auth = { grantOf: () => ({ person: sam, scopes: SCOPES }) } as unknown as FakeAuth;
   const drive = new FakeGoogleDrive(web, auth, sam);
   const sheets = new FakeGoogleSheets(web, auth, sam, drive);
-  const reads = [cloudFiles(httpOn(t, web), folder), documents(folder)];
+  // Nobody waits here, as the clock of the test stands still.
+  const queue: OnlineSheetLab['queue'] = { turn: () => Promise.resolve() };
+  const reads = [cloudFiles(httpOn(t, web), folder, queue), documents(folder)];
   const x = (await sheetLab(t, text, { reads })) as OnlineSheetLab;
   let [seen, accounts, written] = [0, 0, x.clock.now() - 3_600_000];
-  Object.assign(x, { web, drive, sheets });
+  Object.assign(x, { web, drive, sheets, queue });
   x.connects = () => {
     const id = `acc_01JZ${String(++accounts).padStart(22, '0')}`;
     x.tx((tx) => {
@@ -139,7 +147,10 @@ export async function onlineSheetLab(t: TestContext, text?: string): Promise<Onl
     await x.tell(x.talk, 'Put this list into the pipeline and keep it in step.');
     const source = { fileId: FILE, account: x.account };
     await x.use(x.talk, 'fill', { collection: 'pipeline', source });
-    await x.use(x.talk, 'link', { collection: 'pipeline' });
+    await x.use(x.talk, 'link', {
+      collection: 'pipeline',
+      said: 'Put this list into the pipeline and keep it in step.',
+    });
     await x.look();
     assert.deepEqual([x.link()?.state, x.link()?.why], ['on', null]);
     x.since();

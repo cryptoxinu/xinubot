@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { blockOf, tokensOf } from '../../src/memory/retrieve/block.ts';
 import type { RecallQuery } from '../../src/memory/types.ts';
-import { type CaptureLab, captureLab, forget, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, asksToReplace, captureLab, forget, item, row } from '../support/capture-lab.ts';
 import { contextOf } from '../support/memory-lab.ts';
 
 const dose = (value: string, more: JsonObject = {}): JsonObject =>
@@ -35,20 +35,12 @@ test('unsettled.who: a side that a bot may not know is not told to it, and that 
 });
 
 test('unsettled.kinds: what waits for a yes and what may be over are marked, and an answer or a forgotten side ends it', async (t) => {
-  // Outside text was read in the talk before the owner said it, so the new value waits on the card alone.
-  const role = (value: string, updates?: string): JsonObject =>
-    item({
-      subject: 'Ilse',
-      predicate: 'role',
-      value,
-      ...(updates === undefined ? {} : { updates: row(updates) }),
-    });
+  // A card of an earlier version, on which the new value waits alone.
   for (const answer of ['Leave it', 'Replace']) {
     const s = captureLab(t);
-    s.writer = () => [role('partner')];
+    s.writer = () => [item({ subject: 'Ilse', predicate: 'role', value: 'partner' })];
     await s.say(s.chat(), 'Ilse is a partner');
-    s.writer = () => [role('chair', 'partner')];
-    await s.say(s.chat({ labels: { untrusted: true } }), 'Ilse is chair now');
+    asksToReplace(s, s.chat(), s.facts()[0] ?? assert.fail('nothing is known'), 'chair');
     const asks = "What is Ilse's role?";
     assert.match(await given(s, asks), /not settled: "chair" said on \S+ .*?or "partner" said on /);
     const [card] = s.cards();

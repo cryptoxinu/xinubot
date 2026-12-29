@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { NeverBegun } from '../../src/tools/limits.ts';
+import type { ToolContext } from '../../src/tools/types.ts';
 import { PUBLIC } from '../support/fake-network.ts';
 import { type Answer, redirect } from '../support/fixture-web.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
@@ -194,6 +196,48 @@ test('effects.once: a server that cannot be reached got nothing, so the action h
   s.instead = () => ({ status: 503 });
   const done = await x.answer(w, asked);
   assert.equal(x.action(x.actionOf(asked).id).state, 'failed', words(done));
+  assert.equal(s.calls.length, 0);
+});
+
+test('effects.once: cancelling a pending approval supersedes it without sending', async (t) => {
+  const { x, s, w } = await lab(t);
+  const asked = await x.call(w, make, { title: 'Too late' });
+  // The list is old by now, so it is asked for first.
+  await x.clock.advance(6 * 60_000);
+  s.before = (m) =>
+    Promise.resolve(void (m['method'] === 'tools/list' && x.port('engine').cancel(w.run.id, 'owner')));
+  await x.answer(w, asked).catch(() => null);
+  assert.equal(s.calls.length, 0);
+  assert.equal(x.actionOf(asked).state, 'superseded');
+});
+
+test('effects.once: a stop during tool discovery prevents the actual server call', async (t) => {
+  const { x, s, w } = await lab(t);
+  const stop = new AbortController();
+  // In a dispatched effect the run stops immediately, while the request signal stays open for a reply.
+  const ctx: ToolContext = {
+    runId: w.run.id,
+    stepId: 'stp_waiting',
+    threadId: w.run.threadId,
+    bot: w.run.bot,
+    space: w.run.space,
+    attended: true,
+    clock: x.clock,
+    blobs: x.port('blobs'),
+    cards: {} as ToolContext['cards'],
+    signal: new AbortController().signal,
+    stopping: stop.signal,
+    progress: () => undefined,
+    commit: () => assert.fail(),
+  };
+  const tool = (await x.hub.resolve(make, ctx)) ?? assert.fail('the signed tool is missing');
+  await x.clock.advance(6 * 60_000);
+  s.before = (m) => {
+    if (m['method'] === 'tools/list') stop.abort();
+    return Promise.resolve();
+  };
+  await assert.rejects(tool.run('call', { title: 'Too late' }, ctx), NeverBegun);
+  assert.equal(stop.signal.aborted, true);
   assert.equal(s.calls.length, 0);
 });
 

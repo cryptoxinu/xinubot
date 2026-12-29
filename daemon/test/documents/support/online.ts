@@ -9,6 +9,7 @@ import { insertRow } from '../../../src/connections/rows.ts';
 import { Turns } from '../../../src/connections/turns.ts';
 import type { Use } from '../../../src/connections/types.ts';
 import { documentsModule } from '../../../src/documents/module.ts';
+import { XinuError } from '../../../src/errors.ts';
 import type { DaemonModule, Host } from '../../../src/host.ts';
 import type { Clock } from '../../../src/ports.ts';
 import type { Called } from '../../../src/tools/types.ts';
@@ -41,6 +42,8 @@ export interface OnlineLab extends CoreTools {
   /** The permissions that each service has given. */
   scopes: Record<Suite, string[]>;
   readonly cloud: CloudFiles;
+  /** The accounts that wait for the owner to sign in. */
+  out: Set<string>;
   /** An account of Sam with files, in the space of the runs unless another one is said. */
   account(suite: Suite, o?: { space?: string; label?: string; use?: Use }): string;
   /** What this service was asked since the last look, as `GET /path`, without what is asked for. */
@@ -94,17 +97,21 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
           workspace: () => h.port('workspace'),
           blobs: () => h.port('blobs'),
           connections: () => ({
-            use: (_id, _space, fn, signal) =>
-              fn(
-                {
-                  ...{ entry: () => undefined, claims: () => null },
-                  async token() {
-                    await lab.turns();
-                    return 'a-token';
-                  },
-                },
-                signal ?? new AbortController().signal,
-              ),
+            use: (id, _space, fn, signal) =>
+              lab.out.has(id)
+                ? Promise.reject(
+                    new XinuError('needs_sign_in', 'this account waits for the owner to sign in'),
+                  )
+                : fn(
+                    {
+                      ...{ entry: () => undefined, claims: () => null },
+                      async token() {
+                        await lab.turns();
+                        return 'a-token';
+                      },
+                    },
+                    signal ?? new AbortController().signal,
+                  ),
             turn: (id, signal, tells) => turns.next(id, signal, tells),
             quiet: (id, ms) => turns.quiet(id, ms),
             reportFailure: () => undefined,
@@ -142,7 +149,7 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
   const looked: Record<Suite, number> = { google: 0, microsoft: 0 };
   let n = 0;
   const lab: OnlineLab = Object.assign(x, {
-    ...{ web, runner, drive, scopes, waits: null, turns: () => undefined },
+    ...{ web, runner, drive, scopes, waits: null, turns: () => undefined, out: new Set<string>() },
     sheets: new FakeGoogleSheets(web, auth('google'), sam, drive),
     one: new FakeOneDrive(web, auth('microsoft'), sam),
     get cloud() {

@@ -39,6 +39,8 @@ export interface MailAttachment {
   name: string;
   mediaType: string;
   size: number;
+  /** A picture that stands in the text, as the one of a signature does, and was not put beside it as a file. */
+  isInline?: true;
 }
 export interface MailMessage extends MailSummary {
   cc: string[];
@@ -153,8 +155,12 @@ export interface Linked {
 export interface Standing extends Pick<Head, 'from' | 'subject' | 'threadId' | 'draft'> {
   /** `archive`: out of the inbox and kept. `elsewhere`: in another folder, in the bin or among spam. */
   place: 'inbox' | 'archive' | 'elsewhere';
-  /** The owner's own, by their names. */
-  labels: string[];
+  /** When a move names its destination by the mailbox's own folder id. */
+  folders?: { inbox: string; archive: string };
+  /** The owner's own, by their names. Null when the provider did not show the list. */
+  labels: string[] | null;
+  /** Gmail's ids by lower-case name, from the same directory that gave the mail its labels. */
+  labelIds?: ReadonlyMap<string, string>;
   /** Of the state that was read, for a provider that takes a change only while it still holds. */
   tag?: string;
 }

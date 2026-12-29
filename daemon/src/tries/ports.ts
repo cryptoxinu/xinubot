@@ -13,6 +13,8 @@ export interface Tried {
   /** What was asked, in its own words. */
   asked?: string;
   deviceId?: string;
+  /** The connected account from which it came, with which its words go. */
+  account?: string;
   /** The message that it is about, with which its words go. */
   messageId?: string;
   /** What became of it, in one plain sentence. */

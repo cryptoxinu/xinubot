@@ -14,6 +14,16 @@ export function openedFor(t: Tx, threadId: string, ref: ThreadRef, now: number):
   writeMeta(t, `reply_to:${threadId}`, { ...ref }, now);
   writeMeta(t, `see_first:${threadId}`, true, now);
 }
+/**
+ * In the transaction that opens another chat of the same work: a helper, a hand-off, a routine, a talk that goes on
+ * elsewhere. Both go along, or the work would be free there of what the owner has asked for here.
+ */
+export function goesOnThere(t: Tx, threadId: string, from: string | null, now: number): void {
+  if (from === null) return;
+  const ref = repliesTo(t, from);
+  if (ref !== null) writeMeta(t, `reply_to:${threadId}`, { ...ref }, now);
+  if (isSeenFirst(t, from)) writeMeta(t, `see_first:${threadId}`, true, now);
+}
 export const repliesTo = (r: Reader, threadId: string): ThreadRef | null =>
   readMeta<ThreadRef | null>(r, `reply_to:${threadId}`, null);
 /** Whether the owner looks at whatever is drafted here before it goes. */

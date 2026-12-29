@@ -50,6 +50,7 @@ export async function mayAnswerDana(
   account: string,
   conversation: string,
   coversDisclosure = false,
+  bot = 'primary',
   subject: JsonObject = { kind: 'conversation', account, conversation, recipients: [DANA] },
 ): Promise<void> {
   d.store.tx((tx) =>
@@ -58,7 +59,7 @@ export async function mayAnswerDana(
   const sheets = mandateApp(d, d.phone);
   const covers = { coversTainted: true, coversDisclosure };
   const offer = await sheets.stage({
-    ...{ space: 'work', everyday: true },
+    ...{ bot, space: 'work', everyday: true },
     add: [{ tool: 'draft_message', operation: 'send', subject, ...covers }],
   });
   await sheets.confirm(sheets.sign(offer));

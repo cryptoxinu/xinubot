@@ -254,6 +254,15 @@
       "lane": "L48b"
     },
     {
+      "rowId": "files.transcript",
+      "kind": "operation",
+      "tool": "transcript",
+      "operation": "file",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "W37"
+    },
+    {
       "rowId": "pictures.make",
       "kind": "operation",
       "tool": "picture",
@@ -443,6 +452,24 @@
       "lane": "W40"
     },
     {
+      "rowId": "web.feeds",
+      "kind": "operation",
+      "tool": "feeds",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W41"
+    },
+    {
+      "rowId": "web.transcript",
+      "kind": "operation",
+      "tool": "transcript",
+      "operation": "link",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W37"
+    },
+    {
       "rowId": "browse.open",
       "kind": "operation",
       "tool": "browser",
@@ -576,6 +603,33 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L37a"
+    },
+    {
+      "rowId": "texts.chats",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "chats",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
+      "rowId": "texts.search",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
+      "rowId": "texts.history",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "history",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
     },
     {
       "rowId": "notes.find",
@@ -1190,6 +1244,15 @@
       "lane": "L24"
     },
     {
+      "rowId": "trackers.aim",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "aim",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L24"
+    },
+    {
       "rowId": "trackers.link",
       "kind": "operation",
       "tool": "tracker",
@@ -1359,6 +1422,33 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L25d"
+    },
+    {
+      "rowId": "finds.list",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "finds.why",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "why",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L91b"
+    },
+    {
+      "rowId": "finds.act",
+      "kind": "operation",
+      "tool": "finds",
+      "operation": "act",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L91b"
     },
     {
       "rowId": "systems.list",
@@ -1545,6 +1635,10 @@
     {
       "what": "cred",
       "rule": "R-619"
+    },
+    {
+      "what": "apple.messages",
+      "rule": "R-668"
     },
     {
       "what": "connect",

@@ -13,8 +13,10 @@ import {
   MESSAGE_ID,
   decodedAs,
   decodedWords,
+  disprovedIn,
   idsIn,
   isAutomatic,
+  isInlinePicture,
   isMarked,
   lineOf,
   linkedBy,
@@ -207,12 +209,13 @@ const dateOf = (f: Fetched): number => {
 };
 /** The parts that are the text of the mail itself. */
 const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
-const attachedIn = (f: Fetched): MailAttachment[] =>
+const attachedIn = (f: Fetched, html: string | null = null): MailAttachment[] =>
   partsOf(f.get('bodystructure'))
     .filter((p) => !isText(p))
     .map((p) => ({
       ...{ id: p.section, name: p.name === '' ? nameless(p.type) : p.name },
       ...{ mediaType: p.type, size: sizeOf(p) },
+      ...(isInlinePicture(p, html) ? { isInline: true as const } : {}),
     }));
 
 function headOf(box: Placed, validity: string, f: Fetched): Head {
@@ -238,7 +241,7 @@ function headOf(box: Placed, validity: string, f: Fetched): Head {
     labels: [box.name],
     automatic: isAutomatic(lines, from),
     // No server but those of the two suites has been seen from inside yet, so nobody is taken for proved (rule 11).
-    authenticated: valuesOf(lines, 'from').length > 1 ? 'fail' : 'none',
+    authenticated: disprovedIn(lines, from),
     ...(messageId === undefined
       ? { alike: `${digestOf(bytesIn(f, /^body\[header/))} ${rest}` }
       : { sameAs: `${messageId} ${rest}` }),
@@ -503,7 +506,7 @@ export class Imap implements MailBackend {
   #wholeOf(head: Head, f: Fetched, body: Body): Whole {
     // Nobody vouches for a signature here, so there is never a safe way to leave one (R-632).
     const list = listOf(linesOf(bytesIn(f, /^body\[header/)), head, () => undefined);
-    return { ...head, body, attachments: attachedIn(f), ...(list === null ? {} : { list }) };
+    return { ...head, body, attachments: attachedIn(f, body.html), ...(list === null ? {} : { list }) };
   }
   /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */
   async #one(

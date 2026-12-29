@@ -61,6 +61,8 @@ export interface ClaimState {
   claims: Json[];
   /** A line for each that is open. Empty: nothing keeps a grant from sending it. */
   open: string[];
+  /** The figures that are open, each as it stands in the text. */
+  figures: string[];
 }
 const WHY = {
   differs: 'is not the approved figure',
@@ -99,7 +101,7 @@ export function newFigures(text: string, before: string): string[] {
 export const givenBy = (q: {
   space: string;
   ask: { brief: string; points: readonly string[]; verbatim: readonly string[] };
-  /** What they wrote themselves, in the chat or into the text. */
+  /** What they wrote themselves, anywhere in the talk or into the text. It counts whatever else was read there. */
   owner: readonly string[];
   /** Something from outside was in reach, so the brief of the bot can hold the figure of a stranger. */
   untrusted: boolean;
@@ -116,6 +118,13 @@ export const givenBy = (q: {
   };
 };
 
+/** Whether every amount in this is in one of those texts, however it is written there. */
+export function isIn(texts: readonly string[], figure: string): boolean {
+  const had = new Set(texts.flatMap(moneyIn).map(sizeOf));
+  const all = moneyIn(figure);
+  return all.length > 0 && all.every((f) => had.has(sizeOf(f)));
+}
+
 export function claimsOf(
   port: MetricClaims | null,
   q: {
@@ -128,48 +137,48 @@ export function claimsOf(
     answering?: boolean;
   },
 ): ClaimState {
-  const figuresIn = q.answering === true ? amountsIn : moneyIn;
-  const keyOf = q.answering === true ? priceOf : sizeOf;
-  const given = new Set(q.given.flatMap(figuresIn).map(keyOf));
-  const isGiven = (text: string): boolean => {
-    const all = figuresIn(text);
-    return all.length > 0 && all.every((f) => given.has(keyOf(f)));
-  };
   const missing = q.missing.map((m) => ({ missing: m }));
   const left = q.missing.map((m) => `Not known: ${m}`);
   // Even a figure from a tracker cannot set a price on the owner's behalf.
-  if (q.answering === true)
+  if (q.answering === true) {
+    const given = new Set(q.given.flatMap(amountsIn).map(priceOf));
     for (const f of new Set(amountsIn(q.text)))
       if (!given.has(priceOf(f))) left.push(`The owner has not named ${f} for this conversation`);
+  }
   if (port === null) {
-    const found = q.answering === true ? [] : [...new Set(moneyIn(q.text))].filter((f) => !isGiven(f));
+    const found = q.answering === true ? [] : [...new Set(moneyIn(q.text))].filter((f) => !isIn(q.given, f));
     return {
       needs: [],
       claims: missing,
+      figures: found,
       open: [...left, ...found.map((f) => `Nobody has approved the figure ${f}`)],
     };
   }
   const said = plain(q.text);
   const kept = q.figures.filter((c) => said.includes(plain(String(c.value))));
   const approved = port.approved(q.space).toSorted((a, b) => (a.asOf < b.asOf ? 1 : -1));
-  const { open, stated = kept, needs: named = [] } = port.check(q.space, q.text, kept, q.missing);
+  const { open: all, stated = kept, needs: named = [] } = port.check(q.space, q.text, kept, q.missing);
+  // A delegated price was checked above, including its currency. Still report a changed or conflicting record.
+  const open = all.filter(
+    (o) =>
+      o.why !== 'no_row' || (q.answering === true ? amountsIn(o.text).length === 0 : !isIn(q.given, o.text)),
+  );
   // A first figure may arrive before the space has a tracker or a name for it.
-  const isNameless = named.length === 0 && q.space === 'work' && open.some((o) => o.why === 'no_row');
+  const isNameless = named.length === 0 && q.space === 'work' && all.some((o) => o.why === 'no_row');
   return {
     needs: isNameless ? [THIS_DRAFT] : named,
     claims: [...stated.map((c) => ({ ...c })), ...missing],
+    figures: open.map((o) => o.text),
     open: [
       ...left,
-      ...open.flatMap((o) => {
-        if (o.why === 'no_row' && (isGiven(o.text) || (q.answering === true && amountsIn(o.text).length > 0)))
-          return [];
+      ...open.map((o) => {
         // What is approved now, and not what was when the text was written.
         const only = q.figures.length === 1 ? q.figures[0]?.recordId : undefined;
         const row =
           approved.find((c) => o.text.includes(c.metric)) ?? approved.find((c) => c.recordId === only);
         const instead =
           row === undefined ? '' : `. Approved: ${row.metric} ${row.value} ${row.unit}, as of ${row.asOf}`;
-        return [`${o.text} ${WHY[o.why]}${instead}`];
+        return `${o.text} ${WHY[o.why]}${instead}`;
       }),
     ],
   };

@@ -196,7 +196,8 @@ cp "$1" "$work/image.dmg"
 cp "${2:-"$(dirname "$1")/release.json"}" "$work/release.json" || fail "release.json is missing"
 # With the proof of its origin beside the image nobody has to be logged in to GitHub.
 if [ -f "$1.sigstore.json" ]; then cp "$1.sigstore.json" "$work/image.dmg.sigstore.json"; fi
-"$here/verify-release.sh" "$work/image.dmg" "$work/release.json" || fail "nothing was installed"
+# What opens an image could live longer than this script, so it does not get the lock.
+"$here/verify-release.sh" "$work/image.dmg" "$work/release.json" 9<&- || fail "nothing was installed"
 
 mkdir "$work/mount"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$work/image.dmg" 9<&- || fail "the image does not open. Nothing was installed"

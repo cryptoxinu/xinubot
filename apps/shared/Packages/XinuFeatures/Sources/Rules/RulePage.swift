@@ -109,6 +109,9 @@ struct RulePage: View {
       note(Self.reach(id))
       shares(of: model.bot, act: rule.act)
       lead("Allow something for good", id: "rule.allow") { go(.allow(model.bot)) }
+    case .count:
+      RepliesSentence(model: model)
+        .font(Letters.message).foregroundStyle(Tint.ink).padding(.horizontal, Space.page)
     case .refusal:
       let mine = model.denials.filter { "denial.\($0.id)" == id }
       if mine.isEmpty { note("You have taken this back since. The bot may ask again.") }

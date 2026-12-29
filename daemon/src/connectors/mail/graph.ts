@@ -12,6 +12,7 @@ import {
   idIn,
   isObject,
   listIn,
+  namesIn,
   objectIn,
   textIn,
 } from './client.ts';
@@ -226,12 +227,14 @@ export class Graph implements MailBackend {
   }
   async standing(c: Credentials, id: string): Promise<Standing> {
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
-    const [inbox, archive] = await Promise.all(['inbox', 'archive'].map((f) => this.#folder(c, f)));
-    const { from, subject, threadId, draft, labels } = headOf(m, NO_FOLDERS);
+    const [inbox, archive] = await Promise.all([this.#folder(c, 'inbox'), this.#folder(c, 'archive')]);
+    const { from, subject, threadId, draft } = headOf(m, NO_FOLDERS);
     const folder = textIn(m, 'parentFolderId');
     const tag = textIn(m, '@odata.etag');
     return {
-      ...{ from, subject, threadId, draft, labels },
+      ...{ from, subject, threadId, draft },
+      labels: namesIn(m, 'categories'),
+      folders: { inbox, archive },
       place:
         folder === ''
           ? 'elsewhere'
@@ -295,6 +298,8 @@ export class Graph implements MailBackend {
       out.push({
         ...{ id: textIn(a, 'id'), name: name === '' ? nameless(mediaType) : name, mediaType },
         size: Number(a['size'] ?? 0),
+        // It says `inline` of any file that a program has put there so. Only a picture stands in a text.
+        ...(a['isInline'] === true && mediaType.startsWith('image/') ? { isInline: true as const } : {}),
       });
     }
     return out;

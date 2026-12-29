@@ -4,6 +4,9 @@ import type { HomeFile, HomeRepo } from '../bots/home-repo.ts';
 import type { Proposals } from '../bots/proposals.ts';
 import type { Roster } from '../bots/roster.ts';
 import { readSharing } from '../bots/space-files.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { dayIn } from './dates.ts';
+import { isSettled } from './now.ts';
 import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
@@ -76,18 +79,23 @@ function offerPreference(t: Tx, p: ReviewParts, now: number): void {
     .prepare("SELECT 1 AS n FROM memory_audit WHERE op = 'sheet_offer' AND created_at > ? LIMIT 1")
     .get([now - OFFER_MS]);
   if (before !== undefined) return;
+  const today = dayIn(now, ownerZone(t));
   const row = t
     .prepare(
-      `SELECT f.id, f.value, f.scope, f.space, json_group_array(DISTINCT r.bot) AS bots FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
+      `SELECT f.id, f.subject, f.predicate, f.value, f.scope, f.space, json_group_array(DISTINCT r.bot) AS bots FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
          JOIN facts f ON f.id = i.value ->> 'ref'
        WHERE l.created_at > ? AND f.kind = 'preference' AND f.valid_to IS NULL AND f.sensitivity = 'normal'
-         AND f.origin = 'owner' AND f.known_to IS NULL
+         AND f.origin = 'owner' AND f.known_to IS NULL AND f.unsure = 0
          AND NOT EXISTS (SELECT 1 FROM memory_audit a WHERE a.op = 'sheet_offer' AND a.target = f.id)
        GROUP BY f.id HAVING count(DISTINCT r.bot) >= 2 AND count(DISTINCT (
          SELECT s.session_id FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL LIMIT 1)) >= 5
-       ORDER BY count(*) DESC, f.id LIMIT 1`,
+       ORDER BY count(*) DESC, f.id`,
     )
-    .get([now - UNWANTED_MS]);
+    .all([now - UNWANTED_MS])
+    .find((x) => {
+      const f = { id: String(x['id']), subject: String(x['subject']), predicate: String(x['predicate']) };
+      return isSettled(t, f, today);
+    });
   if (row === undefined) return;
   const [id, value] = [String(row['id']), String(row['value'])];
   p.ledger.audit(t, { op: 'sheet_offer', target: id, origin: 'system' });
