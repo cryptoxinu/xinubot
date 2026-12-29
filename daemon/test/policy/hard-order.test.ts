@@ -6,7 +6,7 @@ import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, open, read } from '../fakes/fixture-tools.ts';
 import { isRoutine } from '../support/joins.ts';
-import { changesStart } from '../support/policy-changes.ts';
+import { mandateLab } from '../support/mandate-lab.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, write } from '../support/policy-table.ts';
 import { reasonOf, settled } from '../support/race.ts';
@@ -145,11 +145,11 @@ test('hard.order: a routine, work of a mandate and work of a removed device get 
     asked += 1;
     return Promise.resolve('not');
   };
-  const { p, devices } = await changesStart(
-    t,
-    () => routineTools(...ORDERED.map(([, , call]) => call.tool), write().tool),
-    { readOwner },
-  );
+  const mandates = await mandateLab(t, {
+    readOwner,
+    wire: () => routineTools(...ORDERED.map(([, , call]) => call.tool), write().tool),
+  });
+  const { p, devices } = mandates;
   const lost = p.device('The lost phone');
   const works = {
     async routine() {
@@ -157,7 +157,7 @@ test('hard.order: a routine, work of a mandate and work of a removed device get 
       isRoutine(p, w.run);
       return w;
     },
-    mandate: () => p.atWork({ mode: 'ask', mandate: 'mnd_of_the_week' }),
+    mandate: async () => mandates.bound(await mandates.made(), { mode: 'ask' }),
     async removed() {
       const w = await p.atWork({ mode: 'ask', device: lost.deviceId });
       devices.revoke(lost.deviceId);

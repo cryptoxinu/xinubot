@@ -33,6 +33,8 @@ async function lab(t: TestContext, isOn: boolean) {
 }
 const yes = (q: OwnerAsked): OwnerRead => ({
   ...{ message: q.said.at(-1)?.id ?? '', receivers: [] },
+  // R-709: the setup call also goes to a place, the server named by this reading.
+  ...(q.place === undefined ? {} : { places: [q.place.name] }),
   ...(q.pays === undefined ? {} : { sum: '49.90 euros' }),
 });
 
@@ -103,6 +105,7 @@ test('purchase.routine: within what its order names it pays once without a sheet
   );
   await made.end();
   model.says = () => 'not';
+  // R-707: Friday has no new message or open app of the owner.
   const friday = async (slug: string) => {
     const w = await p.atWork({ words: 'x', mode: 'ask' });
     isRoutine(p, w.run);

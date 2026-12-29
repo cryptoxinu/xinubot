@@ -7,7 +7,7 @@ import type { OwnerRead } from '../../src/policy/owner-reader.ts';
 import type { Decision } from '../../src/policy/types.ts';
 import { type Call, open } from '../fakes/fixture-tools.ts';
 import { HOME } from '../support/example-home.ts';
-import { isRoutine } from '../support/joins.ts';
+import { isRoutine, joins } from '../support/joins.ts';
 import { mandateLab } from '../support/mandate-lab.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
@@ -65,11 +65,12 @@ test('home_device.sheet: an order brings one sheet with the number and the port,
   }
   const w = await p.atWork({ words: 'Open my NAS', mode: 'ask' });
   const { action } = await p.propose(w.ctx, device({ host: 'nas' }));
-  const { body } = p.card(action?.id ?? assert.fail('there is no sheet')) as { body: ApprovalCard };
+  const id = action?.id ?? assert.fail('there is no sheet');
+  const { body } = p.card(id) as { body: ApprovalCard };
   assert.match(body.rule, /device in your home network. Only this address and this port/);
   assert.ok(JSON.stringify(body).includes(`${HOME.nas}, port 5000`));
-  p.decide(action.id, 'once');
-  assert.equal(p.action(action.id).state, 'approved');
+  p.decide(id, 'once');
+  assert.equal(p.action(id).state, 'approved');
   // Once is once.
   assert.match(
     said(await p.judge(w.ctx, device({ host: 'nas', path: '/more' }))),
@@ -91,6 +92,8 @@ test('home_device.outside: after outside text only an order opens it, and "alway
   p.tx((x) => p.labels.add(x, later.run.threadId, TAINTED, 'stp_page'));
   model.says = 'not';
   assert.equal(said(await p.judge(later.ctx, device())), 'block hard.home_device', 'a page wants it');
+  // R-709: the page is still there when the owner gives a new order.
+  joins(p, later.run, 'Open my NAS');
   model.says = 'ordered';
   const d = await p.judge(later.ctx, device());
   assert.deepEqual([d.answer, d.choices], ['ask', ['once', 'deny']], 'the owner wants it');
@@ -148,7 +151,10 @@ test('home_device.wall: no other tool opens one, and no address that code has no
   assert.equal(said(d), 'block hard.private_address');
   assert.match(p.port('policy').refusalText(d, 'web_fetch') ?? '', /do the same now with that one/);
   // The device that it names is another one than its address, or is none.
-  const at = (home: JsonObject, url = inside): Call => ({ ...device(), target: { url, origin: url, home } });
+  const at = (home: JsonObject, url = inside): Call => {
+    const where = { url, origin: new URL(url).origin, home };
+    return { ...device(), target: where, subject: siteOfDevice(where)[0] ?? null };
+  };
   for (const call of [
     at({ host: HOME.nas, address: HOME.nas, port: 80 }),
     at({ host: 'nas', address: HOME.nas, port: 5000 }),

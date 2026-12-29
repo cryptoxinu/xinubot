@@ -212,7 +212,10 @@ export function browserTool(p: BrowserToolParts): Tool {
     const leads = (act.kind === 'click' || act.kind === 'key') && now.url !== null ? now.url : null;
     // Inside the device that the owner has let through there is no address to weigh, and its tab leads nowhere else.
     const isPage = leads !== null && /^https?:/.test(leads) && o.home === undefined;
-    const target = { ...targetOf(now, { account, url }), ...(o.home === undefined ? {} : { home: o.home }) };
+    const target: JsonObject = {
+      ...targetOf(now, { account, url }),
+      ...(o.home === undefined ? {} : { home: o.home }),
+    };
     const looksUp = op === 'act' && target['class'] === 'lookup';
     const found = looksUp && act.kind === 'type' && (await p.addresses().holds(ctx.threadId, act.text));
     return {

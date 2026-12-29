@@ -405,6 +405,8 @@ export async function policyStart(
             ...(proof === undefined ? {} : { proof }),
           });
           if (itself !== undefined) {
+            // Give takeOut the seed message too. Left pending, it would join the program's run as an order (R-699).
+            t.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([made.runId, made.messageId]);
             t.putMessage({
               ...{ threadId: thread, runId: made.runId, role: 'system', source: itself, origin: 'system' },
               blocks: typeof words === 'string' ? typed(words) : words,
