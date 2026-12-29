@@ -39,21 +39,21 @@ struct TrackerRowPage: View {
             TrackerConflictView(
               conflict: conflict, model: model,
               isMain: question == nil && conflict.id == conflicts.last?.id
-            ) { finish($0) }
+            ) { finish($0, conflict.id) }
           }
           if let question {
             TrackerQuestion(asked: question, model: model, copy: copy) {
               model.clearRefusals(of: record)
               asked = nil
             } done: {
-              finish($0)
+              finish($0, $1)
             }
             .id(question.wrappedValue.spot)
           } else {
             let waiting = model.proposals(for: record)
             ForEach(waiting, id: \.id) { proposal in
               TrackerWaiting(
-                proposal: proposal, model: model,
+                proposal: proposal, record: record, model: model,
                 isMain: conflicts.isEmpty && proposal.id == waiting.first?.id, go: go)
             }
             facts(row, copy, Set(conflicts.map(\.field.name)))
@@ -82,14 +82,15 @@ struct TrackerRowPage: View {
     .onDisappear { model.clearRefusals(of: record) }
   }
 
-  private func finish(_ saved: TrackerModel.Saved) {
-    switch saved {
-    case .saved:
+  /// `spot`: the field that was answered. What the owner is writing in another one stays.
+  private func finish(_ saved: TrackerModel.Saved, _ spot: TrackerSpot) {
+    if saved == .saved { stage.done = DoneLine(String(localized: "Saved")) }
+    guard let open = asked else { return }
+    if open.spot != spot {
+      asked?.row = model.afterOwnChange(open.row)
+    } else if saved != .failed {
+      // After a conflict both values take the place of the question.
       asked = nil
-      stage.done = DoneLine(String(localized: "Saved"))
-    // Both values take the place of the question.
-    case .conflict: asked = nil
-    case .failed: break
     }
   }
 

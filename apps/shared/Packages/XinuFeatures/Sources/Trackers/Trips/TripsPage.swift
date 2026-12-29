@@ -86,7 +86,7 @@ struct TripsPage: View {
   @ViewBuilder private func trips(_ copy: TrackerCopy, _ all: TrackerShown.Trips) -> some View {
     let (ahead, over) = (all.ahead, all.over)
     if let one = (ahead + over).first(where: { $0.id == trip }) {
-      TripView(trip: one, open: open)
+      TripView(trip: one, next: all.next[one.id], open: open)
       if ahead.count + over.count > 1 {
         QuietAction(to: Text("All trips"), id: "trips.all") { trip = nil }
       }
@@ -95,10 +95,10 @@ struct TripsPage: View {
         Text("No trip lies ahead.").font(Letters.message).foregroundStyle(Tint.text2)
           .accessibilityIdentifier("trips.none_ahead")
       }
-      ForEach(ahead) { TripView(trip: $0, open: open) }
+      ForEach(ahead) { TripView(trip: $0, next: all.next[$0.id], open: open) }
       if !over.isEmpty {
         if showsOver {
-          ForEach(over) { TripView(trip: $0, open: open) }
+          ForEach(over) { TripView(trip: $0, next: all.next[$0.id], open: open) }
         } else {
           QuietAction(to: Text("Earlier trips"), id: "trips.over") { showsOver = true }
         }
@@ -122,6 +122,7 @@ struct TripsPage: View {
 /// One journey: its name and its days, its parts, and what does not fit together.
 private struct TripView: View {
   let trip: Trip
+  let next: String?
   let open: @MainActor @Sendable (RecordId) -> Void
 
   var body: some View {
@@ -131,6 +132,11 @@ private struct TripView: View {
           .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if let days = trip.days {
           Text(verbatim: days).font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        if let next {
+          Text(MarkedText.attributed(next)).font(Letters.message).foregroundStyle(Tint.ink)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, Space.xs)
+            .accessibilityIdentifier("trip.next")
         }
       }
       KitRows(TripKit.view(trip), open: open)

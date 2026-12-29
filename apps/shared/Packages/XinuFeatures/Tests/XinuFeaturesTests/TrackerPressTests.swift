@@ -11,61 +11,6 @@
   @testable import XinuFeatures
   @testable import XinuSync
 
-  /// A window that nobody sees, with a page in it. What is on the page is read and pressed as VoiceOver does it.
-  @MainActor private final class TrackerWindow {
-    private let window: NSWindow
-
-    init(_ page: some View) {
-      let host = NSHostingView(rootView: page.frame(width: 393, height: 1_400))
-      window = NSWindow(
-        contentRect: NSRect(x: -9000, y: -9000, width: 393, height: 1_400),
-        styleMask: [.borderless], backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.alphaValue = 0
-      window.contentView = host
-      window.orderFrontRegardless()
-      host.layoutSubtreeIfNeeded()
-      // SwiftUI makes its tree for assistive technology only where one asks for it.
-      let set = Selector(("accessibilitySetValue:forAttribute:"))
-      NSApplication.shared.perform(set, with: true as NSNumber, with: "AXEnhancedUserInterface")
-      RunLoop.main.run(until: .now.addingTimeInterval(0.2))
-    }
-
-    deinit {
-      MainActor.assumeIsolated {
-        window.close()
-      }
-    }
-
-    /// The elements of SwiftUI answer as the protocol says, and do not say that they are of it. A plain cast finds none.
-    private static func element(_ one: Any) -> (any NSAccessibilityProtocol)? {
-      let one = one as AnyObject
-      let asks = [
-        "accessibilityIdentifier", "accessibilityLabel", "accessibilityTitle",
-        "accessibilityChildren", "accessibilityPerformPress",
-      ]
-      guard asks.allSatisfy({ one.responds(to: NSSelectorFromString($0)) }) else { return nil }
-      return unsafeBitCast(one, to: (any NSAccessibilityProtocol).self)
-    }
-
-    private static func first(
-      in view: NSView?, where fits: (any NSAccessibilityProtocol) -> Bool
-    ) -> (any NSAccessibilityProtocol)? {
-      func look(_ all: [Any]) -> (any NSAccessibilityProtocol)? {
-        for one in all.compactMap(element) {
-          if fits(one) { return one }
-          if let inside = look(one.accessibilityChildren() ?? []) { return inside }
-        }
-        return nil
-      }
-      return look(view?.accessibilityChildren() ?? [])
-    }
-
-    func find(_ id: String) -> (any NSAccessibilityProtocol)? {
-      Self.first(in: window.contentView) { $0.accessibilityIdentifier() == id }
-    }
-  }
-
   /// The pages of the trackers as they are registered, over the demo: each button is there and does what it says.
   @MainActor @Suite(.serialized) struct TrackerPressTests {
     private let record = Samples.records[0]
@@ -76,13 +21,13 @@
     }
 
     private func page(_ surface: String, _ parameters: [String: String], _ stage: Stage) throws
-      -> TrackerWindow
+      -> PageWindow
     {
       let route = SurfaceRoute(surface: surface, parameters: parameters)
-      return TrackerWindow(try #require(stage.catalog.screen(route, stage)))
+      return PageWindow(try #require(stage.catalog.screen(route, stage)))
     }
 
-    private func press(_ id: String, on page: TrackerWindow) async throws {
+    private func press(_ id: String, on page: PageWindow) async throws {
       try await eventually("\(id) can be pressed") {
         page.find(id)?.isAccessibilityEnabled() == true
       }
@@ -110,7 +55,7 @@
       try await press("tracker.changes", on: page)
       try await eventually("the history is asked for") { stage.surface != nil }
       let route = try #require(stage.surface)
-      let changes = TrackerWindow(try #require(stage.catalog.screen(route, stage)))
+      let changes = PageWindow(try #require(stage.catalog.screen(route, stage)))
       try await press("record.undo", on: changes)
       try await eventually("the row is as before") { stageOf(model) == .string("Meeting") }
       #expect(stage.problem == nil)
@@ -175,6 +120,118 @@
       let page = try self.page(TrackerSurface.id, ["slug": "pipeline"], stage)
       try await press("tracker.space.personal", on: page)
       try await eventually("the table is there") { page.find("tracker.search") != nil }
+    }
+
+    // MARK: What the second audit found (CHANGES 1379)
+
+    private let alder = TrackerRows.id(1)
+
+    private func overFixture(_ host: TrackerFixture) async throws -> (TrackerModel, Stage) {
+      let model = TrackerModel(space: "work", slug: "pipeline", host: host)
+      await model.load()
+      return (model, Stage(host: HarnessHost(), catalog: Catalog(registrations)))
+    }
+
+    /// The answer to one conflict leaves what the owner is writing in another field, and that raises no new question.
+    @Test func whatIsBeingWrittenOutlivesTheAnswerToAConflict() async throws {
+      let host = TrackerRows.dealsHost()
+      let (model, stage) = try await overFixture(host)
+      let fields = TrackerRows.dealFields
+      let row = try #require(model.copy?.row(alder))
+      host.before = { host.change(alder, ["stage": .string("passed")]) }
+      #expect(await model.save(.string("lead"), in: fields[1], of: row) == .conflict)
+      let newer = try #require(model.copy?.row(alder))
+      var asked = TrackerAsked(field: fields[0], row: newer, purges: host.purges)
+      asked.text = "Alder & Sons"
+      let page = PageWindow(
+        TrackerRowPage(model: model, record: alder, stage: stage, asked: asked))
+      try await press("tracker.conflict.mine.stage", on: page)
+      try await eventually("the conflict is answered") {
+        model.conflicts(of: alder).isEmpty && !model.isSaving && stage.done != nil
+      }
+      #expect(page.find("tracker.question") != nil)
+      try await press("tracker.save", on: page)
+      try await eventually("the name is saved") {
+        host.page.rows[0].data["firm"] == .string("Alder & Sons")
+      }
+      #expect(host.page.rows[0].data["stage"] == .string("lead"))
+      #expect(model.conflicts(of: alder).isEmpty)
+      try await eventually("the question is gone") { page.find("tracker.question") == nil }
+    }
+
+    @Test func keepOnARowKeepsThatRow() async throws {
+      let host = TrackerRows.dealsHost()
+      host.proposals = [TrackerAuditTests.both()]
+      let (model, stage) = try await overFixture(host)
+      let page = PageWindow(TrackerRowPage(model: model, record: alder, stage: stage))
+      try await press("tracker.waiting.keep", on: page)
+      try await eventually("it is answered") { !host.answers.isEmpty }
+      #expect(host.answers.map(\.records) == [[alder]])
+      #expect(host.proposals.count == 1)
+    }
+
+    /// An older Mac answers only the whole, so the page of one row does not offer it.
+    @Test func aWholeOverSeveralRowsIsNotKeptOnOneOfThem() async throws {
+      let host = TrackerRows.dealsHost()
+      host.proposals = [TrackerAuditTests.both(rows: false)]
+      let (model, stage) = try await overFixture(host)
+      let page = PageWindow(TrackerRowPage(model: model, record: alder, stage: stage))
+      try await eventually("it is said") { page.find("tracker.waiting.several") != nil }
+      #expect(page.find("tracker.waiting.keep") == nil)
+      #expect(page.find("tracker.waiting.decline") == nil)
+    }
+
+    /// The names came along when the sheet was opened.
+    @Test func aRemovalTakesTheNamesFromTheOpenSheet() async throws {
+      let (demo, workspace) = try await open(.tracker)
+      let stage = Stage(host: workspace, catalog: Catalog(registrations))
+      let page = Heard(
+        RecordChangesScreen(
+          rows: [
+            RecordRow(id: Samples.records[0], name: "Gone for good"),
+            RecordRow(id: Samples.records[1], name: "Another one"),
+          ], stage: stage))
+      try await eventually("both are listed") { page.words.contains { $0.contains("Gone for") } }
+      let purge = XinuProtocol.PurgeApplied(
+        n: 1, tombstoneId: "tmb_1", refs: ["rec_gone"], seqs: [],
+        proof: Proof(keyId: "key", sig: "sig"))
+      await demo.daemon.append(.purgeApplied(purge), in: nil)
+      try await eventually("the names are gone") {
+        !page.words.contains { $0.contains("Gone for") || $0.contains("Another one") }
+      }
+      #expect(page.words.contains { $0.contains("A row") })
+    }
+
+    /// Return opens what stands first in the search of the Mac, also when that is a tracker.
+    @Test(arguments: ["trackers", "trips"])
+    func returnOpensTheTrackerThatWasFound(words: String) async throws {
+      let (workspace, stage) = try await opened()
+      let trackers = try #require(TrackersModel.on(stage))
+      await trackers.load()
+      let found = trackers.found(words)
+      let route =
+        found.hasList
+        ? TrackersSurface.route() : TrackerPlaces.route(try #require(found.trackers.first))
+      let desk = Desk()
+      desk.stage = stage
+      desk.search()
+      let page = PageWindow(
+        Sidebar(model: RosterModel(workspace: workspace), stage: stage, desk: desk),
+        width: 300, height: 700)
+      let window = try #require(page.root?.window)
+      func field(in view: NSView?) -> NSTextField? {
+        (view as? NSTextField) ?? view?.subviews.lazy.compactMap { field(in: $0) }.first
+      }
+      try await eventually("the search can be typed in") { field(in: page.root) != nil }
+      let search = try #require(field(in: page.root))
+      window.makeFirstResponder(search)
+      let editor = try #require(search.currentEditor() as? NSTextView)
+      editor.insertText(words, replacementRange: NSRange(location: 0, length: 0))
+      let row = found.hasList ? "found.trackers" : "found.tracker.personal/trips"
+      try await eventually("it is found") { page.find(row) != nil }
+      editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      try await eventually("it is open") { desk.spot == .page(.surface(route)) }
+      #expect(!desk.isSearching)
     }
   }
 #endif

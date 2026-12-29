@@ -132,10 +132,13 @@ extension ErrorBody {
 public enum SecretName: Hashable, Sendable {
   /// The key of one sign-in at the company of a model, by the name that the Mac gave it.
   case signIn(String)
+  /// What follows from the recovery key, for an installation on the computer of another person (R-252).
+  case workingKey
 
   public var text: String {
     switch self {
     case .signIn(let name): name
+    case .workingKey: "backup.key"
     }
   }
 }

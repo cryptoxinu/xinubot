@@ -1,4 +1,5 @@
 import Foundation
+import Installations
 import XinuProtocol
 
 /// What the helper knows by itself and takes from nobody. It lies in one Keychain item of the app.
@@ -136,6 +137,19 @@ public struct HelperState: Codable, Sendable, Equatable {
     public var id: String?
     /// When it was seen to have left.
     public var sentAt: Int?
+  }
+
+  /// The record that this installation stands on, where the computer is another person's. No other will do (R-242).
+  public var binding: Binding?
+  /// The build that the owner has signed for and that the operator may put in place (R-254).
+  public var agreed: Agreed?
+  public struct Agreed: Codable, Sendable, Equatable {
+    public var version: String
+    public var digest: String
+    public init(version: String, digest: String) {
+      self.version = version
+      self.digest = digest
+    }
   }
 
   public init() {}

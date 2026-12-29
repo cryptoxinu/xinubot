@@ -43,7 +43,7 @@ struct TrackerCopy: Sendable {
   }
 
   /// The tracker without its rows.
-  let head: TrackerPage
+  private(set) var head: TrackerPage
   private(set) var rows: [TrackerRow]
   let views: [String: Seen]
   let people: [String: String]
@@ -206,15 +206,16 @@ struct TrackerCopy: Sendable {
   }
 
   /// The row as the daemon has it by now, and whose word that is.
-  mutating func put(_ data: JSONObject, rev: Int, origin: Origin, in id: RecordId) {
-    guard let place = rows.firstIndex(where: { $0.id == id }) else { return }
-    rows[place].data = data
-    rows[place].rev = rev
-    rows[place].origin = origin
-    rows[place].shown = [:]
+  mutating func put(_ row: TrackerRow) {
+    guard let place = rows.firstIndex(where: { $0.id == row.id }) else { return }
+    rows[place] = row
   }
 
-  mutating func remove(_ id: RecordId) { rows.removeAll { $0.id == id } }
+  mutating func remove(_ id: RecordId) {
+    guard let place = rows.firstIndex(where: { $0.id == id }) else { return }
+    rows.remove(at: place)
+    head.total -= 1
+  }
 }
 
 /// The words of each row, for the search. They are put together when somebody searches first, and once for each revision.

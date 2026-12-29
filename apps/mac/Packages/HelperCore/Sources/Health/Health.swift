@@ -1,4 +1,5 @@
 import Foundation
+import Installations
 import XinuProtocol
 
 /// A row of the health window: what it is, how it is, and one sentence for the owner.
@@ -88,6 +89,10 @@ public struct HealthInputs: Sendable {
   public var link: LinkHealth?
   /// The choice of the relay and how it stands with each, as the daemon said it last.
   public var relays: LinkView?
+  /// On the computer of another person: what they call themselves.
+  public var operatorName: String?
+  /// On a computer that carries somebody else as well: how short it is.
+  public var host: HostNotice?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -117,6 +122,20 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   if i.restarted {
     rows.append(.init("host", "restarted", "This Mac restarted.", .notice))
+  }
+  if let name = i.operatorName {
+    rows.append(
+      .init(
+        "installation", "hosted",
+        "This Xinu Bot belongs to another person than this computer. \(name) runs the computer.",
+        .fine))
+  }
+  if let days = i.host?.shortDays.count, days > 0 {
+    rows.append(
+      .init(
+        "installation", "short",
+        "This Mac also carries somebody else’s Xinu Bot, and it was short of memory on \(days == 1 ? "1 day" : "\(days) days") of the last week.",
+        .notice))
   }
   if let memory = i.memory, memory.isShort {
     rows.append(

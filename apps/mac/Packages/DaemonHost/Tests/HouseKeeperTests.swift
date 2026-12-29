@@ -56,8 +56,10 @@ private struct Bench {
   let isOurs = Allowed()
   let network = Network()
   let log = Log()
+  let approvals = Approvals()
   final class Allowed: Sendable { let now = Mutex(true) }
   final class Network: Sendable { let now = Mutex(NetworkNow(mark: Bench.mark)) }
+  final class Approvals: Sendable { let now = Mutex(HouseApprovals(HelperState())) }
   final class Log: Sendable { let said = Mutex<[String]>([]) }
 
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL], hasProfile: Bool = true) async throws {
@@ -66,6 +68,7 @@ private struct Bench {
     run = RunFolder(data: scratch.url)
     door = try Door(run)
     let (data, isOurs, network, log) = (scratch.url, isOurs, network, log)
+    let approvals = approvals
     var parts = HouseKeeper.Parts(
       plan: {
         hasProfile
@@ -73,6 +76,7 @@ private struct Bench {
       }, isOurs: { isOurs.now.withLock { $0 } }, secrets: Secrets(vault: memory), run: run,
       table: launcher.table, clock: clock,
       network: { network.now.withLock { $0 } },
+      approvals: { approvals.now.withLock { $0 } },
       log: { line in log.said.withLock { $0.append(String(decoding: line, as: UTF8.self)) } })
     parts.launcher = launcher
     keeper = HouseKeeper(parts)
@@ -253,6 +257,38 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     await until { b.clock.sleepers == 0 }
   }
 
+  @Test(
+    "house.approvals: the program hears whose signature opens a door, and at once when a key goes")
+  func itHearsWhoseSignatureCounts() async throws {
+    let b = try await Bench()
+    try await b.start()
+    var lines = b.launcher.last.far.lines.makeAsyncIterator()
+    // Before anybody has paired nobody can sign.
+    let none = JSONValue.object(["epoch": .integer(0), "keys": .array([])])
+    #expect(try await said("approvals", &lines) == none)
+    var state = HelperState()
+    state.epoch = 7
+    state.devices["dev_1"] = .init(name: "Phone", kind: "phone", signPub: "s")
+    state.keys["key_1"] = .init(deviceId: "dev_1", pub: "p", state: .active, way: .host)
+    let paired = state
+    b.approvals.now.withLock { $0 = HouseApprovals(paired) }
+    await b.keeper.approvalsChanged()
+    let key = JSONValue.object([
+      "id": .string("key_1"), "device": .string("dev_1"), "pub": .string("p"),
+    ])
+    #expect(
+      try await said("approvals", &lines)
+        == .object(["epoch": .integer(7), "keys": .array([key])]))
+    // One line that was lost is not for ever.
+    await until { b.clock.waits(HouseKeeper.sayHome) }
+    b.approvals.now.withLock { $0 = HouseApprovals(HelperState()) }
+    b.clock.advance(HouseKeeper.sayHome)
+    #expect(try await said("approvals", &lines) == none)
+    try await b.stop()
+    // Nobody hears it any more, and that is no fault.
+    await b.keeper.approvalsChanged()
+  }
+
   private static let place = HomeFacts(
     interface: "en7", v4: nil, v6: "fe80::9%en7", prefixes: ["fd00:1::/64"], routes: [])
 
@@ -392,8 +428,8 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     try await b.start()
     let program = b.launcher.last.far
     var answers = program.lines.makeAsyncIterator()
-    // The ways out and the home.
-    for _ in 0..<2 { _ = await answers.next() }
+    // The ways out, the keys of the owner and the home.
+    for _ in 0..<3 { _ = await answers.next() }
     func ask(_ line: String) async throws -> JSONObject {
       program.send(Data(line.utf8))
       let answer = try #require(await answers.next())

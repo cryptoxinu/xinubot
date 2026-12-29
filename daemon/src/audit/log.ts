@@ -28,6 +28,9 @@ export const AUDIT_KINDS = new Set([
   ...['pairing', 'sign_in', 'extension', 'pause', 'resume', 'update', 'purge', 'restore', 'send.reported'],
   'restore.seen',
   ...['search', 'redaction', 'price.set', 'access', 'backup', 'ledger', 'vault', 'secret'],
+  // Of an installation of another person (L70): what its owner signed, and what the one who runs the computer did.
+  ...['notice.signed', 'retire.signed'],
+  ...['operator.stopped', 'operator.started', 'operator.limits', 'operator.placed', 'operator.removing'],
 ]);
 
 function notedHead(r: Reader): Head | null {

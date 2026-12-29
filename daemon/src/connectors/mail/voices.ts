@@ -86,7 +86,7 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
         ),
       ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
-      unanswered: unanswered(all, isOwn).map(textOf),
+      unanswered: unanswered(all, isOwn).map((w) => ({ id: w.id, text: textOf(w), ...writerOf(a, w) })),
     };
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
@@ -134,6 +134,13 @@ async function waitingFrom(b: MailBackend, c: Credentials, from: string, since: 
   for (const id of [...new Set(heads.filter(isTheirs).map((h) => h.threadId))].slice(0, MOST_TALKS))
     found.push(...unanswered(await b.thread(c, id, MOST_IN_THREAD), (w) => w.sent).filter(isTheirs));
   return found.sort((x, y) => x.date - y.date);
+}
+/** Of a mail that names no address of somebody else nobody knows who wrote it. */
+function writerOf(a: Account, { from, replyTo }: Whole): { from?: string[] } {
+  const own = ownOf(a);
+  if (from === null || own.includes(from.handle.value)) return {};
+  const all = [from, ...replyTo].map((p) => p.handle.value);
+  return { from: [...new Set(all)].filter((h) => !own.includes(h)) };
 }
 const headLine = (p: VoiceParts, a: Account, w: Whole): string => {
   const day = new Date(w.date).toISOString().slice(0, 'YYYY-MM-DD HH:MM'.length).replace('T', ' ');

@@ -1,5 +1,38 @@
 {
   "language": "en",
+  "start": ["play", "start playing"],
+  "from": [
+    "on spotify",
+    "from spotify",
+    "with spotify",
+    "in spotify",
+    "on sonos",
+    "from sonos",
+    "on the sonos",
+    "from my favourites",
+    "from the favourites",
+    "from my favorites",
+    "from the favorites",
+    "from my sonos favourites",
+    "from my sonos favorites"
+  ],
+  "by": ["on", "from", "with", "in", "via", "through", "using", "the", "my"],
+  "around": [
+    "the",
+    "my",
+    "our",
+    "a",
+    "an",
+    "some",
+    "called",
+    "favourite",
+    "favorite",
+    "playlist",
+    "album",
+    "station",
+    "radio",
+    "mix"
+  ],
   "begin": [
     "play",
     "playing",
@@ -232,5 +265,6 @@
     "softer",
     "turn up",
     "turn down"
-  ]
+  ],
+  "vague": ["turn up", "turn down", "turn it up", "turn it down", "turn that up", "turn that down"]
 }

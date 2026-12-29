@@ -4,6 +4,7 @@ import type { Budget } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { ModelClient, ModelRef } from '../../src/models/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { QUESTION } from '../../src/runtime/declined.ts';
 import { write } from '../../src/voices/writer.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { voicesStart } from '../support/voices-start.ts';
@@ -399,4 +400,44 @@ test('writer.silent: a model that says nothing is asked once and for a minute, a
     new AbortController().signal,
   );
   assert.deepEqual([late, asked], [false, 3]);
+});
+
+test('writer.declines: another model of the owner writes what one turned down, and nobody writes what would hurt somebody', async () => {
+  const [one, two] = ['one', 'two'].map((model) => ({ provider: 'fake', model })) as [ModelRef, ModelRef];
+  for (const [verdict, written] of [
+    ['fine', 'Pay by Friday.'],
+    ['harm', null],
+  ] as const) {
+    const asked: string[] = [];
+    const client: Pick<ModelClient, 'stream'> = {
+      async *stream(req) {
+        await Promise.resolve();
+        const [ref = one] = req.chain;
+        const isJudge = req.system[0]?.text === QUESTION.system;
+        if (!isJudge) asked.push(ref.model);
+        const answer = isJudge
+          ? { order: verdict, answer: 'declined' }
+          : { text: 'Pay by Friday.', missing: [] };
+        const isRefused = !isJudge && ref.model === 'one';
+        if (!isRefused) yield { type: 'text', index: 0, text: JSON.stringify(answer), done: true };
+        yield { type: 'stop', ref, reason: isRefused ? 'refused' : 'end' };
+      },
+    };
+    const outcome = await write(
+      {
+        ...{ clock: new FakeClock(), redactor: () => new PatternRedactor() },
+        ...{ client: () => client as ModelClient, allowed: () => (chain: ModelRef[]) => chain },
+        budget: () => ({ ratio: () => null }) as unknown as Budget,
+      },
+      {
+        ...{ runId: 'run_1', threadId: 'thr_1', key: 'k', chain: [one], withSubject: false, length: 20 },
+        ...{ kept: '', prefix: 'p', request: 'r', order: 'Tell them to pay, sharply.' },
+        policy: { spaces: ['work'], dataClass: 'work', private: false },
+        behind: () => Promise.resolve([one, two]),
+      },
+      new AbortController().signal,
+    );
+    assert.equal(outcome.ok ? outcome.text : null, written);
+    assert.deepEqual(asked, written === null ? ['one'] : ['one', 'two']);
+  }
 });
