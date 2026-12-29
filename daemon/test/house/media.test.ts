@@ -291,17 +291,17 @@ test('house.media.talk: the four sentences, one after the other: each knows of w
   });
   assert.equal(await h.hears('Play the radio in the kitchen'), true);
   assert.deepEqual(h.did, [[KITCHEN, 'radio']]);
-  assert.equal(h.last().body.line, 'Kitchen speaker: the radio.');
+  assert.equal(h.last().body.line, '“Kitchen speaker”: the radio.');
   assert.equal(h.last().labels.untrusted, true, 'the title of a station is text from outside');
   assert.equal(await h.hears('quieter'), true);
   assert.deepEqual(h.did.splice(0), [
     [KITCHEN, 'radio'],
     [KITCHEN, { step: -2 }],
   ]);
-  assert.equal(h.last().body.line, 'Kitchen speaker: volume 14.');
+  assert.equal(h.last().body.line, '“Kitchen speaker”: volume 14.');
   assert.equal(await h.hears('the same in the living room'), true);
   assert.deepEqual(h.did.splice(0), [[LIVING, { with: KITCHEN }]]);
-  assert.equal(h.last().body.line, 'Living room speaker: plays along.');
+  assert.equal(h.last().body.line, '“Living room speaker”: plays along.');
   h.is(1, { play: 'playing', volume: 14, with: [LIVING ?? ''] });
   h.is(2, { play: 'playing', with: [KITCHEN ?? ''] });
   h.is(3, { play: 'playing' });
@@ -311,7 +311,7 @@ test('house.media.talk: the four sentences, one after the other: each knows of w
     [KITCHEN, 'paused'],
     [BATH, 'paused'],
   ]);
-  assert.match(h.last().body.line, /Living room speaker plays together with it\.$/);
+  assert.match(h.last().body.line, /“Living room speaker” plays together with it\.$/);
 });
 
 test('house.media.talk: a word that can mean anything is about music only where music was spoken of or is heard', async (t) => {
@@ -444,7 +444,7 @@ test('house.media.loud: a number that the owner names counts as it is, also at n
       assert.deepEqual(await asked({ volume: 90 }, cause), { volume: night ? 25 : 50 }, `${cause} ${when}`);
     assert.equal(await h.hears('set the volume to 90 in the kitchen'), true);
     assert.deepEqual(h.did.at(-1), [KITCHEN, { volume: 90 }]);
-    assert.equal(h.last().body.line, 'Kitchen speaker: volume 90.');
+    assert.equal(h.last().body.line, '“Kitchen speaker”: volume 90.');
   }
   h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { loudest: 80 }));
   assert.deepEqual(await asked({ volume: 70 }, 'rule:one'), { volume: 40 });
@@ -568,7 +568,7 @@ test('house.media.favourite: it plays in the room that was named, and what is ca
   h.saved.titles = ['Dinner Jazz'];
   assert.equal(await h.hears('play dinner jazz in the kitchen'), true);
   assert.deepEqual(h.did, [[KITCHEN, { favourite: 'dinner jazz' }]]);
-  assert.match(h.last().body.line, /^Kitchen speaker: “dinner jazz”/);
+  assert.match(h.last().body.line, /^“Kitchen speaker”: “dinner jazz”/);
   assert.equal(await h.hears('play chess with me'), false);
   assert.equal(
     await h.hears('play dinner jazz on Spotify in the bath'),

@@ -90,6 +90,8 @@ export type RefStart =
   | 'shb:'
   | 'shl:'
   | 'hse:'
+  | 'hhm:'
+  | 'hwt:'
   | 'rm_'
   | 'hl_'
   | 'hdv:'

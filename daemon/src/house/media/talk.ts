@@ -16,7 +16,7 @@ import { type PartRow, readParts } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
 import type { Target } from '../acts.ts';
 import { stepIn, volumeIn } from '../volume.ts';
-import { ALREADY_ALONG, NOTHING_PLAYS, listed, playsAlong } from '../words.ts';
+import { ALREADY_ALONG, NOTHING_PLAYS, listed, partName, playsAlong } from '../words.ts';
 import {
   type MediaSaid,
   type MediaWish,
@@ -355,6 +355,6 @@ function onePerGroup(of: readonly PartRow[]): PartRow[] {
 /** Those that go along with it, by name: the card shows only the one that was asked. */
 function alongOf(leads: readonly PartRow[], all: readonly PartRow[]): string {
   const others = new Set(leads.flatMap(groupOf));
-  const names = all.filter((p) => others.has(p.id) && !leads.includes(p)).map((p) => p.name);
+  const names = all.filter((p) => others.has(p.id) && !leads.includes(p)).map(partName);
   return names.length === 0 ? '' : ` ${playsAlong(listed(names), names.length)}`;
 }
