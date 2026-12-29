@@ -7,32 +7,48 @@ public struct BotFace: Sendable, Equatable {
   public let name: String
   public let shape: AvatarShape
   public let colour: AvatarColour
+  /// The owner's own picture, and the same one again for places where it is small. Both are cut to a square.
   public let picture: Sha256?
+  public let small: Sha256?
 
   public init(_ bot: BotRecord) {
     self.init(
       slug: bot.slug, name: bot.name, shape: bot.look?.shape, colour: bot.look?.colour,
-      picture: bot.look?.gone == true ? nil : bot.look?.picture)
+      picture: bot.look?.gone == true ? nil : bot.look?.picture, small: bot.look?.small)
   }
 
   /// Names that are not known, and those that are missing, give the look that the slug stands for.
   public init(
-    slug: Slug, name: String, shape: String? = nil, colour: String? = nil, picture: Sha256? = nil
+    slug: Slug, name: String, shape: String? = nil, colour: String? = nil, picture: Sha256? = nil,
+    small: Sha256? = nil
   ) {
     let standing = Self.standing(for: slug)
     self.init(
       slug: slug, name: name, shape: shape.flatMap(AvatarShape.init) ?? standing.shape,
-      colour: colour.flatMap(Self.colour) ?? standing.colour, picture: picture)
+      colour: colour.flatMap(Self.colour) ?? standing.colour, picture: picture, small: small)
   }
 
   public init(
-    slug: Slug, name: String, shape: AvatarShape, colour: AvatarColour, picture: Sha256? = nil
+    slug: Slug, name: String, shape: AvatarShape, colour: AvatarColour, picture: Sha256? = nil,
+    small: Sha256? = nil
   ) {
     self.slug = slug
     self.name = name
     self.shape = shape
     self.colour = colour
     self.picture = picture
+    // A small copy of nothing would put a picture back that is gone.
+    self.small = picture == nil ? nil : small
+  }
+
+  /// What a place that shows it small asks for. A bot whose picture is older than the small copies has only the one.
+  public var smallest: Sha256? { small ?? picture }
+
+  /// The same bot with another picture, or as it is drawn.
+  public func with(picture new: Sha256?) -> BotFace {
+    BotFace(
+      slug: slug, name: name, shape: shape, colour: colour, picture: new,
+      small: new == picture ? small : nil)
   }
 
   /// The app itself, for what no bot said.

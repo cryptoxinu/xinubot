@@ -1,5 +1,14 @@
 import type { Tx } from '../store/index.ts';
 
+/** The cards that show it and wait. */
+export const openCardsOf = (t: Tx, proposalId: string): string[] =>
+  t
+    .prepare(
+      "SELECT id FROM cards WHERE kind = 'proposal' AND state = 'open' AND json_extract(body, '$.proposalId') = ?",
+    )
+    .all([proposalId])
+    .map((card) => String(card['id']));
+
 /** The cards that show a proposal end with it, whoever settled it. */
 export function settleCards(
   t: Tx,
@@ -7,14 +16,6 @@ export function settleCards(
   state: 'accepted' | 'rejected' | 'lapsed',
   by: string | null,
 ): void {
-  const cards = t
-    .prepare(
-      "SELECT id FROM cards WHERE kind = 'proposal' AND state = 'open' AND json_extract(body, '$.proposalId') = ?",
-    )
-    .all([proposalId]);
-  for (const card of cards)
-    t.updateCard(
-      String(card['id']),
-      state === 'lapsed' ? { state: 'superseded' } : { state: 'resolved', resolvedBy: by },
-    );
+  for (const card of openCardsOf(t, proposalId))
+    t.updateCard(card, state === 'lapsed' ? { state: 'superseded' } : { state: 'resolved', resolvedBy: by });
 }
