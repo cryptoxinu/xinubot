@@ -118,7 +118,7 @@ export function telegramModule(o: {
       registerFacts(TELEGRAM_TOOL, '*', []);
       registerLinks(TELEGRAM_TOOL, linksIn, { opens: false });
       registerAccountTool(TELEGRAM, TELEGRAM_TOOL);
-      registerTriggerSource('message:telegram', new TelegramSource({ store, telegram }));
+      registerTriggerSource('message:telegram', new TelegramSource({ store, telegram, mask }));
       registerDigestGaps(telegramGaps(store));
 
       const out = new TelegramSender({ clock, store, telegram, mask });
