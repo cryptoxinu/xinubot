@@ -39,18 +39,18 @@ export const handsWait = (): XinuError =>
 
 /** What a refusal from below is called here. Every other one is `tool_failed`. */
 const SAYS: Partial<Record<ErrorCode, string>> = {
-  unsupported: "this Xinu Host, or the bot's Mac, does not do this",
-  permission_missing: "Xinu Host does not allow this in the bot's Mac",
-  invalid_argument: "the bot's Mac does not know what this asks for",
-  not_found: "there is no such thing in the bot's Mac",
-  conflict: "the bot's Mac cannot do this now, or something of this name is there already",
-  timeout: "the bot's Mac did not answer in time",
-  outcome_unknown: "nobody knows whether the bot's Mac has done this",
-  node_offline: "the bot's Mac is not there now",
+  unsupported: "This version cannot do that. Update Xinu Host and the bot's Mac.",
+  permission_missing: 'Xinu Host denied permission. Ask the owner to check Permissions.',
+  invalid_argument: "The bot's Mac could not read the request. Check the arguments.",
+  not_found: "The item is missing from the bot's Mac. Check its name or job number.",
+  conflict: "The bot's Mac is busy or the name is taken. Check what is running before trying again.",
+  timeout: "The bot's Mac did not answer in time. Check what finished before trying again.",
+  outcome_unknown: "The bot's Mac did not confirm the result. Check what changed before trying again.",
+  node_offline: "The bot's Mac is offline. Wait for it to start.",
   owner_in_control: "the owner has the bot's Mac, so nothing begins there until they give it back",
   sandbox_unavailable:
-    "the place for work in the bot's Mac is not closed as it should be, so nothing runs there",
-  too_large: "this is more than the bot's Mac takes or gives at once",
+    "The place for work in the bot's Mac is not closed as it should be. Ask the owner to restart that Mac.",
+  too_large: "The bot's Mac cannot handle that much at once. Try a smaller request.",
 };
 
 /** Of a refusal only its code counts. What it says may be a word of the guest's, so ours stands in its place. */
@@ -65,7 +65,10 @@ export async function askGuest<M extends HelperMethod>(
     const code = error instanceof XinuError ? error.code : 'tool_failed';
     const says = SAYS[code];
     throw says === undefined
-      ? new XinuError('tool_failed', "the bot's Mac could not do this")
+      ? new XinuError(
+          'tool_failed',
+          "The bot's Mac could not do this. Check its status and the result before trying again.",
+        )
       : new XinuError(code, says);
   }
 }

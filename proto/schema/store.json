@@ -1444,10 +1444,11 @@
         "exit_code": { "type": "integer", "optional": true, "mark": "metadata" },
         "left_over": { "type": "json", "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
-        "is_told": { "type": "flag", "mark": "metadata" },
         "until_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "stop_requested": { "type": "text", "values": ["stopped", "paused", "input_failed"], "optional": true, "mark": "metadata" },
+        "can_retry": { "type": "flag", "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

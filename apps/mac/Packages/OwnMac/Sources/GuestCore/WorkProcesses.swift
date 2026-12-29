@@ -15,6 +15,7 @@ enum WorkProcesses {
     let parent: pid_t
     let session: pid_t
     let name: String
+    let stopped: Bool
   }
 
   static func all(of uid: uid_t) -> [Found] {
@@ -38,7 +39,8 @@ enum WorkProcesses {
     return Found(
       id: WorkProcess(
         pid: pid, began: about.pbi_start_tvsec * 1_000_000 + about.pbi_start_tvusec),
-      parent: pid_t(about.pbi_ppid), session: getsid(pid), name: name)
+      parent: pid_t(about.pbi_ppid), session: getsid(pid), name: name,
+      stopped: about.pbi_status == UInt32(SSTOP))
   }
 
   /// What of these belongs to a job: its session, what was known of it before, and whatever they have started.

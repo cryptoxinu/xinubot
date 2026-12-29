@@ -204,19 +204,27 @@ actor WorkJobs {
       } else if look >= limits.patience {
         WorkProcesses.signal(mine, SIGKILL)
       }
-      // Nobody is left who could still be waited for longer than that.
-      if look > limits.patience * 3 { break }
+      if look > limits.patience * 3 {
+        // Let the next end request try again. The guest cannot yet confirm a stop.
+        jobs[id]?.isEnding = false
+        return
+      }
       try? await clock.sleep(seconds: 0.05)
     }
     over(id, status)
   }
 
-  func freeze(_ isFrozen: Bool) {
+  @discardableResult func freeze(_ isFrozen: Bool) async -> Bool {
     self.isFrozen = isFrozen
-    let all = WorkProcesses.all(of: uid)
-    for id in running {
-      WorkProcesses.signal(members(of: id, in: all), isFrozen ? SIGSTOP : SIGCONT)
+    for _ in 0..<50 {
+      guard self.isFrozen == isFrozen else { return false }
+      let all = WorkProcesses.all(of: uid)
+      let pending = running.flatMap { members(of: $0, in: all) }.filter { $0.stopped != isFrozen }
+      if pending.isEmpty { return true }
+      WorkProcesses.signal(pending, isFrozen ? SIGSTOP : SIGCONT)
+      try? await clock.sleep(seconds: 0.01)
     }
+    return false
   }
 
   // MARK: The looks

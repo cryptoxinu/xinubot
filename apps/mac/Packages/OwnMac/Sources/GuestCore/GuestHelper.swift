@@ -92,7 +92,7 @@ public actor GuestHelper {
     while (try? await clock.sleep(seconds: Self.lookEvery)) != nil {
       quiet += 1
       let now = system.session()
-      let isNew = told.map({ $0 != now }) ?? true || work?.shown != toldWork
+      let isNew = (told.map({ $0 != now }) ?? true) || work?.shown != toldWork
       if quiet >= Self.looks || isNew { say() }
     }
   }
@@ -103,7 +103,7 @@ public actor GuestHelper {
       say()
     }
     if word.way == true { askOnce() }
-    if let desk = word.desk { work?.show(WorkValue.of(desk)) }
+    if word.work == true, let desk = word.desk { work?.show(WorkValue.of(desk)) }
     if let kit = word.kit, kit != Self.version, retry == nil, replacements < Self.replacementLimit {
       if replacements == 0 {
         replacements += 1

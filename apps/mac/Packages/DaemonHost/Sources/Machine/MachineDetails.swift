@@ -12,6 +12,7 @@ public struct MachineDetails: Sendable, Equatable {
   public let hasSetup: Bool
   /// The copy of before the code of others last ran there (L60c).
   public let hasRunCopy: Bool
+  public let runCopyDate: Date?
   public let pending: Bool
   public let warning: String?
   public let interrupted: MakingStep?
@@ -55,7 +56,10 @@ extension MachineKeeper {
       startFree: Disk.free(at: Disk.start), volumeFree: volume.flatMap(Disk.free),
       held: held, copies: copies, running: run?.size, damaged: files?.state == .damaged,
       hasSetup: files?.kept.contains(.setup) == true,
-      hasRunCopy: files?.kept.contains(.beforeRun) == true, pending: cleanupPending,
+      hasRunCopy: files?.kept.contains(.beforeRun) == true,
+      runCopyDate: try? files?.folder(of: .beforeRun).resourceValues(forKeys: [.creationDateKey])
+        .creationDate,
+      pending: cleanupPending,
       warning: warning, interrupted: previous?.step, fault: previous?.fault)
   }
 }

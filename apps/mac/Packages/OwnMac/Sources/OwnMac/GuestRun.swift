@@ -73,6 +73,8 @@ import MacCore
   private var machine: (any GuestMachine)?
   private var desk: GuestDesk?
   private var work: GuestWork?
+  private var needsWork = false
+  private var changingHands: Task<Void, Never>?
   private var progress = GuestProgress(attempt: 0)
   private var told: Report?
   private var way = ""
@@ -136,12 +138,23 @@ import MacCore
     }
     guard state == .running, let desk, let work else { return answered(.refused(.conflict)) }
     switch ask {
-    case .work, .workFile, .dropWorkFile: work.take(ask, answered)
-    case .freeze(_, let isFrozen):
-      desk.take(ask) { answer in
-        // An old number changes nothing here either.
-        if answer == .done { work.freeze(isFrozen) }
-        answered(answer)
+    case .work, .workFile, .dropWorkFile:
+      if !needsWork {
+        needsWork = true
+        if let helper, let value { send(HostWord(desk: value, work: true), to: helper) }
+      }
+      work.take(ask, answered)
+    case .freeze(let gen, let isFrozen):
+      changingHands = Task { [before = changingHands] in
+        await before?.value
+        guard state == .running else { return answered(.refused(.conflict)) }
+        let previous = desk.frozen
+        // Neither hand can resume while the guest is still changing over.
+        let result = desk.freeze(gen, true)
+        guard result == .done else { return answered(result) }
+        let confirmed = await work.freeze(isFrozen, required: needsWork)
+        _ = desk.freeze(gen, confirmed == .done ? isFrozen : previous)
+        answered(confirmed)
       }
     default: desk.take(ask, answered)
     }
@@ -422,7 +435,7 @@ import MacCore
     value = new
     desk?.trust(nil)
     work?.trust(nil)
-    send(HostWord(desk: new), to: helper)
+    send(HostWord(desk: new, work: needsWork ? true : nil), to: helper)
   }
 
   private func send(_ word: HostWord, to helper: LineChannel) {

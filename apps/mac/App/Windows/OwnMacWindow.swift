@@ -238,6 +238,9 @@ struct OwnMacWindow: View {
     signature(seen)
     Section {
       if model.details?.hasRunCopy == true {
+        if let date = model.details?.runCopyDate {
+          LabeledContent("Copy made", value: date.formatted(date: .abbreviated, time: .shortened))
+        }
         Button("Set Back to Before Code of Others…", role: .destructive) { asks = .rewind }
       }
       Button("Set Back…", role: .destructive) { asks = .reset }

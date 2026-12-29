@@ -238,7 +238,8 @@ test('shell.guest_stop: the owner’s stop ends the program', async (t) => {
   const job = await begun(x, 1);
   await d.phone.change('POST', `/runs/${runId}/cancel`, {});
   await until('it was ended', () => job.state === 'over', 60_000);
-  assert.equal(work.calls.at(-1), 'vm.job_end');
+  await until('the guest confirmed the stop', () => x.jobs()[0]?.['ended_by'] === 'stopped');
+  assert.equal(work.calls.filter((m) => m !== 'vm.hold').at(-1), 'vm.job_end');
   assert.equal(x.jobs()[0]?.['ended_by'], 'stopped');
 });
 

@@ -534,6 +534,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     try await b.keeper.goBack(to: .beforeRun)
     #expect(try Data(contentsOf: disk) == Data("before".utf8))
     #expect(await b.keeper.details.hasRunCopy)
+    #expect(await b.keeper.details.runCopyDate != nil)
     await #expect(throws: CopyFault.notWhole) { try await b.keeper.goBack() }
 
     let copies = b.guest.folder(of: .beforeRun).deletingLastPathComponent()

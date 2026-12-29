@@ -16,7 +16,6 @@ let passage = Passage(isFor: Passage.isNoWork) { HostLink.call(LinkPort.relay) }
 guard passage.stand(at: GuestHelper.proxyPort) != nil else { exit(1) }
 let work = WorkProgram(program: ThisGuest.program)
 let helper = GuestHelper(system: ThisGuest(), clock: SystemClock(), work: work)
-Thread.detachNewThread { work.stand() }
 Thread.detachNewThread {
   HostLink.listen(on: LinkPort.helper) { end in Task { await helper.serve(end) } }
   // Without its link it is of no use.

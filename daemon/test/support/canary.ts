@@ -128,7 +128,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
-  desk_jobs: { kind: 'command', state: 'over', is_told: 1 },
+  desk_jobs: { kind: 'command', state: 'over', can_retry: 0, stop_requested: null },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },

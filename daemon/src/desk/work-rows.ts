@@ -1,6 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import { DIGITS } from '../ids.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -9,6 +10,13 @@ import { unionLabels } from '../store/tx.ts';
 const KEPT_MS = 30 * 24 * 60 * 60_000;
 /** So many projects keep their folder in the guest. */
 const MOST_PROJECTS = 500;
+export function checkRoom(count: number): void {
+  if (count > MOST_PROJECTS)
+    throw new XinuError(
+      'too_large',
+      "The bot's Mac has room for 500 projects and servers. Finish an old project before adding another.",
+    );
+}
 
 /** A folder in the account for work, with the hosts that the owner's word was for. */
 export interface Project {
@@ -24,7 +32,7 @@ export interface Project {
   createdAt: number;
 }
 export type WorkKind = 'command' | 'part' | 'agent' | 'sign_in';
-/** `lost`: the Mac went away under it. Nobody knows how far it came, and it is never begun again by itself. */
+export type StopReason = 'stopped' | 'paused' | 'input_failed';
 export type WorkState = 'starting' | 'running' | 'over' | 'lost';
 /** What the proxy needs to let the same job go on under the next daemon. The credential itself is in the guest alone. */
 export interface WorkWay {
@@ -47,7 +55,8 @@ export interface WorkJob {
   exitCode: number | null;
   left: string[];
   labels: Labels;
-  isTold: boolean;
+  stopRequested: StopReason | null;
+  canRetry: boolean;
   untilAt: number;
   endedAt: number | null;
   createdAt: number;
@@ -84,7 +93,11 @@ const jobOf = (r: Row): WorkJob => ({
   way: r['way'] === null ? null : (JSON.parse(r['way'] as string) as WorkWay),
   ...{ endedBy: textOr(r['ended_by']), exitCode: numberOr(r['exit_code']) },
   left: JSON.parse(String(r['left_over'])) as string[],
-  ...{ isTold: r['is_told'] === 1, untilAt: Number(r['until_at']) },
+  ...{
+    stopRequested: textOr(r['stop_requested']) as StopReason | null,
+    canRetry: r['can_retry'] === 1,
+    untilAt: Number(r['until_at']),
+  },
   ...{ endedAt: numberOr(r['ended_at']), createdAt: Number(r['created_at']) },
 });
 
@@ -97,7 +110,7 @@ export const findJob = (r: Reader, id: string): WorkJob | null => {
 };
 /** The guest in which work goes on, so that the end of this daemon does not end it and the next one finds it again. */
 export function goesOnIn(r: Reader): { attempt: number; space: string } | null {
-  const [job] = openJobs(r).filter((j) => j.state === 'running');
+  const [job] = openJobs(r).sort((a, b) => b.attempt - a.attempt);
   return job === undefined ? null : { attempt: job.attempt, space: job.space };
 }
 
@@ -116,6 +129,12 @@ export class WorkRows {
 
   open(p: Project): void {
     this.#store().tx((t) => {
+      const row = t
+        .prepare(
+          `SELECT (SELECT count(*) FROM desk_projects) + (SELECT count(*) FROM accounts WHERE kind = 'mcp' AND json_extract(config, '$.definition.plugIn') IS NOT NULL) AS folders`,
+        )
+        .get();
+      checkRoom(Number(row?.['folders']) + 1);
       const clean = (text: string): string => t.clean(text, p.threadId);
       t.prepare(
         `INSERT INTO desk_projects (id, thread_id, run_id, bot, space, name, repository, hosts, labels, created_at)
@@ -165,16 +184,17 @@ export class WorkRows {
     });
   }
 
-  add(j: Omit<WorkJob, 'state' | 'endedBy' | 'exitCode' | 'left' | 'isTold' | 'endedAt'>): void {
+  add(j: Omit<WorkJob, 'state' | 'endedBy' | 'exitCode' | 'left' | 'stopRequested' | 'endedAt'>): void {
     this.#store().tx((t) => {
+      const command = t.clean(j.command, j.threadId);
       t.prepare(
         `INSERT INTO desk_jobs (id, project_id, thread_id, run_id, bot, space, kind, command, state, attempt, way, ended_by,
-           exit_code, left_over, labels, is_told, until_at, ended_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?, NULL, NULL, '[]', ?, 0, ?, NULL, ?)`,
+           exit_code, left_over, labels, can_retry, until_at, ended_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?, NULL, NULL, '[]', ?, ?, ?, NULL, ?)`,
       ).run([
-        ...[j.id, j.projectId, j.threadId, j.runId, j.bot, j.space, j.kind, t.clean(j.command, j.threadId)],
+        ...[j.id, j.projectId, j.threadId, j.runId, j.bot, j.space, j.kind, command],
         ...[j.attempt, j.way === null ? null : JSON.stringify(j.way), JSON.stringify(j.labels)],
-        ...[j.untilAt, j.createdAt],
+        ...[j.canRetry && command === j.command ? 1 : 0, j.untilAt, j.createdAt],
       ]);
     });
   }
@@ -195,9 +215,17 @@ export class WorkRows {
       if (was === null || was.endedAt !== null) return null;
       const left = e.left.map((name) => t.clean(name, was.threadId));
       t.prepare(
-        'UPDATE desk_jobs SET state = ?, ended_by = ?, exit_code = ?, left_over = ?, way = NULL, ended_at = ? WHERE id = ?',
+        'UPDATE desk_jobs SET state = ?, ended_by = ?, exit_code = ?, left_over = ?, way = NULL, ended_at = ?, stop_requested = NULL, can_retry = 0 WHERE id = ?',
       ).run([...[e.state, e.endedBy, e.exitCode, JSON.stringify(left), at], id]);
-      const now: WorkJob = { ...was, ...e, left, way: null, endedAt: at };
+      const now: WorkJob = {
+        ...was,
+        ...e,
+        left,
+        way: null,
+        endedAt: at,
+        stopRequested: null,
+        canRetry: false,
+      };
       also(t, now);
       return now;
     });
@@ -206,8 +234,25 @@ export class WorkRows {
   drop(id: string): void {
     this.#store().tx((t) => t.prepare('DELETE FROM desk_jobs WHERE id = ? AND ended_at IS NULL').run([id]));
   }
-  told(t: Tx, id: string): void {
-    t.prepare('UPDATE desk_jobs SET is_told = 1 WHERE id = ?').run([id]);
+  request(id: string, by: StopReason): WorkJob | null {
+    return this.#store().tx((t) => {
+      t.prepare(
+        'UPDATE desk_jobs SET stop_requested = coalesce(stop_requested, ?), can_retry = 0 WHERE id = ? AND ended_at IS NULL',
+      ).run([by, id]);
+      return findJob(t, id);
+    });
+  }
+  retry(id: string, attempt: number): boolean {
+    return this.#store().tx((t) => {
+      const j = findJob(t, id);
+      if (!j?.canRetry || j.stopRequested !== null || j.endedAt !== null || j.attempt === attempt)
+        return false;
+      t.prepare("UPDATE desk_jobs SET state = 'starting', attempt = ?, can_retry = 0 WHERE id = ?").run([
+        attempt,
+        id,
+      ]);
+      return true;
+    });
   }
   read(id: string): WorkJob | null {
     return this.#store().readTx((r) => findJob(r, id));
@@ -231,8 +276,8 @@ export class WorkRows {
   projects(): string[] {
     return this.#store().readTx((r) =>
       r
-        .prepare('SELECT id FROM desk_projects ORDER BY rowid DESC LIMIT ?')
-        .all([MOST_PROJECTS])
+        .prepare('SELECT id FROM desk_projects ORDER BY rowid DESC')
+        .all()
         .map((x) => String(x['id'])),
     );
   }

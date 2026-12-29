@@ -15,7 +15,10 @@ import { WORK } from './work-open.ts';
 import { mountOnce } from './work-routes.ts';
 import { type ServersThere, WorkServers } from './work-servers.ts';
 import { endedWords } from './work-words.ts';
-import { MacWork } from './work.ts';
+import { LOST_NOTICE, MacWork } from './work.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import { XinuError } from '../errors.ts';
+import { findJob } from './work-rows.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -108,6 +111,20 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
       // An address in what a program prints opens nothing, and nobody vouches for it.
       registerLinks(OWN_MAC, () => [], { opens: false });
       registerNews('mac_job', endedWords);
+      onNoticeAction(LOST_NOTICE, (t, card, action) => {
+        const id = card.kind === 'notice' ? card.body.other?.about : undefined;
+        const job = id === undefined ? null : findJob(t, id);
+        if (
+          !isOpen ||
+          action !== 'other' ||
+          job?.state !== 'lost' ||
+          job.threadId !== card.threadId ||
+          job.runId !== card.runId
+        )
+          throw new XinuError('conflict', 'This job is no longer available. Open the project again.');
+        h.port('linkedRuns').tell(t, job.runId, { kind: 'mac_job', jobId: job.id, restart: true });
+        return 'final';
+      });
       registerSystemJob('own_mac.upkeep', 'daily@04:25', () => {
         made.rows.tidy(h.clock.now());
         return Promise.resolve();

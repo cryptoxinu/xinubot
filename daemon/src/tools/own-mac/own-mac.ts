@@ -90,7 +90,7 @@ export function ownMacTool(p: OwnMacParts): Tool {
   /** Of this conversation alone: its output holds words of what was put there. */
   const jobOf = (ctx: ToolContext, id: string): WorkJob => {
     const found = p.work().rows.read(id);
-    if (found === null || found.threadId !== ctx.threadId)
+    if (found === null || found.threadId !== ctx.threadId || found.space !== ctx.space)
       throw new XinuError('not_found', 'there is no such job in this conversation');
     return found;
   };
@@ -160,6 +160,7 @@ export function ownMacTool(p: OwnMacParts): Tool {
     ];
     const target: JsonObject = {
       ...{ project: a.project, hosts },
+      ...(a.job === undefined ? {} : { job: a.job }),
       ...(repository === null ? {} : { repository }),
       ...(a.path === undefined ? {} : { path: a.path }),
     };
@@ -195,7 +196,20 @@ export function ownMacTool(p: OwnMacParts): Tool {
       ...(j.exitCode === null ? {} : { exitCode: j.exitCode }),
       ...(j.left.length === 0 ? {} : { leftRunningAndEnded: j.left }),
       ...more,
-      ...(j.endedAt === null ? { note: GOES_ON } : j.state === 'lost' ? { note: IS_LOST } : {}),
+      ...(j.stopRequested !== null
+        ? {
+            stopRequested: j.stopRequested,
+            note: "Stop requested. Wait for the bot's Mac to confirm it. Call look with the job to check.",
+          }
+        : j.endedBy === 'input_failed'
+          ? {
+              note: 'The agent did not confirm receiving its task. Check its output and the project before starting it again.',
+            }
+          : j.endedAt === null
+            ? { note: GOES_ON }
+            : j.state === 'lost'
+              ? { note: IS_LOST }
+              : {}),
     };
     try {
       const o = await p.work().output(j, { most: SHOWN, ...(from === undefined ? {} : { from }) });
@@ -527,7 +541,15 @@ export function ownMacTool(p: OwnMacParts): Tool {
         // Nobody is asked about what is not done whatever they answer.
         if (!p.isOpen()) throw notHere();
         if (op === 'agent' && !ctx.attended) throw new CannotDo('unattended');
-        return stated(op, given as Args, ctx);
+        const args = given as Args;
+        if ((op === 'look' || op === 'stop') && args.job !== undefined) {
+          const job = jobOf(ctx, args.job);
+          const at = p.work().rows.project(job.projectId);
+          if (!at || at.threadId !== ctx.threadId || at.space !== ctx.space)
+            throw new XinuError('not_found', 'This project is gone. Open a new project first.');
+          return stated(op, { ...args, project: at.name }, ctx);
+        }
+        return stated(op, args, ctx);
       }),
     summary: (op) => SUMMARIES[op] ?? "Working in the bot's Mac",
   };

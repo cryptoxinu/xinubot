@@ -97,15 +97,19 @@ public struct HostWord: Codable, Equatable, Sendable {
   /// A `DeskValue` for `LinkPort.desk`, and another one for each connection and after each wake. A helper that serves that
   /// port says it back here once it listens there, and shows it first on each connection there.
   public var desk: String?
+  /// Only a request to work in this guest needs the second account.
+  public var work: Bool?
 
   public init(
-    now: Int? = nil, way: Bool? = nil, stop: Bool? = nil, kit: String? = nil, desk: String? = nil
+    now: Int? = nil, way: Bool? = nil, stop: Bool? = nil, kit: String? = nil, desk: String? = nil,
+    work: Bool? = nil
   ) {
     self.now = now
     self.way = way
     self.stop = stop
     self.kit = kit
     self.desk = desk
+    self.work = work
   }
 }
 

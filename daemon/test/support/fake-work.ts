@@ -116,7 +116,7 @@ export class FakeWork implements Helper {
       }
       case 'vm.job_start': {
         const asked: HelperParams['vm.job_start'] = p;
-        if (this.jobs.has(asked.job)) return ok;
+        if (this.jobs.get(asked.job)?.asked.attempt === asked.attempt) return ok;
         const job: FakeJob = { asked, heard: asked.talks === true ? null : '', out: '', state: 'running' };
         this.jobs.set(asked.job, job);
         // One that hears more while it runs has said something by itself before.

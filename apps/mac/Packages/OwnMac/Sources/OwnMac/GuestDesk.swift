@@ -358,7 +358,8 @@ import MacCore
   }
 
   /// A Mac in which nobody but the owner has hands yet has nothing else to stop than files on their way.
-  private func freeze(_ gen: Int, _ isFrozen: Bool) -> DeskAnswer {
+  var frozen: Bool { isFrozen }
+  func freeze(_ gen: Int, _ isFrozen: Bool) -> DeskAnswer {
     guard gen >= self.gen else { return .refused(.conflict) }
     self.gen = gen
     self.isFrozen = isFrozen

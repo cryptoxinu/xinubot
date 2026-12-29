@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { ErrorCode, HelperParams, VmJobSeen } from '@xinu/proto';
 import { findRun } from '../engine/rows.ts';
+import { putNotice } from '../engine/health.ts';
 import type { InputEvent } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
@@ -14,6 +15,8 @@ import type { MacLife } from './lifecycle.ts';
 import {
   type JobEnd,
   type Project,
+  type StopReason,
+  checkRoom,
   type WorkJob,
   type WorkKind,
   WorkRows,
@@ -30,8 +33,6 @@ const DISK_BYTES = 10 * 1024 ** 3;
 /** How long the Mac may take to be there: its start, and one try more. */
 const READY_MS = 240_000;
 const LOOK_MS = 2000;
-/** The guest ends a job at its time by itself. After this long nobody waits for that. */
-const LATE_MS = 60_000;
 /** So long the guest stays without a daemon while something runs in it: an update and a start after a crash. */
 export const HOLD_S = 600;
 /** What comes back of an output at once. */
@@ -98,11 +99,40 @@ const NOTHING_BEGAN: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   ...(['sandbox_unavailable', 'too_large', 'not_found'] as const),
 ]);
 const isRefused = (e: unknown): boolean => e instanceof XinuError && NOTHING_BEGAN.has(e.code);
+export const LOST_NOTICE = 'mac_job_lost';
+/** Only a local build or test, with no extra shell words, input, account or network. */
+const LOCAL_CHECKS = new Set([
+  'swift test',
+  'swift build',
+  'npm test',
+  'npm run build',
+  'pnpm test',
+  'pnpm build',
+  'cargo test',
+  'cargo build',
+  'go test ./...',
+  'go build ./...',
+  'make test',
+  'make build',
+  'pytest',
+  'python3 -m pytest',
+]);
+const shell = (command: string): string[] => ['/bin/bash', '--noprofile', '--norc', '-c', command];
+function retryable(a: WorkAsk): boolean {
+  return (
+    a.kind === 'command' &&
+    !a.hears &&
+    a.says === undefined &&
+    a.project.hosts.length === 0 &&
+    LOCAL_CHECKS.has(a.command) &&
+    JSON.stringify(a.argv) === JSON.stringify(shell(a.command))
+  );
+}
 
 /**
  * Programs in the account for work of the bot's own Mac (L60c). Each has a row that outlives this daemon: the next one
  * finds the job, lets its way out go on and hears its end. Nothing here ever turns to another machine, and what was lost
- * with that Mac is never begun again by itself.
+ * with that Mac needs the owner unless it is a local check that can start again once.
  */
 export class MacWork {
   readonly rows: WorkRows;
@@ -113,7 +143,10 @@ export class MacWork {
   #timer: { cancel(): void } | null = null;
   #unhold: (() => void) | null = null;
   /** The servers of plug-ins that run, by their job. They have no row, since each ends with this daemon. */
-  readonly #servers = new Map<string, { attempt: number; onLost: () => void }>();
+  readonly #servers = new Map<string, { attempt: number; folder: string; onLost: () => void }>();
+  readonly #starting = new Set<string>();
+  readonly #stopping = new Set<string>();
+  readonly #closing = new AbortController();
   /** The guest that was told to stay when this daemon ends. */
   #staysIn: number | null = null;
   #isClosed = false;
@@ -132,6 +165,7 @@ export class MacWork {
   }
   close(): void {
     this.#isClosed = true;
+    this.#closing.abort();
     this.#timer?.cancel();
     this.#unhold?.();
     for (const id of this.#waiting.keys()) this.#wake(id);
@@ -145,7 +179,8 @@ export class MacWork {
   async ready(space: string, g: Going, copyFirst = false): Promise<{ attempt: number; hasCopy: boolean }> {
     const { clock } = this.#p;
     const life = this.#p.life();
-    if (copyFirst && life.attempt?.isIdle === true && !life.attempt.hasCopy) {
+    const before = life.attempt;
+    if (copyFirst && before?.isIdle === true) {
       g.progress("Making a copy of the bot's Mac to go back to");
       await life.restart();
     }
@@ -153,7 +188,8 @@ export class MacWork {
     for (;;) {
       g.signal.throwIfAborted();
       const there = life.attempt;
-      if (life.state === 'awake' && there !== null) return { attempt: there.id, hasCopy: there.hasCopy };
+      if (life.state === 'awake' && there !== null)
+        return { attempt: there.id, hasCopy: there.hasCopy && (!copyFirst || there.id !== before?.id) };
       const answer = await life.start(space, copyFirst);
       // It is on its way down, and in a moment it can begin anew.
       if (!answer.ok && answer.code !== 'host_busy') throw new XinuError(answer.code, answer.why);
@@ -188,27 +224,36 @@ export class MacWork {
       );
     await this.#opens(attempt, a.project.id);
     g.signal.throwIfAborted();
-    return this.#begin(a, attempt);
+    return this.#begin(a, attempt, g.signal);
   }
   /** Before each start: whatever is not named here ends there, and its folder goes. */
   async #opens(attempt: number, folder: string): Promise<void> {
+    const projects = [
+      ...new Set([
+        folder,
+        ...[...this.#servers.values()].map((s) => s.folder),
+        ...this.rows.servers(),
+        ...this.rows.projects(),
+      ]),
+    ];
+    checkRoom(projects.length);
     const { closed } = await askGuest(this.#p.helper(), 'vm.work_begin', {
       attempt,
       jobs: [...this.rows.going().map((j) => j.id), ...this.#servers.keys()],
-      projects: [...new Set([folder, ...this.rows.servers(), ...this.rows.projects()])].slice(0, 500),
+      projects,
     });
     if (!closed)
       throw new XinuError(
         'sandbox_unavailable',
-        "the place for work in the bot's Mac is not closed as it should be, so nothing runs there",
+        "The place for work in the bot's Mac is not closed as it should be. Ask the owner to restart that Mac.",
       );
   }
 
   /** Starts a server of a plug-in. It ends with `end`, with its Mac, at a Pause and with this daemon. */
   async serve(a: ServerAsk, signal: AbortSignal): Promise<ServerJob> {
+    const { attempt } = await this.ready(a.space, { signal, progress: () => undefined }, a.isNew);
     const letGo = this.#p.life().hold();
     try {
-      const { attempt } = await this.ready(a.space, { signal, progress: () => undefined }, a.isNew);
       const mine = this.#line.then(() => this.#serves(a, attempt, signal));
       this.#line = mine.catch(() => undefined);
       return await mine;
@@ -223,7 +268,7 @@ export class MacWork {
     signal.throwIfAborted();
     const job = this.#p.newId('djb');
     const way = await this.#wayTo({ hosts: a.hosts, refused: a.refused });
-    this.#servers.set(job, { attempt, onLost: a.onLost });
+    this.#servers.set(job, { attempt, folder: a.folder, onLost: a.onLost });
     this.#holdMac();
     const end = async (): Promise<void> => {
       if (!this.#servers.delete(job)) return;
@@ -255,20 +300,25 @@ export class MacWork {
     };
   }
 
-  async #begin(a: WorkAsk, attempt: number): Promise<WorkJob> {
+  async #begin(a: WorkAsk, attempt: number, signal: AbortSignal): Promise<WorkJob> {
     const { clock, newId } = this.#p;
     const { project, says, hears = false } = a;
     const seconds = 60 * Math.min(MOST_MINUTES, Math.max(1, a.minutes ?? USUAL_MINUTES));
     const [id, at] = [newId('djb'), clock.now()];
     const way = await this.#wayFor(a);
+    if (signal.aborted && way !== null) this.#p.ways()?.revoke(way.id);
+    signal.throwIfAborted();
     this.rows.add({
       ...{ id, projectId: project.id, threadId: project.threadId, runId: a.runId, bot: project.bot },
       ...{ space: project.space, kind: a.kind, command: a.command, attempt, labels: project.labels },
       way: way === null ? null : { id: way.id, digest: way.digest },
+      canRetry: retryable(a),
       ...{ untilAt: at + seconds * 1000, createdAt: at },
     });
     if (way !== null) this.#ways.add(id);
     this.#holdMac();
+    this.#starting.add(id);
+    let began = false;
     try {
       await this.#send({
         ...{ attempt, job: id, project: project.id, argv: a.argv, seconds, diskBytes: DISK_BYTES },
@@ -276,10 +326,11 @@ export class MacWork {
         ...(says === undefined && !hears ? {} : { talks: true }),
         ...(a.agent === undefined ? {} : { agent: a.agent }),
       });
-      if (says !== undefined) await this.#say(attempt, id, says);
+      began = true;
     } catch (error) {
       // Nothing of it is there. Whatever else went wrong, the looks find out what became of it.
       if (isRefused(error)) {
+        this.#starting.delete(id);
         this.#revoke({ id, way });
         this.rows.drop(id);
         this.#rest();
@@ -287,7 +338,22 @@ export class MacWork {
       }
       this.#p.log().error('desk.work_start', error, { job: id });
     }
-    this.rows.runs(id);
+    try {
+      if (says !== undefined && this.#known(id).stopRequested === null) {
+        if (!began) throw new XinuError('outcome_unknown', 'The agent did not confirm its start.');
+        await this.#say(attempt, id, says);
+      }
+    } catch (error) {
+      this.#p.log().error('desk.work_input', error, { job: id });
+      this.rows.request(id, 'input_failed');
+    } finally {
+      this.#starting.delete(id);
+    }
+    const pending = this.#known(id).stopRequested;
+    if (pending !== null) await this.stop(id, pending);
+    else if (began) this.rows.runs(id);
+    const current = this.#known(id);
+    if (current.endedAt !== null) return current;
     // Only from here on it is worth a guest without a daemon.
     await this.#stays(attempt);
     this.#lookSoon(LOOK_MS);
@@ -306,7 +372,15 @@ export class MacWork {
       if (isRefused(error)) throw error;
       // The same job once more starts nothing twice.
       this.#p.log().info('desk.work_again', { job: p.job });
-      await askGuest(this.#p.helper(), 'vm.job_start', p);
+      try {
+        await askGuest(this.#p.helper(), 'vm.job_start', p);
+      } catch (second) {
+        this.#p.log().error('desk.work_unconfirmed', second, { job: p.job });
+        throw new XinuError(
+          'outcome_unknown',
+          'The start was not confirmed. Check the job before starting another.',
+        );
+      }
     }
   }
   /** One that hears reads this now. It is written down nowhere. */
@@ -357,17 +431,34 @@ export class MacWork {
     return askGuest(this.#p.helper(), 'vm.job_look', { attempt: j.attempt, job: j.id, from, most });
   }
 
-  /** Ends it with everything that it has begun. `isSilent`: whoever ended it knows. */
-  async stop(id: string, by: 'stopped' | 'paused' = 'stopped', isSilent = true): Promise<void> {
-    const j = this.rows.read(id);
+  /** Revoke access at once. A lost answer leaves a durable request for the next look. */
+  async stop(id: string, by: StopReason = 'stopped'): Promise<void> {
+    const j = this.rows.request(id, by);
     if (j === null || j.endedAt !== null) return;
-    this.#over(j, { state: 'over', endedBy: by, exitCode: null, left: [] }, isSilent);
-    if (this.#p.life().attempt?.id !== j.attempt) return;
+    this.#revoke(j);
+    if (this.#starting.has(id) || this.#stopping.has(id)) return;
+    this.#stopping.add(id);
     try {
-      await askGuest(this.#p.helper(), 'vm.job_end', { attempt: j.attempt, job: id });
-    } catch (error) {
-      // The next `vm.work_begin` does not name it, and that ends it as well.
-      this.#p.log().error('desk.work_end', error, { job: id });
+      const life = this.#p.life();
+      if (!life.isKnown) return;
+      if (life.attempt?.id === j.attempt) {
+        try {
+          if (life.state === 'resting' && !this.#p.isPaused()) {
+            await life.start(j.space);
+            return;
+          }
+          await askGuest(this.#p.helper(), 'vm.job_end', { attempt: j.attempt, job: id });
+        } catch (error) {
+          if (!(error instanceof XinuError && error.code === 'not_found')) {
+            this.#p.log().error('desk.work_end', error, { job: id });
+            return;
+          }
+        }
+      }
+      const endedBy = j.stopRequested ?? by;
+      this.#over(j, { state: 'over', endedBy, exitCode: null, left: [] }, endedBy === 'stopped');
+    } finally {
+      this.#stopping.delete(id);
     }
   }
   /** The owner stopped the run, or it was taken back. */
@@ -376,7 +467,7 @@ export class MacWork {
   }
   /** At a Pause the guest stands still or goes, and nothing in it goes on after that by itself (rule 47). */
   pauseAll(): void {
-    for (const j of this.rows.going()) void this.stop(j.id, 'paused', false);
+    for (const j of this.rows.going()) void this.stop(j.id, 'paused');
     for (const { onLost } of [...this.#servers.values()]) onLost();
   }
 
@@ -384,9 +475,19 @@ export class MacWork {
     const isWaitedFor = (this.#waiting.get(j.id)?.size ?? 0) > 0;
     this.#revoke(j);
     const ended = this.rows.end(j.id, e, this.#p.clock.now(), (t, now) => {
-      if (!isSilent && !isWaitedFor && findRun(t, now.runId) !== null)
-        this.#p.tell(t, now.runId, { kind: 'mac_job', jobId: now.id });
-      this.rows.told(t, now.id);
+      if (findRun(t, now.runId) === null) return;
+      if (now.state === 'lost') {
+        putNotice(t, {
+          code: LOST_NOTICE,
+          text: "The bot's Mac restarted before the job finished. Some changes may already be there. Start again asks the bot to check the project and resume the work.",
+          threadId: now.threadId,
+          runId: now.runId,
+          labels: now.labels,
+          actions: ['other'],
+          other: { label: 'Start again', about: now.id },
+        });
+      }
+      if (!isSilent && !isWaitedFor) this.#p.tell(t, now.runId, { kind: 'mac_job', jobId: now.id });
     });
     if (ended !== null) this.#wake(j.id);
     this.#rest();
@@ -413,23 +514,77 @@ export class MacWork {
     const life = this.#p.life();
     if (!life.isKnown) await life.begin();
     if (this.#isClosed || !life.isKnown) return;
-    for (const j of this.rows.going()) {
+    for (const { id } of this.rows.going()) {
       if (this.#isClosed) return;
-      const { attempt, state } = life;
-      if (attempt?.id !== j.attempt) this.#over(j, LOST);
-      else if (state === 'stopping' || this.#p.isPaused()) continue;
-      else {
-        await this.#stays(j.attempt);
-        await this.#goOn(j);
-        if (state === 'awake') await this.#lookAt(j);
-        // Adopted, or it had to stand still for others: whoever works in it wakes it again.
-        else if (state === 'resting') await life.start(j.space);
+      const j = this.rows.read(id);
+      if (!j || j.endedAt !== null || this.#starting.has(id)) continue;
+      try {
+        await this.#check(j);
+      } catch (error) {
+        this.#p.log().error('desk.work_look', error, { job: id });
       }
     }
   }
+  async #check(j: WorkJob): Promise<void> {
+    const life = this.#p.life();
+    if (j.stopRequested !== null) return this.stop(j.id, j.stopRequested);
+    if (this.#p.isPaused()) return this.stop(j.id, 'paused');
+    if (j.state === 'starting' && j.kind === 'agent') return this.stop(j.id, 'input_failed');
+    if (life.attempt?.id !== j.attempt) {
+      if (j.canRetry && LOCAL_CHECKS.has(j.command) && this.rows.project(j.projectId)?.hosts.length === 0) {
+        this.#startAgain(j);
+      } else this.#over(j, LOST);
+      return;
+    }
+    if (life.state === 'stopping') return;
+    await this.#stays(j.attempt);
+    await this.#goOn(j);
+    if (life.state === 'awake') await this.#lookAt(j);
+    else if (life.state === 'resting') await life.start(j.space);
+  }
+  #startAgain(j: WorkJob): void {
+    this.#starting.add(j.id);
+    const again = this.#line.then(async () => {
+      if (this.#isClosed || !this.rows.read(j.id)?.canRetry) return;
+      const { attempt } = await this.ready(j.space, {
+        signal: this.#closing.signal,
+        progress: () => undefined,
+      });
+      if (this.#isClosed || !this.rows.read(j.id)?.canRetry) return;
+      if (this.rows.project(j.projectId)?.hosts.length !== 0) return this.#over(j, LOST);
+      await this.#opens(attempt, j.projectId);
+      if (this.#isClosed || this.#p.isPaused() || !this.rows.retry(j.id, attempt)) return;
+      const seconds = Math.max(1, Math.min(MOST_MINUTES * 60, Math.floor((j.untilAt - j.createdAt) / 1000)));
+      await this.#send({
+        attempt,
+        job: j.id,
+        project: j.projectId,
+        argv: shell(j.command),
+        seconds,
+        diskBytes: DISK_BYTES,
+      });
+      if (this.#isClosed) return;
+      this.rows.runs(j.id);
+      await this.#stays(attempt);
+    });
+    this.#line = again
+      .catch((error: unknown) => {
+        if (this.#isClosed) return;
+        this.#p.log().error('desk.work_restart', error, { job: j.id });
+        const now = this.rows.read(j.id);
+        if (now && now.stopRequested === null && (now.attempt === j.attempt || isRefused(error)))
+          this.#over(now, LOST);
+      })
+      .finally(() => {
+        this.#starting.delete(j.id);
+        if (this.#isClosed) return;
+        const now = this.rows.read(j.id);
+        if (now?.stopRequested) void this.stop(j.id, now.stopRequested);
+      });
+  }
   async #lookAt(j: WorkJob): Promise<void> {
     const seen = await this.#seen(j, 0, 0);
-    if (this.#isClosed) return;
+    if (this.#isClosed || this.rows.read(j.id)?.stopRequested !== null) return;
     if (seen.state === 'gone') this.#over(j, LOST);
     else if (seen.state === 'over')
       this.#over(j, {
@@ -439,7 +594,7 @@ export class MacWork {
         left: seen.left ?? [],
       });
     else if (j.state === 'starting') this.rows.runs(j.id);
-    else if (this.#p.clock.now() > j.untilAt + LATE_MS) await this.stop(j.id, 'stopped', false);
+    // Only the guest measures active seconds. An owner takeover stops that clock.
   }
 
   // -- Its way out, and the Mac around it
@@ -458,6 +613,10 @@ export class MacWork {
     const project = j.way === null || this.#ways.has(j.id) ? null : this.rows.project(j.projectId);
     if (j.way === null || project === null) return;
     await this.#p.ways()?.keepWork({ runId: j.runId, hosts: project.hosts, kept: j.way });
+    if (this.rows.read(j.id)?.stopRequested !== null) {
+      this.#revoke(j);
+      return;
+    }
     this.#ways.add(j.id);
   }
   #revoke(j: { id: string; way: Pick<WorkWay, 'id'> | null }): void {

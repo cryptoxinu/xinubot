@@ -389,13 +389,13 @@ private final class JobsLab: Sendable {
     _ = await lab.begin()
     try await lab.start("i=0; while :; do i=$((i+1)); echo $i; sleep 0.05; done")
     await lab.writes("3\n")
-    await lab.jobs.freeze(true)
+    #expect(await lab.jobs.freeze(true))
     try await Task.sleep(for: .milliseconds(200))
     let still = await lab.look().seen.bytes
     try await Task.sleep(for: .seconds(1))
     #expect(await lab.look().seen.bytes == still)
     await #expect(throws: DeskFault.owner) { try await lab.start(2, "true") }
-    await lab.jobs.freeze(false)
+    #expect(await lab.jobs.freeze(false))
     while await lab.look().seen.bytes == still, !Task.isCancelled {
       try? await Task.sleep(for: .milliseconds(20))
     }

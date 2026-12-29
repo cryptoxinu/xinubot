@@ -400,6 +400,15 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     #expect(await ask(.freeze(gen: 2, isFrozen: false)) == .done)
     await lab.eventually { work.asked.last == .work(.freeze(false)) }
     #expect(await ask(.work(begin)) == .says(ready))
+    work.says = { $0 == .work(.freeze(true)) ? .refused(.failed) : .done }
+    #expect(await ask(.freeze(gen: 3, isFrozen: true)) == .refused(.failed))
+    work.says = { _ in .done }
+    #expect(await ask(.freeze(gen: 4, isFrozen: true)) == .done)
+    work.says = { $0 == .work(.freeze(false)) ? .refused(.failed) : .done }
+    #expect(await ask(.freeze(gen: 5, isFrozen: false)) == .refused(.failed))
+    #expect(await ask(.work(begin)) == .refused(.owner))
+    work.says = { _ in .done }
+    #expect(await ask(.freeze(gen: 6, isFrozen: false)) == .done)
   }
 
   @Test func inTheQuietHourItIsAwakeWithoutAWayOut() async throws {

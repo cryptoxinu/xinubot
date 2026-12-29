@@ -75,8 +75,11 @@ public final class WorkHelper: Sendable {
     case .look(let job, let from, let most):
       return .work(.seen(await jobs.look(job, from: from, most: most)))
     case .say(let job, let data, let isLast): try await jobs.say(job, data, isLast: isLast)
-    case .end(let job): await jobs.end(job, .stopped)
-    case .freeze(let isFrozen): await jobs.freeze(isFrozen)
+    case .end(let job):
+      await jobs.end(job, .stopped)
+      guard await jobs.look(job, from: 0, most: 0).state != .running else { throw .conflict }
+    case .freeze(let isFrozen):
+      guard await jobs.freeze(isFrozen) else { throw .failed }
     case .files(let project):
       guard WorkId.isProject(project) else { throw .invalid }
       return .files(try place.files(of: project))
@@ -138,16 +141,18 @@ public final class WorkProgram: WorkDoor {
   public var shown: String? { state.withLock { $0.shown } }
 
   public func show(_ value: String) {
-    let input = state.withLock { state in
+    let (first, input) = state.withLock { state in
+      let first = state.wanted == nil
       state.wanted = value
       if state.shown != value { state.shown = nil }
-      return state.input
+      return (first, state.input)
     }
+    if first { Thread.detachNewThread { [self] in stand() } }
     if let input { _ = Wire.send(Data("\(value)\n".utf8), to: input.fileDescriptor) }
   }
 
   /// It blocks the thread it runs on, for as long as the guest is on.
-  public func stand() {
+  private func stand() {
     while true {
       if WorkAccount.made() != nil { once() }
       Thread.sleep(forTimeInterval: Self.again)

@@ -15,11 +15,13 @@ import MacCore
   private let clock: any HostClock
   private var value: String?
   private var isFrozen = false
+  private var changing = false
+  private var settled = true
   private var files: [Int: InsideLine] = [:]
   private var asked: [UUID: InsideLine] = [:]
   /// A connection that was begun before one of these is not used after it.
   private var turns = 0
-  private var telling: Task<Void, Never>?
+  private var telling: Task<DeskAnswer, Never>?
 
   init(machine: any GuestMachine, clock: any HostClock) {
     self.machine = machine
@@ -32,26 +34,53 @@ import MacCore
     drop()
     self.value = value
     // Whoever is new there has not heard it yet, and one that rested may have missed the last word.
-    tell()
+    if value != nil && !changing {
+      settled = false
+      let sync = tell(isFrozen)
+      let turn = turns
+      Task {
+        let answer = await sync.value
+        if turn == turns && !changing { settled = answer == .done }
+      }
+    }
   }
 
   /// The processors are about to stand still, or the guest ends. The programs in it stay as they are.
   func rest() { trust(nil) }
 
   /// The owner has control, or gives it back.
-  func freeze(_ isFrozen: Bool) {
-    guard isFrozen != self.isFrozen else { return }
-    self.isFrozen = isFrozen
-    if isFrozen { dropFiles() }
-    tell()
+  func freeze(_ frozen: Bool, required: Bool) async -> DeskAnswer {
+    let previous = isFrozen
+    changing = true
+    defer { changing = false }
+    dropFiles()
+    if value == nil && !required {
+      isFrozen = frozen
+      settled = true
+      return .done
+    }
+    let answer = await tell(frozen).value
+    if answer == .done {
+      isFrozen = frozen
+      settled = true
+    } else {
+      // The request may have arrived even when its answer did not. Keep the gate closed until settled.
+      let back = tell(previous)
+      settled = await back.value == .done
+    }
+    return answer
   }
 
   /// One after the other, and each says how it is by then.
-  private func tell() {
-    telling = Task { [before = telling] in
-      await before?.value
-      if value != nil { _ = await ask(.freeze(isFrozen)) }
+  private func tell(_ frozen: Bool) -> Task<DeskAnswer, Never> {
+    let task = Task<DeskAnswer, Never> { [before = telling] in
+      _ = await before?.value
+      let answer = await ask(.freeze(frozen))
+      if case .refused = answer { return answer }
+      return answer == .done ? .done : .refused(.failed)
     }
+    telling = task
+    return task
   }
 
   func take(_ ask: DeskAsk, _ done: @escaping @MainActor (DeskAnswer) -> Void) {
@@ -60,7 +89,7 @@ import MacCore
       // To look and to end goes at any time.
       switch ask {
       case .begin, .start, .say, .open, .lay:
-        guard !isFrozen else { return done(.refused(.owner)) }
+        guard !isFrozen, !changing else { return done(.refused(.owner)) }
       default: break
       }
       Task { done(await self.ask(ask)) }
@@ -81,11 +110,19 @@ import MacCore
       asked[id] = nil
       line.close(.conflict)
     }
+    switch ask {
+    case .begin, .start, .say, .open, .lay:
+      if !settled, let telling {
+        guard await telling.value == .done else { return .refused(.failed) }
+      }
+      guard !isFrozen, !changing else { return .refused(.owner) }
+    default: break
+    }
     return Self.answer(await line.ask(.work(ask), within: seconds(until: until)))
   }
 
   private func file(_ number: Int, _ ask: InsideAsk) async -> DeskAnswer {
-    guard !isFrozen else { return .refused(.owner) }
+    guard !isFrozen, !changing else { return .refused(.owner) }
     let line: InsideLine
     switch ask {
     case .work(.open), .work(.lay):
@@ -93,7 +130,12 @@ import MacCore
       guard files[number] == nil, files.count < Self.mostFiles else { return .refused(.conflict) }
       let made = await connect(until: clock.millis() + Int(Self.within * 1000))
       guard let made else { return .refused(.unsupported) }
-      guard turn == turns, files[number] == nil, files.count < Self.mostFiles, !isFrozen else {
+      if !settled, let telling, await telling.value != .done {
+        made.close(.conflict)
+        return .refused(.failed)
+      }
+      guard turn == turns, files[number] == nil, files.count < Self.mostFiles, !isFrozen, !changing
+      else {
         made.close(.conflict)
         return .refused(.conflict)
       }

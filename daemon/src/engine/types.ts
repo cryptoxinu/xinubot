@@ -481,7 +481,7 @@ export type InputEvent =
   /** A task that this run or one before it in the thread handed on has ended. */
   | { kind: 'task'; taskId: string }
   /** Something that a run of this thread had left running in the bot's own Mac has ended (L60c). */
-  | { kind: 'mac_job'; jobId: string }
+  | { kind: 'mac_job'; jobId: string; restart?: true }
   /** A word of the run above to its child. */
   | { kind: 'peer'; messageId: string }
   | { kind: 'decision'; actionId: string; result: string }
