@@ -12,6 +12,7 @@ protocol PickerHost: AnyObject, Sendable {
   var canApprove: Bool { get }
   func modelPicker(_ query: ModelPickerQuery) async throws -> ModelPickerAnswer
   func modelDoors() async throws -> ModelDoorsAnswer
+  func modelLeaves() async throws -> ModelLeavesAnswer
   func policy() async throws -> PolicyNow
   func botNames() async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue

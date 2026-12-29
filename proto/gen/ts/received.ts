@@ -5996,7 +5996,6 @@ export interface ModelLeave {
 /** A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now. */
 export interface ModelLeavePlan {
   account: AccountId;
-  name: string;
   label: string;
   says: string;
   next?: string;

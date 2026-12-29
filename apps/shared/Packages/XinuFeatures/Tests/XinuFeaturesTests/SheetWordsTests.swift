@@ -118,6 +118,27 @@ import XinuProtocol
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 
+  @Test func thePillsOfAPlanThatWorkMayUse() {
+    let leave = { (work: PlanLeaveWork, turns: Int) in
+      OwnerBody.planLeave(
+        OwnerPlanLeave(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", account: "acc_1", work: work,
+          turnsPerDay: turns))
+    }
+    let all = leave(.all(PlanLeaveAll()), 20)
+    #expect(
+      OwnerWords.title(all, of: "Claude plan") == "Let work in the background use Claude plan")
+    #expect(OwnerWords.act(all) == "Allow 20 times a day")
+    #expect(
+      OwnerWords.fields(all).map(\.name) == ["What may use it", "Each day", "After that", "Until"])
+    #expect(OwnerWords.technical(all).map(\.value) == ["acc_1"])
+    let one = leave(.automation(PlanLeaveRoutine(bot: "mara", slug: "morning-brief")), 1)
+    #expect(OwnerWords.title(one, of: "Claude plan") == "Let “Morning brief” use Claude plan")
+    #expect(OwnerWords.act(one) == "Allow once a day")
+    #expect(OwnerWords.fields(one).first?.value == "Only the routine “Morning brief”")
+    #expect(OwnerWords.technical(one).map(\.value) == ["acc_1", "morning-brief"])
+  }
+
   @Test func thePillsOfAnExport() {
     let export = { (recovery: String?) in
       OwnerBody.export(

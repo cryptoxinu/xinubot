@@ -1351,6 +1351,7 @@ public final class Workspace {
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .planLeave: ("PUT /models/leaves", [:])
     case .export(let export):
       (
         "POST /exports",

@@ -9762,16 +9762,14 @@ public struct ModelLeave: Codable, Sendable, Equatable {
 /// A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now.
 public struct ModelLeavePlan: Codable, Sendable, Equatable {
   public var account: AccountId
-  public var name: String
   public var label: String
   public var says: String
   public var next: String?
   public var not: String?
   public var leaves: [ModelLeave]
 
-  public init(account: AccountId, name: String, label: String, says: String, next: String? = nil, not: String? = nil, leaves: [ModelLeave]) {
+  public init(account: AccountId, label: String, says: String, next: String? = nil, not: String? = nil, leaves: [ModelLeave]) {
     self.account = account
-    self.name = name
     self.label = label
     self.says = says
     self.next = next

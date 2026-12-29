@@ -118,6 +118,8 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// The plans that are signed in, with what may use them unasked.
+    public var leaves = ModelLeavesAnswer(plans: [], routines: [], suggested: 20, newDayAt: 0)
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
@@ -923,6 +925,8 @@
       if !words.isEmpty, let answer = try answerPlugIns(method, words, fields) { return answer }
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
+      case (_, "models", 2...) where words[1] == "leaves":
+        return try answerLeaves(method, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)

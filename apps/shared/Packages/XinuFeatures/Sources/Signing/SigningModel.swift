@@ -406,6 +406,7 @@ final class SigningModel {
       if let change, NewBotText.begins(change) { break }
       show(.owner(body, change: change))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
+    case .planLeave(let leave, _): show(.owner(.planLeave(leave), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
@@ -526,6 +527,7 @@ final class SigningModel {
       let card = change(of: body)
       await showOwner(body, change: card?.diff, blob: card?.diffBlob)
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
+    case .planLeave(let leave, _): show(.owner(.planLeave(leave), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .errand(let errand): show(.errand(errand))
@@ -732,9 +734,12 @@ final class SigningModel {
     return !wasLive
   }
 
-  /// Whose things a deletion is about, as the owner saw it on the page before.
+  /// Whose things a deletion is about, or which plan work may use, as the owner saw it on the page before.
   var account: String? {
-    if case .purge(_, let name) = item.request { name } else { nil }
+    switch item.request {
+    case .purge(_, let name), .planLeave(_, let name): name
+    default: nil
+    }
   }
 
   /// The word beside the pill that leaves the sheet, whose question goes on waiting. With nothing that waits it is only

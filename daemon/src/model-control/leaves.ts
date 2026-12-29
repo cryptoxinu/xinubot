@@ -84,15 +84,10 @@ export function mountLeaveRoutes(p: LeaveParts): void {
           : !p.isPlanOnly(x.runtime, x.id)
             ? 'First say at this sign-in that its paid extra use is off'
             : undefined;
-      const { runtime } = x;
-      const vendor = p
-        .facts()
-        .vendors()
-        .find((v) => v.plans?.includes(runtime));
       const next = nextAfter(r, x.id, standing);
       return [
         {
-          ...{ account: x.id, name: vendor?.name ?? x.label, label: x.label, says: door.unasked },
+          ...{ account: x.id, label: x.label, says: door.unasked },
           ...(next === undefined ? {} : { next }),
           ...(not === undefined ? {} : { not }),
           leaves: own.map(({ work, turnsPerDay, usedToday }) => {
