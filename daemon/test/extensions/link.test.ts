@@ -9,6 +9,7 @@ import { turnOn } from '../support/choice.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { gitIn } from '../support/real-git.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { serveGit } from './git-web.ts';
 import {
@@ -318,6 +319,27 @@ const sheets = async (d: WholeDaemon): Promise<{ id: string; diff: string }[]> =
 const declines = async (d: WholeDaemon, id = ''): Promise<void> => {
   await d.phone.change('POST', `/proposals/${id}/resolve`, { decision: 'reject' });
 };
+
+test('link.named: the owner can still name a link after the bot read private and outside text', async (t) => {
+  const web = await startFixtureWeb(t);
+  const { dir, save } = repository(t, web);
+  put(dir, TWO);
+  save();
+  const { d } = await lab(t, [asks({ link: AT }), says('It waits for you.')], { web });
+  const thread = await d.thread();
+  const labels = { ...NO_LABELS, untrusted: true, private: true, privateSources: ['mail:box'] };
+  d.store.tx((tx) => d.host.port('labels').add(tx, thread, labels, ''));
+  assert.equal(await d.ask(thread, `Add ${URL_OF_IT} please`), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual(everAsked(d), [{ state: 'open', card: thread }]);
+  const [one] = await sheets(d);
+  assert.match(await accept(d, one?.id), /\nYou named this link\.\n/);
+  assert.deepEqual(
+    (await shown(d)).map((p) => p.state),
+    ['installed'],
+  );
+  assert.deepEqual(await skillsOn(d), []);
+  d.script.check();
+});
 
 test('link.yes: whatever words the owner has for it, one sheet comes, and nothing is installed without it', async (t) => {
   const web = await startFixtureWeb(t);
