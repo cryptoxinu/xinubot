@@ -146,7 +146,7 @@ struct AttemptsPage: View {
     } catch is CancellationError {} catch { problem = Words.problem(error) }
   }
 
-  private func act(_ name: String, _ work: @escaping () async throws -> Void) {
+  private func act(_ name: String, _ work: @escaping @MainActor () async throws -> Void) {
     guard busy == nil else { return }
     busy = name
     Task {
