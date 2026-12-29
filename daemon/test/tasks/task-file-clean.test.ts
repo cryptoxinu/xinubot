@@ -133,6 +133,22 @@ test('task-file-clean: steps and named inputs go, nothing of the owner does, and
   d.script.check();
 });
 
+test('task-file-clean: a generated Place 1 is not the owner’s private choice of 1', async (t) => {
+  const pick = admin('export', { bot: 'primary', task: 'van-hire' });
+  const task: TaskJson = {
+    ...TASK,
+    sources: [{ id: 'canary-id', label: 'Van service', route: 'by_hand' }],
+    inputs: [{ name: 'size', type: 'choice', required: false, choices: ['1', '2'] }],
+  };
+  const { d, thread } = await day(t, [pick, says('Here it is.'), pick, says('It stays.')], task);
+  await d.ask(thread, 'Save it for a friend.');
+  assert.equal(cardsOf(d, 'file').length, 1);
+  keep(d, { ...task, steps: [{ n: 1, text: 'Pick size 1', from: [span] }] });
+  await d.ask(thread, 'Save it for a friend.');
+  assert.equal(cardsOf(d, 'file').length, 1);
+  assert.match(d.script.seen.at(-1)?.blocks.at(-1)?.body ?? '', /a value of yours/);
+});
+
 test('task-file-clean: a step that holds what the owner said of themselves, or how somebody is reached, makes no file', async (t) => {
   const step = (text: string): TaskJson => ({ ...TASK, steps: [{ n: 1, text, from: [span] }] });
   const all: [string, RegExp][] = [

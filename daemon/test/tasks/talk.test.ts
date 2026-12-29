@@ -2,7 +2,7 @@ import { available } from '../../src/tasks/pick/available.ts';
 import { askedByName } from '../../src/tasks/pick/runs.ts';
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject, MessageBlock } from '@xinu/proto';
+import type { JsonObject, MessageBlock, TaskNote, TaskChangeAnswer } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import {
@@ -201,13 +201,13 @@ test('loosen-in-tainted: the owner can remove a named rule after reading a page'
   assert.equal(rules(), 0);
   assert.equal(d.question(thread), null);
 
-  // To add something takes nothing away, so what code is sure of needs no tap. What the model reads into it does.
+  // Both ways of recognizing a clear correction have the same effect.
   await tell('Change Rental car: never take a diesel.');
   assert.equal(rules(), 1);
   assert.equal(d.question(thread), null);
   await tell('In the rental car, never take a van.');
-  assert.equal(rules(), 1);
-  assert.match(d.question(thread)?.prompt ?? '', /^Shall I keep this/);
+  assert.equal(rules(), 2);
+  assert.equal(d.question(thread), null);
 });
 
 test('a task is changed in the words of a person, wherever they name it', async (t) => {
@@ -339,4 +339,47 @@ test('all my bots can do this moves the task once and keeps the space it came fr
   });
   await tell('/rental-car');
   assert.equal(d.rows('SELECT id FROM task_runs').length, 1);
+});
+
+test('an unrelated answer does not let this share an older private task', async (t) => {
+  const { d, tell } = await talk(t);
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  const before = d.task('rental-car');
+  assert.ok(before);
+  await tell('What is the capital of Peru?');
+  assert.match(await tell('All my bots can do this.'), /Which task/);
+  assert.deepEqual(d.task('rental-car'), before);
+  assert.equal(d.file('skills/rental-car/task.json'), null);
+});
+
+test('a shared task keeps edits, line removal and Undo in its shared folder', async (t) => {
+  const { d, tell } = await talk(t);
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  const before = d.task('rental-car');
+  assert.ok(before);
+  await tell('All my bots can do this.');
+  const path = 'skills/rental-car/task.json';
+  const route = '/tasks/primary/' + before.id;
+  const moved = (await d.phone.call('GET', route)) as unknown as TaskNote;
+  await tell('Change Rental car: never take a diesel.');
+  const edited = d.file(path);
+  assert.match(edited ?? '', /diesel/);
+  const note = (await d.phone.call('GET', route)) as unknown as TaskNote;
+  const line = note.lines.find((l) => l.text.includes('Hertz'));
+  assert.ok(line);
+  const less = (await d.phone.change(
+    'DELETE',
+    route + '/lines/' + encodeURIComponent(line.id),
+    {},
+  )) as unknown as TaskChangeAnswer;
+  assert.equal(less.gone, false);
+  assert.doesNotMatch(d.file(path) ?? '', /"label": "Hertz"/);
+  await d.phone.change('POST', route + '/undo', { version: less.version });
+  assert.equal(d.file(path), edited);
+  assert.equal(d.file('bots/primary/' + path), null);
+  await d.phone.change('POST', route + '/undo', { version: note.version });
+  assert.deepEqual(JSON.parse(d.file(path) ?? 'null'), before);
+  await d.phone.change('POST', route + '/undo', { version: moved.version });
+  assert.equal(d.file(path), null);
+  assert.deepEqual(d.task('rental-car'), before);
 });

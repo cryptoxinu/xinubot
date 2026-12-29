@@ -107,7 +107,7 @@ function callsOf(p: OfferParts, r: Reader, runId: string): string | null {
 
 const WHAT: Readonly<Record<Better, string>> = {
   system:
-    'Its last ten runs made the same reads in order. I can build a system to do these checks without a model.',
+    'Its last ten runs made the same reads in order. I can build a system to do these checks without a model. Convert will test it and put it to work if the checks pass.',
   check:
     'Of its last ten runs, at least eight found nothing to do. A check in code can look first, so that a model runs only when there is something.',
   code: 'Its last ten runs made the same calls in the same order. This can run as code, without a model.',
@@ -144,7 +144,7 @@ export function lapseOffers(t: Tx, id: AutomationId, proposals: Proposals): void
 
 const ASKS: Readonly<Record<Better, string>> = {
   system:
-    'Build a system for the reads of this taught task. Test it with system.try, then show me the proposal before turning it on.',
+    'Build a system for the reads of this taught task. Test it with system.try. If it works, turn it on with system.propose.',
   check:
     'Put a check in code before its prompt, so that a model runs only when there is something to do. Try the check first.',
   code: 'Write its work as a script, with no model. Try the script first.',
@@ -172,7 +172,7 @@ export function convert(t: Tx, p: Proposal, deviceId: string): { taken: Taken; t
   return { taken: {}, threadId };
 }
 
-/** Full access covers a trial. Putting the system to work still needs the owner's signature. */
+/** Full access covers a trial. An unattended suggestion is no order to put it to work. */
 function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string): void {
   const threadId = threadFor(p, t, s, a);
   const runId = p.newId('run');

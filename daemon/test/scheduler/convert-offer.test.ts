@@ -153,5 +153,18 @@ for (const full of [false, true])
       assert.deepEqual([offersOfTask().length, trials().length], [0, 0]);
       await days(lab, 3, () => runOf(lab, LIST, TELL));
       assert.deepEqual([offersOfTask().length, trials().length], full ? [0, 1] : [1, 0]);
+      if (full) {
+        assert.match(String(trials()[0]?.['blocks']), /Do not turn it on/);
+        return;
+      }
+      const queue = lab.b.port('proposals') as ProposalQueue;
+      const offer = lab.b.read((r) => queue.find(r, String(offersOfTask()[0]?.body['proposalId'])));
+      assert.ok(offer);
+      lab.b.tx((tx) => lab.b.port('automationApplier').accept(tx, offer, { deviceId: lab.b.phone.deviceId }));
+      await rest();
+      const words = lab.b.read((r) =>
+        r.prepare("SELECT blocks FROM messages WHERE source='owner' ORDER BY n DESC LIMIT 1").get([]),
+      );
+      assert.match(String(words?.['blocks']), /system\.try.*system\.propose/);
     },
   );

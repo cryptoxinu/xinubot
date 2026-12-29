@@ -1,4 +1,4 @@
-import { available, pathOfTask } from '../pick/available.ts';
+import { available } from '../pick/available.ts';
 import type { Tx } from '../../store/index.ts';
 import { XinuError } from '../../errors.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
@@ -77,13 +77,9 @@ export const routinesModule = (): DaemonModule => {
             : startTask(t, {
                 ...{ id: newId('trn'), at: h.clock.now(), view: available(t, p.home()), bot: run.bot },
                 ...{ task: a.task.name, threadId: run.threadId, runId: run.id },
-                asItWas: {
-                  task: found.task,
-                  version:
-                    found.asItWas ??
-                    p.home().lastChange(t, pathOfTask(p.home().view(t), run.bot, a.task.name))?.changeId ??
-                    '',
-                },
+                ...(found.asItWas === undefined
+                  ? {}
+                  : { asItWas: { task: found.task, version: found.asItWas } }),
               });
         if (found === null || row === null)
           throw new XinuError('not_found', 'this bot has no such task', { field: 'task' });

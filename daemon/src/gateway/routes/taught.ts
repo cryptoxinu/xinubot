@@ -15,7 +15,8 @@ import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import { listOf, noteOf } from '../../tasks/sheet.ts';
-import { taskOf } from '../../tasks/teach/files.ts';
+import { available } from '../../tasks/pick/available.ts';
+import { spaceOf, taskOf } from '../../tasks/teach/files.ts';
 import type { Keep } from '../../tasks/teach/keep.ts';
 import { saved } from '../../tasks/teach/teacher.ts';
 import { ownMessage } from './vault.ts';
@@ -39,10 +40,19 @@ export function mountTaught(o: TaughtRoutes): void {
     return found;
   };
   /** The id of a task of this bot that was there once: what is removed can still be taken back. */
+  const present = (t: Tx, bot: string, id: string): boolean => {
+    const allowed = spaces(t, bot);
+    const view = available(t, o.home());
+    const task = taskOf(view, bot, id);
+    if (task === null) return false;
+    const space = spaceOf(view, bot, task.name);
+    if (space === null || !allowed.includes(space)) throw new XinuError('not_found', 'there is no such task');
+    return true;
+  };
   const at = (t: Tx, p: Record<string, string>): { bot: string; name: string } => {
     const [bot, name] = [p['bot'] ?? '', p['name'] ?? ''];
-    spaces(t, bot);
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new XinuError('not_found', 'there is no such task');
+    present(t, bot, name);
     return { bot, name };
   };
   const done = (
@@ -53,7 +63,7 @@ export function mountTaught(o: TaughtRoutes): void {
     change: 'changed' | 'undone' | 'removed',
   ) => {
     saved(t, { bot }, { type: 'receipt', change, version: info.changeId, task: name, lines: [] });
-    const gone = taskOf(o.home().view(t), bot, name) === null;
+    const gone = !present(t, bot, name);
     return ok<TaskChangeAnswer>({ version: info.changeId, gone });
   };
 

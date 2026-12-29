@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Automation, Watch } from '../../src/scheduler/automation.ts';
 import type { TaskJson } from '../../src/tasks/schema/types.ts';
+import { revise } from '../../src/tasks/pick/runs.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
@@ -354,6 +355,48 @@ test('a task that does not fit its routine any more: the last version goes on, a
     /task/,
     'the owner has removed what it does, and still sees the list',
   );
+});
+
+test('an ordinary routine follows a correction while the model is working', async (t) => {
+  const y = await day(t);
+  const sources: TaskJson['sources'] = [
+    { id: 's1', label: 'the grain shop', route: 'browser', origin: 'https://example.com' },
+  ];
+  y.teach(task({ sources }));
+  await y.app.on(
+    ofTask('look', undefined, {
+      budget: { perRunMicro: 50_000, perDayMicro: 250_000 },
+      tools: ['web_fetch', 'skill.load'],
+    }),
+  );
+  const previous = y.d.script.script.answer;
+  let changed = false;
+  y.d.script.script.answer = (seen) => {
+    if (!changed && JSON.stringify(seen).includes('Look at the prices')) {
+      changed = true;
+      const next = task({ sources, steps: [{ n: 1, text: 'Compare only rye', source: 's1', from: [span] }] });
+      y.teach(next);
+      y.d.store.tx((tx) => {
+        const version = y.d.host
+          .port('homeRepo')
+          .lastChange(tx, 'bots/primary/skills/grain/task.json')?.changeId;
+        assert.ok(version);
+        revise(tx, { bot: 'primary', task: next.id, version });
+      });
+    }
+    return previous?.(seen);
+  };
+  y.d.script.add(
+    calls({
+      name: 'tool_call',
+      args: { op: 'call', name: 'skill', operation: 'load', args: { name: 'grain' } },
+    }),
+    says('Nothing to tell.'),
+  );
+  await y.fires('look');
+  assert.equal(changed, true);
+  assert.equal(y.d.rows('SELECT rev FROM task_runs ORDER BY rowid DESC LIMIT 1')[0]?.['rev'], 2);
+  assert.match(JSON.stringify(y.d.script.seen.at(-1)), /Compare only rye/);
 });
 
 test('a run of a model goes by the task as it was when its routine does', async (t) => {

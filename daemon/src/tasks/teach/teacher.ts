@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
-import { TALK } from '../route/cues.ts';
+import { ASKING, METHOD, STANDING, STARTS_DO, TALK, TASTE } from '../route/cues.ts';
 import {
   ADDRESS,
   addressedTo,
@@ -168,7 +168,7 @@ export class Teacher {
    */
   async #written(w: Where, said: readonly Said[], all: readonly Placed[], signal: AbortSignal) {
     const tasks = all.filter((s) => s.home === 'task' && s.act === undefined);
-    const making = this.#p.store().readTx((r) => tasks.filter((s) => !isAskedFirst(r, w, s)));
+    const making = tasks.filter((s) => !isAskedFirst(w, s));
     if (making.length === 0) return new Map<Placed, Proposal | null>();
     const names = await this.#p.names(w.bot, w.space);
     const found = await Promise.all(
@@ -402,7 +402,7 @@ export class Teacher {
       if (!OURS.has(s.home) || s.setting === true) continue;
       if (done.some((d) => d.start < s.end && s.start < d.end)) continue;
       // What code doubts counts when the reading of the memory pass says so too: it has read the same words. It never
-      // takes anything away so. Where text from outside was read, `carryOut` asks the owner first (R-529, R-709).
+      // takes anything away so. Only a doubt about the words warrants a question (R-709).
       const mayAgree = s.act === undefined && s.mayBeText !== true;
       const agreed =
         mayAgree &&
@@ -655,8 +655,26 @@ function meantIn(
     as === undefined ||
     (x.home === HOME_OF[as].home && x.act === HOME_OF[as].act) ||
     (x.act !== undefined && x.act === HOME_OF[as].act);
-  // A page can talk a model into this call. It passes no words but the owner's own (SEC-362), and where text from outside
-  // was read, all that code is not sure of is a question to them before anything is kept (R-529, R-709: `carryOut`).
+  // The tool supplies no words of its own. A request for this answer or a single
+  // errand can be mistaken for a standing instruction in any conversation.
+  const clarify = (x: Placed): Placed => {
+    if (x.sure || x.act !== undefined) return x;
+    const words = bare(s.words.slice(x.start, x.end));
+    if (
+      STANDING.test(words) ||
+      ASKING.test(words) ||
+      METHOD.test(words) ||
+      /\b(?:any ?more|no longer|when i|whenever)\b/u.test(words)
+    )
+      return x;
+    const once =
+      /\b(?:the|this|that) (?:answer|reply|response)\b/u.test(words) ||
+      (x.home === 'task' &&
+        ours.length === 0 &&
+        (STARTS_DO.test(words) || mayTakeBack(words) || /^call\b/u.test(words))) ||
+      (x.home === 'bot_rule' && TASTE.test(words) && !/\b(?:you|your)\b/u.test(words));
+    return once ? { ...x, asks: true } : x;
+  };
   const read = (x: Placed): Placed => {
     if (x.sure) return x;
     if (as === undefined) {
@@ -679,7 +697,7 @@ function meantIn(
       ...(of === undefined ? {} : { task: of }),
     };
   };
-  if (ours.length > 0) return ours.map(read);
+  if (ours.length > 0) return ours.map(read).map(clarify);
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
   // "Change Rental car:" says which task is meant, and is no word of its rule. An undo may be found by that name.
@@ -692,10 +710,12 @@ function meantIn(
   if (all.some((x) => x.start > first.start && x.end < last.end && !free.includes(x)))
     throw new XinuError('invalid_argument', 'say in "sentence" which sentence of that message teaches');
   return [
-    read({
-      ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
-      ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
-    }),
+    clarify(
+      read({
+        ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
+        ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
+      }),
+    ),
   ];
 }
 

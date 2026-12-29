@@ -32,6 +32,7 @@ export function personalIn(
   r: Reader,
   o: { redactor: Pick<Redactor, 'redactJson'>; space: string },
   file: Json,
+  ownerText?: readonly string[],
 ): 'secret' | 'memory' | 'address' | null {
   const texts = stringsIn(file);
   if (texts.some((x) => x.search(STAND_INS) >= 0)) return 'secret';
@@ -41,7 +42,7 @@ export function personalIn(
     .all([o.space])
     .flatMap((x) => [String(x['value']), String(x['subject'])])
     .filter((x) => x !== 'owner' && wordsOnly(x).length >= LEAST_CHARS);
-  const all = texts.map((x) => x.toLowerCase()).join('\n');
+  const all = (ownerText ?? texts).map((x) => x.toLowerCase()).join('\n');
   if (said.some((x) => holds(all, x.toLowerCase()))) return 'memory';
   return texts.some((x) => REACHES.test(x)) ? 'address' : null;
 }
@@ -59,6 +60,38 @@ function valuesOf(task: TaskJson): string[] {
     // "4711 EUR" is told by its figure alone as well.
     ...limits.flatMap((v) => [v, ...(v.match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? [])]),
   ].filter((v) => v.trim() !== '');
+}
+/** Free text that survives export. Generated numbering, labels and rule templates aren't owner values. */
+function retainedWords(task: TaskJson): string[] {
+  const checks = task.rules.flatMap(({ check }): string[] => {
+    if (!check) return [];
+    if ('origin' in check) return [check.origin];
+    if ('origins' in check) return check.origins;
+    if ('field' in check) return [check.field];
+    return check.kind === 'order' ? check.by.map((b) => b.field) : [];
+  });
+  const learned = (task.learned ?? []).flatMap(({ host, steps }) => [
+    host,
+    ...steps.flatMap((step) =>
+      Object.entries(step).flatMap(([key, value]) => {
+        if (key === 'do') return [];
+        if (typeof value === 'string') return [value];
+        return key === 'cells' && step.do === 'read'
+          ? Object.entries(step.cells).flatMap(([name, cell]) => [name, cell.role, cell.label])
+          : [];
+      }),
+    ),
+  ]);
+  return [
+    task.name,
+    task.title,
+    ...task.steps.map((s) => s.text),
+    ...task.inputs.map((i) => i.name),
+    ...task.sources.flatMap((s) => s.origin ?? []),
+    ...(task.result.fields ?? []),
+    ...checks,
+    ...learned,
+  ];
 }
 const WHY = {
   secret: 'something of the vault',
@@ -78,10 +111,14 @@ export function taskToShare(r: Reader, task: TaskJson, o: From): PlainTask {
   // Its id and its day are made by code, and hold as many figures as an account has.
   const words = Object.entries(plain.task).filter(([field]) => field !== 'id' && field !== 'taughtAt');
   const file: Json = Object.fromEntries(words);
-  const said = stringsIn(file).join('\n').toLowerCase();
+  const said = retainedWords(plain.task).map((x) => x.toLowerCase());
   const why =
-    personalIn(r, o, file) ??
-    (valuesOf(task).some((v) => (wordsOnly(v) === '' ? said.includes(v) : holds(said, v.toLowerCase())))
+    personalIn(r, o, file, said) ??
+    (valuesOf(task).some((v) =>
+      said.some((text) =>
+        wordsOnly(v) === '' ? text.includes(v.toLowerCase()) : holds(text, v.toLowerCase()),
+      ),
+    )
       ? 'value'
       : null);
   if (why !== null)

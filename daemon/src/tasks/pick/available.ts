@@ -1,14 +1,15 @@
-import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
+import type { HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { HomeIndex, isBroken } from '../../skills/home-source.ts';
 import { isOnFor, settingsOf, whyOff } from '../../skills/settings.ts';
-import { rootOf, taskFile } from '../teach/files.ts';
+import type { TaskJson } from '../schema/types.ts';
+import { filesOf, folderOf, rootOf, taskFile } from '../teach/files.ts';
 
 const indexes = new WeakMap<HomeRepo, HomeIndex[]>();
 
 /** A read-only view for task consumers. The same index and signed settings govern skill.load and direct use.
  * A bot folder reserves its name even when it is off. Shared tasks retain their original space. */
-export function available(r: Reader, home: HomeRepo, view = home.view(r), shared = true): HomeView | null {
+export function available(r: Reader, home: HomeRepo, view = home.view(r)): HomeView | null {
   if (view === null) return null;
   const source = view;
   const both = indexes.get(home) ?? [
@@ -23,7 +24,6 @@ export function available(r: Reader, home: HomeRepo, view = home.view(r), shared
     if (known !== undefined) return known;
     const files = new Map<string, string>();
     for (const index of both) {
-      if (!shared && index.origin === 'shared') continue;
       for (const s of index.in(r, bot, source, settings)) {
         if (isBroken(s) || !s.trusted || whyOff(s, settings) !== null || !isOnFor(s, bot, settings)) continue;
         const own = rootOf(bot) + s.name;
@@ -57,4 +57,15 @@ export function available(r: Reader, home: HomeRepo, view = home.view(r), shared
 export function pathOfTask(view: HomeView | null, bot: string, name: string): string {
   const path = taskFile(bot, name);
   return view?.files(rootOf(bot)).has(path) === true ? path : 'skills/' + name + '/task.json';
+}
+
+/** For a task already found in the visible view, write through to its actual folder. */
+export function taskFolder(view: HomeView | null, bot: string, name: string): string {
+  const path = pathOfTask(view, bot, name);
+  return path.slice(0, path.lastIndexOf('/'));
+}
+export function editedFiles(view: HomeView | null, bot: string, task: TaskJson, space: string): HomeFile[] {
+  const from = folderOf(bot, task.name);
+  const to = taskFolder(view, bot, task.name);
+  return filesOf(bot, task, space).map((f) => ({ ...f, path: to + f.path.slice(from.length) }));
 }

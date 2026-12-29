@@ -1,4 +1,4 @@
-import { available } from '../pick/available.ts';
+import { available, editedFiles, taskFolder } from '../pick/available.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { changesOf } from '../../bots/home-log.ts';
 import { requireRoom } from '../../bots/rules-text.ts';
@@ -34,18 +34,7 @@ import { type Changed, changedBy, rulesBeside, sayRule } from './changed.ts';
 import { changeOf, renamed, renaming, ruled, rulesMeant, takesBack, withoutRules } from './change.ts';
 import { draftOf } from './draft.ts';
 import { wordsAt } from './evidence.ts';
-import {
-  filesOf,
-  folderOf,
-  rootOf,
-  spaceIn,
-  spaceOf,
-  taskAt,
-  taskOf,
-  takenNames,
-  tasksOf,
-  textFile,
-} from './files.ts';
+import { filesOf, folderOf, rootOf, spaceIn, spaceOf, taskAt, taskOf, takenNames, tasksOf } from './files.ts';
 import { type Did, didBefore, didIn, madeFromRun, requireOnlyDone } from './from-run.ts';
 import { filesBack, requireOwnFolder, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
@@ -77,7 +66,7 @@ import {
   titlesIn,
   withoutTitles,
 } from './keep-parts.ts';
-import { type Last, type Receipt, lastOf } from './last.ts';
+import { type Last, type Receipt, justDiscussed, lastOf } from './last.ts';
 import type { Loss } from './loss.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
 import { learntLine, listed } from './receipt.ts';
@@ -118,7 +107,7 @@ export interface Placed extends ReadStatement {
   messageId: string;
   /** Items of the vault that a task gets a reference to, and the tasks that can be meant. */
   gives?: { items: KeptItem[]; tasks: string[] };
-  /** Whoever wants it, the owner taps for it first: they had said that these words are for somebody else. */
+  /** It may be a one-off request or a text meant for somebody else. */
   asks?: true;
   /** The offered values that these words take, and whether they surely do. */
   uses?: { offers: Offer[]; isSure: boolean };
@@ -170,7 +159,7 @@ export class Keep {
 
   /** The tasks and rules that a statement can touch, and what "that" means in this thread. */
   around(r: Reader, w: Pick<Where, 'bot' | 'space' | 'threadId'>) {
-    const view = available(r, this.#p.home(), undefined, false);
+    const view = available(r, this.#p.home());
     const tasks = tasksOf(view, w.bot, w.space);
     const last = lastOf(r, w.threadId, w.bot);
     const recent = tasks.find((t) => t.id === last.task)?.name ?? null;
@@ -178,9 +167,10 @@ export class Keep {
   }
 
   /** One explicit order moves the whole folder. Its space in SKILL.md is unchanged. */
-  share(t: Tx, w: Where): Reply {
-    const { view, tasks, last } = this.around(t, w);
-    const task = tasks.find((x) => x.name === last.task);
+  share(t: Tx, w: Where & { id: string }): Reply {
+    const { view, tasks } = this.around(t, w);
+    const previous = justDiscussed(t, w.threadId, w.bot, w.id);
+    const task = tasks.find((x) => x.id === previous);
     if (view === null || task === undefined)
       return { home: 'task', text: 'Which task should all your bots have?' };
     const from = folderOf(w.bot, task.name);
@@ -195,10 +185,13 @@ export class Keep {
         { path: to + path.slice(from.length), text },
       ];
     });
-    this.#p
-      .home()
-      .commitIn(t, { verb: 'edit', actor: { kind: 'owner', deviceId: w.deviceId }, origin: 'owner', files });
-    return { home: 'task', task: task.id, text: `All your bots in this space can now do **${task.title}**.` };
+    const info = this.#commit(t, w, 'edit', files);
+    return {
+      home: 'task',
+      task: task.id,
+      receipt: receiptOf('changed', info, task),
+      text: `All your bots in this space can now do **${task.title}**.`,
+    };
   }
 
   /** What the last answer changed, as it is called, in the order in which a number means one of them. */
@@ -275,7 +268,7 @@ export class Keep {
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
-    if ((w.tapped !== true && doing.asks === true) || isAskedFirst(t, w, s))
+    if ((w.tapped !== true && doing.asks === true) || isAskedFirst(w, s))
       return this.#confirm(t, w, said, wish);
     try {
       return t.savepoint(() => this.#do(t, w, said, wish, proposal));
@@ -724,8 +717,8 @@ export class Keep {
     if (wish.do !== 'undo' || wish.task === undefined) return false;
     const home = this.#p.home();
     return (
-      taskOf(home.sides(r, wish.version).before, w.bot, wish.task) === null &&
-      taskOf(home.view(r), w.bot, wish.task) !== null
+      taskOf(available(r, home, home.sides(r, wish.version).before), w.bot, wish.task) === null &&
+      taskOf(available(r, home), w.bot, wish.task) !== null
     );
   }
   /** The last change of a task, or what was answered last. The card keeps which one, whatever comes after it. */
@@ -736,7 +729,7 @@ export class Keep {
     receipt: (Receipt & { version: string }) | null,
   ): Doing | null {
     if (task !== null && task.id !== receipt?.task) {
-      const version = changesOf(r, folderOf(w.bot, task.name), 1)[0]?.changeId;
+      const version = changesOf(r, taskFolder(this.#p.home().view(r), w.bot, task.name), 1)[0]?.changeId;
       return version === undefined ? null : { wish: { do: 'undo', task: task.id, version } };
     }
     if (receipt === null) return null;
@@ -823,10 +816,10 @@ export class Keep {
   }
   /** The whole folder goes in one commit, and one tap brings it back. */
   remove(t: Tx, w: Who, id: string): Reply {
-    const view = this.#p.home().view(t);
+    const view = available(t, this.#p.home());
     const task = taskOf(view, w.bot, id);
     if (task === null) throw new XinuError('not_found', 'there is no such task');
-    const files = filesBack(view, null, folderOf(w.bot, task.name));
+    const files = filesBack(this.#p.home().view(t), null, taskFolder(view, w.bot, task.name));
     const info = this.#commit(t, w, 'remove', files);
     return {
       ...{ text: `Done. I have forgotten **${task.title}**.`, home: 'task' as const, task: id },
@@ -835,8 +828,8 @@ export class Keep {
   }
   /** One change taken back: the last one, or the one that is named (rule 14). */
   undo(t: Tx, w: Who, id: string, version?: string): Reply {
-    const name = this.#folderAt(t, w.bot, id, version);
-    const back = takeBack(this.#p.home(), t, w.bot, { name, id }, version);
+    const where = this.#folderAt(t, w.bot, id, version);
+    const back = takeBack(this.#p.home(), t, w.bot, { ...where, id }, version);
     const info = this.#commit(t, w, 'revert', back.files, { reverts: back.change.changeId });
     if (back.gone?.madeBy === 'bot')
       notAgain(t, w.bot, back.gone, { id: this.#p.newId('tmb'), at: this.#p.clock.now() });
@@ -922,18 +915,18 @@ export class Keep {
   /** The task as it was after an earlier change, with everything in its folder. */
   bringBack(t: Tx, w: Who, id: string, version: string): CommitInfo {
     const home = this.#p.home();
-    const name = this.#folderAt(t, w.bot, id, version);
+    const { name, folder } = this.#folderAt(t, w.bot, id, version);
     const { change, after } = home.sides(t, version);
-    if (taskAt(after, w.bot, name)?.id !== id)
+    if (taskAt(available(t, home, after), w.bot, name)?.id !== id)
       throw new XinuError('not_found', 'there is no such version of this task');
-    requireOwnFolder(home.view(t), w.bot, name, id);
-    const files = filesBack(home.view(t), after, folderOf(w.bot, name));
+    requireOwnFolder(available(t, home), w.bot, name, id, folder);
+    const files = filesBack(home.view(t), after, folder, taskFolder(after, w.bot, name));
     if (files.length === 0) throw new XinuError('conflict', 'it is so already');
     return this.#commit(t, w, 'revert', files, { reverts: change.changeId });
   }
   /** One line of the note goes: a place, a step, a rule or something that is asked for. */
   removeLine(t: Tx, w: Who, of: string, line: string): CommitInfo {
-    const view = this.#p.home().view(t);
+    const view = available(t, this.#p.home());
     const task = taskOf(view, w.bot, of);
     if (task === null) throw new XinuError('not_found', 'there is no such task');
     const [part, id = ''] = line.split(':');
@@ -954,16 +947,22 @@ export class Keep {
   }
 
   /** The folder of a task by its id, also of one that is gone: a version of it says how it was called. */
-  #folderAt(r: Reader, bot: string, id: string, version?: string): string {
+  #folderAt(r: Reader, bot: string, id: string, version?: string): { name: string; folder: string } {
     const home = this.#p.home();
-    const now = taskOf(home.view(r), bot, id);
-    if (now !== null) return now.name;
+    const at = (view: HomeView | null) => {
+      const task = taskOf(available(r, home, view), bot, id);
+      return task === null ? null : { name: task.name, folder: taskFolder(view, bot, task.name) };
+    };
+    const now = at(home.view(r));
+    if (now !== null) return now;
     const versions =
-      version === undefined ? changesOf(r, rootOf(bot), GONE_AMONG).map((c) => c.changeId) : [version];
+      version === undefined
+        ? [rootOf(bot), 'skills/'].flatMap((root) => changesOf(r, root, GONE_AMONG).map((c) => c.changeId))
+        : [version];
     for (const v of versions) {
       const { before, after } = home.sides(r, v);
-      const was = taskOf(before, bot, id) ?? taskOf(after, bot, id);
-      if (was !== null) return was.name;
+      const was = at(after) ?? at(before);
+      if (was !== null) return was;
     }
     throw new XinuError('not_found', 'there is no such task');
   }
@@ -986,7 +985,11 @@ export class Keep {
   }
 
   #write(t: Tx, w: Who & Pick<Where, 'space'>, task: TaskJson, verb: 'create' | 'edit'): CommitInfo {
-    return this.#commit(t, w, verb, filesOf(w.bot, task, w.space));
+    if (verb === 'create') return this.#commit(t, w, verb, filesOf(w.bot, task, w.space));
+    const view = available(t, this.#p.home());
+    if (taskAt(view, w.bot, task.name)?.id !== task.id)
+      throw new XinuError('not_found', 'there is no such task');
+    return this.#commit(t, w, verb, editedFiles(view, w.bot, task, w.space));
   }
   #commit(
     t: Tx,
@@ -996,7 +999,7 @@ export class Keep {
     { reverts, by }: { reverts?: string; by?: Actor } = {},
   ): CommitInfo {
     const view = this.#p.home().view(t);
-    checkTitles(view, w.bot, files);
+    checkTitles(available(t, this.#p.home(), view), w.bot, files);
     for (const { path, text } of files)
       if (text !== null && path.endsWith('/corrections.md')) requireRoom(path, text, view?.read(path) ?? '');
     const info = this.#p.home().commitIn(t, {
@@ -1006,8 +1009,11 @@ export class Keep {
     });
     // Runs that work on it go on by it as it is now (rule 37).
     for (const { path, text } of files)
-      if (text !== null && path.endsWith('/task.json'))
-        revise(t, { bot: w.bot, task: (JSON.parse(text) as TaskJson).id, version: info.changeId });
+      if (text !== null && path.endsWith('/task.json')) {
+        const task = (JSON.parse(text) as TaskJson).id;
+        const bots = path.startsWith('skills/') ? this.#p.bots(t).map((b) => b.slug) : [w.bot];
+        for (const bot of bots) revise(t, { bot, task, version: info.changeId });
+      }
     return info;
   }
 }
@@ -1058,11 +1064,11 @@ const placeOf = ({ messageId, start, end }: Span): Span => ({ messageId, start, 
 /** No two tasks of one space have one title, however the second came to it: by a name, an undo or a version of before. */
 function checkTitles(view: HomeView | null, bot: string, files: readonly HomeFile[]): void {
   for (const { path, text } of files) {
-    const name = /\/skills\/([^/]+)\/task\.json$/u.exec(path)?.[1];
+    const name = /\/skills\/([^/]+)\/task\.json$/u.exec('/' + path)?.[1];
     if (name === undefined || text === null) continue;
     const { title } = JSON.parse(text) as TaskJson;
     if (taskAt(view, bot, name)?.title === title) continue;
-    const front = files.find((f) => f.path === textFile(bot, name))?.text;
+    const front = files.find((f) => f.path === path.replace(/task\.json$/u, 'SKILL.md'))?.text;
     const space = front === undefined || front === null ? spaceOf(view, bot, name) : spaceIn(front);
     const other = tasksOf(view, bot, space ?? undefined).find(
       (t) => t.name !== name && sameTitle(t.title, title),
