@@ -4,7 +4,7 @@ import type { DraftCard, JsonObject } from '@xinu/proto';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
+import { type MailDaemon, allowMail, mailDaemon } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -130,6 +130,7 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   const x = await desk(t);
   const { d, mails } = x;
   const { mail: account } = await x.connect('google', samAtWork, 'work');
+  await allowMail(x, 'google', samAtWork, account);
   const other = 'dana@firm-mail.example';
   mails.box(samAtWork).put({
     ...{ id: 'm-1', thread: 't-1', at: Date.now() - HOUR, subject: 'The key' },

@@ -66,6 +66,7 @@ async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
       if (gated !== undefined) registerHelperGated(gated, 'call', null);
       registerFacts('calendar', '*', []);
       registerFacts('picture', '*', []);
+      registerFacts('files_write', '*', []);
       registerNames('slack', () => [
         { handle: 'C_TEAM', name: '#team' },
         { handle: 'C_TEAM_NEWS', name: '#team-news' },
@@ -367,7 +368,7 @@ test('policy.owner: a place outside is the one that the words can mean, whatever
 test('policy.owner: a site that nobody has named is one short question where something private goes there', async (t) => {
   const { p, model } = await lab(t);
   const at: Say = (q) => ({ message: newest(q).id, receivers: [], places: ['shop.example'], isAgreed: true });
-  const form = (text: string): Call => typeInto('https://www.shop.example', text);
+  const form = (text: string): Call => typeInto('https://www.shop.example', text, { labels: BOTH });
   const thread = p.thread();
   const says = async (words: string, text: string, o: { thread?: string; labels?: Call['labels'] } = {}) => {
     const w = await p.atWork({ thread: o.thread ?? p.thread(), words, mode: 'ask', proof: OPEN });
@@ -690,7 +691,7 @@ test('policy.owner: what cannot be shown whole is read by nobody, and asks', asy
 
 test('policy.owner: a file that something starts goes on the order for exactly that', async (t) => {
   const { model, judge } = await lab(t);
-  const hook: Call = {
+  const file: Call = {
     ...{
       tool: 'files_write',
       operation: 'write',
@@ -699,14 +700,14 @@ test('policy.owner: a file that something starts goes on the order for exactly t
       target: { path: '/w/hook' },
     },
     ...{ payload: new TextEncoder().encode('npm test'), subject: null, risks: [] },
-    ...{ reach: 'own', keepsEarlier: true, starts: 'itself' },
+    keepsEarlier: true,
   };
+  const hook: Call = { ...file, reach: 'own', starts: 'itself' };
   assert.equal((await judge('Set up a hook that runs the tests', hook, yes())).answer, 'allow');
   assert.equal(model.last?.startsByItself, true);
-  const { reach: _reach, starts: _starts, ...sheet } = hook;
-  await judge('Make a sheet that fetches the prices', sheet, yes());
+  await judge('Make a sheet that fetches the prices', file, yes());
   assert.equal(model.last?.handsOut, true);
-  await judge('Write it down', { ...hook, starts: undefined } as Call, yes());
+  await judge('Write it down', { ...file, reach: 'own' }, yes());
   assert.equal(model.last?.startsByItself, undefined);
 });
 

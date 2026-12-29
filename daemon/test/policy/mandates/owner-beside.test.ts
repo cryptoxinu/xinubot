@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setAutomationGate } from '../../../src/engine/registry.ts';
 import type { OwnerRead } from '../../../src/policy/owner-reader.ts';
 import { registerFloor, registerHelperGated } from '../../../src/policy/registries.ts';
 import { askOf } from '../../../src/policy/asks.ts';
 import type { ProposedAction } from '../../../src/policy/types.ts';
 import { LOCK } from '../../../src/unlock/open.ts';
 import { type Call, mcp } from '../../fakes/fixture-tools.ts';
-import { isRoutine, joins } from '../../support/joins.ts';
+import { isRoutine, joins, takeOut } from '../../support/joins.ts';
 import { LEE, SAM, mandateLab } from '../../support/mandate-lab.ts';
+import { NO_LABELS } from '../../support/temp-store.ts';
 
 // R-703, point 7: what the owner orders in the talk of a routine under a mandate goes by their word, beside the mandate. The
 // model reads the words; here it says what a test gives it.
@@ -21,6 +23,12 @@ test('mandate.owner: their order goes beside the mandate, which stays as wide an
   };
   const lab = await mandateLab(t, {
     wire() {
+      setAutomationGate(() => null, {
+        work: () => ({
+          ...{ tools: ['fixture_send', 'fixture_card_send', 'mcp:tickets'], perRunMicro: 0 },
+          ...{ model: 'background', models: [], labels: NO_LABELS },
+        }),
+      });
       registerHelperGated('fixture_card_send', 'send', null);
       registerFloor('mcp:*', '*', null, () => [askOf('floor.money')]);
     },
@@ -47,9 +55,7 @@ test('mandate.owner: their order goes beside the mandate, which stays as wide an
   assert.match(await rule(photo), /^ask /, 'their app was closed');
   assert.equal(model.asked, 0);
   // Such words join no work of their own accord. They were put there for this.
-  p.tx((x) =>
-    x.prepare("UPDATE messages SET run_id = NULL WHERE run_id = ? AND role = 'owner'").run([w.run.id]),
-  );
+  takeOut(p, w.run);
 
   joins(p, w.run, `Send ${SAM} the photo`);
   assert.equal(await rule(photo), 'allow order.session');
