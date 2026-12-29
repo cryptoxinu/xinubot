@@ -4,6 +4,7 @@ import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isHosted } from '../installation/payer.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -41,6 +42,7 @@ import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
 import { compareMandates, freeUnder, holdUnder } from './mandate-holds.ts';
+import { hasNoNetwork } from './network.ts';
 import {
   type Fired,
   type Firing,
@@ -60,7 +62,7 @@ import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { awayOf, isImmediate } from './registries.ts';
+import { type OffersRefused, awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
@@ -99,6 +101,8 @@ export interface SchedulerOptions {
   /** Only a test gives it: scripts that no sandbox runs. */
   scripts?: Scripts;
   disk?: Disk;
+  offersRefused?: OffersRefused;
+  isOffline?: () => boolean;
 }
 
 /** What can change which reminders are an alarm, and on which phone. */
@@ -137,9 +141,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
-        ...{ proposals: () => h.port('proposals'), holds, tools },
+        ...{ proposals: () => h.port('proposals'), holds, tools, offersRefused: o.offersRefused ?? {} },
       });
-      const outcomes = new Outcomes(p, { holds, versions });
+      const outcomes = new Outcomes(p, { holds, versions, tools });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
       const alarms = new AlarmDesk(p, () => h.optional('reminderRows'));
       h.provide('alarms', alarms);
@@ -206,6 +210,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         refused(t, given) {
           const id = versions.offerOf(given);
           if (id !== null) h.optional('offerRefused')?.(t, id);
+          versions.refused(t, given);
         },
         isCovered: (r, given) => versions.isCovered(r, given),
       });
@@ -379,7 +384,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
       folder: join(o.dir.root, 'workspaces', '.automations'),
       developer: developerTools(),
     });
-  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
+  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock, isHosted: () => isHosted(h) });
   return {
     runLog: new RunLog({ store: () => h.store, clock: h.clock }, join(o.dir.root, 'logs', 'automations')),
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
@@ -393,6 +398,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
     cancel: (runId, by) => h.port('engine').cancel(runId, by),
     firstCost: () => h.optional('firstCost'),
+    isOffline: o.isOffline ?? hasNoNetwork,
   };
 }
 

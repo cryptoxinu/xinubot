@@ -26,11 +26,11 @@ struct TrackerMoney: Equatable, Sendable {
     return "\(decimal.formatted(style)) \(currency)"
   }
 
-  /// "1,234.50 EUR" in the way of the region, so that amounts of several currencies stand under each other.
+  /// "€1,234.50" in the way of the region, on every page of a tracker, with every digit of its currency.
   func written(_ locale: Locale = .current) -> String {
-    let style = Decimal.FormatStyle(locale: locale)
-      .precision(.fractionLength(Self.digits(of: currency)))
-    return "\(decimal.formatted(style)) \(currency)"
+    decimal.formatted(
+      .currency(code: currency).precision(.fractionLength(Self.digits(of: currency)))
+        .locale(locale))
   }
 
   static func isCurrency(_ code: String) -> Bool { digits[code] != nil }

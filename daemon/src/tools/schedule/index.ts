@@ -19,7 +19,7 @@ import {
   automationText,
   readAutomation,
 } from '../../scheduler/automation.ts';
-import { digestFor, isOurs, takesTap } from '../../scheduler/right.ts';
+import { digestFor, isOurs, isOwnersJob } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
@@ -341,11 +341,20 @@ export function scheduleTool(p: ScheduleParts): Tool {
       throw new XinuError('conflict', `its version is ${sheet.ref.version} now`, {
         version: sheet.ref.version,
       });
+    // No approval of this call stands for the signature on its own text.
+    const lack = p.versions.lacks(r, s, sheet.automation as unknown as Automation);
+    if (lack?.signs === true)
+      throw new XinuError(
+        'needs_approval',
+        waiting === null
+          ? `only the owner starts this one again, on its page in Routines. ${lack.line}`
+          : `it waits for the owner on its own card, so do not ask again. ${lack.line}`,
+      );
     return { s, sheet, isWaiting: waiting !== null };
   }
 
   /** The owner turned this one on with a tap, so they hear of it whenever a bot stops it or starts it again. */
-  const tapped = (a: Automation | null, bot: string): boolean => a !== null && takesTap(a, bot);
+  const tapped = (a: Automation | null, bot: string): boolean => a !== null && isOwnersJob(a, bot);
   /** Only what its bot stopped is started again without a question: what holds it, or put it off, had a reason. */
   const startsFree = ({ s, sheet, isWaiting }: ReturnType<typeof again>): boolean =>
     !isWaiting &&
@@ -413,7 +422,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         throw new XinuError(
           'policy_blocked',
           p.policy().refusalText(d) ??
-            `the address ${url} is not allowed (rule ${d.rules.at(-1)?.ruleId ?? ''})`,
+            `the address ${url} needs the owner's word: ask them to name it in a message (${d.rules.at(-1)?.ruleId ?? ''})`,
         );
       given.push({ url, from: address.learnedFrom ?? (address.ownerNamed ? 'owner' : 'thread') });
     }
@@ -598,10 +607,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
     ctx: ToolContext,
   ): ReminderAnswer {
     const put = p.reminders.put(t, a, asked, why, from === undefined ? {} : { from });
-    const { source, readAs } = a.job?.params ?? {};
+    const { source, readAs, text } = a.job?.params ?? {};
     const other = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
     const made = { ...put, ...(other === undefined ? {} : { other }) };
-    const where = { ctx, labels: asked.labels };
+    const where = { ctx, labels: asked.labels, text, isWish: asked.alarmAsked === true };
     tellMade(t, p.clock, made, typeof source === 'string' ? { ...where, source } : where);
     return made;
   }
@@ -679,15 +688,17 @@ export function scheduleTool(p: ScheduleParts): Tool {
           'this one belongs to what the owner asked for, and ends with it: a tracker stops following its sheet with `unlink`',
         );
       const { labels } = p.labels().read(ctx.threadId);
-      if (labels.untrusted && slug.startsWith('r-') && p.alarms.isWanted(t, s))
-        throw new XinuError(
-          'policy_blocked',
-          'this one is an alarm, and something from outside was read here: the owner cancels it in the app, or in a new chat',
-        );
+      const isAlarm = slug.startsWith('r-') && p.alarms.isWanted(t, s);
+      if (isAlarm && labels.untrusted && !isOrdered(t, ctx))
+        return {
+          status: 'on',
+          slug,
+          note: 'This one is an alarm, and it stands. The owner did not order this work.',
+        };
       const name = a?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
       else p.versions.disable(t, s, 'disabled', true);
-      if (labels.untrusted || tapped(a, s.bot)) tellStopped(t, p.clock, { s, name, ctx, labels });
+      if (isAlarm || labels.untrusted || tapped(a, s.bot)) tellStopped(t, p.clock, { s, name, ctx, labels });
       return { status: 'off', slug };
     });
   }

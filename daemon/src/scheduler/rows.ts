@@ -200,6 +200,9 @@ export interface Occurrence {
   labels?: Labels;
   /** Since when nobody can say whether what fired it still holds. */
   unknownSince?: number;
+  /** When it was last asked in vain, and how often in a row since this Mac woke up or came back to the network. */
+  unknownAt?: number;
+  unknownTries?: number;
   /** Of a firing by hand: which version was wanted (`tappedOf`). Another one does not run in its place. */
   tapped?: string;
   createdAt: number;
@@ -216,6 +219,8 @@ export const occurrenceOf = (r: Row): Occurrence => ({
   ...(r['ended_at'] === null ? {} : { endedAt: Number(r['ended_at']) }),
   ...(r['labels'] === null ? {} : { labels: JSON.parse(String(r['labels'])) as Labels }),
   ...(r['unknown_since'] === null ? {} : { unknownSince: Number(r['unknown_since']) }),
+  ...(r['unknown_at'] === null ? {} : { unknownAt: Number(r['unknown_at']) }),
+  ...(r['unknown_tries'] === null ? {} : { unknownTries: Number(r['unknown_tries']) }),
   ...(r['tapped'] === null ? {} : { tapped: String(r['tapped']) }),
 });
 export const occurrencesWhere = (

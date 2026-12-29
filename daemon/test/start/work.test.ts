@@ -56,7 +56,7 @@ test('start.isolated: a module that throws or hangs is off with its reason, and 
   }
 });
 
-test('start.isolated: core modules begin first, the others over the first minute, and one that is needed at once', async (t) => {
+test('start.isolated: core modules begin first, the others over the first minute, and at once what is needed or says so', async (t) => {
   const f = fakeStart(t);
   const began = f.clock.now();
   const at = new Map<string, number>();
@@ -68,15 +68,23 @@ test('start.isolated: core modules begin first, the others over the first minute
   const names = ['a', 'b', 'c', 'd'];
   const daemon = await f.start([
     ...names.map((n) => fakeModule(n, { work: work(n) })),
+    { module: fakeModule('line', { work: work('line') }), atOnce: true },
     fakeModule('engine', { core: true, work: work('engine') }),
   ]);
   await f.clock.advance(0);
-  assert.deepEqual(Object.fromEntries(at), { engine: 0, a: 0 });
+  assert.deepEqual(Object.fromEntries(at), { engine: 0, a: 0, line: 0 });
   // As a tool call does it, through the host. Two at once make one try.
   assert.deepEqual(await Promise.all([f.host?.need('d'), daemon.need('d')]), ['ready', 'ready']);
   assert.equal(at.get('d'), 0);
   await f.clock.advance(MINUTE);
-  assert.deepEqual(Object.fromEntries(at), { engine: 0, a: 0, b: MINUTE / 4, c: MINUTE / 2, d: 0 });
+  assert.deepEqual(Object.fromEntries(at), {
+    engine: 0,
+    a: 0,
+    b: MINUTE / 5,
+    c: (2 * MINUTE) / 5,
+    d: 0,
+    line: 0,
+  });
   assert.deepEqual(f.host?.health(), daemon.health());
   await assert.rejects(async () => daemon.need('nobody'), codeIs('not_found'));
 });

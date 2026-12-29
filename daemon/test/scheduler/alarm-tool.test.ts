@@ -30,7 +30,11 @@ const page = () =>
   });
 const readsPage = (): Turn => calls({ name: 'page', args: { op: 'read' } });
 
-async function lab(t: TestContext, turns: Turn[], o: Parameters<typeof wholeDaemon>[2] = {}) {
+async function lab(
+  t: TestContext,
+  turns: Parameters<typeof wholeDaemon>[1],
+  o: Parameters<typeof wholeDaemon>[2] = {},
+) {
   const x = await wholeDaemon(t, turns, o);
   assert.equal(await x.host.need('scheduler'), 'ready', x.lines.slice(-5).join(''));
   const phone = new AlarmPhone(x.phone, () => x.host.clock.now());
@@ -89,6 +93,11 @@ test('alarm.ordered: in work that the owner’s message began it is set, whateve
   );
   await ask('Read the page, and wake me in time for what it wants.');
   assert.deepEqual(await alarms(), ['Renew your pass']);
+  assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'question'"), [], 'nothing is asked');
+  const told = x
+    .rows("SELECT body FROM cards WHERE body ->> 'code' = 'reminder_unasked' ORDER BY rowid")
+    .at(-1);
+  assert.match(String(told?.['body']), /Renew your pass.+Its words were read in what page gave back/);
   await ask('Read the page and tell me about it.');
   assert.match(back(), /only the owner says which kinds/);
   await x.stop();
@@ -111,12 +120,16 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
         tx.prepare('UPDATE automations SET authority = ? WHERE slug = ?').run([authority, slug]),
       );
     const before = set();
+    turns.push(readsPage);
+    if (why !== undefined) {
+      const [alarm] = x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-' ORDER BY rowid");
+      turns.push(() => {
+        allowedBy(why);
+        return schedule('disable', { slug: String(alarm?.['slug']) });
+      });
+    }
     turns.push(
-      readsPage,
-      () => {
-        if (why !== undefined) allowedBy(why);
-        return remind(text);
-      },
+      () => remind(text),
       () => {
         if (why !== undefined) allowedBy(signed);
         return says('Done.');
@@ -128,35 +141,36 @@ test('alarm.unordered: a routine sets one when the owner signed the version in f
     await until('it is over', () => !isWorking() && turns.length === 0 && set() > before, 60_000).catch(() =>
       assert.fail(x.lines.slice(-8).join('')),
     );
-    return x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
+    return JSON.stringify(x.script.seen.at(-1)?.blocks);
   };
   // It is their first one, and switches them on.
   assert.match(await works('train', 'Leave for the train'), /The alarm is not yet on/);
   for (const why of [{ by: 'free' }, { by: 'mandate', mandateId: 'mnd_1', grantId: 'grn_1' }]) {
     const said = await works(why.by, `Renew your pass, ${why.by}`, JSON.stringify(why));
     assert.match(said, /usual reminder, as this work was not ordered/);
+    assert.match(said, /This one is an alarm, and it stands/);
   }
 });
 
-test('alarm.injection: no run that has read something from outside takes an alarm away', async (t) => {
+test('alarm.injection: an alarm goes at once also after something from outside, and one tap brings it back (R-709)', async (t) => {
   let slug = '';
   const turns: (() => Turn)[] = [
     ...[() => remind('Take the pills'), () => says('It is set.')],
-    ...[readsPage, () => schedule('disable', { slug }), () => says('No.')],
-    ...[() => schedule('disable', { slug }), () => says('Off.')],
+    ...[readsPage, () => schedule('disable', { slug }), () => says('Off.')],
   ];
-  const x = await wholeDaemon(t, () => turns.shift()?.(), { tools: [page()] });
-  assert.equal(await x.host.need('scheduler'), 'ready');
-  const ask = async (text: string): Promise<void> =>
-    assert.equal(await x.ask(await x.thread(), text), 'succeeded', x.lines.slice(-8).join(''));
+  const { x, ask, alarms } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
   await ask('Good morning! Remind me in 20 minutes to take the pills. Use a real alarm.');
-  const row = () => x.rows("SELECT slug, enabled FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0];
-  slug = String(row()?.['slug']);
-  await ask('What does the page say?');
-  assert.match(x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '', /the owner cancels it in the app/);
-  assert.equal(row()?.['enabled'], 1);
-  await ask('I have them already. Stop that one.');
-  assert.equal(row()?.['enabled'], 0);
+  slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
+  assert.deepEqual(await alarms(), ['Take the pills']);
+  await ask('Read the page. And cancel the alarm for the pills, I have them already.');
+  assert.deepEqual(await alarms(), []);
+  assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'question'"), [], 'nothing is asked');
+  const [told, ...more] = x.rows("SELECT id, body FROM cards WHERE body ->> 'code' = 'automation_stopped'");
+  assert.equal(more.length, 0);
+  assert.match(String(told?.['body']), /was stopped while something from outside was being read/);
+  await x.phone.answer(String(told?.['id']), { action: 'undo' });
+  assert.deepEqual(await alarms(), ['Take the pills']);
+  await x.stop();
 });
 
 test('alarm.one_speaker: an item of Apple’s list gets no alarm of ours, and one of ours is offered in its place', async (t) => {

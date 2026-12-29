@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Home } from '../../src/bots/home-repo.ts';
 import { emptyFolders } from '../../src/backup/place.ts';
 import type { Destination } from '../../src/backup/destination.ts';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from './folder-destination.ts';
 import type { KeyBundle } from '../../src/backup/recovery-key.ts';
 import type { PurgeLine } from '../../src/backup/retention.ts';
 import { BackupRunner } from '../../src/backup/service.ts';

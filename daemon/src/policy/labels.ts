@@ -22,7 +22,7 @@ export function joinLabels(...all: readonly Labels[]): Labels {
  */
 export function labelsAround(
   r: Reader,
-  store: LabelStore,
+  store: Pick<LabelStore, 'read'>,
   runId: string,
 ): { labels: Labels; sources: Sources } {
   const read = new Map<string, ReturnType<LabelStore['read']>>();

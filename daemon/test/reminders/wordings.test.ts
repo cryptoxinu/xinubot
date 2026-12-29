@@ -66,6 +66,13 @@ test('reminders.wordings: a sentence with a word left over, with two meanings or
     return got === null ? [] : [{ say, got }];
   });
   assert.deepEqual(read_, []);
+  // An order that is no part of the reminder would be lost in it.
+  for (const say of [
+    ...['remind me at 5 to call Sam turn off the lights', 'remind me at 5 to call Sam as well as text Kim'],
+    ...['remind me at 5 to call Sam → text Kim', 'remind me at 5 to call Sam/text Kim'],
+  ])
+    assert.equal(read(say), null, say);
+  assert.notEqual(read('remind me at 5 to call Sam'), null);
 });
 
 test('reminders.bare_hour: each hour from 1 to 12, today at three times and for a named day', () => {

@@ -4,7 +4,6 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Watch } from '../../src/scheduler/triggers/port.ts';
-import { retireQueued } from '../../src/scheduler/triggers/rows.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { trackersModule } from '../../src/trackers/module.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
@@ -15,7 +14,6 @@ import { rest } from '../support/engine-start.ts';
 import { MINUTE, tells } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import {
-  ACCOUNTS,
   Feed,
   type TriggersLab,
   bySlack,
@@ -183,7 +181,7 @@ for (const kind of ['alone', 'group']) {
     assert.equal(lab.scripts.seen.length, grouped ? 2 : 1, 'the folded creations never run again');
   });
 
-  test(`tracker.report: a contributing change disappears during the script (${kind})`, async (t) => {
+  test(`tracker.report: one change disappears during the script, and the other is told by a new look (${kind})`, async (t) => {
     const { lab, slack } = await watchingCreations(t);
     if (grouped) {
       slack.confirm = (_, keys) => Promise.resolve({ keys: [], later: keys });
@@ -192,28 +190,40 @@ for (const kind of ['alone', 'group']) {
     }
 
     const changeId = lab.b.port('trackers').newChange();
-    const [ash] = lab.b.tx((x) => [lab.put(x, 'Ash', {}, { changeId }), lab.put(x, 'Birch')] as const);
+    const [ash, birch] = lab.b.tx((x) => [lab.put(x, 'Ash', {}, { changeId }), lab.put(x, 'Birch')] as const);
+    const names = (events: readonly JsonObject[]): string[] =>
+      events.flatMap((e) => namesIn(e as unknown as Handed, true).map(String)).sort();
     lab.scripts.answer = () => {
       lab.remove(ash.id);
       slack.confirm = (_, keys) => Promise.resolve({ keys });
-      lab.scripts.answer = () => ({ result: 'nothing' });
-      return { result: 'report', text: 'Ash and Birch arrived.', state: 'reported' };
+      lab.scripts.answer = ({ input }) => {
+        const told = names(input.events);
+        return told.length === 0
+          ? { result: 'nothing' }
+          : { result: 'report', text: `${told.join(' and ')} arrived.`, state: 'reported' };
+      };
+      return { result: 'report', text: 'Ash and Birch arrived.', state: 'stale' };
     };
     await rest();
     if (grouped) await lab.pass(MINUTE);
 
     const at = grouped ? 1 : 0;
-    assert.deepEqual(namesIn(lab.handed('new')[at]?.[0], true).sort(), ['Ash', 'Birch']);
-    const key = `${grouped ? 'm1:' : ''}r:personal/deals/${changeId}/`;
-    assert.partialDeepStrictEqual(lab.scripts.seen[at]?.input, { key, missed: 1 });
-    assert.deepEqual(lab.told('text'), []);
-    const head = lab.all('new').find((o) => o.key === key);
-    assert.deepEqual([head?.state, head?.reason], ['gated_out', 'changed']);
-    assert.equal(lab.scripts.seen.length, grouped ? 3 : 1);
-    if (grouped) {
-      const next = lab.scripts.seen[2]?.input;
-      assert.partialDeepStrictEqual(next, { key: 'm0:waiting', missed: 0, state: null });
-    }
+    const own = lab.scripts.seen.slice(at).map((j) => names(j.input.events));
+    assert.deepEqual(own.slice(0, 2), [['Ash', 'Birch'], ['Birch']]);
+    assert.equal(lab.scripts.seen[at + 1]?.input.state, null, 'nothing of the first look is kept');
+    assert.deepEqual(lab.told('text'), ['Birch arrived.']);
+    const row = (part: string) => lab.all('new').find((o) => o.key.includes(part));
+    const lost = row(changeId);
+    assert.deepEqual([lost?.state, lost?.reason], ['gated_out', 'changed']);
+    const told = lab.all('new').find((o) => o.state === 'done');
+    assert.ok(told !== undefined && told.key !== lost?.key && birch.id !== ash.id);
+    assert.equal(lab.scripts.seen.length, grouped ? 4 : 2);
+    if (grouped)
+      assert.partialDeepStrictEqual(lab.scripts.seen[3]?.input, { key: 'm0:waiting', state: 'reported' });
+
+    await lab.b.crash();
+    await lab.pass(5 * MINUTE, MINUTE);
+    assert.deepEqual(lab.told('text'), ['Birch arrived.'], 'once');
   });
 }
 
@@ -237,10 +247,9 @@ test('tracker.report: one import still counts while one of its rows matches', as
 });
 
 for (const end of ['returns', 'throws']) {
-  test(`tracker.fold: the script ${end} after a room excluded at start retires`, async (t) => {
+  test(`tracker.fold: the script ${end}, and a room excluded at start keeps nothing of it`, async (t) => {
     const slack = new Feed();
     const lab = await dealsLab(t, slack);
-    const { b } = lab;
     await lab.make(watches('either', { kind: 'group', any: [bySlack, on('created')] }));
     await lab.write('Ash');
     // The next two sources share the follow-up. The room closes after confirmation.
@@ -257,7 +266,6 @@ for (const end of ['returns', 'throws']) {
     const trackerKey = lab.all('either').find((o) => o.state === 'coalesced' && o.key.startsWith('m1:'))?.key;
     assert.ok(trackerKey);
     lab.scripts.answer = () => {
-      b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'closed', b.clock.now()));
       slack.confirm = (_, keys) => Promise.resolve({ keys });
       lab.scripts.answer = () => ({ result: 'nothing' });
       if (end === 'throws') throw new Error('script failed');
@@ -273,8 +281,9 @@ for (const end of ['returns', 'throws']) {
     assert.partialDeepStrictEqual(lab.scripts.seen[1]?.input, { key: trackerKey, missed: 0 });
     assert.equal(lab.scripts.seen[2]?.input.state, end === 'throws' ? null : 'finished tracker');
     const state = (key: string) => lab.all('either').find((o) => o.key === key)?.state;
-    assert.equal(state('m0:closed'), 'gated_out');
-    assert.equal(state(trackerKey), end === 'throws' ? 'failed' : 'nothing_to_do');
+    // One piece of work settles both, under the key that came first.
+    assert.equal(state('m0:closed'), end === 'throws' ? 'failed' : 'nothing_to_do');
+    assert.equal(state(trackerKey), 'coalesced');
     assert.equal(state('m0:waiting'), 'nothing_to_do');
   });
 }
@@ -308,6 +317,18 @@ test('tracker.when: a row that comes to match starts it once, and is handed over
   await lab.write('Birch', { size: 5 });
   await lab.write('Birch', { size: null });
   assert.equal(lab.ends('sized').length, 2, 'a field that is empty now has changed, too');
+
+  // The owner types what stands there already. It is their word now, and nothing has changed for the work.
+  const { rev } = await lab.write('Birch', { notes: 'On Tuesday.' });
+  await lab.b.route('POST /trackers/{space}/{slug}/records', {
+    params: { space: 'personal', slug: 'deals' },
+    body: {
+      clientOpId: 'op',
+      op: { type: 'upsert', recordId: birch, rev, values: { stage: 'meeting' } },
+    },
+  });
+  await rest();
+  assert.deepEqual(lab.ends('meets'), [['nothing_to_do']]);
 
   // Another tracker, and one of the same name in another space.
   await lab.write('Elm', {}, { collection: 'others' });

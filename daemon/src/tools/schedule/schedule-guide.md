@@ -12,7 +12,7 @@ Before you create a script: read each page once with `web_fetch`, then `test_gat
 
 To change only when it runs, call `update` with its name, its short name and the new `trigger`: all else stays, it goes at once and the owner is shown a line with Undo. What you leave out of a change stays as it is.
 
-Give it only the `tools` it needs. Leave `budget` out and a fitting one is offered. Set `stopAfterResults` for something that is over once found, and `expiresAt` for anything that has an end.
+Give it only the `tools` it needs; one that is to change a bot’s picture names `bot_admin.set_picture`. Leave `budget` out and a fitting one is offered. Set `stopAfterResults` for something that is over once found, and `expiresAt` for anything that has an end.
 
 Code without a model that tells only the owner runs at once. Anything else shows the owner a card with all of it and its cost a month; it runs after their yes. Say what it will do and what it costs, in one sentence. If it is refused, the answer names the form to try next.
 
