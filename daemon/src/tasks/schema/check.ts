@@ -56,7 +56,8 @@ const record =
   (v, at) => {
     if (!isRecord(v)) return wrong(at, 'has the wrong form');
     const prefix = at === '' ? '' : `${at}.`;
-    for (const k of Object.keys(v)) if (!(k in must) && !(k in maybe)) wrong(`${prefix}${k}`, 'is not known');
+    for (const k of Object.keys(v))
+      if (!Object.hasOwn(must, k) && !Object.hasOwn(maybe, k)) wrong(`${prefix}${k}`, 'is not known');
     for (const [k, rule] of Object.entries(must)) rule(v[k], `${prefix}${k}`);
     for (const [k, rule] of Object.entries(maybe)) if (v[k] !== undefined) rule(v[k], `${prefix}${k}`);
   };
@@ -99,6 +100,30 @@ export function withActs(check: RuleCheck): RuleCheck {
   return { kind: check.kind, act: [...new Set([given].flat())] };
 }
 
+const action: Rule = (v, at) => {
+  if (!isRecord(v)) return wrong(at, 'is no learned step');
+  const kind = v['do'];
+  const look = { role: field, label: line };
+  const shapes: Record<string, Record<string, Rule>> = {
+    open: { path: text(500, /^\/(?!\/)[a-zA-Z0-9_./-]*$/) },
+    find: { ref: id, ...look },
+    type: { ref: id, input: field },
+    choose: { ref: id, input: field },
+    press_search: { ref: id },
+    next_page: { ref: id },
+    wait: { forRole: field, forLabel: line, seconds: whole },
+    read: { into: field, rowRole: field, cells: map(record(look)) },
+    expect: look,
+  };
+  if (typeof kind !== 'string' || !Object.hasOwn(shapes, kind)) return wrong(at, 'is no learned step');
+  record({ do: oneOf(kind), ...shapes[kind] })(v, at);
+};
+const learned = record({
+  host: text(253, /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i),
+  version: whole,
+  proved: oneOf(false),
+  steps: list(LIMITS.steps, action, 1),
+});
 const ROUTES = ['interface', 'fetch', 'browser', 'tool', 'by_hand'];
 const TASK = record(
   {
@@ -126,7 +151,7 @@ const TASK = record(
       record(
         { id, label: line, route: oneOf(...ROUTES) },
         {
-          ...{ origin, connection: id, account: id, items: list(20, id) },
+          ...{ origin, page: text(500), connection: id, account: id, items: list(20, id) },
           tool: record({ system: id, step: id }),
           fields: map(field),
         },
@@ -142,7 +167,7 @@ const TASK = record(
     madeBy: oneOf('owner', 'bot'),
     taughtAt: text(40, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
   },
-  { tool: record({ system: id }) },
+  { tool: record({ system: id }), learned: list(LIMITS.sources, learned) },
 );
 
 /** Reads `task.json`. It throws `invalid_argument` with the place that is wrong, and repeats nothing of the text. */
@@ -158,6 +183,10 @@ export function readTask(json: string): TaskJson {
   const read = v as TaskJson;
   const rules = read.rules.map((r) => (r.check === undefined ? r : { ...r, check: withActs(r.check) }));
   const task: TaskJson = { ...read, rules };
+  for (const recipe of task.learned ?? [])
+    for (const step of recipe.steps)
+      if ('input' in step && !task.inputs.some((i) => i.name === step.input))
+        wrong('learned', 'names no input of this task');
   const known = new Set(task.sources.map((s) => s.id));
   if (known.size < task.sources.length) wrong('sources', 'has two with the same id');
   if (new Set(task.rules.map((r) => r.id)).size < task.rules.length)

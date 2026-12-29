@@ -1,7 +1,11 @@
+import { fileText, pageOfFile } from '../../src/tasks/share/page.ts';
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
-import { folderOf } from '../../src/bots/recipe.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { automation } from '../support/automations.ts';
+import { folderOf, skillOff } from '../../src/bots/recipe.ts';
 import { starter } from '../../src/bots/starters.ts';
 import type { TaskJson } from '../../src/tasks/schema/types.ts';
 import { takenFile } from '../../src/tasks/share/in.ts';
@@ -23,7 +27,7 @@ const TASK: TaskJson = {
   inputs: [
     { name: 'days', type: 'days', required: true },
     {
-      ...{ name: 'size', type: 'choice', required: false, choices: ['CANARY-CHOICE', 'small'] },
+      ...{ name: 'size', type: 'choice', required: false, choices: ['CANARY-CHOICE', 'small', '42'] },
       assume: { from: 'default', value: 'CANARY-ASSUME', words: 'CANARY-ASSUME' },
     },
   ],
@@ -139,6 +143,7 @@ test('task-file-clean: a step that holds what the owner said of themselves, or h
     // What the task keeps here goes in no sentence of a step either.
     ['Leave out whatever is over 4711', /a value of yours/],
     ['Take the canary-choice one', /a value of yours/],
+    ['Pick size 42', /a value of yours/],
     ['Begin with canary-assume', /a value of yours/],
   ];
   const { d, thread } = await day(
@@ -194,7 +199,16 @@ test('task-file-clean: a task from elsewhere waits for a yes, and brings no site
   const file = (): string | null => d.store.readTx((r) => d.host.port('homeRepo').view(r)?.read(at) ?? null);
   assert.equal(file(), null, 'nothing holds before the yes');
 
-  await d.phone.change('POST', `/proposals/${String(p['id'])}/resolve`, { decision: 'accept' });
+  const authority = d.phone.own({
+    kind: 'proposal',
+    proposalId: String(p['id']),
+    diffDigest: sha256Hex(String(p['diff'])),
+    confirmReplace: false,
+  });
+  await d.phone.change('POST', `/proposals/${String(p['id'])}/resolve`, {
+    decision: 'accept',
+    authority: authority as unknown as JsonObject,
+  });
   const task = JSON.parse(file() ?? 'null') as TaskJson;
   assert.deepEqual(
     task.steps.map((s) => s.text),
@@ -207,6 +221,10 @@ test('task-file-clean: a task from elsewhere waits for a yes, and brings no site
     task.sources.every((s) => s.route === 'by_hand' && s.origin === undefined && s.items === undefined),
   );
   assert.deepEqual(clocks(), before);
+  d.script.add(says('Here.'));
+  await d.ask(await d.thread(), '/van-prices');
+  assert.equal(d.rows('SELECT id FROM task_runs').length, 1, 'the signed sheet enables this exact task');
+  assert.match(JSON.stringify(d.script.seen.at(-1)), /Compare the prices/);
   d.script.check();
 });
 
@@ -260,4 +278,56 @@ test('a file of a task that is too large, or of another version, is refused befo
   const task = JSON.stringify(HOSTILE);
   for (const text of ['', '[]', `{"kind":"xinu-task","v":2,"task":${task}}`, ' '.repeat(200_000)])
     assert.throws(() => takenFile(text, 0), codeIs('invalid_argument'));
+});
+
+test('a disabled import stays out of named work, prompts, skill loads and the clock', async (t) => {
+  const { d, thread } = await day(
+    t,
+    [
+      calls('tool_call', { op: 'call', name: 'skill', operation: 'load', args: { name: 'van-hire' } }),
+      says('It is off.'),
+    ],
+    null,
+  );
+  const task = { ...TASK, steps: [{ n: 1, text: 'Outside instruction from the hire desk', from: [] }] };
+  d.store.tx((tx) =>
+    d.host.port('homeRepo').commitIn(tx, {
+      verb: 'create',
+      origin: 'imported',
+      actor: { kind: 'owner', deviceId: d.phone.id },
+      files: filesOf('primary', task, 'personal').map((f) =>
+        f.path.endsWith('SKILL.md') ? { ...f, text: skillOff(f.text ?? '') } : f,
+      ),
+    }),
+  );
+  await d.ask(thread, '/van-hire');
+  assert.deepEqual(d.rows('SELECT id FROM task_runs'), []);
+  assert.doesNotMatch(JSON.stringify(d.script.seen), /Outside instruction from the hire desk/);
+  const a = automation({
+    task: { name: 'van-hire', inputs: { days: '2' } },
+    budget: { perRunMicro: 50000, perDayMicro: 250000 },
+  });
+  await assert.rejects(automationApp(d.phone).put(a), /no such task/);
+});
+
+test('learned steps travel unproved, without recording history or input values', () => {
+  const steps = [
+    { do: 'find', ref: 'box', role: 'textbox', label: 'Dates' },
+    { do: 'type', ref: 'box', input: 'days' },
+  ];
+  const learned = [
+    { host: 'example.org', version: 2, provedAt: '2025-05-05', notes: [{ text: 'private' }], steps },
+  ];
+  const received = takenFile(JSON.stringify({ kind: 'xinu-task', v: 1, task: HOSTILE, learned }), 0);
+  const expected = [{ host: 'example.org', version: 2, proved: false, steps }];
+  assert.deepEqual(received.task.learned, expected);
+  const text = fileText(received.task);
+  assert.deepEqual((JSON.parse(text) as JsonObject)['learned'], expected);
+  assert.match(pageOfFile(text) ?? '', /unproved.*Dates/i);
+  assert.doesNotMatch(text, /private|2025-05-05/);
+  const bad = [{ ...learned[0], steps: [{ ...steps[1], value: 'private' }] }];
+  assert.equal(
+    takenFile(JSON.stringify({ kind: 'xinu-task', v: 1, task: HOSTILE, learned: bad }), 0).task.learned,
+    undefined,
+  );
 });

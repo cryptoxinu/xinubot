@@ -10,7 +10,8 @@ import { spokenPlainly } from '../route/spoken.ts';
 import type { RuleRow, RunEnd, SourceRow } from '../plan-types.ts';
 import type { Reached } from '../rules/progress.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { spaceOf, taskAt, taskFile, taskOf, tasksOf } from '../teach/files.ts';
+import { pathOfTask } from './available.ts';
+import { spaceOf, taskAt, taskOf, tasksOf } from '../teach/files.ts';
 
 export interface TaskRun extends Resolved {
   id: string;
@@ -143,7 +144,7 @@ export function startTask(
     ...{ ...resolveInputs(t, json, where), ...reached },
     ...(o.asItWas === undefined ? {} : { asItWas: json }),
   };
-  const version = o.asItWas?.version ?? lastChangeOf(t, taskFile(o.bot, o.task))?.changeId ?? '';
+  const version = o.asItWas?.version ?? lastChangeOf(t, pathOfTask(o.view, o.bot, o.task))?.changeId ?? '';
   t.prepare(
     'INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
   ).run([o.id, o.runId, o.bot, json.id, version, JSON.stringify(cleaned(t, plan, o.threadId)), o.at]);
@@ -156,6 +157,7 @@ export function startTask(
     ...{ rev: 1, told: 1 },
     ...{ inputs: plan.inputs, missing: plan.missing, reached },
     asked: false,
+    ...(o.asItWas === undefined ? {} : { asItWas: json }),
     json,
   };
 }

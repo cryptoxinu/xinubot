@@ -17,6 +17,8 @@ export interface Seen {
   read: Record<string, string>;
   /** The places that nobody could look at, with the reason that the owner was told. */
   open: Record<string, string>;
+  /** A row was present but its limit could not be checked. Keep the last comparable reading. */
+  unchecked?: string[];
 }
 export interface Change {
   what: 'new' | 'gone' | 'down' | 'up' | 'other';
@@ -41,7 +43,7 @@ export function readSeen(state: Json, of: string): Seen | null {
     : null;
 }
 
-const keyOf = (r: ResultRow): string => `${r.source}/${r.id}`;
+export const keyOf = (r: ResultRow): string => `${r.source}/${r.id}`;
 const parted = (key: string): { source: string; row: string } => {
   const at = key.indexOf('/');
   return { source: key.slice(0, at), row: key.slice(at + 1) };
@@ -73,8 +75,9 @@ function ofRow(key: string, was: ResultRow, is: ResultRow, field: string | undef
   });
 }
 
-const placeOf = ({ origin, connection, tool }: TaskSource): string =>
+const placeOf = ({ origin, page, connection, tool }: TaskSource): string =>
   canonicalJson({
+    ...(page === undefined ? {} : { page }),
     ...(origin === undefined ? {} : { origin }),
     ...(connection === undefined ? {} : { connection }),
     ...(tool === undefined ? {} : { tool }),
@@ -102,6 +105,7 @@ export function changesOf(
     watch: Watch;
     sources: readonly TaskSource[];
     unread: ReadonlySet<string>;
+    unchecked?: ReadonlySet<string>;
     isTold: (row: ResultRow) => boolean;
   },
 ): Change[] {
@@ -127,7 +131,7 @@ export function changesOf(
   }
   for (const [key, fields] of Object.entries(before.rows)) {
     const { source } = parted(key);
-    if (is.has(key) || !known.has(source) || o.unread.has(source)) continue;
+    if (o.unchecked?.has(key) || is.has(key) || !known.has(source) || o.unread.has(source)) continue;
     if (o.isTold(seenRow(key, fields))) all.push({ what: 'gone', ...parted(key) });
   }
   return all.filter((c) => isMeant(c, only));
@@ -138,17 +142,27 @@ export function seenNow(
   of: string,
   before: Seen | null,
   now: readonly ResultRow[],
-  { sources, open }: { sources: readonly TaskSource[]; open: Record<string, string> },
+  {
+    sources,
+    open,
+    unchecked,
+  }: { sources: readonly TaskSource[]; open: Record<string, string>; unchecked?: ReadonlySet<string> },
 ): Seen {
   const stays = new Set(
     sources
       .filter((s) => before !== null && Object.hasOwn(open, s.id) && wasRead(before, s))
       .map((s) => s.id),
   );
-  const kept = Object.entries(before?.rows ?? {}).filter(([key]) => stays.has(parted(key).source));
+  const kept = Object.entries(before?.rows ?? {}).filter(([key]) => {
+    const { source } = parted(key);
+    return (
+      stays.has(source) ||
+      (unchecked?.has(key) && before !== null && sources.some((s) => s.id === source && wasRead(before, s)))
+    );
+  });
   const rows = Object.fromEntries([...kept, ...now.map((r) => [keyOf(r), r.fields] as const)]);
   const read = Object.fromEntries(
     sources.filter((s) => stays.has(s.id) || !Object.hasOwn(open, s.id)).map((s) => [s.id, placeOf(s)]),
   );
-  return { v: 1, of, rows, read, open };
+  return { v: 1, of, rows, read, open, ...(unchecked?.size ? { unchecked: [...unchecked] } : {}) };
 }

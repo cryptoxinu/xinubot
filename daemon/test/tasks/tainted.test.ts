@@ -92,7 +92,14 @@ test('a page cannot make the tool take a rule away, nor make one of what was sai
   }
 });
 
-test('in a chat that has read a page, whatever takes something away asks first, by every way (R-529, SEC-364)', async (t) => {
+test('a clear removal after reading a page needs no extra tap (R-709)', async (t) => {
+  const { d, thread, tell } = await tainted(t);
+  await tell('Forget the van hire task.');
+  assert.equal(d.task('van-hire'), null);
+  assert.equal(d.question(thread), null);
+});
+
+test('a change inferred by a model after a page was read still asks first', async (t) => {
   const { d, thread, tell, obeys, state } = await tainted(t);
   const before = state();
   const ask = async (words: string, args: JsonObject | null, prompt: RegExp): Promise<string> => {
@@ -103,13 +110,6 @@ test('in a chat that has read a page, whatever takes something away asks first, 
     assert.match(card?.prompt ?? '', prompt, words);
     return card?.id ?? '';
   };
-  // By code, since the word "task" stands there; by the model; and by leaving a place out.
-  const forget = await ask(
-    'Forget the van hire task.',
-    null,
-    /^Forget Van hire\? Its places and rules go with it\./,
-  );
-  await d.phone.answer(forget, { option: 'Leave it as it is' });
   const german = await ask("You don't have to answer in German any more.", { as: 'bot_rule' }, /German/);
   await d.phone.answer(german, { option: 'Leave it as it is' });
   const boxmove = await ask('Not Boxmove any more.', { as: 'task_rule', task: 'van-hire' }, /Boxmove/);

@@ -39,6 +39,7 @@ export class TaskHolds {
     const names = (form: RegExp): Set<string> =>
       new Set(paths.flatMap((x) => (form.test(x) ? [x.replace(form, '$1/$2')] : [])));
     const [tasks, automations] = [names(TASK), names(AUTOMATION)];
+    if (paths.some((path) => /^skills\/[^/]+\//u.test(path))) this.all(t);
     if (tasks.size + automations.size === 0) return;
     // The file of a new one is there before its row says that it is approved.
     for (const s of automationsWhere(t, '1')) {

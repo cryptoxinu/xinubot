@@ -1,3 +1,4 @@
+import { available } from './pick/available.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
 import type { Reader } from '../engine/rows.ts';
 import { textTokens } from '../prompt/estimate.ts';
@@ -174,7 +175,7 @@ function newsOfRules(r: Reader, home: HomeRepo, w: { runId: string; bot: string;
   if (typeof then !== 'string') return none;
   const wordsAt = (view: Parameters<typeof rulesOf>[0]): Map<string, RuleHome> =>
     new Map(rulesOf(view, w.bot, w.space).map((x) => [flat(x.words, Infinity), x.home]));
-  const [before, now] = [wordsAt(home.sides(r, then).after), wordsAt(home.view(r))];
+  const [before, now] = [wordsAt(available(r, home, home.sides(r, then).after)), wordsAt(available(r, home))];
   // One that is not whole here says so.
   const short = (x: string): string => (flat(x).length < x.length ? `${flat(x)} [and more]` : x);
   return {
@@ -300,7 +301,7 @@ export function taskNote(
   w: { runId: string; bot: string; space: string },
   of: { messageIds: readonly string[]; doubts: readonly Doubted[]; changes?: readonly string[] },
 ): string {
-  const view = home.view(r);
+  const view = available(r, home);
   const news = newsOfRules(r, home, w);
   const kept = taughtOf(r, of.messageIds);
   const lines: string[] = [];

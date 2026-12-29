@@ -34,7 +34,7 @@ const ofTask = (slug: string, watch?: Watch, o: Partial<Automation> = {}): Autom
 
 /** A daemon with a system that reads the prices of a page, and the task that asks it. */
 async function day(t: TestContext, more: Turn[] = []) {
-  const shop: { prices: Record<string, number>; isBroken: boolean } = {
+  const shop: { prices: Record<string, number | string>; isBroken: boolean } = {
     prices: { Rye: 120, Oats: 130 },
     isBroken: false,
   };
@@ -122,6 +122,34 @@ test('watch-change-by-code, tool-by-hand: only the named change is told, once, a
   await y.fires('watch');
   assert.equal(y.told().length, 2);
   assert.equal(y.d.script.seen.length, requests);
+});
+
+test('a price that could not be checked is no match or disappearance, and the last good price stays', async (t) => {
+  const y = await day(t);
+  y.teach(
+    task({
+      rules: [
+        {
+          id: 'r1',
+          words: 'The price is at most 125 USD',
+          from: span,
+          check: { kind: 'limit', field: 'price', op: 'max', value: '125 USD' },
+        },
+      ],
+    }),
+  );
+  await y.app.on(ofTask('watch', {}));
+  const read = async (price: string) => {
+    y.shop.prices = { Rye: price };
+    await y.fires('watch');
+  };
+  await read('110 USD');
+  await read('90 EUR');
+  assert.match(y.told().at(-1) ?? '', /could not be checked/i);
+  assert.doesNotMatch(y.told().at(-1) ?? '', /New:|Gone:|went down|is now/);
+  await read('unknown');
+  await read('95 USD');
+  assert.match(y.told().at(-1) ?? '', /95 USD, before 110 USD/);
 });
 
 test('the rows of a routine keep the limits that the owner taught', async (t) => {
@@ -333,14 +361,32 @@ test('a run of a model goes by the task as it was when its routine does', async 
   const at = { id: 's1', label: 'the grain shop', route: 'browser' } as const;
   y.teach(task({ sources: [{ ...at, origin: 'https://example.com' }] }));
   const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
-  await y.app.on(ofTask('look', undefined, { ...money, tools: ['web_fetch'] }));
+  await y.app.on(ofTask('look', undefined, { ...money, tools: ['web_fetch', 'skill.load'] }));
   y.teach(task({ steps: [{ n: 1, text: 'Ask the miller', source: 's1', from: [span] }] }));
   assert.match(y.notices('automation_task_changed')[0]?.text ?? '', /It has no site any more/);
-  y.d.script.add(says('Nothing to tell.'));
+  const previous = y.d.script.script.answer;
+  let changed = false;
+  y.d.script.script.answer = (seen) => {
+    if (!changed && JSON.stringify(seen).includes('Look at the prices')) {
+      changed = true;
+      y.teach(task({ steps: [{ n: 1, text: 'Ask a different miller', source: 's1', from: [span] }] }));
+    }
+    return previous?.(seen);
+  };
+  y.d.script.add(
+    calls({
+      name: 'tool_call',
+      args: { op: 'call', name: 'skill', operation: 'load', args: { name: 'grain' } },
+    }),
+    says('Nothing to tell.'),
+  );
   const n = y.d.script.seen.length;
   await y.fires('look');
   assert.ok(y.d.script.seen.length > n, logOf(y.d));
   const seen = JSON.stringify(y.d.script.seen.at(-1));
+  assert.equal(changed, true);
+  assert.match(seen, /bot:grain/);
+  assert.doesNotMatch(seen, /Ask a different miller/);
   assert.match(seen, /Look at the prices/);
   assert.doesNotMatch(seen, /Ask the miller/);
 });

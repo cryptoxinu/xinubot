@@ -1,3 +1,4 @@
+import { available } from '../pick/available.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { changesOf } from '../../bots/home-log.ts';
 import { requireRoom } from '../../bots/rules-text.ts';
@@ -63,7 +64,6 @@ import {
   type Found,
   isAskedFirst,
   isLineId,
-  isTainted,
   namesIt,
   nothingSaidOf,
   numbered,
@@ -78,7 +78,7 @@ import {
   withoutTitles,
 } from './keep-parts.ts';
 import { type Last, type Receipt, lastOf } from './last.ts';
-import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
+import type { Loss } from './loss.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
 import { learntLine, listed } from './receipt.ts';
 import {
@@ -170,11 +170,35 @@ export class Keep {
 
   /** The tasks and rules that a statement can touch, and what "that" means in this thread. */
   around(r: Reader, w: Pick<Where, 'bot' | 'space' | 'threadId'>) {
-    const view = this.#p.home().view(r);
+    const view = available(r, this.#p.home(), undefined, false);
     const tasks = tasksOf(view, w.bot, w.space);
     const last = lastOf(r, w.threadId, w.bot);
     const recent = tasks.find((t) => t.id === last.task)?.name ?? null;
     return { view, tasks, last: { ...last, task: recent }, rules: rulesOf(view, w.bot, w.space) };
+  }
+
+  /** One explicit order moves the whole folder. Its space in SKILL.md is unchanged. */
+  share(t: Tx, w: Where): Reply {
+    const { view, tasks, last } = this.around(t, w);
+    const task = tasks.find((x) => x.name === last.task);
+    if (view === null || task === undefined)
+      return { home: 'task', text: 'Which task should all your bots have?' };
+    const from = folderOf(w.bot, task.name);
+    const to = 'skills/' + task.name;
+    if (view.list(to).length > 0)
+      return { home: 'task', text: 'There is already a shared skill with that name.' };
+    const files = view.list(from).flatMap((path) => {
+      const text = view.read(path);
+      if (text === null) throw new XinuError('conflict', 'The task changed while it was being shared.');
+      return [
+        { path, text: null },
+        { path: to + path.slice(from.length), text },
+      ];
+    });
+    this.#p
+      .home()
+      .commitIn(t, { verb: 'edit', actor: { kind: 'owner', deviceId: w.deviceId }, origin: 'owner', files });
+    return { home: 'task', task: task.id, text: `All your bots in this space can now do **${task.title}**.` };
   }
 
   /** What the last answer changed, as it is called, in the order in which a number means one of them. */
@@ -240,11 +264,7 @@ export class Keep {
     return null;
   }
 
-  /**
-   * Does what was planned, in the transaction that answers the owner. Where this chat has read text from outside, what
-   * code is not sure of, and all that takes something away, is a question first (R-529). So is what the owner had
-   * announced as a text for somebody else.
-   */
+  /** Decide once, before doing the work. A clear order still holds after a page was read (R-709). */
   carryOut(
     t: Tx,
     w: Where,
@@ -260,7 +280,6 @@ export class Keep {
     try {
       return t.savepoint(() => this.#do(t, w, said, wish, proposal));
     } catch (e) {
-      if (e instanceof NeedsTap) return this.#confirm(t, w, said, wish, e.loss);
       const title = takenTitle(e);
       if (title === null) throw e;
       return { text: `There is a **${title}** already. Do you mean that one?`, home: 'task' };
@@ -291,12 +310,12 @@ export class Keep {
     );
     return only === undefined || others.length > 0 ? wish : { ...wish, rule: only };
   }
-  #confirm(t: Reader, w: Where, said: readonly Said[], wish: Wish, loss?: Loss): Reply {
+  #confirm(t: Reader, w: Where, said: readonly Said[], wish: Wish): Reply {
+    let loss: Loss | undefined;
     const { tasks } = this.around(t, w);
     const task = 'task' in wish ? tasks.find((x) => x.id === wish.task) : undefined;
     const rule = wish.do === 'drop_rule' ? this.#ruleOf(t, w, wish) : null;
-    if (loss === undefined && task !== undefined && this.#endsTask(t, w, wish))
-      loss = { tasks: [task.title], words: [] };
+    if (task !== undefined && this.#endsTask(t, w, wish)) loss = { tasks: [task.title], words: [] };
     return confirmedOn(wish, {
       ...{ words: 'messageId' in wish ? wordsAt(said, wish) : '' },
       ...(task === undefined ? {} : { title: task.title }),
@@ -977,11 +996,6 @@ export class Keep {
     { reverts, by }: { reverts?: string; by?: Actor } = {},
   ): CommitInfo {
     const view = this.#p.home().view(t);
-    // Every way to take something away comes by here, and none has a check of its own (R-529).
-    if (w.threadId !== undefined && w.tapped !== true && isTainted(t, w.threadId)) {
-      const loss = lossOf(view, files);
-      if (!isNoLoss(loss)) throw new NeedsTap(loss);
-    }
     checkTitles(view, w.bot, files);
     for (const { path, text } of files)
       if (text !== null && path.endsWith('/corrections.md')) requireRoom(path, text, view?.read(path) ?? '');

@@ -169,6 +169,9 @@ export function madeOf(
   used.push(whenAt ?? placeOf(said, when) ?? { messageId: '', start: 0, end: 0 });
 
   const sites = sitesSaid(said);
+  const fields = [...new Set(p.result.fields.map(clean))]
+    .filter((f) => f !== '' && isNamed(said, f))
+    .slice(0, 30);
   const sources: TaskSource[] = [];
   const idOf = new Map<string, string>();
   const placed: Span[] = [];
@@ -195,10 +198,15 @@ export function madeOf(
     const id = idFor(name, new Set(sources.map((x) => x.id)));
     if (sources.some((x) => x.label === label)) continue;
     idOf.set(clean(s.label).toLowerCase(), id).set(name.toLowerCase(), id);
+    const page =
+      spoken === undefined || known?.connection !== undefined || fields.length !== 1 || fields[0] !== 'price'
+        ? null
+        : pricePage(said, spoken.at, spoken.origin, o.whole);
     sources.push({
       ...{ id, label },
       ...(origin === undefined ? {} : { origin }),
-      route: known?.connection === undefined ? 'browser' : 'interface',
+      route: page !== null ? 'fetch' : known?.connection === undefined ? 'browser' : 'interface',
+      ...(page === null ? {} : { page }),
       ...(known?.connection === undefined ? {} : { connection: known.connection }),
     });
   }
@@ -220,9 +228,6 @@ export function madeOf(
       from: [at],
     });
   }
-  const fields = [...new Set(p.result.fields.map(clean))]
-    .filter((f) => f !== '' && isNamed(said, f))
-    .slice(0, 30);
   const rules: TaskRule[] = [];
   for (const r of p.rules.slice(0, LIMITS.rules)) {
     const quote = quoted(r.words, 'the rule');
@@ -295,6 +300,32 @@ export function madeOf(
     ...{ madeBy: o.madeBy, taughtAt: new Date(o.at).toISOString() },
   };
   return { task, notSure };
+}
+/** Keep the exact path in the teaching sentence. A host suggested by the writer is not a page. */
+function pricePage(said: readonly Said[], at: Span, origin: string, whole?: readonly Span[]): string | null {
+  const text = said.find((s) => s.messageId === at.messageId)?.words ?? '';
+  const start = at.start - 'https://'.length;
+  if (start < 0 || text.slice(start, at.start).toLowerCase() !== 'https://') return null;
+  const raw =
+    text
+      .slice(start)
+      .split(/[\s<>"']/u, 1)[0]
+      ?.replace(/[.,;!?)]+$/u, '') ?? '';
+  if (
+    whole !== undefined &&
+    !whole.some((w) => w.messageId === at.messageId && w.start <= start && start + raw.length <= w.end)
+  )
+    return null;
+  const url = URL.parse(raw);
+  return url !== null &&
+    url.origin === origin &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    url.href.length <= LIMITS.text
+    ? url.href
+    : null;
 }
 const overlap = (a: Span, b: Span): boolean =>
   a.messageId === b.messageId && a.start < b.end && b.start < a.end;

@@ -1,3 +1,4 @@
+import type { TaskJson } from '../../tasks/schema/types.ts';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
@@ -18,7 +19,7 @@ export interface SkillToolParts {
   /** The lane of what the owner teaches (L89a). Null while it is switched off: then a task is an ordinary skill. */
   tasks: () => TaskPort | null;
   /** Whether this skill of a bot is a task, so that the owner's rules for it have to be bound to the run. */
-  isTask: (bot: string, name: string) => boolean;
+  isTask: (bot: string, name: string, origin: 'bot' | 'shared') => boolean;
 }
 /** What `tasks` does for this tool. */
 export interface TaskPort {
@@ -30,7 +31,8 @@ export interface TaskPort {
   loaded(
     ctx: ToolContext,
     name: string,
-  ): { head: string; inputs: JsonObject; missing: string[]; labels: Labels } | null;
+    origin: 'bot' | 'shared',
+  ): { head: string; inputs: JsonObject; missing: string[]; labels: Labels; pinned?: TaskJson } | null;
 }
 /** More names than these say nothing to a model; the folder can be listed. */
 const MOST_FILES = 50;
@@ -48,14 +50,22 @@ export function skillTool(o: SkillToolParts): Tool {
     try {
       const ref = await o.library.resolve(ctx.bot, ctx.space, name);
       // Without the part that binds them the work would go on without the rules, so the task is not begun.
-      if (ref.origin === 'bot' && o.tasks() === null && o.isTask(ctx.bot, ref.name))
+      const { origin } = ref;
+      const taught = (origin === 'bot' || origin === 'shared') && o.isTask(ctx.bot, ref.name, origin);
+      if (taught && o.tasks() === null)
         throw new XinuError('unsupported', 'Not available now: this skill is a task, and tasks are off');
+      if (taught && !ref.trusted) throw new XinuError('not_found', 'this bot has no such task');
+      const task = taught ? (o.tasks()?.loaded(ctx, ref.name, origin) ?? null) : null;
+      if (taught && task === null) throw new XinuError('not_found', 'this bot has no such task');
       const { body, root, files, blockedScripts, truncated, hidden } = await o.library.materialise(
         ref,
         ctx.runId,
+        task?.pinned === undefined ? undefined : { task: task.pinned, space: ctx.space },
       );
-      const { missing, notAllowed } = await o.lacking(ref.declaredTools, ctx);
-      const task = ref.origin === 'bot' ? (o.tasks()?.loaded(ctx, ref.name) ?? null) : null;
+      const { missing, notAllowed } = await o.lacking(
+        task?.pinned === undefined ? ref.declaredTools : [],
+        ctx,
+      );
       if (task !== null) ctx.progress(task.head);
       const { trusted } = ref;
       const labels = task === null ? ref.labels : unionLabels(ref.labels, task.labels);

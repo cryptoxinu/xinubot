@@ -129,6 +129,16 @@ export function plainTask(given: TaskJson, o: { name?: string; at: number }): Pl
       type: type === 'choice' ? 'text' : type,
     })),
     sources,
+    ...(given.learned === undefined
+      ? {}
+      : {
+          learned: given.learned.map(({ host, version, steps }) => ({
+            host,
+            version,
+            proved: false as const,
+            steps,
+          })),
+        }),
     steps: given.steps.map(({ text, source }, i) => ({
       ...{ n: i + 1, text, from: [] },
       ...numberedOf(given, source),

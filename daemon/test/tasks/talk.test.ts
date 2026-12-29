@@ -1,3 +1,5 @@
+import { available } from '../../src/tasks/pick/available.ts';
+import { askedByName } from '../../src/tasks/pick/runs.ts';
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
@@ -175,7 +177,7 @@ test('teach-ids-only: the bot can say which message teaches, and never what', as
   assert.match(d.file('bots/primary/corrections.md') ?? '', /Keep the answers short, please\./);
 });
 
-test('loosen-in-tainted: after a page was read, a rule goes only with a tap', async (t) => {
+test('loosen-in-tainted: the owner can remove a named rule after reading a page', async (t) => {
   const page = fakeTool('page', {
     read: {
       ...{ labels: { readsPrivate: false, returnsUntrusted: true } },
@@ -196,11 +198,8 @@ test('loosen-in-tainted: after a page was read, a rule goes only with a tap', as
     task: 'rental-car',
   });
   await tell('Forget the rule about 90 euros.');
-  const card = d.question(thread);
-  assert.equal(card?.prompt, 'Take this rule out?');
-  assert.equal(rules(), 1, 'nothing has changed');
-  await d.phone.answer(card.id, { option: card.options[0] ?? '' });
-  await until('it is gone', () => rules() === 0);
+  assert.equal(rules(), 0);
+  assert.equal(d.question(thread), null);
 
   // To add something takes nothing away, so what code is sure of needs no tap. What the model reads into it does.
   await tell('Change Rental car: never take a diesel.');
@@ -317,4 +316,27 @@ test('a limit that can be read two ways says that nothing checks it, and one tap
   // One that is clear has no such line, and neither has a later change of something else.
   await tell('Change Rental car: at most one stop.');
   assert.deepEqual(lines(), []);
+});
+
+test('all my bots can do this moves the task once and keeps the space it came from', async (t) => {
+  const { d, tell } = await talk(t);
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  const before = d.task('rental-car');
+  assert.ok(before);
+  const path = 'skills/rental-car/task.json';
+  assert.match(await tell('All my bots can do this.'), /all your bots/i);
+  assert.equal(d.file('bots/primary/' + path), null);
+  assert.deepEqual(JSON.parse(d.file(path) ?? 'null'), before);
+  const home = d.host.port('homeRepo');
+  d.store.readTx((r) => {
+    const moved = home.lastChange(r, path);
+    assert.ok(moved);
+    assert.equal(moved.actor, 'owner:' + d.phone.id);
+    assert.equal(home.lastChange(r, 'bots/primary/' + path)?.changeId, moved.changeId);
+    const view = available(r, home);
+    assert.equal(askedByName(view, 'ada', 'personal', '/rental-car')?.id, before.id);
+    assert.equal(askedByName(view, 'ada', 'work', '/rental-car'), null);
+  });
+  await tell('/rental-car');
+  assert.equal(d.rows('SELECT id FROM task_runs').length, 1);
 });

@@ -91,6 +91,14 @@ export function takenFile(text: string, at: number): PlainTask {
   const taken = takenTask(v['task'], { name: typeof name === 'string' ? name : '', at });
   const learned = v['learned'];
   // No step that another installation has learned is run here unproved.
-  const isMore = Array.isArray(learned) && learned.length > 0;
-  return isMore ? { ...taken, left: [...taken.left, 'step that was learned elsewhere'] } : taken;
+  if (!Array.isArray(learned) || learned.length === 0) return taken;
+  const unproved = learned.map((x) =>
+    isRecord(x) ? { host: x['host'], version: x['version'], steps: x['steps'], proved: false } : null,
+  );
+  try {
+    return { ...taken, task: readTask(JSON.stringify({ ...taken.task, learned: unproved })) };
+  } catch (e) {
+    if (!(e instanceof XinuError)) throw e;
+    return { ...taken, left: [...taken.left, 'step that was learned elsewhere'] };
+  }
 }

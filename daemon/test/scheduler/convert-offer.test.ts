@@ -1,3 +1,6 @@
+import { digestOf } from '../../src/access/manifest.ts';
+import { PRESENT } from '../../src/access/rows.ts';
+import { wireAccess, manifests } from '../support/full-access.ts';
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ProposalQueue } from '../../src/bots/proposals.ts';
@@ -117,3 +120,38 @@ test('convert.offer: runs that differ, and those that do more than read, are lef
   await days(lab, 11, () => runOf(lab, TELL));
   assert.deepEqual(offers(lab), [], 'writing is the work of a model');
 });
+
+for (const full of [false, true])
+  test(
+    'ten matching reads of a taught task ' + (full ? 'start a trial under full access' : 'offer a system'),
+    async (t) => {
+      const lab = await schedulerLab(t, {
+        wire(h) {
+          h.provide('taskForm', () => ({ form: 'model', reason: 'A browser.' }));
+          h.provide('beginTask', () => 'Check the price.');
+          wireAccess(h, manifests(PRESENT), []);
+        },
+      });
+      if (full) lab.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
+      await lab.make(
+        automation({
+          task: { name: 'grain', inputs: {} },
+          budget: { perRunMicro: 50000, perDayMicro: 250000 },
+        }),
+      );
+      const offersOfTask = () =>
+        lab.b.cards('proposal').filter((c) => String(c.body['oneLine']).includes('build a system'));
+      const trials = () =>
+        lab.b.read((r) =>
+          r
+            .prepare(
+              "SELECT blocks FROM messages WHERE source='bot' AND role='system' AND blocks LIKE '%system.try%'",
+            )
+            .all([]),
+        );
+      await days(lab, 9, () => runOf(lab, LIST, TELL));
+      assert.deepEqual([offersOfTask().length, trials().length], [0, 0]);
+      await days(lab, 3, () => runOf(lab, LIST, TELL));
+      assert.deepEqual([offersOfTask().length, trials().length], full ? [0, 1] : [1, 0]);
+    },
+  );

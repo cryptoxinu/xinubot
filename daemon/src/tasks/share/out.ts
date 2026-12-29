@@ -58,7 +58,7 @@ function valuesOf(task: TaskJson): string[] {
     ...task.sources.flatMap((s) => [s.account ?? '', s.connection ?? '', ...(s.items ?? [])]),
     // "4711 EUR" is told by its figure alone as well.
     ...limits.flatMap((v) => [v, ...(v.match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? [])]),
-  ].filter((v) => wordsOnly(v).length >= LEAST_CHARS);
+  ].filter((v) => v.trim() !== '');
 }
 const WHY = {
   secret: 'something of the vault',
@@ -80,7 +80,10 @@ export function taskToShare(r: Reader, task: TaskJson, o: From): PlainTask {
   const file: Json = Object.fromEntries(words);
   const said = stringsIn(file).join('\n').toLowerCase();
   const why =
-    personalIn(r, o, file) ?? (valuesOf(task).some((v) => holds(said, v.toLowerCase())) ? 'value' : null);
+    personalIn(r, o, file) ??
+    (valuesOf(task).some((v) => (wordsOnly(v) === '' ? said.includes(v) : holds(said, v.toLowerCase())))
+      ? 'value'
+      : null);
   if (why !== null)
     throw new XinuError(
       'policy_blocked',

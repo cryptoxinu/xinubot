@@ -9,6 +9,7 @@ export interface SourceAt {
   bot: string;
   space: string;
   source: TaskSource;
+  automation?: string;
 }
 /** The rows of a place, or in words for the owner why nobody could look. A failure is thrown. */
 export type SourceRead =
@@ -53,6 +54,8 @@ export function classOf(
 ): Class {
   if (task.sources.length === 0) return model('It names no place that code can read.');
   for (const source of task.sources) {
+    if (source.route === 'fetch' && (task.result.fields?.length !== 1 || task.result.fields[0] !== 'price'))
+      return model('The page reader checks a single price only.');
     const reader = readerOf(source.route);
     const why =
       reader === undefined ? WHY[source.route] : reader.whyNot(r, { bot: at.bot, space: at.space, source });

@@ -50,6 +50,7 @@ export function reportOf(
     result: Result;
     /** Of a watch: what changed. Missing: all rows are told. */
     changes?: readonly Change[];
+    unchecked?: readonly string[];
     /** What code did by the owner's rules. */
     said: readonly string[];
     open: Readonly<Record<string, string>>;
@@ -64,11 +65,20 @@ export function reportOf(
           ...changes.slice(0, CHANGES_SHOWN).map((c) => lineOf(c, label)),
           ...more(changes.length, CHANGES_SHOWN),
         ];
+  const missed = o.unchecked ?? [];
   const unread = Object.entries(o.open).map(([id, why]) => `- Not checked: ${cell(label(id))}. ${cell(why)}`);
   return [
     `**${cell(task.title)}**`,
     ...(body.length === 0 ? [] : ['', ...body]),
     ...(o.said.length === 0 || changes !== undefined ? [] : ['', `By your rules: ${o.said.join('; ')}.`]),
+    ...(missed.length === 0
+      ? []
+      : [
+          '',
+          'These rows could not be checked against your limit:',
+          ...missed.slice(0, ROWS_SHOWN).map((key) => '- ' + cell(key)),
+          ...more(missed.length, ROWS_SHOWN),
+        ]),
     ...(unread.length === 0 ? [] : ['', ...unread]),
   ].join('\n');
 }

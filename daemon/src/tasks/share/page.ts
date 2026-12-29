@@ -1,13 +1,14 @@
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { readTask } from '../schema/check.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { textOf } from '../teach/files.ts';
 
-/** The text of `<name>.xinu-task.json` (rule 50). Its learned steps are never sent as proved, so there are none in it. */
+/** The text of `<name>.xinu-task.json` (rule 50). Learned steps carry no proof or history. */
 export function fileText(task: TaskJson): string {
+  const { learned = [], ...plain } = task;
   const file = {
     ...{ kind: 'xinu-task', v: 1, skill: textOf(task, 'personal') },
-    ...{ task: task as unknown as Json, learned: [] },
+    ...{ task: plain as unknown as Json, learned },
   };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
@@ -39,6 +40,9 @@ export function linesOfTask(task: TaskJson): string[] {
       'Rules',
       task.rules.map((x) => x.words),
     ),
+    ...(task.learned ?? []).map(
+      (x) => `Learned steps (unproved) for ${x.host}, version ${x.version}: ${JSON.stringify(x.steps)}`,
+    ),
     ...part('Its answer', [[task.result.form, ...(task.result.fields ?? [])].join(', ')]),
   ];
 }
@@ -56,8 +60,8 @@ export const sharePage = (task: TaskJson, left: readonly string[]): string =>
 /** The page of a file that says nothing beyond a task; null for any other. */
 export function pageOfFile(text: string): string | null {
   try {
-    const { task } = JSON.parse(text) as { task?: unknown };
-    const read = readTask(JSON.stringify(task ?? null));
+    const { task, learned } = JSON.parse(text) as { task?: JsonObject; learned?: unknown[] };
+    const read = readTask(JSON.stringify({ ...task, ...(learned?.length ? { learned } : {}) }));
     return fileText(read) === text ? sharePage(read, []) : null;
   } catch {
     return null;

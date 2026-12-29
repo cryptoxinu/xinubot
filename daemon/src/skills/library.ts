@@ -1,3 +1,5 @@
+import type { TaskJson } from '../tasks/schema/types.ts';
+import { filesOf } from '../tasks/teach/files.ts';
 import type { HomeRepo, HomeView } from '../bots/home-repo.ts';
 import { shownIn } from '../bots/skill-front.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -78,7 +80,7 @@ export interface SkillLibrary {
   /** By its name or its whole name. `not_found` names those that are spelt nearly so. */
   resolve(bot: string, space: string, name: string): Promise<SkillRef>;
   /** Reads the bytes once, holds them against the pinned digest, and copies these bytes for the run. */
-  materialise(ref: SkillRef, runId: string): Promise<Loaded>;
+  materialise(ref: SkillRef, runId: string, pinned?: { task: TaskJson; space: string }): Promise<Loaded>;
   /** What the words of the owner ask for; nothing when it is not clear. */
   find(bot: string, space: string, said: string): Promise<Finding[]>;
   /** Every skill there is for this bot, also those that are off and folders that are none. */
@@ -293,7 +295,11 @@ export class Library implements SkillLibrary {
     if (this.#o.store().tx((t) => this.#o.tell(t, skill, runId))) this.#told.add(which);
   }
 
-  async materialise(ref: SkillRef, runId: string): Promise<Loaded> {
+  async materialise(
+    ref: SkillRef,
+    runId: string,
+    pinned?: { task: TaskJson; space: string },
+  ): Promise<Loaded> {
     const skill = ref as ListedSkill;
     const source = this.#sources.find((s) => s.origin === skill.origin);
     const bot = this.#botOf.get(ref);
@@ -310,6 +316,16 @@ export class Library implements SkillLibrary {
       this.#o.builtin.forget(skill);
       this.#o.external.forget(skill);
       throw this.#changed(skill);
+    }
+    if (pinned !== undefined) {
+      // The body and both files in the workspace must describe the same version as the run's rules.
+      const saved = new Map(
+        filesOf(bot, pinned.task, pinned.space).map((f) => [
+          f.path.split('/').at(-1) ?? '',
+          Buffer.from(f.text ?? ''),
+        ]),
+      );
+      return this.#take(skill, saved, runId);
     }
     return this.#take(skill, files, runId);
   }

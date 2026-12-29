@@ -1,9 +1,9 @@
 import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
-import { draftOfFiles } from '../../bots/file-proposals.ts';
+import { draftOfSkill } from '../../skills/vouch.ts';
+import { available } from '../../tasks/pick/available.ts';
 import type { Home, HomeFile } from '../../bots/home-repo.ts';
 import { textOf as textOfBlob } from '../../bots/import/registry.ts';
 import type { ProposalDraft } from '../../bots/proposals.ts';
-import { skillOff } from '../../bots/recipe.ts';
 import type { Roster } from '../../bots/roster.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -43,7 +43,7 @@ export function taskFileFrom(
   o: { repo: Home; redactor: Pick<Redactor, 'redactJson'>; at: number },
   { bot, task, space }: { bot: string; task: string; space: string },
 ): ReturnType<typeof taskFileOf> {
-  const view = o.repo.view(r);
+  const view = available(r, o.repo);
   const json = spaceOf(view, bot, task) === space ? taskAt(view, bot, task) : null;
   if (json === null) throw new XinuError('not_found', 'there is no such task here', { field: 'task' });
   return taskFileOf(r, json, { redactor: o.redactor, space, at: o.at });
@@ -69,7 +69,7 @@ export function pageOfRecipe(recipe: BotRecipe): string | null {
 export const taskIn = async (blobs: BlobStore, blob: string, at: number): Promise<PlainTask> =>
   takenFile(await textOfBlob(blobs, blob, MAX_TASK_BYTES), at);
 
-/** What the owner is asked: the task as it would stand in the folder of this bot, switched off. */
+/** What the owner is asked: the task as it would stand in the folder of this bot, enabled by a signature on this exact text. */
 export function draftOfTaken(
   r: Reader,
   o: { repo: Home; roster: Roster },
@@ -81,7 +81,7 @@ export function draftOfTaken(
       reason: 'name_taken',
     });
   const files: HomeFile[] = [
-    { path: textFile(bot, task.name), text: skillOff(textOf(task, space)) },
+    { path: textFile(bot, task.name), text: textOf(task, space) },
     { path: taskFile(bot, task.name), text: `${JSON.stringify(task, null, 2)}\n` },
   ];
   for (const f of files) o.repo.check(f.path, f.text ?? '');
@@ -91,7 +91,7 @@ export function draftOfTaken(
     ...(left.length === 0 ? {} : { leftOut: left }),
   };
   return {
-    ...draftOfFiles(r, { home: o.repo, roster: o.roster }, files),
+    ...draftOfSkill(r, { home: o.repo, roster: o.roster }, files),
     ...{ kind: 'skill', origin: 'imported', tainted: true, labels, source },
     oneLine: `A task from a file: ${task.title}`.slice(0, 200).toWellFormed(),
   };

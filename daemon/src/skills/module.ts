@@ -58,7 +58,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
     name: 'skills',
     core: false,
     requires: ['toolRegistry', 'homeRepo', 'policy'],
-    wants: ['workspace'],
+    wants: ['workspace', 'taskSettingsChanged'],
     wire(h) {
       const store = (): Store => h.store;
       const made = new Library({
@@ -148,8 +148,14 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         skillTool({
           library: made,
           tasks: () => h.optional('tasks'),
-          isTask: (bot, name) =>
-            h.store.readTx((r) => h.port('homeRepo').view(r)?.read(taskFile(bot, name)) ?? null) !== null,
+          isTask: (bot, name, origin) =>
+            h.store.readTx(
+              (r) =>
+                h
+                  .port('homeRepo')
+                  .view(r)
+                  ?.read(origin === 'shared' ? 'skills/' + name + '/task.json' : taskFile(bot, name)) ?? null,
+            ) !== null,
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made, proposals: proposing, learning }),
@@ -159,7 +165,10 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       for (const { name } of tools) registerFacts(name, '*', []);
 
       onPolicyChange('thing_setting', { check: (t, i, all) => made.checkChange(t, i, all) }, SKILL_KEY);
-      onPolicyConfirm('thing_setting', SKILL_KEY, learnSoon);
+      onPolicyConfirm('thing_setting', SKILL_KEY, (t) => {
+        learnSoon();
+        h.optional('taskSettingsChanged')?.(t);
+      });
       h.extend('homeRepo', (home) =>
         home.onChange((t, change, { commit, paths }) => {
           const { before: was, after: is } = home.sides(t, commit);

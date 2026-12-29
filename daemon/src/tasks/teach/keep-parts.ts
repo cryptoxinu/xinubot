@@ -64,8 +64,7 @@ export function titled(words: string, to: string | undefined): string | null {
   return said === '' ? null : said;
 }
 
-/** One of the owner's rules does not go on words alone once this conversation has read text from outside (R-373). */
-export function isTainted(r: Reader, threadId: string): boolean {
+function isTainted(r: Reader, threadId: string): boolean {
   const labels = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId])?.['labels'];
   return (JSON.parse(String(labels ?? '{}')) as { untrusted?: boolean }).untrusted === true;
 }

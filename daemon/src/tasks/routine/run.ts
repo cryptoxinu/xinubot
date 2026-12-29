@@ -11,7 +11,7 @@ import type { TaskJson, TaskSource } from '../schema/types.ts';
 import { type SourceRead, readerOf } from './class.ts';
 import type { Fits } from './fit.ts';
 import { reportOf } from './report.ts';
-import { changesOf, readSeen, seenFor, seenNow } from './watch.ts';
+import { changesOf, keyOf, readSeen, seenFor, seenNow } from './watch.ts';
 
 /** So many places are read at one time. */
 const AT_ONCE = 2;
@@ -47,13 +47,23 @@ const fieldsOf = (task: TaskJson, rows: readonly ResultRow[]): string[] => {
   return [...all].filter((f) => f !== 'currency').slice(0, FIELDS_SHOWN);
 };
 /** The rows by the rules of the owner, as those of any other result: what is over a limit goes, and it is said. */
-function byRules(task: TaskJson, rows: ResultRow[]): { result: Result; said: string[] } {
+function byRules(
+  task: TaskJson,
+  rows: ResultRow[],
+): { result: Result; said: string[]; unchecked: Set<string> } {
   const { result, said } = mended(task, { rows, fields: fieldsOf(task, rows) });
   const limits = task.rules.flatMap((rule) => checksOf(rule, task.sources)).filter((c) => c.kind === 'limit');
-  const within = result.rows.filter((r) => limits.every((c) => isWithin(r, c) !== 'no'));
-  const n = result.rows.length - within.length;
+  const unchecked = new Set<string>();
+  const within = result.rows.filter((r) => {
+    const verdicts = limits.map((c) => isWithin(r, c));
+    if (verdicts.includes('no')) return false;
+    if (verdicts.includes('unknown')) unchecked.add(keyOf(r));
+    return !unchecked.has(keyOf(r));
+  });
+  const n = result.rows.length - within.length - unchecked.size;
   return {
     result: { ...result, rows: within },
+    unchecked,
     said: [
       ...said.map((s) => s.words),
       ...(n === 0 ? [] : [`left out ${n} ${n === 1 ? 'row' : 'rows'} beyond your limit`]),
@@ -81,14 +91,15 @@ export async function runTask(
     const reader = readerOf(source.route);
     if (reader === undefined)
       throw new XinuError('unsupported', 'no code reads this place', { reason: 'no_reader' });
-    return reader.read({ bot, space, source }, signal);
+    return reader.read({ bot, space, source, automation: a.slug }, signal);
   });
   signal.throwIfAborted();
   const read = all.flatMap(([, x]) => (x.is === 'read' ? [x] : []));
   const labels = read.reduce<Labels>((sum, x) => unionLabels(sum, x.labels), NONE);
   const open = Object.fromEntries(all.flatMap(([s, x]) => (x.is === 'read' ? [] : [[s.id, x.why]])));
   const rows = read.flatMap((x) => x.rows);
-  const { result, said } = byRules(task, rows);
+  const { result, said, unchecked } = byRules(task, rows);
+  const checked = rows.filter((r) => !unchecked.has(keyOf(r)));
   const card = (markdown: string): Pick<JobOutput, 'card'> => ({
     card: { kind: 'text', body: { markdown } },
   });
@@ -96,17 +107,26 @@ export async function runTask(
   const of = seenFor({ task: task.id, inputs, watch });
   const before = readSeen(i.state, of);
   const { sources } = task;
-  const state = seenNow(of, before, rows, { sources, open }) as unknown as JsonObject;
+  const state = seenNow(of, before, checked, { sources, open, unchecked }) as unknown as JsonObject;
   if (watch === undefined)
-    return { result: 'report', ...card(reportOf(task, { result, said, open })), state, labels };
-  const changes = changesOf(before, rows, {
+    return {
+      result: 'report',
+      ...card(reportOf(task, { result, said, open, unchecked: [...unchecked] })),
+      state,
+      labels,
+    };
+  const changes = changesOf(before, checked, {
+    unchecked,
     ...{ watch, sources, unread: new Set(Object.keys(open)) },
     isTold: (row) => byRules(task, [row]).result.rows.length > 0,
   });
   const news = Object.fromEntries(Object.entries(open).filter(([id, why]) => before?.open[id] !== why));
-  if (changes.length === 0 && Object.keys(news).length === 0) return { result: 'nothing', state, labels };
+  const earlier = new Set(before?.unchecked);
+  const missed = [...unchecked].filter((key) => !earlier.has(key));
+  if (missed.length === 0 && changes.length === 0 && Object.keys(news).length === 0)
+    return { result: 'nothing', state, labels };
   return {
     ...{ result: 'report', state, labels },
-    ...card(reportOf(task, { result, changes, said, open: news })),
+    ...card(reportOf(task, { result, changes, said, open: news, unchecked: missed })),
   };
 }

@@ -305,6 +305,22 @@ export class Teacher {
 
   /** What code is sure of is written before a model is asked; a message that only teaches needs no model at all. */
   readonly first = async (m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> => {
+    if (/^all my bots can do this[.!]?$/iu.test(m.words.trim())) {
+      const deviceId = ctx.read((r) => {
+        if (isInQuestion(r, m.id)) return null;
+        const [said] = saidBy(r, m.threadId, [m.id]);
+        return said !== undefined &&
+          said.announced === undefined &&
+          !said.hasMore &&
+          said.words.trim() === m.words.trim()
+          ? deviceOf(r, m.id)
+          : null;
+      });
+      if (deviceId !== null) {
+        const w = { ...m, deviceId };
+        return { handled: (t) => this.#say(t, w, [this.#p.keep.share(t, w)]) };
+      }
+    }
     const seen = ctx.read((r) => {
       if (isInQuestion(r, m.id)) return null;
       const { said, statements } = this.read(r, m, [m.id]);

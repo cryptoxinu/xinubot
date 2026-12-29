@@ -1,3 +1,4 @@
+import { available } from './available.ts';
 import type { MessageBlock } from '@xinu/proto';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -55,7 +56,7 @@ export function keepNotFor(
   w: { bot: string; deviceId: string },
   of: { task: string; words: string },
 ): TaskJson | null {
-  const view = home.view(t);
+  const view = available(t, home, undefined, false);
   const task = taskOf(view, w.bot, of.task);
   if (task === null || of.words === '' || saysNotThis(of.words)) return null;
   const notFor = [...task.notFor.filter((x) => x !== of.words), of.words].slice(-LIMITS.notFor);

@@ -1,3 +1,5 @@
+import { available, pathOfTask } from '../pick/available.ts';
+import type { Tx } from '../../store/index.ts';
 import { XinuError } from '../../errors.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
@@ -7,9 +9,16 @@ import type { InputValue } from '../inputs/resolve.ts';
 import { startTask, writeInputs } from '../pick/runs.ts';
 import { registerSourceReader } from './class.ts';
 import { TASK_CHANGED, TASK_HOLD, TaskHolds } from './holds.ts';
+import { priceReader } from './price-reader.ts';
 import { runTask } from './run.ts';
 import { type StandingParts, standingOf } from './standing.ts';
 import { toolReader } from './tool-reader.ts';
+
+declare module '../../host.ts' {
+  interface PortMap {
+    taskSettingsChanged: (t: Tx) => void;
+  }
+}
 
 const NAME = 'task-routines';
 
@@ -23,7 +32,7 @@ export const routinesModule = (): DaemonModule => {
     name: NAME,
     core: false,
     requires: ['homeRepo', 'toolRegistry'],
-    wants: ['holds', 'systems', 'tasks'],
+    wants: ['holds', 'systems', 'tasks', 'fetchPage', 'robots'],
     wire(h) {
       const newId = idMaker(h.clock);
       const p: StandingParts = {
@@ -36,8 +45,16 @@ export const routinesModule = (): DaemonModule => {
         'tool',
         toolReader(() => h.optional('systems')?.readStep ?? null),
       );
+      registerSourceReader(
+        'fetch',
+        priceReader(
+          () => h.optional('fetchPage'),
+          () => h.optional('robots'),
+        ),
+      );
       holds = new TaskHolds({ ...p, holds: () => h.optional('holds') });
       const its = holds;
+      h.provide('taskSettingsChanged', (t) => its.all(t));
       h.extend('homeRepo', (repo) => repo.onChange((t, _, { paths }) => its.changed(t, paths)));
       onNoticeAction(TASK_CHANGED, (t, card, action) => {
         its.answered(t, card.id, action);
@@ -58,11 +75,15 @@ export const routinesModule = (): DaemonModule => {
           found === null
             ? null
             : startTask(t, {
-                ...{ id: newId('trn'), at: h.clock.now(), view: p.home().view(t), bot: run.bot },
+                ...{ id: newId('trn'), at: h.clock.now(), view: available(t, p.home()), bot: run.bot },
                 ...{ task: a.task.name, threadId: run.threadId, runId: run.id },
-                ...(found.asItWas === undefined
-                  ? {}
-                  : { asItWas: { task: found.task, version: found.asItWas } }),
+                asItWas: {
+                  task: found.task,
+                  version:
+                    found.asItWas ??
+                    p.home().lastChange(t, pathOfTask(p.home().view(t), run.bot, a.task.name))?.changeId ??
+                    '',
+                },
               });
         if (found === null || row === null)
           throw new XinuError('not_found', 'this bot has no such task', { field: 'task' });

@@ -1,3 +1,4 @@
+import { available, pathOfTask } from '../pick/available.ts';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -7,11 +8,11 @@ import { type TaskAutomation, isTaskOver, requireForm } from '../../scheduler/fo
 import { stateAccount } from '../../scheduler/occurrences.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Tool } from '../../tools/types.ts';
-import { taskAt, taskFile } from '../teach/files.ts';
+import { taskAt } from '../teach/files.ts';
 import { type Fits, fits } from './fit.ts';
 
 export interface StandingParts {
-  home: () => Pick<HomeRepo, 'view' | 'sides' | 'lastChange'>;
+  home: () => HomeRepo;
   clock: Clock;
   tools: () => readonly Tool[];
 }
@@ -35,7 +36,7 @@ export function pinOf(r: Reader, id: AutomationId): Pin | null {
   return { task, change };
 }
 export function pin(p: StandingParts, t: Tx, id: AutomationId, a: TaskAutomation, task: string): void {
-  const change = p.home().lastChange(t, taskFile(id.bot, a.task.name))?.changeId ?? '';
+  const change = p.home().lastChange(t, pathOfTask(p.home().view(t), id.bot, a.task.name))?.changeId ?? '';
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
   ).run([stateAccount(id), STREAM, `${task} ${change}`, p.clock.now()]);
@@ -84,7 +85,7 @@ const lacks = (a: TaskAutomation): string =>
  * task is gone, or another one has its name.
  */
 export function standingOf(p: StandingParts, r: Reader, bot: string, a: TaskAutomation): Standing | null {
-  const view = p.home().view(r);
+  const view = available(r, p.home());
   const id = { bot, slug: a.slug };
   const own = isInForce(view, id, a) ? pinOf(r, id) : null;
   if (own === null) return fitsAt(p, r, view, bot, a);
@@ -116,7 +117,7 @@ function before(p: StandingParts, r: Reader, bot: string, a: TaskAutomation, own
     if (e instanceof XinuError) return null;
     throw e;
   }
-  const then = judged(p, r, view, bot, a);
+  const then = judged(p, r, available(r, p.home(), view), bot, a);
   if (!('found' in then) || then.found?.task.id !== own.task) return null;
   return { ...then.found, asItWas: own.change };
 }
@@ -134,7 +135,7 @@ export function standsNow(
   a: TaskAutomation,
   own: { task: string; change: string } | null,
 ): Stands {
-  const view = p.home().view(r);
+  const view = available(r, p.home());
   const task = taskAt(view, bot, a.task.name);
   if (task === null || (own !== null && own.task !== task.id)) return { is: 'gone' };
   try {
