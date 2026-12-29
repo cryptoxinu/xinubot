@@ -38,7 +38,10 @@ import Testing
   }
 
   /// The control connects outside the profile. Inside it Node receives the stream and sees the host end it.
-  @Test(.enabled(if: ProcessInfo.processInfo.environment["XINU_NODE"] != nil))
+  @Test(
+    .enabled(
+      if: ProcessInfo.processInfo.environment["XINU_NODE"] != nil,
+      "needs the Node of the daemon; runs on GitHub's Mac"))
   func theHostHandsOverOneConnectedSocket() async throws {
     let node = try #require(ProcessInfo.processInfo.environment["XINU_NODE"])
     let device = try Listener()

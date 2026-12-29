@@ -97,7 +97,7 @@ for (const [name, by] of [
     );
   });
 
-test('pause.of_an_update: a part that waits for the owner lives through it, and who waited for a bot at work hears that it was stopped', async (t) => {
+test('pause.of_an_update: a part that waits for the owner lives through it, and a bot at work goes on after it', async (t) => {
   const x = await delegationLab(t);
   x.tx((tx) => {
     const at = x.clock.now();
@@ -126,17 +126,17 @@ test('pause.of_an_update: a part that waits for the owner lives through it, and 
   await x.quiet();
   assert.equal(x.messages(thread).at(-1)?.text, 'It is written.');
 
-  // The other bot is at work, so it ends. The one that waits for it goes on.
-  x.plays('primary', consult('research', 'Slow?'), says('It was stopped.'));
-  x.plays('research/consult', slowly(MINUTE, says('Never heard.')));
+  // The other bot is at work. It is parked, goes on, and the one that waits for it hears its answer.
+  x.plays('primary', consult('research', 'Slow?'), says('Research has answered.'));
+  x.plays('research/consult', slowly(MINUTE, says('Here it is.')));
   const other = x.chat();
   const asker = x.say(other, 'Ask research.');
   await soon(x, 'it waits', () => x.run(asker).state === 'needs_owner');
   await soon(x, 'the other one works', () => x.runs("link = 'consult'")[0]?.state === 'running');
   await updated();
   await soon(x, 'it goes on', () => x.run(asker).state === 'succeeded');
-  assert.equal(x.runs("link = 'consult'")[0]?.state, 'cancelled');
-  assert.equal(x.messages(other).at(-1)?.text, 'It was stopped.');
+  assert.equal(x.runs("link = 'consult'")[0]?.state, 'succeeded');
+  assert.equal(x.messages(other).at(-1)?.text, 'Research has answered.');
 });
 
 test('stop.all_of_a_thread: "stop" ends every piece of work that the chat has left, and names the tasks that go on', async (t) => {
