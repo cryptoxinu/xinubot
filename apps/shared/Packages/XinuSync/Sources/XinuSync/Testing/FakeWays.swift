@@ -18,6 +18,11 @@
     /// What a bot no longer says, whatever is switched off.
     static func isRisk(_ way: WayRow) -> Bool { way.key.hasPrefix("risk:") }
 
+    /// What was answered in a chat. It goes by no way of its own, so it only stays in sight as removed.
+    static func isEarlier(_ way: WayRow) -> Bool {
+      way.key.hasPrefix("asked:") || way.key.hasPrefix("put:")
+    }
+
     /// Nil: the daemon refuses it.
     mutating func act(_ request: WaysRequest) -> WaysAnswer? {
       acts.append(request)
@@ -26,6 +31,7 @@
       switch request.act {
       case .correct:
         guard let text = request.text, !text.isEmpty, let key = request.key else { return nil }
+        if at >= 0, Self.isEarlier(now.ways[at]) { return nil }
         let area = at < 0 ? WayArea.scheduling : now.ways[at].area
         let said = WayRow(
           key: key, area: area, text: text, evidence: "you said so on 2026-12-28", sure: .said,
@@ -33,7 +39,8 @@
         if at < 0 { now.ways.insert(said, at: 0) } else { now.ways[at] = said }
       case .remove:
         guard at >= 0 else { return nil }
-        if now.ways[at].sure == .said || Self.isRisk(now.ways[at]) {
+        let way = now.ways[at]
+        if !Self.isEarlier(way), way.sure == .said || Self.isRisk(way) {
           now.ways.remove(at: at)
         } else {
           now.ways[at].removed = true
@@ -41,6 +48,7 @@
       case .restore:
         guard at >= 0 else { return nil }
         now.ways[at].removed = false
+      case .clear: (now.ways, now.talk, now.threadId) = ([], .new, nil)
       case .area:
         guard let area = request.area, let on = request.on else { return nil }
         now.off.removeAll { $0 == area }
@@ -103,6 +111,13 @@
             "risk:no_undo.empty_the_bin", .asking,
             "You know the risk of “empty the bin”, and it is not brought up again: it cannot be undone.",
             "a bot told you on 2026-12-19", .sure),
+          way(
+            "asked:crd_1", .scheduling,
+            "“May a call with the bank be in the lunch break?” You answered: “Yes, always”",
+            "you answered on 2026-12-17", .said),
+          way(
+            "put:msg_1", .tone, "You put this right: “Not so formal, Mara is a friend”",
+            "you wrote it on 2026-12-15", .said),
         ],
         weeks: counts.enumerated().map { index, one in
           WayWeek(

@@ -124,6 +124,9 @@ struct WaysPage: View {
     case .startTalk: if let thread = try await model.startTalk() { go(.thread(thread)) }
     case .openTalk(let thread): go(.thread(thread))
     case .lookAtPast: try await model.lookAtPast()
+    case .clear:
+      try await model.clear()
+      opened = nil
     }
   }
 

@@ -13,6 +13,7 @@ enum WayAct {
   case startTalk
   case openTalk(ThreadId)
   case lookAtPast
+  case clear
 }
 
 extension WayArea {
@@ -42,6 +43,8 @@ extension WayArea {
 extension WayRow {
   /// A risk that the owner knows. It is taken away and not put in other words.
   var isRisk: Bool { key.hasPrefix("risk:") }
+  /// What the owner answered or put right in a chat, as it was said there.
+  var isEarlier: Bool { key.hasPrefix("asked:") || key.hasPrefix("put:") }
 }
 
 /// The areas with what is known in each, and how well it works. The first talk and the look at past mail stand above.
@@ -51,14 +54,50 @@ struct WaysList: View {
   @Binding var opened: String?
   let act: (WayAct) async -> Void
   @State private var busy: Set<String> = []
+  @State private var showsAll = false
+  @State private var clears = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if hasStart { start.padding(.horizontal, Space.page) }
       ForEach(WayArea.known, id: \.rawValue) { area($0) }
+      if !before.isEmpty { answers }
       WayFigures(figures: WayFigure.all(known.weeks))
+      if !known.ways.isEmpty { clear }
     }
+  }
+
+  // MARK: What was answered before
+
+  private static let few = 5
+  private var before: [WayRow] { known.ways.filter(\.isEarlier) }
+
+  @ViewBuilder private var answers: some View {
+    GroupLabel("What you said before").padding(.top, Space.xl)
+    line("Your bots go by this when the same thing comes up again.")
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Space.page).padding(.vertical, Space.xs)
+    ForEach(showsAll ? before : Array(before.prefix(Self.few)), id: \.key) { row($0) }
+    if before.count > Self.few, !showsAll {
+      QuietAction(to: Text("Show all \(before.count)"), id: "ways.all") { showsAll = true }
+        .padding(.horizontal, Space.page)
+    }
+  }
+
+  private var clear: some View {
+    Pill("Remove everything", .danger, size: .small, id: "ways.clear") { clears = true }
+      .disabled(isBusy("clear"))
+      .padding(.horizontal, Space.page).padding(.top, Space.xl)
+      .confirmationDialog(
+        "Remove everything?", isPresented: $clears, titleVisibility: .visible
+      ) {
+        Button("Remove everything", role: .destructive) { run(.clear, on: "clear") }
+      } message: {
+        Text(
+          "Your bots forget what they learned here, what you told them and the answers they go by. This cannot be undone. They learn again from what you do next. Your switches and the figures stay."
+        )
+      }
   }
 
   // MARK: The start
@@ -113,7 +152,7 @@ struct WaysList: View {
 
   private func area(_ area: WayArea) -> some View {
     let isOn = !known.off.contains(area)
-    let ways = known.ways.filter { $0.area == area }
+    let ways = known.ways.filter { $0.area == area && !$0.isEarlier }
     return VStack(alignment: .leading, spacing: 0) {
       Toggle(
         isOn: Binding(get: { isOn }, set: { run(.learn(area, $0), on: area.rawValue) })
@@ -198,7 +237,7 @@ struct WayLine: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         Abreast(alignment: .center, spacing: Space.s) {
-          if !way.isRisk {
+          if !way.isRisk, !way.isEarlier {
             Pill("Correct", symbol: "pencil", size: .small, id: "ways.correct") {
               act(.correct(way))
             }

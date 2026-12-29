@@ -54,41 +54,55 @@ they turn down. They see it on one page and can put it right.
 
 ## Interfaces
 
-- `daemon/src/ways/`: `signs.ts` (acts to signs), `derive.ts` (signs to ways), `words.ts` (the sentences), `choose.ts` and
-  `block.ts` (what reaches a run), `asking.ts` (the question and the first talk), `past.ts` (past mail), `measure.ts`,
-  `page.ts`, `module.ts`.
+- `daemon/src/ways/`: `signs.ts` and `answers.ts` (acts to signs), `earlier.ts` (answers of before), `run.ts` (what a
+  run gets), `derive.ts` (signs to ways), `words.ts` (the sentences), `choose.ts` and `block.ts` (what reaches a run),
+  `asking.ts` (the question and the first talk), `past.ts` (past mail), `measure.ts`, `page.ts`, `module.ts`.
 - Prompt: `volatile.ways`, "How the owner decides", at most 300 tokens.
 - Tables (migration 0270), ids, codes and numbers alone, all `metadata`: `way_marks` (what the owner said of a way or an
   area: removed, off, asked), `way_presses` (that an Undo was pressed), `way_uses` (what a run was given, 62 days),
-  `way_past` (how fast a mail was answered, and to whom; no word of it).
+  `way_past` (how fast a mail was answered, and to whom; no word of it). Migration 0271 has only indexes.
 - Facts of kind `preference` with a predicate `way/<key>`: what the owner says themselves.
-- `MemoryService.writeIn(t, f)`: `write` in the transaction of the caller.
+- `MemoryService.writeIn(t, f)`: `write` in the transaction of the caller. `isSensitive(r, text)`: whether a text says what
+  stays with the bot that was told (R-292).
 - Gateway: `onOwnerPress(fn)`, told in the transaction of an answer to a notice.
-- Routes: `GET /ways` (`space`), `POST /ways` (`act`: `correct`, `remove`, `restore`, `area`, `talk`, `past`).
+- Routes: `GET /ways` (`space`), `POST /ways` (`act`: `correct`, `remove`, `restore`, `clear`, `area`,
+  `talk`, `past`).
 
 ## Behaviour
 
 1. **Only the owner's acts.** A sign is an answer, a signature, a press or a send from a device in the owner's hand. What a
    bot did alone and what others wrote is none. No model reads anything here.
 2. **Nothing is copied.** Signs are read from the rows that hold the act, each time, for the last 180 days. What is purged,
-   forgotten, taken back with a device or gone with an account is no sign from then on, in that moment.
+   forgotten, taken back with a device or gone with an account is no sign from then on, in that moment. Of each kind of act
+   the newest 600 are read, and before a run only the kinds that its words can need: a message waits less than 50 ms.
 3. **A chat that is private to a device teaches nothing.** Nothing of one space is read in another.
 4. **How sure.** The weight of a sign halves in 60 days. `sure` from a weight of 4 with 85 of 100 one way, `likely` from 2.5
    with 70. Less is no way, and nothing is said of it. Three signs in a row the other way end one at once.
 5. **Two ways.** With 6 signs or more and neither side at 70, the owner is asked once, on a card with choices, in the chat
    of the last act; never twice for the same key, never two such questions in one week. The same when what they said is
    contradicted four times since.
+   What teaches nothing: an order of theirs, as a yes to what a bot wanted; a draft that lapsed; an answer about
+   cancelling, returning or a refund, on prices and times; an answer that says both yes and no.
 6. **What the owner says wins** over what their acts show, for the same key. It is a row of memory and nothing else.
 7. **What reaches a run**: only ways of its space, only of an area its task touches, only of a person its task names, at
    most 6 and 300 tokens; with them the answers given before to the same question, at most 2, and corrections of the same
-   thing, at most 2. A bot that may not read the facts of the space gets none.
+   thing, at most 2. Such an answer is known to all bots of the space, with the labels of its card; one that is sensitive
+   stays with the bot that was told (R-292), and so does a correction. A bot that may not read the facts of the space gets
+   none. Where nothing is known the notes hold nothing: the bot decides sensibly and says what it did.
+   **An order stands above it.** The first sentence of the block says so, and what would only hold back the very thing that
+   they ask for is not in it: that they said no when a bot wanted to do it by itself, that they turned somebody down whom
+   they want to meet now, or left somebody waiting whom they write to now.
 8. **It gives no right.** The block says so, and nothing in `policy/` reads this module. A way can be told to the owner as
    something for "From now on"; the card and the signature stay.
 9. **Why.** After "why did you …" the notes hold what this bot was given for its run before in the chat, with the evidence
    as it was then and without a fact that is kept from it, or that it was given nothing. The bot says that, or its other
-   real reason.
+   real reason. What was removed, switched off or forgotten since is not named, only that there was something.
 10. **The page.** Each way with its evidence, one tap to correct, to remove (it is not learned again until they bring it
-    back), and a switch for each area. An area that is off is neither read, shown to a run nor asked about.
+    back), and a switch for each area. An area that is off is neither read, shown to a run, found by a search of memory nor
+    asked about, and an answer of before that speaks of it is not used. What they said and remove leaves memory too.
+    The answers and corrections of before that a run can get stand there as they were said, and are removed one by one.
+    "Remove everything" takes all of it, what they said, the risks that they know and what past mail taught; from then on
+    only what they do next counts. The switches and the figures stay.
     A risk that they know (R-699, point 6; kept by memory as `way/risk:…`) has its row there too, also when its area is
     off, as it holds all the same. It is only removed, and then a bot says it once more. This module tells no run of it.
 11. **The first talk** begins only when the owner taps it: ten questions, one at a time, each with choices, "Skip" and
@@ -100,8 +114,8 @@ they turn down. They see it on one page and can put it right.
 
 ## Files
 
-`daemon/src/ways/`, `daemon/src/store/migrations/0270_how_the_owner_decides.sql`, `daemon/test/ways/`, `evals/ways/`,
-`apps/shared/Packages/XinuFeatures/Sources/Ways/`.
+`daemon/src/ways/`, `daemon/src/store/migrations/0270_how_the_owner_decides.sql`, `0271_what_they_did_by_time.sql`,
+`daemon/test/ways/`, `evals/ways/`, `apps/shared/Packages/XinuFeatures/Sources/Ways/`.
 
 ## Tests to write first
 
@@ -109,7 +123,9 @@ they turn down. They see it on one page and can put it right.
 |---|---|---|
 | `ways.derive` | unit | 4, 5, each kind of key, and its end |
 | `ways.signs` | integration | 1, 2, 3 on the real store |
-| `ways.choose` | unit | 7 |
+| `ways.choose`, `ways.order` | unit | 7, also with an order that leaves a way its place |
+| `ways.earlier` | integration | 7, 9 and 10 for the answers of before: whose they are, forgotten, off, removed |
+| `ways.fast` | store | 2: 18,000 acts, 2,700 drafts and 1,500 questions, in milliseconds, and no search walks a table |
 | `ways.words` | unit | names of others as names alone |
 | `ways.question` | integration | 5, 6 |
 | `ways.talk` | integration | 11 |

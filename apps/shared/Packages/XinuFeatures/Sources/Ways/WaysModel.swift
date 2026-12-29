@@ -56,7 +56,8 @@ final class WaysModel {
   func remove(_ way: WayRow) async throws {
     let space = space
     try await say(.remove, ["key": .string(way.key)])
-    guard way.sure == .said, space == self.space else { return }
+    // An answer of before stays on the page as removed.
+    guard way.sure == .said, !way.isEarlier, space == self.space else { return }
     var way = way
     way.removed = true
     takenBack.removeAll { $0.key == way.key }
@@ -83,6 +84,12 @@ final class WaysModel {
   }
 
   func lookAtPast() async throws { try await say(.past, [:]) }
+
+  /// Everything that was learned and said here. Nothing of it can be brought back.
+  func clear() async throws {
+    try await say(.clear, [:])
+    takenBack = []
+  }
 
   private func say(_ act: WaysRequest.Act, _ what: JSONObject) async throws {
     let space = space

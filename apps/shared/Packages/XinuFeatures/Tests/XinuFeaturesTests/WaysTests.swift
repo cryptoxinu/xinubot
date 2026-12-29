@@ -89,6 +89,26 @@ import XinuSync
     #expect(await demo.daemon.ways.acts.last?.key == risk.key)
   }
 
+  @Test func anAnswerOfBeforeIsRemovedAndBroughtBack() async throws {
+    let (demo, model) = try await open()
+    let put = try way("put:msg_1", model)
+    #expect(put.isEarlier)
+    try await model.remove(put)
+    #expect(try way("put:msg_1", model).removed)
+    try await model.bringBack(way("put:msg_1", model))
+    #expect(try !way("put:msg_1", model).removed)
+    #expect(await demo.daemon.ways.acts.map(\.act) == [.remove, .restore])
+  }
+
+  @Test func everythingIsRemovedAtOnceAndNothingComesBack() async throws {
+    let (demo, model) = try await open()
+    try await model.remove(way("length", model))
+    try await model.clear()
+    #expect(model.known?.ways.isEmpty == true)
+    #expect(model.known?.off == [.spending] && model.known?.weeks.isEmpty == false)
+    #expect(await demo.daemon.ways.acts.map(\.act) == [.remove, .clear])
+  }
+
   @Test func anAreaIsSwitchedOffAndOn() async throws {
     let (_, model) = try await open()
     #expect(model.known?.off == [.spending])

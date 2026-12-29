@@ -10645,6 +10645,9 @@ posted is never taken back, and nothing is done in a conversation that the owner
    `policy/` reads a way, and no card is left out for one.
 2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
 3. A way stays in its space, and one about a person comes up only in a task that names that person.
-4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area. What is
+   removed or off reaches no run on any road: not as a way, not as an answer of before, not by a search of memory.
+5. An order stands above every way. A way fills in what the order leaves open; it never holds back what they ask for, and
+   nobody is sent to ask because nothing is known.
 
 *Tests:* `ways.*`, `daemon.ways`.
