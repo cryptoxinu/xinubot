@@ -49,10 +49,12 @@ import CoreGraphics
   private var hasNews = false
   /// The rows stand where they stood before the page.
   private var hasLanded = false
-  /// So often the talk is set right after that. What is measured later is left to the system: a reader who goes on through
-  /// rows that nobody has drawn would be held back.
+  /// So often the talk is set right after that while nobody moves it. What is measured later is left to the system.
   private static let most = 3
   private var repairs = 0
+  /// The talk is under a finger that goes, or runs on from that. Once the page is in its place this is a scroll like any
+  /// other, and whoever set the talk right then would take the reader's steps back.
+  var isMoved = false
 
   init(_ scroller: any TalkScroller) { self.scroller = scroller }
 
@@ -195,7 +197,7 @@ import CoreGraphics
     if hasLanded {
       repairs += 1
       // What the rows said last is how they lie now.
-      if repairs > Self.most {
+      if isMoved || repairs > Self.most {
         (isHolding, before, since) = (false, since, [:])
         return
       }

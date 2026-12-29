@@ -44,16 +44,8 @@ import Testing
         expectStill(talk, by: way) {
           talk.add(FakeTalk.page(page, Self.heights(seed * 5 + page)))
         }
-        // On to the next page, past rows that nobody has drawn yet. While the page finds its place, a few steps of
-        // the reader can be lost. Then the text stands still for some frames, which nobody takes for a jump.
-        var lost = 0
-        while talk.y > 600 {
-          let (read, was) = (talk.read, talk.top(talk.read))
-          talk.frame(by: -90)
-          let way = talk.top(read) - was
-          if abs(way) < 1 { lost += 1 } else { #expect(abs(way - 90) < 1, "\(read) went \(way)") }
-        }
-        #expect(lost <= 3, "\(lost) steps were lost")
+        // On to the next page, past rows that nobody has drawn yet. No step of the reader is taken back.
+        while talk.y > 600 { expectStill(talk, by: -90) }
       }
     }
   }
@@ -106,6 +98,21 @@ import Testing
         for index in 0..<between {
           expectStill(talk) { talk.append([.init(id: "later \(page).\(index)", height: 900)]) }
         }
+      }
+    }
+  }
+
+  /// Whoever asked for the page and went down again before it came. Nothing near them has to be laid out anew.
+  @Test(arguments: [false, true], [0, -47, 30] as [CGFloat])
+  func aPageMayComeWhileOneReadsFurtherDown(rowsFirst: Bool, way: CGFloat) {
+    for seed in 1...12 {
+      let talk = talk(seed, down: 3000)
+      talk.tellsRowsFirst = rowsFirst
+      for page in 1...3 {
+        expectStill(talk, by: way) {
+          talk.add(FakeTalk.page(page, page == 2 ? [40, 25, 60] : Self.heights(seed + page)))
+        }
+        expectStill(talk)
       }
     }
   }

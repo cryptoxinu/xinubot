@@ -318,6 +318,7 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
+      inView.line.isMoved = phase == .interacting || phase == .decelerating
       if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
     }
@@ -333,7 +334,7 @@ public struct ThreadScreen: View {
         page: page, grew: edges.length - old.length, room: edges.room, inset: edges.top,
         isHeld: wanted == nil && seeks == 0 && !follows && scroll != .animating
       ) { inView.inView(room: edges.room) }
-      if hasToWait { find(reader) }
+      if hasToWait { fetchRow(reader) }
       isAtEnd = edges.isAtEnd
       isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
@@ -380,7 +381,7 @@ public struct ThreadScreen: View {
 
   /// The lengths have brought the talk close to where it was read. If that was not close enough for the row to be drawn,
   /// it is looked for by its name.
-  private func find(_ reader: ScrollViewProxy) {
+  private func fetchRow(_ reader: ScrollViewProxy) {
     Task {
       for _ in 0..<6 {
         try? await Task.sleep(for: .milliseconds(100))
