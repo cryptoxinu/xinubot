@@ -11,7 +11,7 @@ import type { Fault } from '../../../src/house/rules/check.ts';
 import type { RanBy, Wished } from '../../../src/house/rules/maker.ts';
 import type { Place } from '../../../src/house/rules/types.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
-import { houseTool } from '../../../src/house/tool.ts';
+import { type HouseToolParts, houseTool } from '../../../src/house/tool.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
 import { signed } from '../../support/engine-start.ts';
 import { NO_LABELS, typed } from '../../support/temp-store.ts';
@@ -33,6 +33,7 @@ export async function chatHouse(
   t: TestContext,
   has: (d: FakeDriver) => void,
   reader: ReadOwner | null = null,
+  eyes: HouseToolParts['eyes'] = () => null,
 ) {
   const h = await fakeHouse(t, { has });
   if (reader !== null) h.store.tx((tx) => enrol(tx, newSigner(PHONE), { at: h.clock.now() }));
@@ -66,7 +67,7 @@ export async function chatHouse(
   };
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
-    eyes: () => null,
+    eyes,
     judgeLook: (act) => readLook(h.store, h.clock.now(), reader, act),
   });
   let n = 0;
@@ -98,10 +99,14 @@ export async function chatHouse(
     });
   }
   /** The run has read what somebody else wrote, with this tool. */
-  const readsWith = (runId: string, name: string, operation = 'fetch'): void =>
+  const readsWith = (
+    runId: string,
+    name: string,
+    operation = 'fetch',
+    labels: Labels = { ...NO_LABELS, untrusted: true },
+  ): void =>
     h.store.tx((x) => {
       const stepId = `stp_${pad(100 + n)}`;
-      const labels = { ...NO_LABELS, untrusted: true };
       x.prepare(
         `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
          VALUES (?, ?, 1, 'tool', ?, ?, ?, 'succeeded', 1, 1)`,
@@ -126,7 +131,7 @@ export async function chatHouse(
     ...{ signal: new AbortController().signal, stopping: new AbortController().signal },
     ...{ clock: h.clock, progress: () => undefined },
     cards: { create: () => '', update: () => undefined },
-    blobs: undefined as never,
+    blobs: h.blobs,
     commit: (fn) => h.store.tx(fn),
     ...o,
   });

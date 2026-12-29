@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { OwnerRead } from '../../src/policy/owner-reader.ts';
 import { idMaker } from '../../src/ids.ts';
 import { switchCamera } from '../../src/house/cameras.ts';
+import { NeverBegun } from '../../src/tools/limits.ts';
 import { chatHouse } from './support/chat.ts';
 import { CAMERA, NAME, PHONE, PORCH } from './support/camera.ts';
 import { prt } from './support/fake-house.ts';
@@ -19,11 +20,12 @@ const UNNAMED = /The owner has not spoken of this camera/;
 const UNASKED = /the task of this routine names no camera/;
 const NOT_KEPT = /has not said that the picture is to be kept/;
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, o: { two?: boolean; onRead?: () => void } = {}) {
   const h = await chatHouse(
     t,
     (d) => {
       d.has(CAMERA, PORCH);
+      if (o.two) d.has(3, { ...PORCH, name: 'Garden camera' });
       d.has(2, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } });
     },
     (q) =>
@@ -38,6 +40,20 @@ async function lab(t: TestContext) {
         switch (current.text) {
           case 'What about that?':
             return null;
+          case 'Check the camera for a parcel.':
+            assert.deepEqual(
+              q.target['cameras'],
+              o.two
+                ? [
+                    { part: prt(1), name: NAME, on: true },
+                    { part: prt(3), name: 'Garden camera', on: true },
+                  ]
+                : [{ part: prt(1), name: NAME, on: true }],
+            );
+            return o.two ? null : yes;
+          case 'Tell me the weather.':
+          case 'Tell me the news.':
+          case 'Look at the Garden camera.':
           case 'Show me the news':
           case 'What is new in my mail?':
             return 'not';
@@ -48,20 +64,24 @@ async function lab(t: TestContext) {
             return q.target['keep'] === true ? 'not' : yes;
         }
       }),
+    () =>
+      o.onRead === undefined
+        ? null
+        : {
+            glimpse: () => {
+              o.onRead?.();
+              return Promise.reject(new Error('private provider detail'));
+            },
+          },
   );
   h.store.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
   const newId = idMaker(h.clock);
   const body = { v: 1, expiresAt: 0, epoch: 1, deviceId: PHONE, nonce: 'n' } as const;
   return {
     ...h,
-    switches: (on: boolean) =>
+    switches: (on: boolean, part = CAMERA, name = NAME) =>
       h.store.tx((x) =>
-        switchCamera(
-          x,
-          { ...body, kind: 'house_camera', part: prt(CAMERA), name: NAME, on },
-          PHONE,
-          h.clock.now(),
-        ),
+        switchCamera(x, { ...body, kind: 'house_camera', part: prt(part), name, on }, PHONE, h.clock.now()),
       ),
     /** The run of a routine, as the scheduler makes it: its task, and what code found for it. */
     routine(task: string, found?: string): string {
@@ -146,8 +166,15 @@ test('house.look_text: a sheet of paper before a camera is a text from outside, 
     ['web_fetch', 'fetch'],
   ] as const) {
     const h = await lab(t);
+    if (operation === 'look') {
+      h.switches(true);
+      t.mock.method(h.house, 'still', () => Promise.resolve(new Uint8Array([1, 2, 3])));
+      const earlier = h.wrote('Did the parcel come?');
+      const picture = await h.calls('look', LOOKS, { runId: earlier.runId });
+      h.readsWith(earlier.runId, name, operation, picture.result.labels);
+    }
     const { runId } = h.wrote('What is new?');
-    h.readsWith(runId, name, operation);
+    if (operation !== 'look') h.readsWith(runId, name, operation);
     // The talk keeps only who was the first, and that was a name at home.
     h.hasRead([{ label: 'untrusted', tool: 'house', stepId: 'stp_1' }]);
     const asked = await h.calls('act', UNLOCK, { runId });
@@ -215,4 +242,74 @@ test('house.look: a task naming another camera orders no look here', async (t) =
   h.switches(true);
   const runId = h.routine('Look at the Garden camera.');
   await assert.rejects(h.calls('look', LOOKS, { runId, attended: false }), UNASKED);
+});
+
+test('house.look: the only camera fits a generic task, two possible cameras get one question', async (t) => {
+  const task = 'Check the camera for a parcel.';
+  const one = await lab(t);
+  one.switches(true);
+  await assert.rejects(one.calls('look', LOOKS, { runId: one.routine(task), attended: false }), ALLOWED);
+  const h = await lab(t, { two: true });
+  h.switches(true);
+  h.switches(true, 3, 'Garden camera');
+  const runId = h.routine(task);
+  const still = t.mock.method(h.house, 'still');
+  for (let i = 0; i < 2; i += 1)
+    assert.equal((await h.calls('look', LOOKS, { runId, attended: false })).result.ends, true);
+  assert.equal(still.mock.callCount(), 0);
+  assert.equal(h.cards().length, 1);
+  assert.match(JSON.stringify(h.last().body), /Which camera/);
+});
+
+test('house.look_keep: the owner gets the still even if the reader fails', async (t) => {
+  const h = await lab(t, { onRead: () => undefined });
+  h.switches(true);
+  t.mock.method(h.house, 'still', () => Promise.resolve(new Uint8Array([1, 2, 3])));
+  const { json, result } = await h
+    .calls('look', { ...LOOKS, keep: true }, { said: 'Send me a picture from the porch camera' })
+    .catch(() => assert.fail('the requested picture was lost when the reader failed'));
+  assert.match(String(json['notLookedAt']), /could not look/);
+  assert.doesNotMatch(JSON.stringify(json), /private provider detail/);
+  assert.equal(h.cards().length, 1);
+  assert.deepEqual(result.files, [json['blob']]);
+  assert.equal(typeof json['blob'], 'string');
+  assert.equal(
+    h.store.readTx((r) =>
+      r.prepare("SELECT body ->> '$.blob' AS blob FROM cards WHERE kind = 'file'").get([]),
+    )?.['blob'],
+    json['blob'],
+  );
+});
+
+test('house.look_keep: stopping or switching off while the reader fails saves nothing', async (t) => {
+  for (const stop of [true, false]) {
+    const controller = new AbortController();
+    const h = await lab(t, {
+      onRead: (): void => {
+        if (stop) controller.abort();
+        else h.switches(false);
+      },
+    });
+    h.switches(true);
+    t.mock.method(h.house, 'still', () => Promise.resolve(new Uint8Array([1, 2, 3])));
+    const ctx = h.ctxOf(h.wrote('Send me a picture from the porch camera').runId, {
+      signal: controller.signal,
+    });
+    const work = h.tool.run('look', { ...LOOKS, keep: true }, ctx);
+    if (stop) await assert.rejects(work, NeverBegun);
+    else await assert.rejects(work, /camera was changed/);
+    assert.deepEqual(h.cards(), []);
+  }
+});
+
+test('house.look_text: a clarification alone does not name a camera on a later card', async (t) => {
+  const h = await lab(t);
+  h.switches(true);
+  const { runId } = h.wrote('What about that?');
+  const { result } = await h.calls('look', LOOKS, { runId });
+  h.readsWith(runId, 'house', 'look', result.labels);
+  const next = h.wrote('What is new?');
+  await h.calls('act', UNLOCK, { runId: next.runId, reads: 'web_fetch' });
+  assert.match(h.last().body.line, /a page/);
+  assert.doesNotMatch(h.last().body.line, /a camera/);
 });

@@ -55,7 +55,7 @@ test('house.network: it is said since when the server is there, also from before
   await goes(h, null);
   await h.clock.advance(3_600_000);
   await goes(h, 'cafe');
-  assert.ok((h.view().network?.since ?? Infinity) < h.clock.now());
+  assert.equal(h.view().network?.since, h.clock.now());
 });
 
 test('house.network: another network asks and does nothing, a no is asked once, and at home there is no question', async (t) => {
@@ -220,4 +220,26 @@ test('house.network: discovery off points to Connections, unlike a connection th
   Object.assign(h.host, { discoveryOff: () => true });
   assert.equal(h.view().discoveryOff, true);
   assert.match(h.view().line, /discovery is off.*Connections/i);
+});
+
+test('house.network: a break while the daemon is down counts for neither the connection nor the reminder', async (t) => {
+  const h = await fakeHouse(t, { has: lamp });
+  h.hasThread();
+  await goes(h, 'cafe');
+  await h.clock.advance(ASKS_MS / 2);
+  await h.house.end();
+  h.host.moves(null);
+  await h.clock.advance(ASKS_MS);
+  const back = h.clock.now();
+  h.host.moves('cafe');
+  await h.clock.advance(3_600_000);
+  const next = h.make();
+  await next.begin();
+  onEnd(t, next.end);
+  assert.equal(h.store.readTx((r) => next.view(r)).network?.since, back);
+  const asked = () => h.said().filter((line) => line.includes('new home?'));
+  await h.clock.advance(ASKS_MS / 2 - 3_600_000 - 1);
+  assert.deepEqual(asked(), []);
+  await h.clock.advance(1);
+  assert.equal(asked().length, 1);
 });

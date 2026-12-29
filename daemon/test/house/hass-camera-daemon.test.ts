@@ -33,7 +33,9 @@ async function lab(t: TestContext) {
     if (id !== undefined && text.includes('<act>') && text.includes('"operation":"look"')) {
       orders.push(text);
       const keep = text.includes('"keep":true');
-      const yes = !keep || text.includes('Keep a photo from the yard camera');
+      const yes = text.includes('"routine":true')
+        ? text.includes('Check the camera for a parcel.')
+        : !keep || text.includes('Keep a photo from the yard camera');
       return says(
         JSON.stringify({
           ordered: yes ? 'yes' : 'no',
@@ -164,7 +166,7 @@ test('daemon.house_stills_keep: a picture is in the chat when the owner has aske
   );
 });
 
-test('daemon.house_stills_routine: a routine looks through the camera that its own task names', async (t) => {
+test('daemon.house_stills_routine: a routine can ask for the only camera without its full name', async (t) => {
   const l = await lab(t);
   const { d, ha, turns, looks } = l;
   await l.signs('house_camera', true);
@@ -201,16 +203,16 @@ test('daemon.house_stills_routine: a routine looks through the camera that its o
   assert.deepEqual(ha.looks, []);
   const parcels = await runs(
     'parcels',
-    'Look at the Yard camera for a parcel.',
+    'Check the camera for a parcel.',
     looks(),
     says(SEEN),
     uses('send_card', { op: 'text', markdown: SEEN }),
     says('Done.'),
   );
   assert.equal(parcels, 'succeeded', d.lines.slice(-12).join(''));
-  assert.equal(l.orders.length, 1);
-  assert.match(l.orders[0] ?? '', /Look at the Yard camera for a parcel/);
-  assert.doesNotMatch(l.orders[0] ?? '', /This work began|keep a photo/);
+  assert.equal(l.orders.length, 3);
+  assert.match(l.orders[2] ?? '', /Check the camera for a parcel/);
+  assert.doesNotMatch(l.orders.join(' '), /This work began|keep a photo/);
   assert.deepEqual(ha.looks, ['camera.yard']);
   assert.deepEqual(d.script.seen.flatMap(imagesIn), [l.picture.bare.toString('base64')]);
   assert.deepEqual(
