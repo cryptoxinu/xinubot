@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Clock } from '../ports.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { WHO_WRITES, onQuestion, openAsked, putQuestion, reword, takeBack } from '../gateway/asked.ts';
+import { WHO_WRITES, onQuestion, openAsked, putQuestion, takeBack } from '../gateway/asked.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { heldFor } from '../outbound/words.ts';
@@ -18,7 +17,8 @@ import { isAmong } from './addresses.ts';
 import { type StoredDrafts, isHeld } from './drafts.ts';
 import type { Editor } from './editing.ts';
 import type { Waiting } from './ports.ts';
-import type { AskedIn, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
+import type { AskedIn, Draft, DraftContext, Excerpt, Recipient, ThreadRef, Unanswered } from './types.ts';
+import { digest, placeOf, sayWhatWaits, waitsAt } from './who-waits.ts';
 import { without } from './without.ts';
 
 /*
@@ -32,10 +32,6 @@ const THEIRS_MS = 7 * 86_400_000;
 
 export type WhoAsks = Pick<DraftContext, 'asksWho' | 'askedIn' | 'unread'>;
 
-const digest = (...parts: string[]): string =>
-  createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-const placeOf = ({ account, threadId, conversation, chat, postId }: ThreadRef): string =>
-  digest(account, threadId ?? conversation ?? chat ?? postId ?? '');
 const isPost = (thread: Pick<ThreadRef, 'channel'> | undefined): boolean => thread?.channel === 'x';
 
 /** The newest such question, with where it stands. `waiting`: null when nobody could read what else they wrote. */
@@ -44,21 +40,28 @@ export function asksWhoIn(
   waiting: readonly Waiting[] | null,
   thread: ThreadRef | undefined,
 ): WhoAsks {
-  // An answer to a mail goes to people, and only to those of its thread. Elsewhere the thread is the place itself.
-  // Under a post it is its author, and not the others that are named in it.
-  const shown = excerpt?.shown === undefined ? {} : { shown: excerpt.shown };
-  const who =
-    thread?.channel === 'mail'
-      ? { who: excerpt?.people ?? [] }
-      : isPost(thread)
-        ? { who: talkWith({ recipients: [], ...shown }, thread).map((p) => p.handle) }
-        : {};
+  // An answer to a mail goes to whoever wrote it, and only when nobody knows who that was to the people of its thread.
+  // Elsewhere the thread is the place itself.
+  const isMail = thread?.channel === 'mail';
+  const inIt = ({ id, from = [] }: Unanswered, ref: ThreadRef): AskedIn => {
+    if (isPost(ref)) {
+      // Only the author asks, even when the post names other people.
+      const shown = excerpt?.shown === undefined ? {} : { shown: excerpt.shown };
+      return { thread: ref, who: talkWith({ recipients: [], ...shown }, ref).map((p) => p.handle) };
+    }
+    if (!isMail) return { thread: ref };
+    if (from.length === 0) return { thread: ref, who: excerpt?.people ?? [] };
+    return { thread: { ...ref, messageId: id }, who: from, inThread: true };
+  };
+  // What stands in the thread of a mail was read there, with who wrote it.
+  const wasRead = isMail && excerpt !== null;
+  const elsewhere = (waiting ?? []).filter((w) => !wasRead || placeOf(w.thread) !== placeOf(thread));
   const said: { text: string; in?: AskedIn }[] = [
-    ...(excerpt?.unanswered ?? []).map((text) => ({
-      text,
-      ...(thread === undefined ? {} : { in: { thread, ...who } }),
+    ...(excerpt?.unanswered ?? []).map((m) => ({
+      text: m.text,
+      ...(thread === undefined ? {} : { in: inIt(m, thread) }),
     })),
-    ...(waiting ?? []).map((w) => ({
+    ...elsewhere.map((w) => ({
       text: w.text,
       in: { thread: w.thread, ...(w.from === undefined ? {} : { who: [w.from] }) },
     })),
@@ -110,10 +113,12 @@ function answeredTo({ recipients, askedIn }: DraftContext): Recipient[] {
   if (askedIn?.who === undefined) return to;
   const { who } = askedIn;
   const asked = to.filter((p) => isAmong(who, p.handle));
+  if (asked.length > 0) return asked;
   // Whoever gets only a copy and asks is answered as well, and then it is they who are written to.
-  return asked.length > 0
-    ? asked
-    : recipients.filter((p) => isAmong(who, p.handle)).map((p) => ({ ...p, kind: 'to' }));
+  const copied = recipients.filter((p) => isAmong(who, p.handle)).map((p) => ({ ...p, kind: 'to' as const }));
+  const [writer] = who;
+  if (copied.length > 0 || askedIn.inThread !== true || writer === undefined) return copied;
+  return [{ kind: 'to', handle: writer }];
 }
 const peopleIn = (to: readonly Recipient[]): string => digest(...to.map((p) => handleOf(p.handle)));
 
@@ -174,14 +179,12 @@ export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 
   const open = openAsked(t, WHO_WRITES).filter((q) => q.kept['place'] === place);
   const same = open.find((q) => q.kept['asked'] === asked && q.kept['to'] === to);
   const names = people.map((p) => outsideName(p.name ?? p.handle, 60));
-  // X lets a program answer a post once, so what a bot has written there does not follow the owner's answer.
-  const underPost = isPost(askedIn.thread);
-  const waits = isHeld(d) && !underPost;
-  const { prompt, options } = whoWritesCard(asksWho, { to: names.join(', '), waits, isPost: underPost });
-  if (same !== undefined) {
-    if (isHeld(d)) reword(t, same.cardId, prompt);
-    return;
-  }
+  if (same !== undefined) return sayWhatWaits(t, askedIn);
+  const { prompt, options } = whoWritesCard(asksWho, {
+    to: names.join(', '),
+    waits: waitsAt(t, place),
+    isPost: isPost(askedIn.thread),
+  });
   for (const { cardId } of open) takeBack(t, cardId);
   putQuestion(
     t,
