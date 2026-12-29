@@ -1,5 +1,4 @@
-import { fromHost, placeOf } from './host-folder.ts';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
@@ -28,7 +27,7 @@ import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
 import { type Starts, startsOf, strictest } from './starts.ts';
 import { isFromOutside } from '../labels.ts';
-import { present, replaceFile, requireUnchanged } from './safe-write.ts';
+import { presentAt, replaceFile, requireUnchanged } from './safe-write.ts';
 
 export interface WriteArgs {
   path: string;
@@ -66,15 +65,10 @@ export async function planChange(
   args: WriteArgs | EditArgs,
   ctx: ToolContext,
 ): Promise<Change> {
-  const at = writable(p, args.path, ctx.runId);
+  const at = writable(p, args.path, ctx.runId, true);
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp')
     throw new XinuError('invalid_argument', `${args.path} is a folder; name a file in it`);
-  const now =
-    at.hostChoice && p.host
-      ? existsSync(at.real)
-        ? { ...(await fromHost(p.host, placeOf(at))), mode: lstatSync(at.real).mode }
-        : null
-      : await present(at.real);
+  const now = await presentAt(at, p.host);
   if ('edits' in args && now === null) throw new XinuError('not_found', `there is nothing at ${args.path}`);
   requireUnchanged(now, args.expectedSha256, args.path);
   const before = now === null ? null : textOf(now.data);
@@ -122,7 +116,7 @@ async function keptOf(
   const folder = p.folders.list(ctx.space).find((f) => f.id === at.folderId);
   if (at.zone !== 'folder_write' || folder === undefined)
     return { isKept: false, isPlain: false, starts: undefined };
-  const isSimple = WITHOUT_MODES.has((await p.diskOf(at.real).catch(() => null)) ?? '');
+  const isSimple = !at.hostChoice && WITHOUT_MODES.has((await p.diskOf(at.real).catch(() => null)) ?? '');
   // On such a disk tags and rules lie in a file beside it, and they cannot go along in one step.
   const loses = isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`));
   const isExecutable = !isSimple && now !== null && (now.mode & ANY_EXECUTE) !== 0;

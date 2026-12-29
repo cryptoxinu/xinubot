@@ -1753,13 +1753,15 @@ public struct FileStat: Codable, Sendable, Equatable {
   public var size: Int
   public var modifiedAt: Millis
   public var version: String?
+  public var mode: Int?
   public var sha256: Sha256?
 
-  public init(kind: String, size: Int, modifiedAt: Millis, version: String? = nil, sha256: Sha256? = nil) {
+  public init(kind: String, size: Int, modifiedAt: Millis, version: String? = nil, mode: Int? = nil, sha256: Sha256? = nil) {
     self.kind = kind
     self.size = size
     self.modifiedAt = modifiedAt
     self.version = version
+    self.mode = mode
     self.sha256 = sha256
   }
 }

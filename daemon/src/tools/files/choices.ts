@@ -7,14 +7,18 @@ import type { Folder, StoredFolders } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
 import { openReal } from '../paths/open.ts';
 import { folded, isSensitive, SECRET_FILE } from '../paths/sensitive.ts';
-import { MAX_READ_BYTES } from './hash.ts';
+import { MAX_READ_BYTES, sha256 } from './hash.ts';
 import { type FileHost, chunkSize, onHost } from './host-folder.ts';
 import { walk } from './search.ts';
 
 const hostVersion = (size: number, modified: number) => [size, modified].join('-');
 const gone = () => new XinuError('not_found', 'This file is no longer available. Choose it again.');
 const version = (s: Stats) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join('-');
-async function chunk(f: Folder, q: FolderFilesQuery, host: FileHost): Promise<string> {
+async function chunk(
+  f: Folder,
+  q: FolderFilesQuery,
+  host: FileHost,
+): Promise<Pick<FolderFilesPage, 'chunk' | 'sha256'>> {
   const { file = '', offset = 0 } = q;
   if (file.split('/').some((part) => !part || part.startsWith('.') || part.includes('\0'))) throw gone();
   if (f.hostChoice) {
@@ -25,7 +29,7 @@ async function chunk(f: Folder, q: FolderFilesQuery, host: FileHost): Promise<st
       before.kind !== 'file' ||
       before.size > MAX_READ_BYTES ||
       offset > before.size ||
-      hostVersion(before.size, before.modifiedAt) !== q.version
+      (before.version ?? hostVersion(before.size, before.modifiedAt)) !== q.version
     )
       throw gone();
     const result = await host().call('files.read', { place, offset, length: chunkSize });
@@ -33,10 +37,10 @@ async function chunk(f: Folder, q: FolderFilesQuery, host: FileHost): Promise<st
     if (
       result.size !== before.size ||
       after.kind !== 'file' ||
-      hostVersion(after.size, after.modifiedAt) !== q.version
+      (after.version ?? hostVersion(after.size, after.modifiedAt)) !== q.version
     )
       throw gone();
-    return result.data;
+    return { chunk: result.data, sha256: result.sha256 };
   }
   const real = join(f.path, file);
   const before = lstatSync(real, { throwIfNoEntry: false });
@@ -51,10 +55,16 @@ async function chunk(f: Folder, q: FolderFilesQuery, host: FileHost): Promise<st
     throw gone();
   const h = await openReal(real, constants.O_RDONLY);
   try {
+    if (offset === 0) {
+      const data = Buffer.alloc(before.size);
+      const { bytesRead } = await h.read(data, 0, data.length, 0);
+      if (bytesRead !== data.length || version(await h.stat()) !== q.version) throw gone();
+      return { chunk: data.subarray(0, chunkSize).toString('base64'), sha256: sha256(data) };
+    }
     const data = Buffer.alloc(Math.min(chunkSize, before.size - offset));
     const { bytesRead } = await h.read(data, 0, data.length, offset);
     if (bytesRead !== data.length || version(await h.stat()) !== q.version) throw gone();
-    return data.toString('base64');
+    return { chunk: data.toString('base64') };
   } finally {
     await h.close();
   }
@@ -85,7 +95,7 @@ export function mountFolderFiles(folders: StoredFolders, host: FileHost, dataRoo
             if (!q.folderId || !mayEnter(join(folder.path, q.file))) throw gone();
             const bytes = await chunk(folder, q, host);
             if (hold.signal.aborted) throw gone();
-            return { files: [], chunk: bytes };
+            return { files: [], ...bytes };
           }
           const entries = folder.hostChoice
             ? onHost(
@@ -113,7 +123,7 @@ export function mountFolderFiles(folders: StoredFolders, host: FileHost, dataRoo
                   file: e.path,
                   size: e.size,
                   modifiedAt: e.modifiedAt,
-                  version: hostVersion(e.size, e.modifiedAt),
+                  version: e.version ?? hostVersion(e.size, e.modifiedAt),
                 });
               continue;
             }

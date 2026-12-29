@@ -11,6 +11,8 @@ import { folded } from '../paths/sensitive.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { type FileParts, facts } from './parts.ts';
 import { type MoveArgs, folderIdsOf, makeMove, planMove, targetOfMove } from './relocate.ts';
+import { treeDigest } from './tree.ts';
+import { hasName, isSameEntry } from './move.ts';
 import { startsOf, strictest } from './starts.ts';
 
 export interface Pairs {
@@ -106,19 +108,14 @@ export async function movePairs(p: FileParts, args: Pairs, ctx: ToolContext): Pr
 }
 
 /** Only the journal can prove which of these renames we made. A destination may belong to someone else. */
-export async function recoverMoves(
-  p: FileParts,
-  a: Action,
-  pairs: JsonObject[],
-  workspace: (pair: JsonObject) => Promise<string>,
-): Promise<LookedUp> {
+export async function recoverMoves(p: FileParts, a: Action, pairs: JsonObject[]): Promise<LookedUp> {
   await p.kept.resume();
   const rows = p
     .store()
     .readTx((r) =>
       r
         .prepare(
-          "SELECT path,moved_to,new_digest,state FROM kept_files WHERE run_id=? AND kind='move' ORDER BY id DESC",
+          "SELECT kind,path,moved_to,new_digest,state FROM kept_files WHERE run_id=? AND kind IN ('move','made') ORDER BY id DESC",
         )
         .all([a.runId]),
     );
@@ -128,15 +125,22 @@ export async function recoverMoves(
   for (const pair of pairs) {
     const { from, to, tree, folderIds } = pair;
     if (typeof from !== 'string' || typeof to !== 'string') return 'unknown';
-    const entry = rows.find((r) => r['path'] === from && r['moved_to'] === to && r['new_digest'] === tree);
-    const state =
-      Array.isArray(folderIds) && folderIds.length === 0
-        ? await workspace(pair)
-        : !entry
-          ? 'not_applied'
-          : ['written', 'undo', 'undone', 'left'].includes(String(entry['state']))
-            ? 'applied'
-            : 'unknown';
+    const entry = rows.find(
+      (r) =>
+        r['new_digest'] === tree &&
+        (r['kind'] === 'made' ? r['path'] === to : r['path'] === from && r['moved_to'] === to),
+    );
+    const disk = await moveOutcome(pair);
+    const own = Array.isArray(folderIds) && folderIds.length === 0;
+    const state = own
+      ? disk
+      : !entry
+        ? disk === 'not_applied'
+          ? disk
+          : 'unknown'
+        : ['written', 'undo', 'undone', 'left'].includes(String(entry['state']))
+          ? 'applied'
+          : 'unknown';
     const group = state === 'applied' ? moved : state === 'not_applied' ? untouched : unsure;
     group.push({ from, to });
   }
@@ -168,4 +172,19 @@ export async function recoverMoves(
         });
     },
   };
+}
+
+export async function moveOutcome(pair: JsonObject): Promise<'applied' | 'not_applied' | 'unknown'> {
+  const { from, to, tree } = pair;
+  if (typeof from !== 'string' || typeof to !== 'string') return 'unknown';
+  try {
+    const same = isSameEntry(from, to);
+    const before = same ? hasName(from) : !!lstatSync(from, { throwIfNoEntry: false });
+    const after = same ? hasName(to) : !!lstatSync(to, { throwIfNoEntry: false });
+    if (before === after) return 'unknown';
+    if ((await treeDigest(before ? from : to)) !== tree) return 'unknown';
+    return before ? 'not_applied' : 'applied';
+  } catch {
+    return 'unknown';
+  }
 }

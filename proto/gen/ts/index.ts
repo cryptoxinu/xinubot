@@ -8247,6 +8247,7 @@ export interface FileStat {
   size: number;
   modifiedAt: Millis;
   version?: string;
+  mode?: number;
   sha256?: Sha256;
 }
 

@@ -1,3 +1,4 @@
+import { forRead } from '../paths/guard.ts';
 import { lstatSync } from 'node:fs';
 import type { Effect, Json, JsonObject, Subject } from '@xinu/proto';
 import type { Action } from '../../engine/types.ts';
@@ -6,8 +7,8 @@ import type { JSONSchema } from '../../models/types.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import { type EditArgs, type WriteArgs, makeChange, planChange, targetOfChange } from './change.ts';
-import { readWhole, sha256 } from './hash.ts';
-import { type Pairs, movePairs, moves, planPairs, recoverMoves } from './move-pairs.ts';
+import { presentAt } from './safe-write.ts';
+import { type Pairs, movePairs, moves, planPairs, recoverMoves, moveOutcome } from './move-pairs.ts';
 import { type FileParts, bytes, provably, textAt } from './parts.ts';
 import {
   type MoveArgs,
@@ -20,7 +21,6 @@ import {
   targetOfMove,
   targetOfTrash,
 } from './relocate.ts';
-import { treeDigest } from './tree.ts';
 
 /** Above so many files, folder contents counted, the owner signs each time (contracts, section 11). */
 /** Above so many at once the owner is asked (contracts, section 11). */
@@ -91,8 +91,8 @@ export function filesWriteTool(p: FileParts): Tool {
     try {
       // Into the workspace goes a copy, which changes nothing where it comes from.
       const { to } = args as Partial<MoveArgs>;
-      if (to !== undefined && p.guard.resolve(to, ctx.runId).zone === 'workspace') return 'internal_write';
-      return pathsIn(args).every((x) => p.guard.resolve(x, ctx.runId).zone === 'workspace')
+      if (to !== undefined && forRead(p.guard, to, ctx.runId).zone === 'workspace') return 'internal_write';
+      return pathsIn(args).every((x) => forRead(p.guard, x, ctx.runId).zone === 'workspace')
         ? 'internal_write'
         : 'external_effect';
     } catch {
@@ -183,9 +183,9 @@ export function filesWriteTool(p: FileParts): Tool {
     lookup(op, action) {
       // It is asked first of all after a crash, so the owner reads of the change no later than of the end of the run.
       if (op === 'move' && Array.isArray(action.target['pairs']))
-        return recoverMoves(p, action, action.target['pairs'] as JsonObject[], (pair) => outcome(op, pair));
+        return recoverMoves(p, action, action.target['pairs'] as JsonObject[]);
       void p.kept.resume();
-      return outcome(op, action.target);
+      return outcome(p, op, action);
     },
     summary: (op) =>
       ({ write: 'Writing a file', move: 'Moving a file', trash: 'Moving files to the Trash' })[op] ??
@@ -199,25 +199,21 @@ const aimed = (target: JsonObject): Pick<ActionFacts, 'target' | 'subject'> => (
 });
 
 const isThere = (real: string): boolean => lstatSync(real, { throwIfNoEntry: false }) !== undefined;
-async function digestAt(real: string): Promise<string | null> {
-  return isThere(real) ? sha256((await readWhole(real)).data) : null;
-}
-
-/** After a crash: the files themselves say whether the change was made (rule 12). */
-async function outcome(op: string, target: Action['target']): Promise<'applied' | 'not_applied' | 'unknown'> {
+async function outcome(
+  p: FileParts,
+  op: string,
+  { target, runId }: Action,
+): Promise<'applied' | 'not_applied' | 'unknown'> {
   const t: JsonObject = target;
   try {
-    if (op === 'move') {
-      const [from, to] = [textAt(t, 'from'), textAt(t, 'to')];
-      if (!isThere(to)) return isThere(from) ? 'not_applied' : 'unknown';
-      // Anybody could have put something there.
-      return !isThere(from) && (await treeDigest(to)) === t['tree'] ? 'applied' : 'unknown';
-    }
+    if (op === 'move') return moveOutcome(t);
     if (op === 'trash') {
       // One that is gone may be in the Trash, or the owner deleted it.
       return (t['paths'] as string[]).every(isThere) ? 'not_applied' : 'unknown';
     }
-    const now = await digestAt(textAt(t, 'path'));
+    const at = forRead(p.guard, textAt(t, 'path'), runId);
+    if (at.zone === 'sensitive' || at.zone === 'outside') return 'unknown';
+    const now = (await presentAt(at, p.host))?.sha256 ?? null;
     if (now === t['newSha256']) return 'applied';
     return now === t['oldSha256'] ? 'not_applied' : 'unknown';
   } catch (e) {

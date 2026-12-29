@@ -271,9 +271,16 @@ test('file.host: watch without daemon disk access, wait during an outage and res
   let added = false;
   const helper = hostOfFiles({
     'files.stat': () => ({ kind: 'folder', modifiedAt: 1, size: 0 }),
-    'files.list': () => ({
-      entries: added ? [{ path: 'scan.pdf', size: 2, kind: 'file', modifiedAt: 1 }] : [],
-    }),
+    'files.list': ({ offset = 0, limit = 1000 }) => {
+      const count = added ? 5001 : 5000;
+      const entries = Array.from({ length: Math.min(limit, count - offset) }, (_, i) => ({
+        path: String(offset + i) + '.pdf',
+        size: added && offset + i === 4999 ? 3 : 2,
+        kind: 'file',
+        modifiedAt: 1,
+      }));
+      return { entries, truncated: offset + entries.length < count };
+    },
   });
   const x = await triggersLab(
     t,
@@ -301,6 +308,8 @@ test('file.host: watch without daemon disk access, wait during an outage and res
   assert.equal(x.notices('automation_source').length, 1);
   added = true;
   online = true;
-  await x.pass(7 * MINUTE, 1000);
+  await x.pass(16 * MINUTE, 1000);
+  assert.deepEqual(x.stored('taxes').holds, []);
+  assert.equal(x.notices('automation_source').filter((n) => n.includes('5,000')).length, 1);
   assert.equal(x.scripts.seen.filter((j) => j.input.automation === 'taxes').length, 1);
 });

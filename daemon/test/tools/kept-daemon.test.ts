@@ -340,7 +340,7 @@ test('folder choice and signature both count, including for edits and Undo', asy
       place
         ? { entries: [{ path: 'plan.md', size: 4, modifiedAt: 1, kind: 'file' }] }
         : { folders: live ? [{ path: folder, folderId, access: 'write' }] : [] },
-    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1 }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1, mode: 0o600 }),
     'files.read': ({ place }) => {
       assert.deepEqual(place, { folderId, relPath: 'plan.md' });
       const data = readFileSync(path);
@@ -375,7 +375,7 @@ test('folder choice and signature both count, including for edits and Undo', asy
   assert.equal((await d.phone.call('GET', q))['chunk'], Buffer.from('old\n').toString('base64'));
   const files = d.host.port('fileParts');
   const { folderFile } = await import('../../src/documents/files.ts');
-  const doc = folderFile(files, 'personal', { folderId: choice['folderId'], relPath: 'plan.md' });
+  const doc = await folderFile(files, 'personal', { folderId: choice['folderId'], relPath: 'plan.md' });
   assert.ok(doc);
   assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'succeeded');
   assert.equal(text(), 'new\n');
@@ -402,7 +402,7 @@ test('files.rename: a stopped batch reports the moved, failed and untried names 
   const tried: string[] = [];
   const helper = hostOfFiles({
     'files.list': () => ({ folders: [{ path: folder, folderId, access: 'write' }] }),
-    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1 }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1, mode: 0o600 }),
     'files.move': ({ from, to }) => {
       tried.push(from.relPath);
       if (from.relPath === 'two.pdf') throw new Error('The disk is full.');
@@ -439,7 +439,6 @@ test('files.rename: a stopped batch reports the moved, failed and untried names 
     d.host.port('fileParts'),
     action,
     action.target['pairs'] as JsonObject[],
-    () => Promise.resolve('unknown'),
   );
   assert.ok(typeof recovered === 'object' && recovered.state === 'applied');
   assert.deepEqual(recovered.ref?.['moved'], pairs.slice(0, 1));
@@ -460,6 +459,8 @@ test('files.host: the Host alone can see and attach this choice when the audienc
   const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
   const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
   const bytes = Buffer.from('Host');
+  let stored = bytes;
+  const path = join(folder, 'plan.md');
   let available = true;
   const helper = hostOfFiles({
     'system.file_place': () => {
@@ -471,15 +472,32 @@ test('files.host: the Host alone can see and attach this choice when the audienc
         ? { entries: [{ path: 'plan.md', size: 4, modifiedAt: 5, kind: 'file' }] }
         : { folders: [{ path: folder, folderId, access: 'write' }] };
     },
-    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 5 }),
-    'files.read': () => ({ size: 4, data: bytes.toString('base64'), sha256: sha256(bytes) }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 5, mode: 0o600 }),
+    'files.read': () => ({ size: 4, data: stored.toString('base64'), sha256: sha256(stored) }),
+    'files.write': ({ data, expectedSha256 }) => {
+      assert.equal(expectedSha256, sha256(stored));
+      stored = Buffer.from(data, 'base64');
+      return { created: false, sha256: sha256(stored) };
+    },
   });
-  const d = await wholeDaemon(t, [], {
-    swap: (m, root) =>
-      m.name === 'core-tools'
-        ? coreToolsModule({ folder: root, helper, toTrash: trashIn(root), volumes: oneDisk() })
-        : m,
-  });
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files', { op: 'read', path }),
+      calls('send_card', { op: 'file', path }),
+      calls('files_write', { op: 'move', from: path, to: 'local.md' }),
+      calls('files', { op: 'read', path: 'local.md' }),
+      says('I read it.'),
+      writes({ path, content: 'Next', expectedSha256: sha256(bytes) }),
+      says('Done.'),
+    ],
+    {
+      swap: (m, root) =>
+        m.name === 'core-tools'
+          ? coreToolsModule({ folder: root, helper, toTrash: trashIn(root), volumes: oneDisk() })
+          : m,
+    },
+  );
   await d.host.need('core-tools');
   await openFolder(d, folder, {}, folderId);
   const folders = d.host.port('folders');
@@ -489,7 +507,51 @@ test('files.host: the Host alone can see and attach this choice when the audienc
   assert.equal((page['files'] as JsonObject[])[0]?.['file'], 'plan.md');
   const url = '/folders?space=personal&folderId=' + one.id + '&file=plan.md&version=';
   await assert.rejects(d.phone.call('GET', url + '4-6'));
-  assert.equal((await d.phone.call('GET', url + '4-5'))['chunk'], bytes.toString('base64'));
+  const chunk = await d.phone.call('GET', url + '4-5');
+  assert.equal(chunk['chunk'], bytes.toString('base64'));
+  assert.equal(chunk['sha256'], sha256(bytes));
+  const files = d.host.port('fileParts');
+  const { folderFile } = await import('../../src/documents/files.ts');
+  const ref = { folderId: one.id, relPath: 'plan.md' };
+  const doc = await folderFile(files, 'personal', ref);
+  assert.ok(doc);
+  const dest = join(ownerRoot(t), 'preview.md');
+  assert.equal((await doc.copy(dest)).tag, sha256(bytes));
+  const threadId = await d.thread();
+  await d.ask(threadId, 'Read my plan.');
+  const { textOf } = await import('../support/loop-lab.ts');
+  assert.match(textOf(d.script.seen[1]), /Host/);
+  assert.match(textOf(d.script.seen[2]), new RegExp(sha256(bytes)));
+  assert.match(textOf(d.script.seen[4]), /Host/);
+  const runId = String(d.rows('SELECT id FROM runs LIMIT 1')[0]?.['id']);
+  const { asked, asker } = await import('../support/find-lab.ts');
+  const { folderSources } = await import('../../src/find/folder-source.ts');
+  const { inFolders } = await import('../../src/tools/schedule/watched-places.ts');
+  const job = { ...asker, runId, threadId };
+  const [source] = folderSources(
+    {
+      clock: d.host.clock,
+      files: () => files,
+      helper: () => helper,
+      blobs: () => d.host.port('blobs'),
+      saying: () => Promise.resolve([]),
+    },
+    job,
+  );
+  assert.ok(source);
+  const signal = new AbortController().signal;
+  const found = await source.search(asked(['plan']), { signal, limit: 10 });
+  assert.equal(found.hits[0]?.ref, 'plan.md');
+  const expected = await source.check('plan.md', signal);
+  assert.ok(typeof expected === 'object');
+  assert.equal((await source.fetch('plan.md', { expected, maxBytes: 100, signal })).blob, sha256(bytes));
+  assert.deepEqual(inFolders(files, { kind: 'file', path: path as never }, job), { kind: 'file', path: ref });
+  const state = await d.ask(threadId, 'Change the plan.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  assert.equal(stored.toString(), 'Next');
+  await undoes(d);
+  assert.equal(stored.toString(), 'Host');
+  assert.ok(!existsSync(folder));
   available = false;
   await folders.refresh?.();
   assert.ok(folders.isAway(one.id));
@@ -497,6 +559,64 @@ test('files.host: the Host alone can see and attach this choice when the audienc
   available = true;
   await folders.refresh?.();
   assert.deepEqual(folders.list('personal'), [one]);
+});
+
+test('files.rename: recovery counts deliveries from the workspace journalled as made', async (t) => {
+  const { folder } = plan(t);
+  const pairs = ['one', 'two'].map((name) => ({ from: name + '.txt', to: join(folder, name + '.txt') }));
+  const d = await wholeDaemon(
+    t,
+    [
+      writes({ path: 'one.txt', content: 'first' }),
+      writes({ path: 'two.txt', content: 'second' }),
+      calls('files_write', { op: 'move', pairs }),
+      says('Done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const state = await d.ask(await d.thread(), 'Make two documents in the workspace and move both to Papers.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  const { readAction } = await import('../../src/engine/rows.ts');
+  const { recoverMoves } = await import('../../src/tools/files/move-pairs.ts');
+  const action = d.store.readTx((r) =>
+    readAction(r, String(r.prepare("SELECT id FROM actions WHERE operation='move'").get()?.['id'])),
+  );
+  const [first, second] = action.target['pairs'] as JsonObject[];
+  assert.ok(first && second);
+  assert.equal(readFileSync(String(first['to']), 'utf8'), 'first');
+  assert.equal(d.rows("SELECT kind FROM kept_files WHERE kind='made'").length, 2);
+  const recovered = await recoverMoves(d.host.port('fileParts'), action, [first, second]);
+  assert.ok(typeof recovered === 'object' && recovered.state === 'applied');
+  assert.deepEqual(
+    recovered.ref?.['moved'],
+    [first, second].map(({ from, to }) => ({ from, to })),
+  );
+});
+
+test('files.rename: Undo leaves replacements and edits under the new capitals', async (t) => {
+  const { folder } = plan(t);
+  const pairs = ['first', 'second'].map((name) => ({
+    from: join(folder, name + '.pdf'),
+    to: join(folder, name.toUpperCase() + '.pdf'),
+  }));
+  for (const pair of pairs) writeFileSync(pair.from, 'scan');
+  const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('Done.')], {
+    swap: onOneDisk,
+  });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  const state = await d.ask(await d.thread(), 'Rename the scans.');
+  if (state === 'needs_owner') await d.settled(await d.approve(), 'needs_owner');
+  const other = join(folder, 'replacement');
+  writeFileSync(other, 'scan');
+  renameSync(other, join(folder, 'FIRST.pdf'));
+  writeFileSync(join(folder, 'SECOND.pdf'), 'edit');
+  await undoes(d);
+  assert.ok(readdirSync(folder).includes('FIRST.pdf'));
+  assert.ok(readdirSync(folder).includes('SECOND.pdf'));
+  assert.equal(readFileSync(join(folder, 'SECOND.pdf'), 'utf8'), 'edit');
 });
 
 test('files.rename: change capitals and deliver between two chosen disks, then undo both', async (t) => {
@@ -517,7 +637,7 @@ test('files.rename: change capitals and deliver between two chosen disks, then u
   for (const pair of pairs) writeFileSync(pair.from, 'scan');
   const helper = hostOfFiles({
     'files.list': () => ({ folders: choices }),
-    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1 }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1, mode: 0o600 }),
     'files.move': ({ from, to }) => {
       assert.equal(from.folderId, to.folderId, 'a rename cannot cross volumes');
       renameSync(join(folder, from.relPath), join(folder, to.relPath));

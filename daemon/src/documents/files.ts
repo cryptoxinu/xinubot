@@ -10,7 +10,7 @@ import { heldFile } from '../tools/files/attachments.ts';
 import { type FileParts, type Known, knownAt, labelsOutside, nameOf, ownIn } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
-import { type Resolved, isIn } from '../tools/paths/guard.ts';
+import { type Resolved, isIn, chosenIn } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
 import { isSensitive } from '../tools/paths/sensitive.ts';
 import type { ToolContext } from '../tools/types.ts';
@@ -156,35 +156,49 @@ function placeIn(p: FileParts, { folderId, real }: Resolved, space: string): { p
 /** `away`: its folder is open and not there now, as on a disk that was taken out. `closed`: nobody may read it any more. */
 export type Looked = { real: string; size: number; writtenAt: number } | 'away' | 'closed' | 'gone';
 /** The facts of such a file. Nothing of it is read. */
-export function lookIn(p: Pick<FileParts, 'folders'>, space: string, at: FolderPlace): Looked {
+export async function lookIn(
+  p: Pick<FileParts, 'folders' | 'host'>,
+  space: string,
+  at: FolderPlace,
+): Promise<Looked> {
+  await p.folders.refresh?.();
   const folder = p.folders.list(space).find((f) => f.id === at.folderId);
   if (folder === undefined) return p.folders.isAway(at.folderId) ? 'away' : 'closed';
   try {
+    const selected = chosenIn(join(folder.path, at.relPath), p.folders.layers(space));
+    if (folder.hostChoice || selected) {
+      if (!selected || selected.folderId !== at.folderId || selected.relPath !== at.relPath) return 'closed';
+      if (!p.host) return 'away';
+      const info = await p
+        .host()
+        .call('files.stat', { place: placeOf(selected) })
+        .catch((e: unknown) =>
+          e instanceof XinuError && e.code === 'not_found' ? ('gone' as const) : ('away' as const),
+        );
+      if (typeof info === 'string') return info;
+      if (info.kind !== 'file') return 'gone';
+      return { real: selected.real, size: info.size, writtenAt: info.modifiedAt };
+    }
     const real = realpathSync.native(join(folder.path, at.relPath));
     // A link may lead out of the folder by now, or into one that is closed.
     const last = p.folders.layers(space).findLast((l) => isIn(real, l.path));
     if (!isIn(real, folder.path) || last?.folder == null || isSensitive(real)) return 'closed';
-    const { size, mtimeMs, nlink } = statSync(real);
-    if (
-      (folder.hostChoice || last.folder.hostChoice) &&
-      (nlink !== 1 || last.folder.id !== folder.id || real !== join(folder.path, at.relPath))
-    )
-      return 'closed';
+    if (last.folder.hostChoice) return 'closed';
+    const { size, mtimeMs } = statSync(real);
     return { real, size, writtenAt: Math.floor(mtimeMs) };
   } catch {
     return 'gone';
   }
 }
 /** The same file for a reader. Null when it cannot be read now. */
-export function folderFile(p: FileParts, space: string, at: FolderPlace): DocFile | null {
-  const found = lookIn(p, space, at);
+export async function folderFile(p: FileParts, space: string, at: FolderPlace): Promise<DocFile | null> {
+  const found = await lookIn(p, space, at);
   if (typeof found === 'string') return null;
   const { real } = found;
   return {
     name: real,
     async copy(to) {
-      await p.folders.refresh?.();
-      const now = lookIn(p, space, at);
+      const now = await lookIn(p, space, at);
       if (typeof now === 'string' || now.real !== real)
         throw new XinuError('permission_missing', 'This folder was closed.');
       const folder = p.folders.list(space).find((f) => f.id === at.folderId);

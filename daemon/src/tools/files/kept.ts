@@ -11,7 +11,7 @@ import { visible } from '../../policy/odd-characters.ts';
 import type { Clock } from '../../ports.ts';
 import { type BlobStore, type Store, type Tx, openOf } from '../../store/index.ts';
 import type { Folders } from '../paths/folders.ts';
-import { type PathGuard, isIn } from '../paths/guard.ts';
+import { type PathGuard, isIn, forRead } from '../paths/guard.ts';
 import { pathError } from '../paths/open.ts';
 import { folded } from '../paths/sensitive.ts';
 import { removeTree } from './copy-tree.ts';
@@ -45,7 +45,7 @@ import {
   touchesNow,
   touchesSame,
 } from './kept-places.ts';
-import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
+import { type Publish, presentAt, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { digestOf } from './tree.ts';
 
@@ -156,7 +156,7 @@ export class KeptFiles {
     FAULT: await faultAt('kept_before_row');
     let made: MadeFolder[] = [];
     try {
-      made = makeFolders(dirname(c.path));
+      if (!c.folderId.startsWith('fld_H')) made = makeFolders(dirname(c.path));
     } catch (e) {
       throw pathError(e, dirname(c.path));
     }
@@ -229,7 +229,7 @@ export class KeptFiles {
     );
     try {
       if (o.row.folderId.startsWith('fld_H')) {
-        const at = this.#p.guard.resolve(path, o.row.runId);
+        const at = forRead(this.#p.guard, path, o.row.runId);
         if (!this.#p.host || at.folderId !== o.row.folderId || at.zone !== 'folder_write')
           throw new XinuError('permission_missing', 'This folder is closed.');
         o.mayGo?.();
@@ -410,7 +410,7 @@ export class KeptFiles {
 
   /** Lets go of the file beside it. Where a save of the owner was in it, that is in its place again, or named. */
   async #clear(row: Row, o: { ours: string; old: string | null }): Promise<void> {
-    if (row.temporary === null || this.#closed(row) !== null) return;
+    if (row.temporary === null || row.folderId.startsWith('fld_H') || this.#closed(row) !== null) return;
     const { kept } = await settle(row.path, { ...o, temporary: row.temporary, publish: this.#p.publish });
     this.#p.store().tx((t) => {
       t.prepare('UPDATE kept_files SET temporary = NULL WHERE id = ?').run([row.id]);
@@ -423,7 +423,8 @@ export class KeptFiles {
     const why = this.#closed(row);
     if (why !== null) return { why };
     try {
-      return (await present(row.path))?.sha256 ?? null;
+      const at = forRead(this.#p.guard, row.path, row.runId);
+      return (await presentAt(at, this.#p.host))?.sha256 ?? null;
     } catch (e) {
       return { why: whyOf(e) };
     }
@@ -444,7 +445,16 @@ export class KeptFiles {
               ? row.movedTo
               : row.path
             : undefined;
-        const at = this.#p.guard.resolve(path, row.runId, mate);
+        const at =
+          row.kind === 'change'
+            ? forRead(this.#p.guard, path, row.runId)
+            : this.#p.guard.resolve(path, row.runId, mate);
+        if (
+          row.kind === 'change' &&
+          row.folderId.startsWith('fld_H') &&
+          (!at.hostChoice || at.folderId !== row.folderId)
+        )
+          return 'closed';
         // In other capitals it is still the same file, which a rename can have given them.
         if (folded(at.real) !== folded(path)) return 'unlike';
         // The owner may have closed the folder and opened it again, which counts as well.
@@ -670,7 +680,11 @@ export class KeptFiles {
       if (now === null) return waits('gone');
       if (now !== row.newDigest) return { state: 'left', why: 'edited' };
       if (old === null) {
-        await this.#p.toTrash(row.path, new AbortController().signal);
+        const destination = forRead(this.#p.guard, row.path, row.runId);
+        if (destination.hostChoice) {
+          if (!this.#p.host || destination.folderId !== row.folderId) return waits('closed');
+          await this.#p.host().call('files.trash', { place: placeOf(destination) });
+        } else await this.#p.toTrash(row.path, new AbortController().signal);
         await removeMade(row.madeFolders, this.#p.log);
         return { state: 'undone', why: null };
       }

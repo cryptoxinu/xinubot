@@ -54,25 +54,8 @@ export class FileGuard implements PathGuard {
   }
 
   chosen(input: string, runId: string): Resolved | undefined {
-    if (
-      !isAbsolute(input) ||
-      input.includes('\0') ||
-      input.length > MAX_PATH ||
-      input.split('/').includes('..')
-    )
-      return;
-    const real = withoutEnd(input);
-    const folder = this.#layers(this.#spaceOf(runId)).findLast((l) => isIn(real, l.path))?.folder;
-    if (!folder?.hostChoice) return;
-    if (isSensitive(real) || isIn(folded(real), folded(realpathSync.native(this.#root))))
-      throw new XinuError('permission_missing', 'This path is private.');
-    return {
-      real,
-      folderId: folder.id,
-      zone: folder.access === 'write' ? 'folder_write' : 'folder_read',
-      hostChoice: folder.hostChoice,
-      relPath: relative(folder.path, real),
-    };
+    if (!isAbsolute(input)) return;
+    return chosenIn(input, this.#layers(this.#spaceOf(runId)), this.#root);
   }
   resolve(input: string, runId: string, journalMate?: string): Resolved {
     const raw = this.#whole(input, runId);
@@ -186,4 +169,34 @@ function isPair(path: string, other: string): boolean {
   const a = lstatSync(path, { bigint: true });
   const b = lstatSync(other, { bigint: true, throwIfNoEntry: false });
   return b?.isFile() === true && a.ino === b.ino && a.dev === b.dev && realpathSync.native(other) === other;
+}
+
+export function chosenIn(input: string, layers: readonly Layer[], root?: string): Resolved | undefined {
+  if (
+    !isAbsolute(input) ||
+    input.includes('\0') ||
+    input.length > MAX_PATH ||
+    input.split('/').includes('..')
+  )
+    return;
+  const real = withoutEnd(input);
+  const folder = layers.findLast((l) => isIn(real, l.path))?.folder;
+  if (!folder?.hostChoice) return;
+  if (isSensitive(real) || (root !== undefined && isIn(folded(real), folded(realpathSync.native(root)))))
+    throw new XinuError('permission_missing', 'This path is private.');
+  return {
+    real,
+    folderId: folder.id,
+    zone: folder.access === 'write' ? 'folder_write' : 'folder_read',
+    hostChoice: folder.hostChoice,
+    relPath: relative(folder.path, real),
+  };
+}
+
+export function forRead(
+  guard: Pick<PathGuard, 'resolve' | 'chosen'>,
+  input: string,
+  runId: string,
+): Resolved {
+  return guard.chosen?.(input, runId) ?? guard.resolve(input, runId);
 }

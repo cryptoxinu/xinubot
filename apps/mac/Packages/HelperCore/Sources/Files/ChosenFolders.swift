@@ -130,7 +130,7 @@ public struct ChosenFolders: NamespaceHandling {
       return try jsonValue(
         FileStat(
           kind: file.folder ? "folder" : "file", size: Int(file.facts.st_size),
-          modifiedAt: file.modified, version: file.version))
+          modifiedAt: file.modified, version: file.version, mode: Int(file.facts.st_mode & 0o777)))
     case .filesRead:
       let p = try fromJSON(FileReadParams.self, params)
       let bytes = try data(opened(path(p.place)))

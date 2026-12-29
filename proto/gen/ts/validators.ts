@@ -159818,7 +159818,7 @@ return errors === 0;
 }
 
 const checkFileStat = validate3794;
-const schema1351 = {"type":"object","additionalProperties":false,"required":["kind","size","modifiedAt"],"properties":{"kind":{"type":"string"},"size":{"type":"integer","minimum":0,"maximum":9007199254740991},"modifiedAt":{"$ref":"#/$defs/Millis"},"version":{"type":"string"},"sha256":{"$ref":"#/$defs/Sha256"}}};
+const schema1351 = {"type":"object","additionalProperties":false,"required":["kind","size","modifiedAt"],"properties":{"kind":{"type":"string"},"size":{"type":"integer","minimum":0,"maximum":9007199254740991},"modifiedAt":{"$ref":"#/$defs/Millis"},"version":{"type":"string"},"mode":{"type":"integer","minimum":0,"maximum":511},"sha256":{"$ref":"#/$defs/Sha256"}}};
 
 function validate3794(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -159833,7 +159833,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "kind") || (key0 === "size")) || (key0 === "modifiedAt")) || (key0 === "version")) || (key0 === "sha256"))){
+if(!((((((key0 === "kind") || (key0 === "size")) || (key0 === "modifiedAt")) || (key0 === "version")) || (key0 === "mode")) || (key0 === "sha256"))){
 validate3794.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -159903,16 +159903,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.sha256 !== undefined){
+if(data.mode !== undefined){
+let data4 = data.mode;
 const _errs9 = errors;
-if(!(validate69(data.sha256, {instancePath:instancePath+"/sha256",parentData:data,parentDataProperty:"sha256",rootData}))){
-vErrors = vErrors === null ? validate69.errors : vErrors.concat(validate69.errors);
-errors = vErrors.length;
+if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
+validate3794.errors = [{instancePath:instancePath+"/mode",schemaPath:"#/properties/mode/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs9){
+if((typeof data4 == "number") && (isFinite(data4))){
+if(data4 > 511 || isNaN(data4)){
+validate3794.errors = [{instancePath:instancePath+"/mode",schemaPath:"#/properties/mode/maximum",keyword:"maximum",params:{comparison: "<=", limit: 511},message:"must be <= 511"}];
+return false;
+}
+else {
+if(data4 < 0 || isNaN(data4)){
+validate3794.errors = [{instancePath:instancePath+"/mode",schemaPath:"#/properties/mode/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.sha256 !== undefined){
+const _errs11 = errors;
+if(!(validate69(data.sha256, {instancePath:instancePath+"/sha256",parentData:data,parentDataProperty:"sha256",rootData}))){
+vErrors = vErrors === null ? validate69.errors : vErrors.concat(validate69.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

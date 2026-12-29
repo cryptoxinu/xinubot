@@ -1,3 +1,4 @@
+import { forRead } from '../paths/guard.ts';
 import { randomBytes } from 'node:crypto';
 
 import { rm } from 'node:fs/promises';
@@ -140,7 +141,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         all.push({ name, data: Buffer.concat(parts) });
         continue;
       }
-      const at = p.guard().resolve(given, ctx.runId);
+      const at = forRead(p.guard(), given, ctx.runId);
       if (at.zone !== 'workspace')
         throw new XinuError(
           'invalid_argument',

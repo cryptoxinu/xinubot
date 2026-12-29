@@ -984,6 +984,7 @@
         "size": { "type": "integer", "minimum": 0 },
         "modifiedAt": { "$ref": "common.json#/$defs/Millis" },
         "version": { "type": "string" },
+        "mode": { "type": "integer", "minimum": 0, "maximum": 511 },
         "sha256": { "$ref": "common.json#/$defs/Sha256" }
       }
     },

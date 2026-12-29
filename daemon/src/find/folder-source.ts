@@ -8,11 +8,11 @@ import type { Helper } from '../helper/client.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore } from '../store/blobs.ts';
 import { type FileParts, labelsOutside, ownIn } from '../tools/files/parts.ts';
-import { fromHost } from '../tools/files/host-folder.ts';
+import { fromHost, onHost } from '../tools/files/host-folder.ts';
 import { walk } from '../tools/files/search.ts';
 import { digestOf } from '../tools/files/tree.ts';
 import type { Folder } from '../tools/paths/folders.ts';
-import { isIn } from '../tools/paths/guard.ts';
+import { isIn, forRead } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
 import { folded, isHome, isSensitive, SECRET_FILE } from '../tools/paths/sensitive.ts';
 import { without } from '../voices/without.ts';
@@ -96,6 +96,24 @@ const awaySource = (a: Asker, f: Folder): FileSource => ({
 function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSource {
   const { clock } = p;
   const mine = about(a, folder);
+  const host = () => {
+    const helper = p.files().host?.() ?? p.helper();
+    if (!helper) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+    return helper;
+  };
+  async function metadata(real: string): Promise<FileFacts | null> {
+    if (!folder.hostChoice) {
+      const s = await lstat(real).catch(() => null);
+      return s?.isFile() ? s : null;
+    }
+    if (!isOpen(real)) return null;
+    const s = await host()
+      .call('files.stat', { place: { folderId: folder.hostChoice, relPath: relative(folder.path, real) } })
+      .catch(() => null);
+    return s?.kind === 'file'
+      ? { size: s.size, mtimeMs: s.modifiedAt, ...(s.version ? { version: s.version } : {}) }
+      : null;
+  }
 
   /** Folders in this one that say something else: of another space, closed again, or a place of their own. */
   const innerOnes = (): string[] =>
@@ -119,7 +137,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
   /** The path guard has the last word on each file that is told of. */
   const isOpen = (real: string): boolean => {
     try {
-      const at = p.files().guard.resolve(real, a.runId);
+      const at = forRead(p.files().guard, real, a.runId);
       return at.real === real && at.folderId === folder.id;
     } catch {
       return false;
@@ -133,7 +151,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     until: number,
   ): Promise<Indexed | null> {
     const helper = p.helper();
-    if (helper === null) return null;
+    if (folder.hostChoice || helper === null) return null;
     const timeoutMs = Math.min(ASK_MS, until - clock.now());
     if (timeoutMs <= 0) return { hits: [], truncated: true, uncovered: [], limits: [] };
     let got: HelperResults['system.file_find'];
@@ -189,7 +207,19 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     for (const root of o.roots) {
       if (left <= 0 || clock.now() > until) return { hits, truncated: true, isWithheld };
       try {
-        for await (const e of walk(root, { depth: Infinity, most: left, mayEnter, signal, leftOut })) {
+        const entries = folder.hostChoice
+          ? onHost(
+              host,
+              root,
+              { folderId: folder.hostChoice, relPath: relative(folder.path, root) },
+              Infinity,
+              mayEnter,
+              () => leftOut('rest'),
+              left,
+            )
+          : walk(root, { depth: Infinity, most: left, mayEnter, signal, leftOut });
+        for await (const e of entries) {
+          signal.throwIfAborted();
           if (e.kind === 'file' && wordsIn(q.words, basename(e.real)).some)
             hits.push({
               ...{ real: e.real, kind: kindOf(typeByEnding(basename(e.real))) },
@@ -287,17 +317,20 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     };
 
     async function hitOf(c: Candidate): Promise<SourceHit | null> {
-      const s = await lstat(c.real).catch(() => null);
-      if (s === null || !s.isFile()) return null;
+      const s = await metadata(c.real);
+      if (s === null) return null;
       // An index may write an accent in another way than the disk does. What leads elsewhere is a link, and no hit.
-      const real = await realpath(c.real).catch(() => null);
+      const real = folder.hostChoice ? c.real : await realpath(c.real).catch(() => null);
       if (real === null || folded(real) !== folded(c.real)) return null;
       const [ref, name] = [relative(folder.path, real), basename(real)];
       const { some: isNamed } = wordsIn(q.words, name);
       const where = dirname(ref);
       return {
         ...{ ref, name, kind: c.kind, size: s.size, version: versionOf(s) },
-        dates: { made: Math.round(s.birthtimeMs), changed: Math.round(s.mtimeMs) },
+        dates: {
+          ...(s.birthtimeMs === undefined ? {} : { made: Math.round(s.birthtimeMs) }),
+          changed: Math.round(s.mtimeMs),
+        },
         matched: [
           ...(isNamed || c.isPart ? (['name'] as const) : []),
           ...(c.inText ? (['content'] as const) : []),
@@ -313,12 +346,12 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
   }
 
   /** The file as it is now, under the path of the hit and nothing else: no link, and still open to this run. */
-  async function look(ref: string): Promise<{ real: string; s: Stats } | 'gone' | 'not_allowed'> {
+  async function look(ref: string): Promise<{ real: string; s: FileFacts } | 'gone' | 'not_allowed'> {
     if (folder.hostChoice) await p.files().folders.refresh?.();
     const real = join(folder.path, ref);
     if (isAbsolute(ref) || !isIn(real, folder.path) || !isShown(real, innerOnes())) return 'not_allowed';
-    const s = await lstat(real).catch(() => null);
-    if (s === null || !s.isFile()) return 'gone';
+    const s = await metadata(real);
+    if (s === null) return 'gone';
     return isOpen(real) ? { real, s } : 'not_allowed';
   }
 
@@ -337,20 +370,21 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       if (at === 'not_allowed') throw new XinuError('policy_blocked', 'this file is not open to this space');
       if (at.s.size > maxBytes) throw new XinuError('invalid_argument', 'the file is too large');
       const { real } = at;
-      const mustBeSame = (s: Stats): void => {
+      const mustBeSame = (s: FileFacts): void => {
         if (versionOf(s) !== expected.version)
           throw new XinuError('conflict', 'the file has changed since it was looked at');
       };
       mustBeSame(at.s);
       if (folder.hostChoice) {
-        const helper = p.helper();
-        if (!helper) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
         const { data, sha256 } = await fromHost(
-          () => helper,
+          host,
           { folderId: folder.hostChoice, relPath: ref },
           maxBytes,
         );
-        mustBeSame(await lstat(real));
+        const after = await look(ref);
+        if (typeof after === 'string')
+          throw new XinuError('permission_missing', 'This file is no longer available.');
+        mustBeSame(after.s);
         if (!isOpen(real)) throw new XinuError('permission_missing', 'This folder was closed.');
         const labels = await ownIn(p.files(), { folderId: folder.id }, mine.labels, {
           paths: [real],
@@ -399,6 +433,9 @@ const joined = (a: SourceHit, b: SourceHit): SourceHit => ({
   ...(a.holdsAll === true || b.holdsAll === true ? { holdsAll: true } : {}),
 });
 /** Another file at the same path has another number, and one that was written to has another time. */
-const versionOf = (s: Stats): string => `${s.ino}-${Math.round(s.mtimeMs)}-${s.size}`;
+type FileFacts = Pick<Stats, 'size' | 'mtimeMs'> &
+  Partial<Pick<Stats, 'ino' | 'blocks' | 'birthtimeMs'>> & { version?: string };
+const versionOf = (s: FileFacts): string =>
+  s.version ?? `${s.ino ?? 'host'}-${Math.round(s.mtimeMs)}-${s.size}`;
 /** The index knows no plural. Of "leases" it is asked for what begins with "lease". */
 const singular = (word: string): string => (/^\p{L}{4,}[^s]s$/iu.test(word) ? word.slice(0, -1) : word);

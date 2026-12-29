@@ -3,9 +3,9 @@ import { XinuError } from '../../errors.ts';
 import { tailOf } from '../cut.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
-import { fromHost, placeOf } from './host-folder.ts';
+import { readAt } from './host-folder.ts';
 import { heldFile } from './attachments.ts';
-import { MAX_READ_BYTES, readWhole, sha256 } from './hash.ts';
+import { MAX_READ_BYTES, sha256 } from './hash.ts';
 import { pictureType, unreadKind } from './kinds.ts';
 import { type FileParts, type Known, facts, knownAt, nameOf, readable } from './parts.ts';
 import { readerOf } from './previews.ts';
@@ -46,8 +46,7 @@ interface Bytes {
 
 async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Bytes> {
   const at = readable(p, path, ctx.runId);
-  const { data, modifiedAt } =
-    at.hostChoice && p.host ? await fromHost(p.host, placeOf(at)) : await readWhole(at.real);
+  const { data, modifiedAt } = await readAt(at, p.host);
   return { name: nameOf(at), data, modifiedAt, known: await knownAt(p, at, sha256(data), ctx.runId) };
 }
 

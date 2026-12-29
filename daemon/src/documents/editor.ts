@@ -1,3 +1,4 @@
+import { forRead } from '../tools/paths/guard.ts';
 import { lstatSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
@@ -22,7 +23,7 @@ import {
 } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
-import { present, replaceFile } from '../tools/files/safe-write.ts';
+import { present, presentAt, replaceFile } from '../tools/files/safe-write.ts';
 import type { Starts } from '../tools/files/starts.ts';
 import { judged } from '../tools/files/unasked-document.ts';
 import { isFromOutside } from '../tools/labels.ts';
@@ -245,7 +246,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   isOutside(ask: EditAsk, ctx: ToolContext): boolean {
     const { guard } = this.#p.files();
     const zoneOf = (path: string): string =>
-      isDigest(path) ? 'workspace' : guard.resolve(path, ctx.runId).zone;
+      isDigest(path) ? 'workspace' : forRead(guard, path, ctx.runId).zone;
     if ('to' in ask) return zoneOf(ask.to) !== 'workspace';
     if (ask.op === 'undo') {
       const row = this.#p.journal.read(ask.editId, ctx.threadId);
@@ -306,9 +307,9 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();
     if (row.state !== 'staged') return 'applied';
-    const now = await digestAt(row);
+    const now = await this.#digestAt(row);
     if (now === undefined) return 'unknown';
-    return (await journal.settle(row.id, digestAt))
+    return (await journal.settle(row.id, this.#digestAt))
       ? 'applied'
       : now === row.beforeTag || now === null
         ? 'not_applied'
@@ -321,7 +322,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
   /** The bytes stay; the place and whether anybody has to be asked are looked at afresh. */
   async #again(plan: Plan, ask: EditAsk, ctx: ToolContext): Promise<Plan> {
-    const at = writable(this.#p.files(), plan.at.real, ctx.runId);
+    const at = writable(this.#p.files(), plan.at.real, ctx.runId, true);
     if (at.real !== plan.at.real || at.zone !== plan.at.zone || at.folderId !== plan.at.folderId)
       throw new XinuError('conflict', 'the folder is not what it was; nothing was changed');
     return { ...plan, ...(await this.#judge({ ...plan, at }, ask, ctx)) };
@@ -427,7 +428,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (ask.isCopy) return beside();
     if (draft.told['takenOut'] !== undefined) return beside(WAS_SIGNED);
     if (isUnsure) return beside(MAY_BE_SIGNED);
-    const now = await present(at.real);
+    const now = await presentAt(at, this.#p.files().host);
     if (now?.sha256 !== draft.beforeTag) throw changedSince();
     const why = await this.#whyNot(at, now);
     if (why !== null) return beside(why);
@@ -453,7 +454,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const isOfOther = row.runId !== ctx.runId && this.#isOfWorkspace(row);
     const at = isOfOther ? null : this.#stillOpen(row.path, ctx);
     const next = await this.#earlier(row.earlier ?? row.beforeTag ?? '', ctx);
-    const now = at === null ? null : await present(at.real);
+    const now = at === null ? null : await presentAt(at, this.#p.files().host);
     if (now !== null && now.sha256 === row.beforeTag)
       throw new XinuError('conflict', 'the file holds the version before this edit already');
     const draft: Draft = {
@@ -481,6 +482,16 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     });
   }
 
+  readonly #digestAt = async (row: EditRow): Promise<string | null | undefined> => {
+    try {
+      const p = this.#p.files();
+      const at = forRead(p.guard, row.path, row.runId);
+      if (at.hostChoice) return (await presentAt(at, p.host))?.sha256 ?? null;
+      return digestAt(row);
+    } catch {
+      return undefined;
+    }
+  };
   #isOfWorkspace({ path, runId }: EditRow): boolean {
     try {
       return this.#p.files().guard.zoneOf(path, runId).zone === 'workspace';
@@ -492,7 +503,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   /** Undo gives nothing out of a folder that the owner has closed since (as the keeper of plain files, `kept.ts`). */
   #stillOpen(path: string, ctx: ToolContext): Resolved {
     try {
-      return writable(this.#p.files(), path, ctx.runId);
+      return writable(this.#p.files(), path, ctx.runId, true);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       throw new XinuError(
@@ -595,7 +606,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   #newPlace(path: string, kind: string, ctx: ToolContext): Resolved {
     if (extname(path).toLowerCase() !== `.${kind}`)
       throw new XinuError('invalid_argument', `the name of the new file must end in .${kind}`);
-    const at = writable(this.#p.files(), path, ctx.runId);
+    const at = writable(this.#p.files(), path, ctx.runId, true);
     if (isThere(at.real))
       throw new XinuError('conflict', `${path} is there already. Give the new file another name`);
     return at;
@@ -625,13 +636,13 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         named.endsWith(tail) &&
         /^\d{4}-\d\d-\d\d(?: \d+)?$/.test(named.slice(head.length, -tail.length));
       if (isOne && !isThere(allowed)) {
-        const copy = writable(p, isBeside ? join(dirname(at.real), named) : named, ctx.runId);
+        const copy = writable(p, isBeside ? join(dirname(at.real), named) : named, ctx.runId, true);
         if (copy.real === allowed) return copy;
       }
     }
     for (let n = 1; ; n++) {
       const file = `${stem} (${word} ${day}${n === 1 ? '' : ` ${n}`})${kind}`;
-      const copy = writable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId);
+      const copy = writable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId, true);
       if (!isThere(copy.real)) return copy;
     }
   }
@@ -699,7 +710,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       }
     } catch (e) {
       if (!(e instanceof XinuError) || e.code !== 'conflict' || plan.kind !== 'in_place') {
-        await journal.settle(id, digestAt);
+        await journal.settle(id, this.#digestAt);
         throw e;
       }
       state = 'conflict';
@@ -724,7 +735,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         FAULT: await faultAt('doc_to_copy');
         seen = await this.#put({ ...plan, old: null }, at, ctx);
       } catch (e) {
-        await journal.settle(id, digestAt);
+        await journal.settle(id, this.#digestAt);
         throw e;
       }
     }
@@ -791,7 +802,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   tidy(): Promise<void> {
     // One that is still wanted is worked out again.
     this.#plans.clear();
-    return this.#p.journal.tidy(digestAt);
+    return this.#p.journal.tidy(this.#digestAt);
   }
 }
 

@@ -15,6 +15,7 @@ export interface Found {
 export interface Entry {
   real: string;
   path: string;
+  version?: string;
   modifiedAt?: number;
   size?: number;
   kind: 'file' | 'folder' | 'link' | 'other';

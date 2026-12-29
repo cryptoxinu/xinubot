@@ -80,7 +80,7 @@ function takeable(p: FileParts, input: string, ctx: ToolContext): Resolved {
   const at = readable(p, input, ctx.runId);
   if (!isFree(at))
     throw new XinuError('policy_blocked', `${input} is in no folder that the owner has opened to you`);
-  requireWhole(p, input, at, ctx);
+  if (!at.hostChoice) requireWhole(p, input, at, ctx);
   return at;
 }
 
@@ -99,7 +99,7 @@ export interface Move {
 export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): Promise<Move> {
   const found = writable(p, args.to, ctx.runId);
   const isCopy =
-    found.inWorkspace !== undefined && p.guard.resolve(args.from, ctx.runId).inWorkspace === undefined;
+    found.inWorkspace !== undefined && readable(p, args.from, ctx.runId).inWorkspace === undefined;
   const from = isCopy ? takeable(p, args.from, ctx) : movable(p, args.from, ctx);
   const to = inOtherCapitals(from, found, args.to);
   if (from.hostChoice && p.host) {
@@ -116,6 +116,11 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
     );
   if (to.real.startsWith(`${from.real}/`))
     throw new XinuError('invalid_argument', 'a folder cannot be moved into itself');
+  if (isCopy && from.hostChoice) {
+    if (!p.host) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+    const file = await fromHost(p.host, placeOf(from));
+    return { from, to, files: 1, isCopy, starts: undefined, tree: file.sha256 };
+  }
   const files = countInside(from.real);
   const isDelivery = from.inWorkspace !== undefined && to.inWorkspace === undefined;
   if (isDelivery) await requireQuiet(p, from, ctx);
@@ -236,7 +241,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   if (!m.isCopy) requireAllowed(ctx, [m.from, m.to], targetOfMove(m));
   p.room();
   // The labels stand under the new names before the files do.
-  if (m.to.inWorkspace !== undefined)
+  if (m.to.inWorkspace !== undefined && !m.from.hostChoice)
     for (const real of filesUnder(m.from.real)) {
       const digest = sha256((await readWhole(real)).data);
       const known = await knownAt(p, p.guard.zoneOf(real, ctx.runId), digest, ctx.runId);
@@ -310,16 +315,22 @@ async function takeCopy(
   { ctx, hold }: { ctx: ToolContext; hold: FolderHold },
 ): Promise<ToolResult> {
   const files: { path: string; sha256: string }[] = [];
-  for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
+  if (m.from.hostChoice && m.to.inWorkspace !== undefined) {
+    const known = await knownAt(p, m.from, m.tree, ctx.runId);
+    p.workspaces.note(ctx.runId, { relPath: m.to.inWorkspace, sha256: m.tree, ...known });
+    files.push({ path: m.from.real, sha256: m.tree });
+  } else for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
   p.workspaces.take(ctx.runId, files);
   // Something else can have come to stand at the new place, and only what this copy has made may go again.
   const beside = temporaryFor(m.to.real);
   try {
     requireOpen(hold);
     // A link in it could lead anywhere.
-    if (m.from.hostChoice && p.host)
-      await writeFile(beside, (await fromHost(p.host, placeOf(m.from))).data, { flag: 'wx' });
-    else
+    if (m.from.hostChoice && p.host) {
+      const file = await fromHost(p.host, placeOf(m.from));
+      if (file.sha256 !== m.tree) throw new XinuError('conflict', 'The file changed. Copy it again.');
+      await writeFile(beside, file.data, { flag: 'wx' });
+    } else
       await cp(m.from.real, beside, {
         ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
         ...{
@@ -334,7 +345,7 @@ async function takeCopy(
     await removeTree(beside);
     throw diskError(e);
   }
-  const links = thingsUnder(m.from.real).length - files.length;
+  const links = m.from.hostChoice ? 0 : thingsUnder(m.from.real).length - files.length;
   const left = links === 0 ? '' : ` ${links} ${links === 1 ? 'link was' : 'links were'} left out.`;
   const note = `This is a copy; the original stays where it is.${left}`;
   return { origin: 'system', content: facts({ from: nameOf(m.from), to: nameOf(m.to), copied: true, note }) };

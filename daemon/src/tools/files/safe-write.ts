@@ -1,3 +1,5 @@
+import { fromHost, placeOf, type FileHost } from './host-folder.ts';
+import type { Resolved } from '../paths/guard.ts';
 import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, renameSync } from 'node:fs';
 import { type FileHandle, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
@@ -297,5 +299,17 @@ export async function syncFolder(path: string): Promise<void> {
     // Some volumes sync no folders. The file itself is on the disk.
   } finally {
     await folder?.close();
+  }
+}
+
+/** A missing Host file can be created. A missing grant or an unreachable Host cannot be treated as a new file. */
+export async function presentAt(at: Resolved, host: FileHost | undefined) {
+  if (!at.hostChoice) return present(at.real);
+  if (!host) throw new XinuError('permission_missing', 'Xinu Host is needed for this file.');
+  try {
+    return await fromHost(host, placeOf(at));
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'not_found') return null;
+    throw e;
   }
 }

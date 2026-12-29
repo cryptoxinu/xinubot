@@ -16,6 +16,7 @@ export interface InFolder {
 /** What stands at a place: of a folder what lies in it directly, of a file that one alone. */
 export interface Looked {
   hosted?: boolean;
+  truncated?: boolean;
   real: string;
   /** The folder in which it can be seen that something has changed. */
   folder: string;
@@ -114,12 +115,21 @@ export class OwnPlaces {
         !PASSING.test(basename(name)) &&
         !isSensitive(name) &&
         this.#guard.chosen(name, space)?.folderId === path.folderId;
-      for await (const e of onHost(this.#host, real, place, 1, allowed, () => {
-        throw new XinuError('unsupported', 'Choose a smaller folder to watch.');
-      })) {
+      let truncated = false;
+      for await (const e of onHost(
+        this.#host,
+        real,
+        place,
+        1,
+        allowed,
+        () => {
+          truncated = true;
+        },
+        MOST_ENTRIES,
+      )) {
         entries[e.path] = e.kind === 'folder' ? 'folder' : String(e.size) + ':' + String(e.modifiedAt);
       }
-      return { hosted: true, real, folder: real, isFolder: true, entries };
+      return { hosted: true, real, folder: real, isFolder: true, entries, truncated };
     }
     const own = statSync(real, { throwIfNoEntry: false });
     if (own?.isDirectory() !== true) {
@@ -135,14 +145,21 @@ export class OwnPlaces {
     const names = readdirSync(real).filter(
       (n) => !PASSING.test(n) && !isSensitive(join(real, n)) && !closed.has(join(real, n)),
     );
-    if (names.length > MOST_ENTRIES)
-      throw new XinuError('unsupported', `more than ${MOST_ENTRIES} things lie in this folder`);
-    const marks = names.sort().flatMap((n) => {
-      const child = join(real, n);
-      const mark = markOf(child);
-      return mark === null ? [] : [[n, mark] as const];
-    });
-    return { real, folder: real, isFolder: true, entries: Object.fromEntries(marks) };
+    const marks = names
+      .sort()
+      .slice(0, MOST_ENTRIES)
+      .flatMap((n) => {
+        const child = join(real, n);
+        const mark = markOf(child);
+        return mark === null ? [] : [[n, mark] as const];
+      });
+    return {
+      real,
+      folder: real,
+      isFolder: true,
+      entries: Object.fromEntries(marks),
+      ...(names.length > MOST_ENTRIES ? { truncated: true } : {}),
+    };
   }
 
   async read(space: string, path: InFolder): Promise<{ text: string; name: string }> {

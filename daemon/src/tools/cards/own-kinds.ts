@@ -4,7 +4,8 @@ import { requireFirstWords } from '../../bots/designer/opening.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { placeAttachments } from '../files/attachments.ts';
-import { readWhole, sha256 } from '../files/hash.ts';
+import { readAt } from '../files/host-folder.ts';
+import { sha256 } from '../files/hash.ts';
 import { pictureType } from '../files/kinds.ts';
 import { isPage, withoutOutward } from '../files/outward.ts';
 import { type FileParts, isFree, knownAt, readable } from '../files/parts.ts';
@@ -127,11 +128,12 @@ function withPlainLink(step: ProgressStep): ProgressStep {
 /** The cards that a bot has from the start. In `wire`. */
 export function registerOwnKinds(p: FileParts): void {
   async function file(args: { path: string; name?: string }, ctx: ToolContext): Promise<ToolResult> {
+    await p.folders.refresh?.();
     await placeAttachments(p, ctx);
     const at = readable(p, args.path, ctx.runId);
     if (!isFree(at))
       throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened to you`);
-    const { data } = await readWhole(at.real, MAX_FILE_BYTES);
+    const { data } = await readAt(at, p.host, MAX_FILE_BYTES);
     const known = await knownAt(p, at, sha256(data), ctx.runId);
     const name = basename(args.name ?? at.real);
     let shown: Buffer = data;

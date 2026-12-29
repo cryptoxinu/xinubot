@@ -18,6 +18,8 @@ interface Change {
   change: 'new' | 'changed' | 'gone';
 }
 interface Was {
+  warned?: boolean;
+
   /** How often it has fired, so that a file that goes and comes back as it was fires again. */
   n: number;
   /** Since when nothing has fired. */
@@ -77,7 +79,13 @@ export class FileSource implements TriggerSource<FileTrigger> {
       found = await places.look(w.space, w.trigger.path);
     const now = clock.now();
     const was = state as unknown as Was | null;
-    const answer = (firings: FoundFiring[], next: Was) => ({ firings, state: next as unknown as Json });
+    const answer = (firings: FoundFiring[], next: Was) => ({
+      firings,
+      state: { ...next, warned: was?.warned || !!found.truncated } as unknown as Json,
+      ...(found.truncated && !was?.warned
+        ? { tells: ['I can watch only the first 5,000 items in this folder. The routine will keep running.'] }
+        : {}),
+    });
     const { entries } = found;
     if (was === null) return answer([], { n: 0, since: now, entries });
     const { n, since, seen, at = now } = was;
@@ -86,7 +94,12 @@ export class FileSource implements TriggerSource<FileTrigger> {
     if (seen !== mark) return answer([], { n, since, entries: was.entries, seen: mark, at: now });
     if (Math.abs(now - at) < QUIET_MS) return answer([], was);
     const by = Map.groupBy(
-      await this.#behind(w, found, changesIn(was.entries, entries), { since, at }),
+      await this.#behind(
+        w,
+        found,
+        changesIn(was.entries, entries).filter((c) => !found.truncated || c.change !== 'gone'),
+        { since, at },
+      ),
       (c) => c.run,
     );
     const key = `f:${sha256Hex(found.real).slice(0, 16)}:${mark.slice(0, 16)}:${n + 1}`;
