@@ -126,6 +126,7 @@ public struct HelperState: Codable, Sendable, Equatable {
   }
   /// Recorded before hand-over, by action: a day if seen to leave, otherwise eight days.
   public var textsSent: [String: SentText]?
+  var textWork: TextWorkLedger?
   /// The action alone prevents a second send. Only the message id lets us check the outcome.
   public struct SentText: Codable, Sendable, Equatable {
     public var at: Int

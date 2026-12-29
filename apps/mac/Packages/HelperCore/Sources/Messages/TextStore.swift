@@ -125,6 +125,17 @@ public struct TextStore: Sendable {
     }
   }
 
+  /// A group name alone can be chosen by anybody in it. Only a message the owner sent counts.
+  func ownerWrote(_ line: StoreLine, in chat: Chat) throws -> Bool {
+    try line.first(
+      """
+      SELECT 1 FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
+      WHERE j.chat_id = ? AND m.is_from_me = 1 AND m.is_sent = 1 AND m.error = 0
+        AND m.item_type = 0 AND m.associated_message_type = 0 LIMIT 1
+      """, [.number(chat.row)]
+    ) { _ in true } ?? false
+  }
+
   /// The chats, the newest first: all of them, the one that is named, or those with exactly these people.
   func chats(_ p: TextChatsParams) throws -> TextChats {
     let line = try open()
@@ -145,7 +156,8 @@ public struct TextStore: Sendable {
         TextChat(
           chat: one.id, group: one.isGroup, members: one.members, name: one.name,
           service: .init(rawValue: one.service.rawValue), lastAt: Self.millis(row.int(5)),
-          own: !one.isGroup && mine.isSuperset(of: one.members)))
+          own: !one.isGroup && mine.isSuperset(of: one.members),
+          ownerWrote: one.isGroup ? try ownerWrote(line, in: one) : nil))
       return out.count < p.limit
     }
     return TextChats(chats: out)
