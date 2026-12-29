@@ -91,6 +91,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
   health_days: out('working_copies', 'numbers from Apple Health, which has them still'),
+  apple_lists: out(
+    'working_copies',
+    'Apple Reminders holds the lists and the chat holds the requests to edit them',
+  ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   made_pictures: out('working_copies', 'its picture and the words for it stand on its card'),
   import_parts: out('working_copies', 'what an import has said until its report is written'),
