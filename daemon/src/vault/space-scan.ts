@@ -64,6 +64,14 @@ const TEXTS: readonly Texts[] = [
     ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
   },
   {
+    ...{ table: 'desk_projects', columns: ['x.name', 'x.repository', 'x.hosts'] },
+    ...{ at: 'x.created_at', thread: 'x.thread_id' },
+  },
+  {
+    ...{ table: 'desk_jobs', columns: ['x.command', 'x.left_over'] },
+    ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
+  },
+  {
     ...{ table: 'documents', columns: ['x.title', 'x.template_body', 'x.form_body'] },
     ...{ at: 'x.created_at', thread: 'x.thread_id' },
   },

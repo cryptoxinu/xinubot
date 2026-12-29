@@ -22,9 +22,9 @@ interface Item {
   text: string;
 }
 /** The lane that brings what runs code of somebody else. */
-export const CONTAINERS = 'L31';
+export const CONTAINERS = 'L60c';
 /**
- * One thing that a plug-in brings. All are off. `needs_container`: nobody can turn it on before L31. `by_address`: a server
+ * One thing that a plug-in brings. All are off. `needs_container`: it runs in the bot's own Mac alone (L60c). `by_address`: a server
  * on the web, which the owner adds under Connections, where its sign-in and its tools are asked for.
  */
 export type TrustItem =
