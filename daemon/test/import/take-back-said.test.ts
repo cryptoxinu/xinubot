@@ -84,6 +84,27 @@ for (const { name, line, word, detail, words, predicate } of CASES)
 
 const RAMIPRIL = { predicate: 'medication/ramipril', span: 'ramipril' };
 
+test('import.measured: only a named amount with its registered relation is proposed under that key', async (t) => {
+  const x = await importStart(t);
+  const plain = [
+    'The user takes the ferry.',
+    'The user takes £5 for the fare.',
+    'The box holds 5 mg of gold.',
+    'No one takes 5 mg of Quokkaril.',
+    'The user takes 5 mg of one and 10 mg of another.',
+  ];
+  const lines = ['The user takes 5 mg of ramipril every morning.', ...plain];
+  const { id } = await x.bring({
+    root: oldFolder(t, { 'MEMORY.md': lines.map((s) => '- ' + s).join('\n') }),
+  });
+  const { known } = await x.list(id);
+  const dose = lineOf(known, 'ramipril');
+  assert.equal(dose.text, 'Your medication: 5 mg of ramipril every morning');
+  assert.deepEqual([dose.sensitive, dose.ticked], [true, false]);
+  for (const text of plain) assert.equal(lineOf(known, text).text, text);
+  assert.deepEqual(values(x), []);
+});
+
 test('take_back.health: the dose of an import stays the one that holds, once, however often the owner names the medicine', async (t) => {
   const { x, say, bring } = await talking(t);
   await bring('The user takes 5 mg of ramipril every morning.', 'ramipril');
@@ -127,6 +148,7 @@ for (const dose of ['5 mg', '10 mg'])
 
 test('take_back.health: an import with many medicines, allergies and illnesses is one list, and what is not tapped waits in it', async (t) => {
   const x = await importStart(t);
+  await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   const names = Array.from({ length: 10 }, (_, n) => `quokka${String.fromCodePoint(97 + n)}`);
   const lines = names.flatMap((n) => [
     `- The user takes 5 mg of ${n}ril.`,

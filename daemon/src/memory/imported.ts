@@ -4,7 +4,7 @@ import type { Ledger } from './ledger.ts';
 import { MOST_VALUE } from './ledger.ts';
 import { checkSensitive } from './files.ts';
 import { placeOf } from './place.ts';
-import { PREDICATES, predicateKey, predicateOf, spoken, valueKey } from './predicates.ts';
+import { PREDICATES, hasMeasuredName, predicateKey, predicateOf, spoken, valueKey } from './predicates.ts';
 import type { HybridRetriever } from './retrieve/retriever.ts';
 import { isTombstoned } from './tombstones.ts';
 import type { Fact, Kept, NewFact, Reader } from './types.ts';
@@ -48,9 +48,10 @@ const KNOWN = 'known';
 const OWNER = String.raw`(?:the )?(?:user|owner|human)|i|he|she|they|my|his|her|their|your|you`;
 const IS_OWNER = new RegExp(`^(?:${OWNER})$`, 'iu');
 const quoted = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-/** Every name of a kind of thing that has two words or more, the longest first: "allergic to", "works at". */
-const VERBS = PREDICATES.flatMap((p) => [p.slug.replaceAll('_', ' '), ...p.same])
-  .filter((w) => w.includes(' '))
+/** Registered relations, longest first. A single word needs a measured value of a named thing below. */
+const VERBS = PREDICATES.flatMap((p) =>
+  [p.slug.replaceAll('_', ' '), ...p.same].filter((w) => w.includes(' ') || p.each),
+)
   .sort((a, b) => b.length - a.length)
   .map(quoted)
   .join('|');
@@ -67,12 +68,15 @@ const DOES = new RegExp(
 function keyOf(text: string): { subject: string; predicate: string; value: string } {
   const line = text.replace(/\s+/g, ' ').trim();
   for (const form of [NAMED, IS, DOES]) {
-    const { whose = 'owner', what = '', value = '' } = form.exec(line)?.groups ?? {};
+    const { whose, what = '', value = '' } = form.exec(line)?.groups ?? {};
     if (what === '') continue;
     const said = value.replace(/\.$/, '');
+    if (form === DOES && !what.includes(' ') && (!IS_OWNER.test(whose ?? '') || !hasMeasuredName(said)))
+      continue;
     const predicate = predicateKey(what, said);
     if (predicateOf(predicate) === undefined) continue;
-    return { subject: IS_OWNER.test(whose.trim()) ? 'owner' : whose.trim(), predicate, value: said };
+    const subject = whose?.trim() ?? 'owner';
+    return { subject: IS_OWNER.test(subject) ? 'owner' : subject, predicate, value: said };
   }
   return { subject: 'owner', predicate: `${KNOWN}/${valueKey(line)}`, value: line };
 }
