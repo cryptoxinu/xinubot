@@ -205,6 +205,7 @@ struct RoutineSwitch: View {
 struct RoutineFacts: View {
   let view: AutomationView
   let now: Date
+  var isEditing = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
@@ -220,7 +221,7 @@ struct RoutineFacts: View {
         Text(MarkedText.attributed("It waits for \(waitsFor).")).foregroundStyle(Tint.ink)
       }
       if let waits = view.waits { Text(MarkedText.attributed(waits)).foregroundStyle(Tint.ink) }
-      Text(verbatim: RoutineWords.cost(view))
+      Text(verbatim: RoutineWords.cost(view, isEditing: isEditing))
       if view.hasChangeWaiting {
         Text(verbatim: RoutineWords.changeWaits).foregroundStyle(Tint.ink)
       }

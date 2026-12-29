@@ -81,10 +81,21 @@ enum RoutineWords {
   }
 
   /// What it costs and how that is reached, as the Mac worked it out, and how urgent it is.
-  static func cost(_ view: AutomationView) -> String {
+  static func cost(_ view: AutomationView, isEditing: Bool = false) -> String {
     let first = MarkedText.legible(view.cost.words)
-    let urgent = priority(view.priority)
-    return "\(first) \(urgent.prefix(1).uppercased() + urgent.dropFirst())."
+    // Before the first approval, only the latest sheet says what would run.
+    let level: String
+    if view.approvedVersion == nil,
+      case .string(let proposed)? = view.waiting?.automation["priority"]
+    {
+      level = proposed
+    } else {
+      level = view.priority
+    }
+    let urgent = priority(level)
+    let line = "\(first) \(urgent.prefix(1).uppercased() + urgent.dropFirst())."
+    if view.hasChangeWaiting { return "Approved version\n\(line)" }
+    return isEditing ? "Saved version\n\(line)" : line
   }
 
   /// Saving switches nothing on. `view`: how the routine stands since then.

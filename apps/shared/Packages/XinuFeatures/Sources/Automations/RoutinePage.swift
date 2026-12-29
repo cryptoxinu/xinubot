@@ -110,7 +110,7 @@ struct RoutinePage: View {
       Text(verbatim: saved).font(Letters.second).accessibilityIdentifier("routine.saved")
     }
     RoutineHolds(view: view, model: list)
-    RoutineFacts(view: view, now: list.now)
+    RoutineFacts(view: view, now: list.now, isEditing: model.isChanged)
     RoutineSaid(view: view, model: list)
     ActRow {
       WordButton("\(RoutineWords.sayIt)", .ink, id: "routine.say") {
