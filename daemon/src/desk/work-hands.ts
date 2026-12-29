@@ -87,7 +87,7 @@ export class WorkHands {
         const ask = { attempt, project: project.id, name, hand, most };
         const said: VmFileWhole = await askGuest(this.#p.helper(), 'vm.work_get', ask);
         if (said.bytes > most) throw tooLarge();
-        const file = await keep(path, { ...allowance.place(runId, 'mac'), name, most, said });
+        const file = await keep(path, { ...allowance.place(runId, 'work'), name, most, said });
         return { ...file, labels: outOf(project.labels) };
       }),
     );

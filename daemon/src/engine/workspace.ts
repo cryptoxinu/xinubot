@@ -23,7 +23,7 @@ import type { BlobStore, Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { plainName } from '../tools/paths/sensitive.ts';
-import { isOfMac } from './downloads.ts';
+import { isOfMac, isOfWork } from './downloads.ts';
 
 export { unlock };
 
@@ -35,7 +35,8 @@ export type PlacedFrom =
   | { blob: string; threadId: string }
   /**
    * A download. `labels`: what is known of where it came from. It is untrusted, whatever they say. One from a bot's own Mac is
-   * refused without the space, the private mark and the source that came with it.
+   * refused without the space, the private mark and the source that came with it, and one from a project in there without the
+   * labels of that project.
    */
   | { quarantine: string; labels?: Labels };
 
@@ -196,7 +197,8 @@ export class RunWorkspaces implements Workspace {
       // Whatever the network brought is untrusted. Nothing private is known of it before somebody says so.
       const known = from.labels ?? { spaces: [], private: false, privateSources: [] };
       const isKnown = known.private && known.spaces.length > 0 && known.privateSources.length > 0;
-      if (isOfMac(from.quarantine) && !isKnown)
+      const isUnsaid = isOfWork(from.quarantine) && from.labels === undefined;
+      if (isUnsaid || (isOfMac(from.quarantine) && !isKnown))
         throw new XinuError('invalid_argument', "a file of the bot's Mac goes nowhere without its labels");
       const labels = { ...known, untrusted: true };
       return { data: await readFile(join(this.#quarantine, from.quarantine)), origin: 'untrusted', labels };
