@@ -3379,6 +3379,10 @@
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "name": { "type": "string" },
+        "formerName": {
+          "description": "A former name that somebody else still has. The address stands unless the owner takes this name.",
+          "type": "string"
+        },
         "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
         "audienceConfirmed": { "type": "boolean" },
         "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
@@ -3421,7 +3425,11 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 },
-        "seen": { "$ref": "#/$defs/EntitiesSeen" }
+        "seen": { "$ref": "#/$defs/EntitiesSeen" },
+        "useFormerName": {
+          "description": "With seen, take the exact formerName offered in the preview.",
+          "type": "string", "maxLength": 8192
+        }
       }
     },
     "EntityVoiceRequest": {
