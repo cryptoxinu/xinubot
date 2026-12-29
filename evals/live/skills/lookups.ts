@@ -38,7 +38,7 @@ const DEFERRED = [
   weatherTool(unused<Parameters<typeof weatherTool>[0]>()),
   placesTool(unused<Parameters<typeof placesTool>[0]>()),
   draftTool(unused<Parameters<typeof draftTool>[0]>()),
-  mailTool(unused<Parameters<typeof mailTool>[0]>()),
+  mailTool(unused<Parameters<typeof mailTool>[0]>({ save: unused() })),
 ].flatMap((t: Tool) =>
   Object.keys(t.operations).map((operation) => ({
     ...{ name: t.name, operation, description: t.localSummary ?? t.description },

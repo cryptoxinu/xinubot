@@ -297,6 +297,8 @@ test('home-setup: --remove takes away what is on the list and nothing else, and 
     assert.ok(dry.text.includes(word), dry.text);
   assert.deepEqual([all(l), l.steps()], [before, '']);
 
+  // However long somebody thinks about the question, sudo does not ask again.
+  rmSync(l.at('awake'));
   // Any answer but the name changes nothing at all.
   for (const answer of ['', '\n', 'yes\n']) {
     const r = l.run(['--remove'], { answer });
@@ -304,6 +306,7 @@ test('home-setup: --remove takes away what is on the list and nothing else, and 
     assert.ok(r.text.includes('letter') && r.text.includes(l.at(HOME)), r.text);
     assert.deepEqual(all(l), before);
   }
+  assert.ok(existsSync(l.at('awake')), 'nothing keeps the password known');
   // A program of the account that launchd did not start is ended too.
   l.change((m) => (m.running = [m.users['xinubot']?.uid ?? 0]));
   const r = l.run(['--remove'], YES);
@@ -765,6 +768,7 @@ test('home-setup: no timetable and no mail waits for the next account of that na
   mkdirSync(l.at('Library/Application Support/Xinu Bot/models'), { recursive: true });
   writeFileSync(l.at(HOME, 'a\u001B[2Kb'), 'x');
   asks(l, /In it: a\?\[2Kb/);
+  asks(l, /what macOS keeps for xinubot outside of its home folder: temporary files, timetables and mail/);
   const r = l.run(['--remove'], YES);
   assert.equal(r.status, 0, r.text);
   for (const f of theirs) assert.ok(existsSync(l.at('var', f)), f);

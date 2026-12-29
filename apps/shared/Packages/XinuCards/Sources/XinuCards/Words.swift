@@ -35,6 +35,7 @@ public enum Words {
     case .redactReview: "Places to black out"
     case .fileHandoff: "A file for you"
     case .document: "Document"
+    case .find: "Noticed for you"
     case .secretForm: "For the vault"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"

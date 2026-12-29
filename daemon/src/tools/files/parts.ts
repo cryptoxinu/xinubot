@@ -139,15 +139,16 @@ export const isUnopened = (at: Pick<Resolved, 'zone'>): boolean =>
 /** Whether nobody has to be asked before this is read. */
 export const isFree = (at: Resolved): boolean => at.zone !== 'outside' && at.zone !== 'sensitive';
 
-/** Says of an effect outside that was allowed, and that failed before it changed anything, that nothing was done. */
+/** For an approved action or an outside effect, report a known failure before anything changed. */
 export async function provably<T extends ToolResult>(
-  ctx: Pick<ToolContext, 'key'>,
+  ctx: Pick<ToolContext, 'key' | 'approved'>,
   fn: () => Promise<T>,
 ): Promise<ToolResult> {
   try {
     return await fn();
   } catch (e) {
-    if (ctx.key === undefined || !(e instanceof XinuError) || e.code === 'outcome_unknown') throw e;
+    const isAction = ctx.key !== undefined || ctx.approved !== undefined;
+    if (!isAction || !(e instanceof XinuError) || e.code === 'outcome_unknown') throw e;
     const text = `${e.code}: ${e.message}`;
     return { content: [{ type: 'text', text }], ...bearing(e), isError: true, applied: false };
   }

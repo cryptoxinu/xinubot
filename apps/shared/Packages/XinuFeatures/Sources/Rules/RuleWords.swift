@@ -17,6 +17,8 @@ enum RuleKind: Equatable {
   case shares
   /// A "Never" of the owner's.
   case refusal
+  /// So many messages a day go out by the rules alone.
+  case count
   /// Nobody can choose here, and why.
   case fixed(String)
 
@@ -36,6 +38,7 @@ enum RuleKind: Equatable {
         "mode.computer":
         .shares
       case _ where id.hasPrefix("denial."): .refusal
+      case RulesModel.replies: .count
       default: .fixed(RuleWords.why(id))
       }
   }
@@ -82,6 +85,15 @@ enum RuleWords {
   /// After "Words from Work": whether they may leave this Mac in a search or in the address of a page.
   static func search(_ stays: Bool) -> String {
     stays ? "go into no web search" : "may go into a web search"
+  }
+
+  /// After "By your rules alone", and before "a day may go out unshown.".
+  static func messages(_ count: Int) -> String {
+    switch count {
+    case ...0: "no message"
+    case 1: "one message"
+    default: "up to \(count) messages"
+    }
   }
 
   /// After "What goes to others without your OK".
@@ -178,6 +190,7 @@ enum RuleWords {
       default: "This needs a permission of its own"
       }
     case .refusal: "You said never to this"
+    case .count: "Enough went out by itself today"
     case .fixed:
       id.hasPrefix("look.")
         ? "The second look was not sure"
@@ -335,7 +348,7 @@ enum RuleWords {
   /// The line of the daemon on its sheet, letter by letter (`noneSends` in `daemon/src/policy/access.ts`). Both sides hold
   /// it against `proto/fixtures/access-words.json`.
   static let noneSends =
-    "In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so."
+    "In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so."
   static let noMessages =
     "\(noneSends) These choices count for every bot once you sign for a version that can send."
 

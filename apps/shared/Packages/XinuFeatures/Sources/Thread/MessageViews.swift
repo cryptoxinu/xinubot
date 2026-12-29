@@ -121,58 +121,11 @@ struct MessageView: View {
       if isRead { Button("Stop speaking") { voice?.talk.stopSpeaking() } }
     }
     .contextMenu {
-      let offers = MessageOffer.on(message, isEarlier: isEarlier)
-      Button("Copy", systemImage: "doc.on.doc") { Compat.copy(message.words) }
-      if offers.contains(.quote) {
-        Button("Quote", systemImage: "text.quote") { quote(message.words) }
-      }
-      if offers.contains(.notes) {
-        // Bots write nothing in Notes (R-640). The owner saves it there, so nothing here says that it was saved.
-        ShareLink(item: message.words) {
-          Label("Save in Notes", systemImage: "note.text")
-        }
-        .accessibilityIdentifier("message.notes")
-      }
-      if offers.contains(.secondOpinion), let secondOpinion {
-        Button("Ask for a second opinion", systemImage: "text.bubble", action: secondOpinion)
-          .accessibilityIdentifier("message.secondOpinion")
-      }
-      if offers.contains(.goOn) {
-        Button {
-          goOn?()
-        } label: {
-          Label("New thread from here", systemImage: "arrow.triangle.branch")
-          Text("Begins with what was said up to this message.")
-        }
-        .disabled(goOn == nil)
-      }
-      if offers.contains(.save) {
-        Button {
-          Task { await stage.perform(VaultAct.save(message.id), card: nil) }
-        } label: {
-          Label("Save this", systemImage: "lock")
-          Text("Moves this message to the vault.")
-        }
-      }
-      if offers.contains(.forget) { forget }
+      MessageMenu(
+        message: message, stage: stage, quote: quote, goOn: goOn, isEarlier: isEarlier,
+        secondOpinion: secondOpinion)
     }
     .partsTogether().accessibilityIdentifier("message.\(message.role.rawValue)")
-  }
-
-  /// The message itself stays in the talk, and its notice there has the undo.
-  @ViewBuilder private var forget: some View {
-    Divider()
-    Button {
-      Task { await stage.perform(MessageAct.forget(message.id, in: message.threadId), card: nil) }
-    } label: {
-      Label("Forget this", systemImage: "eye.slash")
-      Text("No bot finds it again.")
-    }
-    if stage.catalog.hasSurface(MessageAct.purgeSheet) {
-      Button("Delete for good", systemImage: "trash", role: .destructive) {
-        Task { await stage.perform(MessageAct.purge(message.id), card: nil) }
-      }
-    }
   }
 
   @ViewBuilder private func words(of role: MessageRecord.Role) -> some View {
@@ -265,6 +218,7 @@ struct WaitingMessage: View {
   /// Nothing while it is on its way: the pale bubble says that.
   private var words: String? {
     switch item.state {
+    case .queued where item.waitsForOwner: "Goes out when you open the app with your face or finger"
     case .queued where waitsForRestart: "Goes out after the restart of your Mac"
     case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil

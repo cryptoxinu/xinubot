@@ -25,5 +25,6 @@
   "errand": ["engine"],
   "call": ["engine"],
   "model_picker": ["engine"],
-  "house": ["engine"]
+  "house": ["engine"],
+  "find": ["engine"]
 }

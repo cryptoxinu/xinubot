@@ -20,6 +20,7 @@ export const ID_PREFIXES = [
     'pic',
     'och',
     'exp',
+    'fnd',
   ] as const),
   ...(['mpc'] as const),
   // The house.

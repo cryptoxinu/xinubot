@@ -100,6 +100,18 @@ export const givenName = (text: string): string | null => {
   return name === '' ? null : name;
 };
 
+/**
+ * Whether a part is a picture that stands in the text: it says so, or the page of the mail shows it. Programs that write
+ * mails mark the picture of a signature in either way.
+ */
+export function isInlinePicture(
+  p: { type: string; disposition: string; contentId: string },
+  html: string | null,
+): boolean {
+  if (!p.type.startsWith('image/')) return false;
+  const id = p.contentId.trim().replace(/^<|>$/g, '').toLowerCase();
+  return p.disposition === 'inline' || (id !== '' && html?.toLowerCase().includes(`cid:${id}`) === true);
+}
 /** The name that a stranger has given to a file, by the rule for those that go out. */
 export const fileNameOf = (name: string): string => fileName(unfolded(name));
 

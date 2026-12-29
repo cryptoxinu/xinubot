@@ -6,24 +6,32 @@ import { readBody } from '../connectors/mail/extract.ts';
 import { cutText } from '../connectors/mail/message.ts';
 import type { Body, MailAttachment, Whole } from '../connectors/mail/types.ts';
 import { type BookingFile, bookingFile } from '../connectors/shared/booking-files.ts';
+import { saidEvents } from '../connectors/dav/events.ts';
 import type { MaskSecrets } from '../connectors/shared/mask.ts';
 import { decoded } from '../documents/csv/read.ts';
 import { madeFile } from '../documents/files.ts';
 import { DocFault } from '../documents/limits.ts';
 import type { DocumentWork } from '../documents/module.ts';
+import type { PassLine } from '../documents/pass.ts';
 import { Unread } from '../documents/parser-process.ts';
 import { XinuError } from '../errors.ts';
 import type { Pictures } from '../pictures/types.ts';
 import type { BlobStore } from '../store/blobs.ts';
+import { visible } from '../web/fetch/visible.ts';
+import { type ToldTime, type ToldWords, wordsOfEvents, wordsOfPass } from './told-times.ts';
 
-// A ticket often lies beside the mail and not in it: a PDF, a photo or a page of its own. Its words are read here by code,
-// and they go to the same question as the mail and under the same check: what does not stand in them is no value.
+// A ticket often lies beside the mail and not in it: a PDF, a photo, a page of its own, an entry for the calendar, a pass or a
+// Word file. Its words are read here by code, and they go to the same question as the mail and under the same check: what does
+// not stand in them is no value.
 
-const MOST_FILES = 3;
+const MOST_FILES = 5;
 const MOST_PAGES = 12;
 /** Of a scan. Each page takes the reader of pictures some seconds. */
 const MOST_SCANNED = 3;
-/** Of all the files of one mail. */
+/** A file for the calendar with a booking in it is far smaller. */
+const MOST_CALENDAR = 1024 * 1024;
+const MOST_EVENTS = 10;
+/** Of all the files of one mail. The short ones come whole, and the long ones share what is left. */
 const MOST_TEXT = 12_000;
 /** Below this the reader of pictures may have taken one figure for another, and an hour that is wrong is worse than none. */
 const SURE = 60;
@@ -40,14 +48,18 @@ export interface EnclosedParts {
   room: () => void;
 }
 export interface Enclosed {
-  /** The words of the files, without secrets, each under the name of its file. */
-  text: string;
+  /** The words of each file that was read, without secrets. */
+  texts: { name: string; text: string }[];
+  /** The lines of these that tell a moment by another clock than that of its place. */
+  times: ToldTime[];
   /** What tells these files from others with the same names: a mail that says "see the file" says nothing. */
   marks: string[];
   /** The names of those that nobody could read. */
   unread: string[];
+  /** The names of those of which only the beginning was read. */
+  cut: string[];
 }
-const NOTHING: Enclosed = { text: '', marks: [], unread: [] };
+const NOTHING: Enclosed = { texts: [], times: [], marks: [], unread: [], cut: [] };
 
 /** The words of the files of a mail that can hold a booking. The mail is of `labels`, and so is all of this. */
 export async function enclosedIn(
@@ -61,25 +73,48 @@ export async function enclosedIn(
     return kind === null ? [] : [{ f, kind }];
   });
   if (files.length === 0) return NOTHING;
-  const [parts, marks, unread]: [string[], string[], string[]] = [[], [], []];
-  let left = MOST_TEXT;
+  const [read, marks, unread, times]: [Named[], string[], string[], ToldTime[]] = [[], [], [], []];
   for (const { f, kind } of files) {
     const name = p.mask(f.name).text.replaceAll(/\s+/g, ' ').slice(0, 120);
     const isOver = marks.length >= MOST_FILES || kind === 'closed' || f.size > MOST_FILE_BYTES;
     const bytes = isOver ? null : await bytesOf(p, a, w.id, f, signal);
-    marks.push(bytes === null ? `${f.name}:${f.size}` : sha256Hex(bytes));
-    const words = bytes === null || left <= 0 ? null : await wordsOf(p, kind, bytes, { labels, signal });
+    const words = bytes === null ? null : await wordsOf(p, kind, bytes, { labels, signal });
+    // These two are made anew for each mail, with the hour of that in them, and say the same.
+    const isMadeAnew = words !== null && (kind === 'calendar' || kind === 'pass');
+    marks.push(bytes === null ? `${f.name}:${f.size}` : sha256Hex(isMadeAnew ? words.text : bytes));
     if (words === null) {
       unread.push(name);
       continue;
     }
     // The subject can name the code that stands in the file.
-    const clean = p.mask(`${w.subject}\n${words}`).text;
-    const text = cutText(clean.slice(clean.indexOf('\n') + 1).trim(), left);
-    left -= text.length;
-    parts.push(`[file: ${name}]\n${text}`);
+    const clean = p.mask(`${w.subject}\n${words.text}`).text;
+    times.push(...(words.times ?? []));
+    read.push({ name, text: clean.slice(clean.indexOf('\n') + 1).trim(), isWhole: words.isWhole });
   }
-  return { text: parts.join('\n\n'), marks, unread };
+  const most = shares(read.map(({ text }) => text.length));
+  return {
+    texts: read.map(({ name, text }, i) => ({ name, text: cutText(text, most[i] ?? 0) })),
+    ...{ times, marks, unread },
+    cut: read.flatMap((x, i) => (x.isWhole && x.text.length === most[i] ? [] : [x.name])),
+  };
+}
+interface Named extends Words {
+  name: string;
+}
+interface Words extends Pick<ToldWords, 'text'>, Partial<Pick<ToldWords, 'times'>> {
+  /** Not only its first pages. */
+  isWhole: boolean;
+}
+/** How much of each is read, so that a long one with terms leaves room for the ticket that comes after it. */
+function shares(lengths: readonly number[]): number[] {
+  const out = lengths.map(() => 0);
+  let left = MOST_TEXT;
+  const byLength = lengths.map((length, i) => ({ length, i })).sort((a, b) => a.length - b.length);
+  for (const [n, { length, i }] of byLength.entries()) {
+    out[i] = Math.min(length, Math.floor(left / (byLength.length - n)));
+    left -= out[i];
+  }
+  return out;
 }
 
 /** Null: the service does not give this file, as one that is only a link. What fails for another reason is tried again. */
@@ -105,18 +140,37 @@ async function wordsOf(
   kind: BookingFile,
   bytes: Uint8Array,
   o: { labels: Labels; signal: AbortSignal },
-): Promise<string | null> {
+): Promise<Words | null> {
+  const of = (text: string | null, isWhole = true): Words | null =>
+    text === null || text === '' ? null : { text, isWhole };
+  if (kind === 'calendar') return eventsIn(bytes);
+  if (kind === 'pass' || kind === 'word') return packed(p, kind, bytes, o.signal);
   if (kind === 'words') {
     const body = bodyOf(bytes);
-    const text = body === null ? '' : readBody(body).text;
-    return text === '' ? null : text;
+    return of(body === null ? null : readBody(body).text);
   }
-  if (kind === 'picture') return seen(p, bytes, [0], 'application/octet-stream', o);
+  if (kind === 'picture') return of(await seen(p, bytes, [0], 'application/octet-stream', o));
   const pages = await pagesOf(p, bytes, o.signal);
-  if (pages === null) return null;
-  if (pages.some((x) => x.trim() !== '')) return pages.slice(0, MOST_PAGES).join('\n\n');
+  if (pages === null || pages.length === 0) return null;
+  if (pages.some((x) => x.trim() !== ''))
+    return of(pages.slice(0, MOST_PAGES).join('\n\n'), pages.length <= MOST_PAGES);
   const scanned = pages.slice(0, MOST_SCANNED).map((_, i) => i + 1);
-  return scanned.length === 0 ? null : seen(p, bytes, scanned, 'application/pdf', o);
+  return of(await seen(p, bytes, scanned, 'application/pdf', o), pages.length <= MOST_SCANNED);
+}
+/** Null: it is no calendar, or one with a time that nobody can place. */
+function eventsIn(bytes: Uint8Array): Words | null {
+  if (bytes.byteLength > MOST_CALENDAR) return null;
+  try {
+    const all = saidEvents(decoded(Buffer.from(bytes)).bytes.toString('utf8'), MOST_EVENTS + 1);
+    const events = all.slice(0, MOST_EVENTS);
+    const told = wordsOfEvents(events);
+    // An entry of a page of its own says nothing to the eye that is not in its text.
+    if (events.length === 0) return null;
+    return { ...told, text: visible(told.text), isWhole: all.length === events.length };
+  } catch (e) {
+    if (e instanceof XinuError || e instanceof DocFault) return null;
+    throw e;
+  }
 }
 /** Null: it is no text, whatever its name says. */
 function bodyOf(bytes: Uint8Array): Body | null {
@@ -140,6 +194,29 @@ async function pagesOf(p: EnclosedParts, bytes: Uint8Array, signal: AbortSignal)
     return Array.isArray(pages) ? pages.filter((x) => typeof x === 'string') : null;
   } catch (e) {
     // One with a password, one that is broken, or one that is no PDF whatever its name says.
+    if (e instanceof Unread && !signal.aborted) return null;
+    throw e;
+  }
+}
+
+/** A Word file or a pass: a zip from outside, opened in that same process under the limits of every one. */
+async function packed(
+  p: EnclosedParts,
+  kind: 'pass' | 'word',
+  bytes: Uint8Array,
+  signal: AbortSignal,
+): Promise<Words | null> {
+  const documents = await p.documents();
+  if (documents === null) return null;
+  try {
+    const files = { input: madeFile(kind === 'pass' ? 'ticket.pkpass' : 'ticket.docx', bytes) };
+    const { text, lines } = (await documents.work(files, { work: { is: 'words' }, signal })).answer;
+    const told = Array.isArray(lines)
+      ? wordsOfPass(lines as PassLine[])
+      : { text: typeof text === 'string' ? text : '', times: [] };
+    return told.text.trim() === '' ? null : { ...told, isWhole: true };
+  } catch (e) {
+    // One with a password, one that is broken or too large, or one that is something else whatever its name says.
     if (e instanceof Unread && !signal.aborted) return null;
     throw e;
   }

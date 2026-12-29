@@ -20,6 +20,7 @@ import { makePdf } from './make/pdf.ts';
 import type { NewFile } from './make/spec.ts';
 import { makeWord } from './make/word.ts';
 import { Package } from './package.ts';
+import { PASS, passLines } from './pass.ts';
 import { type Opened, open } from './parse.ts';
 import { loadsIn } from './patch/loads.ts';
 import { readMain } from './patch/workbook.ts';
@@ -98,6 +99,8 @@ export type Work =
    * begins with it, so it takes no encrypted one.
    */
   | { is: 'texts' }
+  /** The words of a Word file, or the lines of a pass of the Wallet. No file comes of it (L93). */
+  | { is: 'words' }
   /** Of a sheet that exists at a service alone. No file comes of it (L45c). */
   | { is: 'online'; ask: OnlineAsk }
   /** Whether two files hold the same. No file comes of it (L45c). */
@@ -148,6 +151,15 @@ export async function carryOut(
     const file = await opened(input);
     if ('book' in file) return { kind: file.book.kind, answer: json(await cellTexts(file.book)) };
     return { kind: file.doc.kind, answer: json(await textsOf(file.doc)) };
+  }
+  if (work.is === 'words') {
+    const input = read('input');
+    const p = await Package.open(input.bytes);
+    // Its one text is all that is read of it, and whoever asks for a file to read or change gets no such kind.
+    if (p.has(PASS)) return { kind: 'text', answer: { lines: await passLines(p) } };
+    const file = await opened(input);
+    if (!('doc' in file) || file.doc.kind !== 'docx') throw wrong('this is no Word file and no pass');
+    return { kind: 'docx', answer: { text: await beginningOf(file.doc) } };
   }
   if (work.is === 'online') {
     const now = await sheetIn(read('input'));
@@ -471,6 +483,13 @@ async function cellTexts(book: Book): Promise<{ pages: string[] }> {
     pages.push(lines.join('\n'));
   }
   return { pages };
+}
+/** So much of a Word file is told, in characters. */
+const MOST_WORDS = 100_000;
+async function beginningOf(doc: Doc): Promise<string> {
+  let text = '';
+  for (let i = 0; i < doc.count && text.length < MOST_WORDS; i++) text += `${(await doc.unit(i)).text}\n`;
+  return text.slice(0, MOST_WORDS);
 }
 /** The old bytes stand, a page with text reads as before, and each page that got words has them. */
 async function checkWords(

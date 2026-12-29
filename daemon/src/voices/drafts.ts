@@ -7,6 +7,7 @@ import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { unionLabels } from '../store/tx.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { cardPart } from './ports.ts';
@@ -23,7 +24,8 @@ export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): 
   context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
 /** A bot is to send it by itself, and it waits for the owner alone: for their word on who writes, or in a talk of theirs. */
 export const isHeld = ({ context: c }: Pick<Draft, 'context'>): boolean =>
-  c.toGo !== undefined && (c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
+  c.toGo !== undefined &&
+  (c.toGo.closed !== undefined || c.toGo.held === true || c.asksWho !== undefined || c.takenOver === true);
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -76,8 +78,12 @@ export interface Drafts {
     file: StoredFile,
     labels: Labels,
   ): { rev: number };
+  /** Tells the other parts first, which may refuse it. The draft as they leave it: a send that waited is taken back. */
+  changes(t: Tx, d: Draft, change: Change): Draft;
   /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
   mayGoAgain(t: Tx, accountId: string): void;
+  /** Ends a held draft after the owner answered its thread elsewhere. */
+  withdraw(t: Tx, d: Draft): void;
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
@@ -467,6 +473,14 @@ export class StoredDrafts implements Drafts {
     return this.read(t, d.id);
   }
 
+  withdraw(t: Tx, d: Draft): void {
+    const now = this.changes(t, d, 'discard');
+    const context = without(now.context, 'toGo', 'notSent', 'canSend', 'copies');
+    const ended = { ...now, context, state: 'discarded' as const, rev: now.rev + 1 };
+    const { body } = this.save(t, ended, { card: 'later' });
+    t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: null });
+  }
+
   /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */
   expire(t: Tx): number {
     const now = this.#o.clock.now();
@@ -475,7 +489,15 @@ export class StoredDrafts implements Drafts {
         "SELECT * FROM drafts WHERE state IN ('open', 'prepared', 'handed_off') AND edited_at <= ? ORDER BY id",
       )
       .all([now - KEEPS_FOR]);
-    const due = rows.map(draftOf).filter((d) => !isBlank(d) && isAlive(this.stateOf(t, d)));
+    const locked = requiresProof(t);
+    const due = rows
+      .map(draftOf)
+      .filter(
+        (d) =>
+          !isBlank(d) &&
+          isAlive(this.stateOf(t, d)) &&
+          !(locked && d.state === 'open' && d.context.toGo?.closed === d.rev && !isOwners(d)),
+      );
     for (const old of due) {
       const d = this.changes(t, old, 'expire');
       if (d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');

@@ -42,6 +42,8 @@ export const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // What was noticed there, with whatever was made for it.
+  finds: `(${NAMES} OR ${of('account_id')})`,
   // The address of a request can hold what the run had read there.
   vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
@@ -61,6 +63,8 @@ export const CAME: Readonly<Record<string, string>> = {
   made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
+  // The order that a routine acts by. Without the account it can do nothing.
+  standing_orders: of('account'),
   house_devices: of('account_id'),
   // As the maker calls it, also when a thing of another one stands in it by now.
   house_rooms: of('name_by'),

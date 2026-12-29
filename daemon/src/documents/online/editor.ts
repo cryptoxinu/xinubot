@@ -67,6 +67,8 @@ export interface PlannedInPlace {
   isArranged: boolean;
   labels: Labels;
   undoes?: string;
+  /** The rows of a tracker whose values it writes. */
+  records?: readonly string[];
 }
 export type OnlinePlanned = PlannedInPlace | PlannedCopy;
 /** `path`: `account/file`. `tag`: of what was read there afterwards. */
@@ -254,6 +256,7 @@ export class OnlineEditor {
         ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: 'in_place' },
         ...{ path: `online:${account}/${fileId}`, beforeTag: file.tag, afterTag: planned.guard },
         ...{ ownFlag: false, isAltered: true, diff: plan.diff as unknown as Json[], labels },
+        ...(planned.records === undefined ? {} : { records: planned.records }),
         online: {
           ...{ account, space: ctx.space, fileId, name: file.name, sentAt: null },
           ...{ watched: plan.watched, canUndo: plan.canUndo, steps: plan.steps },
@@ -404,6 +407,7 @@ export class OnlineEditor {
       ...{ file, plan, labels, isArranged, guard: guardOf([account, fileId, ask.op, plan.guard]) },
       isPlain: !isArranged && (ask.op === 'undo' || (await this.#isPlain(written, threadId))),
       ...(ask.op === 'undo' ? { undoes: ask.editId } : {}),
+      ...(byCode?.records === undefined ? {} : { records: byCode.records }),
       who: await who(),
     };
   }
@@ -603,6 +607,7 @@ export class OnlineEditor {
       ...{ notWritten, isPart: isLess, isUnseen: now === null },
       // What was hit is not in what is kept for undo.
       hasLost: now !== null && hasLost(now),
+      ...(now === null ? {} : { leftAs: now.file.tag }),
       ...(undoes !== undefined && isWhole ? { undone: undoes } : {}),
     });
     return { notWritten, isPart: isLess };
@@ -642,6 +647,8 @@ export class OnlineEditor {
       ...{ answer, path: `${file.online.account}/${file.online.fileId}`, labels: planned.labels },
       ...{ tag: now?.file.tag ?? planned.guard, isSeen: why === null, isUnseen: now === null },
       isPart: end.isPart || notWritten.length > 0,
+      there:
+        now === null || isElsewhere(now) || strayed.notKnown.length > 0 ? [] : now.looked.flatMap(whenThere),
     };
   }
 }

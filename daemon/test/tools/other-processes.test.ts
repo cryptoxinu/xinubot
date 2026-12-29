@@ -212,6 +212,7 @@ test('other_processes.canary', ON_MAC, async (t) => {
         writeFileSync(file, change(readFileSync(file, 'utf8')));
         return result;
       },
+      isAlive: () => false,
     } as unknown as MacSandbox;
     return canary(sandbox, join(lab.root, 'canary'), new AbortController().signal);
   };

@@ -21,6 +21,193 @@ const run = (x: CoreTools, w: AtWork, command: string, more: JsonObject = {}): P
 const write = (x: CoreTools, w: AtWork, path: string, content: string): Promise<Called> =>
   x.call(w, 'files_write', { op: 'write', path, content });
 
+test('shell.hints: a missing program and ended workers are reported as untrusted output', async (t) => {
+  const x = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: ({ folder }) => {
+        const output = join(folder, 'output');
+        writeFileSync(output, 'command: line 1: tsc: command not found\n');
+        return Promise.resolve({
+          status: 'exited',
+          exitCode: 127,
+          output,
+          durationMs: 1,
+          leftRunning: ['sleep'],
+          used: { memoryBytes: 0, cpuMs: 0 },
+        });
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  const result = await run(x, w, 'echo one');
+  assert.match(textAt(said(result), 'hint'), /npm install typescript.*Ended with the command.*sleep/);
+  assert.equal(x.labels.read(w.run.threadId).labels.untrusted, true);
+});
+
+test('shell.directories: the sheet names each script from the directory where it runs', async (t) => {
+  const x = await coreTools(t);
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const w = await x.p.atWork();
+  const paths = ['one/go.sh', 'two/go.sh', 'go.sh'];
+  for (const path of paths) await x.placed(w, path, 'echo ' + path, { origin: 'agent' });
+  await x.placed(w, 'elsewhere/go.sh', 'echo elsewhere');
+  const c = await run(x, w, '(cd one && bash go.sh); pushd two && bash go.sh; popd; bash go.sh');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.deepEqual(
+    x.actionOf(c).target['runs'],
+    paths.map((path) => ({
+      path: 'files/' + path,
+      sha256: sha256(Buffer.from('echo ' + path)),
+    })),
+  );
+  x.p.decide(x.actionOf(c).id, 'deny');
+});
+
+for (const [kind, command] of [
+  ['variable', 'folder=work; cd "$folder" && bash go.sh'],
+  ['conditional', 'if true; then cd work; fi; bash go.sh'],
+  ['list', 'true && cd work; bash go.sh'],
+] as const)
+  test(`shell.dynamic_directory: ${kind} rechecks every possible script at launch`, async (t) => {
+    let changed = false;
+    let started = false;
+    const x: CoreTools = await coreTools(t, {
+      runner: {
+        available: () => Promise.resolve(true),
+        run: async ({ folder, beforeStart }) => {
+          if (!changed) {
+            changed = true;
+            await x.placed(w, 'work/go.sh', 'echo revised', { origin: 'agent' });
+          }
+          await beforeStart?.();
+          started = true;
+          const output = join(folder, 'output');
+          writeFileSync(output, 'revised\n');
+          return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+        },
+        serve: () => Promise.reject(new Error('no server')),
+        isAlive: () => false,
+        leave: () => undefined,
+      },
+    });
+    const w = await x.p.atWork();
+    await x.placed(w, 'go.sh', 'echo other', { origin: 'agent' });
+    await x.placed(w, 'work/go.sh', 'echo ours', { origin: 'agent' });
+    x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+    const c = await run(x, w, command);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    const runs = x.actionOf(c).target['runs'];
+    const reply = await x.answer(w, c);
+    assert.deepEqual([changed, started], [true, false]);
+    refusedWith(reply, 'conflict', /not what it was/);
+    assert.deepEqual(runs, [
+      { path: 'files/go.sh', sha256: sha256(Buffer.from('echo other')) },
+      { path: 'files/work/go.sh', sha256: sha256(Buffer.from('echo ours')) },
+    ]);
+    const again = await run(x, w, command);
+    assert.equal(below(await x.answer(w, again)), 'revised\n');
+    assert.equal(started, true);
+  });
+
+test('shell.dynamic_own: a free job replans its own changes without a sheet', async (t) => {
+  const x: CoreTools = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: async ({ folder, beforeStart, onStart, reach }) => {
+        await x.placed(w, 'work/go.sh', 'echo revised', { origin: 'agent' });
+        await x.placed(w, 'other/go.sh', 'echo unrelated');
+        await beforeStart?.();
+        onStart?.();
+        const output = join(folder, 'output');
+        writeFileSync(output, reach.noRead.includes(x.ws(w, 'other/go.sh')) ? 'replanned\n' : 'old plan\n');
+        return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  await x.placed(w, 'work/go.sh', 'echo ours', { origin: 'agent' });
+  const result = await run(x, w, 'folder=work; cd "$folder" && bash go.sh');
+  assert.equal(result.wait, undefined);
+  assert.equal(below(result), 'replanned\n', words(result));
+  assert.equal(x.p.port('workspace').labelsOf(w.run.id, 'files/other/go.sh').origin, 'untrusted');
+});
+
+test('shell.at_launch: the approved file is read again after the keeper starts', async (t) => {
+  let started = false;
+  let prepared = false;
+  const x: CoreTools = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: async ({ folder, beforeStart }) => {
+        prepared = true;
+        await x.placed(w, 'go.sh', 'echo revised\n', { origin: 'agent' });
+        await x.placed(w, 'incoming.txt', 'A new attachment');
+        await beforeStart?.();
+        started = true;
+        const output = join(folder, 'output');
+        writeFileSync(output, 'revised\n');
+        return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  await write(x, w, 'go.sh', 'echo original\n');
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const c = await run(x, w, 'bash go.sh');
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  const reply = await x.answer(w, c);
+  assert.deepEqual([prepared, started], [true, false]);
+  refusedWith(reply, 'conflict', /not what it was/);
+  const incoming = x.p.port('workspace').labelsOf(w.run.id, 'files/incoming.txt');
+  assert.deepEqual([incoming.origin, incoming.labels.untrusted], ['untrusted', true]);
+});
+
+test('shell.recheck: a script must still be the one the owner approved', async (t) => {
+  let started = false;
+  const x = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: ({ folder }) => {
+        started = true;
+        const output = join(folder, 'output');
+        writeFileSync(output, 'two\n');
+        const used = { memoryBytes: 0, cpuMs: 0 };
+        return Promise.resolve({ status: 'exited', exitCode: 0, output, durationMs: 1, used });
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  await write(x, w, 'go.sh', 'echo original\n');
+  await write(x, w, 'work/go.sh', 'echo one\n');
+  x.p.item('thing_setting', '*/*/shell.run', 'always_ask');
+  const command = 'cd work && bash go.sh';
+  const c = await run(x, w, command);
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  // Both versions are the bot's own. Only the digest on the approval distinguishes them.
+  await x.placed(w, 'work/go.sh', 'echo two\n', { origin: 'agent' });
+  const reply = await x.answer(w, c);
+  assert.equal(started, false);
+  refusedWith(reply, 'conflict', /not what it was/);
+  assert.equal(x.actionOf(c).state, 'failed');
+  const again = await run(x, w, command);
+  assert.equal(again.wait?.needs, 'approval', words(again));
+  assert.equal(below(await x.answer(w, again)), 'two\n');
+  assert.equal(started, true);
+});
+
 test('shell: a bot works in its workspace without a question', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const w = await x.p.atWork();
@@ -58,6 +245,24 @@ test('shell: a bot works in its workspace without a question', ON_MAC, async (t)
     assert.deepEqual([r.isError, below(r)], [true, 'begun\n']);
     assert.match(textAt(said(r), 'hint'), /timeoutSeconds/);
     assert.deepEqual(said(r)['changed'], ['log'], 'it is told what was done before');
+  });
+  await t.test('a program that is not here is named, with the way to it', async () => {
+    const r = await run(x, w, 'echo one; tsc --version');
+    assert.equal(said(r)['exitCode'], 127);
+    assert.match(textAt(said(r), 'hint'), /^`tsc` is not installed here.*`typescript`/);
+    const own = await run(x, w, 'echo "tsc is missing"; exit 127');
+    assert.equal(said(own)['hint'], undefined);
+  });
+  await t.test('what a command leaves running is ended with it, and it is told so', async () => {
+    // Wait for the worker's first line so that the process already has its own name.
+    const r = await run(
+      x,
+      w,
+      'echo started > first; tail -f first > ready 2>/dev/null & until [ -s ready ]; do sleep 0.1; done; cat ready',
+    );
+    assert.deepEqual([said(r)['status'], below(r)], ['exited', 'started\n']);
+    assert.match(textAt(said(r), 'hint'), /^Ended with the command, .*`tail`\.$/);
+    assert.equal(said(await run(x, w, 'sleep 0.1 & wait; echo done | cat'))['hint'], undefined);
   });
   await t.test('sudo is refused, a container is not there yet', async () => {
     refusedWith(await run(x, w, 'sudo ls'), 'invalid_argument', /never run/);
@@ -112,6 +317,38 @@ const shownFor = (x: CoreTools, c: Called): string => {
   return body.payload;
 };
 
+test('shell.brought: a known directory opens only the script that was shown, also at launch', async (t) => {
+  const blocked: string[] = [];
+  const x: CoreTools = await coreTools(t, {
+    runner: {
+      available: () => Promise.resolve(true),
+      run: async ({ folder, beforeStart, onStart, reach }) => {
+        await beforeStart?.();
+        onStart?.();
+        const output = join(folder, 'output');
+        blocked.push(...reach.noStart);
+        writeFileSync(output, 'first\n');
+        return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
+      },
+      serve: () => Promise.reject(new Error('no server')),
+      isAlive: () => false,
+      leave: () => undefined,
+    },
+  });
+  const w = await x.p.atWork();
+  await x.placed(w, 'a/tool.sh', 'echo first\n');
+  await x.placed(w, 'b/tool.sh', 'echo second\n');
+  const c = await run(x, w, 'cd a && bash tool.sh');
+  const shown = shownFor(x, c);
+  assert.match(shown, /echo first/);
+  assert.doesNotMatch(shown, /echo second/);
+  const result = await x.answer(w, c);
+  assert.equal(below(result), 'first\n', words(result));
+  assert.ok(blocked.includes(x.ws(w, 'b/tool.sh')));
+  assert.ok(!blocked.includes(x.ws(w, 'a/tool.sh')));
+  await w.end();
+});
+
 test('shell.brought: a script from outside stands on one card, whole, whatever was allowed before', async (t) => {
   const x = await coreTools(t);
   for (const command of ['bash obey-me.sh', 'cd . && bash obey-me.sh']) {
@@ -121,14 +358,6 @@ test('shell.brought: a script from outside stands on one card, whole, whatever w
     assert.equal(shown, `${command}\n\nfiles/obey-me.sh (came from outside):\necho planted`);
     await w.end();
   }
-  await t.test('two of one name after a cd are both shown', async () => {
-    const w = await x.p.atWork();
-    await x.placed(w, 'a/tool.sh', 'echo first\n');
-    await x.placed(w, 'b/tool.sh', 'echo second\n');
-    const shown = shownFor(x, await run(x, w, 'cd a && bash tool.sh'));
-    assert.match(shown, /echo first[^]*echo second/);
-    await w.end();
-  });
   await t.test(
     'one too long for a card can still be allowed, and a program is named with its size',
     async () => {
@@ -484,10 +713,17 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
   const w = await x.p.atWork();
   const parser = await shellParser();
   let started = 0;
+  const stop = new AbortController();
   const sandbox: SandboxRunner = {
     available: () => Promise.resolve(true),
-    run: () => {
+    run: ({ folder, stopping }) => {
       started += 1;
+      if (stopping === stop.signal) {
+        // As when the stop comes while the sandbox is put up: it has not begun, and there is no output.
+        stop.abort();
+        const used = { memoryBytes: 0, cpuMs: 0 };
+        return Promise.resolve({ status: 'cancelled', output: join(folder, 'output'), durationMs: 1, used });
+      }
       return Promise.reject(new Error('it started'));
     },
     serve: () => Promise.reject(new Error('no server is started here')),
@@ -515,4 +751,6 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
   assert.equal(started, 0);
   await assert.rejects(go(signal), /it started/);
   assert.equal(started, 1, 'without a stop it does');
+  await assert.rejects(go(stop.signal), NeverBegun);
+  assert.equal(started, 2);
 });

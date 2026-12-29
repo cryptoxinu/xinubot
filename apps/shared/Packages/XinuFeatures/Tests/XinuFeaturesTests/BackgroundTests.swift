@@ -27,7 +27,8 @@ private struct SampleNotices: NoticeKind {
 
 /// What the first answer does on the phone itself takes longer than the second one needs for all of its way.
 private struct SlowAtFirst: NoticeKind {
-  static let category = NoticeCategory(id: "slow", actions: [])
+  static let category = NoticeCategory(
+    id: "slow", actions: [.init(id: "no", title: "Not now", needsUnlock: false)])
   static let second = Mutex<CheckedContinuation<Void, Never>?>(nil)
 
   static func mutation(_ reply: NoticeReply) -> Mutation? {

@@ -91,6 +91,8 @@ function said(card: CardRecord): CardWords {
       return { title: 'House', lines: some(card.body.line) };
     case 'reminder':
       return { title: 'Reminder', lines: some(card.body.text) };
+    case 'find':
+      return { title: card.body.title, lines: [card.body.why, ...(card.body.lines ?? [])] };
     case 'screen_help':
       return { title: 'Help on the computer', lines: some(card.body.question) };
     // Not the file and not the places: what had to go is in neither.

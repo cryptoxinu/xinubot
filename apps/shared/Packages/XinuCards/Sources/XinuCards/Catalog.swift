@@ -190,7 +190,7 @@ public final class Catalog {
     case .progress, .trip, .files, .screenHelp, .secretForm, .redactReview, .fileHandoff, .document:
       [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker,
-      .mandate, .reminder, .house, .errand, .call:
+      .mandate, .reminder, .house, .errand, .call, .find:
       [.engine]
     case .unknown: []
     }

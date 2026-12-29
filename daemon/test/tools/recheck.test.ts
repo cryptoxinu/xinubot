@@ -173,6 +173,13 @@ test('recheck.connections_of_other_programs', ON_MAC, async (t) => {
   assert.equal(devices.text, '0\nend\n');
 });
 
+test('recheck.a_survivor_after_the_stop: nothing is written any more', async (t) => {
+  const x = await coreTools(t);
+  const sandbox = x.p.port('sandbox');
+  await x.p.f.stop();
+  assert.doesNotThrow(() => sandbox.leave(join(x.owner, 'job')));
+});
+
 /** `containment.data_folder_in_a_mount` gives a path with a link in it, is refused at the start and tests nothing. */
 test('recheck.data_folder_in_a_mount', ON_MAC, async (t) => {
   const x = await coreTools(t);

@@ -71,6 +71,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
   },
+  'daemon/src/finders/look-back.ts': {
+    'f.createdAt > since': 'what was noticed since the last morning card, which gives the time of it',
+  },
   'daemon/src/gateway/newcomers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
@@ -116,6 +119,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >':
       'since a "Not now", which has a time alone; a wrong one asks once more or later, and allows nothing',
     'run.createdAt <= last': 'as above',
+  },
+  'daemon/src/policy/owner-said.ts': {
+    'm.created_at >=': 'at most a day before in the talk; which came first says the number',
   },
   'daemon/src/policy/same-yes.ts': {
     'p.created_at >': 'how often lately the owner said yes; it offers a button and allows nothing',

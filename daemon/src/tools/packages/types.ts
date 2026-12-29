@@ -75,10 +75,10 @@ export const pairsOf = (of: unknown): [string, string][] =>
     ? Object.entries(of).filter((e): e is [string, string] => typeof e[1] === 'string')
     : [];
 
-/** The time in milliseconds, or infinity for what says none: such a one is as new as can be. */
-export const timeOf = (text: string): number => {
+/** Registry timestamps are UTC. Date.parse alone can roll a missing day into the next month. */
+export const timeOf = (text: string, now: number): number | null => {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/.test(text)) return null;
   const at = Date.parse(text);
-  return Number.isNaN(at) ? Infinity : at;
+  return at <= now && new Date(at).toISOString().slice(0, 19) === text.slice(0, 19) ? at : null;
 };
-export const dayOf = (at: number): string =>
-  Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : 'unknown';
+export const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);

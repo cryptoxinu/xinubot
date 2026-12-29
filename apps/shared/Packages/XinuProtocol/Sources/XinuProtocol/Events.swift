@@ -807,6 +807,58 @@ public struct DocumentChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Something the bot noticed changed. Ids and codes, and no text.
+public struct FindChanged: Codable, Sendable, Equatable {
+  public var findId: NoticedId
+  public var space: Slug
+  public var state: State
+
+  public init(findId: NoticedId, space: Slug, state: State) {
+    self.findId = findId
+    self.space = space
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case found
+    case told
+    case yes
+    case closed
+    case ended
+    case notRight
+    case dismissed
+    case unknown(String)
+
+    public static let known: [Self] = [.found, .told, .yes, .closed, .ended, .notRight, .dismissed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "found": self = .found
+      case "told": self = .told
+      case "yes": self = .yes
+      case "closed": self = .closed
+      case "ended": self = .ended
+      case "not_right": self = .notRight
+      case "dismissed": self = .dismissed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .found: "found"
+      case .told: "told"
+      case .yes: "yes"
+      case .closed: "closed"
+      case .ended: "ended"
+      case .notRight: "not_right"
+      case .dismissed: "dismissed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct RecordChanged: Codable, Sendable, Equatable {
   public var space: Slug
   public var collection: Slug
@@ -1331,6 +1383,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case filejobChanged(FileJobChanged)
     case documentChanged(DocumentChanged)
     case recordChanged(RecordChanged)
+    case findChanged(FindChanged)
     case viewChanged(ViewChanged)
     case viewKept(ViewKept)
     case systemPaused(PausedOrResumed)
@@ -1393,6 +1446,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .filejobChanged: "filejob.changed"
       case .documentChanged: "document.changed"
       case .recordChanged: "record.changed"
+      case .findChanged: "find.changed"
       case .viewChanged: "view.changed"
       case .viewKept: "view.kept"
       case .systemPaused: "system.paused"
@@ -1476,6 +1530,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
     case "document.changed": self.payload = .documentChanged(try values.decode(DocumentChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
+    case "find.changed": self.payload = .findChanged(try values.decode(FindChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "view.kept": self.payload = .viewKept(try values.decode(ViewKept.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
@@ -1546,6 +1601,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .filejobChanged(let value): try values.encode(value, forKey: .payload)
     case .documentChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
+    case .findChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .viewKept(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)

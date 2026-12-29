@@ -9,7 +9,15 @@ import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';
 import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
 import { SECOND_LOOK, isBrake, isLocalOnlyKey, isSetting, mcpServer } from './settings.ts';
-import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } from './signed-items.ts';
+import {
+  HOST_APPROVAL,
+  MAX_REPLIES,
+  MAX_UNDO_SECONDS,
+  REPLIES_PER_DAY,
+  countingValue,
+  itemLine,
+  signedItem,
+} from './signed-items.ts';
 import { refusedWhom } from './untold.ts';
 
 /** What one change may hold (R-143). */
@@ -121,6 +129,11 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
       const fits =
         typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_UNDO_SECONDS;
       if (value !== null && !fits) wrong('the undo time is a whole number from 0 to 30');
+      return;
+    }
+    if (key === REPLIES_PER_DAY) {
+      const fits = typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_REPLIES;
+      if (value !== null && !fits) wrong('the messages of a day are a whole number from 0 to 200');
       return;
     }
     if (isLocalOnlyKey(key)) {
