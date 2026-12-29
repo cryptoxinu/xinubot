@@ -10,14 +10,14 @@ import { recipientsOf } from '../policy/case.ts';
 import { seriesOf } from '../policy/series.ts';
 import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
-import { type Change, type Drafts, flagged, isReviewWarning } from '../voices/drafts.ts';
+import { type Change, type Drafts, flagged, isHeld, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, mustBeAsShown } from './effect.ts';
-import { tellNotSent } from './send-if-allowed.ts';
+import { tellNotAfterAll, tellNotSent } from './send-if-allowed.ts';
 import { type How, sentHooks, waysOf } from './senders.ts';
 import { endFollowers, hasBegun, restOnNewCard } from './series.ts';
 import { whyNot } from './words.ts';
@@ -63,7 +63,7 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...d, state: 'prepared' });
+        return void this.#o.drafts().save(t, { ...this.#keptBack(t, d, a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
@@ -81,6 +81,16 @@ export class DraftStates {
     }
   }
 
+  /** A start or a pause has taken the time to undo from an answer of the owner. They think that it has gone, and hear of it now. */
+  #keptBack(t: Tx, d: Draft, a: Action): Draft {
+    const { ownAnswer } = d.context;
+    const isKept = a.undoUntil === undefined;
+    if (ownAnswer === undefined || (ownAnswer.told === true) === isKept) return d;
+    // They have tapped "Send now", so whatever stops it from here on is news again.
+    if (!isKept) return { ...d, context: { ...d.context, ownAnswer: without(ownAnswer, 'told') } };
+    tellNotSent(t, d, whyNot({ state: 'superseded', stateReason: 'run_ended' }) ?? '');
+    return { ...d, context: { ...d.context, ownAnswer: { ...ownAnswer, told: true } } };
+  }
   /** One message has gone. Of a series the next one follows, and what cannot follow has a card of its own. */
   #stands(t: Tx, d: Draft, a: Action): void {
     const members = seriesOf(t, a.id);
@@ -126,8 +136,10 @@ export class DraftStates {
     const said = waysOf(accountRow(t, d.accountId).kind)?.whyNot?.(t, a) ?? null;
     const why = said?.words ?? (a.authorisedBy === undefined ? null : whyNot(a, d.context));
     if (n > 0) return this.#endedAt(t, d, a, n, why ?? 'The posts before this one stand.');
+    // Whoever was to send it has refused it. One that has waited for the owner's word is not tried a second time.
+    const isLast = a.state === 'failed' && d.context.toGo?.held === true;
     const context = {
-      ...d.context,
+      ...without(d.context, ...(isLast ? (['toGo'] as const) : [])),
       ...(why === null ? {} : { notSent: why }),
       ...(said?.canSend === undefined ? {} : { canSend: said.canSend }),
     };
@@ -144,7 +156,10 @@ export class DraftStates {
             rev: d.rev + 1,
           },
     );
-    if (why !== null && d.context.ownAnswer !== undefined) tellNotSent(t, d, why);
+    if (why === null) return;
+    const { ownAnswer } = d.context;
+    if (ownAnswer !== undefined && ownAnswer.told !== true) tellNotSent(t, d, why);
+    else if (isLast) tellNotAfterAll(t, d, why);
   }
 
   sent(t: Tx, d: Draft, a: Action): void {
@@ -171,6 +186,8 @@ export class DraftStates {
       t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: w.on });
     const when = momentIn(at, ownerZone(t));
     for (const other of drafts.others(t, gone)) {
+      // It was to go as well, and has waited for nothing but this answer.
+      if (isHeld(other) && other.context.takenOver !== true) continue;
       const warned = flagged(other.context, 'you_replied', true, `You answered this, ${when}.`);
       drafts.save(t, { ...other, context: { ...warned, replySource: `draft:${gone.id}` } });
     }

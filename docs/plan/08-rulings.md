@@ -850,7 +850,7 @@ list; a part that is not in the list does not exist, and nothing starts itself w
 | 5 `wire` | Each module hands over its ports, hooks, routes, tools and jobs. No reading, no writing, no network. Then every registry closes: a later registration throws, a missing required port or a second owner of one stops the start by name | stops |
 | 6 `reconcile` | The core modules alone, from local data and without the network: the restore transaction, the audit chain, the ledger, unfinished purges, then runs and actions, whose look-ups are only noted | stops |
 | 7 `serve` | The gateway listens. This is the moment the 3 seconds are measured to | stops |
-| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. Until then it shows as "starting" | that module is off |
+| 8 `work` | Look-ups of unfinished sends; then each other module repairs its own rows and begins: pollers, triggers, schedules, catalogues, missed jobs, spread over the first minute. One that may have left something running outside, as a telephone call, begins right behind the core modules. Until then it shows as "starting" | that module is off |
 
 **Core** modules are those of L01 to L03, L05, L06 and L08, L34's `restore` and `ledger`, and L12's purge. `HomeRepo`
 (L11) is called by the purge in `reconcile` and needs no `work`. A module registers fixed resolvers in `wire`;
@@ -1096,8 +1096,8 @@ container host is enrolled one subject at a time from Settings, and a code sourc
 
 **R-107. Undo.** An action the owner sends from a card is dispatched when the undo time ends: 10 seconds, or 0 to 30 as
 the owner sets. Undo moves it to `superseded` and reopens the draft. The card shows the seconds on both apps. A crash in
-that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted
-within the last hour, an ordinary ask. The undo time never applies to an action of an automation.
+that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted,
+an ordinary ask (R-692). The undo time never applies to an action of an automation.
 
 **R-108. Opening Messages.** The compose action works on the phone and on the Mac, through the system's own share
 service; where E6 finds it missing on the Mac the button is "Copy and open Messages". The draft becomes `handed_off`
@@ -7864,8 +7864,14 @@ L42e builds and measures it; every lane holds it.
    `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
    that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
    It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
-   owner is told so (`mustBeTyped`, `isEnoughSaid`). "Take over" keeps every draft of a bot in that conversation back for 7
-   days or until the owner sends one there.
+   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
+   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
+   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
+   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
+   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
+   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
+   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -7878,7 +7884,7 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b), `own_voice.*`,
-`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `daemon.who_writes`.
+`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `who.waits`, `daemon.who_writes`.
 
 **R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
 forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
@@ -10545,19 +10551,19 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
-`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-689. The whole sentence is surely understood, or it goes to the model.** Code answers some messages before a model is
 asked: reminders, trackers, the house, the models in use. A sentence that is only fixed words was held to this already. One
 with an open place, such as the text of a reminder, was not: whatever stood there was taken as it was, and a second order in
 it was heard by nobody.
 
-1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("and",
-   "then", "also", "but", "or", "please", in the languages that code reads), no sign that does ("," ";" ":" a dash between
-   spaces, a second sentence), and at most 12 words. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and
-   every handler with such a place asks it. No handler has a list of its own.
-2. **In doubt the model reads all of it.** "Buy milk and eggs" does too. That costs one request; an order that is lost in
-   silence costs more.
+1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("then",
+   "also", "but", "or", "please"), no sign that does ("," ";" ":" a dash between spaces, a second sentence), no order behind
+   the first one ("call the bank and book a table"), and at most 12 words. "And" alone is no such word: "buy milk and eggs"
+   is one thing. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and every handler with such a place asks
+   it. No handler has a list of its own.
+2. **In doubt the model reads all of it.** That costs one request; an order that is lost in silence costs more.
 3. **Two times are no time.** A sentence that names another day and also "tonight" or "this evening" is left to the model.
 4. **The line about a new reminder says its text,** beside the time and with Undo, whoever has made it.
 
@@ -10578,8 +10584,6 @@ twice the tokens, so a bot that had been given nothing wrong could not begin a c
 4. **The rest of the window gives way.** What a compaction keeps is measured against the real size of the fixed part.
 
 *Tests:* `prefix.long`, `limits`, `rules.room`, `rules.whole`, `rules.every_way`, `daemon.long_texts`.
-
-`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
 thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
@@ -10612,3 +10616,11 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 *Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
+
+**R-692. Taking back a post in Slack, and a reaction, go on the owner's order.** A message that a bot posted can be taken
+back however long ago that was: the limit of one hour of R-107 is gone, and when Slack itself does not allow it any more
+the bot says that. A reaction can be ordered in a conversation where the owner has not posted yet. Each is asked for once,
+as before, and a yes to it opens nothing else there: the first post is still a question of its own. A message that no bot
+posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
+
+*Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.

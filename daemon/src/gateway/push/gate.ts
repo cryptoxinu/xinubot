@@ -42,6 +42,8 @@ const WORTH_KNOWING = new Set([
   // Days before anything stops, so that there is time to make room.
   'disk_filling',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // A message that waited for the owner's answer does not go after all.
+  'draft_not_sent',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
 ]);
@@ -62,17 +64,15 @@ const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
 
 /** What the owner waits for, or has to know at once: no quiet hour, no cap and no automation holds it back (rule 26). */
 const ALWAYS = new Set(['approval', 'challenge', 'sign_in', 'device']);
+/** Somebody waits to hear from the owner whether a person writes to them, and no bot answers it (R-547, point 6). */
+const isWhoWrites = (i: AttentionItem): boolean => i.kind === 'question' && i.class === WHO_WRITES;
 /** News of work that is over. Nobody waits for it, whoever began that work, so nothing lets it speak at night. */
 const NEVER_EXEMPT = new Set(['outcome_not_done']);
 export const canBeExempt = (i: Pick<AttentionItem, 'class'>): boolean => !NEVER_EXEMPT.has(i.class ?? '');
 /** By what it is alone. The bell of a safety notice rings at any hour. */
 export const isExempt = (i: AttentionItem, wanted: PushLevel): boolean =>
   canBeExempt(i) &&
-  (i.asked ||
-    ALWAYS.has(i.kind) ||
-    // Somebody waits to hear from the owner whether a person writes to them, and no bot answers it.
-    (i.kind === 'question' && i.class === WHO_WRITES) ||
-    (i.kind === 'notice' && wanted === 'time_sensitive'));
+  (i.asked || ALWAYS.has(i.kind) || isWhoWrites(i) || (i.kind === 'notice' && wanted === 'time_sensitive'));
 /** While nothing knows the hours and the limits of the owner, only that goes out (R-665). */
 const HOLDS: PushGate = (item, level) => (isExempt(item, level) ? { as: 'send', level } : { as: 'hold' });
 

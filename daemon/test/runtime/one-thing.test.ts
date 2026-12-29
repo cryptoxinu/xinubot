@@ -10,13 +10,19 @@ test('turn.one_thing: words that may hold a second wish are not taken for one, w
       'call Ana at the 5:30 desk',
       'send the follow-up to Beta Garden Works',
     ],
-    ...["pick up Kim's coat", 'Sonntagabend', 'buy sand for the plants', 'read chapter 3.2'],
+    ...[
+      "pick up Kim's coat",
+      'buy milk and eggs',
+      'dinner with Ana and Kim',
+      'buy sand for the plants',
+      'read chapter 3.2',
+    ],
   ])
     assert.equal(isOneThing(one), true, one);
   for (const more of [
     ...[
       'call the bank and book a table',
-      'buy milk AND eggs',
+      'buy milk and eggs and text Kim',
       'call Ana then text Kim',
       'call Ana, text Kim',
     ],
@@ -34,7 +40,7 @@ test('turn.one_thing: words that may hold a second wish are not taken for one, w
       'call Ana\ntext Kim',
       'call Ana & Kim',
     ],
-    ...['Ana anrufen und Kim schreiben', 'Ana anrufen, außerdem Kim schreiben', 'call Ana please text Kim'],
+    ...['buy milk or eggs', 'call Ana while Kim is there', 'call Ana please text Kim'],
     'call the bank write to the landlord of the old flat look for a new sofa',
   ])
     assert.equal(isOneThing(more), false, more);

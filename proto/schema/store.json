@@ -2395,7 +2395,8 @@
         "withheld": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "own": { "type": "flag", "mark": "metadata" },
-        "reply_to": { "type": "text", "optional": true, "mark": "metadata" }
+        "reply_to": { "type": "text", "optional": true, "mark": "metadata" },
+        "purged": { "type": "flag", "mark": "metadata" }
       },
       "unique": [["account_id", "chat_id", "message_id"]]
     },

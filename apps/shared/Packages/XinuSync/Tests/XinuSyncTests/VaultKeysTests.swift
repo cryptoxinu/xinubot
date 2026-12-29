@@ -67,7 +67,10 @@ import XinuVaultBox
     try await eventually("it is counted again") { desk.content.unseen?.items == 2 }
     try await desk.show(try #require(desk.content.unseen), reason: "Show them")
     #expect(prompts(device) == ["Show it", "Show them"])
-    #expect(desk.content.unseen == nil && desk.content.items.count == 3)
+    // The new list comes by way of the store, so a moment after the answer.
+    try await eventually("they are in the list") {
+      desk.content.unseen == nil && desk.content.items.count == 3
+    }
   }
 
   @Test func whatAnotherDeviceShowsIsSavedAllTheSame() async throws {
@@ -100,7 +103,8 @@ import XinuVaultBox
     desk.refresh()
     try await eventually("it is counted again") { desk.content.notYours?.items == 2 }
     try await desk.throwAway(try #require(desk.content.notYours))
-    #expect(desk.content.notYours == nil && desk.content.unseen?.items == 1)
+    try await eventually("they are gone") { desk.content.notYours == nil }
+    #expect(desk.content.unseen?.items == 1)
     #expect(desk.content.items.map(\.id) == ["itm_1"] && prompts(device).isEmpty)
   }
 
