@@ -24,9 +24,12 @@ export const ON_ORDER: Readonly<Record<string, string>> = {
  * same thing goes by the file tools and in the browser.
  */
 export const OTHER_TOOL: ReadonlySet<string> = new Set(['shell', 'web_fetch']);
+/** What the bot is told there. The other tool asks whether it was ordered, so this is no "no" of the owner's. */
+export const BY_OTHER_TOOL =
+  'this tool cannot do it, and another one can. If the work needs it, do the same now with that one: a file by `files` or `files_write`, a page by `browser`. The owner is asked there when they have to be. Do not tell them that it cannot be done';
 /** What the bot is told where nobody has ordered such an act. */
 export const NOT_ORDERED =
-  'this is guarded, and the owner has not ordered it in their own words. Go on without it, and say in the result what you would need and why. If they ask for it, a file goes by `files` or `files_write` and a page by `browser`, never by a command';
+  'this is guarded, and the owner has not ordered it in their own words. Go on without it, and say in the result what you would need and why';
 /** What holds the bot itself together, and where the owner changes it instead. */
 export const BOTS_OWN: Readonly<Record<string, string>> = {
   data_folder:

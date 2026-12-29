@@ -388,7 +388,7 @@ export class Executor implements ToolExecutor {
       decision = await at.limits.run(() => policy().evaluate(p));
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
-        const why = policy().refusalText(decision) ?? `this is not allowed (rule ${rule})`;
+        const why = policy().refusalText(decision, p.tool) ?? `this is not allowed (rule ${rule})`;
         return refused(policy().refusalCode(decision), why);
       }
     } catch (e) {

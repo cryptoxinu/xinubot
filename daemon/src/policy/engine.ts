@@ -47,13 +47,20 @@ import {
   reachedBy,
   refusedSince,
 } from './owner-order.ts';
-import { MOST_SAID, type Said, botSaidBefore, ownerSaid, routineOf, saidWhileClosed } from './owner-said.ts';
+import {
+  MOST_SAID,
+  type Said,
+  botSaidBefore,
+  isOfRoutine,
+  ownerSaid,
+  routineOf,
+  saidWhileClosed,
+} from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
 import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
-import { PURCHASE, paysInRoutine } from './routine-pays.ts';
 import { type Fired, hardRefusal, hardRules, opensOnOrder } from './steps.ts';
 import type {
   ApprovalOffer,
@@ -207,15 +214,15 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /**
-   * The hard blocks that the owner is asked about in place of a refusal: they have ordered such an act, or nobody could say
-   * (R-711). Their order brings the sheet and never the act. Null: there are none, or they block.
+   * The hard blocks that the owner is asked about in place of a refusal: they have ordered such an act, or nobody could say,
+   * as in work that goes on without them (R-711). The sheet comes and never the act. Null: there are none, or they block.
    */
   async #sheetOf(until: number, { p, keys }: Prepared): Promise<Fired[] | null> {
     const found = this.#o.store().tx((t) => {
       const c = this.#caseOf(t, p, keys);
       const rules = hardRules(c, this.#o.dataRoot);
-      if (!opensOnOrder(c, rules) || c.isLeftBehind || c.run.mandate !== undefined) return null;
-      if (rules.every((r) => r.ruleId === PURCHASE.ruleId) && paysInRoutine(c))
+      if (!opensOnOrder(c, rules)) return null;
+      if (c.isLeftBehind || c.run.mandate !== undefined || isOfRoutine(t, c.run))
         return { rules, question: null };
       const said = (ownerSaid(t, c.run, c.now) ?? []).slice(-MOST_SAID);
       return said.some((m) => m.isHere) ? { rules, question: this.#questionFor(t, c, said, []) } : null;
@@ -471,9 +478,9 @@ export class StoredPolicy implements Policy, OwnerOrder {
     return has('account.paused') ? 'paused' : 'policy_blocked';
   }
 
-  refusalText(d: Decision): string | null {
+  refusalText(d: Decision, tool?: string): string | null {
     if (d.which !== undefined) return d.which === 'asker' ? WHICH_ASKER : whichWords(d.which);
-    const hard = d.answer === 'block' ? hardRefusal(d.rules) : null;
+    const hard = d.answer === 'block' ? hardRefusal(d.rules, tool) : null;
     if (hard !== null) return hard;
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')

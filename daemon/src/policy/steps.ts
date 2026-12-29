@@ -11,7 +11,7 @@ import type { WHILE_CLOSED } from './closed-app.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
-import { BOTS_OWN, NOT_ORDERED, ON_ORDER, OTHER_TOOL } from './hard-blocks.data.ts';
+import { BOTS_OWN, BY_OTHER_TOOL, NOT_ORDERED, ON_ORDER, OTHER_TOOL } from './hard-blocks.data.ts';
 import { hardBlocks } from './hard-blocks.ts';
 import {
   type AccessAnswer,
@@ -58,10 +58,11 @@ export const onSheet = ({ rules }: Pick<Decision, 'rules'>): Fired[] => rules.fi
 
 const nameOf = ({ ruleId }: Fired): string => ruleId.slice(HARD.length);
 /** What the bot is told of such a block, and null where it says no more than its name. */
-export function hardRefusal(rules: readonly Fired[]): string | null {
+export function hardRefusal(rules: readonly Fired[], tool = ''): string | null {
   const [rule] = onSheet({ rules: [...rules] });
   if (rule === undefined) return null;
-  return BOTS_OWN[nameOf(rule)] ?? (opens(rule) ? NOT_ORDERED : null);
+  const why = OTHER_TOOL.has(tool) ? BY_OTHER_TOOL : NOT_ORDERED;
+  return BOTS_OWN[nameOf(rule)] ?? (opens(rule) ? why : null);
 }
 
 /**

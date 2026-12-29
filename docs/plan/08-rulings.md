@@ -10662,21 +10662,23 @@ lock off, everything is as it was before there was one.
    are once and no.
 3. **Without an order it blocks,** as before: also where only a page, a mail or another bot asks for it. Who ordered is read
    from the owner's own messages in this chat by the same reader as every order (R-708). Where nobody can say, because no
-   model is at hand or it gave no answer, the owner is asked once; a message of theirs has to be there.
+   model is at hand or it gave no answer, the owner is asked once; a message of theirs has to be there, or point 6.
 4. **A signature covers what stood on the sheet.** A guarded thing that the act meets later and the sheet did not name
    still blocks it.
 5. **Closed whoever orders it:** what holds the bot together (its keys, log, lock and vault, and its own apps). The bot says
    that the owner changes this in the app. Closed too are addresses inside the home network, which the network layer
    refuses for every caller, and an act that nobody could describe.
-6. **Routines, mandates and work left behind** by a removed device get no such sheet. Nobody is there to have ordered it. The
-   one exception is point 8.
+6. **In a routine, under a mandate and in work left behind** by a removed device nobody is there to say whether it was
+   ordered. So a guarded act that the signed order does not cover is one sheet with the same two choices, and never a silent
+   no. That step waits for the answer, other work goes on, and without an answer in its time the act is left out. What the
+   program itself began, or a view, rests on no order at all and is blocked as in point 3.
 7. **A command and the page reader stay closed** for these, since their own wall would refuse after the signature. The bot is
-   told to use the file tools or the browser.
+   told to do the same at once with the file tools or the browser, which ask where they have to. It brings the owner no "no".
 8. **An ordered purchase is one sheet with whom it pays, the sum and what pays it.** Also where every word of the order fits,
    since money that has gone does not come back. Where code has read these, the sheet says them; for a button on a page it
    shows the lines of the page about money and says that no code has checked them. Another sum there after the yes is another
    purchase: nothing is pressed and the owner is asked again. A routine pays by itself, once in each run, whom its order names
-   and up to that sum. More than that, or somebody else, is a sheet; a routine that was never told to pay does not.
+   and up to that sum. Everything else is a sheet, also in a routine that was never told to pay.
 
 *Tests:* `test/policy/hard-order.test.ts`, `test/policy/hard-purchase.test.ts`, `card.order`, `act.order`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
 `test/tools/files-tools.test.ts`.

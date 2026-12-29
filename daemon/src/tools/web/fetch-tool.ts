@@ -92,7 +92,7 @@ export function fetchTool(p: FetchParts): Tool {
       if (d.answer === 'ask')
         return refused('needs_approval', 'the owner has to allow this one: open it in a call of its own');
       const rule = d.rules.at(-1)?.ruleId ?? 'unknown';
-      const why = p.policy().refusalText(d) ?? `this is not allowed (rule ${rule})`;
+      const why = p.policy().refusalText(d, FETCH_TOOL) ?? `this is not allowed (rule ${rule})`;
       return refused(p.policy().refusalCode(d), why);
     } catch (e) {
       if (e instanceof XinuError) return refused(e.code, e.message);

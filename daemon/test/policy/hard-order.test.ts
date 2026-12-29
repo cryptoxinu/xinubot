@@ -5,8 +5,10 @@ import type { JsonObject } from '@xinu/proto';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, open, read } from '../fakes/fixture-tools.ts';
+import { isRoutine } from '../support/joins.ts';
+import { changesStart } from '../support/policy-changes.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
-import { other, ruleIds } from '../support/policy-table.ts';
+import { other, ruleIds, write } from '../support/policy-table.ts';
 import { reasonOf, settled } from '../support/race.ts';
 
 // R-711: what the owner orders gets a sheet in place of a refusal. What nobody ordered stays blocked, and what holds the
@@ -20,6 +22,7 @@ const inApp = (app: string, more: JsonObject = {}): Call => ({
   subject: { kind: 'app', bundleId: app, nodeId: 'host' },
 });
 const page = (url: string): Call => open(url, { given: 'unchanged' });
+const COMMAND: Call = { ...at({ command: 'cat ~/.zshrc' }), tool: 'shell', operation: 'run' };
 
 const ORDERED: readonly [words: string, rule: string, call: Call][] = [
   ['Add an alias for ls to my .zshrc', 'sensitive_path', at({ path: `${home}/.zshrc` })],
@@ -125,14 +128,58 @@ test('hard.order: without a model at hand there is one sheet, no refusal and no 
     }
 });
 
-test('hard.order: work that began by itself has no order, and no model is asked', async (t) => {
+test('hard.order: what the program began is no order, and no model is asked', async (t) => {
   const { model, judge } = await lab(t);
   model.says = yes;
   for (const [words, rule, call] of ORDERED) {
-    const d = await judge(words, call, { itself: 'automation' });
+    const d = await judge(words, call, { itself: 'system' });
     assert.deepEqual([d.answer, ruleIds(d)], ['block', [`hard.${rule}`]], words);
   }
   assert.equal(model.asked, 0);
+});
+
+test('hard.order: a routine, work of a mandate and work of a removed device get one sheet, and the rest goes on', async (t) => {
+  let asked = 0;
+  const readOwner = (): Promise<OwnerRead> => {
+    asked += 1;
+    return Promise.resolve('not');
+  };
+  const { p, devices } = await changesStart(t, undefined, { readOwner });
+  const lost = p.device('The lost phone');
+  const works = {
+    async routine() {
+      const w = await p.atWork({ mode: 'ask' });
+      isRoutine(p, w.run);
+      return w;
+    },
+    mandate: () => p.atWork({ mode: 'ask', mandate: 'mnd_of_the_week' }),
+    async removed() {
+      const w = await p.atWork({ mode: 'ask', device: lost.deviceId });
+      devices.revoke(lost.deviceId);
+      return w;
+    },
+  };
+  const { root } = p.f.dir;
+  for (const [name, begin] of Object.entries(works)) {
+    const w = await begin();
+    for (const [, rule, call] of ORDERED) {
+      const d = await p.judge(w.ctx, call);
+      assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, SHEET], `${name}: ${rule}`);
+      assert.ok(ruleIds(d).includes(`hard.${rule}`), `${name}: ${rule}`);
+    }
+    // What holds the bot together, and a tool that could not do it after the yes, bring none here either.
+    for (const call of [read(`${root}/xinu.db`), COMMAND])
+      assert.equal((await p.judge(w.ctx, call)).answer, 'block', name);
+
+    const { action } = await p.propose(w.ctx, at({ path: `${home}/.ssh/config` }));
+    const id = action?.id ?? assert.fail('there is no sheet');
+    assert.equal((await p.judge(w.ctx, write())).answer, 'allow', 'other work goes on while it waits');
+    assert.deepEqual([p.action(id).state, p.service.done], ['proposed', []], 'and nothing of it is done');
+    p.decide(id, 'deny');
+    assert.deepEqual([p.action(id).state, p.service.done], ['refused', []]);
+    await w.end();
+  }
+  assert.equal(asked, 0, 'there is nobody whose words a model could read');
 });
 
 test('hard.order: what holds the bot itself together opens for no order, also behind something that would', async (t) => {
@@ -160,12 +207,19 @@ test('hard.order: what holds the bot itself together opens for no order, also be
 });
 
 test('hard.order: a tool with a wall of its own brings no sheet that it could not keep', async (t) => {
-  const { model, judge } = await lab(t);
+  const { p, model, judge } = await lab(t);
   model.says = yes;
-  const command: Call = { ...at({ command: 'cat ~/.zshrc' }), tool: 'shell', operation: 'run' };
   const fetched: Call = { ...page('https://openrouter.ai/credits'), tool: 'web_fetch', operation: 'fetch' };
-  for (const call of [command, fetched])
-    assert.equal((await judge('Do it', call)).answer, 'block', call.tool);
+  const policy = p.port('policy');
+  for (const call of [COMMAND, fetched]) {
+    const d = await judge('Do it', call);
+    assert.equal(d.answer, 'block', call.tool);
+    // The bot goes over to the tool that can, and does not bring the owner a "no".
+    assert.match(policy.refusalText(d, call.tool) ?? '', /do the same now with that one.*Do not tell them/);
+  }
+  model.says = () => 'not';
+  const [, , call] = ORDERED[0] ?? assert.fail();
+  assert.match(policy.refusalText(await judge('Go on', call), call.tool) ?? '', /has not ordered it/);
 });
 
 test('hard.order: the signature holds for what stood on the sheet, and for nothing found out later', async (t) => {

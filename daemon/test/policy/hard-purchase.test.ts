@@ -126,14 +126,14 @@ test('purchase.routine: within what its order names it pays once without a sheet
   assert.equal((await p.judge(off.ctx, bill, buying())).answer, 'ask');
   await off.end();
   LOCK.open = true;
-  // A routine that was never told to pay does not, and is not asked about.
+  // A routine that was never told to pay asks, and never pays by itself.
   const daily = await friday('daily');
   for (const [call, more] of [
     [bill, buying()],
     [pressed, {}],
   ] as const) {
     const d = await p.judge(daily.ctx, call, more);
-    assert.deepEqual([d.answer, ruleIds(d)], ['block', ['hard.purchase']]);
+    assert.deepEqual([d.answer, d.choices], ['ask', ['once', 'deny']]);
   }
   await daily.end();
 });

@@ -443,7 +443,7 @@ export interface Policy extends PolicyEngine {
   /** What the caller hands the model for a block. */
   refusalCode(d: Decision): ErrorCode;
   /** The words for the model beside that code, where the code alone does not say which way is left; else null. */
-  refusalText(d: Decision): string | null;
+  refusalText(d: Decision, tool?: string): string | null;
   /**
    * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
    * after it was proposed. A decision is checked against the last offer.
