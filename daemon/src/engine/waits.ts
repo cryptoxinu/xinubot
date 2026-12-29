@@ -68,12 +68,13 @@ function answered(
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
     }
     case 'sign_in':
-      return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
+      if (ref.startsWith('acc_')) return signedIn(t, ref);
+      return ref.startsWith('crd_') ? anyOf(t, ref) : cardAnswer(t, run, [needs]);
     // A bot that asked for the owner at its computer goes on when it was given back (L54).
     case 'question':
       return cardAnswer(t, run, ['question', 'files', 'screen_help', 'secret_form']);
     case 'challenge':
-      return cardAnswer(t, run, [needs]);
+      return ref.startsWith('crd_') ? anyOf(t, ref) : cardAnswer(t, run, [needs]);
     case 'unlock':
       return cardAnswer(t, run, ['notice']);
   }
@@ -93,6 +94,15 @@ function signedIn(t: Pick<Tx, 'prepare'>, account: string): ResumedBy | null {
   if (row === undefined || row['state'] === 'removing') return 'expired';
   const works = row['state'] === 'ok' && row['reason'] !== 'more_access_needed';
   return works && row['paused'] === 0 ? 'answer' : null;
+}
+
+/** One of these cards is settled, however that went: whoever waits for them looks which one it is. */
+function anyOf(t: Pick<Tx, 'prepare'>, cards: string): ResumedBy | null {
+  const all = JSON.stringify(cards.split(' '));
+  const open = t
+    .prepare("SELECT count(*) AS n FROM cards WHERE state = 'open' AND id IN (SELECT value FROM json_each(?))")
+    .get([all]);
+  return Number(open?.['n']) < cards.split(' ').length ? 'answer' : null;
 }
 
 /** The actions of the waiting step: a second asking has the same one, so it is the last that counts. */

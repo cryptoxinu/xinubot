@@ -88,9 +88,9 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
   );
   const looksAt = (...others: Move[]): Turn[] =>
     turns(
-      ...[takesUp(), ...(hasSignIn ? [opens(LARKWING)] : [])],
+      ...[takesUp(), ...(hasSignIn ? [opens(LARKWING, { signIn: true })] : [])],
       ...others,
-      ...(hasSignIn ? [opens(LARKWING), ...awards()] : []),
+      ...(hasSignIn ? [opens(LARKWING, { signIn: true }), ...awards()] : []),
       ...[compares(), answer],
     );
   return {

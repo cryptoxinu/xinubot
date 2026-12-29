@@ -1,10 +1,9 @@
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Result } from '../ends/rows.ts';
 import type { Look, TaskRun } from '../pick/runs.ts';
-import type { TaskJson } from '../schema/types.ts';
-import { decimalOf } from '../teach/checks.ts';
+import type { TaskJson, TaskSource } from '../schema/types.ts';
 import { type Comparison, comparisonOf } from './compare.ts';
-import type { Worth } from './money.ts';
+import { type PointsUnit, type Worth, minor } from './money.ts';
 import { type Offer, asRow } from './offer.ts';
 import type { Rates } from './rates.ts';
 import { offersOf } from './store.ts';
@@ -12,9 +11,9 @@ import { offersOf } from './store.ts';
 const ratesOf = (look: Look | undefined): Rates | null =>
   look?.rates === undefined ? null : { ...look.rates, rates: new Map(Object.entries(look.rates.rates)) };
 
-const NUMBER = String.raw`(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,]\d+)?(?![\d.,]*\d)`;
+const NUMBER = String.raw`(?<![\d.,])\d[\d.,]*(?<![.,])`;
 const SUM = new RegExp(
-  String.raw`€\s?(${NUMBER})|(${NUMBER})\s?(euro ?cents?|cents?|€|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)(?![\p{L}\d])`,
+  String.raw`€\s?(${NUMBER})|(${NUMBER})\s?(euro ?cents?|€|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)(?![\p{L}\d])`,
   'giu',
 );
 const UNITS: readonly [RegExp, string][] = [
@@ -23,46 +22,101 @@ const UNITS: readonly [RegExp, string][] = [
   [/^(?:pounds?|gbp)$/i, 'GBP'],
   [/^(?:francs?|chf)$/i, 'CHF'],
 ];
-const POINT = String.raw`(?:points?|miles?|punkte?|meilen?)(?!\p{L})`;
-/** "10,000 miles": of how many the owner says it. */
-const OF_MANY = new RegExp(String.raw`(${NUMBER})\s?${POINT}`, 'giu');
-const OF_ONE =
-  /(?<!\p{L})(?:a|one|each|every|per|ein|eine|pro)\s+(?:[\p{L}]+\s+)?(?:point|mile|punkt|meile)(?!\p{L})/iu;
-/** A number in another form than digits, or a further one: then nobody can tell of how many it is said. */
-const OTHER_NUMBER = /\d|(?<!\p{L})(?:hundred|thousand|million|hundert|tausend)(?!\p{L})/iu;
+/** The name of the programme, once it is found. No fact holds this sign. */
+const NAME = '§';
+/** "10,000 Larkwing miles": of how many the owner says it. */
+const OF_MANY = new RegExp(String.raw`(${NUMBER})\s?(?=(?:${NAME}\s)?(?:points?|miles?|avios)(?![\p{L}\d]))`, 'gu');
+/** "A Larkwing mile", "per mile". */
+const OF_ONE = new RegExp(
+  String.raw`(?<=\s)(?:a|an|one|every|each|per)\s(?:${NAME}\s)?(?=(?:point|mile|avios)(?![\p{L}\d]))`,
+  'gu',
+);
+const POINT: ReadonlyMap<string, PointsUnit> = new Map([
+  ...(['point', 'points'] as const).map((w) => [w, 'points'] as const),
+  ...(['mile', 'miles'] as const).map((w) => [w, 'miles'] as const),
+  ['avios', 'avios'],
+]);
+const WORTH = ['worth', 'value', 'values', 'valued'];
+/** All other words that such a sentence can have. With any further one it can say something else, so it counts for nothing. */
+const BESIDE = ['owner', 'i', 'my', 'the', 'is', 'are', 'of', 'at', 'for', 'per', 'each'];
 
-/**
- * What the owner says that points are worth: one of them, or as many as they name. Null: the sum, its currency or the
- * number of points is not clear. "My miles are worth 100 USD" can be all that they have.
- */
-export function worthIn(words: string): Worth | null {
-  if (!new RegExp(String.raw`(?<!\p{L})${POINT}`, 'iu').test(words)) return null;
-  if (!/(?<!\p{L})(?:worth|wert|value[ds]?)(?!\p{L})/iu.test(words)) return null;
-  const [sums, many] = [[...words.matchAll(SUM)], [...words.matchAll(OF_MANY)]];
-  const [m] = sums;
-  if (m === undefined || sums.length > 1 || many.length > 1) return null;
-  if (OTHER_NUMBER.test(words.replace(SUM, ' ').replace(OF_MANY, ' '))) return null;
-  const unit = m[3] ?? '€';
-  const isCents = /cent/i.test(unit);
-  const currency = UNITS.find(([form]) => form.test(unit))?.[1];
-  const said = m[1] ?? m[2] ?? '';
-  // Of cents nobody says a thousand: "1.234 cents" has three places.
-  const amount = isCents || /^0/.test(said) ? said.replace(',', '.') : decimalOf(said);
-  if (currency === undefined || amount === null) return null;
-  const per = many[0] === undefined ? 1 : Number(decimalOf(many[0][1] ?? ''));
-  if (!Number.isSafeInteger(per) || per < 1) return null;
-  if (many.length === 0 && !isCents && Number(amount) >= 1 && !OF_ONE.test(words)) return null;
-  // "1.2 euro cents": two places further down, as a text and never by a number that rounds.
+/** A number as it is written in English. Null: "1.234" can be a little more than one, or a thousand. */
+function exact(said: string, isCents = false): string | null {
+  if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(said)) return said.replaceAll(',', '');
+  if (!isCents && /^[1-9]\d{0,2}\.\d{3}$/.test(said)) return null;
+  return /^\d+(?:\.\d+|,\d{1,2})?$/.test(said) ? said.replace(',', '.') : null;
+}
+/** The point of a decimal text, so many places further to the right, or to the left. */
+function shifted(amount: string, by: number): string {
   const [whole = '0', part = ''] = amount.split('.');
-  const digits = whole.padStart(3, '0');
+  const digits = whole.padStart(1 - by, '0') + part.padEnd(by, '0');
+  const at = Math.max(whole.length, 1 - by) + by;
+  const rest = digits.slice(at);
+  return `${digits.slice(0, at).replace(/^0+(?=\d)/, '')}${rest === '' ? '' : `.${rest}`}`;
+}
+/** So many places of a sum are counted with. */
+const PLACES = 4;
+
+export interface SaidWorth {
+  /** The id of the place whose programme it is. */
+  source: string;
+  unit: PointsUnit;
+  worth: Worth;
+}
+/**
+ * What the owner says that points are worth: a sum with its currency, for a number of points, of one programme that is a
+ * place of the task. Every word has to be one of such a sentence. Null: it is not, or something of it is missing.
+ */
+export function worthIn(words: string, sources: readonly Pick<TaskSource, 'id' | 'label'>[]): SaidWorth | null {
+  let said = ` ${plain(words.replaceAll('_', ' '))} `;
+  if (said.includes(NAME)) return null;
+  const named: string[] = [];
+  // The longest name first: "Air" is no place in "Air Verona points".
+  for (const { id, label } of sources.toSorted((x, y) => y.label.length - x.label.length)) {
+    const without = said.replaceAll(` ${plain(label)} `, ` ${NAME} `);
+    if (without !== said) named.push(id);
+    said = without;
+  }
+  const [source] = named;
+  const [sums, many] = [[...said.matchAll(SUM)], [...said.matchAll(OF_MANY)]];
+  const [sum] = sums;
+  if (source === undefined || named.length > 1 || sum === undefined || sums.length > 1 || many.length > 1)
+    return null;
+  const rest = said
+    .replace(SUM, ' ')
+    .replace(OF_MANY, ' ')
+    .replace(OF_ONE, ' ')
+    .split(/[\s,.:]+/u)
+    .filter((w) => w !== '' && w !== NAME);
+  const units = new Set(rest.flatMap((w) => POINT.get(w) ?? []));
+  const [unit] = units;
+  const isPlain = rest.every((w) => POINT.has(w) || [...WORTH, ...BESIDE].includes(w));
+  if (unit === undefined || units.size > 1 || !isPlain || !rest.some((w) => WORTH.includes(w))) return null;
+  // "Larkwing points are worth 100 USD" can be all that they have.
+  const isOfOne = rest.includes('each') || said.search(OF_ONE) >= 0;
+  if (isOfOne === many.length > 0) return null;
+  const per = many[0] === undefined ? 1 : Number(exact(many[0][1] ?? '') ?? Number.NaN);
+  const isCents = /cent/.test(sum[3] ?? '');
+  const amount = exact(sum[1] ?? sum[2] ?? '', isCents);
+  const currency = UNITS.find(([form]) => form.test(sum[3] ?? '€'))?.[1];
+  if (currency === undefined || amount === null || !Number.isSafeInteger(per) || per < 1) return null;
+  const whole = isCents ? shifted(amount, -2) : amount;
+  // "1.234 cents" is a sum for more points than one, so that no place of it is lost.
+  const more = Math.max(0, (whole.split('.')[1] ?? '').length - PLACES);
+  const of = per * 10 ** more;
+  if (!Number.isSafeInteger(of)) return null;
   return {
-    ...{ amount: isCents ? `${digits.slice(0, -2)}.${digits.slice(-2)}${part}` : amount, currency },
-    ...(per === 1 ? {} : { per }),
+    ...{ source, unit },
+    worth: { amount: shifted(whole, more), currency, ...(of === 1 ? {} : { per: of }) },
   };
 }
-const plain = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
-/** By a row of memory that the owner said and this bot may know: one that names the place, else one that names none. */
-function worthOf(r: Reader, row: TaskRun, task: TaskJson): (source: string) => Worth | null {
+const plain = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const isSameWorth = (x: Worth, y: Worth): boolean =>
+  x.currency === y.currency &&
+  minor(x.amount) * BigInt(y.per ?? 1) === minor(y.amount) * BigInt(x.per ?? 1);
+
+/** By the rows of memory that the owner said and this bot may know. Two that say different things count for nothing. */
+function worthOf(r: Reader, row: TaskRun, task: TaskJson): (source: string, unit: PointsUnit) => Worth | null {
   const { space } = readRun(r, row.runId);
   const said = r
     .prepare(
@@ -72,18 +126,10 @@ function worthOf(r: Reader, row: TaskRun, task: TaskJson): (source: string) => W
          AND id NOT IN (SELECT x.value FROM tombstones t, json_each(t.match, '$.refs') x) ORDER BY id DESC`,
     )
     .all([`space:${space}`, `bot:${row.bot}@${space}`, row.bot])
-    .flatMap((x) => {
-      const words = [x['subject'], x['predicate'], x['value']].join(' ').replaceAll('_', ' ');
-      const worth = worthIn(words);
-      return worth === null ? [] : [{ words: plain(words), worth }];
-    });
-  const names = task.sources.map((s) => ({ id: s.id, label: plain(s.label) }));
-  return (source) => {
-    const own = names.find((n) => n.id === source);
-    const hit =
-      said.find((x) => own !== undefined && x.words.includes(own.label)) ??
-      said.find((x) => !names.some((n) => x.words.includes(n.label)));
-    return hit?.worth ?? null;
+    .flatMap((x) => worthIn([x['subject'], x['predicate'], x['value']].join(' '), task.sources) ?? []);
+  return (source, unit) => {
+    const [first, ...others] = said.filter((x) => x.source === source && x.unit === unit);
+    return first !== undefined && others.every((x) => isSameWorth(x.worth, first.worth)) ? first.worth : null;
   };
 }
 

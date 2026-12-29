@@ -18,24 +18,26 @@ const PERSON = 'owner';
 /** Null: it is this run's turn, and it is taken. `day`: no more today. */
 export type Turn = null | { waitMs: number; why: 'gap' | 'in_work' } | 'day';
 
+/** What the runs of this person have done at a site, taken together. */
 interface Pace {
   lastAt: number;
-  day: string;
+  /** How many looks today, by all of them. */
   count: number;
-  inWork: string | null;
+  /** Runs that look there now. */
+  inWork: string[];
   refusals: number[];
 }
-function paceOf(r: Reader, origin: string): Pace | null {
-  const row = r
+function paceOf(r: Reader, origin: string, today: string): Pace | null {
+  const rows = r
     .prepare('SELECT * FROM site_pace WHERE person = ? AND origin = ?')
-    .get([PERSON, siteKey(origin)]);
-  return row === undefined
-    ? null
-    : {
-        ...{ lastAt: Number(row['last_at']), day: String(row['day']), count: Number(row['count']) },
-        inWork: typeof row['in_work'] === 'string' ? row['in_work'] : null,
-        refusals: JSON.parse(String(row['refusals'])) as number[],
-      };
+    .all([PERSON, siteKey(origin)]);
+  if (rows.length === 0) return null;
+  return {
+    lastAt: Math.max(...rows.map((x) => Number(x['last_at']))),
+    count: rows.reduce((n, x) => n + (x['day'] === today ? Number(x['count']) : 0), 0),
+    inWork: rows.flatMap((x) => (x['in_work'] === 1 ? [String(x['run_id'])] : [])),
+    refusals: rows.flatMap((x) => JSON.parse(String(x['refusals'])) as number[]),
+  };
 }
 const isAtWork = (r: Reader, runId: string): boolean =>
   r.prepare('SELECT 1 FROM runs WHERE id = ? AND ended_at IS NULL').get([runId]) !== undefined;
@@ -48,41 +50,46 @@ export function takeTurn(
 ): Turn {
   const { runId, now, entry } = o;
   const today = dayIn(now, ownerZone(t));
-  const was = paceOf(t, origin);
+  const was = paceOf(t, origin, today);
   const gap = Math.max(GAP_MS, entry?.pace?.gapMs ?? 0);
   // A run that ended without a word holds nobody up.
-  if (was?.inWork != null && was.inWork !== runId && isAtWork(t, was.inWork))
+  if (was?.inWork.some((id) => id !== runId && isAtWork(t, id)) === true)
     return { waitMs: gap, why: 'in_work' };
-  const count = was?.day === today ? was.count : 0;
-  if (count >= Math.min(PER_DAY, entry?.pace?.perDay ?? PER_DAY)) return 'day';
+  if ((was?.count ?? 0) >= Math.min(PER_DAY, entry?.pace?.perDay ?? PER_DAY)) return 'day';
   const waitMs = was === null ? 0 : was.lastAt + gap - now;
   if (waitMs > 0) return { waitMs, why: 'gap' };
   t.prepare(
-    `INSERT INTO site_pace (person, origin, last_at, day, count, in_work, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (person, origin) DO UPDATE SET last_at = excluded.last_at, day = excluded.day,
-       count = excluded.count, in_work = excluded.in_work`,
-  ).run([PERSON, siteKey(origin), now, today, count + 1, runId, now]);
+    `INSERT INTO site_pace (person, origin, run_id, last_at, day, count, in_work, created_at)
+     VALUES (?, ?, ?, ?, ?, 1, 1, ?)
+     ON CONFLICT (person, origin, run_id) DO UPDATE SET last_at = excluded.last_at, day = excluded.day,
+       count = iif(day = excluded.day, count, 0) + 1, in_work = 1`,
+  ).run([PERSON, siteKey(origin), runId, now, today, now]);
   return null;
 }
 /** The lookup is over. The next one waits from now on. */
 export function endTurn(t: Tx, origin: string, o: { runId: string; now: number }): void {
   t.prepare(
-    'UPDATE site_pace SET in_work = NULL, last_at = max(last_at, ?) WHERE person = ? AND origin = ? AND in_work = ?',
+    `UPDATE site_pace SET in_work = 0, last_at = max(last_at, ?)
+     WHERE person = ? AND origin = ? AND run_id = ? AND in_work = 1`,
   ).run([o.now, PERSON, siteKey(origin), o.runId]);
 }
 /** After a week a row says nothing that the pace still needs: the night takes it, and with it which site was looked at. */
 export const expirePace = (t: Tx, now: number): void =>
   void t.prepare('DELETE FROM site_pace WHERE last_at < ?').run([now - REFUSED_MS]);
 /** The site has sent the browser away. True: so often within a week that the owner is told, once for each time. */
-export function noteRefusal(t: Tx, origin: string, now: number): boolean {
-  const was = paceOf(t, origin);
+export function noteRefusal(t: Tx, origin: string, o: { runId: string; now: number }): boolean {
+  const { runId, now } = o;
+  const was = paceOf(t, origin, '');
   if (was === null) return false;
-  const refusals = [...was.refusals.filter((at) => at > now - REFUSED_MS), now].slice(-MANY);
-  const isMany = refusals.length === MANY;
-  t.prepare('UPDATE site_pace SET refusals = ? WHERE person = ? AND origin = ?').run([
+  const site = [PERSON, siteKey(origin)];
+  if (was.refusals.filter((at) => at > now - REFUSED_MS).length + 1 >= MANY) {
     // It is said once, and then counted anew.
-    ...[JSON.stringify(isMany ? [] : refusals), PERSON, siteKey(origin)],
-  ]);
-  return isMany;
+    t.prepare("UPDATE site_pace SET refusals = '[]' WHERE person = ? AND origin = ?").run(site);
+    return true;
+  }
+  t.prepare(
+    `UPDATE site_pace SET refusals = json_insert(refusals, '$[#]', ?)
+     WHERE person = ? AND origin = ? AND run_id = ?`,
+  ).run([now, ...site, runId]);
+  return false;
 }

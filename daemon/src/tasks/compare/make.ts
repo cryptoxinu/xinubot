@@ -12,7 +12,7 @@ import { ViewRows, readView } from '../../views/store.ts';
 import { type TaskRun, taskRunAt, taskRunsOf, writeNote } from '../pick/runs.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { taskOf } from '../teach/files.ts';
-import { type Comparison, currenciesOf, pickText } from './compare.ts';
+import { type Comparison, currenciesOf, guestText, pickText } from './compare.ts';
 import { priceOf } from './offer.ts';
 import { type DayRates, keptRates } from './rates.ts';
 import { offersOf } from './store.ts';
@@ -88,7 +88,8 @@ export class Comparisons {
       const told = {
         ...(isShown ? { shown: 'The owner sees all of this on a card. Do not write the table again.' } : {}),
         say: all.map((x) => pickText(x.comparison)).join('\n'),
-        rule: 'Code writes `say` above your answer: do not repeat a pick, a price or what was not checked. Add only what else the owner has to know of a pick, or ask.',
+        rule: 'Code writes `say` above your answer: do not repeat a pick, a price or what was not checked, and name no other winner. Add only what else the owner has to know of a pick, or ask.',
+        account: all.flatMap((x) => guestText(x.comparison)).join('\n'),
         groups: all.flatMap(({ comparison: { groups, task } }) =>
           groups.map((g) => ({
             title: g.title,
@@ -152,7 +153,7 @@ export class Comparisons {
     }
     const cardId = cards.put(t, {
       ...{ bot: run.bot, space: run.space, threadId: run.threadId, runId: run.id, labels, view },
-      fallback: pickText(comparison),
+      fallback: [pickText(comparison), ...guestText(comparison)].filter((x) => x !== '').join('\n'),
     });
     const viewId = t.prepare('SELECT id FROM views WHERE card_id = ?').get([cardId])?.['id'];
     writeNote(t, row, { look: { ...look, ...(typeof viewId === 'string' ? { view: viewId } : {}) } });

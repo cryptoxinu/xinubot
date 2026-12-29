@@ -69,7 +69,11 @@ test('press.once: the same form is known again in both of the ways in which a pa
       .map((x) => `--${line}\r\nContent-Disposition: form-data; name="${x}\r\n`)
       .join('') + `--${line}--\r\n`;
   const of = (body: string, url = `${SITE}/send`): string => contentOf({ url, method: 'POST', body });
-  assert.equal(of(inParts('----one')), of(inParts('----two')), 'the line between the parts is made up each time');
+  assert.equal(
+    of(inParts('----one')),
+    of(inParts('----two')),
+    'the line between the parts is made up each time',
+  );
   assert.equal(of(inParts('----one')), of(BODY));
   assert.notEqual(of(inParts('----one')), of(inParts('----one', 'I like trees')));
   assert.notEqual(of(BODY), of(BODY, `${SITE}/check`));

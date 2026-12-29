@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { HomeView } from '../../src/bots/home-repo.ts';
@@ -11,15 +12,22 @@ import { pickText } from '../../src/tasks/compare/compare.ts';
 import { comparisonIn } from '../../src/tasks/compare/stored.ts';
 import { Desk } from '../../src/tasks/lookup/desk.ts';
 import { lookupTool } from '../../src/tasks/lookup/tool.ts';
-import { reopen, taskRunsOf } from '../../src/tasks/pick/runs.ts';
+import { reopen, taskRunsOf, writeNote } from '../../src/tasks/pick/runs.ts';
+import type { Used } from '../../src/tasks/lookup/planned.ts';
 import type { TaskJson, TaskSource } from '../../src/tasks/schema/types.ts';
+import { mendedFor } from '../../src/tasks/ends/close.ts';
 import { textOf } from '../../src/tasks/teach/files.ts';
 import { NONE } from '../../src/tools/labels.ts';
-import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
+import type { ToolContext, ToolResult, ToolWait, WaitEnd } from '../../src/tools/types.ts';
 import { settle } from './fake-clock.ts';
 import { finished } from './finished-run.ts';
 import { tempStore } from './temp-store.ts';
 
+interface RunOf {
+  attended?: boolean;
+  place?: string;
+  after?: string;
+}
 /** What a site answers whoever opens it. */
 export type Answer = Partial<Snapshot> | XinuError;
 export const pageOf = (...lines: string[]): Partial<Snapshot> => ({
@@ -71,11 +79,26 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     const plain = { tab: tab.id, url: tab.address, title: '', outline: '', truncated: false };
     return { snapshotId: 's1', ...plain, ...answer };
   };
-  const asks = (tab: OpenTab, is: string): { cardId: string; until: number } => {
-    const cardId = newId('crd');
+  const hostOf = (tab: OpenTab): string => URL.parse(tab.address)?.host ?? '';
+  /** The card has a row, for both the engine and the tool go by that. */
+  const asks = (tab: OpenTab, is: 'sign_in' | 'challenge'): { cardId: string; until: number } => {
+    const until = clock.now() + 24 * 3_600_000;
+    const runId = String(tab.runId);
+    const cardId = store.tx((tx) => {
+      const thread = tx.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id'];
+      const about = { threadId: String(thread), runId, createdBy: 'engine', labels: NONE } as const;
+      return tx.putCard(
+        is === 'sign_in' && tab.as !== 'public'
+          ? { ...about, kind: 'sign_in', body: { accountId: tab.as.account, reason: 'expired', of: 'site' } }
+          : {
+              ...{ ...about, kind: 'challenge' },
+              body: { leaseId: tab.id, site: hostOf(tab), reason: 'a puzzle', pinnedUntil: until },
+            },
+      );
+    });
     waiting.set(tab.id, { cardId, tab });
-    cards.push({ is, at: URL.parse(tab.address)?.host ?? '' });
-    return { cardId, until: clock.now() + 24 * 3_600_000 };
+    cards.push({ is, at: hostOf(tab) });
+    return { cardId, until };
   };
   const played = {
     tabs: {
@@ -143,22 +166,30 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     browser: () => played as unknown as Browser,
   });
 
-  const run = (attended = true): string =>
+  /** `place`: what the plan holds as the input of that name. `after`: a run of the same talk. */
+  const run = ({ attended = true, place, after }: RunOf = {}): string =>
     store.tx((tx) => {
       const id = finished(newId, tx, { bot: 'primary', state: 'running' });
+      if (after !== undefined)
+        tx.prepare('UPDATE runs SET thread_id = (SELECT thread_id FROM runs WHERE id = ?) WHERE id = ?').run([
+          after,
+          id,
+        ]);
+      const inputs = place === undefined ? [] : [{ name: 'place', value: place, from: 'message' }];
+      const plan = JSON.stringify({ inputs, missing: [], steps: [], sources: [] });
       tx.prepare('UPDATE runs SET ended_at = NULL, attended = ? WHERE id = ?').run([attended ? 1 : 0, id]);
       tx.prepare(
         "INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, 'primary', ?, '', 1, ?, ?)",
-      ).run([newId('trn'), id, task.id, '{"inputs":[],"missing":[],"steps":[],"sources":[]}', clock.now()]);
+      ).run([newId('trn'), id, task.id, plan, clock.now()]);
       return id;
     });
-  const context = (runId: string): ToolContext => {
+  const context = (runId: string, stepId: string = newId('stp')): ToolContext => {
     const { signal } = new AbortController();
     const row = store.readTx((r) =>
       r.prepare('SELECT thread_id, attended FROM runs WHERE id = ?').get([runId]),
     );
     return {
-      ...{ runId, stepId: newId('stp'), threadId: String(row?.['thread_id']), bot: 'primary' },
+      ...{ runId, stepId, threadId: String(row?.['thread_id']), bot: 'primary' },
       ...{ space: 'personal', attended: row?.['attended'] === 1, signal, stopping: signal, clock, blobs },
       progress: () => undefined,
       commit: (fn: never) => fn,
@@ -180,6 +211,35 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     chooses: (fn: () => SiteChoice) => (choice = fn),
     does: (runId: string, op: string, args: JsonObject): Promise<ToolResult> =>
       done(Promise.resolve(tool.run(op, args, context(runId)))),
+    /** The engine goes on with a call that waited, as it does once `waitEnd` has said by what. */
+    resumes: (runId: string, args: JsonObject, wait: ToolWait, by: WaitEnd['by'] = 'answer') => {
+      const stepId = newId('stp');
+      const resume = tool.resume?.bind(tool) ?? assert.fail('it waits and cannot go on');
+      return done(Promise.resolve(resume('open', args, context(runId, stepId), { stepId, by, wait })));
+    },
+    /** What the plan was typed as at a place, which only a real page can take. */
+    typed: (runId: string, source: string, used: Used[]): void =>
+      store.tx((tx) => {
+        const [row] = taskRunsOf(tx, runId);
+        const look = row?.look ?? { used: {}, over: [] };
+        writeNote(tx, row ?? assert.fail('no such run'), {
+          look: { ...look, used: { ...look.used, [source]: used } },
+        });
+      }),
+    /** The bot answers after the comparison was shown. What the owner reads comes back. */
+    answers: (runId: string, words: string): string =>
+      store.tx((tx) => {
+        const [row] = taskRunsOf(tx, runId);
+        const look = row?.look ?? { used: {}, over: [] };
+        writeNote(tx, row ?? assert.fail('no such run'), { look: { ...look, view: look.view ?? newId('crd') } });
+        const text = mendedFor(tx, () => view, runId, words);
+        const thread = tx.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id'];
+        tx.putMessage({
+          ...{ role: 'bot', source: 'bot', origin: 'agent' },
+          ...{ threadId: String(thread), runId, blocks: [{ type: 'text', text }] },
+        });
+        return text;
+      }),
     /** Somebody was signed in there, as far as anybody knows. */
     isSignedIn: (account: string): void =>
       store.tx(
@@ -190,10 +250,16 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
             )
             .run([account]),
       ),
-    /** The owner has done what the card asks for, or its time is over. */
-    ownerDid(end: 'solved' | 'expired' = 'solved'): void {
-      for (const { cardId } of waiting.values()) ends.set(cardId, end);
-      waiting.clear();
+    /** The owner has done what a card asks for, or its time is over. `host`: only at this site. */
+    ownerDid(end: 'solved' | 'expired' = 'solved', host?: string): void {
+      for (const [id, { cardId, tab }] of waiting) {
+        if (host !== undefined && hostOf(tab) !== host) continue;
+        store.tx((tx) => {
+          tx.updateCard(cardId, end === 'solved' ? { state: 'resolved', resolvedBy: null } : { state: end });
+        });
+        ends.set(cardId, end);
+        waiting.delete(id);
+      }
     },
     goesOn: (runId: string): void =>
       store.tx((tx) => {

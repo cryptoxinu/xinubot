@@ -44,6 +44,8 @@ export interface ChallengesParts {
   store(): Store;
   pin(id: string, until: number, why: Kind): void;
   unpin(id: string): void;
+  /** It is solved, and stays pinned until its run has used the tab. */
+  keep(id: string): void;
   /** Whether it is over: the check is gone, or the right person is signed in. */
   isOver(tab: OpenTab, kind: Kind, asked: Asker): Promise<boolean | Seen>;
   /** Notes a sign-in by hand, in the transaction of its card. False: the account is another one since. */
@@ -266,7 +268,8 @@ export class Challenges {
       w.timer?.cancel();
       this.#open.delete(w.tab.id);
       this.#ends.set(w.cardId, end);
-      this.#p.unpin(w.tab.id);
+      if (end === 'solved' && w.tab.runId !== null) this.#p.keep(w.tab.id);
+      else this.#p.unpin(w.tab.id);
       w.end.resolve(end);
     });
     return true;

@@ -135,7 +135,10 @@ export async function unlessTakenBack(
     )
     // The form is out, whatever becomes of the question.
     .catch((error: unknown) => {
-      p.log().info('errands.read', { errand: e.id, code: error instanceof XinuError ? error.code : 'failed' });
+      p.log().info('errands.read', {
+        errand: e.id,
+        code: error instanceof XinuError ? error.code : 'failed',
+      });
       return null;
     });
   if (read === 'received') return said;

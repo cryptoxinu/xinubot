@@ -6,7 +6,7 @@ import { memoryStart } from '../support/memory-start.ts';
 
 const HOUR = 3_600_000;
 
-test('purge.pace: a message that is deleted takes along which sites were looked at for it, and no others', async (t) => {
+test('purge.pace: a message that is deleted takes along which sites its run looked at, and nothing of another run', async (t) => {
   const x = await memoryStart(t);
   const look = (runId: string, origin: string): void =>
     x.tx((tx) => {
@@ -18,12 +18,12 @@ test('purge.pace: a message that is deleted takes along which sites were looked 
          VALUES (?, ?, 'primary', 'tsk-one', '', 1, '{}', ?)`,
       ).run([x.e.newId('trn'), runId, now]);
     });
-  const said = async (text: string, origin: string): Promise<string> => {
+  const said = async (text: string, ...origins: string[]): Promise<string> => {
     await x.tell(x.chat(), text, says('Noted.'));
     const m = x.store.readTx((r) =>
       r.prepare("SELECT id, run_id FROM messages WHERE role = 'owner' ORDER BY id DESC LIMIT 1").get(),
     );
-    look(String(m?.['run_id']), origin);
+    for (const origin of origins) look(String(m?.['run_id']), origin);
     // The run lasts until the look is over.
     x.tx((tx) =>
       tx.prepare('UPDATE runs SET ended_at = ? WHERE id = ?').run([x.clock.now(), String(m?.['run_id'])]),
@@ -32,7 +32,10 @@ test('purge.pace: a message that is deleted takes along which sites were looked 
   };
   await said('Find a train to Verona', 'https://rondo.example');
   await x.clock.advance(2 * HOUR);
-  const flight = await said('Find a flight to Oslo', 'https://kestrel.example');
+  // Another talk is at work at the same time, at the same site and at one of its own.
+  await said('Find a car in Turin', 'https://kestrel.example', 'https://wayline.example');
+  await x.clock.advance(60_000);
+  const flight = await said('Find a flight to Oslo', 'https://kestrel.example', 'https://larkwing.example');
   const sites = (): string[] =>
     x.store.readTx((r) =>
       r
@@ -40,11 +43,11 @@ test('purge.pace: a message that is deleted takes along which sites were looked 
         .all()
         .map((s) => String(s['origin'])),
     );
-  assert.equal(sites().length, 2);
+  assert.equal(sites().length, 5);
 
   const p = x.port('purger');
   const g = await p.gather([flight]);
   await p.written(x.tx((tx) => p.begin(tx, g, false)));
   await p.idle();
-  assert.deepEqual(sites(), ['https://rondo.example']);
+  assert.deepEqual(sites(), ['https://kestrel.example', 'https://rondo.example', 'https://wayline.example']);
 });

@@ -20,7 +20,7 @@ import {
   missingLines,
   wordsAtEnd,
 } from './closing.ts';
-import { checkedText, openLines } from '../compare/compare.ts';
+import { openLines, pickText } from '../compare/compare.ts';
 import { comparisonIn, resultOf } from '../compare/stored.ts';
 import { offerToGoOn } from './offer.ts';
 import type { Result } from './rows.ts';
@@ -214,13 +214,17 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
 
 /**
  * An answer as the owner's rules for the tasks of its run want it: rows left out and put in order, with a line on it. Once
- * the comparison is shown, every figure of it stands in a row that code read, and its picks can be opened (rules 74, 105).
+ * the comparison is shown, code says above the answer which row is the pick of each group and links its page (rules 74 and
+ * 105). What the bot wrote stays as it wrote it: nobody can tell from its words which row it means.
  */
 export const mendedFor = (r: Reader, view: View, runId: string, text: string): string =>
   tasksIn(r, view, runId).reduce((now, { row, task }) => {
     const mended = mendedText(now, task);
     const comparison = row.look?.view === undefined ? null : comparisonIn(r, row, task);
     if (comparison === null) return mended;
-    const checked = checkedText(mended, comparison);
-    return [checked, ...openLines(comparison).filter((line) => !checked.includes(line))].join('\n\n');
+    // It is said once, and again only when the rows have changed since.
+    const told = [mended, ...answersOf(r, runId)];
+    const isNew = (line: string): boolean => line !== '' && !told.some((x) => x.includes(line));
+    const parts = [...[pickText(comparison)].filter(isNew), mended, ...openLines(comparison).filter(isNew)];
+    return parts.filter((x) => x !== '').join('\n\n');
   }, text);

@@ -310,8 +310,18 @@ describe('what a form asks', { skip: noChrome }, () => {
     const inParts = "fetch('/once', { method: 'POST', body: new FormData(this) })";
     const ways: [string, string, number, object][] = [
       ['the same twice', `${send}; ${send}`, 1, { pressed: 'seen', status: 200, isRepeated: undefined }],
-      ['the second one later', `${send}.then(() => ${send})`, 1, { pressed: 'seen', status: 200, isRepeated: undefined }],
-      ['in both ways of a form', `${inParts}; ${inParts}; ${send}`, 1, { pressed: 'seen', status: 200, isRepeated: undefined }],
+      [
+        'the second one later',
+        `${send}.then(() => ${send})`,
+        1,
+        { pressed: 'seen', status: 200, isRepeated: undefined },
+      ],
+      [
+        'in both ways of a form',
+        `${inParts}; ${inParts}; ${send}`,
+        1,
+        { pressed: 'seen', status: 200, isRepeated: undefined },
+      ],
       [
         'with something else in it',
         `${send}; body.set('at', '2'); ${send}`,

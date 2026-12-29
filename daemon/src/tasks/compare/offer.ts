@@ -3,7 +3,16 @@ import type { ResultRow } from '../ends/rows.ts';
 import type { PageLine, PageRow } from '../lookup/page.ts';
 import { siteKey } from '../../policy/named-sites.ts';
 import { measureOf } from '../ends/measure.ts';
-import { type Money, besidePoints, moneyIn, pointsIn, shownMoney, shownPoints } from './money.ts';
+import {
+  type Money,
+  type PointsUnit,
+  besidePoints,
+  moneyIn,
+  pointsIn,
+  shownMoney,
+  shownPoints,
+  unitIn,
+} from './money.ts';
 
 export type Taxes = 'in' | 'before' | 'unknown';
 /** One row of a comparison, as code read it (R-380). */
@@ -84,6 +93,8 @@ function cashText({ [POINTS]: points = '', [CASH]: cash }: Offer['fields']): str
   const said = cash ?? besidePoints(points);
   return said === null || !/[\p{L}\d]/u.test(said) || measureOf(said)?.value === 0 ? null : said;
 }
+/** What the points of a row are called on its page. */
+export const unitOf = (o: Pick<Offer, 'fields'>): PointsUnit => unitIn(o.fields[POINTS] ?? '');
 /** Money comes to its points, and code cannot say how much: such a row is shown and ranked nowhere. */
 export const hasOpenCash = (o: Pick<Offer, 'points' | 'cash' | 'fields'>): boolean =>
   o.points !== undefined && o.cash === undefined && cashText(o.fields) !== null;
@@ -111,7 +122,7 @@ export function offerOf(
   const total = whole === undefined ? null : moneyIn(whole);
   // "42,000 points + 96 EUR" can stand in one place, and the money is what is left of it.
   const beside = cashText(row.cells);
-  const money = beside === null ? null : moneyIn(beside);
+  const money = beside === null || BEFORE_TAX.test(beside) ? null : moneyIn(beside);
   // With points the sum in money is no price of the whole, also where nobody can read how many they are.
   const isInPoints = n !== null || /\d/.test(points ?? '');
   const link = linkIn(row.lines, page, source.origin);
@@ -131,7 +142,7 @@ export function offerOf(
 export function priceOf(o: Offer): string {
   if (o.points !== undefined)
     return [
-      shownPoints(o.points),
+      shownPoints(o.points, unitOf(o)),
       ...(o.cash !== undefined ? [shownMoney(o.cash)] : hasOpenCash(o) ? [cashText(o.fields) ?? ''] : []),
     ].join(' + ');
   if (o.total === undefined) return o.fields[POINTS] ?? o.fields[TOTAL] ?? 'not given';

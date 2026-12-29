@@ -146,6 +146,27 @@ test('lifecycle.awake: a check that waits for the owner keeps no computer awake,
   await x.w.end();
 });
 
+test('lifecycle.solved: what the owner solved stays for the run until it has looked at it, and then it is a tab like others', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let isSolved = false;
+  const snapshot = () =>
+    Promise.resolve(isSolved ? {} : { challenge: { kind: 'wall', solved: false } });
+  Object.assign(o.page ?? {}, { snapshot, isUnsolved: () => Promise.resolve(!isSolved) });
+  const { cardId } = await x.browser.byOwner(o);
+  isSolved = true;
+  await x.pass(5_000);
+  assert.equal(x.browser.challenges.endOf(cardId), 'solved');
+  // The run is busy at another place, for much longer than a tab may rest.
+  await x.pass(45 * MINUTE);
+  assert.equal(x.tabs.get(o.id), o);
+  await x.browser.isStillUnsolved(o);
+  assert.equal(o.pin, null);
+  await x.pass(2 * MINUTE);
+  assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
+  await x.w.end();
+});
+
 test('lifecycle.idle: a tab that is taken before the module had its turn keeps its lease, and closes with it', async (t) => {
   const x = await lab(t);
   const o = await x.browser.take({ runId: x.w.run.id, space: SPACE, as: 'public' });

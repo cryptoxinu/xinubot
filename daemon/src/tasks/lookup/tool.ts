@@ -15,8 +15,9 @@ import { NONE } from '../../tools/labels.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../../tools/types.ts';
 import type { Comparisons } from '../compare/make.ts';
-import { CASH, POINTS, TOTAL, freshFor, offerOf, wantsCode } from '../compare/offer.ts';
+import { type Offer, CASH, POINTS, TOTAL, freshFor, offerOf, wantsCode } from '../compare/offer.ts';
 import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
+import type { TaskRun } from '../pick/runs.ts';
 import { type NotChecked, SAID_WHY, type SaidWhy } from '../plan-types.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
@@ -98,9 +99,15 @@ const result = (labels: Labels, facts: JsonObject, page?: string): ToolResult =>
   ],
 });
 const seenTime = (at: number): string => new Date(at).toISOString();
-/** Words of the owner that say who signs in there. */
-const SIGNS_IN =
-  /(?<!\p{L})(?:sign|log)(?:s|ged|ned)?[ -]?in(?!\p{L})|(?<!\p{L})my (?:account|points|miles|login)(?!\p{L})/iu;
+/** Whose prices a call wants. */
+interface Whose {
+  /** Null: those that everyone gets. Nothing: nobody said it, so whichever are there will do. */
+  account?: string | null;
+  /** For the bot, where it gets others than it asked for. */
+  note?: string;
+  /** The owner's own are wanted, and nobody knows with which account. */
+  missing?: string;
+}
 
 /**
  * Looks things up at the places of a taught task (R-378, R-380). The model says which element is what. What is typed is a
@@ -108,8 +115,6 @@ const SIGNS_IN =
  */
 export function lookupTool(p: LookupParts): Tool {
   const { desk, clock } = p;
-  /** Which place a call waits at, by its step. A restart loses it with the page. */
-  const held = new Map<string, Work>();
   const browser = (): Browser => {
     const b = p.browser();
     if (b === null) throw new XinuError('unsupported', 'there is no browser in this daemon');
@@ -150,7 +155,23 @@ export function lookupTool(p: LookupParts): Tool {
 
   // -- What is still fresh
 
-  /** Rows of the same task from the talk right before, where the same would be typed again (R-380, point 5). */
+  const isFor = ({ account, missing }: Whose, as: string | null): boolean =>
+    missing === undefined && (account === undefined || account === as);
+  /**
+   * The one test of whether rows that were read before answer a call: at this place the same would be typed again, they are
+   * those of the account that is asked for, and they are not too old (R-380, point 5). Where nothing was typed nobody can
+   * tell what they answered.
+   */
+  function stillAnswer(
+    rows: readonly Offer[],
+    used: readonly Used[],
+    { inputs }: TaskRun,
+    whose: Whose,
+  ): boolean {
+    if (rows.length === 0 || used.length === 0 || !isSame(used, inputs)) return false;
+    return rows.every((o) => o.freshUntil > clock.now() && isFor(whose, o.account));
+  }
+  /** Rows of the same task from the talk right before. */
   function keepFresh(ctx: ToolContext, { row, task }: TaskAt): void {
     const now = clock.now();
     p.store().tx((t) => {
@@ -166,9 +187,8 @@ export function lookupTool(p: LookupParts): Tool {
       const before = offersOf(t, String(last['run_id']));
       for (const s of task.sources) {
         const rows = before.filter((o) => o.source === s.id);
-        const used = look.used[s.id];
-        const isKept = rows.length > 0 && rows.every((o) => o.freshUntil > now);
-        if (s.origin === undefined || used === undefined || !isKept || !isSame(used, row.inputs)) continue;
+        const used = look.used[s.id] ?? [];
+        if (s.origin === undefined || !stillAnswer(rows, used, row, {})) continue;
         // They keep their time, and the page that proves them.
         putOffers(
           t,
@@ -231,7 +251,10 @@ export function lookupTool(p: LookupParts): Tool {
     }
   }
   /** The account of the owner at this site: one that is there, or one that their words make (R-498). `which`: only they know it. */
-  function connection({ source: s, task }: At, ctx: ToolContext): { chosen: SiteChoice; why?: string } {
+  function connection(
+    { source: s, task }: At,
+    ctx: ToolContext,
+  ): { chosen: SiteChoice; why?: string; isOff: boolean } {
     const spans = task.steps.filter((x) => x.source === s.id).flatMap((x) => x.from);
     // The words that taught the task named the site, and not those of today.
     const taught = p.store().readTx((r) =>
@@ -242,17 +265,38 @@ export function lookupTool(p: LookupParts): Tool {
     );
     let several: SiteChoice = null;
     let why: string | undefined;
+    let isOff = false;
     for (const runId of [ctx.runId, ...new Set(taught)]) {
       try {
         const chosen = browser().chooseSite(ctx.space, s.origin, { runId });
-        if (chosen !== null && 'account' in chosen) return { chosen };
+        if (chosen !== null && 'account' in chosen) return { chosen, isOff };
         several ??= chosen;
       } catch (e) {
         if (!(e instanceof XinuError)) throw e;
         why ??= e.message;
+        isOff ||= e.code === 'unsupported';
       }
     }
-    return { chosen: several, ...(why === undefined ? {} : { why }) };
+    return { chosen: several, isOff, ...(why === undefined ? {} : { why }) };
+  }
+  /** Whose prices these are is the owner's word, which the bot gives as `signIn`. Code reads no words for it. */
+  function whoseOf(x: At, signIn: boolean | undefined, ctx: ToolContext): Whose {
+    if (signIn === undefined) return {};
+    if (!signIn) return { account: null };
+    const { chosen, why, isOff } = connection(x, ctx);
+    if (chosen !== null && 'account' in chosen) return { account: chosen.account };
+    if (chosen !== null) {
+      const names = chosen.which.map((a) => a.label).join(', ');
+      return { missing: `The owner has several accounts there. Ask them which one: ${names}.` };
+    }
+    if (isOff)
+      return {
+        account: null,
+        note: `Nobody can sign in there (${why ?? ''}), so these are the prices for everyone and not those of the owner: say so.`,
+      };
+    return {
+      missing: `The owner signs in there, and there is no account for it: ${why ?? 'they have not named its address'}.`,
+    };
   }
   const isSignedIn = (account: string): boolean =>
     p
@@ -320,22 +364,8 @@ export function lookupTool(p: LookupParts): Tool {
       w.waits?.needs === 'challenge' ? 'the site asks for a person' : 'they sign in there themselves'
     }. Go on with the other places now, and open this one again when they are done`;
 
-  async function signsIn(w: Work, x: At, ctx: ToolContext): Promise<ToolResult> {
-    const { chosen, why } = connection(x, ctx);
-    if (chosen === null)
-      throw ended(
-        w,
-        'sign_in',
-        `The owner signs in there, and there is no account for it: ${why ?? 'they have not named its address'}.`,
-      );
-    if ('which' in chosen) {
-      const names = chosen.which.map((a) => a.label).join(', ');
-      throw ended(w, 'sign_in', `The owner has several accounts there. Ask them which one: ${names}.`);
-    }
-    const { account } = chosen;
+  async function signsIn(w: Work, x: At, account: string, ctx: ToolContext): Promise<ToolResult> {
     const b = browser();
-    if (w.tab !== null) await b.drop(w.tab);
-    w.tab = null;
     if (isSignedIn(account)) {
       const tab = await takesTab(w, { account }, ctx);
       w.tab = tab;
@@ -356,37 +386,104 @@ export function lookupTool(p: LookupParts): Tool {
       return shown(w, tab, await b.look(tab, { signal }), ctx);
     return asksOwner(w, tab, ctx, 'sign_in');
   }
-  /** The owner has done their part, or has not. */
-  async function goesOn(w: Work, x: At, ctx: ToolContext): Promise<ToolResult> {
+
+  // -- What waits for the owner
+
+  const waitingIn = (runId: string): Work[] => desk.of(runId).filter((w) => w.waits !== undefined);
+  /** How it stands with a card, by what the browser knows and by its row, which another run or device can have closed. */
+  function standOf({ waits, tab }: Work): 'solved' | 'open' | 'over' {
+    if (waits === undefined || tab === null) return 'over';
+    const { challenges } = browser();
+    const end = challenges.endOf(waits.cardId);
+    if (end !== null) return end === 'solved' ? 'solved' : 'over';
+    const card = p.store().readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([waits.cardId]));
+    return challenges.isWaiting(tab.id) && card?.['state'] === 'open' ? 'open' : 'over';
+  }
+  /** The place whose card was settled, and one that was solved before one that is over. */
+  const settledIn = (runId: string): Work | undefined => {
+    const all = waitingIn(runId);
+    return all.find((w) => standOf(w) === 'solved') ?? all.find((w) => standOf(w) === 'over');
+  };
+  const whyOf = (w: Work): NotChecked => (w.waits?.needs === 'challenge' ? 'blocked' : 'sign_in');
+
+  /** The owner has done their part at this place, or gave it up. `asked`: the bot had asked for another one. */
+  async function goesOn(w: Work, ctx: ToolContext, asked: Work = w): Promise<ToolResult> {
     const { waits, tab } = w;
-    const b = browser();
-    if (waits === undefined || tab === null) throw new XinuError('not_found', 'open the place once more');
-    if (b.challenges.isWaiting(tab.id)) await b.challenges.look(tab.id, { asked: 'run' });
-    if (b.challenges.isWaiting(tab.id)) {
-      const others = x.task.sources.some(
-        (s) =>
-          s.origin !== undefined &&
-          s.id !== w.source.id &&
-          desk.find(ctx.runId, s.id)?.waits === undefined &&
-          !(x.row.reached?.sources ?? []).some((r) => r.id === s.id && (r.rows > 0 || r.why !== undefined)),
-      );
-      if (others) throw new XinuError('needs_sign_in', stillWaits(w));
-      held.set(ctx.stepId, w);
-      const note = `everything else is done; this goes on by itself when the owner is ready at ${w.source.label}`;
-      return {
-        ...result(NONE, { source: w.source.label, waits: waits.needs, note }),
-        wait: {
-          needs: waits.needs,
-          expiresAt: ctx.attended ? Math.min(waits.until, clock.now() + OWNER_MS) : waits.until,
-        },
-      };
+    const stand = standOf(w);
+    if (waits === undefined || tab === null || stand !== 'solved') {
+      const why = whyOf(w);
+      delete w.waits;
+      throw ended(w, why, 'The owner did not go on there.');
     }
     delete w.waits;
-    if (b.challenges.endOf(waits.cardId) !== 'solved')
-      throw ended(w, waits.needs === 'sign_in' ? 'sign_in' : 'blocked', 'The owner did not go on there.');
-    if (waits.needs === 'sign_in') await b.signedIn(tab);
-    return shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx);
+    const b = browser();
+    try {
+      if (waits.needs === 'sign_in') await b.signedIn(tab);
+      const { label } = asked.source;
+      const note =
+        asked === w
+          ? undefined
+          : `The owner is done at ${w.source.label}, so this is the page of that place. Search and read it, and then open ${label} again`;
+      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, note);
+    } catch (e) {
+      // Its page is gone. A new card for the same place stands in `waits`, and that one goes on.
+      if (w.waits === undefined && desk.of(ctx.runId).includes(w)) desk.end(w, reasonOf(e));
+      throw e;
+    }
   }
+  /** Nothing else is left: the run rests until the owner has settled any of the cards that it has. */
+  function rests(w: Work, ctx: ToolContext): ToolResult {
+    const all = waitingIn(ctx.runId);
+    const names = all.map((x) => x.source.label).join(' or ');
+    const until = Math.max(...all.map((x) => x.waits?.until ?? 0));
+    const note = `everything else is done; this goes on by itself when the owner is ready at ${names}`;
+    const needs = w.waits?.needs ?? 'sign_in';
+    return {
+      ...result(NONE, { source: w.source.label, waits: needs, note }),
+      wait: {
+        needs,
+        cards: all.flatMap((x) => x.waits?.cardId ?? []),
+        expiresAt: ctx.attended ? Math.min(until, clock.now() + OWNER_MS) : until,
+      },
+    };
+  }
+  /** The bot asks for a place that waits for the owner. */
+  async function asksAgain(w: Work, x: At, ctx: ToolContext): Promise<ToolResult> {
+    if (standOf(w) === 'open' && w.tab !== null) await browser().challenges.look(w.tab.id, { asked: 'run' });
+    if (standOf(w) !== 'open') return goesOn(w, ctx);
+    const others = x.task.sources.some(
+      (s) =>
+        s.origin !== undefined &&
+        s.id !== w.source.id &&
+        desk.find(ctx.runId, s.id)?.waits === undefined &&
+        !(x.row.reached?.sources ?? []).some((r) => r.id === s.id && (r.rows > 0 || r.why !== undefined)),
+    );
+    if (others) throw new XinuError('needs_sign_in', stillWaits(w));
+    const settled = settledIn(ctx.runId);
+    return settled === undefined ? rests(w, ctx) : goesOn(settled, ctx, w);
+  }
+  async function afterWait(w: Work, ctx: ToolContext, by: WaitEnd['by']): Promise<ToolResult> {
+    const { runId } = ctx;
+    if (by === 'owner_message')
+      return result(NONE, {
+        source: w.source.label,
+        note: `the owner has written, which follows. Their card for ${w.source.label} is still there: open the place again to wait for it`,
+      });
+    const settled = settledIn(runId);
+    if (settled !== undefined && (by !== 'expired' || standOf(settled) === 'solved'))
+      return goesOn(settled, ctx, w);
+    if (by !== 'expired') return rests(w, ctx);
+    // The run ends without these places.
+    const all = waitingIn(runId);
+    for (const one of all) desk.end(one, whyOf(one));
+    const names = all.map((one) => one.source.label).join(' and ');
+    throw new XinuError(
+      CODES[whyOf(w)],
+      `The owner was not there. ${names}: over for this run, and under "Not checked". Go on with what is left.`,
+    );
+  }
+
+  // -- Opening it
 
   async function open(
     { source: name, signIn, again = false }: OpenArgs,
@@ -395,64 +492,75 @@ export function lookupTool(p: LookupParts): Tool {
     keepFresh(ctx, at(ctx, name));
     const x = at(ctx, name);
     const { runId } = ctx;
-    const there = desk.find(runId, x.source.id);
-    if (there?.waits !== undefined) return goesOn(there, x, ctx);
-    if (there?.tab != null) {
-      if (signIn === true && there.tab.as === 'public') return signsIn(there, x, ctx);
-      return shown(there, there.tab, await browser().look(there.tab, { signal: ctx.signal }), ctx);
-    }
-    if (p.store().readTx((r) => desk.isOver(r, runId, x.source.origin)))
-      throw new XinuError(
-        'policy_blocked',
-        `${x.source.label} sent the browser away, so it is over for this run`,
-      );
-    const kept = p
+    const { source: s, row } = x;
+    const whose = whoseOf(x, signIn, ctx);
+    const isOver = p.store().readTx((r) => desk.isOver(r, runId, s.origin));
+    const rows = p
       .store()
-      .readTx((r) => offersOf(r, x.row.runId))
-      .filter((o) => o.source === x.source.id);
-    const [first] = kept;
-    if (first !== undefined && !again)
-      return result(NONE, {
-        ...{ source: x.source.label, rows: kept.length, seen: seenTime(first.seenAt) },
-        note: 'These rows still answer the question, so nothing was opened. Go on with the other places.',
+      .readTx((r) => offersOf(r, row.runId))
+      .filter((o) => o.source === s.id);
+    // Nothing of before is used that this call does not ask for: neither a page that stands open nor rows that were read.
+    const there = desk.find(runId, s.id);
+    if (there?.tab != null) {
+      const { tab, used } = there;
+      const isAnew = again && rows.length > 0;
+      if (!isAnew && isSame(used, row.inputs) && isFor(whose, tab.as === 'public' ? null : tab.as.account))
+        return there.waits !== undefined
+          ? asksAgain(there, x, ctx)
+          : shown(there, tab, await browser().look(tab, { signal: ctx.signal }), ctx, whose.note);
+      desk.end(there);
+    }
+    const [first] = rows;
+    if (first !== undefined) {
+      if (!again && stillAnswer(rows, row.look?.used[s.id] ?? [], row, whose))
+        return result(NONE, {
+          ...{ source: s.label, rows: rows.length, seen: seenTime(first.seenAt) },
+          ...{ note: 'These rows still answer the question, so nothing was opened. Go on with the other places.' },
+          ...(whose.note === undefined ? {} : { prices: whose.note }),
+        });
+      // They are not known any more: when this look fails, no price of before stands in its place.
+      p.store().tx((t) => {
+        dropOffers(t, p.blobs(), { runId: row.runId, source: s.id });
+        desk.note(t, runId, s, isOver ? { why: 'blocked' } : {});
       });
+    }
+    if (isOver)
+      throw new XinuError('policy_blocked', `${s.label} sent the browser away, so it is over for this run`);
     const busy = desk.of(runId).filter((w) => w.waits === undefined);
     if (busy.length >= AT_ONCE)
       throw new XinuError(
         'lease_limit',
         `two places are at work: read or close ${busy.map((w) => w.source.label).join(' or ')} first`,
       );
-    const w = desk.begin(runId, x.source, { is: 'looking' });
-    // What is asked for anew is not known any more: when this look fails, no price of before stands in its place.
-    if (first !== undefined)
-      p.store().tx((t) => {
-        dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id });
-        desk.note(t, runId, x.source, {});
-      });
+    const w = desk.begin(runId, s, { is: 'looking' });
     try {
-      const entry = entryOf(p.sites, x.source.origin);
+      const entry = entryOf(p.sites, s.origin);
       if (entry?.byHand === true) {
-        const link = searchLink(entry, (input) => x.row.inputs.find((i) => i.name === input)?.value ?? null);
+        const link = searchLink(entry, (input) => row.inputs.find((i) => i.name === input)?.value ?? null);
         throw ended(w, 'by_hand', `The owner looks there themselves: ${link}`);
       }
+      // What a guest sees there is not what they asked for, so it never comes in its place without a word.
+      if (whose.missing !== undefined) throw ended(w, 'sign_in', whose.missing);
       await takesTurn(w, ctx);
       requireGoing(ctx);
-      const words = x.task.steps.filter((s) => s.source === x.source.id).map((s) => s.text);
-      const isOwners = words.some((s) => SIGNS_IN.test(s));
-      // What a guest sees there is not what they asked for, so it never comes in its place without a word.
-      if (signIn ?? isOwners) return await signsIn(w, x, ctx);
+      if (typeof whose.account === 'string') return await signsIn(w, x, whose.account, ctx);
       desk.now(w, { is: 'looking' });
       const tab = await takesTab(w, 'public', ctx);
       w.tab = tab;
       const b = browser();
-      const page = await b.visit(tab, `${x.source.origin}/`, { signal: ctx.signal });
+      const page = await b.visit(tab, `${s.origin}/`, { signal: ctx.signal });
       if (page.refusal !== undefined || page.challenge !== undefined) return await shown(w, tab, page, ctx);
-      if ((await b.form(b.tabs.view(tab))).signIn === 'form') return await signsIn(w, x, ctx);
+      if ((await b.form(b.tabs.view(tab))).signIn === 'form') {
+        if (signIn !== undefined)
+          throw ended(w, 'sign_in', `It shows nothing to whoever is not signed in. ${whose.note ?? ''}`.trim());
+        desk.end(w, 'sign_in');
+        throw new XinuError(
+          'needs_sign_in',
+          `${s.label} shows a sign-in and nothing else. Unless the owner said not to sign in, open it once more with signIn: true`,
+        );
+      }
       // Reading its form was a look of its own, and only the last one can be acted on.
-      const note = isOwners
-        ? 'These are the prices for everyone and not those of the owner: say so.'
-        : undefined;
-      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, note);
+      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, whose.note);
     } catch (e) {
       if (w.waits === undefined && desk.of(runId).includes(w)) {
         const isWall = e instanceof XinuError && e.code === 'challenge' && w.tab !== null;
@@ -601,8 +709,8 @@ export function lookupTool(p: LookupParts): Tool {
       }),
     );
     p.store().tx((t) => {
-      if (n === 1) dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id, kind });
       putOffers(t, p.blobs(), offers, seenAt);
+      if (n === 1) dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id, kind, but: offers });
       desk.note(t, ctx.runId, x.source, { used: w.used });
     });
     if (more) desk.draw(ctx.runId);
@@ -650,9 +758,9 @@ export function lookupTool(p: LookupParts): Tool {
             signIn: {
               type: 'boolean',
               description:
-                'False only when the owner wants the prices for everyone at a place where they sign in',
+                'True when the words of the owner say that they sign in there or want what their own account gets. False when they say not to sign in. Left out when they say neither',
             },
-            again: { type: 'boolean' },
+            again: { type: 'boolean', description: 'They want it looked up anew, also what was read already' },
           },
           ['source'],
         ),
@@ -751,17 +859,13 @@ export function lookupTool(p: LookupParts): Tool {
       return fn(args as never, ctx);
     },
     async resume(_op, args, ctx, end: WaitEnd) {
-      const w = held.get(end.stepId);
-      held.delete(end.stepId);
-      const { source: name } = args as OpenArgs;
-      const x = at(ctx, name);
-      if (w === undefined || !desk.of(ctx.runId).includes(w)) return open({ source: name }, ctx);
+      const asked = args as OpenArgs;
+      const x = at(ctx, asked.source);
+      const w = desk.find(ctx.runId, x.source.id);
+      // A restart of the daemon has lost the page.
+      if (w?.waits === undefined) return open(asked, ctx);
       try {
-        const b = browser();
-        // The card stays for the owner. The run ends without this place.
-        if (end.by === 'expired' && w.tab !== null && b.challenges.isWaiting(w.tab.id))
-          throw ended(w, w.waits?.needs === 'challenge' ? 'blocked' : 'sign_in', 'The owner was not there.');
-        return await goesOn(w, x, ctx);
+        return await afterWait(w, ctx, end.by);
       } catch (e) {
         if (!(e instanceof XinuError)) throw e;
         return { ...result(NONE, { source: x.source.label, code: e.code, note: e.message }), isError: true };

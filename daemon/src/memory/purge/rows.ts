@@ -153,13 +153,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM task_offers WHERE run_id IN ${READ_BY}`,
     remove: 'DELETE FROM task_offers WHERE id = :key',
   },
-  // Which sites were looked at, and when. A row serves every run, so it goes with each that worked in its time.
+  // Which sites a run looked at, and when.
   {
     ...{ name: 'site_pace.origin', table: 'site_pace', kind: 'log', ids: 'spc:', key: 'x.rowid' },
     ...{ at: 'x.last_at', shows: 'x.origin', title: "'A site that was looked at'" },
-    goes: `SELECT 'spc:' || p.rowid AS ref FROM site_pace p WHERE EXISTS (
-             SELECT 1 FROM task_runs k JOIN runs r ON r.id = k.run_id WHERE k.run_id IN ${READ_BY}
-               AND p.last_at >= r.created_at AND p.created_at <= ifnull(r.ended_at, p.created_at))`,
+    goes: `SELECT 'spc:' || rowid AS ref FROM site_pace WHERE run_id IN ${RUNS}`,
     remove: 'DELETE FROM site_pace WHERE rowid = :key',
   },
   // What was asked for and is not built. No word of the owner is in it, and it goes with what was said there.

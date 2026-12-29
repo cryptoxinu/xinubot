@@ -159,7 +159,11 @@ test('account.no_vault: without the vault nothing is typed that nobody could fin
   };
   await signsForm(d, talk);
   await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'running'").length === 0);
-  assert.deepEqual(typed.filter((ref) => ref !== 'e1'), [], 'no key was pressed in a field for a password');
+  assert.deepEqual(
+    typed.filter((ref) => ref !== 'e1'),
+    [],
+    'no key was pressed in a field for a password',
+  );
   assert.deepEqual(forms.sent, []);
   assert.deepEqual(d.rows('SELECT 1 FROM vault_items'), []);
   assert.notEqual(formState(d, id), 'accepted');

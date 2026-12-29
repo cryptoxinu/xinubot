@@ -20,12 +20,18 @@ export function moneyIn(text: string): Money | null {
   return one === undefined ? null : { amount: one.value, currency: m.unit };
 }
 const POINTS =
-  /(?<![\p{L}\p{N}.,])(\d{1,3}(?:[.,\s'’]\d{3})+|\d+)\s*(?:points?|pts|miles|punkte|meilen|puntos|millas|avios)(?!\p{L})/giu;
+  /(?<![\p{L}\p{N}.,])(\d{1,3}(?:[.,\s'’]\d{3})+|\d+)\s*(points?|pts|miles|punkte|meilen|puntos|millas|avios)(?!\p{L})/giu;
 /** "42,000 points". Null: none, or more than one. */
 export function pointsIn(text: string): number | null {
   const all = [...text.matchAll(POINTS)].map((m) => Number((m[1] ?? '').replace(/\D/g, '')));
   const [one] = all;
   return one === undefined || all.length > 1 ? null : one;
+}
+/** What the points of one programme are called, in one spelling. A place can have two of them, such as points and miles. */
+export type PointsUnit = 'points' | 'miles' | 'avios';
+export function unitIn(text: string): PointsUnit {
+  const word = [...text.matchAll(POINTS)][0]?.[2]?.toLowerCase() ?? '';
+  return word === 'avios' ? 'avios' : ['miles', 'meilen', 'millas'].includes(word) ? 'miles' : 'points';
 }
 
 /** What a text says beside its points: "+ 96 EUR" of "42,000 points + 96 EUR". Null: nothing that could be money. */
@@ -74,4 +80,4 @@ export const shownMoney = ({ amount, currency }: Money): string => {
   const [whole = '0', part = ''] = decimal(minor(amount)).split('.');
   return `${grouped(whole)}${part === '' ? '' : `.${part}`} ${currency}`;
 };
-export const shownPoints = (n: number): string => `${grouped(String(n))} points`;
+export const shownPoints = (n: number, unit: PointsUnit): string => `${grouped(String(n))} ${unit}`;

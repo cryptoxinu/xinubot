@@ -1728,14 +1728,15 @@
       "columns": {
         "person": { "type": "text", "mark": "metadata" },
         "origin": { "type": "text", "mark": "content" },
+        "run_id": { "type": "text", "mark": "metadata" },
         "last_at": { "type": "integer", "mark": "metadata" },
         "day": { "type": "text", "mark": "metadata" },
         "count": { "type": "integer", "mark": "metadata" },
-        "in_work": { "type": "text", "optional": true, "mark": "metadata" },
+        "in_work": { "type": "flag", "mark": "metadata" },
         "refusals": { "type": "json", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["person", "origin"]
+      "primaryKey": ["person", "origin", "run_id"]
     },
     "run_legs": {
       "columns": {

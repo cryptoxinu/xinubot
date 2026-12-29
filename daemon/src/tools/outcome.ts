@@ -271,8 +271,11 @@ export function withoutWait(out: Outcome): Outcome {
 }
 
 /** What the engine knows a wait by. */
-export const refOf = (stepId: string, w: ToolWait): string =>
-  w.needs === 'draft_review' ? w.draftId : ((w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
+export function refOf(stepId: string, w: ToolWait): string {
+  if (w.needs === 'draft_review') return w.draftId;
+  if ('cards' in w && w.cards !== undefined) return w.cards.join(' ');
+  return ('accountId' in w ? w.accountId : undefined) ?? stepId;
+}
 
 export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, isError: r.isError, origin: r.origin, labels: r.labels },
