@@ -16,6 +16,7 @@ import {
   signature,
 } from '../../policy/index.ts';
 import { nameOfBot } from '../../policy/registries.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -95,7 +96,7 @@ export function mailModule(o: {
     name: 'mail',
     core: false,
     requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', 'protection'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
