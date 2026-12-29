@@ -37,8 +37,9 @@ test('an update lets the run that is at work say its last word, and then it paus
   assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
 });
 
-test('a run that does not end is stopped after two minutes, and what the owner wrote stays', async (t) => {
-  const u = await updating(t, [inTwoHalves('The first ', 'and the last word.')], {
+test('a long run parks across installation and the same run finishes once', async (t) => {
+  const turns = [inTwoHalves('The first ', 'and the last word.')];
+  const u = await updating(t, turns, {
     modelClock: new FakeClock(),
   });
   const { d } = u;
@@ -48,10 +49,18 @@ test('a run that does not end is stopped after two minutes, and what the owner w
   await until('verified', () => u.asked.includes('verify'));
   d.later(121_000);
   await u.asksToInstall();
-  assert.equal(await d.settled(runId as string), 'cancelled');
+  assert.deepEqual(
+    d
+      .rows('SELECT state, lease_owner FROM runs WHERE id = ?', runId as string)
+      .map((r) => [r['state'], r['lease_owner']]),
+    [['running', 'parked']],
+  );
+  turns.splice(0, turns.length, says('I finished the job.'));
   const n = await u.asNew();
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '0');
+  assert.equal(await n.settled(runId as string), 'succeeded');
+  assert.equal(n.script.seen.length, 1);
   assert.match(String(n.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']), /Say it\./);
 });
 
@@ -364,3 +373,24 @@ test('R-542: after a way back only the owner lets the bots go on, and no later u
   await resumed(n);
   assert.equal(metaOf(n, 'paused'), '0');
 });
+
+for (const [status, after, install] of [
+  [404, 1, false],
+  [401, 1, false],
+  [503, 1, true],
+  [503, 120_000, false],
+] as const)
+  test(`the last proof answers ${status} after ${after}ms`, async (t) => {
+    const u = await updating(t, []);
+    t.after(() => watchFaults(null));
+    watchFaults((at) => {
+      if (at !== 'after_update_copied') return;
+      u.shelf.proofStatus(u.entry.version, status);
+      u.d.later(after);
+    });
+    await u.sign();
+    if (install) return u.asksToInstall();
+    await until('the old build continues', () => u.state() === 'refused' && metaOf(u.d, 'paused') === '0');
+    assert.equal((await u.status()).state?.reason, status === 404 ? 'withdrawn' : 'not_reached');
+    assert.ok(!u.asked.some((a) => a.startsWith('install')));
+  });

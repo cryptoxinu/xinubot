@@ -12,7 +12,7 @@ import { endAccounts, hasEnded } from './ending.ts';
 import type { HostedClosed, HostedSeen, HostLevel, Installation, Joined, NoticeState } from './index.ts';
 import { BUSY, FOR_PARTS, HeavyTurns, isWorse, readLevel } from './level.ts';
 import { type Here, NOTICE, beforeNotice, noticeIn } from './notice.ts';
-import { readyIn } from './ready.ts';
+import { checkedReady, readyIn } from './ready.ts';
 import { readRecord } from './record.ts';
 import { carriedIn } from './relay.ts';
 import { retireIn } from './retire.ts';
@@ -173,9 +173,9 @@ export class InstallationService implements Installation {
   async #look(): Promise<void> {
     if (this.#isOver) return;
     await this.#readLevel();
-    await this.#readActs();
+    const placing = await this.#readActs();
     if (this.#isLeaving) this.#end();
-    await this.report();
+    await this.report(placing);
   }
 
   async #readLevel(): Promise<void> {
@@ -198,26 +198,32 @@ export class InstallationService implements Installation {
     if (connections !== null) this.#h.store.tx((t) => endAccounts(t, connections));
   }
 
-  async #readActs(): Promise<void> {
+  async #readActs(): Promise<boolean> {
     const { store, clock } = this.#h;
     // The last one once more: after a start it says whether this is being removed.
     const after = Math.max(0, store.readTx((r) => actsSeen(r)) - 1);
     const { acts } = await this.#h.port('helper').call('system.operator_acts', { after });
     this.#isLeaving = acts.at(-1)?.kind === 'removing';
-    if (acts.length === 0) return;
+    if (acts.length === 0) return false;
     store.tx((t) => {
       const tells = this.notice(t) === 'signed';
       const count = noteActs(t, acts, { audit: this.#h.port('audit'), tells, now: clock.now() });
       if (count > 0) this.changed(t);
     });
+    const last = acts.at(-1);
+    return last?.kind === 'placed' && last.appliedAt === undefined && clock.now() - last.askedAt < 5 * 60_000;
   }
 
   /** Only what changed goes there. Xinu Host writes the file again by itself. */
-  async report(): Promise<void> {
+  async report(placing = false): Promise<void> {
     if (!this.hosted()) return;
     const report = this.#h.store.tx((t) => this.#report(t));
     const text = JSON.stringify(report);
-    if (text === this.#lastReport) return;
+    if (text === this.#lastReport && (!placing || report.ready === undefined)) return;
+    if (report.ready !== undefined && !(await checkedReady(this.#h, report.ready))) {
+      this.#h.store.tx((t) => this.changed(t));
+      return this.report();
+    }
     await this.#h.port('helper').call('system.installation_report', report);
     this.#lastReport = text;
   }
@@ -230,7 +236,7 @@ export class InstallationService implements Installation {
       ...{ installId: installIdIn(t, this.#h.clock.now()), daemonKeyHash: this.#here.daemonKeyHash },
       ...{ fresh: isFresh(t), actsWritten: actsSeen(t) },
       ...(carried === null ? {} : { carriedAt: carried.at }),
-      ...(ready?.state === 'ready' ? { ready: ready.digest } : {}),
+      ...(ready?.state === 'ready' && retire === null ? { ready: ready.digest } : {}),
       ...(retire === null ? {} : { retire }),
       ...(from === null ? {} : { restoredFrom: from }),
       ...(this.#isLeaving && hasEnded(t) ? { ended: true } : {}),

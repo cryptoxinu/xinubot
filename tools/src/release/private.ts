@@ -87,7 +87,7 @@ function indexOf(value: string): Index {
     !Array.isArray(index.withdrawn) ||
     !index.withdrawn.every((v) => Object.hasOwn(index.lists, v)) ||
     (index.current === undefined
-      ? entries.length !== 0
+      ? entries.length !== 0 && index.withdrawn.length === 0
       : !Object.hasOwn(index.lists, index.current) || index.withdrawn.includes(index.current))
   )
     throw new Error('The private release list cannot be read');
@@ -155,8 +155,8 @@ export class PrivateFeed {
     this.#private();
     return this.#write('/git/blobs', { encoding: 'base64', content: bytes.toString('base64') });
   }
-  #commit(base: Base, index: Index, version: string, files: FileEntry[]): void {
-    const list = index.lists[version];
+  #commit(base: Base, index: Index, version: string | undefined, files: FileEntry[]): void {
+    const list = version === undefined ? this.#blob(Buffer.from('null')) : index.lists[version];
     if (!list) throw new Error('No earlier version is available');
     const tree = this.#write('/git/trees', {
       base_tree: base.tree,
@@ -166,25 +166,30 @@ export class PrivateFeed {
         file(LIST, list),
       ],
     });
-    const sha = this.#write('/git/commits', { tree, parents: [base.head], message: `Offer ${version}` });
+    const sha = this.#write('/git/commits', {
+      tree,
+      parents: [base.head],
+      message: version === undefined ? 'Withdraw the last offer' : `Offer ${version}`,
+    });
     this.#private();
     this.#api('/git/refs/heads/main', { sha, force: false }, 'PATCH');
     const seen = this.#read(LIST, 'main');
     if (
       seen !== this.#read(LIST, sha) ||
-      readRelease(seen).version !== version ||
+      (version === undefined ? seen !== 'null' : readRelease(seen).version !== version) ||
       this.read().current !== version
     )
       throw new Error('The private offer could not be confirmed. Check pnpm release state.');
   }
-  withdraw(version: string, previous: string): void {
+  withdraw(version: string, previous: string | undefined): void {
     const base = this.#base();
     const { index } = base;
     if (
       index.current !== version ||
-      !Object.hasOwn(index.lists, previous) ||
-      index.withdrawn.includes(previous) ||
-      byVersion(previous, version) <= 0
+      (previous !== undefined &&
+        (!Object.hasOwn(index.lists, previous) ||
+          index.withdrawn.includes(previous) ||
+          byVersion(previous, version) <= 0))
     )
       throw new Error('The releases have changed. Look again with pnpm release state');
     this.#commit(base, { ...index, withdrawn: [...index.withdrawn, version] }, previous, [

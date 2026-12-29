@@ -151,16 +151,12 @@ export function goBack({ repo, remote }: Desk, version: string): Said {
       isRefused: true,
     };
   const before = previous(repo, remote, version);
+  remote.withdraw(version, before);
   if (before === undefined)
     return {
-      says: [
-        'withdrawal' in facts
-          ? `No earlier proven version remains to offer. The withdrawal of ${version} is incomplete.`
-          : `No earlier proven version remains to offer. Repair ${version}: pnpm release repair`,
-      ],
-      isRefused: true,
+      says: [`No further Mac is offered ${version}. No version is offered until the next approval.`],
+      isRefused: false,
     };
-  remote.withdraw(version, before);
   return {
     says: [
       `No further Mac is offered ${version}. ${before} is offered again.`,

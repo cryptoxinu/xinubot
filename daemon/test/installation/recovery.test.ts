@@ -8,6 +8,7 @@ import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { readyIn } from '../../src/installation/ready.ts';
 import { claims, proves, signNotice, signs } from '../support/hosted.ts';
 import { until } from '../support/model-lab.ts';
+import { hostedOffer } from '../support/updating.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -15,12 +16,13 @@ const HOST = 'Robin';
 const answer = { events: [{ text: 'It is noted.' }, { stop: 'end' as const }] };
 
 /** A hosted bot whose person has a recovery key, and a place for the sets that the operator gave. */
-async function lived(t: TestContext) {
+async function lived(t: TestContext, opts: Parameters<typeof wholeDaemon>[2] = {}) {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = randomBytes(32);
   const bundle = await deriveBundle(key);
   const d = await wholeDaemon(t, [answer, answer], {
+    ...opts,
     ...{ hosted: { operatorName: HOST }, backup: { root: disk, key: JSON.stringify(bundle) } },
   });
   return { d, disk, key, bundle };
@@ -162,9 +164,9 @@ test('copy.carried, retire.signed: the sealed files go to the phone one by one, 
 });
 
 test('ready.after_signature: a build is named ready only when Xinu Host agreed and the backup is made', async (t) => {
-  const { d, bundle } = await lived(t);
-  const digest = 'a'.repeat(64);
-  const release = { kind: 'release' as const, version: '9.9.9', commit: 'b'.repeat(40), digest };
+  const { options, offer, release, shelf } = await hostedOffer(t);
+  const { d, bundle } = await lived(t, options);
+  const { digest } = release;
   const sign = (): Promise<JsonObject> =>
     d.phone.change('POST', '/installation/ready', { authority: signs(d.phone, release) });
   const state = async (): Promise<string | undefined> => (await view(d)).ready?.state;
@@ -172,6 +174,14 @@ test('ready.after_signature: a build is named ready only when Xinu Host agreed a
     await until('ready or not', () => d.host.store.readTx((r) => readyIn(r)?.state) !== 'saving', 120_000);
   };
 
+  await assert.rejects(sign(), { code: 'approval_mismatch' });
+  await offer(d);
+  await assert.rejects(
+    d.phone.change('POST', '/installation/ready', {
+      authority: signs(d.phone, { ...release, commit: 'b'.repeat(40) }),
+    }),
+    { code: 'approval_mismatch' },
+  );
   // There is no place for a backup yet.
   assert.equal(((await sign())['ready'] as JsonObject)['state'], 'saving');
   await ended();
@@ -187,6 +197,12 @@ test('ready.after_signature: a build is named ready only when Xinu Host agreed a
   assert.equal(d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '0', 'the bot goes on');
   assert.ok(d.mac.calls.some((c) => c.method === 'system.update.agree'));
 
+  shelf.proofStatus(release.version, 404);
+  d.mac.operatorActs = [{ kind: 'placed', n: 1, askedAt: d.host.clock.now() }];
+  await d.mac.call('daemon.installation_changed', {});
+  await until('stale placement refused', () => d.mac.report?.ready === undefined);
+  assert.deepEqual([await state(), d.mac.report?.ready], ['failed', undefined]);
+  assert.equal((await view(d)).ready?.reason, 'withdrawn');
   // Of a build that Xinu Host has not checked, nothing is ready.
   d.mac.agrees = false;
   await sign();

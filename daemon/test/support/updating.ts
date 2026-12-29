@@ -159,3 +159,29 @@ export function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
   // The chance of the test begins anew with each daemon, and this one knows what the phone has signed with before.
   for (let i = 0; i < 200; i += 1) n.phone.nonce();
 }
+
+/** The same private feed for an operator-managed host without a local placer. */
+export async function hostedOffer(t: TestContext) {
+  const shelf = await Shelf.open(t);
+  const { entry } = shelf.put('9.9.9');
+  const { version, commit, sha256: digest } = entry;
+  const options = {
+    web: { net: shelf.web.net, ca: shelf.web.ca },
+    update: {
+      version: '0.0.0',
+      proves: provesWith(shelf.pub),
+      fixtures: {
+        'system.update.state': { state: 'none', updater: false, repository: REPOSITORY },
+      },
+    },
+  };
+  return {
+    options,
+    shelf,
+    release: { kind: 'release' as const, version, commit, digest },
+    async offer(d: WholeDaemon) {
+      shelf.enable(d.root);
+      await d.host.port('updates').look(true);
+    },
+  };
+}

@@ -132,6 +132,7 @@ export async function checkBuild(o: AskedOfBuild): Promise<[Line, Line, Line]> {
   let entry: ReleaseEntry | undefined;
   const list = await lineOf('release.json is of this tag and commit', async () => {
     const r = await releases.newest(o.repository, new AbortController().signal, true);
+    if (r === null) return 'there is no offer';
     if (`${TAG}${r.version}` !== o.tag) return `it names version ${r.version}`;
     if (r.commit !== o.commit) return 'it names another commit';
     entry = r;

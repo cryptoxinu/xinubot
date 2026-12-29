@@ -52,7 +52,7 @@ export interface Remote {
   /** Puts what a run has left under this name into the folder. */
   take(run: number, name: string, folder: string): void;
   /** Marks the current release before offering the one before it. Safe to retry after either step. */
-  withdraw(version: string, previous: string): void;
+  withdraw(version: string, previous: string | undefined): void;
   /** Marks the draft of this tag as one that is never offered. It deletes nothing, and refuses what is public. */
   end(tag: string): void;
 }
@@ -262,7 +262,7 @@ export class GitHubRemote implements Remote {
       );
     this.#gh(['run', 'download', String(run), '--repo', this.#repository, '--name', name, '--dir', folder]);
   }
-  withdraw(version: string, previous: string): void {
+  withdraw(version: string, previous: string | undefined): void {
     this.#feed.withdraw(version, previous);
   }
   end(tag: string): void {

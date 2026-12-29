@@ -489,8 +489,17 @@ test('release.draft: going back offers the version before, and deletes nothing',
   l.lands({ 'releases/next/table.md': NOTE });
   await release(l, '0.1.0');
   const first = goBack(l.desk, '0.1.0');
-  assert.equal(first.isRefused, true);
-  hears(first, /No earlier proven version remains/);
+  assert.equal(first.isRefused, false);
+  hears(first, /No version is offered/);
+  assert.equal(l.remote.offered(), undefined);
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  hears(await go(l.desk), /^Release 0\.2\.0 begins\.$/);
+});
+
+test('release.withdraw: the version before returns when there is one', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
   l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   assert.equal(goBack(l.desk, '0.1.0').isRefused, true);

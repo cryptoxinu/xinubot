@@ -147,6 +147,7 @@ export class Updates {
   #trial: { worked: number; verdict: 'open' | 'good' | 'failed'; why?: string } | null = null;
   /** The owner has signed the way back in the middle of the trial. */
   #leaves = false;
+  #canRead = false;
   /** What the data that a newer build left behind has more than the copy. It does not change any more. */
   #left: UpdateAdded | undefined;
 
@@ -178,7 +179,7 @@ export class Updates {
   }
   #ways(): UpdateStatus['ways'] {
     if (this.#seen?.updater !== true) return 'no_updater';
-    return isRepository(this.#seen.repository) ? 'ready' : 'no_source';
+    return this.#canRead && isRepository(this.#seen.repository) ? 'ready' : 'no_source';
   }
 
   status(r: Reader): UpdateStatus {
@@ -315,7 +316,7 @@ export class Updates {
   /** The owner looks at the page: what is known goes out now, and what is new comes with the next look. */
   lookSoon(): void {
     const { clock, log } = this.#h;
-    const last = this.#lookedAt ?? this.#h.store.readTx((r) => rows.checkedAt(r));
+    const last = this.#lookedAt ?? (this.#canRead ? this.#h.store.readTx((r) => rows.checkedAt(r)) : null);
     // Hosted installations also read offers. Their operator places the build after the owner agrees.
     if (
       this.#p.waits !== null ||
@@ -354,7 +355,20 @@ export class Updates {
     const seen = await this.see();
     if (seen === null || this.#p.waits !== null || !isRepository(seen.repository)) return null;
     if (!asked && this.#h.store.readTx(isPaused)) return null;
-    return this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
+    const found = await this.#p
+      .releases()
+      .newest(seen.repository, this.#stop.signal, asked)
+      .catch((error: unknown) => {
+        this.#canRead = false;
+        throw error;
+      });
+    this.#canRead = true;
+    if (found === null)
+      this.#h.store.tx((t) => {
+        rows.putChecked(t, this.#h.clock.now());
+        rows.putOffer(t, null, this.#h.clock.now());
+      });
+    return found;
   }
   #take(t: Tx, found: ReleaseEntry): void {
     const now = this.#h.clock.now();
@@ -407,6 +421,30 @@ export class Updates {
       ...{ release, folder, signal, repository: seen.repository, proves: this.#p.proves },
       ...{ releases: this.#p.releases(), helper: this.#h.port('helper') },
     });
+  }
+
+  /** A hosted owner signs the same offer. Only the operator has a placer. */
+  forOperator(t: Tx, body: Release): void {
+    this.#free(t);
+    if (body.tonight === true || restoreToRead(t) !== undefined) throw other();
+    const offer = this.offered(t, body.version);
+    if (offer.commit !== body.commit || offer.sha256 !== body.digest) throw other();
+  }
+
+  async confirmForOperator(
+    expected: { version: string; digest: string; commit?: string },
+    copied: boolean,
+  ): Promise<void> {
+    const r = this.#h.store.readTx((t) => this.offered(t, expected.version));
+    if (r.commit !== expected.commit || r.sha256 !== expected.digest) throw other();
+    const seen = await this.see();
+    if (seen === null || !isRepository(seen.repository)) throw because('not_reached');
+    await this.#prove(seen.repository, r);
+    if (copied) {
+      const snapshot = snapshotNote(this.#p.root);
+      if (snapshot?.version !== this.#p.version() || this.#h.clock.now() - snapshot.at >= KEPT_MS)
+        throw because('no_copy');
+    }
   }
 
   // -- An update
@@ -547,7 +585,7 @@ export class Updates {
   /** `night`: Xinu Host has the word of the owner already, and the change waits until all is quiet. */
   async #update(r: ReleaseEntry, authority: OwnerSigned | null, night: Night | null = null): Promise<void> {
     const { files } = this;
-    const { root, database, releases, proves, version } = this.#p;
+    const { root, database, releases, version } = this.#p;
     const signal = this.#stop.signal;
     const helper = this.#h.port('helper');
     const health = this.#h.port('hostStatus').health();
@@ -576,9 +614,8 @@ export class Updates {
       FAULT: await faultAt('before_update_fetched');
       await releases().image(seen.repository, r, files.image(r.sha256), signal);
       FAULT: await faultAt('after_update_fetched');
-      const { commit, sha256: digest } = r;
-      const proof = await releases().proof(seen.repository, r, signal);
-      proves(proof, claimOf({ repository: seen.repository, version: r.version, commit, digest }));
+      await this.#prove(seen.repository, r);
+      const checked = this.#h.clock.elapsed();
       otherwise = 'not_placed';
       FAULT: await faultAt('before_update_verified');
       await helper.call('system.update.verify', { digest: r.sha256 });
@@ -601,6 +638,10 @@ export class Updates {
       stillNight(night, this.#h.clock.now());
       this.#h.store.tx((t) => this.#say(t, { state: 'installing', version: r.version }));
       files.write({ ...j, step: 'installing' });
+      otherwise = 'not_reached';
+      await this.#prove(seen.repository, r, checked);
+      stillNight(night, this.#h.clock.now());
+      otherwise = 'not_placed';
       FAULT: await faultAt('before_update_asked');
       await helper.call('system.update.install', { digest: r.sha256 });
       FAULT: await faultAt('after_update_asked');
@@ -612,6 +653,28 @@ export class Updates {
         return this.#endOf(whyOf(e, otherwise), r.version, night);
     }
     await this.#follow({ ...j, step: 'installing' }, HANDOVER_MS);
+  }
+
+  /** Only a timeout can use this process's proof from the same attempt. Two minutes covers a short
+   * handover and one failed read, never a long backup, a night's wait or an explicit refusal. */
+  async #prove(repository: string, r: ReleaseEntry, checked?: number): Promise<void> {
+    const { version, commit, sha256: digest } = r;
+    let proof: string;
+    try {
+      proof = await this.#p.releases().proof(repository, r, this.#stop.signal);
+    } catch (e) {
+      const age = checked === undefined ? Infinity : this.#h.clock.elapsed() - checked;
+      if (
+        e instanceof XinuError &&
+        e.code === 'timeout' &&
+        age >= 0 &&
+        age < 2 * MINUTE &&
+        !this.#stop.signal.aborted
+      )
+        return;
+      throw e;
+    }
+    this.#p.proves(proof, claimOf({ repository, version, commit, digest }));
   }
 
   /** A line that is down may be up again before the night is over. What has come whole by then stays for that. */
@@ -640,7 +703,7 @@ export class Updates {
   /** Nothing is under way any more: what runs has ended, and what went out has its answer or is known to have none. */
   async #still(): Promise<void> {
     const { clock } = this.#h;
-    // The pause cancels a run. One that is almost done may say its last word first.
+    // Give short runs time to finish. The restart barrier parks the rest.
     await this.#none("SELECT count(*) AS n FROM runs WHERE state = 'running'", LAST_WORD_MS);
     FAULT: await faultAt('before_update_paused');
     await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
@@ -789,6 +852,7 @@ export class Updates {
     if (isByHand) this.files.keep(null);
     keepSnapshotOf(this.#p.root, this.files.kept()?.from);
     this.#h.store.tx((t) => {
+      if (why === 'withdrawn') rows.putOffer(t, null, this.#h.clock.now());
       if (isByHand) rows.putKept(t, null, this.#h.clock.now());
       this.#say(t, { state: 'refused', version, reason: why });
       this.#audit(t, { what: 'refused', version, reason: why });

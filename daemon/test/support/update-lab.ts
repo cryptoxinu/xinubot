@@ -126,6 +126,12 @@ export class Shelf {
           : { status: 401 },
       );
   }
+  proofStatus(version: string, status: number): void {
+    this.web.set(
+      `api.github.com/repos/${REPOSITORY}-updates/contents/mac-v${version}/Xinu-Host.dmg.sigstore.json?ref=main`,
+      { status },
+    );
+  }
   enable(root: string): void {
     mkdirSync(join(root, 'run'), { recursive: true, mode: 0o700 });
     writeFileSync(join(root, 'run', 'update-reader'), 'fixture_reader_only', { mode: 0o600 });

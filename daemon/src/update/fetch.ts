@@ -49,7 +49,7 @@ export async function readerIn(root: string): Promise<string> {
 
 export interface Releases {
   /** The newest one. One reader per installation. `asked`: the owner has the page open. */
-  newest(repository: string, signal: AbortSignal, asked: boolean): Promise<ReleaseEntry>;
+  newest(repository: string, signal: AbortSignal, asked: boolean): Promise<ReleaseEntry | null>;
   proof(repository: string, r: ReleaseEntry, signal: AbortSignal): Promise<string>;
   /** Writes the image to `to`, whole and with the digest of the release, or not at all. One that is there is not asked for. */
   image(repository: string, r: ReleaseEntry, to: string, signal: AbortSignal): Promise<void>;
@@ -85,19 +85,20 @@ export function releasesOver(
       ...(o.into === undefined ? {} : { into: o.into }),
       wants: (status) => status === 200,
     });
+    if ([502, 503, 504].includes(got.status))
+      throw new XinuError('timeout', 'The update service is temporarily unavailable.');
+    if (got.status === 404 && file.endsWith(PROOF)) throw because('withdrawn');
     if (got.status !== 200) throw because(got.status === 404 ? 'no_release' : 'not_reached');
     return got.body;
   };
   const text = (b: Buffer): string => b.toString('utf8');
   return {
-    newest: async (repository, signal, asked) =>
-      readRelease(
-        text(
-          await get(repository, MANIFEST, {
-            ...{ signal, totalMs: TEXT_MS, maxBytes: MOST_TEXT, signed: asked },
-          }),
-        ),
-      ),
+    newest: async (repository, signal, asked) => {
+      const contents = text(
+        await get(repository, MANIFEST, { signal, totalMs: TEXT_MS, maxBytes: MOST_TEXT, signed: asked }),
+      );
+      return contents === 'null' ? null : readRelease(contents);
+    },
     proof: async (repository, r, signal) =>
       text(
         await get(repository, `mac-v${r.version}/${PROOF}`, {

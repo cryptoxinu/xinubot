@@ -154,6 +154,7 @@ test('a fresh reader sees complete private offers, no partial upload and a durab
   );
   const signal = new AbortController().signal;
   const r = await reader.newest(repo, signal, false);
+  assert.ok(r);
   assert.equal(r.version, '1.2.0');
   assert.equal(await reader.proof(repo, r, signal), 'proof');
   const to = join(scratchDir(t), IMAGE);
@@ -164,7 +165,13 @@ test('a fresh reader sees complete private offers, no partial upload and a durab
   h.options.changed = false;
   h.remote().withdraw('1.2.0', '1.0.0');
   await assert.rejects(reader.proof(repo, r, signal));
-  assert.equal((await reader.newest(repo, signal, true)).version, '1.0.0');
+  const earlier = await reader.newest(repo, signal, true);
+  assert.ok(earlier);
+  assert.equal(earlier.version, '1.0.0');
+  h.remote().withdraw('1.0.0', undefined);
+  assert.equal(h.remote().offered(), undefined);
+  assert.equal(await reader.newest(repo, signal, true), null);
+  await assert.rejects(reader.proof(repo, earlier, signal));
   assert.ok(
     h
       .remote()
@@ -253,6 +260,7 @@ test('a split image takes the last short part and checks the digest across both 
   );
   const signal = new AbortController().signal;
   const r = await reader.newest(repo, signal, true);
+  assert.ok(r);
   const to = join(scratchDir(t), IMAGE);
   await reader.image(repo, { ...r, size: bytes.length, sha256: hash(bytes) }, to, signal);
   assert.deepEqual(
