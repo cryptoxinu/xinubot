@@ -143,13 +143,15 @@ async function confirmationOf(
   // Without a shop the owner has had its words forgotten.
   if (mail === null || bought.shop === '') return null;
   const orders = new Set<string>();
-  for (const a of mail.accounts(space)) {
-    const found = await inMailbox(p, mail, a, bought).catch((e: unknown) => {
-      p.log().error('checkout.lookup', e);
-      return null;
-    });
-    if (found === null) return false;
-    for (const ref of found) orders.add(ref);
+  try {
+    for (const a of mail.accounts(space)) {
+      const found = await inMailbox(p, mail, a, bought);
+      if (found === null) return null;
+      for (const ref of found) orders.add(ref);
+    }
+  } catch (e) {
+    p.log().error('checkout.lookup', e);
+    return null;
   }
   const [order] = orders;
   if (order === undefined) return null;

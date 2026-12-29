@@ -13,7 +13,7 @@ import { type CardField, type CardPart, type NoFields, cardFields, valueFor } fr
 import { currencyCodes } from './money.ts';
 import { ordersOf, ticked } from './buttons.ts';
 import { accountLink, ordersLink } from './orders.ts';
-import { type Said, isDeclined, isPlaced, ordersStill, saidOf } from './said.ts';
+import { type Said, isBankCheck, isDeclined, isPlaced, ordersStill, saidOf } from './said.ts';
 
 /** The last page of a shop, as it is now. */
 export interface Reading {
@@ -313,10 +313,16 @@ class Payment {
         this.#o.sending();
         this.#isPressed = true;
       };
+      let askedBank = false;
       try {
         await page.act(snapshotId, { kind: 'click', ref: button.ref }, [], again, {
           to: this.#destinations,
           sends: true,
+          bankCheck: (body) => {
+            if (askedBank || !this.#isPressed || this.#o.signal.aborted || !isBankCheck(body)) return false;
+            askedBank = true;
+            return true;
+          },
           signal: this.#o.signal,
         });
       } catch (e) {

@@ -70,7 +70,7 @@ export function checkoutModule(o: CheckoutOptions = {}): DaemonModule {
         if (a.state === 'unconfirmed' && purchaseOf(t, a.id)?.state === 'sent')
           move(t, a.id, 'unknown', clock.now());
         if (a.state === 'failed' && !move(t, a.id, 'released', clock.now()))
-          move(t, a.id, 'unknown', clock.now());
+          move(t, a.id, a.stateReason === 'owner' ? 'failed' : 'unknown', clock.now());
       });
     },
     work(h) {

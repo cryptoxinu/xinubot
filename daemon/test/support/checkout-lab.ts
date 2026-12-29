@@ -94,12 +94,13 @@ export interface PayLab extends UseLab {
 /** The whole daemon with a vault, and a shop in its browser. */
 export async function payLab(
   t: TestContext,
-  turns: Turn[],
-  o: { isOpen?: boolean; vaultOpen?: boolean; shop?: PlayedShop; again?: UseLab } = {},
+  turns: Parameters<typeof useLab>[1],
+  o: { background?: boolean; isOpen?: boolean; vaultOpen?: boolean; shop?: PlayedShop; again?: UseLab } = {},
 ): Promise<PayLab> {
   const shop = o.shop ?? new PlayedShop();
   const x = await useLab(t, turns, {
     isOpen: o.vaultOpen ?? true,
+    background: o.background ?? false,
     checkout: { isOpen: o.isOpen ?? true, till: shop },
     ...(o.again === undefined ? {} : { again: o.again }),
   });

@@ -164,6 +164,8 @@ export type Reached = 'named by the owner' | 'used before' | 'new';
 export interface Payment {
   /** For checkout, every item ordered at the saved site. For other payments, either the payee or what is paid for. */
   names: string[];
+  /** At checkout, the count beside each item, in the same order. */
+  quantities?: number[];
   /** Everything together, in the smallest unit of the currency. */
   minor: number;
   /** ISO 4217. */

@@ -48,89 +48,102 @@ async function formLab(t: TestContext, turns: (at: At) => (Turn | (() => Turn))[
     },
   });
   at.item = (chip as { item: string }).item;
-  const ask = async (
-    thread: string,
-    text = 'Fill in the attached form from my saved document.',
-  ): Promise<string> => sends(x.d.phone, thread, text, 'form.pdf', form);
+  const ask = async (thread: string, text: string): Promise<string> =>
+    sends(x.d.phone, thread, text, 'form.pdf', form);
   return { x, channel, form, ask, item: at.item };
 }
+// Intake may hold words of the request as text. Count every file, including one with a wrong title.
 const notes = ({ d }: UseLab): Record<string, unknown>[] =>
-  d.rows("SELECT * FROM vault_items WHERE kind = 'note' ORDER BY id");
+  d.rows(`SELECT i.* FROM vault_items i JOIN vault_versions v ON v.item_id=i.id AND v.version=i.version
+    WHERE i.kind='note' AND EXISTS(SELECT 1 FROM json_each(v.fields) f WHERE f.value ->> '$.name'='file') ORDER BY i.id`);
 const into = ({ item, path }: At, at = 'name'): JsonObject => ({
   ...{ item, document: { path, into: [{ field: 'number', at }] } },
 });
 
-test('sink.document: a form is filled in in the vault, and goes out with one mail under a card that names it', async (t) => {
-  const sent: { item?: string } = {};
-  const { x, channel, ask, form } = await formLab(t, (at) => [
-    () => gives(into(at)),
-    says('It is in your vault.'),
-    () =>
-      gives({
-        ...{ item: sent.item ?? '', field: 'file' },
-        message: { to: 'nora@example.com', subject: 'The form', text: 'Here is the form.' },
-      }),
-    says('It is on its way.'),
-  ]);
-  const thread = await x.d.thread();
-  const run = await ask(thread);
-  assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
-  const card = x.card();
-  assert.match(card.summary, /write something out of your vault into a copy of .*form\.pdf/);
-  assert.match(card.payload, /number of \[vault: Passport ending 2C36\] goes to: .*name/);
-  assert.deepEqual(card.vault?.place, { kind: 'document', name: 'form.pdf' });
-  assert.deepEqual(notes(x), [], 'nothing before the yes');
-  await x.allow();
-  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
+for (const text of [
+  'Put my passport number into this form.',
+  'Fill in the attached form from my saved document.',
+]) {
+  test(
+    'sink.document: a form is filled in in the vault, and goes out with one mail under a card that names it — ' +
+      text,
+    async (t) => {
+      const sent: { item?: string } = {};
+      const { x, channel, ask, form } = await formLab(t, (at) => [
+        () => gives(into(at)),
+        says('It is in your vault.'),
+        () =>
+          gives({
+            ...{ item: sent.item ?? '', field: 'file' },
+            message: { to: 'nora@example.com', subject: 'The form', text: 'Here is the form.' },
+          }),
+        says('It is on its way.'),
+      ]);
+      const thread = await x.d.thread();
+      const run = await ask(thread, text);
+      assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
+      const card = x.card();
+      assert.match(card.summary, /write something out of your vault into a copy of .*form\.pdf/);
+      assert.match(card.payload, /number of \[vault: Passport ending 2C36\] goes to: .*name/);
+      assert.deepEqual(card.vault?.place, { kind: 'document', name: 'form.pdf' });
+      assert.deepEqual(notes(x), [], 'nothing before the yes');
+      await x.allow();
+      assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
 
-  const [note] = notes(x);
-  assert.equal(note?.['title'], 'form.pdf');
-  sent.item = String(note?.['id']);
-  assert.ok(x.heard().includes(sent.item));
-  const its = fileKeyOf((await x.owner.open(sent.item))['file'] ?? '');
-  assert.ok(its !== null);
-  const sealed = await x.d.phone.raw('GET', `/blobs/${its.blob}`);
-  const filled = openFile(its, sealed.bytes);
-  const read = async (data: Uint8Array): Promise<string | undefined> =>
-    (await PDFDocument.load(data)).getForm().getTextField('name').getText();
-  assert.equal(await read(filled), NUMBER);
-  assert.equal(await read(form), undefined, 'the file itself stays as it was');
-  assert.deepEqual(finds(NUMBER, placesOf(x)), []);
-  const [line] = x.d
-    .rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%vault_item%'")
-    .map((r) => JSON.parse(String(r['body'])) as NoticeCard);
-  assert.deepEqual(line?.opens, { place: 'vault_item', id: sent.item });
+      const [note] = notes(x);
+      assert.equal(note?.['title'], 'form.pdf');
+      sent.item = String(note?.['id']);
+      assert.ok(x.heard().includes(sent.item));
+      const its = fileKeyOf((await x.owner.open(sent.item))['file'] ?? '');
+      assert.ok(its !== null);
+      const sealed = await x.d.phone.raw('GET', `/blobs/${its.blob}`);
+      const filled = openFile(its, sealed.bytes);
+      const read = async (data: Uint8Array): Promise<string | undefined> =>
+        (await PDFDocument.load(data)).getForm().getTextField('name').getText();
+      assert.equal(await read(filled), NUMBER);
+      assert.equal(await read(form), undefined, 'the file itself stays as it was');
+      assert.deepEqual(finds(NUMBER, placesOf(x)), []);
+      const [line] = x.d
+        .rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%vault_item%'")
+        .map((r) => JSON.parse(String(r['body'])) as NoticeCard);
+      assert.deepEqual(line?.opens, { place: 'vault_item', id: sent.item });
 
-  const next = (await x.d.phone.send(thread, 'Send it to Nora.'))['runId'] as string;
-  assert.equal(await x.d.settled(next), 'needs_owner', x.d.lines.slice(-6).join(''));
-  assert.match(x.card().payload, /With the file of: \[vault: form\.pdf\]\n\nHere is the form\.$/);
-  assert.equal(channel.files.length, 0);
-  await x.allow();
-  assert.equal(await x.d.settled(next, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
-  assert.deepEqual(
-    channel.files.map((f) => [f.name, Buffer.from(f.data).equals(filled)]),
-    [['form.pdf', true]],
+      const next = (await x.d.phone.send(thread, 'Send it to Nora.'))['runId'] as string;
+      assert.equal(await x.d.settled(next), 'needs_owner', x.d.lines.slice(-6).join(''));
+      assert.match(x.card().payload, /With the file of: \[vault: form\.pdf\]\n\nHere is the form\.$/);
+      assert.equal(channel.files.length, 0);
+      await x.allow();
+      assert.equal(await x.d.settled(next, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
+      assert.deepEqual(
+        channel.files.map((f) => [f.name, Buffer.from(f.data).equals(filled)]),
+        [['form.pdf', true]],
+      );
+      assert.deepEqual(finds(NUMBER, placesOf(x)), []);
+      x.d.script.check();
+    },
   );
-  assert.deepEqual(finds(NUMBER, placesOf(x)), []);
-  x.d.script.check();
-});
 
-test('sink.document_refused: a place that is not in the file keeps nothing, and the key of a file is no text for anybody', async (t) => {
-  const { x, ask } = await formLab(t, (at) => [
-    () => gives(into(at, 'passport number')),
-    () => gives({ item: at.item, field: 'file', message: { to: 'nora@example.com', text: 'Here.' } }),
-    says('That did not work.'),
-  ]);
-  const run = await ask(await x.d.thread());
-  assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
-  await x.allow();
-  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
-  assert.deepEqual(notes(x), []);
-  const told = JSON.stringify(x.d.script.seen);
-  assert.match(told, /the file did not take it there, and nothing was kept/);
-  assert.match(told, /it has these fields: number/);
-  assert.deepEqual(finds(NUMBER, placesOf(x)), []);
-});
+  test(
+    'sink.document_refused: a place that is not in the file keeps nothing, and the key of a file is no text for anybody — ' +
+      text,
+    async (t) => {
+      const { x, ask } = await formLab(t, (at) => [
+        () => gives(into(at, 'passport number')),
+        () => gives({ item: at.item, field: 'file', message: { to: 'nora@example.com', text: 'Here.' } }),
+        says('That did not work.'),
+      ]);
+      const run = await ask(await x.d.thread(), text);
+      assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
+      await x.allow();
+      assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
+      assert.deepEqual(notes(x), []);
+      const told = JSON.stringify(x.d.script.seen);
+      assert.match(told, /the file did not take it there, and nothing was kept/);
+      assert.match(told, /it has these fields: number/);
+      assert.deepEqual(finds(NUMBER, placesOf(x)), []);
+    },
+  );
+}
 
 test('show.on_device: a line in the chat opens an item on the device of the owner, and says nothing of what is in it', async (t) => {
   const { x } = await formLab(t, (at) => [() => shows(at.item), says('There you are.')]);

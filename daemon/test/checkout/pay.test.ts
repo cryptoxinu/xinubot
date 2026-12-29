@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import { type LookupParts, type MailToRead, lookupPurchase } from '../../src/checkout/lookup.ts';
+import { spentInMonth } from '../../src/checkout/purchases.ts';
 import type { Action } from '../../src/engine/types.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -40,7 +41,23 @@ test('gate.blocked_before: as the build ships, no bot pays and nobody is asked',
     .all()
     .find((tool) => tool.name === 'buy');
   assert.ok(tool?.lookup);
-  const looked = await tool.lookup('checkout', { id: 'not-sent', space: 'personal' } as Action);
+  const id = 'act_01JZ0000000000000000000001';
+  let visits = 0;
+  x.shop.orders = () => {
+    visits++;
+    return Promise.resolve({ why: 'none' });
+  };
+  x.d.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO purchases
+   (id,intent,cart_key,item_id,bot,run_id,root_id,shop,cart,total,currency,state,created_at,updated_at,account_id)
+   VALUES (?,'one','cart','item','bot','run','root',?,'{}',1840,'EUR','unknown',0,0,'acc_shop')`,
+      )
+      .run([id, SHOP]),
+  );
+  const looked = await tool.lookup('checkout', { id, space: 'personal' } as Action);
+  assert.equal(visits, 0);
   assert.equal(typeof looked === 'string' ? looked : looked.state, 'unsure', 'off never starts a lookup');
   assert.ok(!x.d.mac.calls.some((c) => c.method === 'vault.offer' || c.method === 'vault.release'));
 });
@@ -131,6 +148,28 @@ test('pay.changed: another sum after the yes types nothing, and one after the ca
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', last(x));
   assert.deepEqual([x.shop.typed.length, x.shop.presses, states(x)], [1, 0, ['released']]);
   assert.match(x.heard(), /Nothing was paid/);
+});
+
+test('pay.stored: the owner is asked to choose the new card before any release', async (t) => {
+  const x = await payLab(t, [buys(), says('I stopped.')]);
+  await x.keepCard();
+  Object.assign(x.shop.now.page, { method: 'stored', requiresNewCard: true });
+  assert.equal(await x.d.settled(await send(x)), 'succeeded');
+  assert.match(x.heard(), /choose New card/i);
+  assert.deepEqual([x.waiting(), x.shop.typed, x.shop.presses, x.d.mac.vault.releases.asked], [0, [], 0, []]);
+});
+
+test('pay.address: approval covers only the checkout address that was read', async (t) => {
+  const x = await payLab(t, [buys(), says('The page changed.')]);
+  await x.keepCard();
+  const run = await send(x);
+  assert.equal(await x.d.settled(run), 'needs_owner');
+  x.shop.filled = () => {
+    x.shop.now.page.path = '/checkout?order=another';
+  };
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded');
+  assert.deepEqual([x.shop.presses, states(x)], [0, ['released']]);
 });
 
 test('pay.method: a different payment option after fill stops the press', async (t) => {
@@ -367,11 +406,69 @@ test('unknown.orders: the shop’s own page of orders settles it, and an order t
 
   x.d.later(5 * 60_000);
   x.shop.list = { lines: [...row('A-10294', today, '€18.40'), ...old], isCut: false };
+  for (const cut of [false, true]) {
+    const head = {
+      id: 'message',
+      date: Number(x.purchases()[0]?.['created_at']),
+      authenticated: 'pass',
+      sent: false,
+      draft: false,
+      spam: false,
+      from: { handle: { value: 'orders@example.com' } },
+    };
+    const previous = looks;
+    const mail = {
+      accounts: () => [{}],
+      at: (_account: unknown, read: (b: object, c: object) => unknown) =>
+        cut
+          ? read(
+              {
+                search: () => Promise.resolve([head]),
+                message: () => Promise.resolve({ ...head, body: { cut: true } }),
+              },
+              {},
+            )
+          : Promise.reject(new Error('Mail is unavailable')),
+    } as unknown as MailToRead;
+    const fallback = await lookupPurchase(
+      { clock, store: () => x.d.store, mail: () => mail, till, looked: new Map(), log: () => x.d.host.log },
+      action,
+    );
+    assert.equal(looks, previous + 1);
+    assert.equal(
+      typeof fallback === 'object' ? fallback.state : fallback,
+      'applied',
+      cut ? 'cut mail' : 'unavailable mail',
+    );
+  }
   const found = await look();
   assert.ok(typeof found === 'object' && found.state === 'applied');
   assert.deepEqual(found.ref, { shop: SHOP, total: '18.40 EUR', order: 'A-10294' });
   x.d.store.tx((tx) => found.keep?.(tx));
   assert.deepEqual([states(x), x.shop.presses], [['paid'], 1]);
+});
+
+test('unknown.not_done: the owner settles an order and its monthly amount together', async (t) => {
+  const x = await payLab(t, [buys(), says('Please check.')]);
+  const item = await x.keepCard();
+  x.shop.answers = { state: 'unknown' };
+  const run = await send(x);
+  assert.equal(await x.d.settled(run), 'needs_owner');
+  await x.allow();
+  await until(() => states(x)[0] === 'unknown', 'unknown');
+  await x.d.settled(run, 'needs_owner');
+  const { store, host } = x.d;
+  const id = String(x.purchases()[0]?.['id']);
+  const amount = () => store.readTx((r) => spentInMonth(r, item, 'EUR', host.clock.now()));
+  assert.equal(amount(), 1840);
+  store.tx((tx) => host.port('actionStates').resolve(tx, id, 'failed', 'owner'));
+  assert.equal(amount(), 0);
+  const sent = (await x.d.phone.call('GET', '/errands')) as unknown as {
+    errands: { purpose: string; resolved: string }[];
+  };
+  assert.equal(sent.errands[0]?.resolved, 'not_arrived');
+  assert.match(sent.errands[0]?.purpose ?? '', /not paid/i);
+  assert.equal(x.shop.presses, 1);
 });
 
 test('never.nothing: a card that no bot may use is not there', async (t) => {

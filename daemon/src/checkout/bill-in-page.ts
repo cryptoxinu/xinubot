@@ -33,6 +33,8 @@ export interface RawBill {
   sums: RawSum[];
   /** Selected payment controls, compared in memory only. */
   method?: string;
+  /** The shop is set to charge something other than the card fields, or does not say which. */
+  requiresNewCard?: true;
   /** Where it goes to, as the page says it. */
   delivery: string | null;
   text: string;
@@ -73,7 +75,7 @@ interface World {
     documentElement: { scrollWidth: number };
   };
   Document: { prototype: object };
-  location: { origin: string; pathname: string };
+  location: { origin: string; pathname: string; search: string; hash: string };
   origin: string;
   scrollX: number;
   scrollY: number;
@@ -93,7 +95,10 @@ export function readBill({ codes }: BillAsk): RawBill {
   };
   const body = own('body') as El | null;
   const page: RawBill = {
-    ...{ origin: w.origin === w.location.origin ? w.origin : '', path: w.location.pathname },
+    ...{
+      origin: w.origin === w.location.origin ? w.origin : '',
+      path: w.location.pathname + w.location.search + w.location.hash,
+    },
     ...{ title: String(own('title')).slice(0, 200), sums: [], delivery: null, text: '', isCut: false },
   };
   if (body === null) return page;
@@ -109,24 +114,41 @@ export function readBill({ codes }: BillAsk): RawBill {
     type?: string;
     checked?: boolean;
     selectedIndex?: number;
+    labels?: ArrayLike<{ textContent: string | null }>;
     getAttribute(name: string): string | null;
     textContent: string | null;
     options?: ArrayLike<{ text: string; value: string }>;
   }>;
   const selected = Array.from(choices).flatMap((e, index) => {
-    const label = e.getAttribute('aria-label') ?? '';
-    const key = [e.name ?? '', e.id, label].join(' ');
-    if (e.tagName === 'SELECT' || e.type === 'hidden') {
-      if (!/pay(?:ment)?[ _-]?(?:method|option|type|source)|billing[ _-]?method|wallet/i.test(key)) return [];
-      const option = e.options?.[e.selectedIndex ?? -1];
-      return [[index, key, option?.text, option?.value ?? e.getAttribute('value')]];
-    }
-    if (
+    const key = [e.name ?? '', e.id, e.getAttribute('aria-label') ?? ''].join(' ');
+    const chooser =
+      /pay(?:ment)?[ _-]?(?:method|option|type|source|card)|billing[ _-]?method|wallet|(?:^|\s)(?:method|payment|card)(?:\s|$)|(?:stored|saved)[ _-]?card/i;
+    const named = chooser.test(key);
+    const list = e.tagName === 'SELECT';
+    const hidden = e.type === 'hidden';
+    if (list || hidden) {
+      if (!named) return [];
+    } else if (
       !e.checked &&
       !['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => e.getAttribute(a) === 'true')
     )
       return [];
-    return [[index, key, e.getAttribute('value'), e.textContent]];
+    const option = e.options?.[e.selectedIndex ?? -1];
+    const value = option?.value ?? e.getAttribute('value') ?? '';
+    const label = list
+      ? (option?.text ?? '')
+      : [e.textContent, ...Array.from(e.labels ?? []).map((l) => l.textContent)].join(' ');
+    const words = [key, value, label].join(' ');
+    const saved = /(?:stored|saved|existing|ending|on[ _-]?file|[•*]{2,}|\d{4}\b|\bpm_)/i.test(words);
+    const payment = named || /\b(?:card|visa|mastercard|amex|paypal|klarna|wallet)\b/i.test(words) || saved;
+    if (payment) {
+      // A stable identifier alone can belong to a saved card. Require the selected
+      // option itself to name card entry, even when empty fields are also visible.
+      const entry = /^(?:new|(?:new[ _-]?)?(?:(?:credit|debit)[ _-]?)?card|cc)$/i;
+      const title = (label.trim() || e.getAttribute('aria-label') || '').trim();
+      if (saved || (!entry.test(value) && !entry.test(title))) page.requiresNewCard = true;
+    }
+    return [[index, key, value, label]];
   });
   if (selected.length > 0) page.method = JSON.stringify(selected);
 

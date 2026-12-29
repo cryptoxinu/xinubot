@@ -1095,7 +1095,24 @@ test('policy.checkout: one owner order binds shop, items and sum even after outs
   ] as const)
     assert.equal((await judge(what, call, says(sum))).answer, 'ask', what);
   assert.equal((await judge(words, call, says('$80'), { proof: null })).answer, 'ask');
-  const ordered = await judge(words, call, says('$80'), { more: { labels: TAINTED } });
+  const address = {
+    url: site + '/cart?step=pay',
+    unchanged: false,
+    siteGiven: false,
+    composedLength: 22,
+    ownerNamed: false,
+    masked: false,
+  };
+  const more = { labels: BOTH, address };
+
+  const pair = { ...call, pays: { names: ['Blue mug'], quantities: [2], minor: 8000, currency: 'USD' } };
+  assert.equal((await judge(words, pair, says('$80'))).answer, 'ask');
+  assert.equal((await judge(words.replace('a blue', '2 × blue'), pair, says('$80'))).answer, 'allow');
+  const split = { ...call, pays: { ...pair.pays, names: ['Blue mug', 'Blue mug'], quantities: [1, 1] } };
+  assert.equal((await judge(words, split, says('$80'))).answer, 'ask');
+  assert.equal((await judge(words.replace('a blue mug', '2 blue mugs'), split, says('$80'))).answer, 'allow');
+  assert.equal((await judge('Buy this up to $80', call, says('$80'), { more })).answer, 'ask');
+  const ordered = await judge(words, call, says('$80'), { more });
   assert.equal(ordered.answer, 'allow', JSON.stringify(ordered.rules));
   assert.equal(
     (await judge(words, call, says('$80'), { more: { risks: ['purchase', 'credential_release'] } })).answer,

@@ -412,9 +412,29 @@ function isPaid(c: Case, own: OwnOrder, words: string): boolean {
       stands(words, 'www.' + host) ||
       words.split(/\s+/u).some((w) => URL.parse(w)?.origin === kept?.at)) &&
     stands(words, own.sum) &&
-    pays.names.length > 0 &&
-    pays.names.every((name) => name !== '' && stands(words, name))
+    hasItems(words, pays.names, pays.quantities)
   );
+}
+
+/** Repeated lines count together. A bare name is good for just one, never a cartful. */
+function hasItems(words: string, names: string[], quantities?: number[]): boolean {
+  if (!names.length || (quantities !== undefined && quantities.length !== names.length)) return false;
+  const counts = new Map<string, number>();
+  for (const [i, raw] of names.entries()) {
+    const name = raw.trim().toLowerCase();
+    const n = quantities === undefined ? 1 : quantities[i];
+    if (!name || n === undefined || !Number.isSafeInteger(n) || n < 1) return false;
+    counts.set(name, (counts.get(name) ?? 0) + n);
+  }
+  for (const [name, total] of counts) {
+    const item = RegExp.escape(name);
+    const said = new RegExp(
+      '(?<![\\p{L}\\p{N}.,$€£])([0-9]+)(?:\\s*[×x]\\s*|\\s+)' + item + 's?(?![\\p{L}\\p{N}_/-]|\\.\\p{L})',
+      'iu',
+    ).exec(words);
+    if (said === null ? total !== 1 || !stands(words, name) : Number(said[1]) !== total) return false;
+  }
+  return true;
 }
 
 /** This work, and every other one of the talk in which this message stands: what is read again begins anew. */
@@ -459,6 +479,7 @@ function hasRefused(c: Case, message: string): boolean {
  */
 function wasDone(c: Case, message: string): boolean {
   const { a } = c;
+  const checkout = isPurchase(c.where);
   const mine = peopleOf(c).sort().join('\n');
   const isOnce = c.sends || a.pays !== undefined || (a.effect !== 'read' && (mine !== '' || goesOut(c)));
   if (!isOnce) return false;
@@ -466,13 +487,17 @@ function wasDone(c: Case, message: string): boolean {
     .prepare(
       `SELECT target, payload_blob, facts FROM actions INDEXED BY actions_by_order
        WHERE facts ->> '$.own.message' = ?2 AND facts ->> '$.own.message' IS NOT NULL AND id <> ?3 AND tool = ?4 AND operation = ?5
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+         AND (state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+           OR (?6 = 1 AND state = 'failed' AND dispatched_at IS NOT NULL))
        UNION ALL SELECT target, payload_blob, facts FROM actions
        WHERE ${OF_WORK} AND facts ->> '$.doneFor' = ?2 AND id <> ?3 AND tool = ?4 AND operation = ?5
-         AND state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')`,
+         AND (state IN ('approved', 'dispatched', 'confirmed', 'unconfirmed')
+           OR (?6 = 1 AND state = 'failed' AND dispatched_at IS NOT NULL))`,
     )
-    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation])
+    .all([c.run.rootId, message, a.actionId ?? '', a.tool, a.operation, checkout ? 1 : 0])
     .some((x) => {
+      // A different price or cart cannot spend the same checkout order again.
+      if (checkout) return true;
       const { own, pays, recipients = [] } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
       if (c.sends) {
         const target = JSON.parse(String(x['target'])) as JsonObject;

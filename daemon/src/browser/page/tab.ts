@@ -118,6 +118,8 @@ interface Strayed {
 export interface Holding {
   to?: readonly string[];
   sends?: true;
+  /** Only checkout can recognize a bank's form after the authorized press. */
+  bankCheck?: (body: string) => boolean;
   signal?: AbortSignal;
 }
 interface Known {
@@ -704,7 +706,7 @@ export class Tab {
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends, signal }: Holding = {},
+    { to, sends, signal, bankCheck }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -727,7 +729,9 @@ export class Tab {
       await this.#reach(a, target, look, left);
       if (to !== undefined) {
         this.#to = to;
-        await this.#guard.hold((r) => this.#mayGo(r, isFilling));
+        await this.#guard.hold((r) =>
+          this.#mayGo(r, isFilling, sends === true && a.kind === 'click' ? bankCheck : undefined),
+        );
         if (isFilling) await this.#holdForms();
         else if (signal === undefined) await this.#freeForms();
       }
@@ -827,7 +831,7 @@ export class Tab {
   // While a form is filled in and sent.
 
   /** Whether this may leave the page: what stands in the form goes to nobody who is not on the sheet. */
-  #mayGo(r: Going, isFilling: boolean): boolean {
+  #mayGo(r: Going, isFilling: boolean, bankCheck?: Holding['bankCheck']): boolean {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
@@ -842,6 +846,21 @@ export class Tab {
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
     }
+    // The only form sent beyond these origins is the challenge itself. A request
+    // with a missing body, a query or any of the fields of the order stays here.
+    if (
+      !isFilling &&
+      !holds &&
+      r.method === 'POST' &&
+      r.isDocument &&
+      r.body !== undefined &&
+      url.protocol === 'https:' &&
+      !url.search &&
+      !url.username &&
+      !url.password &&
+      bankCheck?.(r.body) === true
+    )
+      return true;
     const isOfSite = this.#to.some((o) => isOneSite(siteOf(r.url), siteOf(o)));
     const isUnread = r.hasBody && r.body === undefined;
     // Whoever only counts visitors gets nothing either, and that says nothing of the form.

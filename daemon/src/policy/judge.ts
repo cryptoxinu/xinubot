@@ -23,6 +23,7 @@ import {
   movesRows,
   startsByItself,
 } from './kinds.ts';
+import { isPurchase } from './registries.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { takesPrivate } from './disclosure.ts';
@@ -164,7 +165,16 @@ function judgeAlone(
   // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
   // before answers that, so what the model wrote into the address is asked about there.
   const isSigned = asking.some((r) => r.ruleId === 'floor.credential_release');
-  if (tight.address !== 'none' && tight.address !== 'logged' && !isSigned)
+  // Checkout reads the open tab. No address is composed or opened by this act. The order or
+  // the one payment card below must cover the purchase at this origin.
+  const atCheckout =
+    isPurchase(c.where) &&
+    c.a.risks.includes('purchase') &&
+    c.a.pays !== undefined &&
+    c.a.kept !== undefined &&
+    c.a.address !== undefined &&
+    URL.parse(c.a.address.url)?.origin === c.a.kept.at;
+  if (tight.address !== 'none' && tight.address !== 'logged' && !isSigned && !atCheckout)
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 

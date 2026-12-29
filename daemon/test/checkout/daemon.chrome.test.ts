@@ -118,6 +118,24 @@ test(
   },
 );
 
+test('cart.stored: a shop card selected throughout never gets charged', { skip: noChrome }, async (t) => {
+  const web = await startFixtureWeb(t);
+  const controls =
+    '<label><input type=radio name=payment_method value=pm_old checked>Visa ending 4321</label><label><input type=radio name=payment_method value=new_card>New card</label>';
+  web.set('/checkout', { body: shopPage(BILL, controls + FIELDS) });
+  web.set('/pay', { body: THANKS });
+  const lab = await start(t, web, (x) => [
+    browser({ op: 'open', url: SHOP + '/checkout' }),
+    paysIn(x),
+    says('I stopped.'),
+  ]);
+  const { d } = lab;
+  assert.equal(await d.ask(await d.thread(), 'Buy the mug at ' + SHOP + '/checkout.'), 'succeeded');
+  assert.match(lab.heard(), /choose New card/i);
+  assert.equal(web.hits('/pay'), 0);
+  assert.equal(d.mac.vault.releases.asked.length, 0);
+});
+
 test(
   'cart.method: a changed payment option stops a grouped total before submission',
   { skip: noChrome },
@@ -258,14 +276,23 @@ test(
   async (t) => {
     const web = await startFixtureWeb(t);
     let isContent = false;
+    const creq = Buffer.from(
+      JSON.stringify({
+        messageType: 'CReq',
+        messageVersion: '2.2.0',
+        challengeWindowSize: '05',
+        acsTransID: '10000000-0000-4000-a000-000000000000',
+        threeDSServerTransID: '20000000-0000-4000-a000-000000000000',
+      }),
+    ).toString('base64url');
     web.set('/checkout', { body: shopPage() });
     web.set('/pay', {
-      body: `<title>Bank</title><script>location.href = '${FRAMES}/3ds'</script>`,
+      body: `<title>Bank</title><form method=post action="${FRAMES}/3ds"><input type=hidden name=creq value="${creq}"></form><script>document.forms[0].submit()</script>`,
     });
     web.set('/3ds', () => ({
       body: isContent
         ? `<script>location.href = '${SHOP}/thanks'</script>`
-        : '<title>Your bank</title><h1>Confirm this payment in the app of your bank</h1><script>setTimeout(() => location.reload(), 1500)</script>',
+        : '<title>Your bank</title><h1>Confirm this payment in the app of your bank</h1><script>setTimeout(() => location.replace("/3ds"), 1500)</script>',
     }));
     web.set('/thanks', { body: THANKS });
     const lab = await start(t, web, (x) => [
@@ -278,6 +305,8 @@ test(
     assert.equal(await d.settled(run), 'needs_owner', lab.heard().slice(-900));
     await lab.allow();
     await cardComes(d, 'challenge', () => lab.heard().slice(-400));
+    const sent = web.asked.find((r) => r.path === '/3ds');
+    assert.deepEqual([sent?.method, sent?.body], ['POST', 'creq=' + creq]);
     isContent = true;
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     assert.match(lab.heard(), /A-10294/);

@@ -175,6 +175,7 @@ export async function useLab(
   turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
     isOpen?: boolean;
+    background?: boolean;
     again?: UseLab;
     shows?: () => string | Promise<string>;
     web?: FixtureWeb;
@@ -229,6 +230,7 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    background: o.background ?? false,
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
     ...(o.messages === undefined

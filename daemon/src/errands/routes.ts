@@ -29,6 +29,7 @@ function entryOf(e: Errand): ErrandEntry {
 // Use the action suffix as the stable cursor of a payment. A purchase is never a form to press again.
 function paymentOf(row: Row): ErrandEntry {
   const state = row['state'];
+  const notPaid = state === 'failed' && row['state_reason'] === 'owner';
   const sum = moneyText({ minor: Number(row['total']), currency: String(row['currency']) });
   const site = String(row['origin']);
   return {
@@ -37,13 +38,21 @@ function paymentOf(row: Row): ErrandEntry {
     bot: String(row['bot']),
     threadId: String(row['thread_id']),
     site,
-    address: site + '/',
+    address: typeof row['address'] === 'string' ? row['address'] : site + '/',
     at: Number(row['created_at']),
     pressed: true,
     files: [],
-    state: state === 'paid' ? 'accepted' : state === 'failed' ? 'refused_by_site' : 'unconfirmed',
-    purpose:
-      state === 'paid'
+    ...(notPaid ? { resolved: 'not_arrived' as const } : {}),
+    state: notPaid
+      ? 'closed'
+      : state === 'paid'
+        ? 'accepted'
+        : state === 'failed'
+          ? 'refused_by_site'
+          : 'unconfirmed',
+    purpose: notPaid
+      ? 'Not paid — ' + sum
+      : state === 'paid'
         ? 'Paid ' + sum
         : state === 'failed'
           ? 'Payment refused for ' + sum
@@ -82,8 +91,8 @@ export function mountErrands(): void {
         .prepare(
           `SELECT * FROM (
         SELECT 'ern_' || substr(p.id,5) AS id, p.shop AS origin, r.space, r.thread_id, p.bot,
-          p.created_at, p.created_at AS pressed_at, p.state, p.service_ref, p.total, p.currency
-        FROM purchases p JOIN runs r ON r.id = p.run_id WHERE p.state IN ('sent','paid','failed','unknown')
+          p.created_at, p.created_at AS pressed_at, p.state, p.service_ref, p.total, p.currency, a.state_reason, a.facts ->> '$.address.url' AS address
+        FROM purchases p JOIN runs r ON r.id = p.run_id LEFT JOIN actions a ON a.id=p.id WHERE p.state IN ('sent','paid','failed','unknown')
       ) WHERE ${filter}`,
         )
         .all(args)

@@ -7,8 +7,29 @@ import { type Cart, billText, cartKey, cartOf } from '../../src/checkout/cart.ts
 import { dayOf, isService, valueFor } from '../../src/checkout/fields.ts';
 import { orderIn } from '../../src/checkout/lookup.ts';
 import { moneyOf, moneyText, signsOf, sumsIn } from '../../src/checkout/money.ts';
-import { isDeclined, isPlaced, saysPlaced } from '../../src/checkout/said.ts';
+import { isBankCheck, isDeclined, isPlaced, saysPlaced } from '../../src/checkout/said.ts';
 import { billOf, mug } from '../support/checkout-lab.ts';
+
+test('bank.post: a challenge contains no other fields', () => {
+  const challenge = {
+    messageType: 'CReq',
+    messageVersion: '2.2.0',
+    challengeWindowSize: '05',
+    acsTransID: '10000000-0000-4000-a000-000000000000',
+    threeDSServerTransID: '20000000-0000-4000-a000-000000000000',
+  };
+  const form = (more: object) =>
+    'creq=' + Buffer.from(JSON.stringify({ ...challenge, ...more })).toString('base64url');
+  assert.ok(isBankCheck(form({})));
+  for (const body of [
+    form({}) + '&another=field',
+    form({ card: 'extra' }),
+    form({ messageType: 'other' }),
+    form({ acsTransID: 'not an id' }),
+    'creq=bad',
+  ])
+    assert.equal(isBankCheck(body), false);
+});
 
 const ORDER = 'Place order';
 const read = (page: RawBill, button = ORDER): Cart => {

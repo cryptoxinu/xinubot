@@ -102,9 +102,10 @@ export function buyTool(p: BuyParts): Tool {
         target: {
           ...{ item: card.item, version: card.version, fields, place },
           payment: {
-            // Bind the chosen method to approval without making a different method a new purchase.
-            intent:
-              cart.method === undefined ? intent : sha256Hex(canonicalJson({ intent, method: cart.method })),
+            // Bind the page and method to approval. A change to either does not make this a new purchase.
+            intent: sha256Hex(
+              canonicalJson({ intent, path: reading.page.path, method: cart.method ?? null }),
+            ),
             total: cart.total,
             currency: cart.currency,
             ...(whyOnce(toPay) === null ? {} : { once: true }),
@@ -158,7 +159,10 @@ export function buyTool(p: BuyParts): Tool {
     let isFirst = true;
     const same = (now: Reading): void => {
       const next = cartIn(now, button);
-      const isPage = now.buttons.includes(button) && isEqual(asCompared(next), asCompared(cart));
+      const isPage =
+        now.page.path === reading.page.path &&
+        now.buttons.includes(button) &&
+        isEqual(asCompared(next), asCompared(cart));
       // Boxes lose their tick and fields are filled in, so only the first look is compared to the letter.
       const isWhole = isEqual(partsOf(now), parts) && (!isFirst || isEqual(now.boxes, reading.boxes));
       isFirst = false;
@@ -210,7 +214,7 @@ export function buyTool(p: BuyParts): Tool {
   /** What the bot hears of it, and what the owner finds in the chat. */
   async function told(paid: Paid, { cart, button }: Planned, ctx: ToolContext): Promise<ToolResult> {
     const id = ctx.key ?? '';
-    const facts = { url: `${cart.shop}/`, total: totalText(cart) };
+    const facts = { shop: cart.shop, total: totalText(cart) };
     const labels: Labels = { ...NONE, untrusted: true, private: true, privateSources: ['vault'] };
     const now = p.clock.now();
     if (paid.state === 'unknown') throw nobodyKnows(cart, button);
@@ -285,14 +289,19 @@ export function buyTool(p: BuyParts): Tool {
     },
     summary: () => 'Paying at a shop',
     async facts(_op, args, ctx): Promise<ActionFacts> {
-      const { cart, payload, target, isCovered, isOnly, card } = await plan(args as BuyArgs, ctx);
+      const { cart, payload, target, isCovered, isOnly, card, reading } = await plan(args as BuyArgs, ctx);
       const { shop } = cart;
       return {
         ...{ subject: null, account: null, machine: 'host', payload, target: statedOf(target) },
-        address: await p.addresses().facts(ctx.threadId, `${shop}/`),
+        address: await p.addresses().facts(ctx.threadId, shop + reading.page.path),
         sink: { kind: 'other', names: hostOf(cart) },
         reach: 'money',
-        pays: { names: cart.items.map((i) => i.name), minor: cart.total, currency: cart.currency },
+        pays: {
+          names: cart.items.map((i) => i.name),
+          quantities: cart.items.map((i) => i.quantity),
+          minor: cart.total,
+          currency: cart.currency,
+        },
         kept: { savedFor: shopsOf(card).includes(shop) ? shop : '', at: shop, isOnly, isFilled: true },
         risks: ['purchase', ...(isCovered ? [] : (['credential_release'] as const))],
       };
@@ -355,6 +364,11 @@ function buttonOf({ buttons }: Reading, asked: string | undefined): string {
   );
 }
 function cartIn(reading: Reading, button: string): Cart {
+  if (reading.page.requiresNewCard)
+    throw new XinuError(
+      'invalid_argument',
+      'Ask the owner to choose New card in the shop before continuing. Nothing was paid',
+    );
   const cart = cartOf(reading.page, button);
   if ('unreadable' in cart)
     throw new XinuError('invalid_argument', `${NOT_READ[cart.unreadable]}. Nothing was paid`);
