@@ -120,6 +120,7 @@ test('manifest.deletes: every operation of ours that changes something says whet
       ...['tracker.remove: true', 'tracker.upsert: by_call', 'vault.use: by_call', 'x.delete_own: true'],
     ],
   );
+  assert.equal(says.get('plug_in.add'), false, 'it only offers a plug-in');
   assert.equal(says.get('memory.forget_request'), false, 'it only asks the owner');
 });
 

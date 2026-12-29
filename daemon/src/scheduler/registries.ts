@@ -40,6 +40,11 @@ export interface GateOutput {
   isAll?: true;
   /** Of a script at most 64 KB, of a check of ours at most 1 MB. */
   state?: Json;
+  /**
+   * Of a check of ours: what its run reads of it, and nobody after that. It goes when the run is over. One of more than 1 MB
+   * is not kept, so whoever reads it finds it out anew.
+   */
+  forRun?: Json;
   /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
   labels?: Labels;
 }
@@ -49,6 +54,9 @@ export interface JobInput extends GateInput {
   /** What fired it. */
   key: string;
 }
+/** Why a firing ends without its work, or in the middle of it. */
+export type Over =
+  'missed' | 'held' | 'disabled' | 'removed' | 'refused' | 'changed' | 'not_known' | 'failed';
 export interface JobOutput {
   result: 'nothing' | 'report';
   text?: string;
@@ -67,7 +75,7 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed' | 'held' | 'disabled' | 'removed';
+  over?: Over;
   /**
    * It says what is not safe now because of what was done already. So the owner hears it whatever has become of the
    * automation or of what started it meanwhile.
@@ -111,6 +119,8 @@ export interface JobParts {
   mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
+  /** Whether this firing did something already, before a restart cut it off. Without it nobody knows. */
+  hasBegun?(r: Reader, o: Occurrence): boolean;
   /** Of a firing that had begun and does not go on: what is not safe because of that. Null: nothing. */
   cutOff?(r: Reader, o: Occurrence): Pick<JobOutput, 'result' | 'card' | 'cards' | 'labels'> | null;
   /** In the transaction that ends the firing, with its card if it has one. */

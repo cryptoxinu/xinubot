@@ -311,9 +311,13 @@ export function withoutWait(out: Outcome): Outcome {
   return { ...rest, content: [...out.content, { type: 'text', text }] };
 }
 
+/** The card whose answer ends a wait, where one does. */
+export const cardOf = (w: ToolWait): string | undefined => ('card' in w ? w.card : undefined);
 /** What the engine knows a wait by. */
 export const refOf = (stepId: string, w: ToolWait): string =>
-  w.needs === 'draft_review' ? w.draftId : ((w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
+  w.needs === 'draft_review'
+    ? w.draftId
+    : (cardOf(w) ?? (w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
 
 export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, isError: r.isError, origin: r.origin, labels: r.labels },

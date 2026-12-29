@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { questionKinds } from '../../src/gateway/ports.ts';
 import { ownerIn } from '../../src/registry.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -78,6 +79,8 @@ test('asked.ends: every kind that code asks has its rule of what ends it', async
   assert.equal(asked.length, Object.keys(BY_CODE).length);
 
   await wholeDaemon(t, []);
+  for (const kind of Object.keys(BY_CODE))
+    assert.equal(typeof questionKinds.get(kind)?.over, 'function', kind);
   assert.deepEqual(
     Object.keys(BY_CODE).map((kind) => [kind, ownerIn('question of code', kind)]),
     Object.entries(BY_CODE).map(([kind, [module]]) => [kind, module]),

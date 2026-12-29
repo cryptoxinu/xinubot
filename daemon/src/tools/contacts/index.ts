@@ -13,7 +13,8 @@ import { plain } from '../../voices/normalise.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
 import { forAnswer } from '../cards/ask-owner.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
-import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { cardOf } from '../outcome.ts';
+import type { Operation, Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
 import { sayAudience } from './said-audience.ts';
 
 export const CONTACTS_TOOL = 'contacts';
@@ -246,7 +247,7 @@ export function contactsTool(p: ContactsParts): Tool {
     return {
       ...said({ status: 'waiting', cardId }),
       labels: own(ctx),
-      wait: { ...forAnswer(ctx), shown: asked.shown },
+      wait: { ...forAnswer(ctx, cardId), shown: asked.shown },
     };
   }
   /**
@@ -256,7 +257,7 @@ export function contactsTool(p: ContactsParts): Tool {
    */
   function answered({ a, b }: Pair, ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
     const isOther = read((r) => {
-      const card = cardOf(r, ctx.runId, ctx.threadId);
+      const card = askedOn(r, wait);
       if (by !== 'answer' || card === null || !isTapOn(card)) return false;
       const [x, y] = [a, b].map((one) => people.get(r, { space: ctx.space }, one)?.entityId);
       // They are one by now, or are two already, so a No changes nothing any more.
@@ -268,7 +269,7 @@ export function contactsTool(p: ContactsParts): Tool {
     // Nothing else is written between this look and the join below: both are in one go.
     if (isOther) return samePerson({ a, b }, ctx, true);
     return ctx.commit((t) => {
-      const card = cardOf(t, ctx.runId, ctx.threadId);
+      const card = askedOn(t, wait);
       if (card?.state === 'open')
         t.updateCard(card.id, { state: by === 'expired' ? 'expired' : 'superseded' });
       const pair = [a, b].map((x) => people.get(t, { space: ctx.space }, x)) as [
@@ -408,15 +409,15 @@ const isYes = ({ answer, options }: Asked): boolean =>
   answer !== null && answer !== NO && options.includes(answer);
 const isTapOn = (c: Asked): boolean =>
   c.state === 'resolved' && c.isByOwner && c.prompt.startsWith('Same person?');
-/** The question of this call. A command line may answer questions, and joins nobody: a bot can have one in its hand. A run asks one at a time, so it is the last one. */
-function cardOf(r: Reader, runId: string, threadId: string): Asked | null {
+/** The question of this call. A command line may answer questions, and joins nobody: a bot can have one in its hand. */
+function askedOn(r: Reader, wait: ToolWait): Asked | null {
   const row = r
     .prepare(
       `SELECT c.id, c.state, c.body ->> 'prompt' AS prompt, c.body -> 'options' AS options, c.body ->> 'answer' AS answer, d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
        FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'
-       WHERE c.run_id = ? AND c.thread_id = ? AND c.kind = 'question' ORDER BY c.rowid DESC LIMIT 1`,
+       WHERE c.id = ? AND c.kind = 'question'`,
     )
-    .get([runId, threadId]);
+    .get([cardOf(wait) ?? '']);
   if (row === undefined) return null;
   return {
     ...{ id: String(row['id']), state: String(row['state']), prompt: String(row['prompt']) },

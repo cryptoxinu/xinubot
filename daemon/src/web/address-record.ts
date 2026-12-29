@@ -48,6 +48,11 @@ const readerOf = (tool: string): ReaderOfLinks | undefined =>
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
+  /**
+   * Who named this address in this thread, as `Link.from` says it: the owner before everybody else, and then the first that
+   * was read with it, or with a page below or above it. Null: nothing here holds it.
+   */
+  sourceOf(threadId: string, url: string): Promise<string | null>;
   /** The names on X, in small letters, that the owner wrote or a source linked to in this thread. */
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
@@ -123,9 +128,12 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
   return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
 }
 function ownAddresses(r: Reader, threadId: string): URL[] {
-  const blocks = threadsAbove(r, threadId).flatMap((id) =>
-    messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
+  return ownAddressesIn(
+    threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : []))),
   );
+}
+/** The addresses that the owner typed or said themselves in these. */
+export function ownAddressesIn(blocks: readonly MessageBlock[]): URL[] {
   const own = blocks.flatMap((b) => [
     ...ownWords(b).flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat()),
     ...ownParts(b).flatMap(addressesIn),
@@ -133,6 +141,11 @@ function ownAddresses(r: Reader, threadId: string): URL[] {
   return own.flatMap((u) => plainAddress(u) ?? []);
 }
 
+const partsOf = (u: URL): string[] =>
+  u.pathname
+    .replace(/\.git\/?$/, '')
+    .split('/')
+    .filter((p) => p !== '');
 const rankOf = (from: string): number => (from === 'owner' ? 0 : from === 'search' ? 1 : 2);
 
 export class StoredAddresses implements AddressRecord {
@@ -165,6 +178,22 @@ export class StoredAddresses implements AddressRecord {
       ...{ url, unchanged: nearest.composed === 0, siteGiven: true, composedLength: nearest.composed },
       ...{ ownerNamed: given.some((g) => g.from === 'owner'), learnedFrom: nearest.from, masked: false },
     };
+  }
+
+  async sourceOf(threadId: string, url: string): Promise<string | null> {
+    const asked = plainAddress(url);
+    if (asked === null) return null;
+    const all = await this.#given(threadId, { all: true });
+    const near = all.flatMap(({ url: other, from }) => {
+      const at = plainAddress(other);
+      if (at === null || at.origin !== asked.origin) return [];
+      const [a, b] = [partsOf(at), partsOf(asked)];
+      const isWithin = Math.min(a.length, b.length) >= 2 && a.every((p, i) => i >= b.length || p === b[i]);
+      return isWithin ? [{ from, isExact: a.length === b.length }] : [];
+    });
+    const rank = (x: { from: string; isExact: boolean }): number => (x.isExact ? 0 : 3) + rankOf(x.from);
+    // `sort` keeps the order of those that are equal, so the first source stands before a later one.
+    return near.sort((a, b) => rank(a) - rank(b))[0]?.from ?? null;
   }
 
   async handles(threadId: string): Promise<ReadonlySet<string>> {
