@@ -76,7 +76,7 @@ async function answer(
     budget: () => ({ quiet: () => ({}) }),
   } as unknown as WriterParts;
   const ctx = { runId: 'run', bot: 'primary', space: 'personal', threadId: 'thread', signal: t.signal };
-  const found = await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
+  const { values: found, maybe } = await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
   const all = inputs.flatMap(
     (i) => found.find((f) => f.name === i.name) ?? before.find((b) => b.name === i.name) ?? [],
   );
@@ -91,7 +91,7 @@ async function answer(
     } as JsonObject,
     labels: { ...labelsOfInputs(all, 'personal') } as JsonObject,
   });
-  return { inputs: all, missing, result, requests };
+  return { inputs: all, missing, maybe, result, requests };
 }
 
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
@@ -1364,18 +1364,25 @@ for (const words of [
   '200 EUR is not enough',
   '200 EUR isn’t enough',
   'I paid 400 EUR last time',
+  '400 EUR is too much',
+  'Their offer is 400 EUR',
   'Our best rate is 240 EUR',
 ])
-  test(`tasks.told: code settles no budget with a price that may only be told of: ${words}`, async (t) => {
-    const plan = await answer(t, 'flight budget', 'money', words, undefined, 'flight');
-    assert.deepEqual(plan.missing, [HOTEL]);
-    assert.equal(plan.requests.length, 1);
+  test(`tasks.told: nobody but the owner makes a budget of a price that may only be told of: ${words}`, async (t) => {
+    const price = /\d+ EUR/.exec(words)?.[0];
+    for (const model of [price, undefined]) {
+      const plan = await answer(t, 'flight budget', 'money', words, model, 'flight');
+      assert.deepEqual([plan.missing, plan.requests.length], [[HOTEL], 1]);
+      assert.deepEqual(plan.maybe, model === undefined ? [] : [{ name: HOTEL, value: price }]);
+    }
   });
 
 for (const words of [
   '---------- Forwarded message ----------\nFrom: Ben\n\nOur best rate is 240 EUR',
   'Ben wrote:\n240 EUR is fine',
   '> 240 EUR',
+  '> Our offer, 240 EUR',
+  '> Our offer,\n> 240 EUR',
 ])
   test(`tasks.told: a price of somebody else settles no budget and is not asked about: ${words.replaceAll('\n', ' ')}`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', words, '240 EUR', 'flight');
@@ -1384,13 +1391,30 @@ for (const words of [
 
 for (const [words, price] of [
   ['The hotel costs 300 EUR', '300 EUR'],
-  ['I paid 400 EUR last time, 250 EUR is fine', '250 EUR'],
   ['Their rate is 240 EUR, I take that', '240 EUR'],
 ] as const)
-  test(`tasks.told: the model reads which price is the budget: ${words}`, async (t) => {
+  test(`tasks.told: the owner is asked whether a price is the budget: ${words}`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', words, price, 'flight');
-    assert.equal(plan.inputs.find((i) => i.name === HOTEL)?.value, price);
+    assert.deepEqual([plan.missing, plan.maybe], [[HOTEL], [{ name: HOTEL, value: price }]]);
   });
+
+test('tasks.pairs: a model that swaps two prices settles nothing', async (t) => {
+  const words = 'Hotel 180 EUR, flight 320 EUR, no more';
+  const swapped = { 'flight budget': '180 EUR', 'hotel budget': '320 EUR' };
+  const plan = await answer(t, 'flight budget', 'money', words, swapped, false);
+  checkReply(plan, {}, ['flight budget', 'hotel budget']);
+  assert.deepEqual(plan.maybe, []);
+});
+
+test('tasks.quoted: what somebody else wrote fills nothing, also with no price in it', async (t) => {
+  for (const [type, words, wrong] of [
+    ['place', '> Lisbon is lovely', 'Lisbon'],
+    ['person', 'Ben wrote:\nTake Mira with you', 'Mira'],
+  ] as const) {
+    const plan = await answer(t, 'wanted', type, words, wrong, 'hotel');
+    assert.deepEqual([plan.missing, plan.requests], [['wanted'], []], words);
+  }
+});
 
 test('tasks.told: what the model gives counts only as a price that stands in the answer', async (t) => {
   for (const wrong of ['999 EUR', 'last time']) {
@@ -1401,6 +1425,7 @@ test('tasks.told: what the model gives counts only as a price that stands in the
 
 for (const [words, value] of [
   ['I paid 400 EUR last time, now 250 EUR.', '250 EUR'],
+  ['I paid 400 EUR last time, 250 EUR is my budget', '250 EUR'],
   ['I was thinking 200 EUR.', '200 EUR'],
   ['200 EUR is enough.', '200 EUR'],
   ['It can cost 200 EUR.', '200 EUR'],

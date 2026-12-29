@@ -613,7 +613,10 @@ export class Capture {
       if (p.do === 'amend') {
         const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
         // The owner keeps both.
-        if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
+        if (ref === undefined) {
+          for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
+          ledger.confirm(t, p.beside);
+        }
         if (row === null || beside === null) return [];
         // Another thing in the place of the first: it has a row already, and the first is over.
         if (answer === p.over || isInstead(row, p.fact)) {

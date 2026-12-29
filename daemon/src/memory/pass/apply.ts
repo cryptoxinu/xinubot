@@ -7,7 +7,7 @@ import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
-import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
+import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE, isTakenBack } from '../ledger.ts';
 import { amountsIn, secondOf, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
@@ -228,7 +228,7 @@ export function settled(
   if (!isCared(row.predicate) || now === null || now.id === row.id || g.threadId === '') return;
   const card = putNotice(t, {
     ...{ code: SETTLED, threadId: g.threadId, actions: ['undo', 'ack'], labels: row.labels },
-    text: lineOfHealth(row, now, g.bot),
+    text: lineOfHealth(row, now, g.bot, isTakenBack(t, row.id)),
   });
   const after = JSON.stringify({
     was: row.id,
@@ -238,11 +238,13 @@ export function settled(
   });
   ledger.audit(t, { op: 'settled', target: card ?? '', after, origin: 'system' });
 }
-function lineOfHealth(row: Fact, now: Fact, bot: string): string {
+function lineOfHealth(row: Fact, now: Fact, bot: string, wasNever: boolean): string {
   const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([row], bot);
   if (!isKnown && now.value !== NONE_VALUE) return `Changed: ${thing}.`;
   const name = `${thing[0]?.toUpperCase() ?? ''}${thing.slice(1)}`;
   if (!isNewAmount(row, now)) return `${name} is over.`;
+  // What they took back was never so, and is not told as what was before.
+  if (wasNever) return `${name}: ${amountOf(now) ?? ''} now.`;
   // The same dose at another time.
   const [is, was] = amountOf(now) === amountOf(row) ? [now.value, row.value] : [amountOf(now), amountOf(row)];
   return `${name}: ${was ?? ''} before, ${is ?? ''} now.`;
@@ -262,7 +264,10 @@ export function unsettle(t: Tx, ledger: Ledger, cardId: string): void {
     stood?: string;
   };
   const { back, beside } = ledger.restore(t, was, now, stood);
-  if (beside !== null) ledger.tie(t, back, beside);
+  if (beside !== null) {
+    ledger.tie(t, back, beside);
+    ledger.takeBack(t, isTakenBack(t, was) ? back : beside);
+  }
   const [old, news] = [ledger.read(t, back), beside === null ? null : ledger.read(t, beside)];
   const card = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId]);
   const thread = t
@@ -336,6 +341,7 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
     ...{ knownTo: s.knownTo, knownBy: s.knownBy },
     ...(s.reason === undefined ? {} : { reason: s.reason }),
     ...(s.due === undefined ? {} : { due: s.due }),
+    ...(s.isApart === true ? { alone: true as const } : {}),
     ...(s.past ? { validTo: Math.max(since, until) } : {}),
     ...(s.byBot
       ? { origin: 'agent' as const, labels: g.labels, source: g.previousId ?? m.id, direct: true as const }

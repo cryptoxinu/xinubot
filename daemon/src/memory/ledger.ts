@@ -13,6 +13,7 @@ import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { NONE as OF_OWNER } from '../tools/labels.ts';
 import {
+  areApart,
   besideKey,
   isOneKey,
   isTimed,
@@ -25,7 +26,7 @@ import {
   spoken,
   withAmount,
 } from './predicates.ts';
-import { lineOf, tie, untie } from './rivals.ts';
+import { lineOf, tie, tiesOf, untie } from './rivals.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
@@ -41,6 +42,14 @@ export const ENDED_BY_ANSWER = 'ended_by_answer';
  * knows whether this still is, until the owner says it again.
  */
 const IN_DOUBT = 'in_doubt';
+/** In the log: the owner took back the change that had brought `target`, and that they said later that it is so. */
+const TAKEN_BACK = 'taken_back';
+const CONFIRMED = 'confirmed';
+/** Whether a row stands only until the owner has said again whether it is so. Until then it was never a value of theirs. */
+export const isTakenBack = (r: Reader, id: string): boolean =>
+  r
+    .prepare('SELECT op FROM memory_audit WHERE op IN (?, ?) AND target = ? ORDER BY rowid DESC LIMIT 1')
+    .get([TAKEN_BACK, CONFIRMED, id])?.['op'] === TAKEN_BACK;
 /**
  * What holds now in the place of a row, also under another key. Where a purge removed an intermediate row, its
  * replacement is still recorded by id. Never infer succession from a later statement with the same value.
@@ -184,7 +193,7 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
+    const rivals = owner && clean.validTo === undefined && clean.alone !== true ? this.#rivals(t, clean) : [];
     let there =
       (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
       this.inForce(t, clean) ??
@@ -309,7 +318,8 @@ export class Ledger {
           x.id !== f.instead &&
           (!isUnnamed || plain(nameOf(x.value)) === plain(nameOf(f.value))) &&
           // Of two doses in one breath each may have its own time of day.
-          !(kind?.many === true && x.source === f.source && isTimed(x.value) && isTimed(f.value)),
+          !(kind?.many === true && x.source === f.source && isTimed(x.value) && isTimed(f.value)) &&
+          !(kind?.many === true && areApart(x.value, f.value)),
       );
   }
   /** Of what the owner said of one thing the row that says the same as a fact, else what they said last. */
@@ -335,6 +345,7 @@ export class Ledger {
   tie(t: Tx, id: string, by: string, from: Day | null = null): void {
     const [row, now] = [this.read(t, id), this.read(t, by)];
     if (row === null || now === null || row.id === now.id) return;
+    if ([row, now].some((f) => f.validTo !== null && isTakenBack(t, f.id))) return;
     if (this.same(t, row.value, now.value) && isOneMatter(row, now)) return;
     const [a, b] = [this.saidAt(t, row), this.saidAt(t, now)];
     const isFirst = a === b ? row.n < now.n : a < b;
@@ -373,8 +384,10 @@ export class Ledger {
     const [row, now] = [this.read(t, id), this.read(t, by)];
     if (row === null || now === null || row.validTo !== null || row.id === now.id || !isOneMatter(row, now))
       return;
-    const at = Math.max(row.validFrom, now.validFrom);
-    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, by, id]);
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([
+      ...[this.#overAt(t, row, Math.max(row.validFrom, now.validFrom)), by, id],
+    ]);
+    this.confirm(t, by);
     this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner', runId });
     if (!this.same(t, row.value, now.value)) this.#p.replaced?.(t, row, now);
   }
@@ -465,6 +478,7 @@ export class Ledger {
 
   /** The same thing said again makes no second row. The owner who says it to another bot lets that one know it too. */
   #again(t: Tx, there: Fact, f: NewFact): Kept {
+    if (f.origin === 'owner' && (f.saidAt ?? f.validFrom) > this.saidAt(t, there)) this.confirm(t, there.id);
     t.prepare('UPDATE facts SET confidence = min(1, confidence + 0.1) WHERE id = ?').run([there.id]);
     if (f.origin === 'owner' && there.scope.startsWith('space:')) {
       // With whose words did it, so that it can be taken back with them.
@@ -496,12 +510,35 @@ export class Ledger {
   }
   #succeed(t: Tx, there: Fact, f: NewFact, at: number): Kept {
     const id = this.#insert(t, f, at);
-    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, id, there.id]);
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([
+      ...[this.#overAt(t, there, at), id, there.id],
+    ]);
     t.prepare('UPDATE facts SET valid_to = NULL WHERE id = ?').run([id]);
     this.audit(t, { op: 'replace', target: there.id, after: id, origin: f.origin, runId: f.runId });
     const now = this.read(t, id);
     if (now !== null && !this.same(t, there.value, now.value)) this.#p.replaced?.(t, there, now);
     return { status: 'applied', id, replaced: there.id };
+  }
+  /** When a row is over. One that the owner had taken back was so at no time, and stands beside nothing any longer. */
+  #overAt(t: Tx, row: Fact, at: number): number {
+    if (!isTakenBack(t, row.id)) return at;
+    const beside = tiesOf(t, [row.id]).flatMap((x) => [x.older, x.newer]);
+    untie(t, [row.id], beside);
+    return row.validFrom;
+  }
+  /** The owner took back what had brought this row: until they say so again, it was never so. */
+  takeBack(t: Tx, id: string): void {
+    this.audit(t, { op: TAKEN_BACK, target: id, origin: 'owner' });
+  }
+  /** The owner says that this is so, whatever they had taken back before. */
+  confirm(t: Tx, id: string): void {
+    if (isTakenBack(t, id)) this.audit(t, { op: CONFIRMED, target: id, origin: 'owner' });
+  }
+  /** Whether a row can hold again in the place of what holds now: the owner may have said something new of it since. */
+  canRestore(r: Reader, was: string, now: string): boolean {
+    const old = this.read(r, was);
+    const there = old === null ? null : this.inForce(r, old);
+    return there === null || there.id === now;
   }
   /**
    * The owner takes an end back: what was, holds again just as it was, and what had taken its place stands beside it. A
@@ -512,6 +549,8 @@ export class Ledger {
     const [old, there, own] = [this.read(t, was), this.read(t, now), this.read(t, stood)];
     if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
       throw new XinuError('conflict', 'it has changed since');
+    if (!this.canRestore(t, was, now))
+      throw new XinuError('conflict', 'you have said something new of this since, so it stays as it is');
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     // What the owner has had forgotten in between does not come back beside it.
     const isGone =
@@ -548,6 +587,7 @@ export class Ledger {
       const now = this.current(t, id);
       const isOver = now?.value === NONE_VALUE && this.read(t, id)?.supersededBy === now.id;
       if (now === null || now.id === id || !(isOver || this.isHidden(t, now.id))) continue;
+      if (!this.canRestore(t, id, now.id)) continue;
       const { back } = this.restore(t, id, now.id);
       if (inDoubt(t, [back]).size === 0) this.audit(t, { op: IN_DOUBT, target: back, origin: 'system' });
     }
@@ -561,7 +601,7 @@ export class Ledger {
       const isBack = (ends.get(ref) ?? [])
         .flatMap((id) => this.read(t, id) ?? [])
         .some((f) => f.source === now.source && f.predicate === now.predicate && f.value === now.value);
-      if (!isBack) continue;
+      if (!isBack || !this.canRestore(t, ref, now.id)) continue;
       const { back, beside } = this.restore(t, ref, now.id);
       if (beside !== null) this.tie(t, back, beside);
     }
@@ -825,6 +865,11 @@ const isOneMatter = (a: Key, b: Key): boolean =>
   noCase(a.subject) === noCase(b.subject) &&
   a.predicate.split('/')[0]?.toLowerCase() === b.predicate.split('/')[0]?.toLowerCase();
 
+/**
+ * Whether the owner has said it themselves. What they only said yes to came from elsewhere, and can go with where it came
+ * from. Once they say it, it is a row of their own.
+ */
+export const isTheirWord = (f: Fact): boolean => f.origin === 'owner' && f.source?.startsWith('prp_') !== true;
 /** Whether the same value comes with something new: another day, a reason, a promise that stands again, a guess now sure. */
 const hasNews = (there: Fact, f: NewFact): boolean =>
   (f.due !== undefined && f.due !== there.due) ||

@@ -101,7 +101,7 @@ function holdsAgain(t: Tx, ledger: Ledger, id: string, theirs: ReadonlySet<strin
   if (now?.validTo !== null) return false;
   const was = ledger.before(t, id).find((f) => !theirs.has(f.id) && !ledger.isHidden(t, f.id));
   // One that went from every space to a single one was never this fact.
-  if (was === undefined || was.scope !== now.scope) return false;
+  if (was === undefined || was.scope !== now.scope || !ledger.canRestore(t, was.id, id)) return false;
   ledger.restore(t, was.id, id);
   return true;
 }

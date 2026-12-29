@@ -16,7 +16,7 @@ import {
   request,
   weekday,
 } from './ask.ts';
-import { type Decision, type Statement, type Turn, timeClause } from './decide.ts';
+import { type Decision, type Statement, type Turn, asEnded, timeClause } from './decide.ts';
 import { bears, placeIn } from './evidence.ts';
 import { type Answered, type Ends, isMoney, isTheirs } from './matter.ts';
 import { NEXT_WORD, clausesOf, sentencesOf } from './own-words.ts';
@@ -170,9 +170,10 @@ function believed(v: Verdict | undefined, isSaid: (v: Verdict) => boolean): Answ
 function ofHealth(
   given: Extract<Decision, { do: 'which' | 'over' }>,
   d: Statement & Decision,
-  { over, ask, beside }: Ends,
+  ends: Ends,
   starts: Day | undefined,
 ): Decision {
+  const { over, ask, beside } = ends;
   const ids = (rows: readonly Fact[]): string[] => rows.map((f) => f.id);
   if (over.length > 0)
     return {
@@ -181,7 +182,7 @@ function ofHealth(
       statement: { ...given.statement, of: [...over, ...beside], settled: ids(over) },
     };
   if (ask.length > 0) return { ...given, refs: ids(ask), statement: { ...given.statement, of: ask } };
-  return { ...d, of: beside, ...(starts === undefined ? {} : { starts }) };
+  return { ...d, ...asEnded(d, ends), ...(starts === undefined ? {} : { starts }) };
 }
 /** Fewer words stand in a sentence by chance: "in Leeds", "to", "my". */
 const LEAST_WORDS = 3;

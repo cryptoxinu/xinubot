@@ -208,18 +208,25 @@ function unsettled(answer: string, inputs: TaskInput[], today: Day, isCounting: 
 }
 
 const CAN_BE_REFUSED: ReadonlySet<string> = new Set(['date', 'days', 'person', 'place', 'airport']);
+/** What an answer says. `maybe`: prices that it only tells of and a model takes for a budget, for the owner to say. */
+interface Reply {
+  values: InputValue[];
+  maybe: Pick<InputValue, 'name' | 'value'>[];
+}
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
 export async function replyInputs(
   writer: WriterParts,
   ctx: OneCall & { signal: AbortSignal },
   inputs: TaskInput[],
   run: Resolved,
-  said: string,
+  words: string,
   today: Day,
-): Promise<InputValue[]> {
+): Promise<Reply> {
   const missing = inputs.filter((i) => run.missing.includes(i.name));
   const budgets = inputs.filter((i) => i.type === 'money');
-  const answer = budgets.length === 0 ? said : withoutTold(said, today);
+  // What is quoted or passed on is of somebody else, and fills nothing, whoever reads it.
+  const own = ownPart(words);
+  const answer = budgets.length === 0 ? own : withoutTold(own, today);
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
   // A settled budget can start a refusal even though the question no longer lists it.
@@ -247,8 +254,7 @@ export async function replyInputs(
     },
     (words) => pricesIn(words, today, isCounting),
   );
-  const own = ownPart(said);
-  const tellsOfPrice = budgets.length > 0 && withoutTold(own, today) !== own;
+  const tellsOfPrice = answer !== own;
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
   for (const i of [...eligible, ...open]) {
@@ -311,7 +317,9 @@ export async function replyInputs(
         take(name, value);
     }
   }
-  // "The flight costs 300 EUR", "hotel 180 EUR, flight 320 EUR, no more": the model reads what code is not sure of.
+  // "Hotel 180 EUR, flight 320 EUR, no more": the model reads what code is not sure of, and gives each its own price.
+  // "The flight costs 300 EUR" only tells of one, and the owner says whether that is it.
+  const maybe: Reply['maybe'] = [];
   const unsure = eligible.filter(
     (i) => i.type === 'money' && !found.has(i.name) && (tellsOfPrice || paired?.pairs.has(i.name) === true),
   );
@@ -321,7 +329,10 @@ export async function replyInputs(
     const read = await valuesFrom(writer, of, words, unsure, ctx.signal);
     for (const i of unsure) {
       const price = valueIn(i, read.get(i.name) ?? '', today);
-      if (price !== null) found.set(i.name, price);
+      if (price === null) continue;
+      const pair = paired?.pairs.get(i.name);
+      if (pair === undefined) maybe.push({ name: i.name, value: price });
+      else if (valueIn(i, pair, today) === price) found.set(i.name, price);
     }
   }
   // A labelled answer takes precedence even when its correction could not be verified.
@@ -335,5 +346,5 @@ export async function replyInputs(
       missing.every((m) => valueIn(m, i.value, today) === null)
     )
       found.set(i.name, i.value);
-  return [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
+  return { values: [...found].map(([name, value]) => ({ name, value, from: 'answer' })), maybe };
 }

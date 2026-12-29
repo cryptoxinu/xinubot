@@ -111,15 +111,55 @@ const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
 /** Whether a value says how often or at what time of day: two of these in one breath are no change of each other. */
 export const isTimed = (value: string): boolean => value.replace(ONLY_NOW, ' ').search(HOW_OFTEN) >= 0;
-/** How often something is taken, as its value says it: "every day". */
+const COUNTED = `(?:once|twice|thrice|(?:\\d+|one|two|three|four|five|six)\\s?(?:x|times?))`;
+const WEEKDAYS = `(?:mon|tues|wednes|thurs|fri|satur|sun)day`;
+const EACH = `(?:a|per|each|every)\\s+(?:(?:other|second|third|\\d+|two|three|four|six|eight|twelve)\\s+)?(?:hour|day|night|week|month|morning|afternoon|evening|${WEEKDAYS})s?`;
+const WHEN = new RegExp(
+  `(?<!\\p{L})(?:(?:${COUNTED}\\s+)?(?:daily|nightly|weekly|monthly|hourly|${EACH})|${COUNTED}` +
+    `|(?:in the|at|around)\\s+(?:morning|noon|midday|lunchtime|afternoon|evening|night|bedtime)s?|mornings|evenings|nights` +
+    `|(?:before|after|with|at)\\s+(?:my\\s+|every\\s+|each\\s+)?(?:breakfast|lunch|dinner|supper|meals?|food|bed)|as needed)(?!\\p{L})`,
+  'giu',
+);
+/** How often and at what time of day something is taken, word for word: "three times a day", "with breakfast". */
+export const whenIn = (value: string): string[] => value.match(WHEN) ?? [];
+export const withoutWhen = (value: string): string => value.replace(WHEN, ' ');
+/** The same said in one way: "daily", "once a day" and "every day". */
 export const oftenIn = (value: string): string =>
-  (value.replace(ONLY_NOW, ' ').match(HOW_OFTEN) ?? []).join(' ').toLowerCase();
+  whenIn(value)
+    .map((w) =>
+      w
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .replace('daily', 'every day')
+        .replace('nightly', 'every night')
+        .replace('weekly', 'every week')
+        .replace('monthly', 'every month')
+        .replace(/(?<!\p{L})(?:a|per|each) /gu, 'every ')
+        .replace(/^once (?=every )/, '')
+        .replace(/^(?:2|two) ?(?:x|times)(?!\p{L})/u, 'twice'),
+    )
+    .join(' ');
+const TIMES_OF_DAY = {
+  morning: /(?<!\p{L})(?:mornings?|breakfast)(?!\p{L})/iu,
+  noon: /(?<!\p{L})(?:noon|midday|lunch|lunchtime)(?!\p{L})/iu,
+  afternoon: /(?<!\p{L})afternoons?(?!\p{L})/iu,
+  evening: /(?<!\p{L})(?:evenings?|dinner|supper)(?!\p{L})/iu,
+  night: /(?<!\p{L})(?:nights?|nightly|bedtime|bed)(?!\p{L})/iu,
+};
 /** The times of day in a value: what is taken in the evening is no change of what is taken in the morning. */
 export const dayTimeIn = (value: string): string =>
-  (value.toLowerCase().match(/(?<!\p{L})(?:morning|evening|night)(?!\p{L})/gu) ?? []).join(' ');
+  Object.entries(TIMES_OF_DAY)
+    .flatMap(([time, words]) => (words.test(value) ? [time] : []))
+    .join(' ');
+/** Whether two doses are for two times of day, so that both hold. */
+export const areApart = (a: string, b: string): boolean =>
+  dayTimeIn(a) !== '' && dayTimeIn(b) !== '' && dayTimeIn(a) !== dayTimeIn(b);
 const ONLY_NOW = /(?<!\p{L})(?:now|instead|only)(?!\p{L})/giu;
 /** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
+/** The same with the places at which they stand. */
+export const amountsAt = (value: string): { text: string; start: number; end: number }[] =>
+  [...value.matchAll(AMOUNT)].map((m) => ({ text: m[0], start: m.index, end: m.index + m[0].length }));
 export const besideAmounts = (value: string): string =>
   value
     .replace(AMOUNT, ' ')
@@ -140,10 +180,10 @@ export function withAmount(old: string, now: string): string | null {
   const [was, ...others] = amountsIn(old);
   const [is, ...more] = amountsIn(now);
   if (was === undefined || is === undefined || others.length + more.length > 0) return null;
-  if (/\p{L}{3}/u.test(besideAmounts(now))) return null;
+  if (/\p{L}{3}/u.test(besideAmounts(withoutWhen(now)))) return null;
   const often = now.replace(ONLY_NOW, ' ').replace(/\s+/g, ' ').trim();
-  if (often.search(HOW_OFTEN) < 0) return old.replace(was, () => is);
-  return old
+  if (whenIn(often).length === 0 && often.search(HOW_OFTEN) < 0) return old.replace(was, () => is);
+  return withoutWhen(old)
     .replace(HOW_OFTEN, ' ')
     .replace(/\s+/g, ' ')
     .trim()

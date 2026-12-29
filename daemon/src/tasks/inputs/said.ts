@@ -48,23 +48,17 @@ export const ownPart = (answer: string): string =>
     .split('\n')
     .filter((line) => !line.trimStart().startsWith('>'))
     .join('\n');
-/** The answer with spaces for each price that it only tells of. Every other word stays in its place. */
+/** What the owner wrote, with spaces for each price that it only tells of. Every other word stays in its place. */
 export function withoutTold(answer: string, today: Day): string {
-  const others = othersFrom(answer);
-  let at = 0;
   // Once a sentence tells of a price, the next one in it does too: "the flight was 220 EUR, the hotel 180".
   let tells = false;
   return answer
     .split(/((?:[.!?;](?=\s|$)|,(?!\d)|\n|\s(?=but\b))\s*)/iu)
     .map((part, n, all) => {
-      const start = at;
-      at += part.length;
       if (n % 2 === 1) {
         if (!/^[,\s]*$/u.test(part) || part.includes('\n')) tells = false;
         return part;
       }
-      const isOthers = start >= others || part.trimStart().startsWith('>');
-      if (isOthers) return withoutFigures(part);
       // A question answers nothing already.
       if (all[n + 1]?.startsWith('?') || pricesIn(part, today, false).size === 0) return part;
       tells = isTold(part) || (tells && !WANTED.test(part));
@@ -110,6 +104,11 @@ export const withoutRefused = (words: string): string =>
       return part.slice(0, from);
     })
     .join('');
+
+const YES =
+  /^[^\p{L}\p{N}]*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|right|correct|exactly|indeed|it is|that(?:'s| is) (?:it|right|correct|my budget))(?:[\s,.!]+(?:please|sure|it is|that(?:'s| is) (?:it|right|correct|my budget)|correct|right|exactly|thanks|thank you))*[^\p{L}\p{N}?]*$/iu;
+/** The owner says yes to the one thing that they were asked, and nothing beside it. */
+export const isYes = (answer: string): boolean => YES.test(straight(answer));
 
 const NOTHING_TO_SAY =
   /\b(?:skip|leave (?:it|that|them) (?:out|open)|(?:don't|do not) (?:know|care|mind|ask)|no idea|(?:doesn't|does not) matter|no (?:budget|limit|preference)|whatever|any(?:thing|one|where)?|never ?mind|none|go ahead|go on|without)\b|^\s*no\b/iu;

@@ -169,8 +169,17 @@ export function questionFor(
   task: TaskJson,
   missing: readonly string[],
   known: readonly InputValue[] = [],
+  maybe: readonly Pick<InputValue, 'name' | 'value'>[] = [],
 ): string {
-  const words = task.inputs.filter((i) => missing.includes(i.name)).map(inputWords);
+  const [only] = maybe;
+  const isAll = missing.length === 1 && !known.some((i) => i.isOpen === true);
+  if (only !== undefined && isAll) return `Is ${only.value} your ${only.name}?`;
+  const words = task.inputs
+    .filter((i) => missing.includes(i.name))
+    .map((i) => {
+      const value = maybe.find((x) => x.name === i.name)?.value;
+      return value === undefined ? inputWords(i) : `${i.name} (is it ${value}?)`;
+    });
   const open = known.filter((i) => i.isOpen === true).map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
   return `For ${task.title} I need ${listed([...words, ...open])}.`;
 }
