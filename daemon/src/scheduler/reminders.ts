@@ -169,13 +169,13 @@ function withoutHolidays(asked: WhenAsked): { asked: WhenAsked; holidays: boolea
   };
 }
 const isPaused = (s: Stored): boolean => s.holds.some((h) => h.cause === 'owner');
-/** Nobody but the owner asks to be reminded again and again (R-447), or for a real alarm (R-641). */
+/** Nobody but the owner asks to be reminded again and again (R-447), and only work that they ordered sets a real alarm (R-641). */
 function onlyAsked(a: Automation, { by, provenance, alarmAsked }: Asked): void {
   const isOwners = (provenance ?? (by === 'owner' ? 'user' : 'bot')) === 'user';
   const { nag, alarm } = reminderParams(a.job?.params ?? {});
   if (nag !== undefined && !isOwners) refuse('only the owner can ask to be reminded again and again', 'nag');
   if (alarm === true && by !== 'owner' && alarmAsked !== true)
-    refuse('only the owner can ask for a real alarm, in their own words', 'alarm');
+    refuse('a real alarm is set only in work that a message of the owner began', 'alarm');
 }
 
 /** Reminders: automations that only code runs, each made, moved and ended without a signature (rules 48 to 52). */
@@ -186,7 +186,7 @@ export class Reminders {
   readonly #pulse: () => void;
   readonly #rows: () => ReminderRows | null;
   readonly #seen: Seen;
-  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words'> | null;
+  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words' | 'mayStandOn'> | null;
 
   constructor(
     p: Parts,
@@ -196,7 +196,7 @@ export class Reminders {
       pulse: () => void;
       rows: () => ReminderRows | null;
       seen?: Seen;
-      alarms?: Pick<AlarmDesk, 'asked' | 'words'>;
+      alarms?: Pick<AlarmDesk, 'asked' | 'words' | 'mayStandOn'>;
     },
   ) {
     this.#p = p;
@@ -342,6 +342,9 @@ export class Reminders {
     const words = nextAt === null ? null : (this.#alarms?.words(r, s, nextAt) ?? null);
     return words === null ? [] : [words];
   };
+  /** The phone that may still sound it as an alarm. It is asleep, or has not answered yet. */
+  readonly alarmMayStandOn = (r: Reader, id: AutomationId): string | null =>
+    this.#alarms?.mayStandOn(r, id) ?? null;
   /** The next time that it comes, a snooze counted in. What only says again what has come is none. */
   nextAt(r: Reader, s: Stored): number | null {
     if (!s.enabled) return null;

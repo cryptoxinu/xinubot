@@ -269,8 +269,14 @@ export class ReminderActs implements ReminderWords {
     const isRule = a.trigger.kind === 'cron';
     const rule = a.trigger.kind === 'cron' ? whenWords(a.trigger, ownerZone(r)) : '';
     switch (act.do) {
-      case 'remove':
-        return isRule ? `Ended ${name}, ${rule}.` : `${name} is cancelled and will not come again.`;
+      case 'remove': {
+        const phone = all.alarmMayStandOn(r, s);
+        const ended = isRule ? `Ended ${name}, ${rule}.` : `${name} is cancelled`;
+        // Only that phone can say that its alarm is gone.
+        if (phone !== null)
+          return `${ended}${isRule ? '' : '.'} Its alarm still has to go from ${phone}: until that phone has answered, it may ring there.`;
+        return isRule ? ended : `${ended} and will not come again.`;
+      }
       case 'pause':
         if (act.until === undefined) return `${name} is paused until you let it go on.`;
         break;

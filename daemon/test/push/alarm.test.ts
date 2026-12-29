@@ -351,6 +351,45 @@ test('alarm.never_silent: the permission goes while the app is closed, and the u
   assert.equal((await cameTo(a.it, id)).length, 1);
 });
 
+test('alarm.command_number: the right number with other words or another time confirms nothing', async (t) => {
+  const { a, alarm, row, state } = await start(t);
+  const { id } = await alarm('Catch the flight');
+  await a.wakes('asked');
+  const { command, rev } = row(id) ?? assert.fail();
+  const said = { firingId: id, command: Number(command), state: 'set' as const };
+  await a.tell({ ...a.statement(), alarms: [{ ...said, rev: 'of-another' }] });
+  assert.equal(state(id), 'asked');
+  assert.ok(Number(row(id)?.['command']) > Number(command), 'and it is asked for again');
+  await a.tell({ ...a.statement(), alarms: [{ ...said, command: Number(row(id)?.['command']), rev: String(rev) }] });
+  assert.equal(state(id), 'set');
+});
+
+test('alarm.cancelled: “will not come again” is said only where no phone may still ring', async (t) => {
+  const { x, app, a } = await start(t);
+  const thread = await x.thread();
+  const last = (): string =>
+    String(x.rows("SELECT body ->> '$.text' AS text FROM cards WHERE kind = 'notice' ORDER BY id DESC LIMIT 1")[0]?.['text']);
+  const reminded = async (): Promise<void> => {
+    await x.ask(thread, 'Remind me in 40 minutes to call Ana, with a real alarm');
+    await until('it is seen', () => x.rows('SELECT 1 FROM alarms WHERE is_wanted = 1').length === 1);
+  };
+  await reminded();
+  await x.ask(thread, 'forget the Ana reminder');
+  assert.equal(last(), '“Call Ana” is cancelled and will not come again.', 'no phone was told of it yet');
+
+  await reminded();
+  await a.wakes();
+  assert.equal(a.system.size, 1);
+  await x.ask(thread, 'forget the Ana reminder');
+  assert.match(
+    last(),
+    /^“Call Ana” is cancelled\. Its alarm still has to go from “.+”: until that phone has answered, it may ring there\.$/,
+  );
+  await a.wakes();
+  assert.equal(a.system.size, 0);
+  assert.equal((await app.upcoming()).length, 0);
+});
+
 test('alarm.command_number: A, then B, then A again, and what belongs to the first A comes late and counts for nothing', async (t) => {
   const { x, app, a, b, alarm, row, state } = await start(t);
   const { slug, id } = await alarm('Catch the flight');

@@ -14,6 +14,7 @@ import { whyNotNow } from '../../scheduler/view.ts';
 import { NONE } from '../labels.ts';
 import { type FormKept, REMINDER_FORM, SCHEDULE, type ScheduleParts, YES, scheduleTool } from './index.ts';
 import {
+  ALARM_KIND,
   AUTOMATION_CHANGED_SINCE,
   AUTOMATION_MISSED,
   AUTOMATION_REPLACED,
@@ -23,6 +24,7 @@ import {
   REMINDER_UNASKED,
   type Replaced,
   behind,
+  kindBehind,
   tellMade,
 } from './notices.ts';
 
@@ -62,6 +64,17 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
     ...[AUTOMATION_STOPPED, AUTOMATION_REPLACED, AUTOMATION_STARTED],
   ])
     onNoticeAction(code, undo, { alsoSettled: true });
+  onNoticeAction(
+    ALARM_KIND,
+    (t, card, action) => {
+      if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+      const kept = kindBehind(t, card.id);
+      if (kept === null) throw new XinuError('conflict', 'this is too old to be taken back');
+      p.alarms.kind(t, kept.kind, !kept.on, { runId: kept.runId });
+      p.pulse();
+    },
+    { alsoSettled: true },
+  );
 
   onQuestion(REMINDER_FORM, (t, _, { answer, kept }, c) => {
     const { a, asked, runId, threadId } = kept as unknown as FormKept;

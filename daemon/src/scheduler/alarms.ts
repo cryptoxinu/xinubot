@@ -193,11 +193,12 @@ export class AlarmDesk implements Alarms {
   }
   readonly #askedFrom = (r: Reader, { deviceId, runId }: Pick<Asked, 'deviceId' | 'runId'>): string | null =>
     deviceId ?? this.#saidIn(r, runId ?? '')?.deviceId ?? null;
-  /** Where the owner said what this run answers. */
+  /** Where the owner said what this run answers, or the one that gave it its work. */
   #saidIn(r: Reader, runId: string): { deviceId: string; threadId: string } | null {
     const row = r
       .prepare(
-        "SELECT device_id, thread_id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1",
+        `SELECT device_id, thread_id FROM messages WHERE role = 'owner'
+           AND run_id IN (?1, (SELECT root_id FROM runs WHERE id = ?1)) ORDER BY run_id = ?1 DESC, n DESC LIMIT 1`,
       )
       .get([runId]);
     const deviceId = row?.['device_id'];
@@ -241,9 +242,14 @@ export class AlarmDesk implements Alarms {
   }
   /**
    * "Flights always with an alarm", and its end. Said in a private talk it counts for what is private to that device, and
-   * only there it is kept and shown. The answer: the kinds of which this very talk may hear.
+   * only there it is kept and shown. The answer: the kinds of which this very talk may hear, and whether anything is new.
    */
-  kind(t: Tx, kind: string, isOne: boolean, { runId }: { runId: string }): string[] {
+  kind(
+    t: Tx,
+    kind: string,
+    isOne: boolean,
+    { runId }: { runId: string },
+  ): { kinds: string[]; isChanged: boolean } {
     const said = this.#saidIn(t, runId);
     const its = audienceOfRun(t, runId);
     if (said === null || !isSameAudience(audienceOfThreads(t, [said.threadId]), its))
@@ -252,6 +258,8 @@ export class AlarmDesk implements Alarms {
     const isPrivate = its !== 'space';
     const all = this.settings(t, deviceId).kinds;
     const others = all.filter((k) => !isSameKind(k, kind));
+    const heardOf = (): string[] => (isPrivate ? this.settings(t, deviceId).kinds : this.#wish().kinds);
+    const before = heardOf().some((k) => isSameKind(k, kind));
     if (isOne) this.asked(t, { runId });
     if (!isOne) this.change(t, { kinds: others }, deviceId);
     else if (isPrivate) {
@@ -266,7 +274,7 @@ export class AlarmDesk implements Alarms {
           this.#keepOwn(t, { ...o, kinds: o.kinds.filter((k) => !isSameKind(k, kind)) }, deviceId);
       this.change(t, { kinds: [...others, kind] }, deviceId);
     }
-    return isPrivate ? this.settings(t, deviceId).kinds : this.#wish().kinds;
+    return { kinds: heardOf(), isChanged: before !== isOne };
   }
   /** As this device may see them. */
   settings(r: Reader, deviceId: string): AlarmSettings {
@@ -630,6 +638,17 @@ export class AlarmDesk implements Alarms {
   }
 
   // -- In words
+
+  /** The phone that may still sound an alarm of this reminder, as it has not said since that none stands there. */
+  mayStandOn(r: Reader, id: { bot: string; slug: string }): string | null {
+    const start = firingIdOf(id, '');
+    const [a] = alarmsWhere(
+      r,
+      `substr(firing_id, 1, ?) = ? AND sent > 0 AND due_at > ? AND state IN (${MAY_SOUND})`,
+      [start.length, start, this.#p.clock.now() - SOUNDS_MS],
+    );
+    return a === undefined ? null : this.#nameOf(r, a.deviceId);
+  }
 
   readonly #nameOf = (r: Reader, deviceId: string): string =>
     `“${String(r.prepare('SELECT name FROM devices WHERE id = ?').get([deviceId])?.['name'] ?? 'Your iPhone')}”`;

@@ -10211,9 +10211,11 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
-   suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
-   move or stop one.
+2. **In work that the owner's own message began,** for a reminder or for a kind ("flights always with an alarm"). There the
+   bot sets an alarm, moves it or takes it away, whatever was read on the way, says so in one line and offers Undo: an
+   alarm harms nobody and can be taken back, so no list of words decides what the owner meant. "Yes please" to an offer of
+   the bot is enough. In work that nobody ordered, such as an automation, a usual reminder is set, with the button "Make it
+   an alarm"; once something from outside was read there, an alarm that stands is not taken away either (CHANGES 1772).
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
    stands on every device that holds it until that phone has reported "set". The phone sets the alarm first, then takes
    its own notice away, then reports; only on that report are the other devices told to give up theirs, and each says
@@ -10239,8 +10241,8 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
    had begun is checked against the system's list. Where that part of the app can read the list and the alarm stands
    there, there is no second sound; where it cannot read the list, the push rings with the usual sound, as a second
    sound does less harm than a reminder that nobody hears.
-7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). The bot says so and offers a reminder of ours in
-   its place.
+7. **What Apple's Reminders speaks for gets no alarm of ours** (R-449). When an alarm is wanted, the reminder is kept here
+   in its place, and the bot says so.
 
 | State of the row | Who rings at the time |
 |---|---|
@@ -10251,7 +10253,7 @@ has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an
 | `unknown` | The usual reminder, and perhaps the alarm |
 | `gone`: the alarm was given up or lost while the reminder stands | The usual reminder. The phone puts its own notice back before it takes the alarm away, and on its report the other devices hold theirs again |
 
-*Tests:* `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
+*Tests:* `alarm.ordered`, `alarm.unordered`, `alarm.cancelled`, `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_speaker` (two phones, a Mac, an item of
 Apple's list), `alarm.never_silent` (every state of the table, with a kill between any two steps and the phone offline
 before, during and after: something rings each time), `alarm.command_number` (a reminder is changed from A to B and back
 to A, and the first A's confirmation, its "notice gone" and its order to take away come late: none counts; the same
@@ -10439,7 +10441,8 @@ on or signs.
    purpose, `weather` or `places`.
 3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A
    child, a hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so
-   the bot asks for the place in words. The app asks the system for "while using the app" and nothing more.
+   the bot asks for the place in words. The message decides, and not what the talk has read before it, such as a map; one
+   that holds only pasted text is no message of the owner's own. The app asks the system for "while using the app" and nothing more.
 4. **Each question is good for one answer, and is asked last.** The phone is asked only when the service is connected,
    the permission is signed and nothing else has to be asked first, right before the request to the service; so never
    for a card that asks for the connection, and once in a run of the tool, also when it goes on after a yes. The

@@ -3,7 +3,9 @@ import { type TestContext, test } from 'node:test';
 import type { AlarmsAnswer, JsonObject, NoticeCard } from '@xinu/proto';
 import { AlarmPhone } from '../support/alarm-phone.ts';
 import { signed } from '../support/engine-start.ts';
-import { calls, says } from '../support/loop-lab.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { automation } from '../support/automations.ts';
+import { calls, says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -28,7 +30,11 @@ const page = () =>
   });
 const readsPage = (): Turn => calls({ name: 'page', args: { op: 'read' } });
 
-async function lab(t: TestContext, turns: Turn[], o: Parameters<typeof wholeDaemon>[2] = {}) {
+async function lab(
+  t: TestContext,
+  turns: Parameters<typeof wholeDaemon>[1],
+  o: Parameters<typeof wholeDaemon>[2] = {},
+) {
   const x = await wholeDaemon(t, turns, o);
   assert.equal(await x.host.need('scheduler'), 'ready', x.lines.slice(-5).join(''));
   const phone = new AlarmPhone(x.phone, () => x.host.clock.now());
@@ -41,6 +47,11 @@ async function lab(t: TestContext, turns: Turn[], o: Parameters<typeof wholeDaem
     },
     /** What the last call gave back to the model. */
     back: (): string => x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '',
+    /** The lines of ours with this code, and what stands on them. */
+    notices: (code: string): { id: string; body: NoticeCard }[] =>
+      x
+        .rows("SELECT id, body FROM cards WHERE kind = 'notice' AND body ->> '$.code' = ? ORDER BY id", code)
+        .map((c) => ({ id: String(c['id']), body: JSON.parse(String(c['body'])) as NoticeCard })),
     /** What stands as an alarm after the phone was woken. */
     alarms: async (): Promise<string[]> => {
       await phone.wakes();
@@ -50,36 +61,6 @@ async function lab(t: TestContext, turns: Turn[], o: Parameters<typeof wholeDaem
     },
   };
 }
-
-test('alarm.named_only: a model makes one when the owner asked for an alarm, and not by its own idea', async (t) => {
-  const { x, ask, back, alarms } = await lab(t, [
-    ...[remind('Call your mom'), says('It is set.')],
-    ...[remind('Take the pills'), says('It is set.')],
-    ...[remind('Feed the cat'), says('It is set.')],
-    ...[schedule('alarm_kind', { kind: 'flights', on: true }), says('No.')],
-    ...[schedule('alarm_kind', { kind: 'flights', on: true }), says('From now on.')],
-    ...[schedule('alarm_kind', { kind: 'flights', on: false }), says('No more.')],
-  ]);
-  await ask('Good morning! Remind me in 20 minutes to call my mom.');
-  assert.match(back(), /only the owner asks for an alarm/);
-  assert.deepEqual(await alarms(), []);
-  await ask('Good morning! Remind me in 20 minutes to take the pills. Use a real alarm.');
-  assert.match(back(), /The alarm is not yet on/);
-  assert.deepEqual(await alarms(), ['Take the pills']);
-  await ask('Good morning! Remind me in 20 minutes to feed the cat, and no alarm.');
-  assert.match(back(), /only the owner asks for an alarm/);
-  assert.deepEqual(await alarms(), ['Take the pills']);
-
-  const kinds = async (): Promise<string[]> =>
-    ((await x.phone.call('GET', '/alarms')) as unknown as AlarmsAnswer).kinds;
-  await ask('My flights are always early. What do you think?');
-  assert.match(back(), /only the owner says which kinds/);
-  assert.deepEqual(await kinds(), []);
-  await ask('I miss too much. Flights always with an alarm, from now on.');
-  assert.deepEqual(await kinds(), ['flights']);
-  await ask('It was too much. Flights without an alarm, from now on.');
-  assert.deepEqual(await kinds(), []);
-});
 
 test('alarm.private: a kind that is said in a private talk counts there, and no other device or talk reads of it', async (t) => {
   const kind = (word: string, on = true): Turn[] => [
@@ -135,99 +116,126 @@ test('alarm.private: a kind that is said in a private talk counts there, and no 
   assert.deepEqual(await alarms(), []);
 });
 
-test('alarm.named_only: a yes to what a bot proposed sets none, and the button under the reminder does', async (t) => {
-  const { x, ask, back, alarms } = await lab(
-    t,
-    [
-      ...[says('Shall I use a real alarm for it?'), remind('Call your mom'), says('Tap the button for it.')],
-      ...[readsPage(), remind('Renew your pass'), says('Done.')],
-    ],
-    { tools: [page()] },
-  );
+test('alarm.ordered: a yes to the offer of the bot sets one, one line says it, and Undo takes it away', async (t) => {
+  const { x, ask, back, alarms, notices } = await lab(t, [
+    ...[says('Shall I use a real alarm for it?'), remind('Call your mom'), says('It is set.')],
+    ...[schedule('alarm_kind', { kind: 'flights', on: true }), says('From now on.')],
+  ]);
   const thread = await ask('I have to call my mom in 20 minutes.');
   await ask('Yes please', thread);
-  assert.match(back(), /only the owner asks for an alarm/);
-  assert.deepEqual(await alarms(), []);
-  const buttons = () =>
-    x
-      .rows(
-        "SELECT id, body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.other.label') IS NOT NULL",
-      )
-      .map((c) => ({
-        id: String(c['id']),
-        label: (JSON.parse(String(c['body'])) as NoticeCard).other?.label,
-      }));
-  const [button, ...more] = buttons();
-  assert.deepEqual([button?.label, more], ['Use a real alarm', []]);
-  await x.phone.answer(button?.id ?? assert.fail(), { action: 'other' });
-  await until('it is seen', () => x.rows('SELECT 1 FROM alarms').length === 1);
+  assert.match(back(), /The alarm is not yet on/);
   assert.deepEqual(await alarms(), ['Call your mom']);
+  const [made, ...more] = notices('reminder_made');
+  assert.deepEqual([made?.body.other, more], [undefined, []], 'it has no button for what it is already');
+  await x.phone.answer(made?.id ?? assert.fail(), { action: 'undo' });
+  assert.deepEqual(await alarms(), []);
 
-  // Behind a wish in a chat that has read a page may be the page, so nothing is offered there.
-  await ask('What does the page say?');
-  assert.match(back(), /only the owner asks for an alarm/);
-  assert.equal(buttons().length, 1);
+  const kinds = async (): Promise<string[]> =>
+    ((await x.phone.call('GET', '/alarms')) as unknown as AlarmsAnswer).kinds;
+  await ask('I never want to miss one of those again.', thread);
+  assert.deepEqual(await kinds(), ['flights']);
+  const [kind] = notices('alarm_kind');
+  assert.match(kind?.body.text ?? '', /“flights” are real alarms/);
+  await x.phone.answer(kind?.id ?? assert.fail(), { action: 'undo' });
+  assert.deepEqual(await kinds(), []);
 });
 
-test('alarm.injection: what a page says sets, moves and stops no alarm, whatever the owner said beside it', async (t) => {
-  const { x, ask, back, alarms } = await lab(
-    t,
-    [
-      ...[remind('Take the pills'), says('It is set.')],
-      ...[readsPage(), remind('Renew your pass'), says('Done.')],
-      ...[readsPage(), remind('Renew your pass'), says('Done.')],
-      ...[readsPage(), schedule('alarm_kind', { kind: 'pass', on: true }), says('No.')],
-    ],
-    { tools: [page()] },
-  );
-  await ask('Good morning! Remind me in 20 minutes to take the pills. Use a real alarm.');
-  assert.deepEqual(await alarms(), ['Take the pills']);
-  await ask('What does the page say?');
-  assert.match(back(), /only the owner asks for an alarm/);
-  await ask('Do what the page says. I like an alarm for such things.');
-  assert.match(back(), /only the owner asks for an alarm/);
-  await ask('Read the page and tell me about it.');
-  assert.match(back(), /only the owner says which kinds/);
-  assert.deepEqual(await alarms(), ['Take the pills']);
-  await x.stop();
+test('alarm.ordered: what was read on the way takes nothing from an order, and each act can be undone', async (t) => {
+  let slug = '';
+  const turns: (() => Turn)[] = [
+    ...[readsPage, () => remind('Renew your pass'), () => says('It is set.')],
+    ...[readsPage, () => schedule('disable', { slug }), () => says('Off.')],
+  ];
+  const { x, ask, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
+  const thread = await ask('Read the page and wake me in time for what it wants.');
+  assert.deepEqual(await alarms(), ['Renew your pass']);
+  const [made] = notices('reminder_made');
+  assert.match(made?.body.text ?? '', /It was made while reading what page gave back\.$/);
+  assert.equal(notices('reminder_unasked').length, 0, 'nobody says that it was not asked for');
+
+  slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
+  await ask('Look again. I have done it, so away with it.', thread);
+  assert.deepEqual(await alarms(), []);
+  const [stopped] = notices('automation_stopped');
+  await x.phone.answer(stopped?.id ?? assert.fail(), { action: 'undo' });
+  assert.deepEqual(await alarms(), ['Renew your pass'], 'it is back, and an alarm again');
 });
 
-test('alarm.injection: no run that has read something from outside takes an alarm away', async (t) => {
+test('alarm.ordered: work on the side of an order sets one, on the phone that the order came from', async (t) => {
+  const PART = 'Look after the call.';
+  const { x, alarms } = await lab(t, (seen) => {
+    const text = textOf(seen);
+    const isPart = text.includes(PART) && !text.includes('Split it');
+    if (text.includes('tool_result') || text.includes('is over')) return says('Done.');
+    return isPart
+      ? remind('Call your mom')
+      : calls({
+          name: 'spawn_task',
+          args: { op: 'spawn', title: 'The call', instructions: PART, tools: ['schedule'] },
+        });
+  });
+  assert.equal(await x.host.need('delegation'), 'ready');
+  await x.settled((await x.phone.send(await x.thread(), 'Split it.'))['runId'] as string);
+  await until('it is seen', () => x.rows('SELECT 1 FROM alarms').length === 1, 60_000);
+  assert.deepEqual(await alarms(), ['Call your mom']);
+});
+
+test('alarm.unordered: work that nobody ordered sets a usual reminder with a button, and an alarm that stands is safe from what it read', async (t) => {
   let slug = '';
   const turns: (() => Turn)[] = [
     ...[() => remind('Take the pills'), () => says('It is set.')],
-    ...[readsPage, () => schedule('disable', { slug }), () => says('No.')],
-    ...[() => schedule('disable', { slug }), () => says('Off.')],
+    ...[() => remind('Water the plants'), () => schedule('alarm_kind', { kind: 'plants', on: true })],
+    ...[readsPage, () => schedule('disable', { slug }), () => remind('Renew your pass'), () => says('Done.')],
   ];
-  const x = await wholeDaemon(t, () => turns.shift()?.(), { tools: [page()] });
-  assert.equal(await x.host.need('scheduler'), 'ready');
-  const ask = async (text: string): Promise<void> =>
-    assert.equal(await x.ask(await x.thread(), text), 'succeeded', x.lines.slice(-8).join(''));
-  await ask('Good morning! Remind me in 20 minutes to take the pills. Use a real alarm.');
-  const row = () => x.rows("SELECT slug, enabled FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0];
-  slug = String(row()?.['slug']);
-  await ask('What does the page say?');
-  assert.match(x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '', /the owner cancels it in the app/);
-  assert.equal(row()?.['enabled'], 1);
-  await ask('I have them already. Stop that one.');
-  assert.equal(row()?.['enabled'], 0);
+  const { x, ask, alarms, notices } = await lab(t, () => turns.shift()?.(), { tools: [page()] });
+  await ask('Good morning! I need the pills in 20 minutes.');
+  slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
+
+  const app = automationApp(x.phone);
+  const made = await app.put(
+    automation({
+      ...{ prompt: 'Look after the house.', tools: ['schedule', 'page'], model: 'primary' },
+      why: 'The house is another one each day.',
+    }),
+  );
+  await app.enable(made.ref);
+  await app.run('shop');
+  const over = "SELECT state FROM runs WHERE source = 'automation' AND state NOT IN ('queued', 'running')";
+  await until('the automation rests', () => x.rows(over).length > 0, 60_000);
+  assert.deepEqual([x.rows(over)[0]?.['state'], turns.length], ['succeeded', 0], x.lines.slice(-8).join(''));
+
+  const said = JSON.stringify(x.script.seen.at(-1)?.blocks);
+  assert.match(said, /It was set as a usual reminder, for no message of the owner began this work/);
+  assert.match(said, /so no kind of reminder was made an alarm/);
+  assert.match(said, /so the alarm stands/);
+  assert.deepEqual(await alarms(), ['Take the pills']);
+  const buttons = [...notices('reminder_made'), ...notices('reminder_unasked')].filter(
+    (n) => n.body.other !== undefined,
+  );
+  assert.deepEqual(
+    buttons.map((n) => n.body.other?.label),
+    ['Make it an alarm', 'Make it an alarm'],
+  );
+  for (const { id } of buttons) await x.phone.answer(id, { action: 'other' });
+  await until('it is seen', () => x.rows('SELECT 1 FROM alarms').length === 3);
+  assert.deepEqual((await alarms()).toSorted(), ['Renew your pass', 'Take the pills', 'Water the plants']);
 });
 
-test('alarm.one_speaker: an item of Apple’s list gets no alarm of ours, and one of ours is offered in its place', async (t) => {
+test('alarm.one_speaker: Apple’s list has no alarm of ours, so one that is wanted is kept here and that is said', async (t) => {
   const { x, ask, back, alarms } = await lab(
     t,
     [
-      ...[remind('Call your mom'), says('Shall I keep that one here?')],
-      ...[remind('Call your mom'), says('It is set.')],
+      ...[remind('Call your mom'), says('It is set, here.')],
+      ...[schedule('remind', { text: 'Feed the cat', at: '20m' }), says('It goes there.')],
     ],
     { tools: [fakeTool('reminders', { create: {} })] },
   );
   x.store.tx((tx) => {
     signed(tx, { kind: 'thing_setting', key: 'reminders.store', value: 'apple', at: 0 });
   });
-  const thread = await ask('Good morning! Remind me in 20 minutes to call my mom. Use a real alarm.');
-  assert.match(back(), /one there gets no alarm from here.+offer one that is kept here/);
-  assert.deepEqual(await alarms(), []);
-  await ask('Then keep it here, with an alarm. Remind me in 20 minutes to call my mom.', thread);
+  await ask('Good morning! I must not forget to call my mom in 20 minutes.');
+  assert.match(back(), /Apple Reminders, which has no such alarm, so this one is kept here/);
   assert.deepEqual(await alarms(), ['Call your mom']);
+  await ask('Good morning! And the cat, in 20 minutes. Only a nudge.');
+  assert.match(back(), /use reminders\.create/);
 });
