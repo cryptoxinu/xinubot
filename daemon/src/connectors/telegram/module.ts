@@ -69,7 +69,7 @@ export function telegramModule(o: {
       'revocationLedger',
       'signals',
     ],
-    wants: ['connections', 'guardedDialer'],
+    wants: ['connections', 'guardedDialer', 'protection'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -119,12 +119,19 @@ export function telegramModule(o: {
       const tool = telegramTool({
         ...{ store, telegram, mask },
         room: () => h.port('quotas').assertRoom('files'),
+        protection: () => h.optional('protection'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(TELEGRAM_TOOL, '*', []);
       registerLinks(TELEGRAM_TOOL, linksIn, { opens: false });
       registerAccountTool(TELEGRAM, TELEGRAM_TOOL);
-      registerTriggerSource('message:telegram', new TelegramSource({ store, telegram, mask }));
+      registerTriggerSource(
+        'message:telegram',
+        new TelegramSource({
+          ...{ store, telegram, mask },
+          protection: () => h.optional('protection'),
+        }),
+      );
       registerDigestGaps(telegramGaps(store));
 
       const out = new TelegramSender({ clock, store, telegram, mask });

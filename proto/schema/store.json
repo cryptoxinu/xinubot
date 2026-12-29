@@ -1325,6 +1325,16 @@
       },
       "primaryKey": ["place", "sha256"]
     },
+    "noted_tries": {
+      "columns": {
+        "ref": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "attempt_id": { "type": "text", "mark": "metadata" },
+        "by_name": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["ref"]
+    },
     "doc_files": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
