@@ -28,6 +28,8 @@
       fileprivate(set) public var state: String?
       public var nameFrom: EntityNameSource?
       fileprivate(set) var joined: EntityJoined?
+      /// Those joined to them who have no address any more.
+      public var withoutAddress: [EntityBare]?
 
       public init(
         _ entityId: EntityId, _ name: String, _ handles: [String],
@@ -49,6 +51,8 @@
     /// By space.
     public var persons: [Slug: [Person]] = [:]
     public var others: [Slug: [EntityOther]] = [:]
+    /// False: a daemon of before, which refuses a query with a word that it does not know.
+    public var knowsInto = true
     private var joins: [Join] = []
     private var count = 0
 
@@ -57,12 +61,27 @@
 
     /// As `nameOfBoth` of `daemon/src/memory/people-names.ts`.
     private static func names(_ into: Person, _ from: Person) -> EntityJoined {
-      if into.name.contains("@") { return EntityJoined(name: from.name, because: .address) }
+      if isAddress(into) { return EntityJoined(name: from.name, because: .address) }
+      if isAddress(from) { return EntityJoined(name: into.name, because: .address) }
+      if into.nameFrom == .owner, from.nameFrom == .owner, into.name != from.name {
+        return EntityJoined(name: into.name, because: .bothGiven)
+      }
       let rank = { (person: Person) in Self.ranks.firstIndex(of: person.nameFrom) ?? 1 }
       let isTheirs = rank(from) > rank(into)
       return EntityJoined(
         name: isTheirs ? from.name : into.name,
         because: rank(from) == rank(into) ? .first : .source)
+    }
+
+    private static func isAddress(_ person: Person) -> Bool {
+      person.handles.contains { $0.value == person.name }
+        || person.nameFrom != .owner && person.name.contains("@")
+    }
+
+    /// The owner has to say which of their two names stands.
+    fileprivate func asksForName(_ id: EntityId, _ other: EntityId) -> Bool {
+      let two = present([id, other])
+      return two.count == 2 && Self.names(two[0], two[1]).because == .bothGiven
     }
 
     /// `into`: each of the others says which name stands if the two are one.
@@ -120,7 +139,9 @@
     }
 
     /// Nil: there is no such person in this space.
-    fileprivate mutating func join(_ id: EntityId, _ other: EntityId) -> Person? {
+    fileprivate mutating func join(
+      _ id: EntityId, _ other: EntityId, keepsTheirs: Bool
+    ) -> Person? {
       guard let place = place(of: id), let theirs = self.place(of: other),
         place.space == theirs.space, let into = persons[place.space]?[place.index],
         let from = persons[theirs.space]?[theirs.index]
@@ -129,7 +150,8 @@
       let pins = [into, from].compactMap(\.voicePin)
       let isDivided = Set(said).count > 1 || Set(pins).count > 1
       var now = into
-      now.name = Self.names(into, from).name
+      let names = Self.names(into, from)
+      now.name = names.because == .bothGiven && keepsTheirs ? from.name : names.name
       if now.name == from.name, now.name != into.name { now.nameFrom = from.nameFrom }
       now.handles += from.handles.filter { !into.handles.contains($0) }
       now.audience = isDivided ? nil : said.first ?? into.audience ?? from.audience
@@ -156,6 +178,13 @@
     fileprivate func halves(_ id: EntityId, _ values: [String]) -> Halves? {
       guard let place = place(of: id), let now = persons[place.space]?[place.index] else {
         return nil
+      }
+      if let bare = now.withoutAddress?.first(where: { [$0.entityId] == values }) {
+        var stays = now
+        stays.withoutAddress = now.withoutAddress.flatMap { all in
+          all.count > 1 ? all.filter { $0 != bare } : nil
+        }
+        return Halves(stays: stays, goes: Person(bare.entityId, bare.name, []))
       }
       let picked = now.handles.filter { values.contains($0.value) }
       let rest = now.handles.filter { !values.contains($0.value) }
@@ -199,6 +228,7 @@
 
     func knownPeople(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
+      if !people.knowsInto, query("into") != nil { throw refusal(.invalidArgument) }
       let words = query("q") ?? ""
       return try json(
         People(
@@ -215,7 +245,7 @@
         let halves = people.halves(id, values)
       else { throw refusal(.invalidArgument) }
       let stays = part(halves.stays, isNew: false)
-      let goes = part(halves.goes, isNew: halves.join == nil)
+      let goes = part(halves.goes, isNew: halves.join == nil && !halves.goes.handles.isEmpty)
       return try json(
         halves.isTurned
           ? EntityParts(picked: stays, rest: goes) : EntityParts(picked: goes, rest: stays))
@@ -249,7 +279,13 @@
       case ("merge", .string(let other)?, _, _):
         guard other != id else { throw refusal(.invalidArgument) }
         try compare([id, other], fields["seen"])
-        guard let now = people.join(id, other) else { throw refusal(.notFound) }
+        if fields["seen"] != nil, fields["name"] == nil, people.asksForName(id, other) {
+          throw refusal(.invalidArgument)
+        }
+        let keepsTheirs = fields["name"] == .string("from")
+        guard let now = people.join(id, other, keepsTheirs: keepsTheirs) else {
+          throw refusal(.notFound)
+        }
         return try json(people.shown(now))
       case ("split", _, .array(let handles)?, _):
         let values = handles.compactMap { if case .string(let value) = $0 { value } else { nil } }

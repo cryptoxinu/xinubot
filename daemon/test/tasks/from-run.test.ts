@@ -9,6 +9,7 @@ import { until } from '../support/model-lab.ts';
 import { LONG } from '../support/pages.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { upkept } from '../support/upkeep.ts';
 import { isSameTask } from '../../src/tasks/teach/words.ts';
 import { TASK_ID } from './words.ts';
 
@@ -171,6 +172,8 @@ test('save-from-run: work that went well is picked up once a day, and never agai
 
   await d.ask(first, 'Undo that.');
   const card = d.question(first);
+  // The owner is not at the phone at once, and meanwhile the questions of ended runs are put away.
+  await upkept(d, 11 * 60_000);
   if (card !== null) await d.phone.answer(card.id, { option: card.options[0] ?? '' });
   await until('it is taken back', () => tasksIn(d).length === 0);
   d.later(25 * 60 * 60_000);

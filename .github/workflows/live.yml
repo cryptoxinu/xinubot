@@ -19,6 +19,7 @@ on:
             prefix,
             tasks,
             told,
+            told-owner,
             lookups,
             task-picks,
             task-routes,
@@ -295,6 +296,33 @@ jobs:
         with:
           name: live-told
           path: evals/out/told-orders.json
+          retention-days: 90
+          if-no-files-found: error
+
+  told-owner:
+    if: inputs.suite == 'told-owner'
+    needs: sentinel
+    environment: live
+    # A command that a bot runs needs the sandbox of macOS.
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the key.
+      - timeout-minutes: 110
+        env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+        run: node evals/live/told/owner.live.ts
+      # Ids and numbers.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-told-owner
+          path: evals/out/told-owner.json
           retention-days: 90
           if-no-files-found: error
 

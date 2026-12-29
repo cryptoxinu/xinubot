@@ -79,6 +79,20 @@ export interface Description {
     answers?: Test;
   };
   abilities: Partial<Record<HouseAbility, Doing>>;
+  /** Of an interface that no table can hold: a program of the bot in the place of the requests and the pointers (L92h). */
+  code?: Code;
+}
+/** It runs apart, and asks for nothing but these. */
+export interface Code {
+  /** With a place where something of the thing stands: `/v1/things/{thing}`, also in a query. Only read, with GET. */
+  reads: string[];
+  /** What sets something. */
+  asks: { method: Method; path: string }[];
+  sets: HouseAbility[];
+  /** What it says of the things beside what it sets. */
+  tells?: HouseAbility[];
+  /** By path, line by line: so it is shown, signed and kept. */
+  files: Record<string, string[]>;
 }
 
 export const MOST_REQUESTS = 24;
@@ -92,8 +106,8 @@ const LONGEST = 200;
 export const KINDS: readonly HouseKind[] = [
   ...(['light', 'plug', 'switch', 'blind', 'speaker', 'fan', 'vacuum', 'thermostat', 'sensor'] as const),
 ];
-const NOT_HERE: ReadonlySet<string> = new Set(['lock', 'camera']);
-const SENSED = ['temperature', 'humidity', 'light', 'battery'];
+export const NOT_HERE: ReadonlySet<string> = new Set(['lock', 'camera']);
+export const SENSED: readonly string[] = ['temperature', 'humidity', 'light', 'battery'];
 
 const POINTER = /^(?:\/(?:[^~/]|~[01])*)*$/;
 const HEADER = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
@@ -103,7 +117,8 @@ const NO_HEADER = /^(?:host|content-|transfer-|connection$|cookie|accept|user-ag
 const PATH = /^\/(?!\/)[A-Za-z0-9._~:@!$&'()*+,;=/{}-]*$/;
 const PLACE = /\{([a-z]+)\}/g;
 
-const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPlain = (v: unknown): boolean => ['string', 'number', 'boolean'].includes(typeof v) || v === null;
 /** In bytes, as it is sent. */
 export const sizeOf = (v: Json): number => Buffer.byteLength(JSON.stringify(v));
@@ -118,7 +133,7 @@ export function placesIn(v: Json | undefined): string[] {
 }
 
 /** Reads one object of the file: names what is missing, of another form, or not known. */
-class Reader {
+export class Reader {
   readonly faults: string[];
   readonly #of: JsonObject;
   readonly #where: string;
@@ -254,8 +269,8 @@ function doing(r: Reader, ability: string): number {
 }
 
 export type Checked = { description: Description } | { faults: string[] };
-/** Everything that is wrong with it, or the description. */
-export function checkDescription(given: unknown): Checked {
+/** Everything that is wrong with it, or the description. `isCoded`: a program says what stands in no table here. */
+export function checkDescription(given: unknown, isCoded = false): Checked {
   const faults: string[] = [];
   const r = new Reader(given, '', faults);
   r.get('v', (v) => v === 1, 'version that is known');
@@ -304,7 +319,7 @@ export function checkDescription(given: unknown): Checked {
     if (kind === 'sensor' && one.has('set')) one.say('sets something of a sensor');
     n += doing(one, name);
   }
-  if (abilities?.names().length === 0) r.say('is empty', 'abilities');
+  if (abilities?.names().length === 0 && !isCoded) r.say('is empty', 'abilities');
   if (n > MOST_REQUESTS) r.say(`has more than ${MOST_REQUESTS} requests`, 'abilities');
   r.done();
   return faults.length === 0 ? { description: given as Description } : { faults };

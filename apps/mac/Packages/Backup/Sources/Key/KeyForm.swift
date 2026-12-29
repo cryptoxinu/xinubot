@@ -1,6 +1,9 @@
 import Foundation
 import HelperCore
 import Observation
+import XinuSigning
+
+public typealias RecoveryKey = XinuSigning.RecoveryKey
 
 /// The key while somebody types it. It goes when it was used, when the window is left and after ten minutes.
 @MainActor @Observable

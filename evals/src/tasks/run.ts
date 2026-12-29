@@ -53,6 +53,7 @@ import type {
 } from '../../../daemon/src/models/types.ts';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
+import { onPlain } from '../../../daemon/test/support/plain-runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
@@ -137,7 +138,7 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
       m.name === 'core-tools'
         ? onOneDisk(m, root)
         : m.name === 'documents' && ON_MAC.skip
-          ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+          ? onPlain((sandbox) => documentsModule({ folder: root, sandbox }), new PlainRunner())
           : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };

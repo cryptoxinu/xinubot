@@ -104,7 +104,10 @@ export class FixtureChannel {
         ...(t.people.length === 0 ? {} : { people: t.people }),
         newest: { id: newest.id, own: newest.from === null, at: newest.at, text: newest.text },
         newestIncomingId: t.messages.findLast((m) => m.from !== null)?.id ?? null,
-        unanswered: unanswered(t.messages, (m) => m.from === null).map((m) => m.text),
+        unanswered: unanswered(t.messages, (m) => m.from === null).map(({ id, text, from }) => ({
+          ...{ id, text },
+          ...(from === null ? {} : { from: [from] }),
+        })),
       };
     });
   }

@@ -99,7 +99,11 @@ test('daemon.house_maker: with his key typed on the form his lamps are tiles, mo
   const turned = `cause = 'maker' AND value_from = '"off"' AND value_to = '"on"'`;
   assert.equal(d.rows(`SELECT 1 FROM house_log WHERE ${turned}`).length, 1);
 
-  // It is his account that has them, so one alone cannot be taken out here.
+  // It is his account that has them, so one alone cannot be taken out here, and the app knows it beforehand.
+  assert.deepEqual(
+    now(d).parts.map((p) => p.ofAccount),
+    [true, true],
+  );
   await assert.rejects(d.phone.change('DELETE', `/house/devices/${desk.device}`), /conflict/);
   const work = app(d.phone).add('house_maker.lifx', 'work');
   await assert.rejects(work, /conflict|not_supported/, 'a home is no matter of work');

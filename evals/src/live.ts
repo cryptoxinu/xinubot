@@ -14,6 +14,7 @@ import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
 import { type Routed, ownSentences } from '../live/tasks/route.ts';
 import { jobs, plain } from '../live/told/play.ts';
 import { LABELLED } from '../told/form.ts';
+import { OWNER_ORDERS, RISK_ORDERS } from '../told/owner.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
 import { type Part, partsOfRound, split } from './task-round.ts';
@@ -107,12 +108,17 @@ export function toldLoad(): Load {
   const runs = scored + plain().length;
   const paged = all.filter((j) => j.asked.pages !== undefined).length;
   const requests = runs + Math.ceil((paged * scored) / all.length);
-  const judged = 2 * (runs + LABELLED.length);
-  return {
-    ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
-    ...{ output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(judged),
-  };
+  return oneOwner(requests, 2 * (runs + LABELLED.length));
+}
+/** Requests that all read one prefix from the cache, and what a judge is asked beside them. */
+const oneOwner = (requests: number, judged: number): Load => ({
+  ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
+  ...{ output: requests * SHORT_ANSWER, only: 'anthropic', cheap: judging(judged) },
+});
+/** The days of one owner: what was said before counts too, and an order takes a request more for what it does. */
+export function ownerLoad(): Load {
+  const said = OWNER_ORDERS.length + OWNER_ORDERS.filter((o) => o.before !== undefined).length;
+  return oneOwner(2 * said + 3 * 2 * RISK_ORDERS.length, 2 * (said + RISK_ORDERS.length));
 }
 /** One request for each sentence, with nothing kept from the one before. */
 const oneEach = (requests: number, input: number): Load => ({
@@ -147,6 +153,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
   told: toldLoad,
+  'told-owner': ownerLoad,
   vault: () => loadOf(),
   models: () => null,
   memory: () => null,
