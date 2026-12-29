@@ -478,7 +478,8 @@ const BEFORE = { kind: 'calendar', account: ACCOUNTS.calendar, before: true, off
 async function ofCalendar(t: TestContext, rule: HouseRule, part: number): Promise<RulesLab> {
   const feed = new Feed();
   const l = await rulesLab(t, things, undefined, () => registerTriggerSource('calendar:calendar', feed));
-  await l.on('Night', rule, BEFORE);
+  // What somebody else has a part in needs the signature of the owner.
+  await l.b.accept(l.wishes('Night', rule, BEFORE).id);
   l.driver.answers.set(prt(part), () => Promise.resolve('no_answer'));
   feed.add('one');
   await l.lab.tell('calendar:calendar');
