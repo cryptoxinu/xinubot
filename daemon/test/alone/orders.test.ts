@@ -136,8 +136,16 @@ interface Offer {
   isGone?: true;
 }
 for (const [what, then, shows] of [
-  ['the price is another', { text: 'The blue lamp\nPrice: 48 euros' }, /Before: "Price: 42 euros"\. Now: "Price: 48 euros"\./],
-  ['its time has passed', { text: 'The blue lamp\nPrice: 42 euros', endsAt: DAY }, /The time that it is for has passed\./],
+  [
+    'the price is another',
+    { text: 'The blue lamp\nPrice: 48 euros' },
+    /Before: "Price: 42 euros"\. Now: "Price: 48 euros"\./,
+  ],
+  [
+    'its time has passed',
+    { text: 'The blue lamp\nPrice: 42 euros', endsAt: DAY },
+    /The time that it is for has passed\./,
+  ],
   ['it is not there any more', { text: '', isGone: true }, null],
 ] as [string, Offer, RegExp | null][])
   test(`alone.late_yes: ${what} when the yes comes, and nothing is done that the owner has not seen`, async (t) => {

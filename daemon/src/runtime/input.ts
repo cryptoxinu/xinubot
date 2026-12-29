@@ -123,12 +123,15 @@ function whoDeclined(r: Reader, runId: string): string {
 const SENT: Readonly<Record<string, string>> = {
   confirmed: 'has gone out. Do not write or send it again.',
   failed: 'did not go out.',
-  unconfirmed: 'may have gone out: nobody knows yet, and it is being looked up. Do not write or send it again.',
+  unconfirmed:
+    'may have gone out: nobody knows yet, and it is being looked up. Do not write or send it again.',
 };
 function sentOf(r: Reader, i: { actionId: string; state: string }): string | null {
   const draft = r.prepare('SELECT id FROM drafts WHERE action_id = ?').get([i.actionId])?.['id'];
   const came = SENT[i.state];
-  return draft === undefined || came === undefined ? null : `: the message of the draft ${String(draft)} ${came}`;
+  return draft === undefined || came === undefined
+    ? null
+    : `: the message of the draft ${String(draft)} ${came}`;
 }
 
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {

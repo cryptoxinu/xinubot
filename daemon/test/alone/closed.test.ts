@@ -41,7 +41,7 @@ test('alone.closed: an order outlives the session of the app, and a word from th
   const thread = await d.thread();
   const began = d.host.clock.now();
   const { runId } = await app.say(thread, 'Read all forty parts');
-  await app.end();
+  // Closing drops the connection. The later Siri request has no proof from the app.
   d.phone.close();
   const id = runId as string;
   await until('it is over', () => x.run(id).state === 'succeeded', 120_000).catch(() => assert.fail(x.why()));
