@@ -9,8 +9,8 @@
     @MainActor public func wake() -> WakeDesk {
       let desk = WakeDesk(
         gear: WakeGear(
-          source: FakeMeetingSource(), writer: FakeNameWriter(), microphone: FakeAudio(),
-          openSettings: {}),
+          source: FakeMeetingSource(), writer: FakeNameWriter(), reader: FakeCallReader(),
+          microphone: FakeAudio(), openSettings: {}),
         options: WakeOptions(defaults: nil))
       desk.know([WakeName(bot: "mara", name: "Mara"), WakeName(bot: "atlas", name: "Atlas")])
       desk.start()

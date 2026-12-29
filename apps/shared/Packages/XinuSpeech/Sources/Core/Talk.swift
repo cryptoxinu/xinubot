@@ -317,7 +317,7 @@ public final class Talk: TalkSession {
       guard talk.isLeaving, let sink = talk.sink else { return }
       guard sink.isUntouched else { return talk.keepHere() }
       (talk.isLeaving, talk.state) = (false, .idle)
-      Task { if await !sink.send(words) { sink.write(words) } }
+      Task { if await !sink.send(words, heard: .button) { sink.write(words) } }
     }
   }
 

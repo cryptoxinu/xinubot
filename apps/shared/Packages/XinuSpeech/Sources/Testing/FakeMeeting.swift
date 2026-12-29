@@ -10,6 +10,7 @@
       var starts: [Set<HeardBy>] = []
       var sound: AsyncStream<SoundChunk>.Continuation?
       var fails = false
+      var misses: @Sendable (Set<HeardBy>) -> Void = { _ in }
     }
     private let state = Mutex(State())
     public init() {}
@@ -19,12 +20,18 @@
     public var starts: [Set<HeardBy>] { state.withLock { $0.starts } }
     public func fails(_ isOn: Bool) { state.withLock { $0.fails = isOn } }
 
-    public func start(_ sources: Set<HeardBy>) async throws -> AsyncStream<SoundChunk> {
+    /// As when the system gives one of them no longer, or again.
+    public func misses(_ sources: Set<HeardBy>) { state.withLock { $0.misses }(sources) }
+
+    public func start(
+      _ sources: Set<HeardBy>, misses: @escaping @Sendable (Set<HeardBy>) -> Void
+    ) async throws -> AsyncStream<SoundChunk> {
       let (stream, sound) = AsyncStream<SoundChunk>.makeStream()
       try state.withLock {
         guard !$0.fails else { throw NoSound() }
         $0.starts.append(sources)
         $0.sound = sound
+        $0.misses = misses
       }
       return stream
     }

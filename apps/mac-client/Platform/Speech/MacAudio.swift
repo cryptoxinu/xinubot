@@ -12,7 +12,7 @@ final class MacAudio: AudioSessionController {
   /// The outputs whose socket is watched already.
   private let watched = Mutex<Set<AudioObjectID>>([])
   /// Set once and only read again at the end.
-  nonisolated(unsafe) private let observers: [any NSObjectProtocol]
+  nonisolated(unsafe) private let observers: [(NotificationCenter, any NSObjectProtocol)]
   private static let system = AudioObjectID(kAudioObjectSystemObject)
 
   @MainActor init() {
@@ -21,10 +21,11 @@ final class MacAudio: AudioSessionController {
     self.away = away
     func on(
       _ center: NotificationCenter, _ name: Notification.Name, _ act: @escaping @Sendable () -> Void
-    ) -> any NSObjectProtocol {
-      center.addObserver(forName: name, object: nil, queue: nil) { _ in act() }
+    ) -> (NotificationCenter, any NSObjectProtocol) {
+      (center, center.addObserver(forName: name, object: nil, queue: nil) { _ in act() })
     }
     let (desk, app) = (NSWorkspace.shared.notificationCenter, NotificationCenter.default)
+    let lock = DistributedNotificationCenter.default()
     observers = [
       // Sleep, a closed lid, and another account on this Mac.
       on(desk, NSWorkspace.willSleepNotification) { away.begins(.asleep) },
@@ -32,6 +33,9 @@ final class MacAudio: AudioSessionController {
       on(desk, NSWorkspace.screensDidWakeNotification) { away.ends(.asleep) },
       on(desk, NSWorkspace.sessionDidResignActiveNotification) { away.begins(.otherAccount) },
       on(desk, NSWorkspace.sessionDidBecomeActiveNotification) { away.ends(.otherAccount) },
+      // The Mac says it before the screen sleeps, and also when it does not.
+      on(lock, Notification.Name("com.apple.screenIsLocked")) { away.begins(.locked) },
+      on(lock, Notification.Name("com.apple.screenIsUnlocked")) { away.ends(.locked) },
       on(app, NSApplication.didResignActiveNotification) { away.begins(.behind) },
       on(app, NSApplication.didBecomeActiveNotification) { away.returns() },
     ]
@@ -49,10 +53,7 @@ final class MacAudio: AudioSessionController {
   }
 
   deinit {
-    for observer in observers {
-      NSWorkspace.shared.notificationCenter.removeObserver(observer)
-      NotificationCenter.default.removeObserver(observer)
-    }
+    for (center, observer) in observers { center.removeObserver(observer) }
   }
 
   var events: AsyncStream<AudioEvent> { told.stream() }
@@ -91,6 +92,24 @@ final class MacAudio: AudioSessionController {
     if kinds.contains(kAudioStreamTerminalTypeHeadphones) { return .headphones }
     // The socket of the Mac: the same device plays to the loudspeaker while nothing is plugged in.
     return Self.socket(of: device) == headphones ? .headphones : .open
+  }
+
+  /// Headphones by wire that have no microphone leave that of the Mac, which hears the room.
+  var isMicrophoneWorn: Bool {
+    guard let input = Self.device(kAudioHardwarePropertyDefaultInputDevice),
+      let output = Self.device(kAudioHardwarePropertyDefaultOutputDevice)
+    else { return false }
+    func transport(_ device: AudioObjectID) -> UInt32? {
+      Self.number(kAudioDevicePropertyTransportType, of: device)
+    }
+    if input == output { return transport(input) != kAudioDeviceTransportTypeBuiltIn }
+    // Over Bluetooth the two halves of a headset are two devices with one address.
+    func address(_ device: AudioObjectID) -> Substring? {
+      Self.words(kAudioDevicePropertyDeviceUID, of: device)?.split(separator: ":").first
+    }
+    let wireless = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE]
+    guard let kind = transport(input), wireless.contains(kind) else { return false }
+    return address(input) != nil && address(input) == address(output)
   }
 
   var route: String {

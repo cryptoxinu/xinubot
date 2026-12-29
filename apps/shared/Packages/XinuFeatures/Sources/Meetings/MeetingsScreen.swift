@@ -114,6 +114,10 @@ struct MeetingsScreen: View {
   private func begin(_ desk: MeetingDesk) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       TextField("What is it about?", text: $title).font(Letters.message).entryLook()
+        .onChange(of: title) { _, new in
+          // A space at its end belongs to the next word.
+          if new.unicodeScalars.count > MeetingDesk.longestTitle { title = MeetingDesk.short(new) }
+        }
         .accessibilityIdentifier("meetings.title")
       TextField(
         "What should the notes look out for?", text: $wish, axis: .vertical

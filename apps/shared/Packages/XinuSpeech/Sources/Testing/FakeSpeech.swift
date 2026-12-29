@@ -18,6 +18,7 @@
       var script: [TranscriptUpdate] = []
       var last = TranscriptUpdate.nothing
       var settles = true
+      var late = ""
     }
     /// What the analyser does when it is asked for the last words.
     public enum End: Sendable { case words, fails, never }
@@ -43,6 +44,8 @@
       starting?.resume()
     }
     public func finishes(with end: End) { state.withLock { $0.end = end } }
+    /// Said already, and in no update until the analyser is asked for the last words.
+    public func hearsLate(_ words: String) { state.withLock { $0.late = words } }
 
     public func hears(_ stable: String, _ tentative: String = "") {
       state.withLock {
@@ -102,7 +105,7 @@
         if state.fails { throw CancellationError() }
         state.starts += 1
         state.updates = updates
-        (state.words, state.last) = ("", .nothing)
+        (state.words, state.last, state.late) = ("", .nothing, "")
         return state.script
       }
       for update in script { hears(update.stable, update.tentative) }
@@ -113,7 +116,7 @@
       let (words, end) = state.withLock { state in
         defer { state.updates = nil }
         state.updates?.finish()
-        return (state.words, state.end)
+        return (state.words + state.late, state.end)
       }
       switch end {
       case .words: return words
@@ -220,6 +223,7 @@
   public final class FakeAudio: AudioSessionController, Microphone {
     private struct State {
       var way = SoundWay.headphones
+      var isMicrophoneWorn = true
       var isInCall = false
       var isListening = false
       var isSpeaking = false
@@ -248,6 +252,9 @@
     public var speaksInCall: Bool? { state.withLock { $0.call } }
     public var hasListener: Bool { listeners.hasListener }
     public var way: SoundWay { state.withLock { $0.way } }
+    public var isMicrophoneWorn: Bool { state.withLock { $0.isMicrophoneWorn } }
+    /// The headphones have no microphone of their own.
+    public func hearsTheRoom() { state.withLock { $0.isMicrophoneWorn = false } }
     public var route: String { state.withLock { "\($0.way) \($0.socket)" } }
     public var isInCall: Bool { state.withLock { $0.isInCall } }
     public var isAway: Bool { away.isAway }

@@ -56,6 +56,8 @@ public final class WakeDesk {
 
   /// So often it looks whether the talk has the microphone, which is ten seconds in all.
   private static let looks = 50
+  /// So long the owner waits at most until somebody has read whether a bot was asked.
+  private static let longestRead: Duration = .seconds(2)
   private static let pauses: [Duration] = [.seconds(2), .seconds(10), .seconds(60)]
 
   public init(
@@ -251,8 +253,11 @@ public final class WakeDesk {
   private func handOver(_ call: WakeCall) async {
     (isHandingOver, lost) = (true, nil)
     show(.called(call.bot))
+    let call = await read(call)
     let isThere = await onCall(call)
-    if isThere {
+    if isThere, !call.asks {
+      // Its words are in the field, and nobody listens there.
+    } else if isThere {
       // The talk takes a moment until it has the microphone. After it ends this listens again.
       for _ in 0..<Self.looks where !around.isBusy {
         guard (try? await clock.sleep(for: .milliseconds(200))) != nil else { break }
@@ -262,6 +267,25 @@ public final class WakeDesk {
     }
     isHandingOver = false
     look()
+  }
+
+  /// With whether its words ask for something. When nobody can say they go: a name at the beginning is most often a call,
+  /// and an act with weight asks the owner first in any case.
+  private func read(_ call: WakeCall) async -> WakeCall {
+    guard !call.words.isEmpty, let name = names.first(where: { $0.bot == call.bot })?.name else {
+      return call
+    }
+    let (reader, clock, limit) = (gear.reader, clock, Self.longestRead)
+    let asks = await withTaskGroup(of: Bool?.self) { group in
+      group.addTask { await reader.asks(call.words, of: name) }
+      group.addTask {
+        try? await clock.sleep(for: limit)
+        return nil
+      }
+      defer { group.cancelAll() }
+      return await group.next() ?? nil
+    }
+    return WakeCall(bot: call.bot, words: call.words, asks: asks ?? true)
   }
 }
 

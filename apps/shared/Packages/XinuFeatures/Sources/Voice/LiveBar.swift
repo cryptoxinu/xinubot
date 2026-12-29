@@ -76,6 +76,7 @@ struct LiveBar: View {
         }
         Pill("End", size: .small, id: "live.end") { live.end() }
       }
+      .disabled(live.state == .ending)
     }
     .padding(.horizontal, Compat.isPhone ? Corner.menu : Space.card)
     .padding(.vertical, Space.s)

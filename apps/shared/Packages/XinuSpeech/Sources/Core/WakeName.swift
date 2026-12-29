@@ -12,8 +12,18 @@ public struct WakeName: Sendable, Hashable {
 public struct WakeCall: Sendable, Equatable {
   public let bot: String
   public let words: String
+  /// The words ask the bot for something. Else somebody may only have spoken about it, and they wait in the field.
+  public let asks: Bool
 
-  public init(bot: String, words: String = "") { (self.bot, self.words) = (bot, words) }
+  public init(bot: String, words: String = "", asks: Bool = true) {
+    (self.bot, self.words, self.asks) = (bot, words, asks)
+  }
+}
+
+/// Reads on this Mac whether words after a name were meant for that bot. A name is said in many a talk about it.
+public protocol CallReader: Sendable {
+  /// Nil: nobody here can say.
+  func asks(_ words: String, of name: String) async -> Bool?
 }
 
 extension WakeCall {

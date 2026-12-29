@@ -36,14 +36,20 @@ public final class MeetingOptions {
   /// Also what the Mac plays, such as the others in a call.
   public var hearsMac: Bool { didSet { defaults?.set(hearsMac, forKey: Self.mac) } }
   public var keepsSound: Bool { didSet { defaults?.set(keepsSound, forKey: Self.sound) } }
+  /// Meetings that the owner has deleted and of which something may still be on this Mac. Only their names stand here.
+  @ObservationIgnored var toForget: Set<String> {
+    didSet { defaults?.set(toForget.sorted(), forKey: Self.gone) }
+  }
   @ObservationIgnored private let defaults: UserDefaults?
   private static let mac = "meeting.hearsMac"
   private static let sound = "meeting.keepsSound"
+  private static let gone = "meeting.toForget"
 
   public init(defaults: UserDefaults?) {
     self.defaults = defaults
     hearsMac = defaults?.bool(forKey: Self.mac) ?? false
     keepsSound = defaults?.bool(forKey: Self.sound) ?? false
+    toForget = Set(defaults?.stringArray(forKey: Self.gone) ?? [])
   }
 }
 

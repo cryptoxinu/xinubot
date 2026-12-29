@@ -26,6 +26,23 @@ private struct Turned: SoundSeal {
   }
 }
 
+/// A disk that is full now and then. `records`: only what is small still goes wrong, and sound fits.
+private final class Tight: SoundSeal {
+  enum Refuses { case nothing, records, everything }
+  struct Full: Error {}
+  private let refuses = Mutex(Refuses.nothing)
+  func refuses(_ what: Refuses) { refuses.withLock { $0 = what } }
+  func seal(_ data: Data) throws -> Data {
+    let isRecord = data.first == UInt8(ascii: "{")
+    switch refuses.withLock({ $0 }) {
+    case .everything: throw Full()
+    case .records where isRecord: throw Full()
+    default: return Turned().seal(data)
+    }
+  }
+  func open(_ data: Data) throws -> Data { try Turned().open(data) }
+}
+
 private let start = Date(timeIntervalSince1970: 1_800_000_000)
 private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
 
@@ -69,7 +86,7 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     var waiting = [
       words(.room, 9_000, "Then let us begin"),
       words(.mac, 1_000, "The oven could go under the window"),
-      words(.room, 1_500, "the oven could go on the window"),
+      words(.room, 1_500, "the oven could go under the window"),
       words(.room, 1_200, "I like the lamp much better there"),
     ]
     let order = HeardOrder(isBoth: true)
@@ -87,6 +104,40 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     var waiting = [words(.mac, 0, "yes that is right"), words(.room, 500, "no")]
     #expect(HeardOrder(isBoth: true).settled(&waiting, now: nil).count == 2)
   }
+
+  /// One other word can turn a decision round, so only the very same words at the very same time are an echo.
+  @Test func whoSaysNoWithTheSameWordsIsHeard() {
+    for (at, text) in [
+      (1_500, "We should not sign today"), (1_500, "we should sign"),
+      (9_000, "We should sign today"),
+    ] {
+      var waiting = [words(.mac, 1_000, "We should sign today"), words(.room, at, text)]
+      let all = HeardOrder(isBoth: true).settled(&waiting, now: nil)
+      #expect(all.map(\.text) == ["We should sign today", text])
+    }
+  }
+
+  @Test func anEchoThatIsCutElsewhereIsStillOne() {
+    var waiting = [
+      HeardWords(who: .mac, at: 0, until: 1_000, text: "We should."),
+      HeardWords(who: .mac, at: 1_200, until: 2_000, text: "Sign today."),
+      HeardWords(who: .room, at: 200, until: 2_200, text: "We should sign today"),
+    ]
+    let all = HeardOrder(isBoth: true).settled(&waiting, now: nil)
+    #expect(all.map(\.who) == [.mac, .mac])
+  }
+
+  /// What the system gave right before the end is still on its way then.
+  @Test func atTheEndEverythingHasArrived() async {
+    let (sounds, sound) = AsyncStream<SoundChunk>.makeStream()
+    let feed = SoundFeed<[Float]>(of: .room, into: sound) { ($0, Double(SoundPiece.rate)) }
+    for _ in 0..<200 { feed.take(Array(repeating: 0.5, count: 160)) }
+    await feed.end()
+    sound.finish()
+    var count = 0
+    for await chunk in sounds { count += chunk.samples.count }
+    #expect(count == 200 * 160)
+  }
 }
 
 @Suite final class MeetingSpoolTests {
@@ -100,8 +151,8 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
   @Test func whatLiesOnTheDiskIsSealed() throws {
     let spool = MeetingSpool(folder: folder, seal: Turned())
     let meeting = TakenMeeting(startedAt: start, title: "Kitchen plans")
-    try spool.save(meeting)
-    try spool.keep(piece(7, at: 0), of: meeting.id)
+    #expect(spool.save(meeting))
+    spool.keep(piece(7, at: 0), of: meeting.id)
     let files = try #require(
       FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
     )
@@ -118,7 +169,7 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
 
   @Test func whatNoKeyOpensAnyMoreGoes() throws {
     let meeting = TakenMeeting(startedAt: start)
-    try MeetingSpool(folder: folder, seal: Turned()).save(meeting)
+    #expect(MeetingSpool(folder: folder, seal: Turned()).save(meeting))
     let other = MeetingSpool(folder: folder, seal: Turned(mark: 0x11))
     #expect(other.all().isEmpty)
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
@@ -127,9 +178,9 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
   @Test func theSoundIsOneFileWithBothSourcesInIt() throws {
     let spool = MeetingSpool(folder: folder, seal: Turned())
     let meeting = TakenMeeting(startedAt: start, sources: [.room, .mac], keepsSound: true)
-    try spool.save(meeting)
+    #expect(spool.save(meeting))
     for (word, who, time) in [(100, HeardBy.room, 0), (30, .mac, 1_000), (50, .room, 12_000)] {
-      try spool.keep(piece(Int16(word), who, at: time), of: meeting.id)
+      spool.keep(piece(Int16(word), who, at: time), of: meeting.id)
     }
     var file = Data()
     try spool.sound(of: meeting) { file.append($0) }
@@ -217,9 +268,109 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     #expect(await mac.taker.current == nil)
   }
 
+  private final class Folder {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    deinit { try? FileManager.default.removeItem(at: url) }
+  }
+
+  /// The words of a sound are in no record that the disk has taken, so after a crash that sound is all there is of them.
+  @Test func aRecordThatTheDiskDoesNotTakeCostsNoWord() async throws {
+    let (folder, disk) = (Folder(), Tight())
+    let before = Mac(MeetingSpool(folder: folder.url, seal: disk))
+    let meeting = TakenMeeting(startedAt: start)
+    try await before.taker.begin(meeting)
+    before.hears(1, until: 2)
+    try await eventually("the first line") { before.texts == ["word 1"] }
+    disk.refuses(.records)
+    before.hears(2, until: 4)
+    try await eventually("the second line") { before.texts == ["word 1", "word 2"] }
+    #expect(before.troubles.contains(.noRoom), "nobody was told")
+
+    // Another process, which finds only what lies on the disk.
+    let after = Mac(MeetingSpool(folder: folder.url, seal: Turned()), at: 5)
+    await after.taker.resume()
+    try await eventually("both are there") { after.texts == ["word 1", "word 2"] }
+  }
+
+  @Test func whatAFullDiskDoesNotTakeIsHeldAndLiesThereLater() async throws {
+    let (folder, disk) = (Folder(), Tight())
+    let mac = Mac(MeetingSpool(folder: folder.url, seal: disk))
+    let meeting = TakenMeeting(startedAt: start, keepsSound: true)
+    try await mac.taker.begin(meeting)
+    disk.refuses(.everything)
+    mac.hears(1, until: 2)
+    mac.hears(2, until: 4)
+    try await eventually("both lines") { mac.texts == ["word 1", "word 2"] }
+    #expect(mac.last?.trouble == .noRoom)
+    disk.refuses(.nothing)
+    let onDisk = MeetingSpool(folder: folder.url, seal: Turned())
+    try await eventually("all of it is on the disk") {
+      onDisk.all().first?.lines.count == 2
+        && onDisk.pieces(of: .room, in: meeting.id) == [0, 2_000]
+    }
+    try await eventually("nothing is wrong any more") { mac.last?.trouble == nil }
+  }
+
+  @Test func aDiskThatTakesNothingBeginsNoMeeting() async throws {
+    let (folder, disk) = (Folder(), Tight())
+    disk.refuses(.everything)
+    let mac = Mac(MeetingSpool(folder: folder.url, seal: disk))
+    await #expect(throws: (any Error).self) {
+      try await mac.taker.begin(TakenMeeting(startedAt: start))
+    }
+    #expect(!mac.source.isOn && mac.spool.all().isEmpty)
+  }
+
+  @Test func soundThatCannotBeReadLeavesAMarkAndNotASilence() async throws {
+    let folder = Folder()
+    let before = Mac(
+      MeetingSpool(folder: folder.url, seal: Turned()), FakeMeetingWriter([:], .downloading))
+    let meeting = TakenMeeting(startedAt: start)
+    try await before.taker.begin(meeting)
+    for step in 1...3 { before.hears(Int16(step), until: Double(step) * 2) }
+    try await eventually("three pieces") {
+      before.spool.pieces(of: .room, in: meeting.id).count == 3
+    }
+    await before.taker.sleep()
+    let files = try #require(
+      FileManager.default.enumerator(at: folder.url, includingPropertiesForKeys: nil))
+    let second = try #require(
+      files.compactMap { $0 as? URL }.first { $0.lastPathComponent == "room-2000" })
+    try Data([1, 2, 3]).write(to: second)
+
+    let after = Mac(MeetingSpool(folder: folder.url, seal: Turned()), at: 8)
+    await after.taker.resume()
+    try await eventually("the others are there") {
+      after.texts == ["word 1", MeetingTaker.gap, "word 3"]
+    }
+  }
+
+  @Test func whenTheSoundOfTheMacIsNotHeardItSaysSoAtOnce() async throws {
+    let mac = Mac()
+    try await mac.taker.begin(TakenMeeting(startedAt: start, sources: [.room, .mac]))
+    #expect(mac.last?.trouble == nil)
+    mac.source.misses([.mac])
+    try await eventually("it says so") { mac.last?.trouble == .noMacSound }
+    #expect(mac.last?.isListening == true, "the room is still heard")
+    mac.source.misses([])
+    try await eventually("it is heard again") { mac.last?.trouble == nil }
+  }
+
+  /// The owner ended another one on the phone, and the word of it came late.
+  @Test func theEndOfOneMeetingDoesNotEndTheNext() async throws {
+    let mac = Mac()
+    let meeting = TakenMeeting(startedAt: start)
+    try await mac.taker.begin(meeting)
+    await mac.taker.end(UUID())
+    #expect(mac.source.isOn)
+    await mac.taker.end(meeting.id)
+    #expect(!mac.source.isOn)
+  }
+
   /// The model was not there yet, and then the app crashed.
   @Test func afterACrashNothingIsMissing() async throws {
-    let spool = MeetingSpool(folder: nil, seal: Turned())
+    let folder = Folder()
+    let spool = MeetingSpool(folder: folder.url, seal: Turned())
     let before = Mac(spool, FakeMeetingWriter([:], .downloading))
     let meeting = TakenMeeting(startedAt: start)
     try await before.taker.begin(meeting)
@@ -230,7 +381,8 @@ private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
     }
     #expect(before.troubles.allSatisfy { $0 == .noModel } && before.texts.isEmpty)
 
-    let after = Mac(spool, at: 60)
+    // Another one on the same folder: what was only in memory is gone.
+    let after = Mac(MeetingSpool(folder: folder.url, seal: Turned()), at: 60)
     await after.taker.resume()
     #expect(after.source.isOn, "it goes on where it broke off")
     after.hears(3, until: 62)

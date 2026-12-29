@@ -3,6 +3,22 @@
   import Synchronization
   import XinuSpeech
 
+  /// Answers as a test wants it. Nil: nobody can say.
+  public final class FakeCallReader: CallReader {
+    private let state: Mutex<(answer: Bool?, asked: [String])>
+
+    public init(_ answer: Bool? = true) { state = Mutex((answer, [])) }
+    public func answers(_ answer: Bool?) { state.withLock { $0.answer = answer } }
+    public var asked: [String] { state.withLock { $0.asked } }
+
+    public func asks(_ words: String, of name: String) async -> Bool? {
+      state.withLock {
+        $0.asked.append("\(name): \(words)")
+        return $0.answer
+      }
+    }
+  }
+
   /// Knows a word for each number, as `FakeMeetingWriter` does. A number without a word is a voice that nobody understands,
   /// and nought is quiet.
   public final class FakeNameWriter: NameWriter {

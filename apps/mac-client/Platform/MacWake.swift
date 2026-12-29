@@ -13,7 +13,8 @@ final class MacWake {
     desk = WakeDesk(
       gear: WakeGear(
         source: MacMeetingSource(isInBackground: true), writer: SystemNameWriter(),
-        microphone: SystemMicrophone(), openSettings: { MacSettings.openMicrophone() },
+        reader: SystemCallReader(), microphone: SystemMicrophone(),
+        openSettings: { MacSettings.openMicrophone() },
         staysAwake: { hold.keep($0) }),
       options: WakeOptions(defaults: .standard))
   }

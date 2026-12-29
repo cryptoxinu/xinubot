@@ -40,7 +40,7 @@ struct TakeMeetingNotes: AppIntent {
     do { try await desk.begin() } catch .busy {
       return .result(dialog: "I take notes already.")
     } catch { return .result(dialog: "\(MeetingDesk.words(error))") }
-    return .result(dialog: "I take notes.")
+    return .result(dialog: "I take notes. Tell the people there.")
   }
 }
 

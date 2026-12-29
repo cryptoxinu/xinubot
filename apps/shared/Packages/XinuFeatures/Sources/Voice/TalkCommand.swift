@@ -19,6 +19,8 @@ public final class TalkCommand {
     var thread: ThreadId?
     /// Said already, right after the name of the bot.
     var words = ""
+    /// The words only stand in the field, and nobody listens.
+    var isDraft = false
   }
 
   private(set) var wish: Wish?
@@ -36,6 +38,10 @@ public final class TalkCommand {
   /// The owner called the bot of this talk by its name, and may have said more.
   public func startLive(in thread: ThreadId, saying words: String, at now: Date = Date()) {
     wish = Wish(at: now, onlyStarts: true, isLive: true, thread: thread, words: words)
+  }
+  /// Somebody said the name of this bot and seems to have asked it for nothing. The owner sees what it was.
+  public func write(_ words: String, in thread: ThreadId, at now: Date = Date()) {
+    wish = Wish(at: now, onlyStarts: true, thread: thread, words: words, isDraft: true)
   }
   public func startOrStopLive(at now: Date = Date()) {
     wish = Wish(at: now, onlyStarts: false, isLive: true)

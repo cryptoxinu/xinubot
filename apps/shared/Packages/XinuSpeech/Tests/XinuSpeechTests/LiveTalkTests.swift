@@ -205,6 +205,46 @@ struct LiveBench {
     try await eventually("it is not sent") { bench.field.sent == ["Book a seat at noon"] }
   }
 
+  /// The analyser took too long over the last words, and is certain of them only when they have long gone.
+  @Test func wordsThatWentEarlyGoOnlyOnce() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.input.neverSettles()
+    bench.hears("Book a seat", " at noon")
+    try await eventually("it is not heard") { bench.live.said == "Book a seat at noon" }
+    try await bench.passes(LiveTalk.pause)
+    try await bench.passes(LiveTalk.longestSettle)
+    try await eventually("it is not sent") { bench.field.sent == ["Book a seat at noon"] }
+    // The same words, one of them another by now, and some that are new.
+    bench.hears("Book a seat", " at noon for")
+    try await eventually("the new word is not heard") { bench.live.said == "for" }
+    bench.hears("Book a seat at noon. For two", " people")
+    try await eventually("the old words come again") { bench.live.said == "For two people" }
+    try await bench.passes(LiveTalk.pause)
+    try await bench.passes(LiveTalk.longestSettle)
+    try await eventually("it is not sent") {
+      bench.field.sent == ["Book a seat at noon", "For two people"]
+    }
+  }
+
+  @Test func wordsThatWentEarlyAreNoMessageWhenTheyBecomeCertain() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.input.neverSettles()
+    bench.hears("Book a seat", " at noon")
+    try await eventually("it is not heard") { !bench.live.said.isEmpty }
+    try await bench.passes(LiveTalk.pause)
+    try await bench.passes(LiveTalk.longestSettle)
+    try await eventually("it is not sent") { bench.field.sent.count == 1 }
+    bench.hears("Book a seat", " at new")
+    bench.hears("Book a seat at noon.")
+    bench.live.end()
+    try await eventually("it goes on") { bench.live.state == .off }
+    #expect(bench.field.sent.count == 1 && bench.field.written.isEmpty)
+  }
+
   @Test func withoutAConnectionItSaysSoAndKeepsWhatIsSaid() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }
@@ -227,6 +267,7 @@ struct LiveBench {
     defer { bench.end() }
     bench.live.begin(with: bench.field, saying: "when does the boat go") { LiveBench.own($0) }
     try await eventually("they are sent") { bench.field.sent == ["when does the boat go"] }
+    #expect(bench.field.heard == [.name])
     try await eventually("it waits for the answer") { bench.live.state == .thinking }
     try await bench.asks("And the train?")
     #expect(bench.field.sent.count == 2)
@@ -278,6 +319,54 @@ struct LiveBench {
     #expect(bench.output.said == ["One."] && bench.live.isHearing)
   }
 
+  /// Nothing sounds at this moment, and the next sentence is on its way.
+  @Test func whatWasForTheEarsStaysSilentBetweenTwoSentences() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    try await bench.asks("What did the doctor say?")
+    bench.live.read([line("One.")])
+    try await eventually("nothing is said") {
+      bench.output.said == ["One."] && !bench.live.isSpeaking
+    }
+    bench.audio.headphones(false)
+    try await eventually("it does not say why") { bench.live.note == .outLoud }
+    bench.live.read([line("Two.")])
+    bench.live.look(isOver: true)
+    try await eventually("it does not listen") { bench.live.state == .listening }
+    #expect(bench.output.said == ["One."])
+    // The next question is asked in the room, and its answer is for the room.
+    try await bench.asks(" When is it?", after: "What did the doctor say?")
+    bench.live.read([line("At noon.")])
+    try await eventually("it is not read") { bench.output.said == ["One.", "At noon."] }
+  }
+
+  @Test func theAnswerToAQuestionForTheEarsDoesNotBeginInTheRoom() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    try await bench.asks("What did the doctor say?")
+    bench.audio.headphones(false)
+    try await eventually("it does not say why") { bench.live.note == .outLoud }
+    bench.live.read([line("One.")])
+    #expect(bench.output.said.isEmpty && !bench.live.isSpeaking)
+  }
+
+  @Test func aMessageSaysHowItWasHeard() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    try await bench.asks("One.")
+    bench.audio.headphones(false)
+    try await bench.asks(" Two.", after: "One.")
+    bench.audio.plays(over: .unsure(SoundDevice(id: "x", name: "Kitchen")))
+    try await bench.asks(" Three.", after: "One. Two.")
+    bench.audio.headphones(true)
+    bench.audio.hearsTheRoom()
+    try await bench.asks(" Four.", after: "One. Two. Three.")
+    #expect(bench.field.heard == [.worn, .open, .open, .open])
+  }
+
   @Test func whoeverEndsItInTheMiddleOfASentenceSendsIt() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }
@@ -287,6 +376,37 @@ struct LiveBench {
     bench.live.end()
     try await eventually("it goes on") { bench.live.state == .off }
     #expect(bench.field.sent == ["Book a seat"])
+    try await bench.isQuiet()
+  }
+
+  /// Nothing of it was in an update yet.
+  @Test func wordsRightBeforeTheEndAreSent() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.input.hearsLate("Book a seat")
+    bench.live.end()
+    #expect(!bench.live.isHearing)
+    try await eventually("it goes on") { bench.live.state == .off }
+    #expect(bench.field.sent == ["Book a seat"])
+    try await bench.isQuiet()
+  }
+
+  @Test(arguments: [.inCall, .interrupted, nil] as [LiveTalk.Hold?])
+  func wordsRightBeforeALockOrACallStandInTheField(why: LiveTalk.Hold?) async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    bench.hears("Book a")
+    try await eventually("it is not heard") { !bench.live.said.isEmpty }
+    bench.input.hearsLate(" seat")
+    switch why {
+    case .inCall?: bench.audio.call(true)
+    case .some: bench.audio.happens(.interrupted)
+    case nil: bench.audio.leaves(.locked)
+    }
+    try await eventually("the last word is lost") { bench.field.text == "Book a seat" }
+    #expect(bench.field.sent.isEmpty)
     try await bench.isQuiet()
   }
 
@@ -400,6 +520,26 @@ struct LiveBench {
     try await bench.isQuiet()
   }
 
+  /// The owner has gone to another app, or away, while the bot is at work.
+  @Test func nobodyThereEndsItAlsoWhileAnAnswerIsAwaited() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    try await bench.asks("Look through my mail.")
+    bench.field.work = .atWork
+    bench.audio.leaves(.behind)
+    // The bot says twice that it is at work, and nobody says anything.
+    try await bench.passes(LiveTalk.patience)
+    try await eventually("it says nothing") { bench.output.said.count == 1 }
+    try await bench.passes(LiveTalk.longWork - LiveTalk.patience)
+    try await eventually("it says nothing") { bench.output.said.count == 2 }
+    #expect(bench.live.isHearing)
+    try await bench.passes(LiveTalk.longestSilence)
+    try await eventually("it listens on") { bench.live.state == .off }
+    #expect(bench.live.note == .fellSilent && bench.field.stopped.isEmpty)
+    try await bench.isQuiet()
+  }
+
   @Test func theAnalyserMayBreakOffTwiceAndNoMore() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }
@@ -413,6 +553,17 @@ struct LiveBench {
     bench.input.breaks()
     try await eventually("it goes on for ever") { bench.live.state == .failed(.interrupted) }
     try await bench.isQuiet()
+  }
+}
+
+@Suite struct SaidAgainTests {
+  @Test(arguments: [
+    ("at noon", 2, 2), ("at noon for two", 2, 2), ("at", 1, 1), ("at nine for two", 2, 2),
+    ("", 0, 0), ("in noon tomorrow", 2, 2),
+  ])
+  func itFindsTheWordsThatWentAlready(words: String, count: Int, passed: Int) {
+    let again = SaidAgain(words.split(separator: " ").map(String.init), after: ["at", "noon"])
+    #expect(again.count == count && again.passed == passed)
   }
 }
 

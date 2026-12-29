@@ -106,6 +106,8 @@ public protocol AudioSessionController: Sendable {
   func endCall() async
   /// Where sound comes out now.
   var way: SoundWay { get }
+  /// The microphone is on the same thing that plays: a headset, and not the microphone of the room.
+  var isMicrophoneWorn: Bool { get }
   /// The device and its socket, by a name that is another one after each change.
   var route: String { get }
   /// The app is locked or behind another one, or the owner's data cannot be read now.
@@ -125,6 +127,8 @@ extension AudioSessionController {
 
 extension AudioSessionController {
   public var isShut: Bool { isAway }
+  /// Whoever cannot say hears the room.
+  public var isMicrophoneWorn: Bool { false }
 }
 
 /// Where sound comes out, as far as the system can say.

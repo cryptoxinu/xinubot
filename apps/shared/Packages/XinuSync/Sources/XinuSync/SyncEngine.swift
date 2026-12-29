@@ -685,6 +685,8 @@ public actor SyncEngine {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
     try await forget(events.flatMap(Self.forgotten))
     await withdraw(events.flatMap(Self.reworded) + events.flatMap(Self.handled))
+    // The same of the sound of a meeting that lies on this Mac.
+    await meetings?.forget(events.flatMap(Self.forgotten).filter { $0.hasPrefix("mtg_") })
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
     await news.take(events)
@@ -709,9 +711,7 @@ public actor SyncEngine {
         }
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
-      case .purgeApplied(let purge):
-        Task { await uploads.look() }
-        await meetings?.forget(purge.refs.filter { $0.hasPrefix("mtg_") })
+      case .purgeApplied: Task { await uploads.look() }
       case .linkChanged(let change): await onLink(change.link)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)

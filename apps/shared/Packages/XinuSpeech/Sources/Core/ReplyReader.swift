@@ -75,6 +75,12 @@ public struct ReplyReader {
     }
   }
 
+  /// The daemon cuts a longer block no earlier than here (`pieces` in `runtime/screen.ts`).
+  private static let cut = 45_000
+  private static func words(in sentences: [String]) -> Int {
+    sentences.reduce(0) { $0 + $1.split(whereSeparator: \.isWhitespace).count }
+  }
+
   /// A reply that comes later than this after the connection was gone is not read.
   static let longestGap: TimeInterval = 60
 
@@ -106,7 +112,10 @@ public struct ReplyReader {
       return []
     }
     defer { self.known = known }
-    let asked = now.messages.last { $0.role == .owner && $0.beside != true }
+    // What the owner writes on another device meanwhile takes nothing away from the answer that is awaited here.
+    let asked = now.messages.last {
+      $0.role == .owner && $0.beside != true && ($0.deviceId == nil || $0.deviceId == device)
+    }
     if asked?.id != question {
       (question, lostAt, isLate, named) = (asked?.id, nil, false, [])
       // It waited for a connection, and the owner has long gone on to something else.
@@ -134,7 +143,15 @@ public struct ReplyReader {
       blocks[message.id] = max(done, message.blocks.count)
       for (at, block) in message.blocks.enumerated().dropFirst(done) {
         guard case .text(let block) = block else { continue }
-        lines += new(rest(PlainSpeech.sentences(block.text), message.id, at), of: message.id)
+        let known = words["\(message.id) \(at)", default: 0]
+        let sentences = PlainSpeech.sentences(block.text)
+        lines += new(rest(sentences, message.id, at), of: message.id)
+        // A very long one was written as one block and is stored as several, so what was read of it goes on in the next.
+        let over = known - Self.words(in: sentences)
+        if over > 0, block.text.utf16.count >= Self.cut {
+          let next = "\(message.id) \(at + 1)"
+          words[next] = max(words[next, default: 0], over)
+        }
       }
     }
     if let running = now.running, running.run == run, let id = running.messageId {

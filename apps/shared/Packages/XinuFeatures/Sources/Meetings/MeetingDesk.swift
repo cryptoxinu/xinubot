@@ -13,7 +13,15 @@ public final class MeetingDesk {
   public enum No: Error, Equatable, Sendable {
     /// macOS has its question on the screen.
     case waiting
-    case refused, busy, unsupported, failed
+    case refused, busy, unsupported, noRoom, failed
+  }
+  /// What was asked for while macOS still asks the owner.
+  private struct Wanted {
+    let thread: ThreadId?
+    let title: String
+    let sound: MeetingSound?
+    let wish: String?
+    let at: Date
   }
 
   /// The one that goes on, with how it goes.
@@ -35,6 +43,9 @@ public final class MeetingDesk {
   /// The question of macOS is there once, however often somebody asks.
   @ObservationIgnored private var asking: Task<Bool, Never>?
   @ObservationIgnored private var isBeginning = false
+  /// It begins by itself once the owner has said yes to macOS.
+  @ObservationIgnored private var wanted: Wanted?
+  @ObservationIgnored private var beginsLater: Task<Void, Never>?
   @ObservationIgnored private var posts: [UUID: Task<Void, Never>] = [:]
   /// Called when a meeting could not begin, so that somebody sees why.
   @ObservationIgnored public var onProblem: () -> Void = {}
@@ -46,6 +57,10 @@ public final class MeetingDesk {
   private static let looks: TimeInterval = 120
   private static let forTheOwner: Duration = .seconds(45)
   private static let forTheBots: Duration = .seconds(10)
+  /// Whoever says yes later than this is not in that meeting any more.
+  private static let stillWanted: TimeInterval = 600
+  /// What the daemon takes as a title.
+  static let longestTitle = 200
 
   public init(
     gear: MeetingGear, options: MeetingOptions, clock: any Clock<Duration> = ContinuousClock(),
@@ -63,6 +78,8 @@ public final class MeetingDesk {
   public func start(with client: Client) async {
     self.client = client
     guard let taker = try? take(), let spool else { return }
+    // Before anything of it goes on or is sent.
+    await forgetRest()
     await taker.resume()
     for meeting in spool.all() { follow(meeting) }
     for (id, meeting) in kept where await client.hasMeeting(id) == false {
@@ -75,7 +92,7 @@ public final class MeetingDesk {
     let spool = try gear.spool()
     let taker = MeetingTaker(
       spool: spool, source: gear.source, writer: gear.writer, clock: clock, now: date
-    ) { [weak self] now in Task { @MainActor in self?.take(now) } }
+    ) { [weak self] now in Task { @MainActor [weak self] in self?.take(now) } }
     (self.spool, self.taker) = (spool, taker)
     return taker
   }
@@ -94,7 +111,7 @@ public final class MeetingDesk {
     case .starting, .locked, .open, .broken: break
     }
     isBeginning = true
-    problem = nil
+    (problem, wanted) = (nil, nil)
     defer { isBeginning = false }
     do {
       try await mayListen()
@@ -106,7 +123,7 @@ public final class MeetingDesk {
       }
       let hearsMac = sound.map { $0 == .both } ?? options.hearsMac
       let meeting = TakenMeeting(
-        startedAt: date(), title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+        startedAt: date(), title: Self.short(title),
         threadId: thread, sources: hearsMac ? [.room, .mac] : [.room],
         keepsSound: options.keepsSound, language: locale.identifier,
         wish: wish.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -115,11 +132,45 @@ public final class MeetingDesk {
       show(MeetingNow(meeting: meeting, isListening: true))
       follow(meeting)
     } catch {
-      let no = error as? No ?? .failed
+      let no = error as? No ?? (error is MeetingTaker.Problem ? .noRoom : .failed)
       problem = no
+      if no == .waiting {
+        beginLater(Wanted(thread: thread, title: title, sound: sound, wish: wish, at: date()))
+      }
       onProblem()
       throw no
     }
+  }
+
+  /// The first request goes on by itself when the owner has allowed the microphone, however long they took to find it.
+  private func beginLater(_ wish: Wanted) {
+    wanted = wish
+    guard beginsLater == nil, let asking else { return }
+    beginsLater = Task { [weak self] in
+      let isAllowed = await asking.value
+      guard let self else { return }
+      (self.asking, beginsLater) = (nil, nil)
+      guard let wanted, date().timeIntervalSince(wanted.at) < Self.stillWanted else { return }
+      self.wanted = nil
+      if isAllowed {
+        try? await begin(
+          in: wanted.thread, title: wanted.title, sound: wanted.sound, wish: wanted.wish)
+      } else {
+        problem = .refused
+        onProblem()
+      }
+    }
+  }
+
+  /// No longer than the daemon takes it, and never cut inside a letter.
+  static func short(_ title: String) -> String {
+    var (short, count) = ("", 0)
+    for letter in title.trimmingCharacters(in: .whitespacesAndNewlines) {
+      count += letter.unicodeScalars.count
+      guard count <= longestTitle else { break }
+      short.append(letter)
+    }
+    return short
   }
 
   private func mayListen() async throws {
@@ -147,7 +198,10 @@ public final class MeetingDesk {
     }
   }
 
-  public func end() async { await taker?.end() }
+  public func end() async {
+    wanted = nil
+    await taker?.end()
+  }
 
   /// From a menu: begins, or ends the one that goes on.
   public func startOrEnd(in thread: ThreadId?) {
@@ -161,7 +215,7 @@ public final class MeetingDesk {
   public func sleep() async { await taker?.sleep() }
   public func wake() async {
     // Behind the lock of the Mac its Keychain was shut, so what broke off could not be read yet.
-    if taker == nil, let client { await start(with: client) }
+    if taker == nil, let client { await start(with: client) } else { await forgetRest() }
     await taker?.wake()
   }
 
@@ -173,7 +227,8 @@ public final class MeetingDesk {
       await taker.end()
       for meeting in spool.all() { await taker.forget(meeting.id) }
     }
-    (taker, spool, kept, problem) = (nil, nil, [:], nil)
+    (taker, spool, kept, problem, wanted) = (nil, nil, [:], nil, nil)
+    options.toForget = []
     show(nil)
     count()
   }
@@ -236,11 +291,13 @@ public final class MeetingDesk {
         }
         if !meeting.lines.isEmpty || date().timeIntervalSince(looked) > Self.looks {
           let lines = meeting.lines.prefix(200)
-          let state = try await client.add(lines.map(MeetingLine.init), to: remote)
+          let answer = try await client.add(lines.map(MeetingLine.init), to: remote)
           looked = date()
           if let last = lines.last?.n { await taker.note(id) { $0.sent(through: last) } }
           // The owner ended it on another device while this Mac could not be asked.
-          if state != .taking, meeting.endedAt == nil { await taker.end() }
+          if answer.state != .taking || answer.stop == true, meeting.endedAt == nil {
+            await taker.end(id)
+          }
           fails = 0
           if meeting.lines.count > lines.count { continue }
         } else if meeting.isWritten {
@@ -263,15 +320,17 @@ public final class MeetingDesk {
   private func begin(_ meeting: TakenMeeting, at client: Client, _ taker: MeetingTaker) async throws
   {
     let record: MeetingRecord
+    // One of an earlier version may wait here with a longer title.
+    let title = Self.short(meeting.title)
     do {
       record = try await client.beginMeeting(
-        as: meeting.id, in: meeting.threadId, title: meeting.title,
+        as: meeting.id, in: meeting.threadId, title: title,
         sound: meeting.sources.contains(.mac) ? .both : .microphone,
         at: meeting.startedAt)
     } catch let error as DaemonError where error.isRefusal && meeting.threadId != nil {
       // The talk was put away meanwhile. What was heard must not be lost for that, so it gets a talk of its own.
       record = try await client.beginMeeting(
-        as: UUID(from: meeting.id), in: nil, title: meeting.title,
+        as: UUID(from: meeting.id), in: nil, title: title,
         sound: meeting.sources.contains(.mac) ? .both : .microphone,
         at: meeting.startedAt)
     }
@@ -288,10 +347,25 @@ public final class MeetingDesk {
     kept[remote] = meeting
   }
 
-  private func drop(_ id: UUID, _ remote: MeetingId) async {
-    await taker?.forget(id)
+  /// Whether nothing of it is on this Mac any more.
+  @discardableResult
+  private func drop(_ id: UUID, _ remote: MeetingId) async -> Bool {
+    let isGone = await taker?.forget(id) ?? false
     kept[remote] = nil
     if now?.meeting.id == id { show(nil) }
+    return isGone
+  }
+
+  /// Everything that was deleted for good and could not go from here at once.
+  private func forgetRest() async {
+    guard !options.toForget.isEmpty, (try? take()) != nil, let spool else { return }
+    for id in options.toForget {
+      var isGone = true
+      for meeting in spool.all() where meeting.remote == id {
+        if await !drop(meeting.id, id) { isGone = false }
+      }
+      if isGone { options.toForget.remove(id) }
+    }
   }
 
   // MARK: The sound that was kept
@@ -312,7 +386,7 @@ public final class MeetingDesk {
 
   public func dropSound(of id: MeetingId) {
     guard let meeting = kept.removeValue(forKey: id) else { return }
-    spool?.remove(meeting.id)
+    if spool?.remove(meeting.id) == false { kept[id] = meeting }
   }
 }
 
@@ -321,6 +395,14 @@ extension MeetingDesk: OwnerMeetings {
   public func answer(_ asked: MeetingAsked) async -> MeetingSaid {
     func said(_ id: MeetingId?, _ reason: MeetingSaid.Reason? = nil) -> MeetingSaid {
       MeetingSaid(askId: asked.askId, meetingId: id, reason: reason)
+    }
+    if asked.what == .stop, let id = asked.meetingId {
+      // This one and no other: the word can be late, and the next meeting may have begun since.
+      guard let meeting = spool?.all().first(where: { $0.remote == id }) else {
+        return said(nil, MeetingSaid.Reason.none)
+      }
+      await taker?.end(meeting.id)
+      return said(id)
     }
     guard asked.what != .stop else {
       guard let meeting = now?.meeting else { return said(nil, MeetingSaid.Reason.none) }
@@ -338,7 +420,7 @@ extension MeetingDesk: OwnerMeetings {
         case .refused: .refused
         case .busy: .busy
         case .unsupported: .unsupported
-        case .failed: .failed
+        case .noRoom, .failed: .failed
         })
     }
     let id = now?.meeting.id
@@ -349,11 +431,11 @@ extension MeetingDesk: OwnerMeetings {
     return said(now?.meeting.remote)
   }
 
+  /// It is noted before anything else. What cannot go now, as behind the lock or after a crash, goes with the next start.
   public func forget(_ meetings: [MeetingId]) async {
-    guard !meetings.isEmpty, let spool else { return }
-    for meeting in spool.all() {
-      if let remote = meeting.remote, meetings.contains(remote) { await drop(meeting.id, remote) }
-    }
+    guard !meetings.isEmpty else { return }
+    options.toForget.formUnion(meetings)
+    await forgetRest()
   }
 }
 

@@ -131,6 +131,7 @@ final class Voice {
 
   func follow(_ command: TalkCommand, at now: Date = Date()) {
     guard let field, let wish = command.take(in: field.model.id, at: now) else { return }
+    if wish.isDraft { return field.write(wish.words) }
     if !wish.words.isEmpty { return beginLive(saying: wish.words) }
     if wish.isLive {
       if !wish.onlyStarts || live?.isOn != true { toggleLive() }

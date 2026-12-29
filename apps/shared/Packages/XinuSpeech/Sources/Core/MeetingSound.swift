@@ -58,9 +58,18 @@ public struct HeardWords: Codable, Sendable, Equatable {
 
 /// The microphone of a meeting, and the sound of the Mac where the owner wants it too.
 public protocol MeetingSource: Sendable {
-  /// It ends by itself only when the sound broke off.
-  func start(_ sources: Set<HeardBy>) async throws -> AsyncStream<SoundChunk>
+  /// It ends by itself only when the sound broke off. `misses`: which of them cannot be heard now, each time that this
+  /// changes. It goes on trying for them, and only without a microphone it does not begin.
+  func start(
+    _ sources: Set<HeardBy>, misses: @escaping @Sendable (Set<HeardBy>) -> Void
+  ) async throws -> AsyncStream<SoundChunk>
+  /// Returns when all that was heard has come out of the stream's other end.
   func stop() async
+}
+extension MeetingSource {
+  func start(_ sources: Set<HeardBy>) async throws -> AsyncStream<SoundChunk> {
+    try await start(sources, misses: { _ in })
+  }
 }
 
 /// Turns the sound of a meeting into text on this device.
@@ -121,11 +130,14 @@ extension SoundPiece {
   fileprivate var isHeard: Bool { samples.contains { $0 != 0 } }
 }
 
-/// Puts the words of both sources into one order, and leaves out what the microphone heard of the Mac's own loudspeaker.
+/// Puts the words of both sources into one order, and leaves out what the microphone heard of the Mac's own loudspeaker:
+/// the very same words at the very same time, and nothing else. Somebody who repeats a sentence with one other word may
+/// say its opposite, so whatever is in doubt stands there twice.
 struct HeardOrder {
   /// The other source may still have words from before.
   static let waits = 8_000
-  private static let slack = 3_000
+  /// The two are cut at pauses, which are not found at quite the same place.
+  private static let slack = 1_500
 
   let isBoth: Bool
 
@@ -147,20 +159,21 @@ struct HeardOrder {
 
   private func isEcho(_ words: HeardWords, among all: [HeardWords]) -> Bool {
     guard words.who == .room else { return false }
-    let played = all.filter {
-      $0.who == .mac && $0.at - Self.slack < words.until && words.at < $0.until + Self.slack
-    }
     let mine = Self.words(words.text)
-    guard !played.isEmpty, !mine.isEmpty else { return false }
-    var theirs = Dictionary(grouping: played.flatMap { Self.words($0.text) }, by: \.self)
-      .mapValues(\.count)
-    let same = mine.count { word in
-      guard let left = theirs[word], left > 0 else { return false }
-      theirs[word] = left - 1
-      return true
+    let played = all.filter { $0.who == .mac }.sorted { ($0.at, $0.until) < ($1.at, $1.until) }
+    guard !mine.isEmpty else { return false }
+    // It may be cut into more parts there than here.
+    return played.indices.contains { first in
+      guard abs(played[first].at - words.at) <= Self.slack else { return false }
+      var said: [String] = []
+      for part in played[first...] {
+        said += Self.words(part.text)
+        guard said.count < mine.count else {
+          return said == mine && abs(part.until - words.until) <= Self.slack
+        }
+      }
+      return false
     }
-    // The room hears it less well than the Mac plays it. Of a few words all have to be the same.
-    return mine.count < 4 ? same == mine.count : same * 10 >= mine.count * 7
   }
 
   private static func words(_ text: String) -> [String] {

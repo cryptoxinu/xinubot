@@ -90,7 +90,11 @@ public final class MacAround {
     desk.go(.thread(talk))
     // Something is being signed, and that goes first.
     guard desk.openTalk == talk else { return false }
-    TalkCommand.shared.startLive(in: talk, saying: call.words)
+    if call.asks {
+      TalkCommand.shared.startLive(in: talk, saying: call.words)
+    } else {
+      TalkCommand.shared.write(call.words, in: talk)
+    }
     return true
   }
   private static let looks = 50

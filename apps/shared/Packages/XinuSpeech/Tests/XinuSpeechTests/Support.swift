@@ -85,6 +85,7 @@ final class FakeField: TurnSink {
   /// The place for what is to be sent cannot be written.
   var isFull = false
   private(set) var sent: [String] = []
+  private(set) var heard: [TextBlock.Heard] = []
   private(set) var stopped: [String] = []
   private(set) var written: [String] = []
   private(set) var set: [SaidSetting] = []
@@ -111,9 +112,10 @@ final class FakeField: TurnSink {
     written.append(words)
     kept = ""
   }
-  func send(_ words: String) async -> Bool {
+  func send(_ words: String, heard: TextBlock.Heard) async -> Bool {
     guard !isFull else { return false }
     sent.append(words)
+    self.heard.append(heard)
     kept = ""
     return true
   }

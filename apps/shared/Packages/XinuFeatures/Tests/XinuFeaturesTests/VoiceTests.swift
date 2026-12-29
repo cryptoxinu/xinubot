@@ -104,7 +104,7 @@ import XinuSync
     try await eventually("it went") { await booth.said().count == before + 1 }
     #expect(
       await booth.said().last?.blocks == [
-        .text(TextBlock(text: "The boat at noon", inputKind: .spoken))
+        .text(TextBlock(text: "The boat at noon", inputKind: .spoken, heard: .button))
       ])
     try await eventually("it is over") { booth.voice.sends == 1 }
     #expect(booth.model.text.isEmpty)
@@ -423,7 +423,7 @@ import XinuSync
     try await eventually("it went") { await booth.said().count == before + 1 }
     #expect(
       await booth.said().last?.blocks == [
-        .text(TextBlock(text: "The boat at noon", inputKind: .spoken))
+        .text(TextBlock(text: "The boat at noon", inputKind: .spoken, heard: .worn))
       ])
     try await eventually("it is read") {
       booth.voice.hear()
@@ -432,7 +432,7 @@ import XinuSync
     #expect(live.firstWord != nil && booth.output.said.isEmpty)
     #expect(!booth.voice.asksToRead, "whoever talks live has said that they want to hear it")
     booth.voice.toggleLive()
-    #expect(!live.isOn)
+    try await eventually("it is over") { !live.isOn }
     try await eventually("the microphone is free") {
       !booth.room.isOn && booth.audio.speaksInCall == nil
     }
@@ -496,7 +496,7 @@ import XinuSync
     #expect(booth.voice.live?.state == .listening && !booth.voice.talk.state.isHearing)
     command.startOrStopLive()
     booth.voice.follow(command)
-    #expect(booth.voice.live?.isOn == false)
+    try await eventually("it is over") { booth.voice.live?.isOn == false }
   }
 
   @Test func theSignNamesWhoeverSaysMost() {

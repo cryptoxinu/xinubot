@@ -8,6 +8,7 @@ import XinuSpeech
 public struct WakeGear: Sendable {
   public let source: any MeetingSource
   public let writer: any NameWriter
+  public let reader: any CallReader
   public let microphone: any Microphone
   /// Where the owner allows the microphone after a no.
   public let openSettings: @MainActor @Sendable () -> Void
@@ -15,12 +16,14 @@ public struct WakeGear: Sendable {
   public let staysAwake: @MainActor @Sendable (Bool) -> Void
 
   public init(
-    source: any MeetingSource, writer: any NameWriter, microphone: any Microphone,
+    source: any MeetingSource, writer: any NameWriter, reader: any CallReader,
+    microphone: any Microphone,
     openSettings: @escaping @MainActor @Sendable () -> Void,
     staysAwake: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     self.source = source
     self.writer = writer
+    self.reader = reader
     self.microphone = microphone
     self.openSettings = openSettings
     self.staysAwake = staysAwake

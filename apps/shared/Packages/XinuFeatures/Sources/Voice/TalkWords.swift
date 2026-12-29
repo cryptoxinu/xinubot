@@ -50,7 +50,7 @@ enum TalkWords {
   static func live(_ state: LiveTalk.State) -> String {
     switch state {
     case .off, .failed: ""
-    case .opening: moment
+    case .opening, .ending: moment
     case .listening: listening
     case .thinking: "At work"
     case .speaking: "Speaking"
@@ -73,7 +73,7 @@ enum TalkWords {
   }
 
   static let aboutLive =
-    "In a live talk you speak freely and hear the answers, also over the loudspeaker. Speak over an answer and it stops. The words appear in the talk, and work goes on when you end it."
+    "In a live talk you speak freely and hear the answers, also over the loudspeaker. Speak over an answer and it stops. The words appear in the talk, and work goes on when you end it. It ends by itself when the screen locks, or when nobody has spoken for three minutes."
 
   static let whyMicrophone =
     "Your words become text on this \(Compat.deviceWord). The sound never leaves it."

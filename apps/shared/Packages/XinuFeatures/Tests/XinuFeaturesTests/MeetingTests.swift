@@ -11,6 +11,8 @@ import XinuSync
 
 @testable import XinuFeatures
 
+private struct Shut: Error {}
+
 private struct Plain: SoundSeal {
   func seal(_ data: Data) -> Data { data }
   func open(_ data: Data) -> Data { data }
@@ -36,12 +38,23 @@ private final class Bureau {
     (self.audio, self.writer) = (audio, writer)
     (demo, workspace) = try await open()
     await demo.daemon.turn { $0.meetings = FakeMeetings() }
-    desk = MeetingDesk(
+    desk = another { [spool] in spool }
+    await desk.start(with: demo.client)
+  }
+
+  /// As after another start of the app.
+  func another(_ spool: @escaping @MainActor @Sendable () throws -> MeetingSpool) -> MeetingDesk {
+    MeetingDesk(
       gear: MeetingGear(
-        source: source, writer: writer, microphone: audio, spool: { [spool] in spool },
+        source: source, writer: writer, microphone: audio, spool: spool,
         openSettings: {}, keepsAwake: { [weak self] in self?.isAwake = $0 }),
       options: options, clock: QuickClock(times: 1000))
-    await desk.start(with: demo.client)
+  }
+
+  /// The bots' name of the one that goes on.
+  func begun() async throws -> MeetingId {
+    try await eventually("it has begun") { desk.now?.meeting.remote != nil }
+    return try #require(desk.now?.meeting.remote)
   }
 
   /// Two more seconds of sound, right after those before.
@@ -133,6 +146,85 @@ private final class Bureau {
         == MeetingSaid(askId: "d", reason: MeetingSaid.Reason.none))
   }
 
+  /// The word was on its way for so long that the owner is in the next meeting by now.
+  @Test func aLateStopLeavesTheNextMeetingAlone() async throws {
+    let bureau = try await Bureau()
+    try await bureau.desk.begin()
+    let first = try await bureau.begun()
+    await bureau.desk.end()
+    try await eventually("it is over") { bureau.desk.now == nil && bureau.spool.all().isEmpty }
+    try await bureau.desk.begin()
+    let second = try await bureau.begun()
+    let late = await bureau.desk.answer(
+      MeetingAsked(askId: "a", what: .stop, meetingId: first))
+    #expect(late == MeetingSaid(askId: "a", reason: MeetingSaid.Reason.none))
+    #expect(bureau.desk.now?.meeting.remote == second && bureau.source.isOn)
+    let right = await bureau.desk.answer(
+      MeetingAsked(askId: "b", what: .stop, meetingId: second))
+    #expect(right == MeetingSaid(askId: "b", meetingId: second) && !bureau.source.isOn)
+  }
+
+  /// The Mac was not connected when the owner ended it on the phone. The answer to its next lines says so.
+  @Test func aStopThatWasMissedComesWithTheNextLines() async throws {
+    let bureau = try await Bureau()
+    try await bureau.desk.begin()
+    let id = try await bureau.begun()
+    await bureau.demo.daemon.turn { $0.meetings.stops.insert(id) }
+    try bureau.hears()
+    try await eventually("it stops") { bureau.desk.now == nil && !bureau.source.isOn }
+    try await eventually("nothing is lost") { await bureau.lines() == ["word 1"] }
+  }
+
+  /// The owner takes longer for the question of macOS than anybody waits. They ask once all the same.
+  @Test func theFirstRequestGoesOnWhenTheOwnerHasAllowedIt() async throws {
+    let audio = FakeAudio(permission: .notAsked)
+    audio.holdsAnswer()
+    let bureau = try await Bureau(audio)
+    await #expect(throws: MeetingDesk.No.waiting) { try await bureau.desk.begin(title: "Club") }
+    #expect(bureau.source.starts.isEmpty && bureau.desk.problem == .waiting)
+    audio.answers()
+    try await eventually("it begins") { bureau.desk.now?.meeting.title == "Club" }
+    #expect(bureau.source.isOn && bureau.desk.problem == nil)
+  }
+
+  @Test func aNoToTheQuestionBeginsNothing() async throws {
+    let audio = FakeAudio(permission: .notAsked, allows: false)
+    audio.holdsAnswer()
+    let bureau = try await Bureau(audio)
+    await #expect(throws: MeetingDesk.No.waiting) { try await bureau.desk.begin() }
+    audio.answers()
+    try await eventually("it says why") { bureau.desk.problem == .refused }
+    #expect(bureau.source.starts.isEmpty && !bureau.desk.isOn)
+  }
+
+  @Test func aLongTitleHoldsUpNoMeeting() async throws {
+    let bureau = try await Bureau()
+    try await bureau.desk.begin(title: String(repeating: "a", count: 201))
+    _ = try await bureau.begun()
+    #expect(await bureau.record()?.title == String(repeating: "a", count: 200))
+    // A letter of several signs is not cut in the middle.
+    let family = MeetingDesk.short(String(repeating: "👩‍👩‍👧", count: 50))
+    #expect(family.count == 40 && family.unicodeScalars.count == 200)
+  }
+
+  /// The Keychain was shut as the owner deleted it, or the app ended in between.
+  @Test func whatCouldNotBeForgottenAtOnceGoesWithTheNextStart() async throws {
+    let bureau = try await Bureau()
+    bureau.options.keepsSound = true
+    try await bureau.desk.begin()
+    let id = try await bureau.begun()
+    try bureau.hears()
+    await bureau.desk.end()
+    try await eventually("its sound is kept") { bureau.desk.kept[id] != nil }
+    let shut = bureau.another { throw Shut() }
+    await shut.start(with: bureau.demo.client)
+    await shut.forget([id])
+    #expect(bureau.options.toForget == [id] && !bureau.spool.all().isEmpty)
+    let next = bureau.another { [spool = bureau.spool] in spool }
+    await next.start(with: bureau.demo.client)
+    #expect(bureau.spool.all().isEmpty && bureau.options.toForget.isEmpty && next.kept.isEmpty)
+  }
+
   @Test func anEndOnThePhoneStopsTheMicrophoneHere() async throws {
     let bureau = try await Bureau()
     try await bureau.desk.begin()
@@ -215,7 +307,7 @@ private final class Bureau {
     let whole = MeetingTask(text: "Send the drawing", who: "Kim", due: "Friday", lines: [1])
     #expect(MeetingWords.task(whole) == "Send the drawing (Kim, Friday)")
     #expect(MeetingWords.task(MeetingTask(text: "Ask", lines: [])) == "Ask")
-    let all: [MeetingDesk.No] = [.waiting, .refused, .busy, .unsupported, .failed]
+    let all: [MeetingDesk.No] = [.waiting, .refused, .busy, .unsupported, .noRoom, .failed]
     #expect(Set(all.map(MeetingWords.problem)).count == all.count)
   }
 
@@ -226,6 +318,8 @@ private final class Bureau {
     let options = MeetingOptions(defaults: defaults)
     #expect(!options.hearsMac && !options.keepsSound, "neither is on by itself")
     options.hearsMac = true
+    options.toForget = ["mtg_1"]
     #expect(MeetingOptions(defaults: defaults).hearsMac)
+    #expect(MeetingOptions(defaults: defaults).toForget == ["mtg_1"])
   }
 }

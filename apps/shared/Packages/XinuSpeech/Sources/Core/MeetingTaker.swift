@@ -8,8 +8,10 @@ public struct MeetingNow: Sendable, Equatable {
     case deaf
     /// The model is not on this Mac yet. What is said is kept as sound until then.
     case noModel
-    /// Nothing can be written to the disk.
+    /// Nothing can be written to the disk. All of it is held in memory until that goes again.
     case noRoom
+    /// The room is heard, and what the Mac plays is not, though the owner wanted both. It is tried again and again.
+    case noMacSound
   }
   public var meeting: TakenMeeting
   /// The microphone is on.
@@ -23,6 +25,8 @@ public actor MeetingTaker {
   /// Nobody has said anything for so long: the meeting is over. The same holds for one that was broken off.
   public static let quiet: TimeInterval = 30 * 60
   private static let pauses: [Duration] = [.seconds(2), .seconds(10), .seconds(30)]
+  /// Stands in the transcript where sound is there that cannot be read, so that nobody takes it for silence.
+  static let gap = "(Two seconds of the sound could not be read.)"
 
   private let spool: MeetingSpool
   private let source: any MeetingSource
@@ -41,6 +45,10 @@ public actor MeetingTaker {
   private var quieting: (id: UUID, task: Task<Void, Never>)?
   private var packers: [HeardBy: SoundPacker] = [:]
   private var trouble: MeetingNow.Trouble?
+  /// What should be heard and is not.
+  private var missing: Set<HeardBy> = []
+  /// Until the disk has all of it.
+  private var storing: Task<Void, Never>?
   private var isAsleep = false
 
   public init(
@@ -62,9 +70,18 @@ public actor MeetingTaker {
 
   // MARK: Beginning and end
 
-  /// Throws when the sound does not start, and then there is no meeting.
+  public enum Problem: Error {
+    /// The disk takes nothing.
+    case noRoom
+    case unread
+  }
+
+  /// Throws when the sound does not start or the disk takes nothing, and then there is no meeting.
   public func begin(_ meeting: TakenMeeting) async throws {
-    try spool.save(meeting)
+    guard spool.save(meeting) else {
+      spool.remove(meeting.id)
+      throw Problem.noRoom
+    }
     open[meeting.id] = meeting
     do { try await listen(to: meeting) } catch {
       open[meeting.id] = nil
@@ -75,9 +92,10 @@ public actor MeetingTaker {
     say(meeting.id)
   }
 
-  /// The microphone goes off before anything else. What is not written down yet goes on by itself.
-  public func end(at time: Date? = nil) async {
-    guard let id = current?.id else { return }
+  /// The microphone goes off before anything else. What is not written down yet goes on by itself. `only`: this one, and
+  /// not another that has begun since.
+  public func end(_ only: UUID? = nil, at time: Date? = nil) async {
+    guard let id = current?.id, only == nil || only == id else { return }
     await silence()
     change(id) { $0.endedAt = time ?? now() }
     bells[id]?.ring()
@@ -104,6 +122,7 @@ public actor MeetingTaker {
     guard let id = current?.id else { return }
     isAsleep = true
     await silence()
+    _ = spool.again()
     say(id)
   }
   public func wake() async {
@@ -124,13 +143,14 @@ public actor MeetingTaker {
     say(meeting.id)
   }
 
-  /// The owner has deleted it. Nothing of it stays here.
-  public func forget(_ id: UUID) async {
+  /// The owner has deleted it. Whether nothing of it is here any more.
+  @discardableResult
+  public func forget(_ id: UUID) async -> Bool {
     if listening?.id == id || quieting?.id == id { await silence() }
     open[id] = nil
     writing.removeValue(forKey: id)?.cancel()
     bells.removeValue(forKey: id)?.ring()
-    spool.remove(id)
+    return spool.remove(id)
   }
 
   /// What the daemon has said of it. Only the lines that it has are taken out.
@@ -142,14 +162,17 @@ public actor MeetingTaker {
     }
     guard var meeting = spool.all().first(where: { $0.id == id }) else { return nil }
     edit(&meeting)
-    try? spool.save(meeting)
+    if !spool.save(meeting) { storeAgain() }
     return meeting
   }
 
   // MARK: Listening
 
   private func listen(to meeting: TakenMeeting) async throws {
-    let sounds = try await source.start(meeting.sources)
+    missing = []
+    let sounds = try await source.start(meeting.sources) { [weak self] missing in
+      Task { [weak self] in await self?.misses(missing, in: meeting.id) }
+    }
     // Whoever ended it meanwhile has the last word.
     guard open[meeting.id]?.endedAt == nil, open[meeting.id] != nil, !isAsleep, quieting == nil
     else {
@@ -171,6 +194,12 @@ public actor MeetingTaker {
     )
   }
 
+  private func misses(_ sources: Set<HeardBy>, in id: UUID) {
+    guard current?.id == id, missing != sources else { return }
+    missing = sources
+    say(id)
+  }
+
   private func take(_ chunk: SoundChunk, of id: UUID) {
     guard listening?.id == id || quieting?.id == id, let pieces = packers[chunk.who]?.take(chunk)
     else { return }
@@ -189,15 +218,30 @@ public actor MeetingTaker {
 
   private func keep(_ pieces: [SoundPiece], of id: UUID) {
     guard let last = pieces.map(\.ends).max() else { return }
-    do {
-      for piece in pieces { try spool.keep(piece, of: id) }
-      if trouble == .noRoom { trouble = nil }
-      change(id) { $0.heardUntil = max($0.heardUntil, last) }
-    } catch {
-      trouble = .noRoom
-      say(id)
-    }
+    let isKept = pieces.map { spool.keep($0, of: id) }.allSatisfy(\.self)
+    change(id) { $0.heardUntil = max($0.heardUntil, last) }
+    if !isKept { storeAgain() }
     bells[id]?.ring()
+  }
+
+  /// The disk has not taken something. It is held in memory, said, and tried until it lies there.
+  private func storeAgain() {
+    if trouble != .deaf { trouble = .noRoom }
+    if let id = current?.id { say(id) }
+    guard storing == nil else { return }
+    storing = Task {
+      for tries in 0... {
+        let pause = Self.pauses[min(tries, Self.pauses.count - 1)]
+        do { try await clock.sleep(for: pause) } catch { break }
+        if spool.again() { break }
+      }
+      storing = nil
+      if trouble == .noRoom { trouble = nil }
+      for id in open.keys {
+        dropWritten(id)
+        say(id)
+      }
+    }
   }
 
   private func flush(_ id: UUID) {
@@ -277,6 +321,16 @@ public actor MeetingTaker {
         try Task.checkCancellation()
         // It is over only when the stream has had the last piece.
         if from.isOver { return }
+        if let at = from.unread, let meeting = open[id] {
+          // The words before it are certain now, so nothing else waits for it.
+          guard fails >= Self.pauses.count else { throw Problem.unread }
+          let start = max(at, meeting.through[who.rawValue] ?? 0)
+          take(
+            HeardWords(who: who, at: start, until: at + SoundPacker.length, text: Self.gap),
+            of: id)
+          fails = 0
+          continue
+        }
       } catch is CancellationError { return } catch {
         if await writer.availability(for: locale) != .ready, trouble == nil {
           trouble = .noModel
@@ -293,6 +347,7 @@ public actor MeetingTaker {
     private struct State {
       var at: Int
       var isOver = false
+      var unread: Int?
     }
     private let state: Mutex<State>
     init(at: Int) { state = Mutex(State(at: at)) }
@@ -304,6 +359,11 @@ public actor MeetingTaker {
       get { state.withLock { $0.isOver } }
       set { state.withLock { $0.isOver = newValue } }
     }
+    /// A piece that is there and could not be read. The stream ends before it.
+    var unread: Int? {
+      get { state.withLock { $0.unread } }
+      set { state.withLock { $0.unread = newValue } }
+    }
   }
 
   /// The next piece that is not written down yet. It waits for one as long as the meeting goes on.
@@ -313,7 +373,11 @@ public actor MeetingTaker {
     while !Task.isCancelled, let meeting = open[id] {
       let rung = bell.count
       for at in spool.pieces(of: who, in: id) where at + SoundPacker.length > from.at {
-        guard let piece = spool.piece(at: at, of: who, in: id)?.after(from.at) else { continue }
+        guard let whole = spool.piece(at: at, of: who, in: id) else {
+          from.unread = at
+          return nil
+        }
+        guard let piece = whole.after(from.at) else { continue }
         from.at = piece.ends
         return piece
       }
@@ -337,8 +401,14 @@ public actor MeetingTaker {
         HeardWords(who: words.who, at: words.at, until: words.until, text: text))
       if meeting.sources.count == 1 { Self.settle(&$0, now: nil) }
     }
-    // Its words are on the disk now, so the sound can go.
-    if !meeting.keepsSound { spool.drop(words.who, before: words.until, of: id) }
+    dropWritten(id)
+  }
+  /// Its words are certain, so the sound can go.
+  private func dropWritten(_ id: UUID) {
+    guard let meeting = open[id], !meeting.keepsSound else { return }
+    for who in meeting.sources {
+      spool.drop(who, before: meeting.through[who.rawValue] ?? 0, of: id)
+    }
   }
 
   /// Now and then the words of both sources are put into one order.
@@ -374,18 +444,18 @@ public actor MeetingTaker {
     edit(&meeting)
     guard meeting != open[id] else { return }
     open[id] = meeting
-    // The next change writes it again.
-    try? spool.save(meeting)
+    if !spool.save(meeting) { storeAgain() }
     say(id)
   }
 
   private func say(_ id: UUID) {
     guard let meeting = open[id] else { return }
     let isCurrent = meeting.endedAt == nil
+    let trouble = trouble ?? (missing.contains(.mac) ? .noMacSound : nil)
     tell(
       MeetingNow(
         meeting: meeting, isListening: isCurrent && listening?.id == id && trouble != .deaf,
-        trouble: isCurrent || trouble == .noModel ? trouble : nil))
+        trouble: isCurrent || trouble == .noModel || trouble == .noRoom ? trouble : nil))
   }
 }
 

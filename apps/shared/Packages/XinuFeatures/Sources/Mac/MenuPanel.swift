@@ -173,6 +173,11 @@ public struct MenuPanel: View {
       row(
         .meeting, desk.now == nil ? "Take meeting notes" : "End meeting notes",
         desk.now == nil ? "record.circle" : "stop.circle")
+      if desk.now != nil {
+        Text(verbatim: MeetingWords.reminder).font(Letters.small).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true).padding(.horizontal, Space.m)
+          .accessibilityIdentifier("menu.meeting.reminder")
+      }
       if let trouble = desk.now?.trouble {
         Text(verbatim: MeetingWords.trouble(trouble)).font(Letters.small)
           .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
@@ -263,7 +268,8 @@ public struct MenuPanel: View {
       acts.close()
       acts.ask()
     case .meeting:
-      acts.close()
+      // It stays open at the beginning, for the word that is to be said to the others.
+      if isTakingNotes { acts.close() }
       acts.meetings?.startOrEnd(in: nil)
     case .wake:
       acts.wake?.set(all: false)

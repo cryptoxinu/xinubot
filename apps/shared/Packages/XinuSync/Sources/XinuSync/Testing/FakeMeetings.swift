@@ -6,6 +6,8 @@
   public struct FakeMeetings: Sendable {
     public var all: [MeetingRecord]
     public var lines: [MeetingId: [MeetingLine]]
+    /// Those that the owner has ended elsewhere and whose Mac has not said yet that they are over.
+    public var stops: Set<MeetingId> = []
     /// What a Mac has answered when it was asked to begin or to stop.
     public fileprivate(set) var said: [MeetingSaid] = []
 
@@ -40,6 +42,10 @@
     func actMeetings(_ words: [String], _ body: Data, _ device: DeviceId) throws -> Data {
       if words.count == 1 {
         let asked = try read(MeetingStart.self, body)
+        // As in the schema of the route.
+        guard (asked.title ?? "").unicodeScalars.count <= 200 else {
+          throw refusal(.invalidArgument)
+        }
         return try json(MeetingAnswer(meeting: try begin(asked, on: device)))
       }
       guard let place = meetings.all.firstIndex(where: { $0.id == words[1] }) else {
@@ -60,7 +66,9 @@
       meetings.lines[id]?.sort { $0.n < $1.n }
       meetings.all[place].lines = meetings.lines[id]?.count ?? 0
       return try json(
-        MeetingLinesAnswer(lines: meetings.all[place].lines, state: meetings.all[place].state))
+        MeetingLinesAnswer(
+          lines: meetings.all[place].lines, state: meetings.all[place].state,
+          stop: meetings.stops.contains(id) ? true : nil))
     }
 
     private func begin(_ asked: MeetingStart, on device: DeviceId) throws -> MeetingRecord {

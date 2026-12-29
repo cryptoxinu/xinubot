@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import XinuDemo
+import XinuProtocol
 import XinuSpeech
 import XinuSpeechTesting
 import XinuSync
@@ -18,6 +19,7 @@ private final class Light { var isOn = false }
 private final class Study {
   let source = FakeMeetingSource()
   let writer: FakeNameWriter
+  let reader = FakeCallReader()
   let audio: FakeAudio
   let sign = EarSign()
   let options = WakeOptions(defaults: nil)
@@ -35,7 +37,7 @@ private final class Study {
     let (light, options, sign) = (light, options, sign)
     desk = WakeDesk(
       gear: WakeGear(
-        source: source, writer: writer, microphone: audio, openSettings: {},
+        source: source, writer: writer, reader: reader, microphone: audio, openSettings: {},
         staysAwake: { light.isOn = $0 }),
       options: options, sign: sign, clock: QuickClock(times: 10),
       locale: { Locale(identifier: "en_US") })
@@ -95,6 +97,26 @@ private final class Study {
     study.sign.set(.live, false)
     try await study.listens()
     #expect(study.desk.lost == nil && study.source.starts.count == 2)
+    #expect(study.reader.asked == ["Xinu: read me the news"])
+  }
+
+  /// Somebody speaks about a bot, or a film does.
+  @Test func wordsThatAskForNothingAreNoMessage() async throws {
+    let study = Study()
+    study.reader.answers(false)
+    study.desk.know(both)
+    study.desk.set(all: true)
+    try await study.listens()
+    study.says(9_001)
+    try await eventually("heard") { study.sign.first == .called }
+    study.says(9_003)
+    try await eventually("it is written") { study.writer.heard >= 6 }
+    study.isQuiet()
+    try await eventually("they are handed over") {
+      study.calls == [WakeCall(bot: "xinu", words: "the news", asks: false)]
+    }
+    // No talk takes the microphone, so it listens for the names again.
+    try await study.listens()
   }
 
   @Test func onlyTheNamesThatAreSwitchedOnWake() async throws {
@@ -222,6 +244,21 @@ private final class Study {
       } == true
     }
     #expect(booth.voice.live?.isOn == true && command.wish == nil)
+    #expect(
+      await booth.said().last?.blocks == [
+        .text(TextBlock(text: "when does the boat go", inputKind: .spoken, heard: .name))
+      ])
+  }
+
+  @Test func wordsThatAskForNothingStandInTheFieldAndNobodyListens() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let before = await booth.said().count
+    let command = TalkCommand()
+    command.write("is late again", in: booth.model.id)
+    booth.voice.follow(command)
+    #expect(booth.model.text == "is late again" && booth.voice.live?.isOn == false)
+    #expect(await booth.said().count == before && booth.room.starts == 0)
   }
 
   @Test func theMacOpensTheTalkOfTheBotAlsoWhenTheAppHadClosedItself() async throws {

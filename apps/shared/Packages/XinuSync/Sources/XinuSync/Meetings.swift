@@ -59,7 +59,7 @@ extension Client {
   }
 
   /// Without lines it only asks how the meeting stands. A line that is there already stays as it is.
-  public func add(_ lines: [MeetingLine], to id: MeetingId) async throws -> MeetingState {
+  public func add(_ lines: [MeetingLine], to id: MeetingId) async throws -> MeetingLinesAnswer {
     let body: JSONObject = [
       "lines": .array(
         lines.map {
@@ -69,8 +69,7 @@ extension Client {
           ])
         })
     ]
-    let answer: MeetingLinesAnswer = try await say("POST /meetings/\(id)/lines", body)
-    return answer.state
+    return try await say("POST /meetings/\(id)/lines", body)
   }
 
   public func endMeeting(_ id: MeetingId, at end: Date) async throws {

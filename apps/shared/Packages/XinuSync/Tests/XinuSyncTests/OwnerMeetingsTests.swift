@@ -9,11 +9,21 @@ import XinuProtocol
 private final class Taking: OwnerMeetings {
   let asked = Mutex<[MeetingAsked]>([])
   let gone = Mutex<[MeetingId]>([])
+  /// What is asked while it forgets, and what that said.
+  let looks = Mutex<(@Sendable () async -> Int?)?>(nil)
+  let seen = Mutex<Int?>(nil)
   func answer(_ asked: MeetingAsked) async -> MeetingSaid {
     self.asked.withLock { $0.append(asked) }
     return MeetingSaid(askId: asked.askId, meetingId: "mtg_1")
   }
-  func forget(_ meetings: [MeetingId]) async { gone.withLock { $0 += meetings } }
+  func forget(_ meetings: [MeetingId]) async {
+    guard !meetings.isEmpty else { return }
+    if let look = looks.withLock({ $0 }) {
+      let now = await look()
+      seen.withLock { $0 = now }
+    }
+    gone.withLock { $0 += meetings }
+  }
 }
 
 /// The notes of a meeting between the Mac app and the daemon.
@@ -44,12 +54,16 @@ private final class Taking: OwnerMeetings {
   @Test func whatTheOwnerDeletesIsForgottenOnThisMacToo() async throws {
     let (daemon, taking) = (FakeDaemon(), Taking())
     let device = try await Device(daemon, id: mac, meetings: taking)
-    _ = try await device.open()
-    await daemon.append(
+    let store = try await device.open().store
+    taking.looks.withLock { $0 = { try? await store.link().lastSeq } }
+    let head = await daemon.append(
       .purgeApplied(
         PurgeApplied(n: 1, tombstoneId: "tmb_1", refs: ["mtg_1", "msg_1"], seqs: [])), in: nil)
     try await eventually("it is told") { taking.gone.withLock { !$0.isEmpty } }
     #expect(taking.gone.withLock { $0 } == ["mtg_1"])
+    // Should the app end in the middle, the event comes again.
+    try await eventually("then it counts") { try await store.link().lastSeq >= head.seq }
+    #expect(try #require(taking.seen.withLock { $0 }) < head.seq)
   }
 
   @Test func aMeetingGoesUpAndComesBack() async throws {
@@ -74,10 +88,10 @@ private final class Taking: OwnerMeetings {
     #expect(try await begin().id == meeting.id, "a second try begins no second one")
 
     let line = MeetingLine(n: 1, at: 0, who: .room, text: "Hello")
-    #expect(try await device.client.add([line], to: meeting.id) == .taking)
-    #expect(try await device.client.add([line], to: meeting.id) == .taking)
+    #expect(try await device.client.add([line], to: meeting.id).state == .taking)
+    #expect(try await device.client.add([line], to: meeting.id).state == .taking)
     try await device.client.endMeeting(meeting.id, at: start.addingTimeInterval(60))
-    #expect(try await device.client.add([], to: meeting.id) == .ended)
+    #expect(try await device.client.add([], to: meeting.id).state == .ended)
 
     #expect(try await workspace.meetings().meetings.map(\.id) == [meeting.id])
     #expect(try await workspace.meeting(meeting.id).transcript == [line])

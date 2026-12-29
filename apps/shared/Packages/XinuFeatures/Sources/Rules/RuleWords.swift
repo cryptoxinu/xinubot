@@ -252,6 +252,10 @@ enum RuleWords {
       ["cli_cap", "device_cap", "device_gone"],
       "Somebody other than you could have written in this chat, so your rules do not count in it. Begin a new talk, and they count again."
     ),
+    (
+      ["heard_open"],
+      "This was said in a live talk over the loudspeaker, or after a name that your Mac heard, so anybody in the room could have said it. With headphones on, or with the button, your words count as yours."
+    ),
     (["hard."], "Xinu Bot never does this, whoever asks."),
   ]
 

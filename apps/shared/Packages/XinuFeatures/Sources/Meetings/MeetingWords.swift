@@ -45,11 +45,13 @@ enum MeetingWords {
 
   static func problem(_ no: MeetingDesk.No) -> String {
     switch no {
-    case .waiting: "macOS asks whether Xinu Bot may listen. Choose Allow, then begin again."
+    case .waiting:
+      "macOS asks whether Xinu Bot may listen. Choose Allow, and the notes begin by themselves."
     case .refused:
       "Xinu Bot may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone."
     case .busy: "This Mac takes notes of a meeting already."
     case .unsupported: "This Mac cannot write down what is said in your language."
+    case .noRoom: "The disk of this Mac is full, so nothing could be kept. Make some room first."
     case .failed: "The sound did not start. Look whether another program holds the microphone."
     }
   }
@@ -58,11 +60,16 @@ enum MeetingWords {
     switch trouble {
     case .deaf: "No microphone. I try again."
     case .noModel: "This Mac still loads its words. What is said is kept until then."
-    case .noRoom: "The disk is full. Nothing new is kept."
+    case .noRoom:
+      "The disk of this Mac is full. Make some room: until then this is kept in memory only."
+    case .noMacSound:
+      "I hear only this room, not what the Mac plays. I try again. macOS allows it in System Settings, Privacy & Security, Screen & System Audio Recording."
     }
   }
 
   static let sign = "Taking notes of a meeting"
+  /// There from the first moment on, whichever way it began.
+  static let reminder = "Tell the people there that you take notes."
   static func hears(_ hearsMac: Bool) -> String {
     hearsMac ? "this room and what the Mac plays" : "this room"
   }
@@ -70,7 +77,8 @@ enum MeetingWords {
     isKept ? "kept on this Mac" : "thrown away once it is written down"
   }
   static let about =
-    "What is said becomes text on this Mac. The sound never leaves it. Your bot writes a summary, decisions, tasks and open questions when the meeting is over. Tell the people there that you take notes."
+    "What is said becomes text on this Mac. The sound never leaves it. Your bot writes a summary, decisions, tasks and open questions when the meeting is over. "
+    + reminder
   static let onPhone =
     "Your Mac takes the notes: Meeting Notes in its menu bar, or ask a bot there. They stand here as soon as they are written."
 }

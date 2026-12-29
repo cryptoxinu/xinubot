@@ -11,37 +11,51 @@ actor MacMeetingSource: MeetingSource {
 
   private static let piece: TimeInterval = 0.2
 
+  /// So long until what could not be heard is tried again.
+  private static let pause: Duration = .seconds(5)
+
   private var engine: AVAudioEngine?
   private var tap: MacSoundTap?
   private var sound: AsyncStream<SoundChunk>.Continuation?
   private var wants: Set<HeardBy> = []
+  private var misses: @Sendable (Set<HeardBy>) -> Void = { _ in }
   private var watching: [Task<Void, Never>] = []
+  private var watchingTap: Task<Void, Never>?
+  /// The ways on which sound may still be. Each returns when all of its own has arrived.
+  private var ways: [@Sendable () async -> Void] = []
+  private var emptying: Task<Void, Never>?
+  /// Which beginning this is, so that nothing of an earlier one goes on in it.
+  private var round = 0
   /// It listens all day for a name. Then it is no reason for the Mac to stay awake, and headphones that the owner wears
   /// go on sounding well: with their own microphone in use they would sound like a telephone.
   private let isInBackground: Bool
 
   init(isInBackground: Bool = false) { self.isInBackground = isInBackground }
 
-  func start(_ sources: Set<HeardBy>) async throws -> AsyncStream<SoundChunk> {
+  func start(
+    _ sources: Set<HeardBy>, misses: @escaping @Sendable (Set<HeardBy>) -> Void
+  ) async throws -> AsyncStream<SoundChunk> {
     await stop()
+    round += 1
     if isInBackground { SoundDevices.letMacSleep(true) }
     let (sounds, sound) = AsyncStream<SoundChunk>.makeStream()
-    (self.sound, wants) = (sound, sources)
+    (self.sound, wants, self.misses) = (sound, sources, misses)
     do { try listen() } catch {
       await stop()
       throw error
     }
-    // Without the sound of the Mac the meeting is still taken.
+    // Without the sound of the Mac the meeting is still taken, and it says so.
     if sources.contains(.mac) { tapAgain() }
     return sounds
   }
 
   func stop() async {
-    silence()
-    tap = nil
-    if isInBackground, sound != nil { SoundDevices.letMacSleep(false) }
-    sound?.finish()
-    (sound, wants) = (nil, [])
+    guard let sound else { return await silence() }
+    // Nobody else takes it up while the last of it arrives.
+    (self.sound, wants, misses) = (nil, [], { _ in })
+    await silence()
+    if isInBackground, self.sound == nil { SoundDevices.letMacSleep(false) }
+    sound.finish()
   }
 
   private func listen() throws {
@@ -53,30 +67,33 @@ actor MacMeetingSource: MeetingSource {
     }
     let format = engine.inputNode.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem.noMicrophone }
-    let (pieces, piece) = AsyncStream<(AVReadOnlyAudioPCMBuffer, Date)>.makeStream()
+    let way = SoundFeed<AVReadOnlyAudioPCMBuffer>(of: .room, into: sound) {
+      (VoiceSound.first(of: $0), $0.format.sampleRate)
+    }
+    ways.append { await way.end() }
     try engine.inputNode.installAudioTap(
       onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate * Self.piece), format: format
-    ) { buffer, _ in piece.yield((buffer, Date())) }
-    watching.append(
-      Task {
-        var slower = SlowerSound()
-        for await (piece, ended) in pieces {
-          let samples = slower.take(VoiceSound.first(of: piece), rate: piece.format.sampleRate)
-          sound.yield(SoundChunk(who: .room, samples: samples, ended: ended))
-        }
-      })
+    ) { buffer, _ in way.take(buffer) }
     engine.prepare()
     try engine.start()
     self.engine = engine
     let changes = NotificationCenter.default
       .notifications(named: .AVAudioEngineConfigurationChange, object: engine).map { _ in }
-    watching.append(Task { for await _ in changes { self.changed() } })
+    watching.append(Task { for await _ in changes { await self.changed() } })
   }
 
   /// Another microphone, other headphones. It goes on with them, or whoever listens hears that it broke off.
-  private func changed() {
+  private func changed() async {
     guard engine != nil else { return }
-    silence()
+    let mine = round
+    // This is one of the tasks that `silence` ends, so the rest is done by one of its own.
+    await Task {
+      await self.silence()
+      self.goOn(mine)
+    }.value
+  }
+  private func goOn(_ mine: Int) {
+    guard round == mine, sound != nil, engine == nil else { return }
     do {
       try listen()
       if wants.contains(.mac) { tapAgain() }
@@ -85,33 +102,43 @@ actor MacMeetingSource: MeetingSource {
 
   private func tapAgain() {
     tap = nil
-    guard let sound else { return }
-    let (pieces, piece) = AsyncStream<(MacSoundTap.Piece, Date)>.makeStream()
-    tap = try? MacSoundTap { piece.yield(($0, Date())) }
-    watching.append(
-      Task {
-        var slower = SlowerSound()
-        for await (piece, ended) in pieces {
-          let samples = slower.take(piece.samples, rate: piece.rate)
-          sound.yield(SoundChunk(who: .mac, samples: samples, ended: ended))
-        }
-      })
+    watchingTap?.cancel()
+    guard let sound, wants.contains(.mac) else { return }
+    let way = SoundFeed<MacSoundTap.Piece>(of: .mac, into: sound) { ($0.samples, $0.rate) }
+    do { tap = try MacSoundTap { way.take($0) } } catch {
+      way.close()
+      misses([.mac])
+      watchingTap = Task {
+        do { try await Task.sleep(for: Self.pause) } catch { return }
+        self.tapAgain()
+      }
+      return
+    }
+    ways.append { await way.end() }
+    misses([])
     // The loudspeaker gives the tap its time, so with another one it is made anew.
     let changes = MacSoundTap.outputs()
-    watching.append(
-      Task {
-        for await _ in changes { return self.outputChanged() }
-      })
+    watchingTap = Task {
+      for await _ in changes { return self.tapAgain() }
+    }
   }
 
-  private func outputChanged() { if wants.contains(.mac), sound != nil { tapAgain() } }
-
-  private func silence() {
+  /// Nothing is heard any more, and all that was heard has arrived when this returns.
+  private func silence() async {
     for task in watching { task.cancel() }
     watching = []
+    watchingTap?.cancel()
     engine?.inputNode.removeTap(onBus: 0)
     engine?.stop()
-    engine = nil
+    (engine, tap) = (nil, nil)
+    let (ways, before) = (ways, emptying)
+    self.ways = []
+    let work = Task {
+      await before?.value
+      for way in ways { await way() }
+    }
+    emptying = work
+    await work.value
   }
 }
 

@@ -34,6 +34,9 @@ struct MeetingBar: View {
             .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("meeting.trouble")
         }
+        Text(verbatim: MeetingWords.reminder).font(Letters.small).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("meeting.reminder")
         HStack(spacing: Space.l) {
           if let talk = now.meeting.threadId {
             WordButton("Say what matters", .ink, id: "meeting.talk") { open(talk) }

@@ -110,6 +110,10 @@ public final class MeetingSpool: Sendable {
 
   private static let record = "meeting"
   private let place: any SpoolPlace
+  /// What the disk did not take: it was full, or gone for a moment. It counts before what lies there.
+  private let unkept = MemoryPlace()
+  /// What was removed must not come back out of there.
+  private let turn = Mutex(())
 
   /// Without a folder it is kept in memory, and is gone with the app.
   public init(folder: URL?, seal: any SoundSeal) {
@@ -117,44 +121,83 @@ public final class MeetingSpool: Sendable {
   }
 
   public func all() -> [TakenMeeting] {
-    place.meetings().compactMap { id in
-      guard let data = try? place.read(Self.record, of: id) else {
+    Set(place.meetings() + unkept.meetings()).compactMap { id in
+      guard let data = read(Self.record, of: id) else {
         // Nothing can open it any more, or it broke off before it had begun.
-        if place.isUnreadable(Self.record, of: id) { place.remove(id) }
+        if place.isUnreadable(Self.record, of: id) { remove(id) }
         return nil
       }
       return try? JSONDecoder().decode(TakenMeeting.self, from: data)
     }.sorted { $0.startedAt < $1.startedAt }
   }
 
-  func save(_ meeting: TakenMeeting) throws {
-    try place.write(JSONEncoder().encode(meeting), as: Self.record, of: meeting.id)
+  /// Whether it lies on the disk. If not, it is held here until `again` has brought it there.
+  @discardableResult
+  func save(_ meeting: TakenMeeting) -> Bool {
+    guard let data = try? JSONEncoder().encode(meeting) else { return false }
+    return write(data, as: Self.record, of: meeting.id)
+  }
+  @discardableResult
+  func keep(_ piece: SoundPiece, of id: UUID) -> Bool {
+    write(piece.bytes, as: Self.name(piece.who, piece.at), of: id)
   }
 
-  func keep(_ piece: SoundPiece, of id: UUID) throws {
-    try place.write(piece.bytes, as: Self.name(piece.who, piece.at), of: id)
+  /// Tries once more for all that the disk did not take. True: nothing is left.
+  func again() -> Bool {
+    for id in unkept.meetings() {
+      for name in unkept.names(of: id) {
+        turn.withLock { _ in
+          guard let data = try? unkept.read(name, of: id) else { return }
+          _ = write(data, as: name, of: id)
+        }
+      }
+    }
+    return unkept.meetings().allSatisfy { unkept.names(of: $0).isEmpty }
+  }
+
+  private func write(_ data: Data, as name: String, of id: UUID) -> Bool {
+    do { try place.write(data, as: name, of: id) } catch {
+      unkept.write(data, as: name, of: id)
+      return false
+    }
+    unkept.remove(name, of: id)
+    return true
+  }
+  private func read(_ name: String, of id: UUID) -> Data? {
+    (try? unkept.read(name, of: id)) ?? (try? place.read(name, of: id))
   }
 
   /// When each piece begins, in order.
   func pieces(of who: HeardBy, in id: UUID) -> [Int] {
-    place.names(of: id).compactMap { name in
+    Set(place.names(of: id) + unkept.names(of: id)).compactMap { name in
       let parts = name.split(separator: "-")
       return parts.count == 2 && parts[0] == who.rawValue ? Int(parts[1]) : nil
     }.sorted()
   }
 
   func piece(at: Int, of who: HeardBy, in id: UUID) -> SoundPiece? {
-    (try? place.read(Self.name(who, at), of: id)).map { SoundPiece(who: who, at: at, bytes: $0) }
+    read(Self.name(who, at), of: id).map { SoundPiece(who: who, at: at, bytes: $0) }
   }
 
-  /// No piece is longer than a full one. A shorter one may stay a little longer than it has to.
+  /// The words of all before this time are in the record. No piece is longer than a full one, and a shorter one may stay a
+  /// little longer than it has to. As long as the disk has not taken that record, the sound that lies there stays: after a
+  /// crash it is all that is left of those words.
   func drop(_ who: HeardBy, before time: Int, of id: UUID) {
+    let isSaved = !unkept.names(of: id).contains(Self.record)
     for at in pieces(of: who, in: id) where at + SoundPacker.length <= time {
-      place.remove(Self.name(who, at), of: id)
+      unkept.remove(Self.name(who, at), of: id)
+      if isSaved { place.remove(Self.name(who, at), of: id) }
     }
   }
 
-  public func remove(_ id: UUID) { place.remove(id) }
+  /// Whether nothing of it is left.
+  @discardableResult
+  public func remove(_ id: UUID) -> Bool {
+    turn.withLock { _ in
+      unkept.remove(id)
+      return place.remove(id)
+    }
+  }
 
   /// Of a meeting whose sound was kept: one file that every player knows, both sources in one. It is made piece by piece.
   public func sound(of meeting: TakenMeeting, into write: (Data) throws -> Void) throws {
@@ -231,7 +274,8 @@ private protocol SpoolPlace: Sendable {
   func write(_ data: Data, as name: String, of id: UUID) throws
   func isUnreadable(_ name: String, of id: UUID) -> Bool
   func remove(_ name: String, of id: UUID)
-  func remove(_ id: UUID)
+  /// Whether nothing of it is there any more.
+  func remove(_ id: UUID) -> Bool
 }
 
 private struct SealedFolder: SpoolPlace {
@@ -273,7 +317,11 @@ private struct SealedFolder: SpoolPlace {
   func remove(_ name: String, of id: UUID) {
     try? FileManager.default.removeItem(at: folder(id).appending(path: name))
   }
-  func remove(_ id: UUID) { try? FileManager.default.removeItem(at: folder(id)) }
+  func remove(_ id: UUID) -> Bool {
+    let folder = folder(id)
+    try? FileManager.default.removeItem(at: folder)
+    return !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
+  }
 }
 
 private final class MemoryPlace: SpoolPlace {
@@ -292,5 +340,9 @@ private final class MemoryPlace: SpoolPlace {
   func remove(_ name: String, of id: UUID) {
     all.withLock { _ = $0[id]?.removeValue(forKey: name) }
   }
-  func remove(_ id: UUID) { all.withLock { _ = $0.removeValue(forKey: id) } }
+  @discardableResult
+  func remove(_ id: UUID) -> Bool {
+    all.withLock { $0[id] = nil }
+    return true
+  }
 }
