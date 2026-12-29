@@ -66,7 +66,7 @@ export function offerTool(p: { roster: () => Roster }): Tool {
           description:
             'Only when the owner asked for it. Ask nothing first: the card and the list after it do that.',
         },
-        ...{ effect: 'internal_write', labels: NO_LABELS },
+        ...{ effect: 'internal_write', deletes: false, labels: NO_LABELS },
       },
     },
     notYet: {

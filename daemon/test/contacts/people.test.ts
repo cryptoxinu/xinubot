@@ -233,9 +233,53 @@ test('people.split: each gets back what the owner had said of them, whichever of
     const { after } = tried(picked);
     assert.deepEqual([said(after.picked), said(after.rest)], [one, other], picked.join());
   }
-  // Half of what somebody had makes nobody whole: a new record, of whom nothing was said.
+  // Half of what somebody had makes nobody whole: a new record, of whom nothing was said, and who has nobody's name.
   const { before } = tried(['c']);
-  assert.deepEqual(said(before.picked), [null, 'Anna Lee', null, null]);
+  assert.deepEqual(said(before.picked), [null, 'c@post.example', null, null]);
+});
+
+test('people.split: somebody new does not have the name of the one they are not, until a book or the owner names them', async (t) => {
+  const { p, people, make, get } = await peopleStart(t);
+  const falk = make('Nora Falk', [mail('falk'), mail('new'), mail('own')]).entityId;
+  const parted = (x: string) => p.tx((tx) => people.split(tx, falk, [mail(x)]));
+  const one = parted('new');
+  assert.deepEqual([one.name, get(falk)?.name], ['new@post.example', 'Nora Falk']);
+  const card = { id: 'c1', name: 'Nora Lind', emails: ['new@post.example'], phones: [] };
+  p.tx((x) => people.ofCard(x, { ...WORK, account: 'acc_1' }, card));
+  assert.equal(get(one.entityId)?.name, 'Nora Lind', 'a book names whoever had only an address');
+  // A book that has a card of these alone has said it already.
+  p.tx((x) =>
+    people.ofCard(x, { ...WORK, account: 'acc_2' }, { ...card, name: 'Falk', emails: ['own@post.example'] }),
+  );
+  assert.equal(parted('own').name, 'Falk');
+});
+
+test('people.bare: a card of the name of somebody without an address asks whether it is them, until the owner says no', async (t) => {
+  const { p, people, make, get } = await peopleStart(t);
+  const [lind, falk] = [make('Nora Lind', [mail('lind')]), make('Nora Falk', [mail('new')])];
+  p.tx((x) => people.give(x, lind.entityId, mail('new')));
+  assert.deepEqual(get(falk.entityId)?.handles, []);
+  const card = { id: 'c1', name: 'Falk, Nora', emails: ['falk@post.example'], phones: [] };
+  const read = (name = card.name) => {
+    const { person, maybe } = p.tx((x) => people.ofCard(x, WORK, { ...card, name }));
+    return { id: person?.entityId ?? assert.fail('nobody'), maybe: maybe.map((x) => x.entityId) };
+  };
+  const first = read();
+  assert.notEqual(first.id, falk.entityId, 'nobody is joined for a name');
+  assert.deepEqual([first.maybe, read().maybe], [[falk.entityId], [falk.entityId]]);
+  p.tx((x) => people.apart(x, falk.entityId, first.id));
+  assert.deepEqual(read().maybe, []);
+  // One who is one with others is asked about as those who they are, and half of a name is not theirs.
+  const [anna, ben] = [make('Anna Lee', [mail('a')]), make('Ben Berg', [mail('b')])];
+  p.tx((x) => people.merge(x, anna.entityId, ben.entityId, 'owner', 'into'));
+  p.tx((x) => people.give(x, lind.entityId, mail('b')));
+  const other = { ...card, id: 'c2', emails: ['berg@post.example'], name: 'Ben Berg' };
+  const asked = (name: string) => p.tx((x) => people.ofCard(x, WORK, { ...other, name })).maybe;
+  assert.deepEqual(
+    asked('Ben Berg').map((x) => x.entityId),
+    [anna.entityId],
+  );
+  assert.deepEqual(asked('Ben'), []);
 });
 
 test('people.join: nobody is joined over the two spaces, and a chain has one step', async (t) => {

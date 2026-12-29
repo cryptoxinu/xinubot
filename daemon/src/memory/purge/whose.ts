@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { Files } from '../../gateway/files.ts';
+import { orderKey } from '../../policy/standing-purge.ts';
 import { Visibility } from '../../gateway/private.ts';
 import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts';
 import type { Reader } from '../types.ts';
@@ -24,6 +25,7 @@ interface Context {
   other: (ref: string) => boolean;
   blob: (ref: string) => boolean;
   copy: (key: string) => boolean;
+  order: (key: string) => Row | undefined;
   home: (ref: string) => boolean;
   file: (ref: string) => boolean;
 }
@@ -89,6 +91,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'state:': ({ seen }, key) => seen.stateKey(key),
     run_: ({ seen }, _, ref) => seen.run(ref),
     msg_: itself('messageId'),
+    try_: ({ row, seen }, _, ref) => {
+      const id = row('SELECT message_id FROM owner_attempts WHERE id = ?', ref)?.['message_id'];
+      return typeof id !== 'string' || seen.messageWork(id);
+    },
     crd_: ({ row, seen }, _, ref) => {
       const card = row('SELECT * FROM cards WHERE id = ?', ref);
       return card === undefined || seen.card(cardRecord(card));
@@ -113,6 +119,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     prp_: itself('proposalId'),
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
+    fnd_: ofThread('SELECT c.thread_id FROM finds f JOIN cards c ON c.id = f.card_id WHERE f.id = ?'),
+    // The Mac shares its selection only with the owner's devices.
+    'apple:': ({ row, deviceId }) =>
+      !!row("SELECT 1 FROM devices WHERE id=? AND is_owners=1 AND state='enrolled'", deviceId),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
@@ -169,9 +179,13 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'file:': ({ file }, _, ref) => file(ref),
     'home:': ({ home }, _, ref) => home(ref),
     'path:': ({ home }, _, ref) => home(ref),
+    'aim:': belongs('SELECT said FROM aims WHERE n = CAST(? AS INTEGER)', { said: 'messageId' }, 'key'),
     'kpt:': ofRun('SELECT run_id FROM kept_files WHERE id = ?', 'key'),
     dfl_: ofThread('SELECT thread_id FROM doc_files WHERE id = ?'),
     dce_: ofThread('SELECT thread_id FROM doc_edits WHERE id = ?'),
+    doc_: ofThread('SELECT thread_id FROM documents WHERE id = ?'),
+    // A version has the same audience as its document, even when the owner made it.
+    'dvr:': (x, key) => x.other(taken(key).source),
     fjb_: ofThread('SELECT thread_id FROM file_jobs WHERE id = ?'),
     pic_: belongs('SELECT thread_id, run_id FROM picture_refs WHERE id = ?', {
       ...{ thread_id: 'threadId', run_id: 'runId' },
@@ -204,6 +218,14 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     /** `<errand>:<rev>:<field>` */
     'erl:': ofThread("SELECT thread_id FROM errands WHERE id = substr(?1, 1, instr(?1, ':') - 1)", 'key'),
     'aut:': automation,
+    'sto:': (x, key) => {
+      const order = x.order(key);
+      return (
+        order !== undefined &&
+        automation(x, String(order['bot']) + '/' + String(order['automation'])) &&
+        isIn(x, 'messageId', order['message_id'])
+      );
+    },
     'wat:': automation,
     occ_: (x, _, ref) => {
       const o = x.row('SELECT bot, automation, run_id FROM occurrences WHERE id = ?', ref);
@@ -348,6 +370,9 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
           .map((v) => blobRef(o.digest, String(v['blob']))),
       ),
   );
+  const orders = once(
+    () => new Map(rows('SELECT * FROM standing_orders').map((row) => [orderKey(row, o.digest), row])),
+  );
   const paths = once(() => pathsByRef(o.root, o.digest));
   /** Every file of `home/` that there was, and every folder, by the digest in their refs. */
   const inHome = once(() => {
@@ -362,6 +387,7 @@ export function ruleFor(r: Reader, o: Asks): (ref: string) => boolean {
     row: (sql, ...args) => r.prepare(sql).get(args),
     other: (ref) => RULES.get(startOf(ref))?.(x, ref.slice(startOf(ref).length), ref) ?? seen.all,
     blob: (ref) => copies().blobs.get(ref) ?? (!sealed().has(ref) && (seen.all || !hiddenFiles().has(ref))),
+    order: (key) => orders().get(key),
     copy: (key) => copies().keys.get(key) ?? seen.all,
     file(ref) {
       if (seen.all) return true;

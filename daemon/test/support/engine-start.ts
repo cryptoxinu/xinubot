@@ -469,7 +469,7 @@ interface NewRun {
   space?: string;
 }
 /** A run that no message of the owner made. */
-export function queueRun(x: EngineTest, o: NewRun): string {
+export function queueRun(x: Pick<EngineTest, 'e' | 'tx' | 'clock'>, o: NewRun): string {
   const id = x.e.newId('run');
   x.tx((t) => {
     t.prepare(

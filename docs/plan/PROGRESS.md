@@ -141,7 +141,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L92d | The house: the helped way | open | | | | | | | | Begun. Left: the makers themselves |
 | E10 | File jobs by library on the locked host | open | | | | | Partial: `spike-results/E10.md` | n/a | | Measured unlocked and locked on a virtual Mac. Open: the locked run on the host itself (`spikes/E10/locked.sh`), which also settles the careful reading of scans. Until then no job runs while the host is locked |
 | L50a | File jobs: the frame and a checked new PDF | in_audit | | t3/file-jobs | | | | | | Four kinds: pages, words behind a scan, pictures, compare. They work unlocked; one constant opens them for the locked host after E10 |
-| L50b | File jobs: blacking out, drafts and the hand-off | open | | | | | |  | | Written, not merged |
+| L50b | File jobs: blacking out, drafts and the hand-off | in_audit | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
 | L41a | Systems a bot builds | open | | | | | | | | A part is merged. Left: packages, steps of a model, triggers beside the clock |
 | L90b | Screens that bots compose: kept and live | in_audit | | | | | | | | Merged. |
 | L41b | Pages and small apps of a system | open | | | | | | | | Written, not merged |
@@ -179,7 +179,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
 | L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
-| L51a | Documents: compose to PDF | open | | | | | |  | | Written, not merged |
+| L51a | Documents: compose to PDF | in_audit | | | | | |  | | After L45b and L50a. First slice: the contract through every step, with the maker of L45b. The rest is named in CHANGES 1284 |
 | E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
 | L43a | Money: views | in_audit | | t3/money-rows | | | | | | Merged. Left: a real export of a bank. A connection waits for E28 |
 | L46a | Web errands: a prepared form | in_audit | | | | | | | | Merged, and switched off. Left: whole errands on invented sites |
@@ -210,7 +210,7 @@ Ends with the milestone "Extended".
 | L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
 | L25e | Phone app: four health numbers | open | | | | | | | | Written, not merged |
 | L25f | Phone app: the phone's place for one question | open | | | | | | | | Written, not merged |
-| L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
+| L51b | Documents: Word templates, decks, forms, the returned signed file | in_audit | | | | | |  | | `CHANGES.md`, entry 1808 |
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
 | L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
@@ -221,7 +221,7 @@ Ends with the milestone "Extended".
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | open | | | | | | | | Written, not merged. Left: one real post |
 | L97 | Calls to businesses | open | | | | | | | | Written, not merged. Left: a provider and a number |
-| L98 | How the owner decides | review | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
+| L98 | How the owner decides | in_audit | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
 | L60a | The bot's Mac: the machine | in_audit | | t3/own-mac-host-e11-l60a | | | | | | Merged, and switched off. Left: the rest of E11 on the host |
 
 ## Phase 6: reach

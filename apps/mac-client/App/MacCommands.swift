@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCompat
 import XinuFeatures
+import XinuSync
 
 /// The menus, from the table that the list of keys is made of too. What cannot be done now is pale and says why.
 struct MacCommands: Commands {
@@ -12,7 +13,12 @@ struct MacCommands: Commands {
   @FocusedValue(\.openCurrentView) private var openView
 
   var body: some Commands {
-    CommandGroup(replacing: .appSettings) { item(.settings) }
+    CommandGroup(replacing: .appSettings) {
+      item(.settings)
+      if DayServices.enabled {
+        Button("Today…") { openWindow(id: "today-connections") }.disabled(!desk.isReady)
+      }
+    }
     CommandGroup(replacing: .newItem) { items(.file) }
     CommandGroup(after: .textEditing) { items(.edit) }
     CommandGroup(replacing: .sidebar) {
@@ -88,6 +94,7 @@ struct MacCommands: Commands {
       if let openView { openView() } else if let one = desk.ownWindow { own.open(one) }
       return
     case .find, .findNext: if !desk.isOwnInFront { showMain() }
+    case .stop: if !desk.hasOtherInFront { showMain() }
     default: showMain()
     }
     switch command {

@@ -16,6 +16,7 @@ import {
   signature,
 } from '../../policy/index.ts';
 import { nameOfBot } from '../../policy/registries.ts';
+import { protectionPorts } from '../../protection/open.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -46,7 +47,7 @@ import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { answersIn, linksIn } from './links.ts';
+import { linksIn } from './links.ts';
 import { mailGaps, resumeNotices } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
@@ -94,8 +95,8 @@ export function mailModule(o: {
   return {
     name: 'mail',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
-    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'quotas', 'actionStates'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches', 'drafts', ...protectionPorts()],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -151,7 +152,9 @@ export function mailModule(o: {
           ? { save: { http, imap, local: localDraft, sender: out, drafts: () => h.port('drafts') } }
           : {}),
         ...{ store, mail: connector, changes, mask, http },
+        states: () => h.port('actionStates'),
         refused: () => h.port('refusedSearches'),
+        protection: () => h.optional('protection'),
         room: () => h.port('quotas').assertRoom('files'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
@@ -159,7 +162,7 @@ export function mailModule(o: {
       // A mail asks for this itself, so it is the owner's own word each time, whatever the mode and the permissions are.
       registerFloor(MAIL_TOOL, LEAVE, null, () => [signature('leaves_list')]);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false });
       registerAccountTool('mail', MAIL_TOOL);
 
       const offered = {
@@ -196,10 +199,16 @@ export function mailModule(o: {
         },
       });
       // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
-      const news = new MailSource({ clock, store, mail: connector });
+      const news = new MailSource({
+        ...{ clock, store, mail: connector },
+        protection: () => h.optional('protection'),
+      });
       registerTriggerSource('message:mail', news);
       registerTriggerSource('message:suite', news);
-      const waiting = new WaitingMail({ clock, store, mail: connector, log: () => h.log });
+      const waiting = new WaitingMail({
+        ...{ clock, store, mail: connector, log: () => h.log },
+        isBlocked: (r, who) => h.optional('protection')?.isBlocked(r, 'mail', who) === true,
+      });
       registerGate(WAITING_GATE, waiting.gate, { isTold: waiting.isTold });
       registerDigestCheck('mail', waiting.checked);
       registerDigestThread('mail', threadOfRef);

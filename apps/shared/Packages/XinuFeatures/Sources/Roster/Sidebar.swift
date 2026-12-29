@@ -43,6 +43,11 @@ struct Sidebar: View {
             rows(unread)
           } else {
             if !model.pinned.isEmpty || desk.dragged != nil { pins }
+            if !model.entries.isEmpty, model.today.today != nil {
+              TodaySideRow(roster: model, isOpen: desk.spot == .page(.today)) {
+                desk.go(to: .today)
+              }
+            }
             if let kept {
               KeptSideRows(
                 model: kept, views: kept.onHome, roster: model, stage: stage, desk: desk)
@@ -67,8 +72,9 @@ struct Sidebar: View {
         if desk.isSearching { await SystemsModel(bot: nil, stage: stage).load() }
       }
       .accessibilityIdentifier("roster")
-      // While something is dragged no pointer is told of, so then that is over.
-      .onContinuousHover { _ in if desk.dragged != nil { desk.dragged = nil } }
+      // While something is dragged the pointer is told of nowhere, so a pointer in here says that the drag is over. That
+      // it left is said as the drag begins.
+      .onContinuousHover { if case .active = $0, desk.dragged != nil { desk.dragged = nil } }
       notes.padding(.horizontal, Space.s)
       foot
     }
@@ -92,9 +98,9 @@ struct Sidebar: View {
       buttons
       if desk.isSearching {
         SideSearch(text: $search, isTyping: $isTyping, id: "roster.search.text")
+          .takesKeyboard(calls: desk.searches, $isTyping)
           .padding(.horizontal, Space.m).padding(.bottom, Space.s)
           .onSubmit { goToFirst() }
-          .onAppear { isTyping = true }
           .onDisappear { search = "" }
           .transition(.opacity)
       }

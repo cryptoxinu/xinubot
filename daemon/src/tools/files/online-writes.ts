@@ -11,6 +11,7 @@ import {
   keepsEarlier,
 } from '../../documents/online/editor.ts';
 import { textsOf } from '../../documents/online/asks.ts';
+import { takesAway } from '../../documents/takes-away.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { addressesIn, inLines, listed, onCard } from './card-words.ts';
 import { bytes, facts, provably } from './parts.ts';
@@ -22,9 +23,11 @@ export async function onlineFacts(
   ctx: ToolContext,
 ): Promise<ActionFacts> {
   const planned = await editor.plan(ask, ctx);
-  const { file, guard, isPlain } = planned;
+  const { file, guard } = planned;
+  const isUnasked = editor.isSignedUnasked(ask, ctx);
+  const isPlain = planned.isPlain && !isUnasked;
   const isCopy = 'copy' in planned;
-  const isKept = keepsEarlier(planned);
+  const isKept = keepsEarlier(planned) && !isUnasked;
   const target: JsonObject = {
     ...{ online: true, ...file.online, space: ctx.space, name: file.name, change: guard },
     ...accessOf(planned),
@@ -39,6 +42,7 @@ export async function onlineFacts(
     ...(isKept ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
     // A copy leaves every row of the old file where it is.
+    deletes: !isCopy && takesAway(ask, planned.plan.diff),
     ...(!isCopy && planned.isArranged ? { asksEachTime: true as const } : {}),
   };
 }

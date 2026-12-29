@@ -5,8 +5,9 @@ import { type TestContext, test } from 'node:test';
 import type { AdapterLoader } from '../../src/models/wire.ts';
 import type { CanonicalMessage, ModelEvent } from '../../src/models/types.ts';
 import { type Lab, dayPrice, errorOf, modelLab, refOf, textOf, user } from '../support/model-lab.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { inProcess } from '../support/scripted-provider/in-process.ts';
-import { type Script, ScriptedProvider } from '../support/scripted-provider/script.ts';
+import { type Script, ScriptedProvider, type Seen } from '../support/scripted-provider/script.ts';
 import { freePort, program } from '../support/program.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { says, settings } from '../support/two-providers.ts';
@@ -64,6 +65,22 @@ test('fake.script: a script from a file plays its turns, and one that does not f
   assert.throws(() => other.played.check(), /turn 1: expected a last text with "hello", got something else/);
   const none = new ScriptedProvider({ ...read(), turns: [says('unplayed')] }, lab.clock);
   assert.throws(() => none.check(), /1 turns/);
+});
+
+test('fake.too_early: a request before its turn is there is a fault, and the turn is played all the same', () => {
+  const models = [{ provider: 'fake', model: 'main', contextTokens: 200_000, capabilities: [] }];
+  const played = new ScriptedProvider({ models, turns: [] }, new FakeClock());
+  const seen: Seen = {
+    ...{ provider: 'fake', model: 'main', key: null, head: [], blocks: [], tools: [], effort: null },
+    ...{ schema: null, maxOutput: 1000, explicit: false, tellsWrites: false },
+  };
+  const early = /turn 1: the script has no such turn/;
+  assert.throws(() => played.play(seen), early);
+  played.add(says('later'));
+  assert.throws(() => played.check(), early);
+  assert.equal(played.left, 1);
+  assert.deepEqual(played.play(seen)[0], { type: 'text', index: 0, chunks: ['later'] });
+  assert.equal(played.left, 0);
 });
 
 test('fake.cache_life: an entry read at 4:59 lives on, and one left for 5:01 is written again', async (t) => {

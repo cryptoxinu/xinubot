@@ -259,7 +259,7 @@ export class Withdrawals {
     forgetSearches(t, stands.searches);
     const { space, threadId } = o;
     const parts = { t, blobs: blobs(), clock: clock(), space, threadId, tombstone, threads: w.threads };
-    rewriteSpace({ ...parts, indexer: indexer() }, stands.rows, reach);
+    rewriteSpace({ ...parts, indexer: indexer(), seqs, reworded }, stands.rows, reach);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
     return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }

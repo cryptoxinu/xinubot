@@ -40,8 +40,9 @@ export interface Link {
   /** The run or the device that asked for it. */
   askedBy: string | null;
 }
-/** `shared`, `review` and `account`: of a sheet online alone. */
-export type Why = 'gone' | 'unreadable' | 'outside' | 'shape' | 'undone' | 'shared' | 'review' | 'account';
+/** `shared`, `review` and `account`: of a sheet online alone. `failed`: its last steps failed, and it is tried again. */
+export type Why =
+  'gone' | 'unreadable' | 'outside' | 'shape' | 'undone' | 'shared' | 'review' | 'account' | 'failed';
 /** By a name that the file gives it or a range of the owner, or by its sheet: then the columns say which one it is. */
 export type TableAt = { ref: TableRef } | { sheet: string };
 
@@ -73,6 +74,11 @@ export interface Wrote {
   editId?: string;
   /** Why nothing went out. */
   why?: ErrorCode;
+  /**
+   * The version that the cells went into, until a step has taken another one. The lines are known to hold more than it does,
+   * so if it is there again, that is an Undo, and none of what was looked at before.
+   */
+  into?: string;
 }
 
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);

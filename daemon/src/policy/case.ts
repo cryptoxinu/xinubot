@@ -158,7 +158,8 @@ const isOfGone = (r: Reader, run: Run): boolean =>
           `SELECT 1 FROM messages m JOIN devices d ON d.id = m.device_id
            WHERE m.run_id = ?1 AND m.role = 'owner' AND d.state = 'revoked'
            UNION ALL SELECT 1 FROM cards c JOIN devices d ON d.id = c.resolved_by
-           WHERE c.run_id = ?1 AND c.kind IN ('question', 'secret_form', 'draft') AND d.state = 'revoked' LIMIT 1`,
+           WHERE c.run_id = ?1 AND c.kind IN ('question', 'secret_form', 'redact_review', 'file_handoff', 'draft')
+             AND d.state = 'revoked' LIMIT 1`,
         )
         .get([id]) !== undefined,
   );

@@ -171,7 +171,7 @@ test('task_block.refused: rules that are too long or cannot be had stop the run 
   const most = 'x'.repeat(bytesFor(TASK_TOKENS));
   const cases: [string, Give['task'], RegExp | null][] = [
     ['the most there may be', () => most, null],
-    ['one more', () => `${most}xxxx`, /take 70\d tokens, and at most 700 may be/],
+    ['one more', () => `${most}xxxx`, /take 470\d tokens, and at most 4700 may be/],
     ['an error', () => Promise.reject(new Error('no such row')), /could not be read/],
     ['no answer', () => new Promise<string>(() => undefined), /could not be read/],
   ];

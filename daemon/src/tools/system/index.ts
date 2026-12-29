@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { audienceOfRun } from '../../engine/automation-visibility.ts';
 import { type Reader, readAction, readRun } from '../../engine/rows.ts';
+import { sessionKeyOf } from '../../policy/session-key.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
@@ -111,9 +112,12 @@ export function systemTool(p: SystemToolParts): Tool {
       };
     });
   }
-  /** By the signature of the owner. A grant for something else puts no system in force. */
+  /** By the owner's signature, or their order in their open app. A grant for something else puts no system in force. */
   function signedBy(t: Tx, key: string, inputs: string[]): Right {
-    const [by, id = ''] = (readAction(t, key).authorisedBy ?? '').split(':', 2);
+    const a = readAction(t, key);
+    const opened = sessionKeyOf(t, a);
+    if (opened !== null) return { by: 'signed', inputs, keyId: opened };
+    const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
     if (by !== 'approval') throw new EffectNotApplied('only the owner puts this in force');
     const keyId = t.prepare('SELECT key_id FROM approvals WHERE id = ?').get([id])?.['key_id'];
     return { by: 'signed', inputs, ...(typeof keyId === 'string' ? { keyId } : {}) };
@@ -286,7 +290,8 @@ export function systemTool(p: SystemToolParts): Tool {
     }));
 
   const op = (schema: JsonObject, effect: Operation['effect'], more: Partial<Operation> = {}): Operation => ({
-    ...{ schema, effect, labels: OWN, ...more },
+    // Every version stays, and what is stopped can start again.
+    ...{ schema, effect, deletes: false, labels: OWN, ...more },
   });
   const outsideText: Partial<Operation> = { labels: 'per_result', maxChars: MOST_CHARS };
   return {
@@ -336,7 +341,7 @@ export function systemTool(p: SystemToolParts): Tool {
       run_step: op(only({ slug: SLUG, step: text(20) }, 'slug', 'step'), 'internal_write'),
       pause: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
       rollback: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
-      remove: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
+      remove: op(only({ slug: SLUG }, 'slug'), 'internal_write', { deletes: true }),
       propose: op(only({ slug: SLUG, digest: DIGEST }, 'slug'), (args, ctx) =>
         read((r) => (asked(r, args as Named, ctx).right === null ? 'external_effect' : 'internal_write')),
       ),

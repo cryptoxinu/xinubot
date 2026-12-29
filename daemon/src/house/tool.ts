@@ -5,6 +5,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { worksByMode } from '../policy/access.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
@@ -24,8 +25,9 @@ import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
 import { asWords } from './grammar.ts';
 import { MAX_ALIAS } from './names.ts';
-import { isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
+import { isCarriedOut, isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
+import { receiptOf } from './receipts.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type Trigger, requireZone } from '../scheduler/automation.ts';
 import type { RuleMaker } from './rules/maker.ts';
@@ -52,6 +54,8 @@ const NAME = 'house';
 const LISTEN_MS = 4_000;
 /** A lock or a blind takes longer than a lamp. What is not over by then is said to be under way. */
 const ANSWER_MS = 25_000;
+const NOT_YET =
+  'sent, and not everything is confirmed yet: read those parts again before you say that it is done, and do not send it a second time';
 const MOST_LOG = 30;
 const AROUND_MS = 30 * 60_000;
 
@@ -164,6 +168,8 @@ export function houseTool(p: HouseToolParts): Tool {
     if (row.kind === 'thermostat') return 'asks';
     if (!hasChoice(row)) throw no(refusal(row.kind));
     if (row.choice === 'never') throw no(isNeverOpened(row.name));
+    if (requiresProof(r) && target !== undefined && row.choice === 'always' && row.standing !== undefined)
+      return isCarriedOut(r, ctx.runId, target) ? 'asks' : 'runs';
     return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
   }
 
@@ -181,6 +187,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'asks';
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
+    if (requiresProof(r)) return false;
     const isTheirs = isTheirWish(r, { house, runId: ctx.runId });
     const others = targets.filter((x) => {
       const row = readPart(r, x.part);
@@ -198,6 +205,7 @@ export function houseTool(p: HouseToolParts): Tool {
     targets: readonly Target[],
     ctx: ToolContext,
   ): boolean {
+    if (requiresProof(r)) return false;
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'runs';
     const isTheirs = ctx.attended && isTheirWish(r, { house, runId: ctx.runId });
@@ -240,7 +248,8 @@ export function houseTool(p: HouseToolParts): Tool {
     const isGuarded = target.parts.some((x) => x.class === 'guarded');
     return {
       target: isOrdered(r, op, args, targets, ctx) ? { ...target, ordered: true } : target,
-      risks: isGuarded && guard === 'none' ? ['house_guarded'] : [],
+      risks:
+        isGuarded && (guard === 'none' || (guard === 'runs' && requiresProof(r))) ? ['house_guarded'] : [],
     };
   }
 
@@ -301,14 +310,17 @@ export function houseTool(p: HouseToolParts): Tool {
       const { code = 'house_refused', words = '' } = house.answerOf(outcomes);
       return { ...answer({ error: code, words }, labelsOf(rows)), isError: true, applied: false };
     }
-    const done = outcomes.filter((o) => o.result === 'confirmed').length;
+    // Each device has said what it is now, or it has not, and then its late word corrects the receipt. Nobody is asked.
+    const receipt = read((r) => receiptOf(r, started, ctx.clock.now()));
     return {
-      ...answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows)),
-      receipt: {
-        level: done === outcomes.length ? 'read_back' : 'submitted',
-        at: ctx.clock.now(),
-        ref: { confirmed: done, of: outcomes.length },
-      },
+      ...answer(
+        {
+          outcomes: outcomes as unknown as JsonObject[],
+          ...('awaits' in receipt.ref ? { note: NOT_YET } : {}),
+        },
+        labelsOf(rows),
+      ),
+      receipt,
     };
   }
 
@@ -551,11 +563,12 @@ export function houseTool(p: HouseToolParts): Tool {
   const inside = (schema: JsonObject) => ({
     schema,
     effect: 'internal_write' as const,
+    deletes: false,
     labels: 'per_result' as const,
   });
   const look = (schema: JsonObject) => ({ schema, effect: 'read' as const, labels: 'per_result' as const });
   const outside = (schema: JsonObject) => ({
-    ...{ schema, labels: 'per_result' as const },
+    ...{ schema, labels: 'per_result' as const, deletes: false },
     effect: (args: unknown, ctx: ToolContext) =>
       read((r) =>
         asksFirst(r, 'act', args, targetsOf(r, 'act', args), ctx) ? 'internal_write' : 'external_effect',
@@ -573,7 +586,7 @@ export function houseTool(p: HouseToolParts): Tool {
       read: look(form({ room: id('rm'), part: id('prt'), group: id('grp') })),
       explain: look(form({ part: id('prt'), around: { type: 'integer', minimum: 0 } }, ['part'])),
       act: outside(ACT),
-      scene: { ...look(form({ name: text(64) }, ['name'])), effect: 'external_effect' },
+      scene: { ...look(form({ name: text(64) }, ['name'])), effect: 'external_effect', deletes: false },
       name: inside(form({ part: id('prt'), alias: text(MAX_ALIAS) }, ['part', 'alias'])),
       room: inside(form({ part: id('prt'), room: text(64) }, ['part', 'room'])),
       group: inside(form({ name: text(64), parts: PARTS }, ['name', 'parts'])),
@@ -582,6 +595,7 @@ export function houseTool(p: HouseToolParts): Tool {
       describe: {
         ...look(form({ description: descriptionForm(house.isNearOpen) }, ['description'])),
         effect: 'external_effect',
+        deletes: false,
       },
       rule: inside(
         form(

@@ -1,4 +1,5 @@
 import type { TripGap } from '@xinu/proto';
+import { sharesPlace } from './places.ts';
 import {
   type Segment,
   type When,
@@ -7,7 +8,7 @@ import {
   daysBetween,
   hourOfWhen,
   isMove,
-  sharesPlace,
+  maybeSameTrip,
 } from './segments.ts';
 import { momentOf } from './values.ts';
 
@@ -23,6 +24,8 @@ const MOST_NIGHTS = 370;
 export interface Gap extends TripGap {
   /** The desk of this car is closed, or waits in vain, when the owner lands: somebody has to write to them. */
   desk?: { car: string; flight: string; lands: string };
+  /** The parts of the other journey that this speaks of. */
+  beside?: string[];
 }
 
 const plus = (day: string, days: number): string => Temporal.PlainDate.from(day).add({ days }).toString();
@@ -249,4 +252,21 @@ const unsaid = (all: readonly Segment[]): Gap[] =>
 export function gapsOf(trip: readonly Segment[]): Gap[] {
   const all = trip.filter((s) => s.status !== 'cancelled');
   return [...bedless(all), ...closedDesks(all), ...overlaps(all), ...unsaid(all)];
+}
+
+/** The gaps of one journey as its card tells them, among all that there are. */
+export function gapsAmong(trip: readonly Segment[], all: readonly Segment[]): Gap[] {
+  const found = maybeSameTrip(trip, all);
+  if (found === null) return gapsOf(trip);
+  const known = found.s.start ?? found.s.end;
+  return [
+    ...gapsOf(trip),
+    {
+      date: known === null ? 'No day' : dayWords(dayOfWhen(known)),
+      // Without its name: that one can be deleted, and this card stays.
+      problem:
+        'There is another trip on these days with the same clock. The names of the towns do not tell whether it is this one.',
+      beside: found.other.map((s) => s.id),
+    },
+  ];
 }

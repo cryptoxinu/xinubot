@@ -8,9 +8,11 @@ import { calendarModule } from '../../src/connectors/calendar/module.ts';
 import type { Action, RunContext } from '../../src/engine/types.ts';
 import type { Host } from '../../src/host.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
+import type { ReadOrder } from '../../src/policy/order-reader.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { CALENDAR_CHANGED } from '../../src/tools/calendar/undo.ts';
+import type { ReadAudience } from '../../src/tools/contacts/audience-reader.ts';
 import { refOf } from '../../src/tools/outcome.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import { wireTools } from '../../src/tools/wire.ts';
@@ -64,12 +66,13 @@ export const ZONE = 'Europe/Vienna';
 /** The calendars of made-up people, read and changed by the real module through real Connections, policy, tools and store. */
 export async function calendarStart(
   t: TestContext,
-  o: { zone?: string; wire?: (h: Host) => void } = {},
+  o: { zone?: string; wire?: (h: Host) => void; readOrder?: ReadOrder; readAudience?: ReadAudience } = {},
 ): Promise<CalendarTest> {
   let got!: ReturnType<typeof wireTools>;
   const proposed: ProposalDraft[] = [];
   const c = await connectionsStart(t, {
     ...{ mail: 'ships', calendar: 'ships' },
+    ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
     more(h) {
       got = wireTools(h);
       h.provide('proposals', {
@@ -78,7 +81,12 @@ export async function calendarStart(
       } as never);
       o.wire?.(h);
     },
-    beside: (_, web) => [calendarModule({ ca: web.ca })],
+    beside: (_, web) => [
+      calendarModule({
+        ca: web.ca,
+        ...(o.readAudience === undefined ? {} : { readAudience: o.readAudience }),
+      }),
+    ],
   });
   const auth = { google: c.auth.google, microsoft: c.auth.microsoft };
   let calls = 0;

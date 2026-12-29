@@ -43,9 +43,12 @@ export class SaidWords {
   readonly #numbers: Decimal[];
   readonly #words: ReadonlySet<string>;
   readonly #currencies: ReadonlySet<string>;
+  /** No figure stands there in digits. */
+  readonly #isSpelled: boolean;
 
   constructor(text: string) {
     this.#text = text;
+    this.#isSpelled = !/\d/.test(text);
     const digits = text
       .replace(/\p{L}+/gu, (w) => String(SMALL[w.toLowerCase()] ?? w))
       .replace(/\b(?:an?|eine?) (?=(?:hundred|thousand|million|hundert|tausend)\b)/giu, '1 ');
@@ -78,7 +81,17 @@ export class SaidWords {
   }
   amount({ minor, currency }: { minor: number; currency: string }): boolean {
     const d = parse(String(minor));
-    return d !== null && this.counts({ c: d.c, e: d.e + digitsOf(currency) });
+    if (d === null) return false;
+    const places = digitsOf(currency);
+    if (this.counts({ c: d.c, e: d.e + places })) return true;
+    // "Twelve fifty" is what somebody says for 12.50.
+    const [size, one] = [Math.abs(minor), 10 ** places];
+    const part = size % one;
+    return (
+      this.#isSpelled &&
+      part > 0 &&
+      [(size - part) / one, part].every((n) => this.counts({ c: BigInt(n), e: 0 }))
+    );
   }
   /** Each word of a name or a remark. */
   names(value: string): boolean {

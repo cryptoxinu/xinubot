@@ -1,7 +1,7 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
-import { byOwner, sentByEngine } from '../engine/registry.ts';
+import { goesByItself } from '../engine/registry.ts';
 import { CARDS_OF, actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
   type Action,
@@ -16,6 +16,7 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { speaksOfItself } from '../policy/own-voice.ts';
 import { nameOfOwner } from '../policy/registries.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
@@ -381,8 +382,10 @@ export class Executor implements ToolExecutor {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
       };
+      const { deletes } = tool.operations[at.operation] ?? {};
       p = {
         ...facts,
+        ...(typeof deletes === 'boolean' ? { deletes } : {}),
         ...{ runId: run.id, stepId: at.stepId, tool: tool.name, operation: at.operation, effect },
         labels: unionLabels(labels.read(run.threadId).labels, { ...NONE, spaces: [run.space] }),
       };
@@ -419,7 +422,10 @@ export class Executor implements ToolExecutor {
 
   /** A text in the owner's name that calls its writer a bot is given back once. After that the policy asks the owner. */
   #rewritten(at: At, p: ProposedAction): Outcome | null {
-    const found = this.#p.store().readTx((r) => speaksOfItself(p, nameOfOwner(r)));
+    // With the lock on the policy reads their order before deciding whether these words need a card.
+    const found = this.#p
+      .store()
+      .readTx((r) => (requiresProof(r) ? null : speaksOfItself(p, nameOfOwner(r))));
     const key = `${at.ctx.run.id} ${p.tool}.${p.operation}`;
     if (found === null || returnedOnce.has(key)) return null;
     if (returnedOnce.size >= MOST_RETURNED) returnedOnce.clear();
@@ -518,8 +524,11 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
-        const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target, facts }, payload) => {
+        const effect = {
+          ...{ approved: { target, payload }, ...(outside ? { key } : {}) },
+          ...(facts.deletes === true ? { judgedDeletion: true as const } : {}),
+        };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
@@ -548,7 +557,7 @@ export class Executor implements ToolExecutor {
       if (SENT.has(a.state)) return told(a, ran, this.#standing(a));
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
-      if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
+      if (a.state === 'approved' && goesByItself(a)) return sendsItself();
       return told(a, ran, this.#standing(a));
     }
   }
@@ -571,7 +580,7 @@ export class Executor implements ToolExecutor {
   async #attempt(
     at: At,
     ready: Ready,
-    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved' | 'judgedDeletion'> } = {},
   ): Promise<Outcome> {
     const out = await this.#tried(at, ready, o);
     const vault = this.#p.vaultUse?.() ?? null;
@@ -582,13 +591,14 @@ export class Executor implements ToolExecutor {
   async #tried(
     at: At,
     { tool, op, effect }: Ready,
-    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> },
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved' | 'judgedDeletion'> },
   ): Promise<Outcome> {
     try {
       const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
             ...this.#context(at, signal, op),
+            ...(at.judged?.deletes === true ? { judgedDeletion: true } : {}),
             ...o.effect,
           }),
         o.signal,

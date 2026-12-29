@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -57,6 +58,105 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     try first.close()
     let second = try Store(StoreLocation(folder: folder), of: "one")
     #expect(try await second.nextToSend(at: 2)?.id == id)
+  }
+
+  /// It is neither lost nor in the way of another talk, and later words of its own talk stay behind it.
+  @Test func whatNeedsTheOwnersFaceWaitsForIt() async throws {
+    let id = UUID()
+    let said = Mutation(
+      kind: .message, route: route, body: ["session": .string("over"), "blocks": .array([])],
+      threadId: thread)
+    try await store.enqueue(said, id: id, at: 0)
+    let first = try #require(try await store.nextToSend(at: 1))
+    try await store.waitForOwner(first.id)
+    let later = try await add(at: 2)
+    #expect(try await store.nextToSend(at: 3) == nil)
+    let waiting = try #require(try await store.outbox().first)
+    #expect(waiting.waitsForOwner && waiting.isOnItsWay)
+    #expect(waiting.mutation.body["session"] == nil)
+    try await store.ownerIsHere()
+    let again = try #require(try await store.nextToSend(at: 4))
+    #expect(again.id == first.id && !again.waitsForOwner)
+    // A menu left open on the waiting message cannot take it out from under the sender.
+    try await store.discard(first.id)
+    #expect(try await store.outbox().first?.state == .sending)
+    try await store.settle(again.id, .accepted)
+    #expect(try await store.nextToSend(at: 5)?.id == later)
+  }
+
+  @Test(arguments: [true, false])
+  func anOrderOutlastsItsProofAndUpload(withFile: Bool) async throws {
+    let sha = String(repeating: "a", count: 64)
+    var words = [MessageBlock.text(TextBlock(text: "keep this", inputKind: .typed))]
+    if withFile {
+      try store.keepOwnFile(Data("plan".utf8), as: sha)
+      words.append(
+        .attachment(
+          AttachmentBlock(
+            blob: sha, name: "plan.txt", mediaType: "text/plain", size: 4, inputKind: "attached")))
+      try await store.uploaded(sha, at: 0)
+    }
+    let blocks = try decoded(JSONValue.self, encoded(words))
+    let id = UUID()
+    let body: JSONObject = [
+      "blocks": blocks, "session": .object(["id": .string("first"), "at": .integer(0)]),
+    ]
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, body: body, threadId: thread), id: id, at: 0)
+    let later = (withFile ? 24 : 49) * hour
+    let files = try await store.waitingFiles(at: later)
+    #expect(files.needed == (withFile ? [sha] : []))
+    #expect(try await store.outbox().first?.state == .queued)
+    if withFile { try await store.uploaded(sha, at: later) }
+    let first = try #require(try await store.nextToSend(at: later))
+    try await store.waitForOwner(first.id)
+    let back = 120 * hour
+    #expect(try await store.nextToSend(at: back) == nil)
+    #expect(try await store.outbox().first?.waitsForOwner == true)
+    try await store.ownerIsHere { _ in .object(["id": .string("second")]) }
+    if withFile { try await store.uploaded(sha, at: back) }
+    let again = try #require(try await store.nextToSend(at: back))
+    #expect(again.id == id.uuidString.lowercased() && again.session == "second")
+    #expect(again.blocks == words)
+    // Even the fallback to the ordinary sheet must still leave the phone.
+    try await store.waitForOwner(again.id)
+    try await store.ownerIsHere(only: again.id)
+    let last = try #require(try await store.nextToSend(at: back))
+    #expect(last.id == first.id && last.session == nil)
+  }
+
+  @Test func anUpgradeKeepsOrdersAndRetriesTheSameBytesAfterALostReply() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let location = StoreLocation(folder: folder, key: Data(repeating: 7, count: 32))
+    let old = try Store(location, of: "one")
+    let body: JSONObject = ["session": .object(["id": .string("first"), "at": .integer(0)])]
+    let order = Mutation(kind: .message, route: route, body: body, threadId: thread)
+    let waiting = UUID()
+    try await old.enqueue(order, id: UUID(), at: 0)
+    let sent = try #require(try await old.nextToSend(at: 1))
+    try await old.enqueue(order, id: waiting, at: 2)
+    try await old.waitForOwner(waiting.uuidString.lowercased())
+    try await old.enqueue(Mutation(kind: .message, route: route), id: UUID(), at: 3)
+    try await old.db.write { db in
+      try db.execute(
+        sql: """
+          ALTER TABLE outbox DROP COLUMN keeps_order;
+          DELETE FROM grdb_migrations WHERE identifier = 'waiting orders';
+          """)
+    }
+    try old.close()
+
+    let upgraded = try Store(location, of: "one")
+    defer { try? upgraded.close() }
+    let late = 96 * hour
+    let retry = try #require(try await upgraded.nextToSend(at: late))
+    #expect(retry.id == sent.id && retry.mutation == sent.mutation)
+    #expect(try await upgraded.outbox().map(\.state) == [.sending, .queued, .expired])
+    try await upgraded.ownerIsHere(renewingBefore: late - 24 * hour) { _ in
+      .object(["id": .string("new")])
+    }
+    #expect(try await upgraded.outbox().map(\.session) == ["first", "new", nil])
   }
 
   @Test func whatIsTooOldExpires() async throws {

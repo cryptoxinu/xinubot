@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, QuestionCard } from '@xinu/proto';
+import { ownerGate } from '../../src/attention/gate.ts';
+import { Decisions } from '../../src/attention/log.ts';
 import { WHO_WRITES, actOnAnswer, openAsked } from '../../src/gateway/asked.ts';
+import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
@@ -52,6 +55,16 @@ export const told = (
       .all([code])
       .map((c) => String(c['text'])),
   );
+/** Whether the gate of the owner lets this card speak, although the work behind it may only fill the inbox. */
+export function speaks(x: OutboundTest, d: Draft): boolean {
+  const gate = ownerGate({
+    read: (fn) => x.store.readTx(fn),
+    decisions: new Decisions({ store: () => x.store, log: () => ({ error: () => undefined }) }),
+    work: { behind: () => ({ notify: 'inbox', isTheirs: false }), isMorningNear: () => false },
+  });
+  const item = x.store.readTx((r) => itemOfCard(r, x.card(d)));
+  return gate({ ...item, asked: false }, 'time_sensitive', x.clock.now()).as === 'send';
+}
 /** Mira asks in the thread that the bot may answer. */
 export async function asks(
   t: TestContext,

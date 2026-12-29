@@ -11,8 +11,8 @@ when:
   - kpis
   - unternehmenszahlen
 about: >-
-  The figures of the owner's company, one row for each metric and period. A new one is a draft until the owner approves it
-  by hand. A message gives only what stands in quote, word for word and with its date.
+  The figures of the owner's company, one row for each metric and period. A new one is a draft until the owner approves
+  it, by hand or in a talk: then write status approved with said. A message gives only what stands in quote, word for word and with its date.
 fields:
   - { name: metric, type: text }
   - { name: period, type: text }

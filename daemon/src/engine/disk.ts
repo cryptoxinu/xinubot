@@ -1,5 +1,6 @@
 import type { HealthComponent } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import { XinuError } from '../errors.ts';
 import type { PortMap } from '../host.ts';
 import type { Tx } from '../store/index.ts';
 import { DiskWatch } from './disk-watch.ts';
@@ -31,7 +32,11 @@ export const MAX_LOAD = 1.5;
 /** `low`: only the owner's own questions are answered. `none`: nothing new starts. */
 export type Room = 'enough' | 'low' | 'none';
 
-class Late extends Error {}
+class Late extends XinuError {
+  constructor() {
+    super('timeout', 'the host got no answer');
+  }
+}
 
 /** What the host has free: read before each run and every minute, without a query. */
 export class HostRoom {

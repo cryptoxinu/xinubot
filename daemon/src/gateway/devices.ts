@@ -71,7 +71,7 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
   theirs (id) AS (
     SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
     UNION SELECT c.run_id FROM cards c
-    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'draft')
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'redact_review', 'file_handoff', 'draft')
       AND c.resolved_by IN (SELECT value FROM json_each(?1))
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;
@@ -316,7 +316,22 @@ export class Devices implements DeviceService {
     if (d === null) throw new XinuError('not_found', 'no such device');
     const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
     t.append({ type: 'device.enrolled', payload });
+    if (isNew) this.#noteNew(t, d);
     this.#newcomers().arrived(t, { id, by, isNew });
+  }
+
+  /** On the page "Who tried". The first device of an installation is no try. */
+  #noteNew(t: Tx, d: Device): void {
+    const others = t
+      .prepare("SELECT 1 AS n FROM devices WHERE state = 'enrolled' AND id <> ? LIMIT 1")
+      .get([d.id]);
+    if (others === undefined) return;
+    this.#h()
+      .optional('ownerAttempts')
+      ?.note(t, {
+        ...{ kind: 'new_device', way: 'device', who: d.name, deviceId: d.id },
+        done: 'It was added to your devices. If it is not yours, remove it.',
+      });
   }
 
   revoke(deviceId: string, by: string): void {

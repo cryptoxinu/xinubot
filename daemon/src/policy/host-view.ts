@@ -13,6 +13,10 @@ export const isBrake = (key: string): boolean => isLocalOnlyKey(key) || key === 
 export const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
 export const MAX_UNDO_SECONDS = 30;
 export const DEFAULT_UNDO_SECONDS = 10;
+/** How many messages of a day the rules alone let go without showing them, for all bots and accounts (R-164). */
+export const REPLIES_PER_DAY = 'send.replies_per_day';
+export const MAX_REPLIES = 200;
+export const DEFAULT_REPLIES = 20;
 /** From the least to the most. */
 export const MODES = ['read_only', 'ask', 'run_everything'] as const;
 /** Limits that let more happen than without them: no money goes out before `day` and `month` are set. */
@@ -94,7 +98,7 @@ export const foldersAt = (r: Reader, path: string, space: string): { id: string;
   r
     .prepare(
       `SELECT id, access FROM folders
-       WHERE path = ? AND space = ? AND revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id`,
+       WHERE path = ? AND space = ? AND revoked_at IS NULL ORDER BY id`,
     )
     .all([path, space])
     .map((row) => ({ id: String(row['id']), access: String(row['access']) }));
@@ -109,6 +113,7 @@ export function closedValue(kind: string, key: string): Json | undefined {
       if (SETTING_KEY.test(key)) return 'block';
       if (isBrake(key)) return true;
       if (key === 'undo_seconds') return MAX_UNDO_SECONDS;
+      if (key === REPLIES_PER_DAY) return 0;
       if (isAccessKey(key)) return ASK_FIRST;
       if (SEND_KEY.test(key)) return 'show';
       // No setting of a skill, which counts as switched off.

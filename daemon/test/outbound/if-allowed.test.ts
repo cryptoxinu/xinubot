@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { newKey } from '@xinu/proto/keys';
+import { LOCK } from '../../src/unlock/open.ts';
+import { Requests } from '../../src/unlock/requests.ts';
+import { Sessions, orderText } from '../../src/unlock/sessions.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { grantLimit } from '../../src/connectors/shared/send-guard.ts';
 import { setUnattendedGate } from '../../src/policy/registries.ts';
 import type { Claim, MetricClaims } from '../../src/voices/claims.ts';
@@ -28,6 +33,45 @@ import { crashAt } from '../support/race.ts';
 
 /** The key of the owner's setting for every send of every bot. */
 const SEND = '*/*/draft_message.send';
+
+test('sia.closed: a draft without a sheet waits as a request until the owner answers', async (t) => {
+  const before = LOCK.open;
+  LOCK.open = true;
+  t.after(() => {
+    LOCK.open = before;
+  });
+  let requests!: Requests;
+  let sessions!: Sessions;
+  const observer = fakeModule('observe-closed', {
+    wire(h) {
+      sessions = new Sessions(h.clock);
+      requests = new Requests({ host: () => h, sessions });
+    },
+  });
+  const x = await outboundStart(t, { modules: [observer] });
+  x.hasVoice();
+  x.proof = 'closed:siri';
+  const d = await x.mail(IF_ALLOWED, { said: 'Send Mira the plan' });
+  assert.equal(x.now(d).context.toGo?.closed, d.rev);
+  assert.equal(actions(x), 0);
+  await x.clock.advance(12 * HOUR);
+  const list = () => x.store.readTx((r) => requests.list(r, DEVICE));
+  const [q] = list();
+  assert.ok(q);
+  assert.deepEqual([q.asks, q.actions], ['Send Mira the plan', []]);
+  const key = newKey();
+  const id = 'open_for_this_order';
+  const at = x.clock.now();
+  const op = 'mine';
+  const signature = key.sign(orderText({ at, op, session: id, threadId: q.id, words: q.asks }));
+  x.tx((tx) => {
+    sessions.open(tx, { deviceId: DEVICE, id, pub: key.publicKey });
+    const result = requests.mine(tx, { id: q.id, deviceId: DEVICE, op, session: { id, at, signature } });
+    assert.equal(result.isNew, false);
+  });
+  assert.deepEqual(list(), []);
+  assert.equal(x.now(d).context.toGo?.closed, undefined);
+});
 
 test('grant.drafts: a clean draft in a voice that knows the owner goes by the grant, once, and is counted', async (t) => {
   const x = await outboundStart(t);
@@ -356,7 +400,7 @@ for (const [what, why, does] of MOVED)
     assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why } });
   });
 
-test('sia.draft_review: the run goes on once, also when the owner puts it away or lets the day pass', async (t) => {
+test('sia.draft_review: the run goes on once, also when the owner puts it away or comes back to it a day later', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
   const away = await x.mail(IF_ALLOWED);
@@ -377,18 +421,16 @@ test('sia.draft_review: the run goes on once, also when the owner puts it away o
   assert.match(told(x), /The owner has put it away/);
 
   const late = await x.mail({ ...IF_ALLOWED, brief: 'another plan' });
-  const asked = x.asked.length;
   await x.crash();
   assert.equal(waiting(x, late)[0], 'needs_owner');
   await x.wait(24 * HOUR + 1000);
   await rest();
-  assert.equal(waiting(x, late)[0], 'succeeded');
-  assert.match(told(x), /still on its card/);
-  const heard = x.asked.slice(asked).filter((r) => JSON.stringify(r.messages).includes('still on its card'));
-  assert.equal(heard.length, 1);
+  assert.equal(waiting(x, late)[0], 'needs_owner', 'no time takes it from the owner');
   assert.deepEqual(x.states(late), ['open', null, 'open']);
   await x.send(late);
-  assert.equal(x.service.done.length, 1);
+  await rest();
+  assert.deepEqual([x.service.done.length, waiting(x, late)[0]], [1, 'succeeded']);
+  assert.match(told(x), /The owner has sent it|has been sent since/);
 });
 
 test('sia.review: a draft that is only to be looked at does not go, whatever is permitted', async (t) => {

@@ -456,6 +456,31 @@
         }
       }
     },
+    "DocumentChanged": {
+      "description": "A document that a bot composes (L51) has a new version or another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "state"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 0 },
+        "state": { "type": "string", "enum": ["draft", "finished", "delivered"] }
+      }
+    },
+    "FindChanged": {
+      "description": "Something the bot noticed changed. Ids and codes, and no text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "space", "state"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "type": "string",
+          "enum": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"]
+        }
+      }
+    },
     "RecordChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -742,7 +767,9 @@
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "system.changed": { "payload": { "$ref": "#/$defs/SystemChanged" } },
     "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
+    "document.changed": { "payload": { "$ref": "#/$defs/DocumentChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
+    "find.changed": { "payload": { "$ref": "#/$defs/FindChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },

@@ -3,7 +3,7 @@ name: page-wont-open
 description: When a page stays closed.
 metadata:
   xinu-when: 'the page will not load for you; you could not open that site; it says access denied; it asks whether you are a robot; the article is cut off'
-  xinu-not-for: 'open the link; my internet is slow; what an error code means; sign in to a site; the front door does not open'
+  xinu-not-for: 'open the link; my internet is slow; what an error code means; log in for me; the front door does not open'
 ---
 
 # When a page does not open

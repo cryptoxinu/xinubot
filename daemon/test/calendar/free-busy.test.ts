@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { busyRef } from '../../src/connections/registry.ts';
 import { calendarStart, factsOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { no } from '../support/fake-calendar/google.ts';
@@ -12,7 +13,7 @@ const guest = { address: sam.email, answer: 'none' as const };
 for (const p of ['google', 'microsoft'] as const)
   test(`calendar.free_busy, what takes time and what does not: ${p}`, async (t) => {
     const x = await calendarStart(t);
-    await x.link(p, sam);
+    const id = await x.link(p, sam);
     const book = x.book(sam);
     const kim = book.calendar({
       name: 'Kim',
@@ -29,7 +30,10 @@ for (const p of ['google', 'microsoft'] as const)
     book.put({ start: at(day, '14:00'), end: at(day, '14:15'), by, guests: [guest] });
     book.put({ start: at(day, '15:00'), gone: true });
     book.put({ start: at(day, '16:00'), calendar: kim.id });
-    const one = factsOf(await x.alone('free_busy', { from: day, to: day }));
+    const said = await x.alone('free_busy', { from: day, to: day });
+    const one = factsOf(said);
+    // It tells when the owner is free and nothing of what they do, and is known by that.
+    assert.deepEqual(said.labels?.privateSources, [busyRef(id)]);
     assert.deepEqual(whens(one['busy']), ['Mon 2027-01-18 09:30–11:00', 'Mon 2027-01-18 14:00–14:15']);
     assert.deepEqual(whens(one['free']), [
       ...['Mon 2027-01-18 09:00–09:30', 'Mon 2027-01-18 11:00–14:00', 'Mon 2027-01-18 14:15–18:00'],
@@ -44,7 +48,7 @@ for (const p of ['google', 'microsoft'] as const)
 for (const p of ['google', 'microsoft'] as const)
   test(`calendar.free_busy, an hour with Anna next week: ${p}`, async (t) => {
     const x = await calendarStart(t);
-    await x.link(p, sam);
+    const id = await x.link(p, sam);
     const book = x.book(sam);
     book.put({ start: at('2027-01-18', '09:00'), end: at('2027-01-18', '15:30') });
     const z = (text: string): number => Date.parse(`${text}:00+01:00`);
@@ -53,7 +57,10 @@ for (const p of ['google', 'microsoft'] as const)
       { start: z('2027-01-19T09:00'), end: z('2027-01-19T11:00') },
     ]);
     const week = { from: '2027-01-18', to: '2027-01-22', minMinutes: 60 };
-    const said = factsOf(await x.alone('free_busy', { ...week, with: ['Anna@firm.example'] }));
+    const both = await x.alone('free_busy', { ...week, with: ['Anna@firm.example'] });
+    // What Anna lets the owner see is not the owner's to tell.
+    assert.deepEqual(both.labels?.privateSources, [id]);
+    const said = factsOf(both);
     assert.deepEqual(whens(said['free']).slice(0, 2), [
       ...['Mon 2027-01-18 16:45–18:00', 'Tue 2027-01-19 11:00–18:00'],
     ]);

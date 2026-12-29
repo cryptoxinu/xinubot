@@ -1,14 +1,15 @@
 import { isAbsolute, normalize } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Helper } from '../../helper/client.ts';
 import { XinuError } from '../../errors.ts';
-import type { Workspace } from '../../engine/workspace.ts';
+import type { FileRecord, Workspace } from '../../engine/workspace.ts';
 import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
 import { bearing } from '../outcome.ts';
 import type { FolderHold, Folders } from '../paths/folders.ts';
-import type { PathGuard, Resolved } from '../paths/guard.ts';
+import { type PathGuard, type Resolved, forRead } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
 import type { DiskOf } from './local-volume.ts';
@@ -18,6 +19,8 @@ import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
 export interface FileParts {
+  deviceOf?: (path: string) => Promise<number>;
+  host?: () => Pick<Helper, 'call'>;
   guard: PathGuard;
   folders: Folders;
   workspaces: Workspace;
@@ -89,18 +92,26 @@ export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
  * Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). A file
  * on the Mac is what it is: that the owner has sent the same bytes once says nothing of who put them there (R-583).
  */
-export function knownOf(p: FileParts, at: Resolved, digest: string, runId: string): Known {
+export function knownOf(
+  p: FileParts,
+  at: Resolved,
+  digest: string,
+  runId: string,
+): Known & Pick<FileRecord, 'copiedMark'> {
   if (at.inWorkspace === undefined) return { origin: 'untrusted', labels: labelsOutside(at) };
-  const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
+  const { sha256, origin, labels, copiedMark } = p.workspaces.labelsOf(runId, at.inWorkspace);
   // It was changed between the two looks, so nothing is known of what was read.
-  if (sha256 === digest) return { origin, labels };
+  if (sha256 === digest) return { origin, labels, ...(copiedMark && { copiedMark }) };
   return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
 }
 
 /** The same, and whether it is text from outside as far as acts on the owner's own files go (R-535). */
 export async function knownAt(p: FileParts, at: Resolved, digest: string, runId: string): Promise<Known> {
   const known = knownOf(p, at, digest, runId);
-  return { ...known, labels: await ownIn(p, at, known.labels, { paths: [at.real], digests: [digest] }) };
+  return {
+    origin: known.origin,
+    labels: await ownIn(p, at, known.labels, { paths: [at.real], digests: [digest] }),
+  };
 }
 /** Says of what was read in a folder that the owner opened that it is the owner's own, unless any of it came from outside. */
 export async function ownIn(
@@ -117,7 +128,7 @@ export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels
 
 /** The path of something that may be read, or why it may not. `outside` still needs the owner's word. */
 export function readable(p: FileParts, input: string, runId: string): Resolved {
-  const at = p.guard.resolve(input, runId);
+  const at = forRead(p.guard, input, runId);
   if (at.zone === 'sensitive')
     throw new XinuError(
       'policy_blocked',
@@ -126,34 +137,26 @@ export function readable(p: FileParts, input: string, runId: string): Resolved {
   return at;
 }
 
-/** The path of something that may be written, or why it may not (rule 2). */
-export function writable(p: FileParts, input: string, runId: string): Resolved {
-  const at = readable(p, input, runId);
-  if (at.zone === 'outside')
-    throw new XinuError(
-      'policy_blocked',
-      `${input} is outside the workspace. Write to a relative path, or ask the owner to add its folder for writing in the settings`,
-    );
-  if (at.zone === 'folder_read')
-    throw new XinuError(
-      'policy_blocked',
-      `the owner has opened this folder for reading only: ${input}. Write to a relative path instead`,
-    );
-  return at;
-}
+/**
+ * Whether the owner has opened no folder for writing around it. Their order opens this one place: whoever writes there
+ * states `asksEachTime`, and no version before is kept, since Undo reaches opened folders alone (rule 2).
+ */
+export const isUnopened = (at: Pick<Resolved, 'zone'>): boolean =>
+  at.zone === 'outside' || at.zone === 'folder_read';
 
 /** Whether nobody has to be asked before this is read. */
 export const isFree = (at: Resolved): boolean => at.zone !== 'outside' && at.zone !== 'sensitive';
 
-/** Says of an effect outside that was allowed, and that failed before it changed anything, that nothing was done. */
+/** For an approved action or an outside effect, report a known failure before anything changed. */
 export async function provably<T extends ToolResult>(
-  ctx: Pick<ToolContext, 'key'>,
+  ctx: Pick<ToolContext, 'key' | 'approved'>,
   fn: () => Promise<T>,
 ): Promise<ToolResult> {
   try {
     return await fn();
   } catch (e) {
-    if (ctx.key === undefined || !(e instanceof XinuError) || e.code === 'outcome_unknown') throw e;
+    const isAction = ctx.key !== undefined || ctx.approved !== undefined;
+    if (!isAction || !(e instanceof XinuError) || e.code === 'outcome_unknown') throw e;
     const text = `${e.code}: ${e.message}`;
     return { content: [{ type: 'text', text }], ...bearing(e), isError: true, applied: false };
   }
@@ -167,8 +170,8 @@ export function holdOf(p: FileParts, all: readonly Resolved[], ctx: ToolContext)
   const theirs = all.filter((at) => at.folderId !== undefined);
   try {
     const isSame = (at: Resolved): boolean => {
-      const now = p.guard.zoneOf(at.real, ctx.runId);
-      return now.zone === at.zone && now.folderId === at.folderId;
+      const now = at.hostChoice ? forRead(p.guard, at.real, ctx.runId) : p.guard.zoneOf(at.real, ctx.runId);
+      return now.zone === at.zone && now.folderId === at.folderId && now.hostChoice === at.hostChoice;
     };
     if (theirs.every(isSame))
       return p.folders.hold(ctx.space, [...new Set(theirs.flatMap((at) => at.folderId ?? []))]);

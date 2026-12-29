@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -89,6 +90,22 @@ test('install-check: a second install waits for its turn', mac, (t) => {
   assert.equal(held.status, 1);
   assert.match(held.stderr, /another install is running/);
   assert.deepEqual(readdirSync(l.at('Applications')), ['.Xinu Host.old'], 'it touched nothing');
+});
+
+test('install-check: what the look at the release started does not keep the next install out', mac, (t) => {
+  const l = lab(t);
+  const image = l.image('host');
+  writeFileSync(l.at('lingers'), '');
+  try {
+    for (const round of ['first', 'second']) {
+      const r = l.run('install-mac.sh', image);
+      assert.equal(r.status, 0, `${round}: ${r.text}`);
+    }
+  } finally {
+    const started = readFileSync(l.at('lingers'), 'utf8').trim().split('\n');
+    spawnSync('kill', started);
+    assert.equal(started.length, 2);
+  }
 });
 
 test(

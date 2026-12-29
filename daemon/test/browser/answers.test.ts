@@ -11,6 +11,7 @@ import { Quoted, XinuError } from '../../src/errors.ts';
 import type { Done } from '../../src/tools/browser/payload.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import { putAdList } from '../support/browser-lab.ts';
+import { sentPage } from '../../src/errands/sent.ts';
 import { words } from '../support/core-tools.ts';
 import { SPACE, webLab } from '../support/web-lab.ts';
 import { control, form } from './controls.ts';
@@ -81,6 +82,11 @@ async function lab(t: TestContext) {
       return null;
     });
     const { state, receiptLevel } = x.actionOf(c);
+    if (done.sent?.is === 'unseen' && now.class === 'write') {
+      const id = x.actionOf(c).id;
+      const page = x.p.tx((tx) => sentPage(tx, {}, 'device', x.p.clock.now()));
+      assert.equal(page.sent?.find((item) => item.id === id)?.result, 'Sent, no answer seen');
+    }
     // The run that comes after this one, and any after a restart, reads the row alone.
     const later = words(x.p.read((r) => standing(r, x.actionOf(c))));
     await w.end();

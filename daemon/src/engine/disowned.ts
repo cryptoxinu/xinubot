@@ -90,8 +90,8 @@ export function stopRunsOf(
   // A question or a draft of a run that is over has nobody who would hear the answer.
   const open = t
     .prepare(
-      `SELECT id FROM cards WHERE state = 'open' AND kind IN ('question', 'screen_help', 'secret_form', 'draft', 'challenge',
-           'sign_in', 'files')
+      `SELECT id FROM cards WHERE state = 'open' AND kind IN ('question', 'screen_help', 'secret_form', 'redact_review',
+           'file_handoff', 'draft', 'challenge', 'sign_in', 'files')
          AND run_id IN (SELECT value FROM json_each(?))`,
     )
     .all([ofRuns]);
