@@ -2,6 +2,7 @@ import type { AttemptsAnswer, BlockRequest, JsonObject, KnownRequest } from '@xi
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { protectionPorts } from '../protection/open.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { Attempts } from './attempts.ts';
@@ -14,7 +15,7 @@ export function triesModule(): DaemonModule {
     core: false,
     requires: ['audit'],
     // Whether nothing but a name speaks against somebody is said by what found it odd.
-    wants: ['protection'],
+    wants: protectionPorts(),
     wire(h: Host) {
       const attempts = new Attempts(h);
       /** Whoever notes a try has other work to do, which goes on without it. */

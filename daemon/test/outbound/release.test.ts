@@ -9,7 +9,7 @@ import { REPLIES_PER_DAY } from '../../src/policy/signed-items.ts';
 import { isBegunByOwner } from '../../src/policy/steps.ts';
 import { routes } from '../../src/routes.ts';
 import type { Draft } from '../../src/voices/types.ts';
-import { queueRun, rest } from '../support/engine-start.ts';
+import { queueRun, rest, soon } from '../support/engine-start.ts';
 import {
   HOUR,
   IF_ALLOWED,
@@ -207,7 +207,13 @@ const says = async (x: OutboundTest, n: number, by: 'bot' | 'owner' = 'bot'): Pr
   else x.writes(text);
   return x.now(await x.draft({ ...IF_ALLOWED, brief: text }));
 };
-// Leave a held draft open. Discarding it tells the bot not to send to that person by itself again.
+// A discard holds later mail to this person. An open draft competes with it.
+// Let the owner send the held draft and finish its run before testing the next limit.
+async function sentByOwner(x: OutboundTest, d: Draft): Promise<void> {
+  await x.send(d);
+  await soon(x, 'the reviewed mail is settled', () => waiting(x, d)[0] === 'succeeded');
+  assert.equal(x.now(d).state, 'sent');
+}
 test('reply.count: by the rules alone so many go in a day and the next one says why it stays; tomorrow counts anew', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
@@ -221,9 +227,11 @@ test('reply.count: by the rules alone so many go in a day and the next one says 
     /By your rules no more messages go out today without being shown to you/,
   );
   assert.equal(x.service.done.length, 1);
+  await sentByOwner(x, second);
   await x.wait(25 * HOUR);
   const third = await says(x, 2);
   assert.equal(third.state, 'sent', JSON.stringify(x.card(third).body));
+  assert.equal(x.service.done.length, 3);
 });
 test('reply.owners: what the owner orders goes at any number, and takes nothing of what a bot may send by itself', async (t) => {
   const x = await outboundStart(t);
@@ -283,9 +291,12 @@ test('reply.off: zero shows every one first, and what the owner signed for by it
     x.card(d).body.notSent ?? '',
     /By your rules no more messages go out today without being shown to you/,
   );
+  assert.equal(x.service.done.length, 0);
+  await sentByOwner(x, d);
   x.grants(toMira);
   const next = await says(x, 1);
   assert.equal(next.state, 'sent', JSON.stringify(x.card(next).body));
+  assert.deepEqual([x.service.done.length, uses(x)], [2, 1]);
 });
 test('reply.count: a number that the owner did not sign lets no more go than the usual one, and nonsense none', async (t) => {
   const x = await outboundStart(t);
@@ -299,8 +310,11 @@ test('reply.count: a number that the owner did not sign lets no more go than the
   planted('many');
   const none = await says(x, 0);
   assert.equal(none.state, 'open');
+  assert.equal(x.service.done.length, 0);
+  await sentByOwner(x, none);
   planted(200);
   assert.equal((await says(x, 1)).state, 'sent');
+  assert.equal(x.service.done.length, 2);
 });
 
 test('activity.one_list: only what a device may see, and nothing private on the morning card', async (t) => {

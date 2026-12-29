@@ -1,13 +1,15 @@
-import type { MemoryLedgerEntry, Purger, RevocationLedger } from '../../src/ports.ts';
+import type { DataPurger } from '../../src/memory/purge/purger.ts';
+import type { MemoryLedgerEntry, RevocationLedger } from '../../src/ports.ts';
 import { dropRef } from '../../src/store/blob-rows.ts';
-import { type Store, openOf } from '../../src/store/index.ts';
+import { type Store, type Tx, openOf } from '../../src/store/index.ts';
 
 /**
  * Stands for memory (L12), with messages and their files as its only place: a purge blanks them and lets their files go,
  * a forget hides them, an undo shows them again. As the real one it notes a tombstone first, asks for its line, and only then removes; and a repeat of what
  * it knows ends the work without a new tombstone.
  */
-export class FakePurger implements Pick<Purger, 'reapply'> {
+export class FakePurger implements Pick<DataPurger, 'reapply' | 'onRecord'> {
+  readonly #recorded: ((t: Tx, refs: readonly string[]) => void)[] = [];
   readonly #store: () => Store;
   readonly #ledger: () => RevocationLedger | null;
   /** In order, what a start or a client made it do again. */
@@ -22,6 +24,10 @@ export class FakePurger implements Pick<Purger, 'reapply'> {
   constructor(o: { store: () => Store; ledger: () => RevocationLedger | null }) {
     this.#store = o.store;
     this.#ledger = o.ledger;
+  }
+
+  onRecord(fn: (t: Tx, refs: readonly string[]) => void): void {
+    this.#recorded.push(fn);
   }
 
   /** The owner removes these messages for good. */
@@ -64,11 +70,15 @@ export class FakePurger implements Pick<Purger, 'reapply'> {
 
   #note(e: MemoryLedgerEntry): void {
     if (e.kind === 'service_delete') return;
-    this.#store().tx((t) =>
-      t
-        .prepare('INSERT OR IGNORE INTO meta (key, value, created_at) VALUES (?, ?, 0)')
-        .run([`fake_tomb:${e.kind}:${e.tombstoneId}`, JSON.stringify(e)]),
-    );
+    this.#store().tx((t) => {
+      if (e.kind === 'purge') {
+        for (const fn of this.#recorded) fn(t, e.refs);
+      }
+      t.prepare('INSERT OR IGNORE INTO meta (key, value, created_at) VALUES (?, ?, 0)').run([
+        `fake_tomb:${e.kind}:${e.tombstoneId}`,
+        JSON.stringify(e),
+      ]);
+    });
   }
   #remove(e: MemoryLedgerEntry): void {
     if (e.kind === 'service_delete') return;
