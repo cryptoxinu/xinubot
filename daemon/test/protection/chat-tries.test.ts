@@ -333,6 +333,9 @@ test('tries.block: one tap, and whoever it was starts nothing and is told of no 
 
 test('tries.block_spelled: the button holds for one address in each way of writing it, and for no other', async (t) => {
   const { d } = await mailTries(t, true);
+  d.store.tx((tx) =>
+    tx.prepare('UPDATE devices SET time_zone = ? WHERE id = ?').run(['America/New_York', d.phone.id]),
+  );
   // A notice stands in a talk, so there has to be one.
   await d.thread();
   const attempts = d.host.port('ownerAttempts');
@@ -364,7 +367,11 @@ test('tries.block_spelled: the button holds for one address in each way of writi
       await press();
       for (const spelled of same) assert.equal(isBlocked(way, spelled), true, spelled);
       assert.equal(isBlocked(way, another), false, 'somebody else');
+      if (way === 'text')
+        assert.equal(isBlocked(way, '+2125550142'), false, 'an explicit country code stays');
       await press();
       for (const spelled of same) assert.equal(isBlocked(way, spelled), false, `${spelled}, let in again`);
+      // Each case needs a single-sender notice. A shared notice has no such button.
+      await d.phone.answer(String(card?.['id']), { action: 'ack' });
     });
 });
