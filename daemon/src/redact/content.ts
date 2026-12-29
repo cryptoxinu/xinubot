@@ -47,6 +47,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ],
   ...['variant', 'what'],
   ...['tested', 'changes', 'overlaps'],
+  // Of a post on X: whom it answers or names, where its links lead, and what the card says of it.
+  ...['author', 'cashtags', 'description', 'follow', 'host', 'says'],
   // The folder that a bot looks for in the Notes, by the name that the owner or the bot has said.
   'within',
   // Of a call to a business: whom, what is said and agreed to there, and where the owner is reached.
@@ -111,6 +113,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['becomes', 'mark', 'trial', 'wants'],
   // Of a form that signs a coding agent in: the company at whose page that is.
   'once',
+  // The numbers of posts on X, and the action before one in a series.
+  ...['edits', 'follows', 'like', 'postId'],
   // Of a call to a business: its ids, and the name of a time zone.
   ...['accountId', 'actionId', 'zone'],
   // Of a look at a camera: its id, and what it shows and lets hear. That is base64, goes to one device and is kept nowhere.

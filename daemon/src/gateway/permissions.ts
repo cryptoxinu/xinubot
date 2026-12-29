@@ -68,6 +68,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // A deny needs no key; any other decision does, and the gateway looks for it in the body.
   'POST /actions/{id}/decision': 'less',
   'POST /actions/{id}/resolve': 'key',
+  // It lets posts go out on X again after a restore, so a command line does not say it.
+  'POST /accounts/{id}/x-looked': 'write',
   'POST /grants/{id}/revoke': 'less',
   'POST /limits/raise': 'key',
   'GET /mandates': 'read',

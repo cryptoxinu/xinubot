@@ -686,14 +686,14 @@ export class GatewayServer {
     let body;
     try {
       if (s.kind !== kind) throw new TypeError('another kind');
-      body = parseSignedBody(s.body, [kind]);
+      body = parseSignedBody(s.body, kind === 'approval' ? ['approval', 'approval_series'] : ['grant']);
     } catch {
       throw new XinuError('approval_mismatch', `the route takes a signed body of the kind ${kind}`);
     }
     if (body.deviceId !== deviceId) throw new XinuError('approval_mismatch', 'signed for another device');
     if (body.epoch !== this.#h.store.head().epoch)
       throw new XinuError('stale_epoch', 'signed before a restore');
-    const until = body.kind === 'approval' ? body.expiresAt : body.notAfter;
+    const until = body.kind === 'grant' ? body.notAfter : body.expiresAt;
     if (until <= this.#h.clock.now()) throw new XinuError('approval_expired', 'the time is over');
   }
 

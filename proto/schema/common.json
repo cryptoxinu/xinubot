@@ -379,7 +379,7 @@
     "Origin": { "type": "string", "enum": ["owner", "agent", "untrusted", "imported", "system"] },
     "Effect": { "type": "string", "enum": ["read", "internal_write", "external_effect"] },
     "Mode": { "type": "string", "enum": ["read_only", "ask", "run_everything"] },
-    "Channel": { "type": "string", "enum": ["mail", "slack", "text"] },
+    "Channel": { "type": "string", "enum": ["mail", "slack", "text", "x"] },
     "InputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted", "attached"] },
     "Labels": {
       "type": "object",

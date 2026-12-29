@@ -72,6 +72,8 @@ public let registrations: [Registration] = [
   .surface(TripsSurface.self),
   .part(TrackerTablePart.self),
   .part(TripCardPart.self),
+  .part(DraftXLook.self),
+  .surface(XLookSurface.self),
   .surface(TalkingSurface.self),
   .surface(HostSurface.self),
   .surface(HostedSurface.self),

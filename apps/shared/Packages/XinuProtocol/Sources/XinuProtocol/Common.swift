@@ -408,15 +408,17 @@ public enum Channel: OpenEnum {
   case mail
   case slack
   case text
+  case x
   case unknown(String)
 
-  public static let known: [Self] = [.mail, .slack, .text]
+  public static let known: [Self] = [.mail, .slack, .text, .x]
 
   public init(rawValue: String) {
     switch rawValue {
     case "mail": self = .mail
     case "slack": self = .slack
     case "text": self = .text
+    case "x": self = .x
     default: self = .unknown(rawValue)
     }
   }
@@ -426,6 +428,7 @@ public enum Channel: OpenEnum {
     case .mail: "mail"
     case .slack: "slack"
     case .text: "text"
+    case .x: "x"
     case .unknown(let value): value
     }
   }

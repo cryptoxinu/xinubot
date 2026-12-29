@@ -1361,6 +1361,42 @@
       "lane": "L41a"
     },
     {
+      "rowId": "x.mine",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "mine",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L44"
+    },
+    {
+      "rowId": "x.replies",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "replies",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L44"
+    },
+    {
+      "rowId": "x.conversation",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "conversation",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L44"
+    },
+    {
+      "rowId": "x.hand_off",
+      "kind": "operation",
+      "tool": "x",
+      "operation": "hand_off",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L44"
+    },
+    {
       "rowId": "mandate.see",
       "kind": "operation",
       "tool": "mandate",
@@ -1514,6 +1550,10 @@
     },
     {
       "what": "slack.delete_own",
+      "rule": "R-154"
+    },
+    {
+      "what": "x.delete_own",
       "rule": "R-154"
     },
     {
