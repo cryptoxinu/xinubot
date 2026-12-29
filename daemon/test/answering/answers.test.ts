@@ -243,15 +243,19 @@ test('answers.again: work that came to nothing is tried again, and not for a mes
 });
 
 /** The next daemon on the same data and the same Mac, while the mailbox has gone on without it. */
-function again(t: TestContext, { d, web }: Talk, turns: (seen: Seen) => Turn): Promise<WholeDaemon> {
+async function again(t: TestContext, { d, web }: Talk, turns: (seen: Seen) => Turn): Promise<WholeDaemon> {
   const { memory, secrets, vault } = d.mac;
-  return wholeDaemon(t, turns, {
+  const next = await wholeDaemon(t, turns, {
     again: {
       ...{ root: d.root, secrets: Object.fromEntries(secrets) },
       mac: { memory: HostMemory.from(memory.kept()), vault },
     },
     ...{ web, rules: mayConnect, clockOff: 5 * MINUTE, answersAlone: true },
   });
+  // Each of them begins by itself within a minute of the start.
+  for (const part of ['connections', 'mail', 'voices', 'outbound', 'answering', 'triggers'])
+    assert.equal(await next.host.need(part), 'ready', next.lines.slice(-8).join(''));
+  return next;
 }
 
 test('answers.restart: it goes on after the daemon was away, and what came meanwhile has its answer', async (t) => {
