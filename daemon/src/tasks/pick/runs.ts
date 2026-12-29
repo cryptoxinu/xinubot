@@ -41,15 +41,20 @@ export interface TaskRun extends Resolved {
   /** The revision of which the bot was told last. */
   told: number;
   look?: Look;
+  again?: 'open' | 'used';
 }
 /** The plan of a run as its row holds it. One whose time is over is empty, and then nobody knows how far it was. */
 interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
+  /** The answer to the first question settled nothing: they may be asked once more, or have been. */
+  again?: 'open' | 'used';
   rules?: RuleRow[];
   /** The card with the buttons at the end of the run. */
   card?: string;
   /** Of a part that another run was given: what the end of the whole has still to say of it. */
   say?: string;
+  /** The run is over and others to whom it gave work away are not: how it ended is told once they are ready. */
+  waits?: true;
   told?: number;
   look?: Look;
 }
@@ -60,6 +65,7 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...{ version: String(x['version']), rev: Number(x['rev']) },
     ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
     told: plan.told ?? 1,
+    ...(plan.again === undefined ? {} : { again: plan.again }),
     ...(plan.rules === undefined ? {} : { rules: plan.rules }),
     ...(plan.look === undefined ? {} : { look: plan.look }),
     ...(plan.steps === undefined
@@ -80,6 +86,16 @@ export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolea
   r
     .prepare(`SELECT * FROM task_runs WHERE run_id IN ${runsOfOrder(orderRun('?1'))} ORDER BY rowid`)
     .all([runId])
+    .map(read);
+
+/** What runs of this talk have left to others, and what is still to be told of it. */
+export const waitingIn = (r: Reader, threadId: string): TaskRun[] =>
+  r
+    .prepare(
+      `SELECT t.* FROM task_runs t JOIN runs x ON x.id = t.run_id
+       WHERE x.thread_id = ? AND t.plan ->> '$.waits' IS NOT NULL ORDER BY t.rowid`,
+    )
+    .all([threadId])
     .map(read);
 
 export function taskRunAt(r: Reader, id: string): (TaskRun & { asked: boolean }) | null {
@@ -163,9 +179,14 @@ export function startTask(
 export function writeInputs(
   t: Tx,
   row: TaskRun,
-  now: { inputs: InputValue[]; missing: string[]; asked: boolean },
+  now: { inputs: InputValue[]; missing: string[]; asked: boolean; again?: 'open' | 'used' },
 ): void {
-  writePlan(t, row, { inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) });
+  const { inputs, missing, asked, again } = now;
+  writePlan(t, row, {
+    ...{ inputs, missing },
+    ...(asked ? { asked: true } : {}),
+    ...(again === undefined ? {} : { again }),
+  });
 }
 /** What the checks at the end of a leg have found, and at the end of the run how that ended. */
 export function writeEnd(
@@ -182,7 +203,7 @@ export function writeEnd(
 export function writeNote(
   t: Tx,
   row: Pick<TaskRun, 'id' | 'runId'>,
-  more: Pick<Change, 'card' | 'say' | 'told' | 'look'>,
+  more: Pick<Change, 'card' | 'say' | 'told' | 'waits' | 'look'>,
 ): void {
   writePlan(t, row, more);
 }
@@ -195,6 +216,7 @@ export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
   const { steps, sources } = row.reached;
   writePlan(t, row, {
     asked: undefined,
+    again: undefined,
     steps: steps.filter((s) => s.state !== 'closed'),
     sources: sources.filter((s) => s.why === undefined),
     ...(row.look === undefined ? {} : { look: { ...row.look, over: [] } }),

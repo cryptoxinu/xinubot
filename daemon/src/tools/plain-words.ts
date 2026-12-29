@@ -21,6 +21,7 @@ const WORDS = {
   earlier_assistant: 'import move switch old previous earlier assistant memory chatgpt openclaw hermes bring',
   errand:
     'form fill apply application sign up register registration request booking book reserve submit online',
+  feeds: 'feed rss atom blog site website publication news headline subscribe follow updates',
   file_job:
     'convert export compress merge split combine compare rotate pages pdf recalculate black out blackout redact searchable scan',
   find_file: 'find where file document lease contract pdf drive folder attachment lost',
@@ -51,6 +52,8 @@ const WORDS = {
   telegram: 'telegram chat message group channel read search',
   tracker:
     'track tracking log record list expense expenses spend spent spending cost budget money habit weight run running sleep mood headache workout trip payment subscription inventory collection count total entry add table how much how many',
+  transcript:
+    'transcribe transcription speech audio recording voice memo podcast episode video film captions subtitles listen said say timestamps',
   vault_catch: 'password pin card number secret code save store hide safe vault credential',
   weather: 'weather rain umbrella sun sunny snow cold warm hot wind temperature forecast degrees jacket',
   wiki: 'wiki known knowledge background',

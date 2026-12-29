@@ -9,6 +9,8 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { FIGURES } from '../voices/claims.ts';
 import { keepsDrafts } from './drafts.ts';
+import { refuseDocument, takeDocument } from './metric-answer.ts';
+import { isOfDocument } from './metric-document.ts';
 import { sourceOf } from './query.ts';
 import { findCollection, findRow, titleOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
@@ -36,10 +38,16 @@ const whereOf = (all: readonly Evidence[]): string =>
   [
     ...new Set(
       all.map((e) =>
-        e.senderDomain === undefined ? KIND[e.kind] : `${KIND[e.kind]} from ${e.senderDomain}`,
+        e.isGuess === true
+          ? GUESS
+          : e.senderDomain === undefined
+            ? KIND[e.kind]
+            : `${KIND[e.kind]} from ${e.senderDomain}`,
       ),
     ),
   ].join(', ');
+/** Of a day that the bot worked out. */
+export const GUESS = 'a guess, as the source gives no such day';
 export const KIND: Readonly<Record<Evidence['kind'], string>> = {
   ...{
     mail: 'a mail',
@@ -201,9 +209,21 @@ const once = (all: readonly Evidence[]): Evidence[] => [
 ];
 
 /** Puts in force what the owner has taken. From then on it is their word, and it still shows where it came from. */
-export const applierOfFields = (store: () => RecordStore, now: () => number): ProposalApplier => ({
+export const applierOfFields = (
+  store: () => RecordStore,
+  now: () => number,
+  queue: () => Proposals,
+): ProposalApplier => ({
   kind: 'tracker_field',
+  refused(t, p) {
+    if (isOfDocument(p.change)) refuseDocument(t, { queue: queue(), store: store(), now: now() }, p);
+  },
   part(t, p, records) {
+    // A document has one item per figure, but only corrections need field asks. Its selection uses drop.
+    if (isOfDocument(p.change))
+      throw new XinuError('invalid_argument', 'choose the figures to leave out on this card', {
+        field: 'records',
+      });
     const { space, collection, asks } = changeOf(p);
     const c = findCollection(t, space, collection);
     if (c === null)
@@ -222,6 +242,10 @@ export const applierOfFields = (store: () => RecordStore, now: () => number): Pr
     };
   },
   apply(t, p, o: Accepted) {
+    if (isOfDocument(p.change)) {
+      takeDocument(t, { queue: queue(), store: store(), now: now() }, p, o);
+      return {};
+    }
     const { space, collection, asks, metricRev } = changeOf(p);
     const c = findCollection(t, space, collection);
     if (c === null)

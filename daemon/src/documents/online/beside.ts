@@ -1,7 +1,7 @@
 import { extname } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { Lost } from '../../connections/files/line.ts';
-import type { CloudFile, CloudFiles, WhoCanOpen } from '../../connections/files/types.ts';
+import type { CloudAccount, CloudFile, CloudFiles, WhoCanOpen } from '../../connections/files/types.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import type { LookedUp } from '../../engine/types.ts';
@@ -16,6 +16,7 @@ import type { EditJournal, EditRow, OnlineEdit } from '../journal.ts';
 import { madeFile } from '../files.ts';
 import type { Compared } from '../same.ts';
 import type { ParserProcess } from '../parser-process.ts';
+import { endOf } from './ends.ts';
 import type { OnlineReads } from './reads.ts';
 import { type OnlineFile, contentOf } from './source.ts';
 import { type Sight, untilSure } from './waiting.ts';
@@ -43,6 +44,8 @@ export interface PlannedCopy {
   copy: Changed & { name: string; mediaType: string };
   /** Why the file itself stays as it is. */
   why: string;
+  /** The edits before it of which it does the same once more. */
+  again: string[];
 }
 export interface Copied {
   answer: JsonObject;
@@ -54,6 +57,8 @@ export interface Copied {
   isUnseen: boolean;
   /** Not all of it is as it was to be. */
   isPart?: boolean;
+  /** The places that were seen to hold what was written. */
+  there?: readonly string[];
   /** What alone of a new file was held against what was sent, where its bytes are others. */
   compared?: Compared;
 }
@@ -116,14 +121,16 @@ export class Beside {
     const { journal } = this.#p;
     const { file, copy, labels } = planned;
     const { account, fileId } = file.online;
+    const suite = cloud.suiteOf(account);
     const id = journal.stage(
       {
         ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: 'copy' },
         ...{ path: `online:${account}/${fileId}/${copy.name}`, beforeTag: file.tag, afterTag: copy.tag },
         ...{ ownFlag: false, isAltered: true, diff: copy.lines as unknown as Json[], labels },
         online: {
-          ...{ account, space: ctx.space, fileId, name: file.name, sentAt: null, watched: [] },
-          ...{ canUndo: false, made: { name: copy.name, fileId: null } },
+          ...{ account, ...(suite === null ? {} : { suite }), space: ctx.space, fileId, name: file.name },
+          ...{ sentAt: null, watched: [], canUndo: false, made: { name: copy.name, fileId: null } },
+          ...(planned.again.length === 0 ? {} : { again: planned.again }),
         },
       },
       copy.bytes,
@@ -155,7 +162,7 @@ export class Beside {
     const read = await contentOf(cloud, file.account, made, ctx).catch(() => null);
     const like = read === null ? null : await this.#likeness(copy, read, ctx);
     const isPart = like?.isSame === false;
-    journal.finish(id, { isPart, isUnseen: like === null });
+    journal.finish(id, { isPart, isUnseen: like === null, compared: like?.compared });
     // The bot knows what it holds only where that is what was sent.
     if (read !== null && like?.isSame === true) this.#p.reads.note(ctx.threadId, read.online, read.tag);
     FAULT: await faultAt('online_copy_ended');
@@ -164,8 +171,7 @@ export class Beside {
       ...(isBeside ? [] : ['the service let it lie only at the top of the drive, and not in that folder']),
       ...(read === null ? ['nobody could read it again afterwards'] : []),
       ...(read !== null && like === null ? ['nobody could compare it with what was sent'] : []),
-      ...(isPart ? ['what lies there now is not what was sent, so somebody has saved it since'] : []),
-      ...(like?.isSame === true && like.compared !== undefined ? [ALONE[like.compared]] : []),
+      ...(like?.compared === undefined ? [] : [comparison(like.compared, like.isSame)]),
     ].join('; ');
     const answer: JsonObject = {
       ...{
@@ -204,9 +210,9 @@ export class Beside {
       if (now === null || (now === 'never' && online.isTaken === true)) return 'unknown';
       if (now !== 'never') {
         const ctx = { runId: row.runId, signal };
-        const given = { account: online.account, fileId: now.what.fileId };
+        const { fileId } = now.what.file;
         const read = await cloud
-          .locate(online.space, given, signal)
+          .locate(online.space, { account: now.what.by, fileId }, signal)
           .then((at) => contentOf(cloud, at.account, at.file, ctx))
           .catch(() => null);
         const sent = { tag: row.afterTag, bytes: journal.earlier(row) };
@@ -214,10 +220,9 @@ export class Beside {
         // It stays open, so that a later look can still say it.
         if (like === null) return 'unknown';
         const { isSame, compared } = like;
-        journal.madeAs(row.id, now.what.fileId);
-        journal.finish(row.id, { isPart: !isSame });
-        if (!isSame) return 'in_part';
-        return compared === undefined ? 'applied' : { state: 'applied', ref: { compared } };
+        journal.madeAs(row.id, fileId);
+        journal.finish(row.id, { isPart: !isSame, compared, isFound: true });
+        return endOf({ isPart: !isSame, ...(compared === undefined ? {} : { compared }) });
       }
     }
     journal.drop(row.id);
@@ -236,23 +241,46 @@ export class Beside {
       journal.letGo(id);
       throw new Lost();
     }
-    if (now !== 'never') return now.what;
+    if (now !== 'never') return now.what.file;
     journal.drop(id);
     throw new XinuError('tool_failed', 'the service did not take the new file, and there is none. Try again');
   }
 
-  /** The new file, by the id that it was given or by its name and what it holds. */
+  /** The new file by the account of the edit, and where that cannot look now, by any other one that can open it. */
   async #find(
     cloud: CloudFiles,
-    { account, space, fileId, made, sentAt }: OnlineEdit,
+    online: OnlineEdit,
     tag: string,
     ctx: { runId: string; signal: AbortSignal },
-  ): Promise<Sight<CloudFile>> {
+  ): Promise<Sight<Sighted>> {
+    const own = { id: online.account, space: online.space };
+    const suite = cloud.suiteOf(own.id);
+    try {
+      // An account that is gone sees nothing, which says nothing of the file.
+      if (suite === null) throw noSuchAccount();
+      return await this.#findBy(cloud, own, { online, tag }, ctx);
+    } catch (e) {
+      for (const other of cloud.others(own, online.suite ?? suite)) {
+        if (ctx.signal.aborted) break;
+        const now = await this.#findBy(cloud, other, { online, tag }, ctx).catch(() => null);
+        // What another account does not see may be there all the same.
+        if (now?.there === true) return now;
+      }
+      throw e;
+    }
+  }
+  /** By the id that it was given, or by its name and what it holds. */
+  async #findBy(
+    cloud: CloudFiles,
+    at: CloudAccount,
+    { online: { fileId, made, sentAt }, tag }: { online: OnlineEdit; tag: string },
+    ctx: { runId: string; signal: AbortSignal },
+  ): Promise<Sight<Sighted>> {
     if (made === undefined) return null;
-    const at = { id: account, space };
     if (made.fileId !== null)
       try {
-        return { there: true, what: await cloud.meta(at, made.fileId, ctx.signal) };
+        const file = await cloud.meta(at, made.fileId, ctx.signal);
+        return { there: true, what: { file, by: at.id } };
       } catch (e) {
         if (e instanceof XinuError && e.code === 'not_found') return { there: false };
         throw e;
@@ -263,7 +291,7 @@ export class Beside {
     const { bytes } = await cloud.read(at, found, ctx);
     // An organisation's drive writes marks of its own into the file, and nobody else gives a file such a name just then.
     const isOfThen = found.isOfOrganisation === true && found.dates.made >= (sentAt ?? Infinity) - APART;
-    return sha256(bytes) === tag || isOfThen ? { there: true, what: found } : null;
+    return sha256(bytes) === tag || isOfThen ? { there: true, what: { file: found, by: at.id } } : null;
   }
 
   /** Whether a new file holds what was sent, and what of it was compared where not each byte is the same. */
@@ -276,20 +304,36 @@ export class Beside {
     if (sent.bytes === null) return null;
     const files = { input: read, other: madeFile(read.name, sent.bytes) };
     return this.#p.parser.work(files, { work: { is: 'same' }, signal }).then(
-      ({ answer: { isSame, compared } }) =>
-        compared === 'cells' || compared === 'text' ? { isSame: isSame === true, compared } : null,
+      ({ answer: { isSame, compared } }): Likeness | null => {
+        if (compared === 'kind' || compared === 'sheets' || compared === 'length')
+          return { isSame: false, compared };
+        return compared === 'cells' || compared === 'text' ? { isSame: isSame === true, compared } : null;
+      },
       () => null,
     );
   }
+}
+const noSuchAccount = (): XinuError => new XinuError('not_found', 'the account by which it was made is gone');
+/** A new file, and the account that sees it. */
+interface Sighted {
+  file: CloudFile;
+  by: string;
 }
 interface Likeness {
   isSame: boolean;
   compared?: Compared;
 }
 /** What was seen of a file into which the service has written something of its own, and no more than that. */
-const ALONE: Readonly<Record<Compared, string>> = {
-  cells:
-    'the service has written something of its own into the new file, so its cells alone were compared with what was sent: each value and formula is there in its place. Nobody has compared the rest, such as charts, pictures and the look',
-  text: 'the service has written something of its own into the new file, so the text that a bot can read in it was compared with what was sent, and nothing else. That is the same. Nobody has compared the rest, such as pictures and the look',
-};
+function comparison(what: Compared, isSame: boolean): string {
+  if (what === 'kind') return 'the file types differ. No cells were compared and no text was checked';
+  if (what === 'sheets') return 'the sheet names, order or visibility differ. No cells were compared';
+  if (what === 'length') return 'the files have different numbers of readable parts. No text was compared';
+  const scope =
+    what === 'cells'
+      ? 'its cells alone were compared with what was sent'
+      : 'the text that a bot can read in it was compared with what was sent, and nothing else';
+  const result = isSame ? 'That is the same' : 'That differs. It may be that somebody has saved it since';
+  const rest = what === 'cells' ? 'charts, pictures and the look' : 'pictures and the look';
+  return `${scope}. ${result}. Nobody has compared the rest, such as ${rest}`;
+}
 const MOST_SHOWN = 40;

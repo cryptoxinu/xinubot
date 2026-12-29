@@ -4,7 +4,7 @@ import type { Engine } from './engine.ts';
 import { noteUnknown, noteUnsure, toldActions, unknownActions } from './health.ts';
 import { findSpec } from './registry.ts';
 import { isBlanked, readAction } from './rows.ts';
-import type { Action, Applied, LookedUp } from './types.ts';
+import { type Action, type Applied, type LookedUp, comesLate } from './types.ts';
 
 /** When the engine asks by itself what became of an effect: at once, and this long after that. */
 const TRIES_MS = [0, 5000, 30_000];
@@ -48,7 +48,7 @@ export class Lookups {
     const a = this.#read(id);
     const spec = findSpec(a.tool, a.operation);
     if (a.state !== 'unconfirmed' || isBlanked(a) || spec?.lookup === undefined) return a;
-    const late = spec.comesLate === true;
+    const late = comesLate(spec, a);
     let found: LookedUp = 'unknown';
     try {
       found = await withDeadline(
@@ -148,7 +148,7 @@ export class Lookups {
       ...{ open: unknownActions(r), told: toldActions(r, since) },
     }));
     for (const a of told) {
-      if (this.#late.has(a.id) || findSpec(a.tool, a.operation)?.comesLate !== true) continue;
+      if (this.#late.has(a.id) || !comesLate(findSpec(a.tool, a.operation), a)) continue;
       void this.#later(a.id);
     }
     for (const a of open) {

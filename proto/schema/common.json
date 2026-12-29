@@ -309,6 +309,70 @@
       "maxLength": 30,
       "examples": ["fpk_01JZ0000000000000000000000"]
     },
+    "NoticedId": {
+      "type": "string",
+      "pattern": "^fnd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fnd_01JZ0000000000000000000000"]
+    },
+    "NoticedKind": {
+      "description": "What the bot notices by itself (R-432).",
+      "type": "string",
+      "enum": [
+        "promise",
+        "waits_for_you",
+        "no_answer",
+        "bill",
+        "renewal",
+        "delivery",
+        "birthday",
+        "expiry",
+        "conflict",
+        "meeting"
+      ]
+    },
+    "NoticedAct": {
+      "description": "What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes.",
+      "type": "string",
+      "enum": ["draft", "remind", "hold", "done"]
+    },
+    "NoticedChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["act", "label"],
+      "properties": { "act": { "$ref": "#/$defs/NoticedAct" }, "label": { "type": "string", "maxLength": 40 } }
+    },
+    "NoticedSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "label"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["mail", "event", "reminder"] },
+        "label": { "type": "string", "maxLength": 200 },
+        "accountId": { "$ref": "#/$defs/AccountId" },
+        "threadId": {
+          "description": "Of the mail, as its service names it.",
+          "type": "string",
+          "maxLength": 500
+        },
+        "messageId": { "type": "string", "maxLength": 500 },
+        "url": {
+          "description": "Where its service shows it in a browser, for open_source. Https alone.",
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "NoticedPrepared": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["reminder", "draft", "hold"] },
+        "text": { "type": "string", "maxLength": 200 },
+        "threadId": { "$ref": "#/$defs/ThreadId" }
+      }
+    },
     "RoomId": {
       "type": "string",
       "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",

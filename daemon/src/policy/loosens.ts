@@ -18,7 +18,14 @@ import { TELEGRAM_KEYS } from './telegram-items.ts';
 import { SLACK_KEYS } from './slack-items.ts';
 import { SHEET_KEYS } from './sheet-items.ts';
 import { serverToolsRule } from './registries.ts';
-import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
+import {
+  DEFAULT_REPLIES,
+  DEFAULT_UNDO_SECONDS,
+  HOST_APPROVAL,
+  REPLIES_PER_DAY,
+  countingItems,
+  countingValue,
+} from './signed-items.ts';
 import { WIKI_KEYS, readsMore } from './wiki-items.ts';
 
 export { SETTING_KEY };
@@ -98,6 +105,7 @@ function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: (
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);
+  if (key === REPLIES_PER_DAY) return Number(after ?? DEFAULT_REPLIES) > Number(before ?? DEFAULT_REPLIES);
   if (isBrake(key)) return after !== true && before === true;
   // With whom a mailbox is changes what counts as the owner's, either way.
   if (mailboxIn(key) !== null) return true;

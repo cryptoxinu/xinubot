@@ -1,12 +1,14 @@
 import type { InputType, TaskInput, TaskJson, TaskSource } from '../schema/types.ts';
 import { isInOrder } from '../rules/order.ts';
+import type { Codes } from './codes.ts';
+import type { Doubted } from './proposal.ts';
 import { voiced } from './voice.ts';
+import { placeNamed, together } from './words.ts';
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export const listed = (parts: readonly string[]): string =>
   parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
 
-const PLACED = /\s(?:at|on|from|in|with|via|through|bei|auf|en|chez|sur)\s/iu;
 /** Words for a thing and no name, so that a capital which only opens a sentence of the owner is not kept inside one. */
 const THINGS = new Set(
   `a an the my your our award awards fare fares seat seats flight flights car cars rental rentals hotel hotels room rooms
@@ -18,28 +20,21 @@ const inside = (label: string): string => {
   const isThing = THINGS.has(first.toLowerCase()) && !/^\p{Lu}/u.test(next);
   return isThing ? first.toLowerCase() + label.slice(first.length) : label;
 };
-/** "Cars at Rondo with my company codes": the owner's own words for it, also before the vault has a code. */
-const OWN_CODES = /(?<!\p{L})(?:with|using|use) (?:my|our) (?:\p{L}+ ){0,2}codes?(?!\p{L})/iu;
-const nameOf = (label: string): string => ` ${label}`.split(PLACED).at(-1)?.trim() ?? label;
 
-/** "Cars at Rondo", "Kestrel", "Wayline": names alone go with what stands before them. */
-function sourceWords(task: TaskJson): string {
-  const withCodes = task.steps.filter((s) => OWN_CODES.test(s.text));
-  const hasCodes = (s: TaskSource): boolean =>
-    (s.items ?? []).length > 0 ||
-    withCodes.some((x) => x.source === s.id || x.text.includes(nameOf(flat(s.label))));
-  const groups: { labels: string[]; codes: boolean }[] = [];
-  for (const s of task.sources) {
-    const label = inside(flat(voiced(s.label)));
-    const last = groups.at(-1);
-    if (last !== undefined && !PLACED.test(` ${label} `)) {
-      last.labels.push(label);
-      last.codes ||= hasCodes(s);
-    } else groups.push({ labels: [label], codes: hasCodes(s) });
-  }
+/** Of places that stand together, which of them have a code: all, or these by their names. */
+function codeWords(sources: readonly TaskSource[], { has }: Codes): string {
+  const coded = sources.filter((s) => has.has(s.id));
+  if (coded.length === 0) return '';
+  if (coded.length === sources.length) return ' with your codes';
+  return ` (with your ${coded.length > 1 ? 'codes' : 'code'} at ${listed(coded.map((s) => placeNamed(flat(voiced(s.label)))))})`;
+}
+function sourceWords(task: TaskJson, codes: Codes): string {
+  const groups = together(task.sources).map((of) => ({
+    ...{ of, labels: of.map((x) => inside(flat(voiced(x.label)))) },
+  }));
   // The longest part of the sentence stands at its end, unless the order is the owner's own.
   const told = isInOrder(task) ? groups : groups.toSorted((a, b) => rank(a.labels) - rank(b.labels));
-  const words = told.map((g) => `${listed(g.labels)}${g.codes ? ' with your codes' : ''}`);
+  const words = told.map((g) => `${listed(g.labels)}${codeWords(g.of, codes)}`);
   return words.length === 2 ? listed(words) : words.join(', ');
 }
 const rank = (labels: readonly string[]): number => (labels.length > 1 ? 1 : 0);
@@ -67,8 +62,8 @@ export function inputWords(i: TaskInput): string {
 }
 
 /** What a task does, in one line: "award seats at Larkwing, fares on Farefinch, then one pick". */
-export function doesLine(task: TaskJson): string {
-  const sources = sourceWords(task);
+export function doesLine(task: TaskJson, codes: Codes): string {
+  const sources = sourceWords(task, codes);
   if (sources !== '') return `${sources}, ${RESULT[task.result.form]}`;
   const [first, ...more] = task.steps;
   if (first === undefined) return RESULT[task.result.form].replace(/^then /, '');
@@ -81,7 +76,14 @@ export function doesLine(task: TaskJson): string {
 }
 
 /** The short answer that is the receipt. Code makes it from the task, and no model writes a word of it (R-371, point 6). */
-export function learntLine(task: TaskJson): string {
+export function learntLine(task: TaskJson, codes: Codes): string {
   const needs = [...new Set(task.inputs.filter((i) => i.required && i.assume === undefined).map(inputWords))];
-  return `Learnt as **${task.title}**: ${doesLine(task)}.${needs.length === 0 ? '' : ` Give me ${listed(needs)}.`}`;
+  return `Learnt as **${task.title}**: ${doesLine(task, codes)}.${needs.length === 0 ? '' : ` Give me ${listed(needs)}.`}`;
+}
+
+/** What the owner wants done with a code and the vault has none for: said once, with the way there. */
+export function doubtedCodes({ wanted }: Codes): Doubted[] {
+  if (wanted.length === 0) return [];
+  const at = listed(wanted.map((s) => placeNamed(flat(voiced(s.label)))));
+  return [{ what: `I have no code of yours for ${at} yet.`, isLine: true, isVault: true }];
 }

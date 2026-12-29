@@ -34,7 +34,16 @@ import {
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { type Over, awayOf, findJob, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
+import {
+  type Over,
+  awayOf,
+  findJob,
+  isByHand,
+  isImmediate,
+  isKept,
+  isOnTime,
+  timesOf,
+} from './registries.ts';
 import { isExtra } from './reminder-form.ts';
 import { type Refusal, isBotThere, judge } from './right.ts';
 import {
@@ -352,7 +361,7 @@ export class Scheduler {
     }
     if (s.zone !== null && s.zone !== owner) {
       const waits = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}` };
-      setNext(t, id, a, moved(a.trigger, waits, owner, now));
+      setNext(t, id, a, moved(timesOf(a, a.trigger), waits, owner, now));
       s = { ...s, ...findAutomation(t, id) };
     }
     if (s.nextDueAt === null || s.nextDueAt > now) return;

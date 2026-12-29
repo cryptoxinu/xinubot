@@ -119,6 +119,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     prp_: itself('proposalId'),
     sty_: ofRun('SELECT run_id FROM style_events WHERE id = ?'),
     fpk_: ofThread('SELECT thread_id FROM find_picks WHERE id = ?'),
+    /** What was noticed, once it has a card: as with the card. */
+    fnd_: ofThread('SELECT c.thread_id FROM finds f JOIN cards c ON c.id = f.card_id WHERE f.id = ?'),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
@@ -175,6 +177,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'file:': ({ file }, _, ref) => file(ref),
     'home:': ({ home }, _, ref) => home(ref),
     'path:': ({ home }, _, ref) => home(ref),
+    'aim:': belongs('SELECT said FROM aims WHERE n = CAST(? AS INTEGER)', { said: 'messageId' }, 'key'),
     'kpt:': ofRun('SELECT run_id FROM kept_files WHERE id = ?', 'key'),
     dfl_: ofThread('SELECT thread_id FROM doc_files WHERE id = ?'),
     dce_: ofThread('SELECT thread_id FROM doc_edits WHERE id = ?'),

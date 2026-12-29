@@ -31,7 +31,7 @@ export function writes(seen: Seen): Turn | undefined {
   const its = [LATE, CINEMA].find((x) => brief.includes(x.brief));
   return its && says(JSON.stringify({ text: its.text, missing: [] }));
 }
-/** Texts have no channel yet, so a made-up one stands beside the voices. Nothing in it can send. Mail has its own. */
+/** The texts that ship are left out, and a made-up channel stands beside the voices. Nothing in it can send. */
 export const withTexts = (m: DaemonModule): DaemonModule => {
   const channel = new FixtureChannel().module(['apple_messages']);
   return { ...m, wire: (h) => void (channel.wire(h), m.wire(h)) };

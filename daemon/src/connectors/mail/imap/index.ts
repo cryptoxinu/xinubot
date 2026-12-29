@@ -4,6 +4,7 @@ import type { Credentials } from '../../../connections/types.ts';
 import { EffectNotApplied } from '../../../engine/types.ts';
 import { XinuError } from '../../../errors.ts';
 import { domainOf, parseHandle } from '../../shared/handles.ts';
+import { RecentLook } from '../../shared/recent-look.ts';
 import { nameless, wordsOf } from '../gmail.ts';
 import {
   HEAD_LINES,
@@ -12,8 +13,10 @@ import {
   MESSAGE_ID,
   decodedAs,
   decodedWords,
+  disprovedIn,
   idsIn,
   isAutomatic,
+  isInlinePicture,
   isMarked,
   lineOf,
   linkedBy,
@@ -22,6 +25,7 @@ import {
   valuesOf,
 } from '../headers.ts';
 import { listOf } from '../leave.ts';
+import { threadPage } from '../thread-page.ts';
 import type {
   Body,
   Changes,
@@ -205,12 +209,13 @@ const dateOf = (f: Fetched): number => {
 };
 /** The parts that are the text of the mail itself. */
 const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
-const attachedIn = (f: Fetched): MailAttachment[] =>
+const attachedIn = (f: Fetched, html: string | null = null): MailAttachment[] =>
   partsOf(f.get('bodystructure'))
     .filter((p) => !isText(p))
     .map((p) => ({
       ...{ id: p.section, name: p.name === '' ? nameless(p.type) : p.name },
       ...{ mediaType: p.type, size: sizeOf(p) },
+      ...(isInlinePicture(p, html) ? { isInline: true as const } : {}),
     }));
 
 function headOf(box: Placed, validity: string, f: Fetched): Head {
@@ -236,7 +241,7 @@ function headOf(box: Placed, validity: string, f: Fetched): Head {
     labels: [box.name],
     automatic: isAutomatic(lines, from),
     // No server but those of the two suites has been seen from inside yet, so nobody is taken for proved (rule 11).
-    authenticated: valuesOf(lines, 'from').length > 1 ? 'fail' : 'none',
+    authenticated: disprovedIn(lines, from),
     ...(messageId === undefined
       ? { alike: `${digestOf(bytesIn(f, /^body\[header/))} ${rest}` }
       : { sameAs: `${messageId} ${rest}` }),
@@ -249,6 +254,7 @@ type Work<T> = (s: Session, boxes: Placed[]) => Promise<T>;
 export class Imap implements MailBackend {
   readonly id = 'imap';
   readonly #p: SessionParts;
+  readonly #looks = new WeakMap<RecentLook, { session: Session; boxes: Placed[] }>();
 
   constructor(p: SessionParts) {
     this.#p = p;
@@ -256,6 +262,7 @@ export class Imap implements MailBackend {
 
   /** One connection for one question. A line that breaks off is tried again, for nothing here changes anything. */
   async #at<T>(c: Credentials, work: Work<T>): Promise<T> {
+    if (c instanceof RecentLook) return this.#duringLook(c, work);
     const entered = enteredIn(c);
     for (let n = 0; ; n += 1) {
       let s: Session | null = null;
@@ -273,8 +280,33 @@ export class Imap implements MailBackend {
       }
     }
   }
+  /** The freshness check, sender pages and thread pages are successive questions on one read-only
+   * connection. The look ends its signal on completion as well as on expiry or account pause. */
+  async #duringLook<T>(look: RecentLook, work: Work<T>): Promise<T> {
+    const known = this.#looks.get(look);
+    if (known !== undefined) return work(known.session, known.boxes);
+    const session = await this.#open(look, enteredIn(look));
+    const end = (): void => {
+      this.#looks.delete(look);
+      session.end();
+    };
+    if (look.signal.aborted) {
+      end();
+      throw new XinuError('tool_failed', 'it was stopped');
+    }
+    look.signal.addEventListener('abort', end, { once: true });
+    // Examine empty mailboxes only once. Leave the inbox selected for the first search.
+    const boxes: Placed[] = [];
+    for (const box of readBoxes(placed(await session.boxes())).reverse()) {
+      const at = await opened(session, box);
+      if (at !== null && at.count > 0) boxes.unshift(box);
+    }
+    this.#looks.set(look, { session, boxes });
+    return work(session, boxes);
+  }
   #open(c: Credentials, entered: Entered): Promise<Session> {
     return Session.open(this.#p, {
+      ...(c instanceof RecentLook ? { beforeCommand: () => c.take() } : {}),
       ...{ host: entered.host, names: namesFor(entered), password: entered.password },
       ...(c.signal === undefined ? {} : { signal: c.signal }),
     });
@@ -295,17 +327,33 @@ export class Imap implements MailBackend {
   }
 
   /** The newest of these, in pieces, so that no line of a question gets too long. */
-  async #heads(s: Session, box: Placed, at: Opened, uids: readonly number[]): Promise<Head[]> {
+  async #heads(
+    s: Session,
+    box: Placed,
+    at: Opened,
+    uids: readonly number[],
+    details?: Map<string, Fetched>,
+  ): Promise<Head[]> {
     const out: Head[] = [];
     for (let n = 0; n < uids.length; n += PIECE)
-      for (const f of await s.fetch(uids.slice(n, n + PIECE), HEAD)) out.push(headOf(box, at.validity, f));
+      for (const f of await s.fetch(uids.slice(n, n + PIECE), HEAD)) {
+        const h = headOf(box, at.validity, f);
+        details?.set(h.id, f);
+        out.push(h);
+      }
     return newest(out);
   }
   /** The newest that match in one mailbox. One that another program has just taken away is no error. */
-  async #found(s: Session, box: Placed, criteria: readonly Arg[], limit: number): Promise<Head[]> {
+  async #found(
+    s: Session,
+    box: Placed,
+    criteria: readonly Arg[],
+    limit: number,
+    details?: Map<string, Fetched>,
+  ): Promise<Head[]> {
     const at = await opened(s, box);
     if (at === null || at.count === 0) return [];
-    return this.#heads(s, box, at, (await s.search(criteria)).slice(-limit));
+    return this.#heads(s, box, at, (await s.search(criteria)).slice(-limit), details);
   }
 
   profile(c: Credentials): Promise<Profile> {
@@ -313,8 +361,41 @@ export class Imap implements MailBackend {
     // The server knows no other address of the owner, and says none.
     return this.#at(c, () => Promise.resolve({ address, own: [address] }));
   }
+  async *fromHeads(c: Credentials, from: string, since: number): AsyncGenerator<Head> {
+    // SEARCH gives all matching UIDs. Take just the newest piece of headers in each mailbox at a time.
+    const pending = new Map<string, { validity: string; uids: number[] }>();
+    let first = true;
+    do {
+      const page = await this.#at(c, async (s, boxes) => {
+        const heads: Head[] = [];
+        for (const box of readBoxes(boxes)) {
+          if (!first && !pending.has(box.raw)) continue;
+          const at = await opened(s, box);
+          if (at === null || at.count === 0) {
+            pending.delete(box.raw);
+            continue;
+          }
+          const left = pending.get(box.raw) ?? {
+            validity: at.validity,
+            uids: await s.search(['FROM', { text: from }, 'SINCE', sinceDay(since), 'UNDELETED']),
+          };
+          if (left.validity !== at.validity) throw noMail();
+          const uids = left.uids.splice(-PIECE);
+          if (left.uids.length === 0) pending.delete(box.raw);
+          else pending.set(box.raw, left);
+          if (uids.length > 0) heads.push(...(await this.#heads(s, box, at, uids)));
+        }
+        return once(newest(heads));
+      });
+      yield* page;
+      first = false;
+    } while (pending.size > 0);
+  }
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
-    return this.#at(c, async (s, boxes) => this.#withSnippets(s, await this.#matching(s, boxes, q, limit)));
+    return this.#at(c, async (s, boxes) => {
+      const heads = await this.#matching(s, boxes, q, limit);
+      return c instanceof RecentLook ? heads : this.#withSnippets(s, heads);
+    });
   }
   files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
     return this.#at(c, async (s, boxes) => {
@@ -420,11 +501,12 @@ export class Imap implements MailBackend {
     };
     const html = await textOf('text/html');
     const text = html === null ? await textOf('text/plain') : null;
-    const body: Body = { html, text, cut };
-    const head = headOf(box, validity, f);
+    return this.#wholeOf(headOf(box, validity, f), f, { html, text, cut });
+  }
+  #wholeOf(head: Head, f: Fetched, body: Body): Whole {
     // Nobody vouches for a signature here, so there is never a safe way to leave one (R-632).
     const list = listOf(linesOf(bytesIn(f, /^body\[header/)), head, () => undefined);
-    return { ...head, body, attachments: attachedIn(f), ...(list === null ? {} : { list }) };
+    return { ...head, body, attachments: attachedIn(f, body.html), ...(list === null ? {} : { list }) };
   }
   /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */
   async #one(
@@ -440,7 +522,7 @@ export class Imap implements MailBackend {
     if (f === undefined) throw noMail();
     return { box, f, validity: at.validity };
   }
-  thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+  thread(c: Credentials, id: string, limit: number, before?: string): Promise<Whole[]> {
     if (id.startsWith('m.')) return this.message(c, id.slice(2)).then((w) => [w]);
     const root = /^r\.([\w-]{1,1500})$/.exec(id)?.[1];
     if (root === undefined || `<${from64(root)}>`.replace(MESSAGE_ID, '') !== '')
@@ -453,17 +535,70 @@ export class Imap implements MailBackend {
     ];
     return this.#at(c, async (s, boxes) => {
       const all: Head[] = [];
-      for (const box of readBoxes(boxes)) all.push(...(await this.#found(s, box, criteria, LOOKED_AT)));
+      const details = c instanceof RecentLook ? new Map<string, Fetched>() : undefined;
+      for (const box of readBoxes(boxes))
+        all.push(...(await this.#found(s, box, criteria, LOOKED_AT, details)));
       // A server finds a part of an id as well, and a mail can name this one and belong to another thread.
       const own = once(newest(all.filter((h) => h.threadId === id && !h.draft && !h.away)));
       if (own.length === 0) throw noMail();
+      const page = threadPage(own.toReversed(), limit, before);
+      if (details !== undefined) return this.#waitingPage(s, boxes, page, details);
       const out: Whole[] = [];
-      for (const h of own.slice(0, limit).toReversed()) {
+      for (const h of page) {
         const m = await orGone(this.#whole(s, boxes, placeIn(h.id)));
         if (m !== null) out.push(m);
       }
       return out;
     });
+  }
+  /** Use the headers and structure we just read. Fetch short texts with the same part number
+   * together, matching by UID even when a server answers out of order or a mail has gone. */
+  async #waitingPage(
+    s: Session,
+    boxes: Placed[],
+    page: Head[],
+    details: Map<string, Fetched>,
+  ): Promise<Whole[]> {
+    const out = new Map<string, Whole>();
+    for (const [raw, heads] of Map.groupBy(page, (h) => placeIn(h.id).raw)) {
+      const at = await s.examine(raw);
+      const simple: { h: Head; f: Fetched; part: Part; uid: number }[] = [];
+      for (const h of heads) {
+        const place = placeIn(h.id);
+        if (at.validity !== place.validity) throw noMail();
+        const f = details.get(h.id);
+        const [part, ...more] = partsOf(f?.get('bodystructure')).filter(isText);
+        if (
+          f !== undefined &&
+          part !== undefined &&
+          more.length === 0 &&
+          part.octets <= MOST_TEXT / heads.length
+        ) {
+          simple.push({ h, f, part, uid: place.uid });
+        } else {
+          const m = await orGone(this.#whole(s, boxes, place));
+          if (m !== null) out.set(h.id, m);
+        }
+      }
+      for (const [section, same] of Map.groupBy(simple, (m) => m.part.section)) {
+        const bodies = await s.fetch(
+          same.map((m) => m.uid),
+          ['UID', `BODY.PEEK[${section}]`],
+        );
+        const byUid = new Map(bodies.map((f) => [uidOf(f), f]));
+        for (const { h, f, part, uid } of same) {
+          const data = byUid.get(uid);
+          if (data === undefined) continue;
+          const words = decodedAs(unpacked(bytesIn(data, /^body\[/), part.encoding), part.charset);
+          const html = part.type === 'text/html';
+          out.set(
+            h.id,
+            this.#wholeOf(h, f, { html: html ? words : null, text: html ? null : words, cut: false }),
+          );
+        }
+      }
+    }
+    return page.flatMap((h) => out.get(h.id) ?? []);
   }
   attachment(c: Credentials, messageId: string, id: string, maxBytes: number): Promise<Uint8Array> {
     const place = placeIn(messageId);

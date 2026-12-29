@@ -273,6 +273,41 @@ private let pairingCode = ProcessInfo.processInfo.environment["XINU_PAIRING"]
     }
   }
 
+  @Test func cancellingTheSharePinLeavesTheEnvelopeForAnotherTap() async throws {
+    defer { clean() }
+    let phone = try await opened()
+    let workspace = try #require(phone.workspace)
+    await phone.demo.daemon.turn {
+      $0.lock = FakeLock()
+      $0.lock?.pin = "482913"
+    }
+    _ = try await workspace.readLock()
+    #expect(phone.desk.keep("What is this?", quoted: secret, for: nil))
+    await phone.desk.look()
+    let envelope = try #require(phone.desk.shown)
+    let bot = try #require(phone.desk.bots.first)
+    let space = try #require(bot.usualSpace)
+    phone.desk.pin.appear()
+    defer { phone.desk.pin.disappear() }
+    phone.demo.vault.state.withLock { $0.nextPrompt = .fail }
+    let sending = Task { await phone.desk.send(to: bot.slug, in: space) }
+    try await eventually("the share sheet asks") { phone.desk.pin.question != nil }
+    let question = try #require(phone.desk.pin.question)
+    question.putAway()
+    await sending.value
+    #expect(!phone.desk.isSending && phone.desk.shown?.id == envelope.id)
+    #expect(folder.outbox.waiting.contains(envelope.id))
+    #expect(await arrived("What is this?", phone.demo).isEmpty)
+    phone.demo.vault.state.withLock { $0.nextPrompt = .fail }
+    let retry = Task { await phone.desk.send(to: bot.slug, in: space) }
+    try await eventually("the same sheet asks again") { phone.desk.pin.question != nil }
+    let next = try #require(phone.desk.pin.question)
+    await next.type("482913")
+    await retry.value
+    try await eventually("sent once") { await arrived("What is this?", phone.demo).count == 1 }
+    #expect(phone.desk.shown == nil && !phone.desk.isSending)
+  }
+
   @Test func nothingIsSentBeforeTheTapAndOneMessageAfterIt() async throws {
     defer { clean() }
     let phone = try await opened()

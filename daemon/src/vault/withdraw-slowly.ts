@@ -120,7 +120,7 @@ export class Slowly {
     const { space, threadId, tombstone, threads } = job;
     return {
       ...{ t, blobs: this.#p.blobs(), clock: this.#p.clock(), indexer: this.#p.indexer() },
-      ...{ space, threadId, tombstone, threads },
+      ...{ space, threadId, tombstone, threads, seqs: job.seqs, reworded: job.reworded },
     };
   }
 
