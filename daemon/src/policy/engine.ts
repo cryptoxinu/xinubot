@@ -61,7 +61,7 @@ import { amountText } from '../trackers/values.ts';
 import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
-import { type Fired, hardRefusal, hardRules, isHomeSheet, opensOnOrder } from './steps.ts';
+import { type Fired, hardRefusal, hardRules, isHomeSheet, isOfSignedForm, opensOnOrder } from './steps.ts';
 import type {
   ApprovalOffer,
   ApprovalOutcome,
@@ -225,7 +225,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const isAlways = (): boolean =>
         judge(c, { dataRoot: this.#o.dataRoot, grant: undefined, sheet: rules }).decision.answer === 'allow';
       if (isHomeSheet(rules) && isAlways()) return { rules, question: null };
-      if (c.isLeftBehind || c.run.mandate !== undefined || isOfRoutine(t, c.run))
+      if (c.isLeftBehind || c.run.mandate !== undefined || isOfRoutine(t, c.run) || isOfSignedForm(t, c))
         return { rules, question: null };
       const said = (ownerSaid(t, c.run, c.now) ?? []).slice(-MOST_SAID);
       return said.some((m) => m.isHere) ? { rules, question: this.#questionFor(t, c, said, []) } : null;

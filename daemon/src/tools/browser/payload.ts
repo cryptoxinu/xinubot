@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
+import { costOf } from '../../browser/cost-words.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { ActResult } from '../../browser/types.ts';
 import type { Risk } from '../../policy/types.ts';
@@ -56,16 +57,6 @@ export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array
   if (now.class === 'order') lines.push(...costOf(now.money));
   for (const f of files) lines.push(`File: ${quoted(one(f.name))}, ${f.size} bytes, ${f.sha256}`);
   return new TextEncoder().encode(lines.join('\n'));
-}
-
-/** What an order costs is known from the page alone, so its own lines stand there. */
-function costOf(money: Judged['money']): string[] {
-  if (money === undefined || money.count === 0) return ['The page names no sum.'];
-  const more = money.count - money.said.length;
-  return [
-    ...money.said.map((l) => `The page says of money: “${insideQuotes(one(l))}”`),
-    ...(more > 0 ? [`and ${more} more ${more === 1 ? 'line' : 'lines'} about money. Look at the page.`] : []),
-  ];
 }
 
 const namesOf = (all: readonly string[]): string =>

@@ -273,7 +273,10 @@ export const onRelease =
       if (kind !== 'fill') requireFirst(p, t, e);
       if (kind === 'final') {
         // No mode lets this pass: a tick that covers exactly this record, or the owner's yes to this very press.
-        const isTicked = e.record?.releases.submit === true && e.record.obligation === 'none';
+        const isTicked =
+          e.record?.releases.submit === true &&
+          e.record.obligation === 'none' &&
+          a.target['orders'] === undefined;
         if (!byOwner(a) && !(isTicked && a.authorisedBy?.startsWith('grant:') === true))
           throw new XinuError('approval_mismatch', 'the owner has not said that this form is sent');
       }

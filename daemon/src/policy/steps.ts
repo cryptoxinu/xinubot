@@ -53,6 +53,22 @@ export const hardRules = (c: Case, dataRoot: string): Fired[] =>
 /** Whether an order of the owner brings a sheet for what meets these (R-711). A tool that cannot do it brings none. */
 export const opensOnOrder = (c: Case, rules: readonly Fired[]): boolean =>
   rules.length > 0 && rules.every(opens) && !OTHER_TOOL.has(c.a.tool);
+/**
+ * It is of a form whose whole sheet the owner has signed, with the word of its button and what the page says of money. That
+ * is their order, so no model is asked for one. The press still has a card of its own.
+ */
+export const isOfSignedForm = (r: Reader, { subjects }: Pick<Case, 'subjects'>): boolean =>
+  subjects.some(
+    (s) =>
+      s.kind === 'errand' &&
+      r
+        .prepare(
+          `SELECT 1 FROM grants WHERE state = 'in_force' AND json_extract(subject, '$.kind') = 'errand'
+             AND json_extract(subject, '$.digest') = ?`,
+        )
+        .get([s.digest]) !== undefined,
+  );
+
 /** The hard blocks that stand on the sheet of a stored action. Any other one still blocks it. */
 export const onSheet = ({ rules }: Pick<Decision, 'rules'>): Fired[] => rules.filter((r) => r.step === 1);
 

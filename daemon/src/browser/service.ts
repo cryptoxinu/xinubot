@@ -1161,7 +1161,7 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, to, sends, makesAccount, signal } = o;
+    const { files, to, sends, makesAccount, orders, signal } = o;
     let isLookedAt = false;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
@@ -1169,8 +1169,8 @@ export class Browser implements BrowserService {
       ...(makesAccount === undefined ? {} : { makesAccount }),
       async check(now, page) {
         isLookedAt = true;
-        if (now.class === 'order' || (now.class === 'password_change' && makesAccount !== true))
-          notOwnersAlone(now);
+        const isOrder = now.class === 'order' && orders !== true;
+        if (isOrder || (now.class === 'password_change' && makesAccount !== true)) notOwnersAlone(now);
         await o.check({ class: now.class, form: () => page.formNow(id) });
       },
     };

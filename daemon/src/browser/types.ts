@@ -236,6 +236,8 @@ export interface Press {
    * as it was given, and the button beside it may be pressed.
    */
   makesAccount?: true;
+  /** The owner has allowed this very press on a sheet that says that it orders or pays (R-711). */
+  orders?: true;
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.

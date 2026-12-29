@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import type { MoneyLines } from '../browser/classify.ts';
 import type { BrowserAct } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
 import { LOOKS } from '../engine/reconcile.ts';
@@ -27,7 +28,7 @@ import { type Asked, type Who, begin } from './start.ts';
 import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
-import type { Errand, KeptField, PageMap, PlanLine } from './types.ts';
+import type { Control, Errand, KeptField, PageMap, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
 import { keptOn, requireSamePlace, stateOf, undecided } from './verify.ts';
 import { payloadOf } from './words-of.ts';
@@ -72,9 +73,9 @@ const isWaiting = (e: Errand): boolean => e.state === 'waiting_owner' || e.state
 /** What on this page is for the owner's own hands, whatever its buttons are. */
 function theirs(map: PageMap, keepsLogins: boolean): string | null {
   if (map.wants === 'account' && !keepsLogins) return 'nothing here could keep the password of a new account';
+  if (map.wants === 'card') return 'the page asks for the number of a card, which only the owner types in';
   if (map.wants === 'password') return 'the site wants a password changed, and only the owner does that';
   if (map.wants !== undefined && map.wants !== 'account') return 'the site wants the owner to sign in first';
-  if (map.obligation === 'payment') return 'the page asks for money, so the last press is the owner’s';
   return untold(map);
 }
 
@@ -125,8 +126,8 @@ export class Errands {
     const why = this.#theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
     if (why !== null) return why;
     if (puzzle !== 'none') return 'the page has a check that only the owner can do';
-    const goesOn = controls.some((c) => c.class !== 'order');
-    if (!goesOn && controls.length > 0) return 'the last press here orders or pays, so it is the owner’s';
+    const goesOn = controls.some((c) => c.class !== 'order' || c.orders !== undefined);
+    if (!goesOn && controls.length > 0) return 'the last press here changes a password, so it is the owner’s';
     return null;
   }
   handOver(id: string, why: string): Errand {
@@ -303,17 +304,28 @@ export class Errands {
       return { lines: page, n: (releasesOf(r, errandId).at(-1)?.n ?? 0) + 1 };
     });
     let does = 'Fill in the form';
+    let ordered: { orders: NonNullable<Control['orders']>; money: MoneyLines } | null = null;
     if (op === 'step' || op === 'submit') {
       const { snapshotId, ref } = args as PressArgs;
-      const { label } = controlFor(this.tabs.at(e, snapshotId), ref, op === 'step' ? 'step' : 'final');
+      const look = this.tabs.at(e, snapshotId);
+      const { label, orders } = controlFor(look, ref, op === 'step' ? 'step' : 'final');
       does =
         op === 'step' ? `Go on with “${insideQuotes(label)}”` : `Send the form with “${insideQuotes(label)}”`;
+      if (orders !== undefined) ordered = { orders, money: look.map.money };
     }
-    const target = { ...at, page: e.plan.at, fields: digestsOf(lines) };
+    const target = {
+      ...{ ...at, page: e.plan.at, fields: digestsOf(lines) },
+      ...(ordered === null ? {} : { orders: ordered.orders, money: ordered.money.digest }),
+    };
     const text = lines.map((l) => (l.source.kind === 'file' ? '' : l.value)).join('\n');
     return {
-      ...{ subject: { kind: 'errand', digest }, risks: [], machine: 'host', account: null, target },
-      payload: payloadOf(e, { does, lines: lines.filter((l) => l.value !== '') }),
+      ...{ subject: { kind: 'errand', digest }, machine: 'host', account: null, target },
+      // It is asked for as in the browser itself, whatever was ticked on the sheet (R-711).
+      risks: ordered === null ? [] : [ordered.orders],
+      payload: payloadOf(e, {
+        ...{ does, lines: lines.filter((l) => l.value !== '') },
+        ...(ordered === null ? {} : { costs: ordered.money }),
+      }),
       // The owner has signed these very lines for this very site.
       typed: { origin: e.origin, text, planned: true },
       intentId: op === 'submit' ? `errand:${e.id}:final` : `errand:${e.id}:${n}`,
