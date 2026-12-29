@@ -147,8 +147,10 @@ test('private.sign_in: a login that only one talk may show is typed for no other
     tellOfMany(tx, item, x.d.host.clock.now());
   });
   assert.deepEqual(
-    x.d.rows("SELECT thread_id FROM cards WHERE json_extract(body, '$.code') = 'vault_many_uses'"),
-    [{ thread_id: own }],
+    x.d
+      .rows("SELECT thread_id FROM cards WHERE json_extract(body, '$.code') = 'vault_many_uses'")
+      .map((r) => r['thread_id']),
+    [own],
   );
 });
 
