@@ -82,6 +82,7 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
   },
   'what the bot noticed by itself (L91b, its own rows in the list of L12)': {
+    apple_lists: 'snapshot pending',
     finds: 'title why quote fields evidence prepared',
   },
   'the systems of a bot (L41a, their own rows in the list of L12)': {

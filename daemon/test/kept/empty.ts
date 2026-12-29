@@ -30,6 +30,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
   learn_findings: PASSING,
+  apple_lists: 'only after a Mac shares selected lists',
   finds: 'only once something was noticed in a mailbox or a calendar, which no kept installation has',
   find_history: 'what became of what was noticed',
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',

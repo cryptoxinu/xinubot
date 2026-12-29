@@ -152,6 +152,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.
+  'POST /today/device': 'refused',
   'POST /notes/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',

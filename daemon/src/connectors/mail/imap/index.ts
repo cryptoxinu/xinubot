@@ -505,7 +505,14 @@ export class Imap implements MailBackend {
   #wholeOf(head: Head, f: Fetched, body: Body): Whole {
     // Nobody vouches for a signature here, so there is never a safe way to leave one (R-632).
     const list = listOf(linesOf(bytesIn(f, /^body\[header/)), head, () => undefined);
-    return { ...head, body, attachments: attachedIn(f, html), ...(list === null ? {} : { list }) };
+    const internetId = head.sent ? linkedBy(linesOf(bytesIn(f, /^body\[header/))).id : null;
+    return {
+      ...head,
+      ...(internetId ? { internetId } : {}),
+      body,
+      attachments: attachedIn(f, html),
+      ...(list === null ? {} : { list }),
+    };
   }
   /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */
   async #one(

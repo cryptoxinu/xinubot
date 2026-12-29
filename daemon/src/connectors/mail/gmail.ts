@@ -240,9 +240,12 @@ export class Gmail implements MailBackend {
     const html = await textOf('text/html');
     const body: Body = { html, text: html === null ? await textOf('text/plain') : null, cut };
     const head = headOf(m);
-    const list = listOf(linesIn(objectIn(m, 'payload')), head, saidByGoogle);
+    const lines = linesIn(objectIn(m, 'payload'));
+    const list = listOf(lines, head, saidByGoogle);
+    const internetId = head.sent ? linkedBy(lines).id : null;
     return {
       ...head,
+      ...(internetId ? { internetId } : {}),
       body: { ...body, cut },
       ...(list === null ? {} : { list }),
       attachments: parts.filter((p) => !texts.includes(p)).flatMap((p) => listed(p, html)),

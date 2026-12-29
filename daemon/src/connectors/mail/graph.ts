@@ -77,7 +77,7 @@ const HEAD = [
 ];
 const HEADS = HEAD.join(',');
 /** With the lines that the receiving server wrote, by which a sender is proved. */
-const WHOLE = [...HEAD, 'body', 'internetMessageHeaders', 'webLink'].join(',');
+const WHOLE = [...HEAD, 'internetMessageId', 'body', 'internetMessageHeaders', 'webLink'].join(',');
 /** Folders that Microsoft has in every mailbox, whatever they are called there. */
 const FOLDERS = ['sentitems', 'deleteditems', 'junkemail', 'drafts'] as const;
 type Folders = Readonly<Record<(typeof FOLDERS)[number], string>>;
@@ -276,7 +276,9 @@ export class Graph implements MailBackend {
     const has = head.hasAttachment || /\bcid:/i.test(content);
     const link = textIn(m, 'webLink');
     const list = listOf(linesIn(m), head, saidByMicrosoft);
+    const internetId = head.sent ? (linkedBy(sentLinesIn(m)).id ?? linkedBy(linesIn(m)).id) : null;
     return {
+      ...(internetId ? { internetId } : {}),
       ...{ ...head, ...(link === '' ? {} : { link }) },
       body: { html: isPage ? content : null, text: isPage ? null : content, cut: false },
       attachments: has ? await this.#attachments(c, head.id) : [],

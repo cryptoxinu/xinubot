@@ -101,7 +101,7 @@ export class ReminderActs implements ReminderWords {
   /** As the scheduler takes it, or null for what it cannot keep. */
   wanted(said: Of<'form'>, space: string): NewReminder | null {
     const { form, readAs, alarm } = said;
-    if ('place' in form.when) return null;
+    if ('place' in form.when) return { space, text: form.text, when: {}, wait: form.when };
     const { nag } = form;
     return {
       ...{ space, text: form.text, when: form.when },
