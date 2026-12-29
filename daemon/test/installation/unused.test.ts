@@ -13,7 +13,7 @@ import {
   openIn,
   putOpen,
 } from '../../src/installation/unused.ts';
-import { type TempStore, tempStore } from '../support/temp-store.ts';
+import { type TempStore, tempStore, typed } from '../support/temp-store.ts';
 
 const isMarked = (s: TempStore): boolean => s.store.readTx(isNeverUsed);
 const mark = (s: TempStore): void => s.store.tx((t) => putMeta(t, NEVER_USED, '1', 0));
@@ -93,15 +93,10 @@ test('put_back.unused: a message of the person counts whatever the mark says, an
   assert.ok(!isMarked(s) && s.store.readTx(openIn) === null, 'a restored one is no new one');
 
   mark(s);
-  const thread = s.thread();
+  const threadId = s.thread();
   assert.ok(isMarked(s));
   s.store.tx((tx) =>
-    tx
-      .prepare(
-        `INSERT INTO messages (id, thread_id, role, source, blocks, origin, created_at)
-         VALUES (?, ?, 'owner', 'owner', '[]', 'owner', ?)`,
-      )
-      .run([s.newId('msg'), thread, now]),
+    tx.acceptOwnerMessage({ deviceId: s.newId('dev'), clientOpId: 'op-1', threadId, blocks: typed('hi') }),
   );
   assert.ok(!isMarked(s));
 });

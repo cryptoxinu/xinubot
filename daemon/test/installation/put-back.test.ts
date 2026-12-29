@@ -248,12 +248,13 @@ test('restore.staging: a copy of a newer version is told before anything large i
 
 test('restore.staging: backups go on while a copy comes, and a place under another key is told with the manifest', async (t) => {
   const c = await takenAlong(t);
-  const { d, disk, backsUp } = await newBot(t);
+  const bot = await newBot(t);
+  const { d, disk } = bot;
   await openCopy(d.phone, c);
   await sendFile(d.phone, c, FORMAT);
   await handKey(d.phone, c.key);
   const own = await deriveBundle(randomBytes(32));
-  await backsUp(own);
+  await bot.backsUp(own);
   assert.equal(d.host.port('backupService').state(), 'ok', 'a copy that is on its way stops no backup');
   const was = bytesIn(disk);
   assert.ok(Object.keys(was).length > 3);

@@ -37,6 +37,7 @@ import {
 } from './known.ts';
 import type { Reason } from './manifest.ts';
 import { type NotYet, mayConnectIn } from './may-connect.ts';
+import type { KeyBundle } from './recovery-key.ts';
 import { RENEW_MS, STALE_MS } from './retention.ts';
 import type { BackupRunner, Beside, Check, FilesHere, RunResult, Trial } from './service.ts';
 import { dayInWords } from './whereabouts.ts';

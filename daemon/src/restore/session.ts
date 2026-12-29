@@ -140,9 +140,9 @@ export function filesIn(root: string): { name: string; size: number }[] {
   if (!existsSync(root)) return [];
   return readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
-    .map((e) => join(e.parentPath, e.name))
-    .map((path) => ({ name: relative(root, path), size: statSync(path).size }))
-    .filter((f) => f.isStoredName(f.name));
+    .map((e) => relative(root, join(e.parentPath, e.name)))
+    .filter(isStoredName)
+    .map((name) => ({ name, size: statSync(join(root, name)).size }));
 }
 
 /** By renaming, and on the disk when it returns. */
