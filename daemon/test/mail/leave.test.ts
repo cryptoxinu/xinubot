@@ -6,6 +6,7 @@ import { MANIFESTS, readManifests } from '../../src/access/manifest.ts';
 import { type HeaderLine, saidByGoogle, saidByMicrosoft } from '../../src/connectors/mail/headers.ts';
 import { listOf } from '../../src/connectors/mail/leave.ts';
 import type { Proof } from '../../src/connectors/mail/types.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import { standing } from '../../src/tools/outcome.ts';
@@ -18,6 +19,7 @@ import type { MailProvider } from '../support/fake-mail/index.ts';
 import type { Behaviour } from '../support/fixture-web.ts';
 import { turnOn, wireAccess } from '../support/full-access.ts';
 import { type MailTest, factsOf, mailStart, textOf } from '../support/mail-start.ts';
+import { inTime } from '../support/mcp-start.ts';
 
 const KEY = 'kept-between-the-list-and-the-owner';
 const WAY = `https://news.example.com/leave?u=${KEY}`;
@@ -533,13 +535,21 @@ both('leave.receipt: a restart remembers the request without claiming removal', 
   const w = await x.atWork();
   const c = await leave(x, w, id, put(x, p));
   const action = actionOf(x, c);
-  const kill = x.killAt('after_receipt_commit');
-  const interrupted = says(x, w, c).catch((error: unknown) => {
-    if (!kill.happened()) throw error;
+  x.decide(action.id, 'once');
+  // Throwing here would retry the receipt forever. Freeze the old process and advance time only to the commit.
+  const committed = Promise.withResolvers<void>();
+  watchFaults((point) => {
+    if (point !== 'after_receipt_commit') return;
+    committed.resolve();
+    return new Promise<void>(() => undefined);
   });
-  await Promise.race([interrupted, until('receipt committed', kill.happened)]);
-  await kill.restarted();
-  await x.f.host?.need('mail');
+  try {
+    const end = await inTime(x, Promise.race([committed.promise, x.beginOn(w, c, 'decision')]));
+    assert.equal(end, undefined);
+  } finally {
+    watchFaults(null);
+  }
+  await x.restart();
   await x.clock.advance(10 * 60_000);
   const recovered = x.action(action.id);
   assert.equal(recovered.state, 'confirmed');

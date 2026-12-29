@@ -40,6 +40,8 @@ export interface MailTest extends ConnectionsTest {
   alone(op: string, args: JsonObject): Promise<Called>;
   /** What a call that waited gives, once what it waited for is there, or its time is over. */
   goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
+  /** Only begins that, and no time goes on. */
+  beginOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
 }
 
 /** The facts of a result, which stand in its first text. */
@@ -119,10 +121,12 @@ export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } 
       await w.end();
       return called;
     },
-    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
+    goOn: (w: { ctx: RunContext }, called: Called, by?: 'answer' | 'expired' | 'decision') =>
+      inTime(c, x.beginOn(w, called, by)),
+    async beginOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
-      const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));
+      const all = await got.executor.resume({ ...w.ctx, resumed: { ref, by } });
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );
