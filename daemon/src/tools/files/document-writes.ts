@@ -3,11 +3,13 @@ import { type DocumentEditor, type EditAsk, type Plan, reachesOut, textsIn } fro
 import type { NewCell, NewFile } from '../../documents/make/spec.ts';
 import type { OnlineChange } from '../../documents/online/asks.ts';
 import type { DocSource } from '../../documents/reader.ts';
+import { takesAway } from '../../documents/takes-away.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { folderSubjects } from './files-write.ts';
+import type { Seen } from './kept.ts';
 import { addressesIn, cut, inLines, listed, onCard } from './card-words.ts';
-import { type FileParts, bytes, facts, provably } from './parts.ts';
+import { type FileParts, bytes, facts, isUnopened, provably } from './parts.ts';
 
 /** One operation of a tool that changes a document or makes one. */
 export interface WriteOperation {
@@ -18,7 +20,9 @@ export interface WriteOperation {
 
 export function effectOf(editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Effect {
   try {
-    return editor.isOutside(ask, ctx) ? 'external_effect' : 'internal_write';
+    return editor.isOutside(ask, ctx) || editor.isSignedUnasked(ask, ctx)
+      ? 'external_effect'
+      : 'internal_write';
   } catch {
     return 'external_effect'; // the facts say what is wrong with it, and nobody is asked
   }
@@ -30,8 +34,10 @@ export async function writeFacts(
   ctx: ToolContext,
 ): Promise<ActionFacts> {
   const plan = await p.editor.plan(ask, ctx);
-  const { at, old, tag, isPlain, keeps, starts } = plan;
-  const isKept = keeps && at.folderId !== undefined;
+  const { at, old, tag, keeps, starts } = plan;
+  const isUnasked = p.editor.isSignedUnasked(ask, ctx);
+  const isPlain = plan.isPlain && !isUnasked;
+  const isKept = keeps && at.inWorkspace === undefined && !isUnasked;
   const folder = p.files.folders.list(ctx.space).find((f) => f.id === at.folderId);
   const target: JsonObject = {
     ...{ path: at.real, folderId: at.folderId ?? '' },
@@ -42,8 +48,11 @@ export async function writeFacts(
     ...{ risks: [], account: null, machine: 'host', target, subject: folderSubjects(target)[0] ?? null },
     payload: bytes(wordsOf(plan, ask, keeps)),
     // A file that hands its values on or loads something reaches more than the owner as soon as somebody opens it.
-    ...(at.folderId === undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
+    ...(at.inWorkspace !== undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
+    ...(isUnopened(at) ? { asksEachTime: true as const } : {}),
     ...(isKept ? { keepsEarlier: true } : {}),
+    // In the workspace, and in a new file beside the old one, nothing of the owner goes.
+    deletes: plan.kind === 'in_place' && at.folderId !== undefined && takesAway(ask, plan.lines),
     ...(isPlain ? { plain: true } : {}),
     ...(starts === undefined ? {} : { starts }),
   };
@@ -63,13 +72,14 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
   const first = [
     `${undoes === undefined ? head : 'Put back the version before the edit'}: ${at.real}`,
     ...(why === undefined ? [] : [`It is not changed in its place: ${why}.`]),
-    ...(keeps ? [] : ['There is no room to keep a version for Undo.']),
+    ...(keeps || kind !== 'in_place' ? [] : ['There is no room to keep a version for Undo.']),
   ];
   const what = [
     ...(lines.length === 0 ? [] : ['']),
     ...inLines(lines, count),
     ...(ask.op === 'make' ? ['', ...contentOf(ask.file)] : []),
     ...(ask.op === 'pages' ? pagesOf(ask) : []),
+    ...('signs' in ask && ask.signs === true ? ['', 'It signs this for you.'] : []),
     ...(ask.op === 'given' ? ask.says : []),
   ];
   const warnings = [
@@ -123,9 +133,13 @@ type Content = ToolResult['content'];
 const PNG = 'image/png';
 const notShown = (n: number): string =>
   `The file is written. ${n === 1 ? 'A picture' : `${n} pictures`} of what is unclear in it could not be kept, so tell the owner the place in words.`;
+/** What stands nowhere any more is not all there, and what nobody could read is looked up. */
+const OPEN: Readonly<Record<Seen, JsonObject>> = {
+  ...{ written: {}, crossed: { part: true }, unseen: { unseen: true } },
+};
 export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Promise<ToolResult> =>
   provably(ctx, async () => {
-    const { answer, path, tag, labels, origin, isSeen, pictures } = await editor.run(ask, ctx);
+    const { answer, path, tag, labels, origin, seen, pictures } = await editor.run(ask, ctx);
     const shown: Content = [];
     for (const png of pictures) {
       // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
@@ -147,8 +161,8 @@ export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext
     return {
       ...{ origin, labels, content: [...facts(whole), ...shown] },
       receipt: {
-        ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
-        ref: { path, sha256: tag },
+        ...{ level: seen === 'written' ? 'read_back' : 'submitted', at: ctx.clock.now() },
+        ref: { path, sha256: tag, ...OPEN[seen] },
       },
     };
   });

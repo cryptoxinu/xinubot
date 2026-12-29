@@ -733,6 +733,21 @@ private let route = "/threads/\(thread)/messages"
 
   // MARK: One look for several signatures
 
+  /// Even in an open app, confirming the home network asks at the tap (R-464).
+  @Test func cancellingTheHomeNetworkSignatureLeavesItUnconfirmed() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    let home = OwnerHouseNetwork(
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", mark: "one", at: 5)
+    await #expect(throws: WorkspaceError.notSigned) {
+      try await workspace.submit(.houseNetwork(home), reason: "This is my home")
+    }
+    #expect(faces(device) == ["Open Xinu Bot", "This is my home"])
+    #expect(await daemon.seen.allSatisfy { $0.path != "/house/network" })
+    await workspace.close()
+  }
+
   @Test(arguments: [true, false]) func aSheetTakesTheLookThatOpenedTheApp(lasts: Bool) async throws
   {
     let device = try await phone()

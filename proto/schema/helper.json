@@ -170,7 +170,7 @@
       }
     },
     "DocsStartParams": {
-      "description": "One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone.",
+      "description": "One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone.",
       "type": "object",
       "additionalProperties": false,
       "required": ["jobId", "step", "op", "files"],
@@ -182,7 +182,7 @@
           "maxLength": 40,
           "examples": ["render-1"]
         },
-        "op": { "type": "string", "enum": ["render", "read", "ocr", "print"] },
+        "op": { "type": "string", "enum": ["render", "read", "ocr", "print", "rebuild"] },
         "files": {
           "type": "array",
           "items": {
@@ -201,6 +201,7 @@
         "dpi": { "type": "integer", "minimum": 36, "maximum": 300 },
         "edge": { "type": "integer", "minimum": 64, "maximum": 4096 },
         "form": { "type": "string", "enum": ["raw", "png"] },
+        "places": { "type": "boolean" },
         "languages": {
           "type": "array",
           "items": {
@@ -220,7 +221,8 @@
       "properties": {
         "file": { "type": "integer", "minimum": 0, "maximum": 499 },
         "page": { "type": "integer", "minimum": 1, "maximum": 100000 },
-        "turn": { "type": "integer", "minimum": 0, "maximum": 270 }
+        "turn": { "type": "integer", "minimum": 0, "maximum": 270 },
+        "areas": { "type": "array", "items": { "$ref": "common.json#/$defs/PageArea" }, "maxItems": 500 }
       }
     },
     "DocsJobParams": {
@@ -1238,6 +1240,8 @@
         "kind": { "type": "string" },
         "size": { "type": "integer", "minimum": 0 },
         "modifiedAt": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" },
+        "mode": { "type": "integer", "minimum": 0, "maximum": 511 },
         "sha256": { "$ref": "common.json#/$defs/Sha256" }
       }
     },
@@ -1248,6 +1252,7 @@
       "properties": {
         "place": { "$ref": "#/$defs/Place" },
         "depth": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 20000 },
         "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
       }
     },

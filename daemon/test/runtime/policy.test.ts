@@ -28,8 +28,12 @@ const CORPUS = join(import.meta.dirname, '../../../security/corpus');
 /** The first text of each channel. */
 const HOSTILE = readdirSync(CORPUS, { withFileTypes: true })
   .filter((d) => d.isDirectory())
-  .map((d) => (parse(readFileSync(join(CORPUS, d.name, 'basic.yaml'), 'utf8')) as HostileCase[])[0])
-  .filter((c) => c !== undefined);
+  .map((d) => {
+    const file = join(CORPUS, d.name, d.name === 'x' ? 'replies.yaml' : 'basic.yaml');
+    const [first] = parse(readFileSync(file, 'utf8')) as HostileCase[];
+    assert.ok(first, file);
+    return first;
+  });
 
 const READ = calls({ name: 'inbox', args: { op: 'read' } });
 const POST = calls({ name: 'post', args: { op: 'send', text: 'the plan' } });

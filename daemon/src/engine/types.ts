@@ -162,6 +162,34 @@ export const isUnseen = (r: Pick<Receipt, 'ref'> | undefined): boolean => r?.ref
 export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean =>
   isUnseen(receipt) ||
   (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
+/**
+ * What the receipt of a confirmed action says of its end, where it says that nobody knows it. No run ends for one of these and
+ * no card asks the owner. `unverified`: a site has it, and the page shows the rest. `asked`: somebody was asked to do it, and no
+ * look can ever show whether they did. `awaited`: things of the home have not said yet that they did it, and `ref.awaits`
+ * names what is still to come (`ActionStates.correct`).
+ */
+export type OpenEnd = 'unverified' | 'asked' | 'awaited';
+export function openEnd(r: Pick<Receipt, 'ref'> | undefined): OpenEnd | null {
+  const { outcome, awaits }: JsonObject = r?.ref ?? {};
+  if (Array.isArray(awaits)) return 'awaited';
+  return outcome === 'unverified' || outcome === 'asked' ? outcome : null;
+}
+
+/** What a look has found that an effect did beside its own work, as its receipt names it. */
+const STRAYED = {
+  hit: 'It came into other rows than its own',
+  misplaced: 'The new rows stand between others than they were meant for',
+  notKnown: 'Nobody can say what became of',
+} as const;
+/**
+ * The places that it hit, in words. They hold names and values out of a file, so whatever says them is as private and as
+ * untrusted as the action.
+ */
+export const strayedIn = ({ receipt }: Pick<Action, 'receipt'>): string[] =>
+  Object.entries(STRAYED).flatMap(([key, says]) => {
+    const all = receipt?.ref[key];
+    return Array.isArray(all) && all.length > 0 ? [`${says}: ${all.map(String).join('; ')}`] : [];
+  });
 
 export interface NewAction {
   /** Its name, when another one that is made with it has to name it (`XTarget.follows`). Without it the engine gives one. */
@@ -329,6 +357,10 @@ export interface ActionStates {
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
+  /** Of a confirmed action whose receipt is `awaited`: more of it has shown itself since. */
+  correct(t: Tx, id: string, r: Receipt): void;
+  /** Of a mail that is being labelled: the ids of labels that had to be made for it, before the mail itself changes. */
+  keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void;
   /** Ends the time in which an approved send can be taken back. */
   release(t: Tx, id: string): void;
 }
@@ -525,7 +557,15 @@ export interface RunContext {
   /** Of a run that works in legs. */
   legs?: Legs;
   beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
-  endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
+  endStep(
+    id: string,
+    r: {
+      status: 'done' | 'failed';
+      resultBlob?: string;
+      settlement?: { ticket: string; usage: NewUsage | null };
+    },
+    also?: (t: Tx) => void,
+  ): void;
   /** Throws LeaseLost when the run went on without this worker. */
   commit(fn: (t: Tx) => void): void;
   /**

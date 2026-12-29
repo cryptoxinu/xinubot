@@ -49,6 +49,8 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
   'full_access.asks.rows':
     'Rows go from this sheet or change places in it, and you see which ones each time.',
+  'full_access.asks.brought': 'This runs something that came from outside. You see what stands in it.',
+  'full_access.asks.place': 'You have opened no folder there for writing, so your yes opens this one place.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
@@ -98,7 +100,7 @@ function serverIn(r: Reader, ref: string): string | null {
   return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
-function toolIn(r: Reader, tool: string): string {
+export function toolIn(r: Reader, tool: string): string {
   const server = mcpServer(tool) === null ? null : serverIn(r, tool);
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
@@ -110,6 +112,7 @@ function toolIn(r: Reader, tool: string): string {
 const OF_ITSELF = new Set([
   ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
   'picture.unasked',
+  'full_access.asks.brought',
 ]);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
@@ -204,7 +207,10 @@ function ofRule(r: Reader, ruleId: string): string {
     ? 'You gave a rule for this work that asks first.'
     : 'sentence' in said
       ? `For ${quoted(said.work)}: ${said.sentence}.`
-      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+      : [
+          `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+          ...(said.unsure === undefined ? [] : [said.unsure]),
+        ].join(' ');
 }
 
 /** What does not even ask. */

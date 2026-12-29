@@ -9,6 +9,7 @@ import {
   mayHear,
   markPriorRuns,
 } from '../engine/automation-visibility.ts';
+import { originOf } from '../engine/origin.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -45,7 +46,16 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isOwnersJob, isStrangers, isWanted, takesTap } from './right.ts';
-import { type Lack, type OffersRefused, findJob, gateOf, jobOf, timesOf, triggerOf } from './registries.ts';
+import {
+  type Lack,
+  type OffersRefused,
+  causeOf,
+  findJob,
+  gateOf,
+  jobOf,
+  timesOf,
+  triggerOf,
+} from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
@@ -121,6 +131,13 @@ export type ShowsTalk = (threadId: string) => boolean;
  */
 export type OnAutomationEnded = (t: Tx, id: AutomationId, reason: 'removed' | 'bot_edit') => void;
 
+export interface OwnRoutine {
+  bot: string;
+  slug: string;
+  name: string;
+  threadId: string | null;
+  choice: Pick<Automation, 'model' | 'models' | 'budget' | 'delivery'>;
+}
 export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
   install(t: Tx, id: AutomationId, version: number, why: Authority): void;
@@ -131,8 +148,22 @@ export interface Automations {
   withdraw(t: Tx, proposalId: string): void;
   /** Register a listener for an automation that goes or is re-made under its slug without the owner's word (A2). */
   onEnded(fn: OnAutomationEnded): void;
+  /** Throws, with the field that is wrong, for one that could not be put in force now. */
+  check(r: Reader, a: Automation, from: Asked): void;
+  /**
+   * In the transaction in which the owner has signed what it stands on: code puts it in force under that mandate, and there
+   * is no sheet of its own. What stood there under its name before goes.
+   */
+  begin(t: Tx, a: Automation, from: Asked, under: { mandateId: string; grantId: string }): void;
+  /** It starts nothing any more, and whatever waits is over. */
+  end(t: Tx, id: AutomationId): void;
   /** The version that waits for the owner, if `shows` its talk, or else the one in force. */
   latest(r: Reader, id: AutomationId, shows: ShowsTalk): { a: Automation; version: number } | null;
+  /**
+   * The routines that the owner can let use a plan by themselves (R-718): in force, asking a model, and the owner's own
+   * work, which one that somebody else's mail or call begins is not. Only those whose talks `shows` lets through.
+   */
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[];
   /** The owner changes one thing of that version. */
   edit(
     t: Tx,
@@ -216,6 +247,17 @@ export class Versions implements Automations, AutomationDigests {
     this.#proposals = o.proposals;
     this.#holds = o.holds;
     this.#tools = o.tools;
+  }
+
+  ownOnes(r: Reader, shows: ShowsTalk): OwnRoutine[] {
+    return automationsWhere(r, 'TRUE').flatMap((s) => {
+      const { bot, slug } = s;
+      if (![s.threadId, s.originThread].every((x) => x === null || shows(x))) return [];
+      const a = inForce(this.#p, r, { bot, slug });
+      if (a === null || isOurs(a) || originOf(causeOf(a.trigger)) !== 'owner') return [];
+      const asks = a.prompt !== undefined || a.budget.perDayMicro > 0;
+      return asks ? [{ bot, slug, name: a.name, threadId: s.threadId, choice: a }] : [];
+    });
   }
 
   onEnded(fn: OnAutomationEnded): void {
@@ -779,6 +821,15 @@ export class Versions implements Automations, AutomationDigests {
     this.#requireOwnText(t, id, a, p.id);
     this.put(t, a, from, why, { version, proposalId: p.id });
     this.#proposals().lapse(t, p.id);
+  }
+
+  begin(t: Tx, a: Automation, from: Asked, under: { mandateId: string; grantId: string }): void {
+    this.check(t, a, from);
+    for (const old of this.#waiting(t, { bot: from.bot, slug: a.slug })) this.#proposals().lapse(t, old.id);
+    this.put(t, a, from, { by: 'mandate', ...under }, { turnsOn: true });
+  }
+  end(t: Tx, id: AutomationId): void {
+    if (findAutomation(t, id) !== null) this.disable(t, id, 'over');
   }
 
   /** Starts the version in force again, with a new answer to why it may run. */

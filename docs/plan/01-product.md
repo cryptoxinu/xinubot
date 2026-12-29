@@ -914,7 +914,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 30 | Built-in document editor | Skip | Ordinary files are enough | Files in a workspace |
 | 31 | Library of skills, notes and files | Should | Helps browsing once content grows | A view over the home folder and blobs |
 | 32 | Tasks with status | Must | Long work must be visible from the phone | `tasks`, runs, `progress` card |
-| 33 | Owned outcomes with success criteria | Later | Trackers and automations come first | A tracker plus an automation |
+| 33 | Owned outcomes with success criteria | Should | "20 books this year" is a sentence, and what it needs is counted already | An aim with a number on a tracker: one card, and a word when it falls behind or is reached (R-653) |
 | 34 | Inbox of things that need the owner | Must | One place to act | Inbox |
 | 35 | Search and command palette | Should | Bots can search from day one; app search follows | `session_search`, full-text index |
 | 36 | Separate chat window | Must | A thread or the inbox opens in a window of its own in the Mac app | L35b |

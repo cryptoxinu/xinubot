@@ -101,6 +101,10 @@ export interface CloudFiles {
     f: NamedFile,
     signal?: AbortSignal,
   ): Promise<{ account: CloudAccount & { label: string }; file: CloudFile }>;
+  /** The suite of an account, also while it is signed out: whose service it is at. Null: there is no such account any more. */
+  suiteOf(accountId: string): string | null;
+  /** The other accounts of its space at this suite. One of them may open what this one cannot open now. */
+  others(a: CloudAccount, suite: string | null): CloudAccount[];
   /** What is in it at one moment, for a reader of ours. `file`: as `locate` or `meta` has just told it. */
   read(a: CloudAccount, file: CloudFile, o: { runId?: string; signal?: AbortSignal }): Promise<Content>;
   /** Does this work, and says of each request in it that waits for its turn until when, and with null that it goes on. */
@@ -271,7 +275,10 @@ const folded = (text: string): string =>
     .replaceAll(/\p{Mn}+/gu, '')
     .toLowerCase();
 
-/** What changes with what is in the file. The number of one that exists at the service alone counts every look at it. */
+/**
+ * What changes with what is in the file: the version that its service names. Only where it names none the time of the last
+ * change stands for it, which a program can set and two changes can share.
+ */
 export const stateIn = (f: CloudFile): string =>
   // One of which its service names no version has at least the time of its last change.
   f.version === '' || (f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.'))

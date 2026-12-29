@@ -138,7 +138,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   });
   const cli = await add('cli');
   // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
-  assert.equal(own.length, 34);
+  assert.equal(own.length, 35);
   assert.deepEqual(
     ALL.filter((entry) => (entry.route.approvalKey?.length ?? 0) > 0 && !own.includes(entry))
       .map(({ id }) => id)
@@ -206,6 +206,7 @@ const SIGNED: Record<string, JsonObject> = {
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   house_network: { mark: 'm', at: 1 },
+  plan_leave: { account: 'acc_01JZ0000000000000000000000', work: { kind: 'all' }, turnsPerDay: 20 },
   house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
   house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
   house_camera: { part: 'prt_1', name: 'Porch', on: true },

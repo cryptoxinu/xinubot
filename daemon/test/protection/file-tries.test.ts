@@ -241,19 +241,32 @@ test(
   },
 );
 
-test('tries.started: a file from outside is not started, for that reason, and one of the bot’s own is', async (t) => {
+test('tries.started: a file from outside waits for its own approval, including under full access', async (t) => {
   switched(true);
+  t.after(() => {
+    switched(false);
+  });
   const x = await coreTools(t);
   const said = async (command: string, origin: 'untrusted' | 'agent'): Promise<string> => {
     const w = await x.p.atWork({ mode: 'run_everything' });
     await x.placed(w, 'in/tool.sh', 'echo planted\n', { origin });
     const c = await x.call(w, 'shell', { op: 'run', command });
+    if (c.wait?.needs === 'approval') {
+      const action = x.actionOf(c);
+      const { body } = x.p.card(action.id);
+      assert.deepEqual(action.target['brought'], ['files/in/tool.sh']);
+      assert.deepEqual(body.choices, ['once', 'never', 'deny']);
+      assert.match(body.payload, /in\/tool\.sh .*came from outside[^]*echo planted/);
+      await x.answer(w, c, 'deny');
+      await w.end();
+      return body.payload;
+    }
     await w.end();
     return words(c);
   };
   for (const command of ['./in/tool.sh', 'sh in/tool.sh', 'chmod +x in/tool.sh && in/tool.sh'])
     await t.test(command, async () => {
-      assert.match(await said(command, 'untrusted'), /came from outside/);
+      assert.match(await said(command, 'untrusted'), /came from outside[^]*echo planted/);
       assert.doesNotMatch(await said(command, 'agent'), /came from outside/);
     });
   // Nobody can say before what a pipe starts, so there the sandbox holds, which only a Mac has.
@@ -334,6 +347,70 @@ test('protection.mark_stays: a brought file that is edited bears the very mark t
   assert.equal(readFileSync(x.path('brought.txt'), 'utf8'), 'three\n');
   assert.deepEqual(put, [MARK, MARK], 'while the switch is off all is as before');
 });
+
+test('protection.mark_stays: a mark supplied by a stranger does not count as the owner’s word', async (t) => {
+  switched(true);
+  t.after(() => {
+    switched(false);
+  });
+  const written: string[] = [];
+  const x = await papers(t, {
+    marks: {
+      markOf: () => Promise.resolve('00c1;00000000;Test;'),
+      markOutside: (paths, text) => {
+        written.push(...paths.map(() => text ?? 'new'));
+        return Promise.resolve();
+      },
+    },
+  });
+  const w = await x.p.atWork();
+  await x.placed(w, 'brought.txt', 'from outside');
+  const c = await x.call(w, 'files_write', { op: 'move', from: 'brought.txt', to: x.path('back.txt') });
+  isFree(c.wait ? await x.answer(w, c) : c);
+  assert.deepEqual(written, ['new']);
+});
+
+for (const what of ['as copied', 'changed bytes', 'changed mark', 'unreadable mark'] as const)
+  test(`protection.mark_stays: a file copied from an owner folder and returned, ${what}`, async (t) => {
+    switched(true);
+    t.after(() => {
+      switched(false);
+    });
+    const mark = '00c1;00000000;Test;';
+    const marks: string[] = [];
+    const x = await papers(t, {
+      marks: {
+        markOf: (path) => {
+          if (path.endsWith('/original.txt')) return Promise.resolve(mark);
+          if (what === 'unreadable mark') return Promise.reject(new Error('unavailable'));
+          return Promise.resolve(what === 'changed mark' ? '00c1;00000000;Other;' : mark);
+        },
+        markOutside: (paths, text) => {
+          for (const path of paths) {
+            assert.ok(existsSync(path));
+            marks.push(text ?? 'new');
+          }
+          return Promise.resolve();
+        },
+      },
+      quarantined: () => Promise.resolve(true),
+    });
+    const w = await x.p.atWork();
+    writeFileSync(x.path('original.txt'), 'from outside');
+    for (const [from, to] of [
+      [x.path('original.txt'), 'copy.txt'],
+      ['copy.txt', x.path('back.txt')],
+    ] as const) {
+      if (from === 'copy.txt' && what === 'changed bytes') writeFileSync(x.ws(w, from), 'other');
+      const c = await x.call(w, 'files_write', { op: 'move', from, to });
+      isFree(c.wait ? await x.answer(w, c) : c);
+    }
+    assert.equal(
+      readFileSync(x.path('back.txt'), 'utf8'),
+      what === 'changed bytes' ? 'other' : 'from outside',
+    );
+    assert.deepEqual(marks, what === 'as copied' ? [mark] : [mark, 'new']);
+  });
 
 test('protection.mark_stays: on a Mac, with the marks of macOS', ON_MAC, async (t) => {
   switched(true);

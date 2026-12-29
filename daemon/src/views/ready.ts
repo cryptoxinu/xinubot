@@ -1,4 +1,4 @@
-import type { Json, JsonObject, View } from '@xinu/proto';
+import type { Json, JsonObject, Labels, View } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { Registry } from '../registry.ts';
 import type { EventRow, Tx } from '../store/index.ts';
@@ -25,6 +25,8 @@ export interface Composed {
   view: JsonObject;
   /** Words for the bot when there is nothing to show yet. */
   none?: string;
+  /** Of what it read itself. Sources of the view bring their own labels. */
+  labels?: Labels;
   /** Of when its data are, where that is earlier than now. */
   asOf?: number;
   /** The steps that a tap on it may start (L41). Without them no action with a step is shown. */

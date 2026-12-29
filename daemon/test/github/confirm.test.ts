@@ -167,8 +167,12 @@ test('github.event: a run on the default branch that a stranger can cause does n
       );
       assert.deepEqual(await of(isEveryones, { event }), [check], event);
     }
-  for (const event of ['push', 'schedule', 'merge_group', 'workflow_dispatch'])
+  for (const event of ['push', 'schedule', 'merge_group', 'workflow_dispatch', 'repository_dispatch'])
     assert.deepEqual(await of(false, { ...stranger, event }), [check], event);
+  // A release runs on its tag, so one of a colleague is told where the checks of everybody were signed.
+  const release = { ...stranger, event: 'release', head_branch: 'v1.4.0' };
+  assert.deepEqual(await of(false, release), []);
+  assert.deepEqual(await of(true, release), [check]);
   // A branch of the repository can only be offered from inside, but its name says nothing about the default branch.
   assert.deepEqual(await of(false, { ...stranger, event: 'pull_request' }), []);
   assert.deepEqual(await of(true, { ...stranger, event: 'pull_request' }), [check]);

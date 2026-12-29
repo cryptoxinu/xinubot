@@ -550,8 +550,8 @@ This is the feature the owner cares about most, so it is a system and not a prom
   background model reads the owner's own words and returns what will matter after today: facts, people, plans,
   decisions, promises, tastes and corrections. Code keeps each one whose value stands word for word in what the owner
   typed or spoke: a row at once, with no card and no question, shown as a small "Noted" that one tap undoes. A known
-  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. The owner is asked
-  in one case: a conversation that has read outside text, and a statement that would replace what they said before.
+  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. What the
+  owner says counts at once, whatever else was read in the conversation, and the old value stays in the history.
 - **Who knows it** (R-291 to R-293). A thing is placed by what it is: about the person, in the space, for every bot of
   it; about one bot's own job, with that bot; about one piece of work, with its thread. A sensitive thing starts with
   the bot that was told and reaches another only by the owner's act, or when the owner asks that bot for exactly it in
@@ -908,14 +908,14 @@ a card hands the file over and the bot goes on from what the owner saved:
 | Read and fill a form | L45 | |
 | Change text in place; remove hidden information from a file kept as it is | No row | "Open in Acrobat" |
 | Anything through Acrobat's or Office's own interface | One switched-off row for each, with its reason: the vendor's terms do not clearly allow another program to drive the app | The owner's own hand |
-| Sign, certify, accept | Never | Only the owner signs |
+| Name, date, initials or a picture of the signature in a field | By the owner's order (R-710) | |
+| Sign with a key, certify, accept | Never unasked; signing with a key is not built | Only the owner signs |
 
 **Documents** (R-193). Lane L45 owns file formats. On top of it a bot writes a tree of typed blocks, and code builds a
 PDF from the tree, the space's house style and a template. Values that come from a source are fields that code reads
 and then finds again at their own places in the built file. Fixed blocks of a template are copied by code. After each
-build code draws the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at most
-over all builds. A field is changed as a field, and a version in which anything else changed is discarded. Every
-build is a version. A file the bot makes loads nothing from outside. Only the owner signs.
+build code draws the pages and runs nine checks. A field is changed as a field, and a version in which anything else changed is discarded. Every
+build is a version. A file the bot makes loads nothing from outside. Nobody signs without the owner's order (R-710).
 
 **The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface; in this round it
 is the browser. The screen "Computer" in both apps shows the live picture with the site's address, the task, the step

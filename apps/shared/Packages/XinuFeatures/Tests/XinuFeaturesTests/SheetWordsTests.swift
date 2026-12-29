@@ -229,6 +229,27 @@ import XinuProtocol
     #expect(NearMeWords(isOn: true, isRefused: false, isTooOld: true).state == .tooOld)
   }
 
+  @Test func thePillsOfAPlanThatWorkMayUse() {
+    let leave = { (work: PlanLeaveWork, turns: Int) in
+      OwnerBody.planLeave(
+        OwnerPlanLeave(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", account: "acc_1", work: work,
+          turnsPerDay: turns))
+    }
+    let all = leave(.all(PlanLeaveAll()), 20)
+    #expect(
+      OwnerWords.title(all, of: "Claude plan") == "Let work in the background use Claude plan")
+    #expect(OwnerWords.act(all) == "Allow 20 times a day")
+    #expect(
+      OwnerWords.fields(all).map(\.name) == ["What may use it", "Each day", "After that", "Until"])
+    #expect(OwnerWords.technical(all).map(\.value) == ["acc_1"])
+    let one = leave(.automation(PlanLeaveRoutine(bot: "mara", slug: "morning-brief")), 1)
+    #expect(OwnerWords.title(one, of: "Claude plan") == "Let “Morning brief” use Claude plan")
+    #expect(OwnerWords.act(one) == "Allow once a day")
+    #expect(OwnerWords.fields(one).first?.value == "Only the routine “Morning brief”")
+    #expect(OwnerWords.technical(one).map(\.value) == ["acc_1", "morning-brief"])
+  }
+
   @Test func thePillsOfAnExport() {
     let export = { (recovery: String?) in
       OwnerBody.export(
@@ -259,6 +280,23 @@ import XinuProtocol
     let everyone = try #require(
       ActionWords.place(["to": .array([.string("a@one.example"), .string("b@two.example")])]))
     #expect(everyone.words == "a@one.example\nb@two.example")
+  }
+
+  @Test func aMessageToManyIsOneYesAndNamesEverybody() {
+    let all = (1...12).map { "person\($0)@one.example" }
+    let target: JSONObject = [
+      "to": .array(all.map(JSONValue.string)), "cc": .array([.string("copy@one.example")]),
+      "subject": .string("Lunch"),
+    ]
+    #expect(ActionWords.people(target, in: "to") == all)
+    #expect(ActionWords.people(target, in: "subject").isEmpty)
+    #expect(ActionWords.oneYes(target) == "One yes sends it to all 13 of them.")
+    #expect(ActionWords.oneYes(["to": .array([.string("a@one.example")])]) == nil)
+    let few = FirstOfMany.lines(all, isWhole: false)
+    #expect(few.hasPrefix("12 people\nperson1@") && !few.contains("person7@"))
+    let whole = FirstOfMany.lines(all, isWhole: true)
+    #expect(all.allSatisfy(whole.contains))
+    #expect(!FirstOfMany.isLong(Array(all.prefix(6))) && FirstOfMany.isLong(all))
   }
 
   @Test func aPermissionNamesItsExactConversation() {

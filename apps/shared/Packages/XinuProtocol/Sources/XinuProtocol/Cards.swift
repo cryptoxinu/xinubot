@@ -26,10 +26,13 @@ public enum CardKind: OpenEnum {
   case files
   case screenHelp
   case call
+  case redactReview
+  case fileHandoff
+  case document
   case find
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call, .find]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call, .redactReview, .fileHandoff, .document, .find]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -57,6 +60,9 @@ public enum CardKind: OpenEnum {
     case "files": self = .files
     case "screen_help": self = .screenHelp
     case "call": self = .call
+    case "redact_review": self = .redactReview
+    case "file_handoff": self = .fileHandoff
+    case "document": self = .document
     case "find": self = .find
     default: self = .unknown(rawValue)
     }
@@ -88,6 +94,9 @@ public enum CardKind: OpenEnum {
     case .files: "files"
     case .screenHelp: "screen_help"
     case .call: "call"
+    case .redactReview: "redact_review"
+    case .fileHandoff: "file_handoff"
+    case .document: "document"
     case .find: "find"
     case .unknown(let value): value
     }
@@ -338,10 +347,39 @@ public enum DraftFlag: OpenEnum {
 public struct RecipientName: Codable, Sendable, Equatable {
   public var handle: String
   public var name: String?
+  public var kind: Kind?
 
-  public init(handle: String, name: String? = nil) {
+  public init(handle: String, name: String? = nil, kind: Kind? = nil) {
     self.handle = handle
     self.name = name
+    self.kind = kind
+  }
+
+  public enum Kind: OpenEnum {
+    case to
+    case cc
+    case bcc
+    case unknown(String)
+
+    public static let known: [Self] = [.to, .cc, .bcc]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "to": self = .to
+      case "cc": self = .cc
+      case "bcc": self = .bcc
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .to: "to"
+      case .cc: "cc"
+      case .bcc: "bcc"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -815,12 +853,14 @@ public struct FileCard: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var name: String
   public var preview: String?
+  public var note: String?
   public var lost: Bool?
 
-  public init(blob: Sha256, name: String, preview: String? = nil, lost: Bool? = nil) {
+  public init(blob: Sha256, name: String, preview: String? = nil, note: String? = nil, lost: Bool? = nil) {
     self.blob = blob
     self.name = name
     self.preview = preview
+    self.note = note
     self.lost = lost
   }
 }
@@ -2375,6 +2415,267 @@ public struct ScreenHelpCard: Codable, Sendable, Equatable {
     self.computer = computer
     self.question = question
     self.at = at
+  }
+}
+
+public struct RedactPage: Codable, Sendable, Equatable {
+  public var page: Int
+  public var picture: Sha256
+
+  public init(page: Int, picture: Sha256) {
+    self.page = page
+    self.picture = picture
+  }
+}
+
+/// by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place.
+public struct RedactPlace: Codable, Sendable, Equatable {
+  public var page: Int
+  public var area: PageArea
+  public var by: By
+
+  public init(page: Int, area: PageArea, by: By) {
+    self.page = page
+    self.area = area
+    self.by = by
+  }
+
+  public enum By: OpenEnum {
+    case text
+    case picture
+    case owner
+    case unknown(String)
+
+    public static let known: [Self] = [.text, .picture, .owner]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "text": self = .text
+      case "picture": self = .picture
+      case "owner": self = .owner
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .text: "text"
+      case .picture: "picture"
+      case .owner: "owner"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, `{ action: 'missing', digest, page, area }` and `{ action: 'wrong', digest, place }`, which takes one off the list by its number from 0. After these two the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it.
+public struct RedactReviewCard: Codable, Sendable, Equatable {
+  public var jobId: FileJobId
+  public var name: String
+  public var digest: Sha256
+  public var pages: [RedactPage]
+  public var places: [RedactPlace]
+  public var look: [Int]?
+  public var answer: Answer?
+
+  public init(jobId: FileJobId, name: String, digest: Sha256, pages: [RedactPage], places: [RedactPlace], look: [Int]? = nil, answer: Answer? = nil) {
+    self.jobId = jobId
+    self.name = name
+    self.digest = digest
+    self.pages = pages
+    self.places = places
+    self.look = look
+    self.answer = answer
+  }
+
+  public enum Answer: OpenEnum {
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it; `none` when nobody could look at all of it. failed: the checks that it did not pass or, with `none`, those that could not be made.
+public struct FileHandoffCard: Codable, Sendable, Equatable {
+  public var jobId: FileJobId
+  public var blob: Sha256
+  public var name: String
+  public var wanted: String
+  public var why: String?
+  public var app: App?
+  public var opens: Bool
+  public var returned: ReturnedFile?
+  public var checked: Checked?
+  public var failed: [String]?
+
+  public init(jobId: FileJobId, blob: Sha256, name: String, wanted: String, why: String? = nil, app: App? = nil, opens: Bool, returned: ReturnedFile? = nil, checked: Checked? = nil, failed: [String]? = nil) {
+    self.jobId = jobId
+    self.blob = blob
+    self.name = name
+    self.wanted = wanted
+    self.why = why
+    self.app = app
+    self.opens = opens
+    self.returned = returned
+    self.checked = checked
+    self.failed = failed
+  }
+
+  public enum App: OpenEnum {
+    case acrobat
+    case office
+    case unknown(String)
+
+    public static let known: [Self] = [.acrobat, .office]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "acrobat": self = .acrobat
+      case "office": self = .office
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .acrobat: "acrobat"
+      case .office: "office"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Checked: OpenEnum {
+    case passed
+    case failed
+    case none
+    case unknown(String)
+
+    public static let known: [Self] = [.passed, .failed, .none]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "passed": self = .passed
+      case "failed": self = .failed
+      case "none": self = .none
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .passed: "passed"
+      case .failed: "failed"
+      case .none: "none"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ReturnedFile: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var name: String
+
+  public init(blob: Sha256, name: String) {
+    self.blob = blob
+    self.name = name
+  }
+}
+
+public struct DocumentFinding: Codable, Sendable, Equatable {
+  public var check: String
+  public var page: Int?
+  public var detail: String
+
+  public init(check: String, page: Int? = nil, detail: String) {
+    self.check = check
+    self.page = page
+    self.detail = detail
+  }
+}
+
+/// A value that code took from its source. from: the source in words.
+public struct DocumentField: Codable, Sendable, Equatable {
+  public var name: String
+  public var value: String
+  public var from: String
+
+  public init(name: String, value: String, from: String) {
+    self.name = name
+    self.value = value
+    self.from = from
+  }
+}
+
+/// One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed.
+public struct DocumentCard: Codable, Sendable, Equatable {
+  public var docId: DocId
+  public var version: Int
+  public var title: String
+  public var finished: Bool
+  public var digest: Sha256?
+  public var format: Format?
+  public var note: String?
+  public var comparedWith: Int?
+  public var pages: [Sha256]
+  public var findings: [DocumentFinding]
+  public var fields: [DocumentField]
+
+  public init(docId: DocId, version: Int, title: String, finished: Bool, digest: Sha256? = nil, format: Format? = nil, note: String? = nil, comparedWith: Int? = nil, pages: [Sha256], findings: [DocumentFinding], fields: [DocumentField]) {
+    self.docId = docId
+    self.version = version
+    self.title = title
+    self.finished = finished
+    self.digest = digest
+    self.format = format
+    self.note = note
+    self.comparedWith = comparedWith
+    self.pages = pages
+    self.findings = findings
+    self.fields = fields
+  }
+
+  public enum Format: OpenEnum {
+    case pdf
+    case docx
+    case pptx
+    case unknown(String)
+
+    public static let known: [Self] = [.pdf, .docx, .pptx]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pdf": self = .pdf
+      case "docx": self = .docx
+      case "pptx": self = .pptx
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pdf: "pdf"
+      case .docx: "docx"
+      case .pptx: "pptx"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4213,6 +4514,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case files(FilesCard)
     case screenHelp(ScreenHelpCard)
     case call(CallCard)
+    case redactReview(RedactReviewCard)
+    case fileHandoff(FileHandoffCard)
+    case document(DocumentCard)
     case find(FindCard)
     case unknown(String, JSONValue)
 
@@ -4242,6 +4546,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .files: "files"
       case .screenHelp: "screen_help"
       case .call: "call"
+      case .redactReview: "redact_review"
+      case .fileHandoff: "file_handoff"
+      case .document: "document"
       case .find: "find"
       case .unknown(let tag, _): tag
       }
@@ -4300,6 +4607,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
     case "screen_help": self.body = .screenHelp(try values.decode(ScreenHelpCard.self, forKey: .body))
     case "call": self.body = .call(try values.decode(CallCard.self, forKey: .body))
+    case "redact_review": self.body = .redactReview(try values.decode(RedactReviewCard.self, forKey: .body))
+    case "file_handoff": self.body = .fileHandoff(try values.decode(FileHandoffCard.self, forKey: .body))
+    case "document": self.body = .document(try values.decode(DocumentCard.self, forKey: .body))
     case "find": self.body = .find(try values.decode(FindCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
@@ -4341,6 +4651,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .files(let value): try values.encode(value, forKey: .body)
     case .screenHelp(let value): try values.encode(value, forKey: .body)
     case .call(let value): try values.encode(value, forKey: .body)
+    case .redactReview(let value): try values.encode(value, forKey: .body)
+    case .fileHandoff(let value): try values.encode(value, forKey: .body)
+    case .document(let value): try values.encode(value, forKey: .body)
     case .find(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }

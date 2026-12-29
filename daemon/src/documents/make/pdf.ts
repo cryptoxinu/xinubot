@@ -85,8 +85,13 @@ function unitsOf(pieces: readonly Piece[]): (Unit | null)[] {
   return units;
 }
 
-/** A PDF of headings, texts, lists and tables, with the letters inside the file (L45, rule 24). */
-export async function makePdf(markdown: string): Promise<Buffer> {
+/** The most of a page that a picture takes: one that stands where it fits, and one with a width of its own. */
+const TALLEST = [0.45, 0.85] as const;
+/**
+ * A PDF of headings, texts, lists, tables and pictures, with the letters inside the file (L45, rule 24). `pictures`: each a
+ * JPEG, upright and without what the camera wrote into it.
+ */
+export async function makePdf(markdown: string, pictures: readonly Uint8Array[] = []): Promise<Buffer> {
   checkLetters(markdown);
   if (hasFromRight(markdown))
     throw wrong(
@@ -107,6 +112,16 @@ export async function makePdf(markdown: string): Promise<Buffer> {
     throw wrong(
       `the letters of a PDF made here have no sign for ${lacks.slice(0, 10).join(' ')}. Write the text without them, or make a .docx, where the app brings its own letters`,
     );
+
+  const drawn = await Promise.all(pictures.map((p) => pdf.embedJpg(p)));
+  const sizeOf = ({ n, width }: Extract<Block, { is: 'picture' }>) => {
+    const image = drawn[n - 1];
+    if (image === undefined) throw wrong(`there is no picture ${n} for this text`);
+    const most = (PAGE.height - 2 * PAGE.edge) * (width === 0 ? TALLEST[0] : TALLEST[1]);
+    const wide = INSIDE * (width === 0 ? 1 : Math.min(width, 100) / 100);
+    const by = Math.min(wide / image.width, most / image.height);
+    return { image, width: image.width * by, height: image.height * by };
+  };
 
   const tone = ([r, g, b]: Tone): ReturnType<typeof rgb> => rgb(r, g, b);
   let page: PDFPage = pdf.addPage([PAGE.width, PAGE.height]);
@@ -267,8 +282,10 @@ export async function makePdf(markdown: string): Promise<Buffer> {
       case 'heading': {
         const look = HEADINGS[Math.min(3, isTitled ? b.level - 1 : b.level)] ?? HEADINGS[3];
         if (!isFresh()) y -= look.before;
-        // With at least two lines of what follows it.
-        if (y - look.size * 1.3 - 34 < bottom) turn();
+        // With at least two lines of what follows it, or the whole of a picture.
+        const next = blocks[i + 1];
+        const follows = next?.is === 'picture' ? sizeOf(next).height + look.after : 34;
+        if (y - look.size * 1.3 - follows < bottom && !isFresh()) turn();
         flow(
           b.pieces.map((p) => ({ ...p, bold: true })),
           { ...look, color: ACCENT, leading: 1.25 },
@@ -303,6 +320,14 @@ export async function makePdf(markdown: string): Promise<Buffer> {
         });
         y -= 10;
         return;
+      case 'picture': {
+        const { image, width, height } = sizeOf(b);
+        if (y - height < bottom && !isFresh()) turn();
+        y -= height;
+        page.drawImage(image, { x: (PAGE.width - width) / 2, y, width, height });
+        y -= 14;
+        return;
+      }
       case 'page':
         return turn();
     }

@@ -95,12 +95,7 @@ struct AttemptsPage: View {
     }
     .refreshable { await load() }
     .rereads(workspace, stage, on: workspace.news.devices) { await load() }
-    .sheet(item: $removal) { removal in
-      RemoveDevicePage(model: removal, face: { bot in faces.first { $0.slug == bot } }) {
-        self.removal = nil
-      }
-      .sheetLook()
-    }
+    .asksToRemoveDevice($removal) { bot in faces.first { $0.slug == bot } }
   }
 
   private func row(_ attempt: Attempt) -> some View {

@@ -161,6 +161,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'core-tools',
     'documents',
     'file-jobs',
+    'compose',
     'trackers',
     'find',
     'pictures',

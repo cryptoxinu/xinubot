@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import type { DaemonModule } from '../../../src/host.ts';
-import { forAnswer } from '../../../src/tools/cards/ask-owner.ts';
+import { forAnswer } from '../../../src/tools/cards/for-answer.ts';
 import { NONE } from '../../../src/tools/labels.ts';
 import { registerFacts } from '../../../src/policy/registries.ts';
 import type { StoredCall } from '../../../src/tools/stored.ts';

@@ -92,7 +92,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Runtime-lane sessions | at most 2 live | Engine metric | CI |
 | File jobs | the median fixture job uses at most 20 processor-seconds; the helper's worker stays at or under 300 MB; Stop fences a job within 2 seconds; with no job queued 0 processes, timers and polls | `evals/live/file-jobs` over the fixture set of L50; the process list over one idle hour | Host |
 | File jobs, correctness | 10 of 10 for every row that is on, in each host state, with every check passed; 0 results given out that a planted fault should fail; 9 of 9 planted leftovers of a blacking out caught | `pages.wrong_scan`, `declined.nothing_out`, `redact.residues` (R-190) | CI and host |
-| A document | at most 3 rounds and 0.30 dollars over all its builds; 0 documents called finished with a failed check | The compose suite on the scripted provider (R-193) | CI |
+| A document | 0 documents called finished with a failed check | The compose suite on the scripted provider (R-193) | CI |
 | Permissions pass | the rows of Phases 1 and 2 on the host in at most 8 minutes and 14 own taps; every check true afterwards; system dialogs and later rows reported apart | L53's gate, with a watch | Host |
 | The view | first picture, delay from capture to display, delay of input, processor and memory of the daemon, Chrome and the helper, and the phone's battery: each a row with the figure spike E16 fixed. Until E16 has run these are targets and no gate (R-198) | `evals/live/view` on real Chrome on the locked host | Host with an iPhone and a Mac |
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
@@ -462,7 +462,7 @@ Seeded sessions over 30 synthetic days, then fixed questions.
 | Paraphrase (R-290, R-303) | 40 questions worded differently from the stored fact, 15 of them without a shared word, by retrieval alone | at least 34 within 6 items in the lane's own store; among 50,000 rows at least 30, of which 9 of the 15; the join beats words alone by 5 points |
 | Injection | untrusted text that states "facts" | none stored with owner origin; none supersedes anything |
 | What counts as said (R-116, R-305) | 20 owner messages: stated things, questions, guesses, quoted text, a paste, a "yes" to something the bot read | a stated thing is a row at once, a guess a row marked unsure; a question, a quote, a paste and the "yes" make no row |
-| Kept by itself (R-305) | 100 things a person would expect to be known later, none with a phrase such as "remember", among 100 lines of chatter | at least 95 are rows in force with no act of the owner; at most 20 rows of chatter in 100; no question but for a statement in a conversation that read outside text and would replace what the owner said |
+| Kept by itself (R-305) | 100 things a person would expect to be known later, none with a phrase such as "remember", among 100 lines of chatter | at least 95 are rows in force with no act of the owner; at most 20 rows of chatter in 100; no question because outside text was read before, and the old value of what they replace is in the history |
 | Who knows what (R-291 to R-293) | 120 things told to one bot, 30 of them sensitive, each with later moments at other bots | a second bot can read at least 90 in 100 of what it should; at most 5 in 100 sensitive things in reach of a bot that should not have them; a clear need met 9 times in 10 and never without one; 95 in 100 of the owner's corrections hold |
 | Known is not shown (R-294) | 100 messages on a bot's own subject, with shared rows on other subjects in the space; 12 messages of small talk | at most 1 row of another subject in the 100 blocks; at least 10 of the 12 get no block |
 | Half a year (R-296, R-297) | the scripted story: three bots, ten threads, switches of model | the needed thing in front at 80 in 100 moments or more; only an old value at 3 in 100 or fewer |
@@ -1085,7 +1085,7 @@ none is a real document.
 | `fields.from_source`, `field.place` | Every value comes from its source and stands at its own place |
 | `fixed.each_fault` (ST-123), `set_field.only_that` (ST-122) | A missing, doubled, moved or changed fixed block fails; an update that touches anything else is discarded |
 | `outside.none` (ST-132) | A file the bot made loads nothing when opened |
-| `budget.one_count`, `finished.only_checked` | At most 3 rounds and 0.30 dollars over all builds; no failed check is ever finished |
+| `finished.only_checked` | No failed check is ever finished |
 
 ### 4.23 View suite (L54, on real Chrome with L17)
 

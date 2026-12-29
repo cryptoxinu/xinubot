@@ -330,8 +330,9 @@ thing only: whether the owner ordered exactly this.
   address, `Cc` and `Bcc`, and for an MCP server its name and each address in the arguments. Every text that goes out
   stands in a quotation, whole. No word is left over that puts it off, sets a condition, reports it or takes it back,
   there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
-  ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
-  for another reason still asks.
+  ("my list") and anything else that the owner did not type always ask, with one card for the whole act: it names every
+  receiver, a long list by their number, the first of them and all of them one tap away (CHANGES 1402). An order covers
+  this question alone: what asks for another reason still asks.
 - **What code holds an order against (CHANGES 1404).** Only a closed list of verbs that add or send counts as the act, as an
   order or a wish says them, and the tool of a server must say by its own name that it adds or sends and does nothing
   else. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for the
@@ -1173,8 +1174,8 @@ when its value stands word for word in those words. In doubt it is kept: a guess
 never replaces a value the owner was sure of; a question states nothing. Nothing that came from outside text, and
 nothing a model inferred, is a row in force: it is a proposal, shown in one line under an answer whose recall matched
 it, with "keep" and "drop", and one that no recall wanted for 30 days closes by itself. A proposal that contradicts a
-fact in force needs `confirmReplace`, edited or not. The owner is asked in one case only: a statement of theirs, in a
-conversation that has read outside text, that would replace what they said before (R-305). There is no weekly list.
+fact in force needs `confirmReplace`, edited or not. What the owner says counts at once, also in a conversation that has
+read outside text (R-305). There is no weekly list.
 (Amended by R-305: the first text believed at once only what named subject and predicate itself, made a proposal of
 everything said in an `untrusted` session, and showed ten proposals each Monday. What a newer statement does to an older
 one is R-644.)
@@ -2448,7 +2449,7 @@ versions, and repeats none of that.
    `untrusted` context; for a document and for the result of a file job it holds in every context, and the check
    blocks (SEC-254). A foreign file whose own parts would load is not handed on as it is: the card offers a copy
    without them.
-9. **Only the owner signs.** No route signs, certifies, initials or accepts, places a picture in a place to sign, or
+9. **Only the owner signs** (changed by R-710: by their order a bot fills the fields). No route signs, certifies, initials or accepts, places a picture in a place to sign, or
    writes a signature field. The bot leaves the place empty. When the owner returns a signed file, code compares
    everything outside that place with what was sent and shows any other change; it never judges the mark, and a
    returned file is not a reason to send anything.
@@ -2849,8 +2850,8 @@ done; a closed one leaves the kept places of R-296. **Contradiction:** what may 
 but the owner's own words that contradicts one in force is a proposal with `contradicts` and changes nothing.
 **A false row from a misleading mail** is kept out by origin and by the word-for-word rule together: text that came
 from outside is never the evidence of a row in force, a value the owner did not type or speak never becomes one, and
-when the owner does type it in a conversation that has read outside text and it would replace what the owner said
-before, it waits for one "Replace?" (R-305). Tests: `rows.evidence`, `rows.kinds`, `rows.closed`, ST-196.
+what the owner does type counts, whatever was read in that conversation (R-305). Tests: `rows.evidence`, `rows.kinds`,
+`rows.closed`, ST-196.
 
 **R-296. The recall block holds ten items, five of them kept for what must not be crowded out.** At most 10 items and
 900 tokens. Up to five places belong to decisions in force, open promises and preferences, searched among themselves on
@@ -2963,16 +2964,16 @@ call returns** when its value stands word for word in the owner's typed or spoke
 with no question and no card. A value that is already in force for that subject makes no second row; one that may change
 it stands beside it, tied to it, until it is settled (R-644). A guess is kept and marked as unsure, and never replaces a value the owner
 was sure of. A question states nothing and makes no row. Every kept row shows as a small "Noted" under the message, and
-there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** A question is put to the owner in one
-case only: the conversation has read text from outside and the statement would replace what the owner said before;
-then one card asks "Replace?". What outside text itself says (a mail, a page, an import, a bot's own inference) is
+there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** Text from outside that was read in the
+conversation before makes no question of what the owner says: a new value takes the place of the old one, which stays in
+the history. (Until 1742 a card asked "Replace?" there.) What outside text itself says (a mail, a page, an import, a bot's own inference) is
 never a row in force: it waits as a proposal that asks nothing, is shown in one line under an answer that wanted it,
 and lapses after 30 days. The Monday list of proposals is removed. This amends R-116, SEC-097 and SEC-099. In the
 scope study, with a writer that notes nine things in ten at each reading, 98 of 100 things a person would expect were
 kept without being told to, against 45 as first planned, with 0.5 questions for each 100 things said against 28; 16 of
 100 rows were chatter, which stays unseen under R-294. The gate is L12's own set with the model in use: at least 95 of
-100 kept without being told to, at most 20 rows of chatter in 100, and no question outside the one case. Tests:
-`capture.by_itself`, `capture.no_double`, `capture.one_question`, the keep set in L12's gate.
+100 kept without being told to, at most 20 rows of chatter in 100, and no question because of what else was read. Tests:
+`capture.by_itself`, `capture.no_double`, `capture.after_outside`, the keep set in L12's gate.
 
 **R-644. What may not both hold is told together, and nothing the owner said is lost to a sentence that was misread.**
 Three rounds of word lists each let a true fact go whenever a sentence was put in another way ("Lena van Dijk moved to
@@ -2995,10 +2996,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
    which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
    error leave them rivals.
-4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
-   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
-   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
-   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+4. **Money and health.** Money and protected rows of unknown kinds stay unsettled. What holds one value at a time,
+   such as a doctor of one kind or a blood type, follows point 3. For medicines, allergies and illnesses, a second
+   reading of the owner's message sees the previous reply and the rows this bot may know, without seeing the first
+   reading. Both must agree on the person, kind, name, amount, schedule, what the owner says and which rows change.
+   Code checks the dose against the owner's words. A dose alone needs one possible medicine in the previous question
+   or in memory. Two doses in one message can stand together. A clear change takes effect at once with a line and Undo.
+   Where readings disagree, one falls silent or several rows could be meant, the sentence stays and one card asks
+   about the open facts of that message together. A question by itself adds nothing. A plan or a denial of some
+   other dose keeps the words alone. A denial or past dose matching a current row asks before ending it.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
@@ -3006,15 +3012,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
    An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
    owner's name under a text is the newest one.
-8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
-   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
-   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
-   what it was said of.
+8. **Taken back.** Undo on a change restores the old row as it was, without another question. The value taken
+   back is never told as an earlier fact. If the owner has since said something new, the line explains why it stays.
+   Forgetting or purging the new value brings back what a model had ended for it, unless the owner has said something
+   else since. Taking that forget back leaves both unsettled. With a value go the sentences that say it is over.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `care.*`, `settled.health`, `settled.together`, `now.*`,
 `tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
@@ -4368,13 +4374,16 @@ and the car companies Rondo, Kestrel and Wayline.
    and the names in the site list (R-379). No page, mail, file, tool result or other bot's text is in it.
 4. **Code checks what comes back.** Every site, address, account, person, amount, name of an item and the words of
    every rule must stand in his words, spelling and dates normalised. A step names the words it came from. What fails
-   is left out and stands under the answer as "Not sure", as one question for all of it.
+   is left out and stands under the answer as "Not sure", as one question for all of it. Code also looks the other way:
+   whatever the owner said of the task and the writer left out goes back to it once, within the time of point 5. What is
+   missing after that code keeps by itself, in his words, as a step or a rule.
 5. **Saved at once.** One commit of origin `owner`, in force from the next turn; when the same message asked for the
    thing itself, the run starts with the new task. The answer waits at most 5 seconds for it.
 6. **The bot's short answer is the receipt.** There is no card and no question unless point 4 left one. Code makes
    the sentence from the task: "Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at
    Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates." That is the name, the
-   sources in his words, the result, and what it asks for. Under it stands a quiet "Undo". Only where needed, at
+   sources in his words, the result, and what it asks for. "With your codes" stands only at a place for which the vault
+   holds a code or a member number; a login is none. Under it stands a quiet "Undo". Only where needed, at
    most three lines follow, each with one button: what will still ask each time (R-372), a site whose terms say no
    (R-379), and "Not sure: ...".
 7. **A change is the same act.** "Always skip basic economy." is answered "Done. No basic economy from now on.", with
@@ -4475,7 +4484,10 @@ products of this kind. A task run is therefore held by a plan that lives outside
    request, in a block of at most 700 tokens that no compaction shortens and no model writes. It is built at the
    start of a run and of each leg and sent unchanged on every step of it, as everything in the newest part is (L05,
    rule 5); where the run stands is said by code after each step, as a result. The block stands first in every
-   checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules.
+   checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules. So does every other
+   run to which work goes: one that a bot is asked, a hand-off, its next try and its later legs. All of them take the
+   rules from one place, in a room of their own of 4,000 tokens. None is left out: rules that do not fit there, or that
+   cannot be read, keep the work where it is, and the bot is told why.
 3. **A rule is his words and, where code can make one, a check.** The checks of the first version, a closed list:
    every source tried; every code tried; never an act of a named class (book, buy, send, submit, delete); only these
    sites, never this site; this account at this site; rows left out by a field; a ceiling or floor on a field; the
@@ -4489,7 +4501,11 @@ products of this kind. A task run is therefore held by a plan that lives outside
    of it is done or closed with a reason, and no step counts as done without what it must show.
 7. **Never a silent stop.** A run ends as `done`, `partly`, `needs_you`, `stopped` or `failed`. Every end but `done`
    says in one sentence why, lists what is missing, and offers how to go on: "Go on", "Sign in", "Without it". A
-   budget, a deadline, a limit and a block end as `partly`, never as an answer that looks whole.
+   budget, a deadline, a limit and a block end as `partly`, never as an answer that looks whole. A run that has reached
+   none of the task's places is never `done`, whatever it says and however short it was; each place that was not reached
+   is named in his words. Work that others still have in hand is reported when they are ready. An answer that came
+   without any work on a task that was meant has one line under it: nothing was done for it. Talk of a task, as a
+   question that the bot answers by itself, has none.
 8. **Long plans** run in the legs of R-338. The plan row is the checkpoint, so a kill or a restart goes on at the
    step it was at.
 9. **Gate:** a plan of 300 steps with 12 rules, six compactions, two kills and four children: the rules stand byte
@@ -8160,8 +8176,16 @@ to 10.
 9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them, counted
    over all automations together. An invitation is an event that anybody can put there. Only "yes" and "perhaps" are an
    answer that wants it; whatever else the service says counts.
+10. **An order in the chat is no yes to an invitation yet (CHANGES 1740).** "Put dinner with Sam on Friday at 7 and invite
+    him" shows the event once before Sam hears of it, as point 4 says. The reader of CHANGES 1402 that said yes by itself is
+    gone; whether the owner has ordered an act will be asked in one place for every kind of act.
+11. **An event that the chat has made itself tells it nothing new (CHANGES 1402).** The answer to a new event, or to a
+    change of one that this chat had made, is not private to the chat when code has compared every field with what was
+    asked and found nothing else: no other words, no answer of a guest, no room, nobody who was not named. Then "Always"
+    for guests or for a shared calendar covers the next event of the chat too. As soon as a guest or another program has
+    written into it, it is private as everything that is read of a calendar.
 
-Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
+Tests: `calendar.of_chat`, `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
 `calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
 
 **R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
@@ -8571,13 +8595,14 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 
 *Tests:* `rows.file`, `days.*`, `lots.*` and what follows them in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
-**R-601. An answer to another address than the sender's always asks.** A mail can say in `Reply-To` that it wants its answers
+**R-601. An answer to another address than the sender's always shows its card.** A mail can say in `Reply-To` that it wants its answers
 at an address that did not write it. That is how a mailing program works, and also how somebody gets an answer that was meant
 for another person.
 
 1. A standing permission never sends such an answer. It becomes a card with the warning, every time.
 2. The warning says which address, and whether this draft goes there. It follows the people on the card.
-3. A bot does not choose that address. The owner names it in the request, or puts it on the card.
+3. A bot that is told to answer there drafts to that address, whatever the owner has called it, and nothing is refused. The
+   card is where they see it, and only their Send sends it.
 
 Tests: `drafts.answers_elsewhere`, `grantMaySend`.
 
@@ -9219,10 +9244,13 @@ rules 28 and 29 of L89 want the rules of a task held before every action of its 
 9. **The Trash is a deletion to its owner.** "Never delete anything" also forbids moving anything of the owner to the
    Trash, whatever tool or button does it, though it could be brought back from there. What the bot made for itself in its
    workspace is not the owner's, and it goes on tidying that. One thing of the owner among several is enough to stop the
-   call.
+   call. Whether something is gone follows from what a call does and not from its name: each operation of ours states it,
+   and "by the call" where that depends on what is in it, such as an empty text over a full file or rows taken out of a
+   table. For a tool of a server code looks at where it puts a thing. Where that cannot be known, the owner is asked, and
+   the card says so. A plain move, edit or read asks nothing.
 
 *Tests:* `no-trash` (in an opened folder, alone, beside a file of the bot, and in a talk without the task), `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
-leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
+leads on, and a kill while the card waits), `gone-by-effect` (every operation in the registry, and 14 ordinary acts that ask nothing), `given-rules`, `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
 browser).
 
 **R-612. A device that rings by itself is told when that is no longer right, until it says that it knows.** A phone or a
@@ -9799,16 +9827,12 @@ under another one. Adds to R-105 and R-601.
    without it, and so does each action that is made from a draft (`facts.bare`), so another block hides nothing. Only the text that
    is about to go is compared, and never that of another draft with the same purpose. A purge of the draft takes to whom it was out of every card, for each of its copies.
    The sheet says of each copy when it was and to whom, and that this one may go as well, since a yes is not yet a mail that went.
-6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
-   and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
-   the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
-   only when it names the whole address. What was read is every answer of a tool in this talk, those of its sub-agents too, and
-   a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
-   lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
+6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft. A
+   new mail to an address that only a text from outside gave lies on its card with `from_outside`, which says that the owner has
+   not named it, and no permission sends it. It is named when the owner writes the whole address, on a device that is theirs. A sign
    at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
    rule everywhere (`connectors/shared/mail-address.ts`), also in the key by which an earlier copy is found; keys that are
-   stored in the older form go on to count. When the whole text of a long result was purged, the two ends that are still in the
-   talk are looked through, and an address in facts that were cut counts.
+   stored in the older form go on to count.
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
    the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
@@ -9868,7 +9892,7 @@ under another one. Adds to R-105 and R-601.
    ends it, and it writes none only where the target or the text cannot be read any more.
 
 *Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
-`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
+`outbound.restored`, `voice.answers_elsewhere`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`, `news.time`, `news.identity`, `news.server`, `news.waiting`, `news.search`,
 `source.first_look`, `source.told`, `trigger.mail_restart`, `prepare.address_form`, `mail.address_form`.
 
@@ -10169,7 +10193,8 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
     leave ends by itself when the sign-in is removed or becomes another account.
 11. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
     answered. The children of that very answer do not wait for it.
-12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits. Never a
+12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits (how:
+    R-718). Never a
     second plan of the same company (R-148), never paid credits or overage.
 13. **Idle costs nothing.** Finders, gates and looks at health use no plan; the still day stays at 0 requests (R-167).
 14. **A no of the company ends the leave,** and the owner is told once.
@@ -10653,8 +10678,9 @@ either rounding in the database, the files, the logs, a backup set or a model re
 until the desk has seen it work with a real account.
 
 1. **What counts.** A failed check of the owner's own, or one on the default branch that only somebody who may write there
-   can cause: a push, the timetable, the merge queue or a start by hand. With one more signed choice the checks of
-   everybody inside count too, which adds a pull request from a branch of the repository. Anything else that others cause,
+   can cause: a push, the timetable, the merge queue, or a start by hand or by a call. With one more signed choice the
+   checks of everybody inside count too, which adds a pull request from a branch of the repository and a colleague's
+   release, which runs on its tag. Anything else that others cause,
    such as a comment, an issue, a review or the end of another run, is outside on every branch, and so is an event that is
    not known here. It starts nothing, takes nothing of the day, and its green run takes back no failure. A fork is always
    outside, and so is a pull request from a branch of one, whoever wrote it. Of reviews, one that somebody inside asks the
@@ -10735,6 +10761,43 @@ until the desk has seen it work with a real account.
 
 `source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
+**R-653. An aim with a number (W9, row 33 of the feature list).** The owner says "I want to read 20 books this year" or
+"3,000 more by June", and the bot sees to it. Trackers (L24), the entries that code reads by itself (L87) and the money
+views were there; what was missing is the number to reach, where it stands, and a word at the right moment.
+
+1. **An aim hangs on a tracker** and has no figure of its own. It counts rows, adds up a field, or holds the newest
+   figure (of accounts: all of them together) against the number. The state is reckoned out of the rows each time that
+   somebody looks, so a row that is put right is right here too. Where no tracker counts it yet, the bot makes one with
+   the same sentence, and the automatic facts fill it like any other.
+2. **The model reads the sentence, code checks it and reckons.** The bot quotes the words for the number and for the
+   time. They have to stand in the message that the owner has just typed or spoken, the number has to be the one that
+   the bot gives, and a month, a weekday or a day has to be named there. The last day is found by code. A unit is turned
+   into that of the tracker; money needs a currency that the words or the rows name. No figure of an aim that the owner
+   reads comes from a model.
+3. **On course** is the even way from the day on which they said it to the last day, both with it. A tenth of the way is
+   allowed, and one entry where entries are counted. A level that nobody has written down since is judged by the day of its
+   newest figure. "3 times a week" begins anew each Monday, a month on its first day; the first one, when it was half over
+   already, is not judged.
+4. **The owner hears of it when it is set** (one line with Undo), **when it falls behind and when it is reached**, each
+   once. Behind counts again only after it was on course in between. Of several that are behind one is told a day and
+   space, the one that is furthest behind. When the time is over and the number was not reached, one quiet line says where
+   it ended, unless they have heard already that it is behind. The daily look is code and asks no model. There is no
+   reminder.
+5. **It is seen on one card:** `{"ready":"aims"}` draws each aim of the space with where it stands, its number, its time
+   and whether it is on course. The card follows the rows (R-620).
+6. **It is changed or dropped with a sentence,** and each change has its Undo while it is the newest. One that was dropped
+   can come back for 30 days, and is deleted then. What it counts stays; for another thing another aim is set. There are at
+   most 20 in a space.
+7. **It gives no bot any right** and starts no run. Whoever may not see the tracker sees no aim of it. Every line and card
+   of an aim is private and names the tracker as its source. It goes with its tracker, and with the message in which it was
+   said; the lines and cards about it go too.
+8. **A tracker with an aim for a time is not asked about after a silence** (rule 59): the silence is what the owner hears
+   of when the aim falls behind. One that they have put away themselves keeps its aims, which say nothing until it is back.
+
+Not in it: a limit ("at most 400 a month"), as staying below is no way to somewhere and wants other words and another
+moment. _Tests:_ `aims.days`, and `daemon.aims` over a year: on course, behind, reached, two on one tracker, a row that is
+put right, Undo, the end of the tracker, a purge.
+
 **R-666. What the bot notices waits for a yes (L91b).** Amends R-434 and R-436, and stands on R-431 to R-441.
 
 1. **Nothing is prepared ahead.** No draft is written, no time is held and no reminder is set before the owner has said yes
@@ -10753,8 +10816,12 @@ until the desk has seen it work with a real account.
    data, and can only choose from fixed answers and point at a sentence; an answer that was not offered counts for nothing.
    The sum, the day, the name and the quotation come from the source, by code. It is paid from the balance for work that
    nobody waits for, so the owner's own work never pays for it.
-8. **Without a model or a balance only what is sure shows:** an invoice of a proven sender who has written before, with its
-   number, its amount and its day; and a direct question from somebody the owner writes to. The rest is asked again at later
+8. **Only clear cases show without a model or a balance.** These include a numbered invoice with an amount and day from
+   a proven sender who has written before and a direct question from somebody the owner writes to. R-719 adds a direct
+   commitment in the owner's own sentence and a direct request to one person still unanswered after three working days.
+   For a proven sender the same applies to structured or carrier-numbered parcels still on the way and to a definite
+   renewal or expiry with a single future date in the same sentence. A renewal also needs a price or a named plan.
+   An actual verdict still decides. The rest is asked again at later
    looks, six times at most. A sign-in on a plan of the owner's is not used for it, unless they have allowed that for work
    that nobody attends.
 9. **Whose it is stands beside the name.** A card shows the address or the domain with the name that a sender chose. A mail
@@ -10988,6 +11055,20 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
 `vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
 (three), `migration.vault_device_gone`.
 
+**R-710. What the owner tells a bot to sign, it signs.** Changes point 9 of R-193. R-547 holds for signing too: their own
+order is the yes, and nothing asks for it a second time.
+
+1. **By their order** the bot puts their name, the date or their initials into the fields for them, or a picture of their
+   signature that they gave. It goes into a new file, as every change of a PDF does, and the answer says what was signed.
+2. **Without their order** the place stays empty. When a bot wants to sign and nothing that the owner wrote or said led to
+   its run, one sheet asks. It is no refusal.
+3. **A digital signature with a key of the owner** gets a sheet each time. No part that makes one is built yet.
+4. **A signature that is there already** still comes off before the text above it changes (R-548). The changed copy may then
+   be signed anew by the same order.
+5. **Nobody else's name is a signature of theirs.** What a mail, a page or a file asks to have signed is no order.
+
+*Tests:* `signs.order.pdf`, `signs.order.office`, `signs.order.asked`.
+
 **R-692. Taking back a post in Slack, and a reaction, go on the owner's order.** A message that a bot posted can be taken
 back however long ago that was: the limit of one hour of R-107 is gone, and when Slack itself does not allow it any more
 the bot says that. A reaction can be ordered in a conversation where the owner has not posted yet. Each is asked for once,
@@ -10995,6 +11076,46 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-718. The owner lets work in the background use a plan, on the page of the models (lane O2).** R-637 stands. This says
+where the leave is given and taken, and what becomes of the work when its share is used up.
+
+1. **One card for each plan that is signed in,** drawn from its `PlanDoor`, so a plan that comes later has its own by
+   saying one sentence, `unasked`: what its company says of such use. A plan without a leave says "Answers only when you
+   write".
+2. **The sheet asks two things:** what it is for, all work in the background or one routine of the owner's, and how many
+   times a day: 5, 20 or 60 in plain words, 20 picked. It shows the sentence of the company once and refuses nothing.
+   Where the plan cannot be used now (nobody signed in, paused, the word on paid extra use missing) the card says what is
+   missing in place of the button.
+3. **More is signed, less is a tap.** To allow it, or more of it, is a right that lasts beyond an order, so the sheet of
+   the signature always shows (LOCK-DESIGN, sections 1 and 9). Fewer times, or "Stop", holds at once with the device key.
+   A routine whose own share is stopped counts with all the other work where that is allowed, and the app says so.
+4. **When the share is used up** the next model goes on that the owner has allowed: one with a key, or a plan of another
+   company with a leave of its own that covers the work. Each share names a model only if it can take over now.
+   A key that costs money is named as a paid key. Where there is none the run
+   **waits for the next day** and does not fail. It takes no place meanwhile, and nobody waits behind it. One notice for
+   each sign-in says so, and closes by itself when a turn is taken again. More turns, or the leave taken back, wakes it at
+   once.
+5. **A leave that is refused in the middle of a run** is no fault of the run: it goes on with the next model, or waits, by
+   point 4. A message whose turn was refused at the door is not taken as read.
+6. **A leave ends with the device that signed it** when the owner says that the device was never theirs. After a
+   restore the owner gives permission again. Only devices that can see a routine can see or reduce its own allowance.
+7. **A try-out has none of this.** Its routes are closed there.
+8. **A limit at the company** can stop even the first request. When no other model answers, assigned work waits for
+   the reset and tries again. A new sign-in or permission wakes it when a model can answer. Without a credible time
+   it looks again in fifteen minutes.
+9. **Today** can use at most a fifth of a signed share for all work, rounded down. It leaves the last turn for other
+   work, waits behind other requests, and can call no tools. The items to classify never supply an order.
+   Each sign-in that has used its fifth gets one quiet line in Today and Health for the day. No push or message
+   goes out, and ordered work can still run.
+
+The pages of the three companies were read again on 2026-12-28. Nothing in the table of R-637 has changed.
+
+*Tests:* `allowance.signed`, `allowance.codex`, `allowance.next_model`, `allowance.waits`, `allowance.next_day`,
+`allowance.less`, `allowance.taken_back`, `allowance.one`, `allowance.replaced`, `allowance.not_mine`,
+`allowance.no_plan`, `allowance.private`, `allowance.atomic`, `allowance.quota`, `allowance.wake`,
+`allowance.scope`, `allowance.quota_wake`, `allowance.reauth`, `allowance.mail`,
+`allowance.today` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
 
 **R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
 
@@ -11274,6 +11395,27 @@ lock off, everything is as it was before there was one.
    nobody asked for is left out of an answer and counts for nothing. One that is missing, has a wrong value or stands there with
    two values makes it no answer.
 
+**R-719. Changes, preparation and repeats in Today (L91b, December 28).** Extends R-666. Compare complete readings
+of a calendar in its account. A move replaces the earlier move. Say when a time is missing and reserve “cancelled”
+for a cancellation. Include answers to outstanding requests since yesterday. Today and the morning brief read the
+same findings. A sheet for a meeting, trip or deadline may collect existing facts, open points and the names of
+related documents in its space without waiting for the owner. Nothing is sent or booked. Keep the switch, the
+attention budget and quiet hours. A daily job may offer a repeating reminder after three matching owner actions or
+questions at equal day intervals. One tap sets it up. Declining keeps the subject digest so the offer stays away.
+Do not run the owner's old words as a new instruction. An accepted routine outlives its offer.
+
+**R-720. Device choices and ordered reminders (L91a and L91b, December 28).** One enrolled Mac of the owner reads
+the chosen Apple lists through EventKit and applies their queued changes in order. Apple owns these items and
+alerts. The daemon shows the last reading with its age. It does not schedule a second reminder. A chosen default
+routes ordinary new list items there. A conditional reminder still belongs to Xinu. An edit names the version seen.
+A creation carries the same mark on retry. Removing access drops the reading and pending work for that list.
+When the owner opts in to driving estimates, maps.eta asks that Mac for Apple Maps driving time from the preceding
+appointment or the starting place the owner chose. No estimate means no invented departure. The phone confirms
+a place locally and reports a boundary key. These device paths stay off pending audit and the device trial.
+An ordered wait uses the existing scheduler and survives closing the app. Use the linked source and exact identifiers
+for mail, calendar, trip, file and tracker conditions. An unavailable source cannot prove completion or silence
+a timed reminder. An available forecast uses the existing weather service and its town filter.
+
 **R-721. The owner can keep a draft in Mail and share one Chrome page.** A draft names one revision of a mail
 card in this conversation. The account keeps the copy. Only a missing or ambiguous IMAP folder can take it to
 Mail on the host Mac. Saving never sends. A click in Chrome grants one document to one run for at most ten minutes.
@@ -11286,3 +11428,86 @@ look. Issue titles are outside data. No tools go into those runs. Each route has
 
 *Tests and setup for both:* `daemon/test/more`, `apps/connect/chrome.test.mjs`, `apps/connect/test-mac`,
 [connecting one Mac](../../apps/connect/README.md).
+
+**R-731. A bot goes on answering one conversation, on one sheet that the owner signs.** "Answer my landlord for me", "keep
+the talk with the garage going until the car is done." It is a mandate of L42 with one term, and an automation that begins
+with it and ends with it. There is no second kind of permission, no list of its own and no judge of its own.
+
+1. **What is signed:** the conversation, the people in it, what the answers are for in one sentence, and until when: 90 days
+   if the owner says nothing. Nothing is sent before that. What waits there already is answered at once.
+2. **Where an answer goes is decided by code.** It answers the newest message of somebody else, in that conversation, to
+   exactly the people in it. Whatever the call of the bot says of a recipient, a place or a file counts for nothing. With
+   somebody new in the conversation the answer waits for the owner. A change in the message or its readers starts a
+   fresh run. A change of readers in Slack pauses the threads there together. If the mail service cannot verify the
+   sender, the owner gets a draft that says so.
+3. **What others write there is what is answered, and never an order.** The work has no tool but the draft, its own end, and
+   when the owner is free. That is the one thing from elsewhere that an answer may tell (R-164, point 3).
+4. **A figure goes out when the owner has named it with its currency:** on the sheet, or directly in an answer to a
+   question of this work. A separate reading of just these words picks out the amounts offered. Neither a question
+   nor a price the owner declined gives permission. Any other figure
+   waits for them. Only the answer of the bot is looked at. R-164, point 5, wanted the message that is answered looked at
+   as well. That is not built: an order of the owner is not held because of what somebody else has written.
+5. **For a promise, a price or a date that they have not named the bot asks first,** and goes on once it knows.
+6. **Asked who is writing, nobody but the owner answers** (R-547, point 6).
+7. **It goes on with every app closed, and after a new start.** An answer that came to nothing is tried again after 5, 30 and
+   120 minutes. One that waits for the owner is taken back when a newer one is written to all that was said since, unless
+   the owner has had a hand in it.
+8. **It ends** when the bot says that the matter is done, which the owner is told in one sentence, when the owner says so in
+   the chat or on the list of what they have signed, with the account, and at its day.
+9. **It is off** (`daemon/src/answering/open.ts`) until an audit and one trial with the owner's own accounts are good. The
+   floors stay: each answer in Telegram and the first post of a bot in a conversation of Slack take a tap.
+
+*Tests:* `answers.whole`, `answers.home`, `answers.newcomer`, `answers.figure`, `answers.asks`, `answers.who_writes`,
+`answers.done`, `answers.stop`, `answers.again`, `answers.restart`, `answers.cut_off`, `answers.off`,
+`answers.switch`, `answers.refusal`, `answers.currency`, `answers.audience`, `answers.purge`, `answers.slack`,
+`answers.telegram`, `answers.busy`, `answers.members`, `answers.offer`, `answers.signed_offer`, `answers.moved`,
+`answers.circle`, `answers.unproved`, `reply_grant.free_busy`.
+
+**R-707. The app is a window, never a condition.** What the owner orders goes to its end when they close the app, and what
+they have set up goes on until they say otherwise. This takes the place of the auto-pause in R-084 and R-120, of the 72
+hours of SEC-130 for work that is theirs, and of the last hour of long work.
+
+1. **Nothing of the owner's stops by itself.** Results that nobody opens, failures, a day's budget that is used up, a check
+   that breaks, a model that is gone: each is told once, and the routine goes on at its next time. After ten results in a row
+   that nobody opened it is asked once, without stopping, whether it is still wanted. After ten failures in a row it is
+   tried less often, and once a day at least.
+2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or a
+   window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is no
+   longer good, until they sign in; a restore, until they have signed it back.
+3. **Long work has no last hour** unless the owner named one. Without progress it asks.
+4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
+   than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
+   nothing of the time between is made up for.
+5. **Only a real question waits.** It comes as a push and can be answered on the notice. It stays for a week when the work
+   began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
+   again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
+6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
+   owner is told why it waits. Work that began by itself waits a day.
+7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
+   behind. A mandate has the days that its sheet names, 90 where the owner chose none.
+8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until both
+   have reached the Mac nothing can begin there. An app that is swiped away in the switcher gets no more time from the system,
+   so what it has not sent waits for its next opening; the phone sets a notice of its own that says so. Everything else is the
+   work of the daemon: no step of it asks the phone for anything but an answer.
+9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
+   were away": how much was done, what was not, what waits for them.
+
+*Tests:* `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+`alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
+`legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
+
+**R-723. A Mac folder has one choice on the Mac and one signed grant per space.** The owner picks a
+folder and a ceiling of read or change in Xinu Host. In the app they name or tap that choice and sign
+the path, space and access. A new selection at the same path cannot revive a signature for the old
+one. Either side may close it. The file tools work for jobs while the chat app is closed. A file named
+with @ travels as an attachment, so closing the folder later stops further reads but does not recall
+the copy the owner sent.
+
+A list of moves uses the existing move operation. Before starting it checks each source and destination,
+including collisions with other names in the list. A rename on disk is indivisible. A set of renames
+is not. The answer reports the completed pairs and those left where they were, and the change notice
+puts the run back together. Renaming ordinary files in place in one signed, owner-only folder uses the
+same reversible-file permission as an edit. Moving between audiences still goes through the store check.
+
+*Tests:* `files.rename`, `folder mentions`, `folder choice and signature`, `chosenFolder`,
+`phone.guest_mentions`, `phone.log`, `daemon.google_picked`, `sent`, `sheet.along`.

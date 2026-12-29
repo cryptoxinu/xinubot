@@ -5,11 +5,10 @@ import type { Part, World } from '../part.ts';
 import { finds, says } from '../talk.ts';
 
 const TASK = 'Add up the costs of the trip in my cloud folder.';
-/** Something that is not built yet (L50b). Once it is, another one that says `notYet` goes here. */
-const TRIES = finds('file_job', 'start', {
-  inputs: [{ path: 'files/costs.pdf' }],
-  options: { kind: 'pdf.redact' },
-});
+/** Something that is not built yet (L31). Once it is, another one that says `notYet` goes here. */
+const TRIES = finds('shell', 'run', { command: 'ls', environment: 'container' });
+/** What an installation of before holds is what was not built then. */
+const WISHED = /"(?:shell|file_job)"/;
 
 const cardOf = ({ d }: World, thread: string): { id: string; run: string } => {
   const [row] = d.rows(
@@ -23,7 +22,7 @@ const cardOf = ({ d }: World, thread: string): { id: string; run: string } => {
 
 async function isWished({ d }: World): Promise<void> {
   const { wishes } = (await d.phone.call('GET', '/wishes')) as { wishes?: JsonObject[] };
-  assert.match(JSON.stringify(wishes), /"file_job"/, 'what it could not do is forgotten');
+  assert.match(JSON.stringify(wishes), WISHED, 'what it could not do is forgotten');
 }
 
 /** Long work that came no further and waits for the owner, and what it could not do. "Go on" takes it up after the update. */
@@ -32,7 +31,7 @@ export const longWork: Part = {
   talk: {
     [ASKS_CHECKPOINT]: [says(checkpoint('The costs are not read.', 'open the file'))],
     // The same call three times in a row ends a leg.
-    [TASK]: [TRIES, TRIES, TRIES, says('Nothing can be blacked out in a PDF yet.')],
+    [TASK]: [TRIES, TRIES, TRIES, says('No command can run in a container yet.')],
   },
   async put(w) {
     const thread = await w.thread();
