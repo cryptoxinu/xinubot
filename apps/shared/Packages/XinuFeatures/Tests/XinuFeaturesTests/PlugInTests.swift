@@ -340,19 +340,25 @@ import XinuSync
   }
 
   @Test func aConnectionGoesWithItOnlyWhereTheOwnerSaysSo() async throws {
+    func ended(_ scene: Scene) async -> [String] {
+      await scene.demo.daemon.seen.filter { $0.method == "DELETE" }.map(\.path)
+    }
     let staying = try await opened([FakePlugIns.leanedOn])
     await staying.model.remove("garden-helper")
-    #expect(await staying.fake.ended == ["remove garden-helper"])
+    #expect(await ended(staying) == ["/extensions/garden-helper"])
 
     let going = try await opened([FakePlugIns.leanedOn])
-    await going.demo.daemon.turn { $0.plugIns.keepsConnections = true }
+    let account = "/accounts/acc_seeds"
+    await going.demo.daemon.turn {
+      $0.refusals[account] = ErrorBody(code: .providerError, message: "", retryable: false)
+    }
     let connections = try #require(going.model.plugIn("garden-helper")?.connections)
     await going.model.remove("garden-helper", disconnecting: connections)
     #expect(going.model.problem != nil && going.model.plugIn("garden-helper") != nil)
-    #expect(await going.fake.ended.isEmpty, "the plug-in stays while its connection does")
-    await going.demo.daemon.turn { $0.plugIns.keepsConnections = false }
+    #expect(await ended(going) == [account], "the plug-in stays while its connection does")
+    await going.demo.daemon.turn { $0.refusals[account] = nil }
     await going.model.remove("garden-helper", disconnecting: connections)
-    #expect(await going.fake.ended == ["disconnect acc_seeds", "remove garden-helper"])
+    #expect(await ended(going) == [account, account, "/extensions/garden-helper"])
     #expect(going.model.problem == nil && going.model.all?.isEmpty == true)
   }
 

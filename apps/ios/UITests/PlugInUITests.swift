@@ -5,8 +5,7 @@ final class PlugInUITests: DemoCase {
   func testInstallingAndTurningOneSkillOn() {
     start("scene.plug_ins")
     tap("roster.you")
-    goDown(to: "you.plug_ins")
-    tap("you.plug_ins")
+    reach("you.plug_ins")
     comesToRest("plug_ins.garden-helper")
     picture("plug-ins")
     tap("plug_ins.garden-helper")
@@ -35,8 +34,7 @@ final class PlugInUITests: DemoCase {
   func testAnUpdateAndTheWayOut() {
     start("scene.plug_ins.update", ["XINU_DARK": "1"])
     tap("roster.you")
-    goDown(to: "you.plug_ins")
-    tap("you.plug_ins")
+    reach("you.plug_ins")
     tap("plug_ins.garden-helper")
     see("plug_in.update")
     comesToRest("plug_in.sign")
@@ -54,8 +52,7 @@ final class PlugInUITests: DemoCase {
   func testALinkIsAllThatIsAsked() {
     start("scene.plug_ins.none")
     tap("roster.you")
-    goDown(to: "you.plug_ins")
-    tap("you.plug_ins")
+    reach("you.plug_ins")
     seeText("No plug-ins yet")
     picture("plug-ins-none")
     tap("plug_ins.add")
@@ -76,8 +73,7 @@ final class PlugInUITests: DemoCase {
     app.launchArguments = Self.largestText
     start("scene.plug_ins")
     tap("roster.you")
-    goDown(to: "you.plug_ins")
-    tap("you.plug_ins")
+    reach("you.plug_ins")
     comesToRest("plug_ins.garden-helper")
     picture("plug-ins-largest")
     tap("plug_ins.garden-helper")
