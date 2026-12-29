@@ -181,9 +181,13 @@ export class Sites {
         WHY_NOT[may],
         ...(may === 'ask' ? [{ reason: 'needs_list' }] : []),
       );
-    if (row['paused'] === 1 || row['state'] === 'removing')
-      throw new XinuError('paused', 'the owner has paused this site');
     const site = siteOf(row);
+    if (row['state'] === 'removing') throw new XinuError('paused', 'the owner has removed this site');
+    if (row['paused'] === 1)
+      throw new XinuError(
+        'paused',
+        `the owner has paused their account ${site.label}: say so, and take no other one in its place`,
+      );
     if (!site.isSignedIn && o.signingIn !== true)
       throw new XinuError('needs_sign_in', `nobody is signed in to ${site.label}: use sign_in`);
     return site;

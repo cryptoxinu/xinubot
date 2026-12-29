@@ -73,6 +73,28 @@ test('choose.several: the one that the owner named, and else they are asked by t
   assert.deepEqual([rows().length, x.p.cards('sign_in').length], [3, 0]);
 });
 
+test('choose.paused: an account that the owner names while it is paused is told as paused, and no other is taken', async (t) => {
+  const { x, put, asks } = await lab(t);
+  const [mine, work] = [put('mine', 'Mine', ['primary']), put('work', 'At work', ['primary'])];
+  x.p.tx((q) => q.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([work]));
+  assert.deepEqual(await asks(`Order it at ${HOST} with the one at work`), { account: work });
+  assert.deepEqual(await asks(`Order it at ${HOST}`), { account: mine }, 'nobody named the other one');
+  const both = [mine, work].map((id, n) => ({ account: id, label: ['Mine', 'At work'][n] ?? '' }));
+  assert.deepEqual(await asks('Compare Mine and At work'), { which: both });
+
+  // Also when it was said earlier in this chat.
+  const thread = x.p.thread();
+  await asks('For orders take the one at work', { thread });
+  assert.deepEqual(await asks('Order it', { thread }), { account: work });
+
+  const w = await x.p.atWork({ words: `Sign in to ${HOST} at work` });
+  const c = await x.call(w, 'sign_in', { op: 'sign_in', site: SITE });
+  assert.equal(c.isError, true);
+  assert.match(words(c), /paused their account At work/);
+  assert.equal(x.p.cards('sign_in').length, 0);
+  await w.end();
+});
+
 test('choose.another: a further account is made when the bot says that the owner wants one, once for each message', async (t) => {
   const { x, put, rows, asks } = await lab(t);
   const mine = put('mine', HOST, ['primary']);

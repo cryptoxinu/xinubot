@@ -45,8 +45,11 @@ import {
   type PressRequest,
   type Sending,
   answerTo,
+  contentOf,
   flat,
+  isRepeated,
   tells,
+  withoutHeld,
 } from './requests.ts';
 import {
   type RawAsk,
@@ -220,6 +223,9 @@ export class Tab {
   #strayed: Strayed | null = null;
   /** Something of the last press has left the page that can have been the form. */
   #isOut = false;
+  /** What of the form has left the page at the last press, and what was held back because it had left already. */
+  readonly #gone = new Set<string>();
+  #held: Pick<Going, 'url' | 'method'>[] = [];
   /** The page wanted to send its form while a field was filled in, and was not let. */
   #sentItself = false;
   /** Whom the form may reach. */
@@ -317,21 +323,25 @@ export class Tab {
    * the form is in it, or when it is the one that Chrome makes of that form. Whatever else the page asks for beside it
    * proves nothing, and one that fails beside it leaves it open.
    */
-  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted'> {
+  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted' | 'isRepeated'> {
     const strayed = this.#strayed && { strayed: this.#strayed.host, wanted: this.#strayed.origins };
     // A question that is still open can be the first half of it.
-    const isOpen = this.#sent.some((s) => !s.isOver);
+    const sent = withoutHeld(this.#sent, this.#held);
+    const isOpen = sent.some((s) => !s.isOver);
     if (!this.#isOut && !isOpen)
       return strayed === null ? { pressed: 'nothing' } : { pressed: 'held', ...strayed };
     // Whatever the site says beside it: a part of it was to go to somebody else.
     if (strayed !== null) return { pressed: 'unsure', ...strayed };
-    const answer = this.#form === null ? null : answerTo(this.#form, this.#sent);
-    return answer === null ? { pressed: 'unsure' } : { pressed: 'seen', lastRequest: answer };
+    const answer = this.#form === null ? null : answerTo(this.#form, sent);
+    if (answer !== null) return { pressed: 'seen', lastRequest: answer };
+    const isTwice = this.#form !== null && isRepeated(this.#form, sent);
+    return { pressed: 'unsure', ...(isTwice ? { isRepeated: true as const } : {}) };
   }
   /** What is known of the answers to the last press. A page that comes is the answer to all that went before it. */
   get #answers(): Sent {
-    const page = this.#sent.findLast((s) => s.kind === 'page');
-    const forms = this.#sent.filter((s) => s.kind === 'form');
+    const sent = withoutHeld(this.#sent, this.#held);
+    const page = sent.findLast((s) => s.kind === 'page');
+    const forms = sent.filter((s) => s.kind === 'form');
     const own = forms.filter((s) => s.isOwn);
     const status = [...(page === undefined ? [] : [page]), ...own].find((s) => isNo(s.status))?.status;
     if (status != null) return { is: 'refused', status };
@@ -341,7 +351,7 @@ export class Tab {
     const isLost = asked.some((s) => s.status === null || LED_ON.has(s.status));
     if (isLost) return { is: page?.request.method() === 'GET' ? 'unseen' : 'lost' };
     if (asked.length > 0) return { is: 'taken' };
-    if (forms.length === 0) return { is: this.#sent.length === 0 ? 'nothing' : 'asked' };
+    if (forms.length === 0) return { is: sent.length === 0 ? 'nothing' : 'asked' };
     const no = forms.find((s) => isNo(s.status))?.status;
     return { is: 'unseen', ...(no == null ? {} : { status: no }) };
   }
@@ -410,7 +420,8 @@ export class Tab {
   /** What the last press has done counts no more. */
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
-    [this.#isOut, this.#sentItself] = [false, false];
+    [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
+    this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
   async letGo(): Promise<void> {
@@ -847,6 +858,7 @@ export class Tab {
         this.#sentItself = true;
         return false;
       }
+      if (!onlyAsks && !isFilling && (r.isDocument || holds) && this.#isAgain(r)) return false;
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
     }
@@ -856,6 +868,20 @@ export class Tab {
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
     if (!isForm && (onlyAsks || isOfSite)) return true;
     if (isForm) this.#stray(url);
+    return false;
+  }
+  /**
+   * The page sends its form once more with the same in it, as one does that has two listeners for its button: the owner has
+   * signed for one press, so this one stays here. A site that leads the form on asks for it again itself.
+   */
+  #isAgain(r: Going): boolean {
+    if (r.isLedOn) return false;
+    const content = contentOf(r);
+    if (this.#gone.has(content)) {
+      this.#held = [...this.#held, { url: r.url, method: r.method }];
+      return true;
+    }
+    this.#gone.add(content);
     return false;
   }
   #stray(url: URL): void {

@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { VaultEnvelope, VaultWrap } from '@xinu/proto';
 import { NEW_PASSWORD } from '../../src/errands/sources.ts';
-import { fillsForm, formCard, formState, goesThrough, inOrder, signsForm } from '../support/form-owner.ts';
+import {
+  fillsForm,
+  formCard,
+  formState,
+  goes,
+  goesThrough,
+  inOrder,
+  lastIn,
+  signsForm,
+} from '../support/form-owner.ts';
 import { until } from '../support/model-lab.ts';
 import { FORMS, type PlayedForms, type PlayedSite, playedForms, sends } from '../support/played-forms.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -86,9 +95,13 @@ test('account.made: the owner orders an account, signs one sheet, and finds its 
   assert.equal(record?.obligation, 'none');
 
   const kept: number[] = [];
+  const typed: string[] = [];
   const { press } = forms.browser;
   forms.browser.press = (l, snapshotId, act, o) => {
-    if (act.kind === 'type' && act.ref !== 'e1') kept.push(loginsIn(d).length);
+    if (act.kind === 'type' && act.ref !== 'e1') {
+      kept.push(loginsIn(d).length);
+      typed.push(`${act.ref} ${act.text}`);
+    }
     return press(l, snapshotId, act, o);
   };
   Object.assign(d.host.port('browser'), forms.browser);
@@ -102,6 +115,8 @@ test('account.made: the owner orders an account, signs one sheet, and finds its 
   const [mail, password = '', again] = sent?.values ?? [];
   assert.equal(mail, MAIL);
   assert.equal(password, again);
+  assert.deepEqual(typed, [`e2 ${password}`, `e4 ${password}`]);
+  assert.ok(password.length >= 8 && password !== OWN);
   assert.deepEqual(kept, [2, 2], 'the vault had it before the page');
   assert.deepEqual(
     loginsIn(d).map(({ user, password: p }) => [user, p]),
@@ -131,41 +146,90 @@ test('account.made: the owner orders an account, signs one sheet, and finds its 
 
 test('account.no_vault: without the vault nothing is typed that nobody could find again, and nothing is sent', async (t) => {
   const { d, forms, talk } = await signsUp(t);
+  const typed: string[] = [];
+  const { press } = forms.browser;
+  forms.browser.press = (l, snapshotId, act, o) => {
+    if (act.kind === 'type') typed.push(act.ref);
+    return press(l, snapshotId, act, o);
+  };
+  Object.assign(d.host.port('browser'), forms.browser);
   const id = await fillsForm(d, talk, { Email: MAIL });
   d.mac.vault.seal = () => {
     throw new Error('the vault is closed');
   };
   await signsForm(d, talk);
   await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'running'").length === 0);
+  assert.deepEqual(typed.filter((ref) => ref !== 'e1'), [], 'no key was pressed in a field for a password');
   assert.deepEqual(forms.sent, []);
   assert.deepEqual(d.rows('SELECT 1 FROM vault_items'), []);
   assert.notEqual(formState(d, id), 'accepted');
 });
 
-test('account.other_address: after a no of the site the owner gives another address, and the vault has the login by that one', async (t) => {
-  const OTHER = 'heron@lark.example';
-  const [open, ask, fill, submit, end] = goesThrough(AT) as [Do, Do, Do, Do, Do];
+const NO_THEN_YES = (): PlayedSite => {
   let n = 0;
-  const { d, forms, talk } = await signsUp(t, {
-    site: { ...JOINS, press: () => (++n === 1 ? { page: 0, status: 422 } : { page: 1, status: 200 }) },
-    turns: [open, ask, fill, submit, ask, fill, submit, end],
-  });
+  return { ...JOINS, press: () => (++n === 1 ? { page: 0, status: 422 } : { page: 1, status: 200 }) };
+};
+/** The site has said no to the first address, and the owner has signed for another one. Gives the id of the form. */
+async function givesOther(d: WholeDaemon, forms: PlayedForms, talk: string, other: string): Promise<string> {
   const id = await fillsForm(d, talk, { Email: MAIL });
   await signsForm(d, talk);
   await until('the site has said no', () => formState(d, id) === 'waiting_owner' && forms.sent.length === 1);
   const { id: card, body } = formCard(d, talk);
-  const field = body.record?.lines.find((l) => l.label === 'Email')?.field ?? assert.fail('it has no line');
   await d.phone.change('POST', `/cards/${card}/answer`, {
     answer: {
       ...{ kind: 'edit', rev: body.record?.rev ?? 0, submit: true },
-      values: [{ field, text: OTHER }],
+      values: [{ field: mailField(d, talk), text: other }],
     },
   });
   await signsForm(d, talk);
   await until('the account is made', () => formState(d, id) === 'accepted').catch((e: unknown) =>
     assert.fail(`${String(e)} it is ${formState(d, id)}\n${d.lines.slice(-14).join('')}`),
   );
-  const [mail, password, again] = forms.sent.at(-1)?.values ?? [];
-  assert.deepEqual([mail, again], [OTHER, password]);
-  assert.deepEqual({ ...loginsIn(d).at(-1) }, { user: OTHER, password });
+  return id;
+}
+const mailField = (d: WholeDaemon, talk: string): string =>
+  formCard(d, talk).body.record?.lines.find((l) => l.label === 'Email')?.field ??
+  assert.fail('it has no line');
+/** Each address has a password of its own: what the site got with it, and the vault has it by that address. */
+function eachItsOwn(d: WholeDaemon, forms: PlayedForms, other: string): void {
+  const [first, last] = [forms.sent.at(0)?.values ?? [], forms.sent.at(-1)?.values ?? []];
+  assert.deepEqual([first[0], last[0], forms.sent.length], [MAIL, other, 2]);
+  assert.deepEqual([first[1], last[1]], [first[2], last[2]]);
+  assert.notEqual(first[1], last[1], 'the one of the first address is not used again');
+  assert.deepEqual(
+    loginsIn(d).map(({ user, password }) => [user, password]),
+    [
+      [MAIL, first[1]],
+      [other, last[1]],
+    ],
+  );
+}
+
+test('account.other_address: after a no of the site the owner gives another address, and the vault has the login by that one', async (t) => {
+  const OTHER = 'heron@lark.example';
+  const [open, ask, fill, submit, end] = goesThrough(AT) as [Do, Do, Do, Do, Do];
+  const { d, forms, talk } = await signsUp(t, {
+    site: NO_THEN_YES(),
+    turns: [open, ask, fill, submit, ask, fill, submit, end],
+  });
+  await givesOther(d, forms, talk, OTHER);
+  eachItsOwn(d, forms, OTHER);
+});
+
+test('account.by_hand: another address that is typed in by a gesture ends the password of the first one as well', async (t) => {
+  const OTHER = 'heron@lark.example';
+  const [open, ask, fill, submit, end] = goesThrough(AT) as [Do, Do, Do, Do, Do];
+  const now: { d?: WholeDaemon; talk?: string } = {};
+  const types: Do = goes('operate', (seen) => ({
+    ...{ field: mailField(now.d ?? assert.fail(), now.talk ?? assert.fail()), gesture: 'type_line' },
+    snapshotId: lastIn(seen, 'snapshotId'),
+  }));
+  const { d, forms, talk } = await signsUp(t, {
+    site: NO_THEN_YES(),
+    turns: [open, ask, fill, submit, ask, types, submit, fill, submit, end],
+  });
+  Object.assign(now, { d, talk });
+  await givesOther(d, forms, talk, OTHER);
+  assert.match(JSON.stringify(d.server.calls()), /does not hold what is on the sheet/);
+  eachItsOwn(d, forms, OTHER);
 });

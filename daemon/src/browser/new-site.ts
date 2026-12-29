@@ -138,7 +138,10 @@ const orderOf = (r: Reader, rootId: string): Said[] =>
       n: Number(m['n']),
     }));
 
-/** One of those that this bot may use. */
+/**
+ * One of those that this bot may use. One that the owner names is the one, also while it is paused: then they hear that, and
+ * no other takes its place.
+ */
 function oneOf(
   r: Reader,
   mine: readonly Row[],
@@ -146,21 +149,21 @@ function oneOf(
 ): SiteChoice {
   const awake = mine.filter((a) => !a.isPaused);
   const open = awake.length > 0 ? awake : mine;
-  const [only] = open;
-  if (only !== undefined && open.length === 1) return { account: only.account };
-  const inOrder = labelsIn(textOf(order), open);
+  const inOrder = labelsIn(textOf(order), mine);
   if (inOrder.length === 1) return { account: inOrder[0]?.account ?? '' };
   // The owner named several of them: which one is meant now is theirs to say.
   if (inOrder.length === 0) {
     const used = usedBy(r, rootId, open);
     if (used.length === 1) return { account: used[0]?.account ?? '' };
     for (const blocks of ownMessages(r, { threadId })) {
-      const named = labelsIn(wordsIn(blocks), open);
+      const named = labelsIn(wordsIn(blocks), mine);
       if (named.length === 1) return { account: named[0]?.account ?? '' };
       if (named.length > 1) break;
     }
+    const [only] = open;
+    if (only !== undefined && open.length === 1) return { account: only.account };
   }
-  return { which: open.map(({ account, label }) => ({ account, label })) };
+  return { which: (inOrder.length > 1 ? mine : open).map(({ account, label }) => ({ account, label })) };
 }
 /** Those with which this very work has signed in or read already. */
 function usedBy(r: Reader, rootId: string, among: readonly Row[]): Row[] {

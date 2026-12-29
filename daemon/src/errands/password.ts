@@ -6,6 +6,7 @@ import { matches } from './sources.ts';
 import type { LineRow } from './store.ts';
 import type { ErrandTabs } from './tab.ts';
 import type { Errand, KeptField, PageMap } from './types.ts';
+import type { Given } from './verify.ts';
 
 /*
  * The password of a new account that the owner has signed for. It is made here and lives in this process alone, until the
@@ -51,10 +52,14 @@ function userOf(e: Errand, lines: readonly LineRow[]): string | undefined {
   return user === '' ? undefined : user;
 }
 
-/** Another name than the vault has it by, since the owner has changed that line: this account gets a password of its own. */
-export function dropOther(tabs: ErrandTabs, e: Errand, lines: readonly LineRow[]): void {
+/**
+ * What was typed into each field by this process. A password counts for the login alone that it was made for: once the
+ * lines say another name, by whatever way that came into the page, the field does not hold what it should any more.
+ */
+export function givenBy(tabs: ErrandTabs, e: Errand, lines: readonly LineRow[]): Given {
   const there = tabs.made(e.id);
   if (there !== undefined && there.user !== userOf(e, lines)) tabs.dropMade(e.id);
+  return (field) => tabs.file(e, field);
 }
 /** What is typed into the fields for a new password of this page. The vault has it when this returns. */
 export async function passwordFor(

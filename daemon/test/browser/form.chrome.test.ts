@@ -303,6 +303,38 @@ describe('what a form asks', { skip: noChrome }, () => {
     }
   });
 
+  test('press.once: a page with two listeners for its button sends the form once, and one that changes it says so', async () => {
+    x.web.set('/once', { body: '<title>Thanks</title><h1>We have it</h1>' });
+    x.web.set('/again', { status: 307, headers: { location: '/once' } });
+    const send = "fetch('/once', { method: 'POST', body })";
+    const inParts = "fetch('/once', { method: 'POST', body: new FormData(this) })";
+    const ways: [string, string, number, object][] = [
+      ['the same twice', `${send}; ${send}`, 1, { pressed: 'seen', status: 200, isRepeated: undefined }],
+      ['the second one later', `${send}.then(() => ${send})`, 1, { pressed: 'seen', status: 200, isRepeated: undefined }],
+      ['in both ways of a form', `${inParts}; ${inParts}; ${send}`, 1, { pressed: 'seen', status: 200, isRepeated: undefined }],
+      [
+        'with something else in it',
+        `${send}; body.set('at', '2'); ${send}`,
+        2,
+        { pressed: 'unsure', status: undefined, isRepeated: true },
+      ],
+      [
+        'once, where the site leads it on',
+        "fetch('/again', { method: 'POST', body })",
+        1,
+        { pressed: 'seen', status: 200, isRepeated: undefined },
+      ],
+    ];
+    for (const [n, [what, does, hits, want]] of ways.entries()) {
+      x.web.set(`/times/${n}`, { body: byScript(does) });
+      const before = x.web.hits('/once');
+      const got = await (await press(`/times/${n}`, [SITE])).form();
+      assert.equal(x.web.hits('/once') - before, hits, what);
+      const { pressed, lastRequest, isRepeated } = got;
+      assert.deepEqual({ pressed, status: lastRequest?.status, isRepeated }, want, what);
+    }
+  });
+
   test('press.to: while a form is sent, what stands in it reaches nobody who is not on the sheet', async () => {
     const elsewhere = `${OTHER}/take`;
     x.web.set('shop.example.net/take', { body: 'taken', headers: { 'access-control-allow-origin': '*' } });

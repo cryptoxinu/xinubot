@@ -12,7 +12,15 @@ import { type Said, outcomeOf } from './outcome.ts';
 import { plainButton, untold } from './map.ts';
 import { readPages, withButton, withNew } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
-import { type Stepped, type Submitted, controlFor, keepOutcome, step, submit } from './press.ts';
+import {
+  type Stepped,
+  type Submitted,
+  controlFor,
+  keepOutcome,
+  step,
+  submit,
+  unlessTakenBack,
+} from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
 import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
 import { type Asked, type Who, begin } from './start.ts';
@@ -501,13 +509,14 @@ export class Errands {
     const p = this.#p;
     try {
       const look = await this.tabs.look(e);
-      const said = outcomeOf(look, {
+      const found = outcomeOf(look, {
         ...{
           sent: keptOn(e.plan, e.plan.at).flatMap((x) => x.fields.map((f) => f.id)),
           receives: e.record?.receives ?? [],
         },
         before: this.tabs.before(e),
       });
+      const said = await unlessTakenBack(p, { e }, look, found);
       if (said.state !== 'accepted') return 'unknown';
       const { reference } = said;
       p.store().tx((t) =>

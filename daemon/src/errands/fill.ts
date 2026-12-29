@@ -6,14 +6,14 @@ import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
-import { dropOther, passwordFor } from './password.ts';
+import { givenBy, passwordFor } from './password.ts';
 import type { ErrandTabs, FileGiven, Look } from './tab.ts';
 import { MADE_HERE, click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
 import { signedLines } from './typed.ts';
 import type { Errand, ErrandRecord, Field } from './types.ts';
 import { isOpenStatus } from './outcome.ts';
-import { type FieldNow, type Given, requireSamePlace, stateOf } from './verify.ts';
+import { type FieldNow, requireSamePlace, stateOf } from './verify.ts';
 
 /** A choice can bring further fields, so the page is read again after each round. */
 const ROUNDS = 4;
@@ -91,8 +91,7 @@ export async function fillPage(
   let stopped: string | undefined;
   let sendsItself = false;
   let refused: string | undefined;
-  const given: Given = (field) => tabs.file(e, field);
-  dropOther(tabs, e, lines);
+  const given = givenBy(tabs, e, lines);
   let look = await tabs.look(e);
   const { record } = e;
   if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
