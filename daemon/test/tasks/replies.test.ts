@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { ModelRequest } from '../../src/models/types.ts';
+import { barePrices } from '../../src/tasks/inputs/budgets.ts';
 import { readFields, replyInputs } from '../../src/tasks/inputs/reply.ts';
 import {
   type InputValue,
@@ -38,6 +39,7 @@ async function answer(
   remembered: Remembered = true,
   choices = type === 'choice' ? ['Hertz', 'Sixt'] : [],
   readings?: readonly JsonObject[],
+  limit?: string,
 ) {
   const requests: string[] = [];
   const steps: unknown[] = [];
@@ -71,6 +73,8 @@ async function answer(
           .join('');
         requests.push(body);
         if ('step' in r.attempts) steps.push(r.attempts.step);
+        if (limit !== undefined)
+          await r.attempts.before({ ref, attempt: 1, requestBytes: 100, worstCaseMicro: 1, priceVersion: 1 });
         const verdict = readings?.[requests.length - 1];
         await Promise.resolve();
         yield { type: 'text', index: 0, text: JSON.stringify(verdict ?? reply(body)), done: true };
@@ -78,7 +82,7 @@ async function answer(
       },
     }),
     ...{ allowed: () => (chain: unknown) => chain, chain: () => Promise.resolve([ref]) },
-    budget: () => ({ quiet: () => ({}) }),
+    budget: () => ({ quiet: () => ({}), reserve: () => ({ ok: false, limit }) }),
   } as unknown as WriterParts;
   const ctx = {
     stepId: 'step',
@@ -90,7 +94,9 @@ async function answer(
   };
   // Exercise the field reader separately for the clause, label and number tables.
   const reviewed =
-    readings === undefined ? undefined : await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
+    readings === undefined && !barePrices(text, inputs)
+      ? undefined
+      : await replyInputs(writer, ctx, inputs, run, text, '2026-12-28');
   const found = reviewed?.values ?? (await readFields(writer, ctx, inputs, run, text, '2026-12-28'));
   const all = inputs.flatMap(
     (i) => found.find((f) => f.name === i.name) ?? before.find((b) => b.name === i.name) ?? [],
@@ -1551,4 +1557,29 @@ test('audit.currency: the whole currency and period stay with the amount', async
 test('audit.correction: a named change replaces a past answer', async (t) => {
   const a = await answer(t, 'flight budget', 'money', 'Hotel budget 180 EUR', undefined, 'hotel', [], []);
   assert.equal(a.inputs.find((i) => i.name === HOTEL)?.value, '180 EUR');
+});
+
+for (const limit of ['run', 'automation', 'mandate']) {
+  test('audit.exhausted: keep the ' + limit + ' refusal from the budget gate', async (t) => {
+    await assert.rejects(
+      answer(t, 'flight budget', 'money', 'I can pay 120 EUR', undefined, 'flight', [], [], limit),
+      { code: 'out_of_budget', details: { limit } },
+    );
+  });
+}
+test('audit.units: an unknown sign or basis remains an open question', async (t) => {
+  for (const words of ['Z$120', '120 EUR per']) {
+    const a = await answer(
+      t,
+      'flight budget',
+      'money',
+      words,
+      undefined,
+      'flight',
+      [],
+      [{ [HOTEL]: { is: 'gives', value: words } }, { [HOTEL]: { is: 'gives', value: words.toLowerCase() } }],
+    );
+    assert.deepEqual(a.reviewed?.values, []);
+    assert.deepEqual(a.missing, [HOTEL]);
+  }
 });

@@ -505,3 +505,35 @@ for (const op of ['amend', 'over'] as const)
     await s.tap(card, 'Yes');
     assert.deepEqual(values(s), op === 'amend' ? ['10 mg'] : []);
   });
+
+for (const amount of ['.5 mg', 'two tablets'])
+  test('audit.time: a new time preserves ' + amount, async (t) => {
+    const s = captureLab(t);
+    s.keep({
+      subject: 'owner',
+      predicate: 'medication/ramipril',
+      value: amount + ' daily',
+      knownTo: ['one'],
+    });
+    s.judge = () => [drug('Ramipril', '', { schedule: 'at night' })];
+    await tell(s, 'Ramipril at night now', dose('', { schedule: 'at night' }));
+    assert.deepEqual(values(s), [amount + ' at night']);
+  });
+test('audit.later: naming one medicine in chat leaves another on the card', async (t) => {
+  const s = captureLab(t);
+  const ids = await disputed(s, 2);
+  s.judge = () => [drug('Ramipril', '10 mg')];
+  await tell(s, 'My ramipril is 10 mg now', now);
+  assert.equal(active(s).length, 1);
+  assert.match(JSON.stringify(active(s)), /Cetirizine/i);
+  assert.doesNotMatch(JSON.stringify(active(s)), /Ramipril/i);
+  assert.equal(s.store.readTx((r) => unanswered(r, ids.slice(1))).length, 1);
+});
+test('audit.separate: the second dose is not a continuation across a sentence boundary', async (t) => {
+  const s = captureLab(t);
+  s.keep({ subject: 'owner', predicate: 'medication/ramipril', value: '5 mg' });
+  s.judge = () => [drug('Ramipril', '20 mg')];
+  await tell(s, 'I take ramipril. 20 mg for another medicine.', dose('20 mg'));
+  assert.deepEqual(values(s), ['5 mg']);
+  assert.equal(active(s).length, 1);
+});
