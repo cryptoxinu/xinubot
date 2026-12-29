@@ -1,6 +1,6 @@
 import type { CanSend, ErrorCode, JsonObject, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import type { Action } from '../engine/types.ts';
+import type { Action, Unsure } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
@@ -31,9 +31,9 @@ export interface Sender {
   send(a: Action, key: string, authority: SignedAuthority | null, signal: AbortSignal): Promise<Receipt>;
   /**
    * What the service knows of this very action: by its key, or by a record that our own side made while it sent. A message
-   * that merely says the same is null (R-131).
+   * that merely says the same is null (R-131). `not_delivered`: the service says that it did not go and will not.
    */
-  readBack?(a: Action): Promise<Receipt | null>;
+  readBack?(a: Action): Promise<Receipt | Unsure | 'not_delivered' | null>;
   /** Throws when the owner has switched off since that it leaves. Read in the transaction that lets it go. */
   mayLeave?(r: Reader, a: Pick<Action, 'account'>): void;
   /**
@@ -65,6 +65,8 @@ export interface Sender {
    * whose work a service that costs money is asked.
    */
   canSend?(target: SendTarget, text?: Uint8Array, by?: ByRun): Promise<CanSend>;
+  /** The owner may sign now. The card shows what must happen before delivery can start. */
+  waitsFor?(target: SendTarget): Promise<'host_locked' | null>;
   /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */
   liveTarget?(target: SendTarget, by?: ByRun): Promise<SendTarget>;
 }

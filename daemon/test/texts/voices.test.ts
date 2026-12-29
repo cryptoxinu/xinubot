@@ -18,6 +18,29 @@ const parts = (x: TextParts) => ({ clock: x.clock, store: x.store, texts: x.conn
 const at = (x: TextParts): Account => ({ id: x.account }) as Account;
 const threadOf = (x: TextParts, chat: string): ThreadRef => ({ channel: 'text', account: x.account, chat });
 
+test('texts.groups: a name belongs to its chat, and both count after a rename', async (t) => {
+  const { texts, connector, account } = await textParts(t);
+  const a = connector.row(account);
+  const choir = texts.chat([NORA, KIM], { name: 'Choir' });
+  const chess = texts.chat([NORA, LEE], { name: 'Chess' });
+  texts.chat([KIM], { name: 'Choir' });
+  await connector.readGroupNames(a);
+  assert.deepEqual(connector.groupNames(account), [
+    { handle: choir.chat, name: 'Choir' },
+    { handle: chess.chat, name: 'Chess' },
+  ]);
+  assert.deepEqual(connector.groupNames('another'), []);
+  chess.name = 'Choir';
+  await connector.readGroupNames(a);
+  assert.deepEqual(
+    connector.groupNames(account).map((g) => g.name),
+    ['Choir', 'Choir'],
+  );
+  for (let i = 0; i < 200; i++) texts.chat([LEE]);
+  await connector.readGroupNames(a);
+  assert.deepEqual(connector.groupNames(account), [], 'a partial list cannot prove a name is unique');
+});
+
 test('texts.uncertain: the one chat that is meant is found, or it is refused in words that say what to ask', async (t) => {
   const x = await textParts(t);
   const { texts } = x;
@@ -47,8 +70,13 @@ test('texts.uncertain: the one chat that is meant is found, or it is refused in 
   await assert.rejects(find([NORA, KIM]), fails('ambiguous_target'));
   assert.equal((await find([NORA, KIM], other.chat)).chat, other.chat);
   await assert.rejects(find([NORA, KIM, LEE], group.chat), fails('unsupported'), 'one more than is in it');
-  for (const wrong of [['212 555 0101'], ['SHOP'], [], [NORA, 'Kim']])
+  for (const wrong of [['212 555 0101'], ['SHOP'], ['55501'], [], [NORA, 'Kim']])
     await assert.rejects(find(wrong), fails('invalid_argument'));
+  // A service that has written from its short number can be answered there.
+  const service = texts.chat(['55501'], { service: 'sms' });
+  texts.says(service, 'Reply C to confirm.');
+  assert.equal((await find(['55501'], service.chat)).chat, service.chat);
+  assert.equal((await find(['55501'])).chat, service.chat);
 });
 
 test('texts.targets: the card says who is in the chat, by the names that the owner knows', async (t) => {
@@ -88,6 +116,62 @@ test('texts.excerpt: what was said is from outside, each line has its writer, an
   texts.says(group, 'To both.', { sender: 'owner' });
   assert.deepEqual(await threads.ownLast(at(x), [KIM]), []);
   assert.deepEqual(await threads.ownLast(at(x), [KIM, LEE]), ['To both.']);
+});
+
+test('texts.waiting: what they wrote last and nobody answered, in each of their chats, with who gets an answer there', async (t) => {
+  const x = await textParts(t);
+  const { texts, clock } = x;
+  const threads = textThreads(parts(x));
+  const waits = async (...to: string[]) =>
+    ((await threads.waiting?.(at(x), to)) ?? assert.fail()).map((w) => [
+      w.text,
+      w.thread['chat'],
+      w.from ?? null,
+    ]);
+  const then = async (...a: Parameters<typeof texts.says>) => {
+    await clock.advance(1000);
+    return texts.says(...a);
+  };
+  const [alone, sms] = [texts.chat([NORA]), texts.chat([NORA], { chat: 'SMS;-;nora', service: 'sms' })];
+  const [both, others] = [texts.chat([NORA, KIM]), texts.chat([NORA, KIM, LEE])];
+  texts.says(alone, 'Too long ago.', { at: clock.now() - 31 * 86_400_000 });
+  await then(alone, 'Answered.');
+  // The other service is the same talk with the same person.
+  await then(sms, 'Yes.', { sender: 'owner' });
+  assert.deepEqual(await waits(NORA), []);
+  await then(alone, 'Am I talking to a bot?');
+  const question = await then(both, 'Kim asks.', { sender: KIM });
+  await then(others, 'Nora asks them all.');
+  const code = await then(sms, 'Hello? The verification code is 482913.');
+  const mine = await waits(NORA);
+  assert.deepEqual(mine.slice(0, 2), [
+    ['Am I talking to a bot?', alone.chat, null],
+    ['Nora asks them all.', others.chat, NORA],
+  ]);
+  assert.deepEqual([mine.length, mine[2]?.[1]], [3, sms.chat]);
+  assert.doesNotMatch(String(mine[2]?.[0]), /482913/);
+  // To both of them: what one asked alone is answered to that one, and what stands in their chat goes to the chat.
+  assert.deepEqual(
+    (await waits(KIM, NORA)).map(([, chat, from]) => [chat, from]),
+    [
+      [alone.chat, NORA],
+      [both.chat, null],
+      [others.chat, NORA],
+      [sms.chat, NORA],
+    ],
+  );
+  assert.deepEqual(await waits(LEE), []);
+  assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, [
+    { id: question.id, text: 'Kim asks.' },
+  ]);
+  assert.deepEqual((await threads.excerpt(threadOf(x, sms.chat), 100)).unanswered, [
+    { id: code.id, text: x.mask(code.text).text },
+  ]);
+  await then(both, 'It is me.', { sender: 'owner' });
+  assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, []);
+  // Nobody may think that nothing waits when it could not be read.
+  texts.state = { reading: 'permission_missing', sending: 'ok' };
+  await assert.rejects(waits(NORA));
 });
 
 test('texts.samples: only the owner’s own words, to people whose audience they have confirmed, and none with a secret', async (t) => {

@@ -181,7 +181,7 @@ export class OwnerWords {
       const [its] = taken.items;
       if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
       const standIn = `[vault: ${title}]`;
-      taken = { ...taken, values: all.map((words) => ({ words, item: its.item, standIn })) };
+      taken = { ...taken, values: all.map((words) => ({ words, title, item: its.item, standIn })) };
       this.#plans.set(taken, await this.#late.plan(whose, looked, taken));
       return taken;
     } catch (e) {

@@ -105,17 +105,17 @@ test('daemon.text_starts: a new text starts work once, and one that brings a cod
   assert.ok(!d.script.seen.some((s) => JSON.stringify(s).includes('482913')), 'no model saw the code');
 });
 
-test('texts.handoff: on a locked Mac the card says so, opens in Messages, and closes when the text stands there', async (t) => {
+test('texts.handoff: where the Mac may not send the card says so, opens in Messages, and closes when the text stands there', async (t) => {
   const x = await textDesk(t);
   const { d, texts } = x;
   const sam = texts.chat([SAM]);
   texts.says(sam, 'Where are you?');
   const account = await connectTexts(x);
   const card = await drafts(x, account, [SAM], 'Two streets away.');
-  texts.state = { reading: 'ok', sending: 'host_locked' };
-  await assert.rejects(tapSend(d, card), /host_locked/);
+  texts.state = { reading: 'ok', sending: 'not_proven' };
+  await assert.rejects(tapSend(d, card), /permission_missing/);
   const now = () => cardOf(d, 'id = ?', card.cardId);
-  assert.deepEqual([now().canSend, now().byHand], ['host_locked', 'messages']);
+  assert.deepEqual([now().canSend, now().byHand], ['permission_missing', 'messages']);
 
   const said = await d.phone.answer(card.cardId, { action: 'handoff', rev: now().rev });
   const { handoff } = said as unknown as { handoff?: HandoffAnswer };

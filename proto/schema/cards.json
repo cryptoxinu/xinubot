@@ -28,7 +28,8 @@
         "errand",
         "files",
         "screen_help",
-        "call"
+        "call",
+        "find"
       ]
     },
     "CardState": {
@@ -1168,6 +1169,47 @@
         "taintSource": { "type": "string" }
       }
     },
+    "FindCard": {
+      "description": "Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "kind", "title", "why", "from", "prepared", "choices", "more"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "kind": { "$ref": "common.json#/$defs/NoticedKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "why": {
+          "description": "One sentence that code wrote: why the owner sees this.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "quote": {
+          "description": "The sentence it came from, as it was written.",
+          "type": "string",
+          "maxLength": 240
+        },
+        "lines": {
+          "description": "Of a meeting: what to know before it starts.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 12
+        },
+        "clock": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
+        "prepared": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
+          "maxItems": 6
+        },
+        "choices": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 2 },
+        "extra": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 3 },
+        "more": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
+          "maxItems": 4
+        }
+      }
+    },
     "ScreenHelpCard": {
       "description": "A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back.",
       "type": "object",
@@ -2104,6 +2146,7 @@
     "errand": { "$ref": "#/$defs/ErrandCard" },
     "files": { "$ref": "#/$defs/FilesCard" },
     "screen_help": { "$ref": "#/$defs/ScreenHelpCard" },
-    "call": { "$ref": "#/$defs/CallCard" }
+    "call": { "$ref": "#/$defs/CallCard" },
+    "find": { "$ref": "#/$defs/FindCard" }
   }
 }

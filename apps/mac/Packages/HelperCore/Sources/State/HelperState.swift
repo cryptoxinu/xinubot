@@ -124,16 +124,17 @@ public struct HelperState: Codable, Sendable, Equatable {
   func textsLeave(on build: String) -> Bool {
     switches.contains(Switches.texting) && textsProvenOn == build
   }
-  /// The texts of the last day, by their action.
+  /// Recorded before hand-over, by action: a day if seen to leave, otherwise eight days.
   public var textsSent: [String: SentText]?
-  /// One that was handed to Messages. Its words and its people are not kept.
+  /// The action alone prevents a second send. Only the message id lets us check the outcome.
   public struct SentText: Codable, Sendable, Equatable {
     public var at: Int
-    /// The digest of the chat id, for the count.
-    public var chat: String
-    /// Once its row was seen in the store.
-    public var receipt: Receipt?
+    /// What Messages calls it, once its row was seen.
+    public var id: String?
+    /// When it was seen to have left.
+    public var sentAt: Int?
   }
+
   /// The record that this installation stands on, where the computer is another person's. No other will do (R-242).
   public var binding: Binding?
   /// The build that the owner has signed for and that the operator may put in place (R-254).

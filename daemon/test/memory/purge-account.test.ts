@@ -595,3 +595,24 @@ test('purge.skill_words: what switches a skill off, or keeps it to a space, is n
   );
   assert.deepEqual(wordsOfSkill('Just words.'), ['Just words.']);
 });
+
+test('purge.account: the record that the owner acted on a sender goes too', async (t) => {
+  const { x } = await begun(t);
+  const put = (account: string, n: number) =>
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO finds (id,space,kind,subject,class,state,stage,worth,title,why,fields,evidence,labels,prepared,
+       account_id,shows_at,ends_at,over_at,created_at)
+     VALUES (?, 'work','bill',?,'power','ended','found',0,'','',
+       '{"acted":1,"domain":"power.example"}','[]',
+       '{"spaces":["work"],"private":true,"untrusted":true,"privateSources":[]}', '[]', ?,1,2,2,1)`,
+        )
+        .run([`fnd_${String(n).padStart(26, '0')}`, String(n), account]),
+    );
+  put(ACCOUNT, 1);
+  put(OTHER, 2);
+  await forgetAll(x);
+  assert.equal(x.count('SELECT count(*) FROM finds WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM finds WHERE account_id = ?', OTHER), 1);
+});

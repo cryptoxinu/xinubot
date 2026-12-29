@@ -9,5 +9,7 @@ export const LINE = 'On the Mac of Xinu Bot';
 export const REMOVE_BY =
   'in Xinu Host on that Mac open Permissions and turn off “Full Disk Access” and “Send texts from this Mac”, then take Full Disk Access away in System Settings, Privacy & Security.';
 
+export const SMS_STARTS_NOTHING =
+  'An SMS came that fits this, and it started nothing: anybody can make up the number that an SMS shows. Look into Messages. If an SMS shall start this too, tell your bot to set “authenticated” to “false” in its trigger.';
 export const STORE_CHANGED =
   'Messages on the Mac began a new list of texts, so a text may have come that started nothing. Look into Messages for what you were waiting for.';

@@ -45,7 +45,8 @@ async function ordered(t: TestContext, words: string, item = 'Blue mug', repeat 
     return Promise.resolve();
   };
   const { runId } = await app.say(await d.thread(), words);
-  const run = String(runId);
+  assert.ok(typeof runId === 'string');
+  const run = runId;
   const end = await d.settled(run);
   return { x, d, run, shop, end };
 }

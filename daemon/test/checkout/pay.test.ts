@@ -40,7 +40,7 @@ test('gate.blocked_before: as the build ships, no bot pays and nobody is asked',
     .port('toolRegistry')
     .all()
     .find((tool) => tool.name === 'buy');
-  assert.ok(tool?.lookup);
+  assert.ok(typeof tool?.lookup === 'function');
   const id = 'act_01JZ0000000000000000000001';
   let visits = 0;
   x.shop.orders = () => {

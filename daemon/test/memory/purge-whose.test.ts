@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { changeFind, insertFind } from '../../src/finders/rows.ts';
+import { cardOf } from '../../src/finders/shown.ts';
 import { digests } from '../../src/memory/tombstones.ts';
 import { blobRef, homeRef, lineRef, pathRef } from '../../src/memory/purge/files.ts';
 import { type RowPlace, rowPlaces } from '../../src/memory/purge/rows.ts';
@@ -120,6 +122,30 @@ test('purge.whose: where a thing in the vault was used is named only where the t
   assert.deepEqual(both(x, uses), [uses, uses.slice(1)]);
 });
 
+test('purge.whose: a purchase needs both the vault item and the talk that used it', async (t) => {
+  const { x } = await vault(t);
+  const shared = id('itm', 2);
+  keep(x, { item: shared, title: 'Travel', talk: '' });
+  const talk = x.chat();
+  await x.tell(talk, 'A blue mug.');
+  const refs = x.tx((tx) => {
+    const run = tx.prepare('SELECT id FROM runs WHERE thread_id = ?').get([talk])?.['id'];
+    assert.ok(typeof run === 'string');
+    return [ITEM, shared].map((item, i) => {
+      const action = id('act', i);
+      tx.prepare(
+        `INSERT INTO purchases (id, intent, cart_key, item_id, bot, run_id, root_id, shop, cart, total, currency,
+          state, created_at, updated_at)
+         VALUES (?, ?, 'cart', ?, 'primary', ?, ?, 'shop.example', '{}', 100, 'EUR', 'paid', 5, 6)`,
+      ).run([action, action, item, run, run]);
+      return `pay:${action}`;
+    });
+  });
+  assert.deepEqual(both(x, refs), [refs, refs.slice(1)]);
+  x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([PHONE, talk]));
+  assert.deepEqual(both(x, refs), [refs, []]);
+});
+
 test('purge.whose: the vault is asked too where no talk is private to another device', async (t) => {
   const { x, own, refs } = await vault(t);
   // Its talk is gone, so nobody knows for whom it was, and nothing else here is private.
@@ -208,4 +234,42 @@ test('purge.whose: a file of an automation of a private talk is named on its own
     ['aut:primary/shop', 'wat:primary/shop/one', 'aut:primary/tide'],
     ['aut:primary/tide'],
   ]);
+});
+
+test('purge.whose: a find follows its card, and a row of Today has no private talk', async (t) => {
+  const x = await memoryStart(t);
+  const threadId = x.chat({ privateTo: PHONE });
+  const [privateFind, row] = [id('fnd', 1), id('fnd', 2)] as const;
+  x.tx((tx) => {
+    const labels = { spaces: ['work'], private: true, untrusted: true, privateSources: [] };
+    for (const key of [privateFind, row]) {
+      const f = insertFind(
+        tx,
+        {
+          kind: 'bill',
+          space: 'work',
+          key,
+          alike: 'power.example',
+          title: 'Power bill',
+          why: 'Due tomorrow.',
+          showsAt: 1,
+          endsAt: 100,
+          fields: {},
+          from: [],
+          labels,
+        },
+        { id: key, now: 1 },
+      );
+      if (key === row) continue;
+      const cardId = tx.putCard({
+        kind: 'find',
+        threadId,
+        createdBy: 'engine',
+        labels,
+        body: cardOf(f, { draft: false, remind: false, hold: false }),
+      });
+      changeFind(tx, key, { cardId });
+    }
+  });
+  assert.deepEqual(both(x, [privateFind, row]), [[privateFind, row], [row]]);
 });
