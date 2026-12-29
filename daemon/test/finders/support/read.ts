@@ -23,6 +23,8 @@ export interface Said {
   at?: number;
   /** Names of files that hang on it. */
   files?: string[];
+  /** Names of pictures that stand in its text, as in a signature. */
+  pictures?: string[];
   account?: string;
   thread?: string;
 }
@@ -59,7 +61,7 @@ export function readOf(o: Said): Read {
     },
     ...{
       snippet: '',
-      hasAttachment: (o.files ?? []).length > 0,
+      hasAttachment: (o.files ?? o.pictures ?? []).length > 0,
       sent,
       draft: false,
       away: false,
@@ -69,7 +71,12 @@ export function readOf(o: Said): Read {
     ...{
       automatic: o.automatic ?? false,
       authenticated: o.proof ?? 'pass',
-      attachments: (o.files ?? []).map(fileOf),
+      attachments: [
+        ...(o.files ?? []).map(fileOf),
+        ...(o.pictures ?? []).map((name, n) => ({
+          ...{ id: `p-${n}`, name, mediaType: 'image/png', size: 10, isInline: true as const },
+        })),
+      ],
     },
     body: { html: o.html ?? null, text: o.html === undefined ? (o.text ?? '') : null, cut: false },
   };

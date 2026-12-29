@@ -62,16 +62,12 @@
     "enclosed",
     "as promised",
     "as agreed",
-    "as discussed",
     "done",
     "sent",
     "booked",
     "paid",
     "finished",
-    "signed",
-    "below",
-    "i've",
-    "i have"
+    "signed"
   ],
   "not_yet": [
     "still",

@@ -56,8 +56,10 @@ test('finders.kept: a later mail to that person that brings it, and nothing that
     keptBy(readOf({ sent: true, at: NOW + DAY, thread: 't-9', ...more }), plan);
   assert.equal(later({ text: 'As promised, see the file.', files: ['house plan.pdf'] }), 'yes');
   assert.equal(later({ text: 'Here is the plan.\nhttps://files.example/a' }), 'yes');
-  assert.equal(later({ text: 'I have put the plan into your letter box.' }), 'yes');
-  assert.equal(later({ thread: 't-1', text: 'Here you go.', files: ['scan.pdf'] }), 'yes', 'in that talk');
+  assert.equal(later({ text: 'I sent the plan by post this morning.' }), 'yes');
+  // It names nothing of what was said, or only speaks of it, so somebody has to judge it.
+  assert.equal(later({ thread: 't-1', text: 'Here you go.', files: ['scan.pdf'] }), 'perhaps');
+  assert.equal(later({ text: 'I have a question about the plan.' }), 'perhaps');
   assert.equal(later({ text: 'Lovely to see you on Sunday, thank you.' }), 'perhaps');
   assert.equal(later({ text: 'Sorry, the plan will take until Monday.' }), 'perhaps');
   assert.equal(
@@ -68,6 +70,21 @@ test('finders.kept: a later mail to that person that brings it, and nothing that
   assert.equal(later({ text: 'Here is the plan.', to: ['Lee <lee@else.example>'] }), 'no', 'somebody else');
   assert.equal(later({ text: 'Here is the plan.', at: NOW - DAY }), 'no', 'before it was said');
   assert.equal(later({ sent: false, text: 'Here is the plan.' }), 'no', 'a mail of theirs');
+});
+
+test('finders.kept_signature: the picture and the links of a signature bring nothing', () => {
+  const said = "I'll send you the plan by Friday.";
+  const signed = 'Sam Lee\nhttps://plan.example/\nhttps://social.example/in/plan-sam';
+  const c = card('promise', { sent: true, text: `${said}\n${signed}` }, said);
+  const promise = { fields: c.fields, quote: said, accountId: 'acc_1' };
+  const later = (more: Said): Kept =>
+    keptBy(readOf({ sent: true, at: NOW + DAY, subject: 'Re: The plan', ...more }), promise);
+  const text = `Thursday at ten works for me.\n${signed}`;
+  assert.equal(later({ text }), 'perhaps');
+  assert.equal(later({ text, pictures: ['plan-logo.png'] }), 'perhaps');
+  assert.equal(later({ text, files: ['image001.png'] }), 'perhaps', 'a picture that says nothing of itself');
+  assert.equal(later({ text: `Have a look.\nhttps://files.example/plan-2.pdf\n${signed}` }), 'yes');
+  assert.equal(later({ text: `Here is the plan.\n${signed}`, pictures: ['logo.png'] }), 'yes');
 });
 
 test('finders.people: a question that waits, on either side, and only one of somebody known is sure', () => {

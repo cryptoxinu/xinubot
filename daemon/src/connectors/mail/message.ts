@@ -60,7 +60,12 @@ export function messageOf(w: Whole, o: Shown): MailMessage {
   const [text, quoted] = [maskedBelow(w.subject, body.text, mask), mask(body.quoted ?? '')];
   const others = w.replyTo.filter((p) => p.handle.value !== w.from?.handle.value);
   const shown = [text.text, ...(w.body.cut ? [TOO_LARGE] : [])].filter(Boolean).join('\n');
-  const files = w.attachments.map((a) => ({ ...a, name: mask(a.name).text }));
+  const files = w.attachments.map(({ id, name, mediaType, size }) => ({
+    id,
+    name: mask(name).text,
+    mediaType,
+    size,
+  }));
   const names = [w.from?.name ?? '', ...w.attachments.map((a) => a.name)].map((s) => mask(s).all);
   return {
     ...summaryOf(w, o),

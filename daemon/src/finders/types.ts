@@ -43,6 +43,8 @@ export interface Fields {
   perhaps?: boolean;
   /** Up to this moment it was looked at, and what was written until then has not settled it. */
   openAt?: number;
+  /** Digests of the links in the mails of the owner's own there until now: one of a signature comes with each. */
+  links?: string[];
   yearly?: boolean;
   /** An identity paper or a payment card runs out, and not any other thing. */
   paper?: 'identity' | 'card';

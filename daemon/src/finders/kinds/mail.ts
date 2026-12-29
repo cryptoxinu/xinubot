@@ -4,7 +4,7 @@ import { inOwnMail, waitsForYou } from './people.ts';
 import { type Guess, type Read, sentencesFor } from './read.ts';
 import { fromSender } from './companies.ts';
 
-export { type Kept, keptBy } from './people.ts';
+export { type Kept, filesOf, keptBy, linksOf } from './people.ts';
 export { type Guess, type Read, houseOf, ownDomain, provenHouse } from './read.ts';
 export { hasArrived, isCancelled, isReceiptOf } from './companies.ts';
 

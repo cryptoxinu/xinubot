@@ -21,6 +21,7 @@ import { type Asked, type Judge, type Verdict, isJudgeable, roomFor } from './ju
 import {
   type Guess,
   type Read,
+  filesOf,
   guessesIn,
   hasArrived,
   houseOf,
@@ -29,6 +30,7 @@ import {
   isReceiptOf,
   keptBy,
   linesFor,
+  linksOf,
   provenHouse,
 } from './kinds/mail.ts';
 import { type Looked, type Later, againAt, keepLook, lookedAt } from './looked.ts';
@@ -56,6 +58,7 @@ const LEAST_ANSWERS = 3;
 /** Where so many in a row cannot be read it is the service, and not one of them. */
 const MOST_FAILED = 5;
 const MOST_BLANK = 3;
+const MOST_LINKS = 30;
 /** Newer mails of a sender that are looked at when an older one of theirs is only now a find. */
 const MOST_SINCE = 5;
 
@@ -377,13 +380,18 @@ export class MailLook {
   #keeps(t: Tx, r: Read, f: Find, judged: boolean | undefined): boolean {
     const { finds } = this.#p;
     const said = keptBy(r, f);
+    if (said === 'no') return false;
     if (said === 'yes' || (said === 'perhaps' && judged === true)) {
       finds.close(t, f, `You wrote to them on ${dayWords(r.day, r.today)}, and that did it.`);
       return true;
     }
-    if (said === 'perhaps' && judged === false)
-      finds.mark(t, f, { openAt: Math.max(r.w.date, f.fields.openAt ?? 0) });
-    else if (said === 'perhaps' && r.w.date > (f.fields.openAt ?? 0)) finds.doubt(t, f);
+    const { openAt = 0, links = [] } = f.fields;
+    const seen = {
+      links: [...new Set([...links, ...linksOf(r)])].slice(-MOST_LINKS),
+      ...(judged === false ? { openAt: Math.max(r.w.date, openAt) } : {}),
+    };
+    finds.mark(t, f, seen);
+    if (judged !== false && r.w.date > openAt) finds.doubt(t, { ...f, fields: { ...f.fields, ...seen } });
     return false;
   }
 
@@ -458,7 +466,7 @@ export const askedOf = (r: Read, guesses: readonly Guess[]): Asked => ({
   ...{
     from: r.w.sent ? ('owner' as const) : r.w.automatic ? ('company' as const) : ('person' as const),
     ...{ subject: r.m.subject, lines: linesFor(r) },
-    files: r.w.attachments.map((x) => x.name.slice(0, 100)),
+    files: filesOf(r).map((name) => name.slice(0, 100)),
   },
 });
 function itemsOf(of: Seen, promises: readonly Find[]): Item[] {

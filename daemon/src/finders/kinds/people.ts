@@ -1,6 +1,7 @@
+import { sha256Hex } from '@xinu/proto/signing';
 import { peopleOf } from '../../connectors/mail/people.ts';
 import { oneDay } from '../days.ts';
-import { isQuestion, says, wordsIn } from '../text.ts';
+import { LINKS, isQuestion, says, wordsIn } from '../text.ts';
 import type { Candidate, Find } from '../types.ts';
 import { MORNING, clockAt, dayWords, plusWorkingDays } from '../words.ts';
 import {
@@ -75,7 +76,13 @@ function promised(r: Read, quote: string, to: readonly Person[]): Candidate {
     title: `You told ${shownAll(to)}: ${cut(quote, TITLE_QUOTE)}`,
     why: said === null ? `${wrote}, and named no day.` : `${wrote}, for ${dayWords(day, r.today)}.`,
     ...{ quote, clock, endsAt: clock + 14 * DAY },
-    fields: { who: namesOf(to), handle: to[0]?.handle ?? '', handles: to.map((p) => p.handle), day },
+    fields: {
+      who: namesOf(to),
+      handle: to[0]?.handle ?? '',
+      handles: to.map((p) => p.handle),
+      day,
+      links: linksOf(r),
+    },
   });
 }
 /** Shown after three working days. */
@@ -146,28 +153,42 @@ const thingsIn = (quote: string): string[] =>
   [...new Set(quote.toLowerCase().match(/\p{L}[\p{L}\p{N}-]*/gu) ?? [])].filter(
     (w) => w.length >= STOP && !says('plain', w) && !says('commit_verb', w),
   );
+/** The files that hang on a mail. The picture of a signature stands in the text and is none. */
+export const filesOf = (r: Read): string[] =>
+  r.w.attachments.flatMap((a) => (a.isInline === true ? [] : [a.name]));
+const digestOf = (link: string): string => sha256Hex(`link:${link.toLowerCase()}`).slice(0, 16);
+/** The links of a mail that lead to something. The address of a site alone, as below a name, brings nothing. */
+const linksIn = (r: Read): string[] =>
+  [...wordsOf(r).matchAll(LINKS)]
+    .map(([link]) => link.replace(/[)\]>.,;:!?"'”’]+$/, ''))
+    .filter((link) => /^(?:https?:\/\/)?[^/?#]+[/?#]./i.test(link));
+export const linksOf = (r: Read): string[] => [...new Set(linksIn(r).map(digestOf))];
+
 /**
  * Whether the owner has done by this mail what they had said they would do: it goes to that person or stands in that
- * conversation, it is later, and it brings a file, a link or the thing itself. A mail to them that says none of it may
- * have done it all the same, and only `perhaps` says so.
+ * conversation, it is later, and it brings the thing by its name or says of it that it is done. A mail to them that says
+ * none of it may have done it all the same: that is `perhaps`, and a model judges it. A link that stood in an earlier mail
+ * of theirs is the one of a signature.
  */
 export function keptBy(r: Read, f: Pick<Find, 'fields' | 'quote' | 'accountId'>): Kept {
-  const { handle = '', handles = [handle], askedAt = 0, threadId, messageId } = f.fields;
+  const { handle = '', handles = [handle], askedAt = 0, threadId, messageId, links = [] } = f.fields;
   if (!r.w.sent || r.w.date <= askedAt || r.w.id === messageId) return 'no';
   const to = [...r.w.to, ...r.w.cc].map((p) => p.handle.value);
   const isSameTalk = f.accountId === r.accountId && threadId === r.w.threadId;
   if (!isSameTalk && !handles.some((h) => to.includes(h))) return 'no';
-  const quote = f.quote ?? '';
-  const words = wordsOf(r);
+  const things = thingsIn(f.quote ?? '');
+  const names = (where: string): boolean =>
+    things.some((w) => new RegExp(`(?<!\\p{L})${w}`, 'u').test(where.toLowerCase()));
+  const files = filesOf(r);
+  const fresh = linksIn(r).filter((link) => !links.includes(digestOf(link)));
+  const isBringing = files.length > 0 || fresh.length > 0;
   const lines = sentencesFor(r);
-  const text = `${words}\n${r.w.attachments.map((a) => a.name).join('\n')}`.toLowerCase();
-  const isIn = (word: string, where: string): boolean => new RegExp(`(?<!\\p{L})${word}`, 'u').test(where);
-  const named = thingsIn(quote).filter((w) => isIn(w, text));
-  const brings = r.w.hasAttachment || r.w.attachments.length > 0 || /https?:\/\//i.test(words);
   // "The plan takes until Monday" is written to them too, about the very thing, and sometimes with another file.
-  const open = lines.filter((s) => says('not_yet', s) && !says('kept', s)).map((s) => s.toLowerCase());
-  if (open.length > 0 && (!brings || named.some((w) => open.some((s) => isIn(w, s))))) return 'perhaps';
-  if (brings && says('giving', quote) && (named.length > 0 || isSameTalk)) return 'yes';
-  const saysSo = lines.some((s) => says('kept', s) && !isQuestion(s));
-  return named.length > 0 && (saysSo || brings) ? 'yes' : 'perhaps';
+  const open = lines.filter((s) => says('not_yet', s) && !says('kept', s));
+  if (open.length > 0 && (!isBringing || open.some(names))) return 'perhaps';
+  if (files.some(names) || fresh.some((link) => names(link.replace(/^(?:https?:\/\/)?[^/?#]+/i, ''))))
+    return 'yes';
+  // The subject of an answer names the matter of the talk, whatever the answer is about.
+  const isOfIt = !isSameTalk && isBringing && names(r.m.subject);
+  return lines.some((s) => says('kept', s) && !isQuestion(s) && (isOfIt || names(s))) ? 'yes' : 'perhaps';
 }
