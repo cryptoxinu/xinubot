@@ -179,6 +179,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.chat': MEMORY,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'vault.find': 'See the names of what is in your vault, never a value',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -240,6 +241,8 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault:
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
+  'vault.use':
+    'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
