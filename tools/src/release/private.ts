@@ -135,7 +135,13 @@ export class PrivateFeed {
       '/commits/main',
     );
     if (!SHA.test(head) || !SHA.test(commit.tree.sha)) throw new Error('Missing private release branch');
-    return { head, tree: commit.tree.sha, index: indexOf(this.#read('index.json', head)) };
+    const index = indexOf(this.#read('index.json', head));
+    if (index.current !== undefined) {
+      const entry = this.#api<{ sha: string }>(`/contents/${LIST}?ref=${head}`);
+      if (entry.sha !== index.lists[index.current])
+        throw new Error('The private manifest differs from the approved copy');
+    }
+    return { head, tree: commit.tree.sha, index };
   }
   read(): Index {
     return this.#base().index;
@@ -163,7 +169,12 @@ export class PrivateFeed {
     const sha = this.#write('/git/commits', { tree, parents: [base.head], message: `Offer ${version}` });
     this.#private();
     this.#api('/git/refs/heads/main', { sha, force: false }, 'PATCH');
-    if (readRelease(this.#read(LIST, 'main')).version !== version || this.read().current !== version)
+    const seen = this.#read(LIST, 'main');
+    if (
+      seen !== this.#read(LIST, sha) ||
+      readRelease(seen).version !== version ||
+      this.read().current !== version
+    )
       throw new Error('The private offer could not be confirmed. Check pnpm release state.');
   }
   withdraw(version: string, previous: string): void {
@@ -176,7 +187,10 @@ export class PrivateFeed {
       byVersion(previous, version) <= 0
     )
       throw new Error('The releases have changed. Look again with pnpm release state');
-    this.#commit(base, { ...index, withdrawn: [...index.withdrawn, version] }, previous, []);
+    this.#commit(base, { ...index, withdrawn: [...index.withdrawn, version] }, previous, [
+      // A host that saw this offer before withdrawal still asks for a fresh proof, even with a cached image.
+      file(`mac-v${version}/${PROOF}`, null),
+    ]);
   }
   deliver(version: string, commit: string, run: number): void {
     const base = this.#base();

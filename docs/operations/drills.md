@@ -72,6 +72,7 @@ paper. A missing line is a fault of Xinu Bot: write down which, and do this dril
 
 ## 4. Update and way back
 
+Follow [the private update trial](private-updates.md) to check the first installation and an upgrade two versions ahead.
 First on a Mac for trials, with both apps. Then on the real one. The Mac app also on a Mac without Xinu Host.
 
 1. Offer each build that must be refused: an older one, one without a signature, one of another team, one that was changed,
@@ -113,7 +114,7 @@ Hand it in with `scripts/owner-setup.sh <tag> finish <owner/name> <tag>`, in Ter
 the file `st69.json` into Downloads, with a place for each of the twelve rounds. The same line, once more, names every
 round that is open or was taken out, an app that `refused` does not name, and a sheet that is older than seven days. Only when
 nothing is left does it hand the file in and start the workflow `release-offer`. That one checks everything once more, and then
-it waits for your word on GitHub. Before you give it, no Mac is offered the release.
+it waits for your word on GitHub. After approval, run `pnpm release` at the desk for the private copy. Leave the draft in place.
 
 At a second Mac that does not work for Xinu Bot yet, the rounds there cannot be done. They are then not proven, and the
 release waits.
@@ -129,7 +130,7 @@ build. A result from another build does not count.
 ## For the builder: the check of a release
 
 `scripts/release-check.sh <files of the release> <evidence> <tag> <commit> <owner/name>` prints one line for each requirement
-of lane L33, rule 19. It works without a network and changes nothing.
+of lane L33, rule 19. It works offline and changes nothing. Public jobs report only the exit status.
 
 | It says | It means |
 |---|---|
@@ -140,7 +141,7 @@ of lane L33, rule 19. It works without a network and changes nothing.
 It ends with 0 only when every line says `pass`. The release has two halves:
 
 1. `release-mac.yml` builds, signs and lays the draft. It makes all evidence that a workflow can make, and asks the check with
-   `--before-trials`. It ends with "waiting for the hand trials" when only the two files below are missing, and offers nothing.
+   `--before-trials`. It can pass with just the two hand records missing. No Mac receives the build yet.
 2. `release-offer.yml`, which `finish` starts, makes the evidence anew and asks for every line. Only then may you give your word.
 
 **When a line fails because something was away,** such as a service of the directory, choose "Re-run failed jobs" at that run. The

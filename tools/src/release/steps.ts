@@ -87,8 +87,8 @@ export function decide(f: Facts, isAnew = false): Answer {
   return beforeTag(now, answer);
 }
 
-/** Whether a run looks at the trials of it, waits for the owner's word or has approved it. */
-const isOffering = ({ offer }: UnderWay): boolean => offer !== undefined && offer.state !== 'red';
+/** Approval alone puts no build on a Mac. A finished run cannot race the desk's decision to abandon a draft. */
+const isOffering = ({ offer }: UnderWay): boolean => offer?.state === 'running' || offer?.state === 'waits';
 /** Signed, and the draft is gone. Only somebody at GitHub can have deleted it. */
 const isDraftGone = (now: UnderWay): boolean =>
   isGreen(now.build) && now.hasDraft !== true && !isOffering(now);
@@ -97,7 +97,7 @@ const isDraftGone = (now: UnderWay): boolean =>
 export const isStuck = (now: UnderWay): boolean =>
   now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged') || isDraftGone(now);
 
-/** What is signed can be let go of too, as long as it has not been approved: the trials may have found a fault in it. */
+/** What is signed can be let go of too, until the private copy is made: the trials may have found a fault in it. */
 const mayLeave = (now: UnderWay): boolean => !isOffering(now) && (isStuck(now) || isGreen(now.build));
 
 const ends = (version: string): Answer => ({
@@ -299,7 +299,7 @@ function offerLines(version: string, offer: Run | undefined): string[] {
   if (offer.state === 'running') return [`GitHub checks it with the trials by hand: ${offer.url}`];
   if (offer.state === 'red')
     return [
-      `It was not offered: ${offer.failed.join(', ') || 'no job says why'}. The log says what is missing: ${offer.url}`,
+      `It was not offered: ${offer.failed.join(', ') || 'no job says why'}. Check the failed step: ${offer.url}`,
       `If a service was away, start the failed jobs again. Else hand the trials in once more: ${finish}`,
       LET_GO,
     ];

@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  symlinkSync,
+  unlinkSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { systemClock } from '../../../daemon/src/clock.ts';
-import { IMAGE, PART_BYTES, PROOF, releasesOver } from '../../../daemon/src/update/fetch.ts';
+import { IMAGE, PART_BYTES, PROOF, readerIn, releasesOver } from '../../../daemon/src/update/fetch.ts';
 import type { Gh } from '../../src/owner-setup/github.ts';
 import { GitHubRemote } from '../../src/release/remote.ts';
 import { scratchDir } from '../helpers.ts';
@@ -22,6 +30,7 @@ function hub() {
     other: false,
     interrupt: false,
     wrong: false,
+    changed: false,
     extra: false,
   };
   let files: Record<string, string> = {};
@@ -84,6 +93,10 @@ function hub() {
         });
       if (part === '/commits/main') return json({ sha: head, commit: { tree: { sha: head } } });
       if (part === '/contents/index.json?ref=' + head) return index;
+      if (part === '/contents/release.json?ref=' + head)
+        return args.includes('-H')
+          ? contents('release.json').toString()
+          : json({ sha: options.changed ? '' : files['release.json'] });
       if (part === '/contents/release.json?ref=main')
         return options.wrong ? '{}' : contents('release.json').toString();
       throw new Error(part);
@@ -131,7 +144,7 @@ test('a fresh reader sees complete private offers, no partial upload and a durab
         assert.equal(a.headers?.['authorization'], 'Bearer fixture');
         assert.equal(a.url.search, '?ref=main');
         const body = h.contents(a.url.pathname.slice(('/' + at + '/contents/').length));
-        assert.ok(body.length > 0);
+        if (body.length === 0) return { status: 404, headers: {}, body };
         await a.into?.(body);
         return { status: 200, headers: {}, body };
       },
@@ -146,7 +159,11 @@ test('a fresh reader sees complete private offers, no partial upload and a durab
   const to = join(scratchDir(t), IMAGE);
   await reader.image(repo, r, to, signal);
   assert.equal(readFileSync(to, 'utf8'), 'image1.2.0');
+  h.options.changed = true;
+  assert.throws(() => h.remote().offered(), /differs/);
+  h.options.changed = false;
   h.remote().withdraw('1.2.0', '1.0.0');
+  await assert.rejects(reader.proof(repo, r, signal));
   assert.equal((await reader.newest(repo, signal, true)).version, '1.0.0');
   assert.ok(
     h
@@ -189,5 +206,58 @@ test('a redirect never gets a reader and a missing reader sends nothing', async 
     );
   }
   assert.equal(calls, 1);
-  assert.ok(PART_BYTES < 100_000_000);
+});
+
+test('the installation reads only its own private, unlinked credential', async (t) => {
+  const root = scratchDir(t);
+  const run = join(root, 'run');
+  mkdirSync(run);
+  const path = join(run, 'update-reader');
+  const other = join(run, 'other');
+  await assert.rejects(readerIn(root));
+  writeFileSync(other, 'fixture_reader_only\n', { mode: 0o600 });
+  symlinkSync(other, path);
+  await assert.rejects(readerIn(root));
+  unlinkSync(path);
+  linkSync(other, path);
+  await assert.rejects(readerIn(root));
+  unlinkSync(other);
+  chmodSync(path, 0o644);
+  await assert.rejects(readerIn(root));
+  chmodSync(path, 0o600);
+  assert.equal(await readerIn(root), 'fixture_reader_only');
+});
+
+test('a split image takes the last short part and checks the digest across both parts', async (t) => {
+  const bytes = Buffer.alloc(PART_BYTES + 3, 7);
+  const h = hub();
+  h.remote().deliver('1.0.0', commit, 1);
+  const paths: string[] = [];
+  const reader = releasesOver(
+    {
+      async ask(a) {
+        const body =
+          a.into === undefined
+            ? h.contents('release.json')
+            : bytes.subarray(paths.length * PART_BYTES, (paths.length + 1) * PART_BYTES);
+        if (a.into) {
+          paths.push(a.url.pathname);
+          assert.equal(a.maxBytes, body.length);
+          await a.into(body);
+        }
+        return { status: 200, headers: {}, body };
+      },
+    },
+    systemClock,
+    () => Promise.resolve('fixture'),
+  );
+  const signal = new AbortController().signal;
+  const r = await reader.newest(repo, signal, true);
+  const to = join(scratchDir(t), IMAGE);
+  await reader.image(repo, { ...r, size: bytes.length, sha256: hash(bytes) }, to, signal);
+  assert.deepEqual(
+    paths,
+    [0, 1].map((i) => `/${at}/contents/mac-v1.0.0/${IMAGE}.${i}`),
+  );
+  assert.equal(hash(readFileSync(to)), hash(bytes));
 });

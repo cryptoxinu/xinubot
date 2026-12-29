@@ -193,13 +193,37 @@ function privateSteps(name: string, id: string, job: Map_): boolean {
     'release-offer.yml/offer': 'approved',
     'testflight.yml/project': 'project.tar',
   };
-  const sensitive =
-    /^(release-mac|release-offer|testflight)\.yml$/.test(name) ||
-    /XINU_(?:DEVELOPER_ID|DISTRIBUTION)|read-draft\.sh|gh\s+release\s+download/i.test(text(job));
+  const hasSigned =
+    /XINU_(?:DEVELOPER_ID|DISTRIBUTION)|read-draft\.sh|gh\s+release\s+download|codesign\s+.*--sign|notarytool\s+submit/i.test(
+      text(job),
+    );
+  const sensitive = hasSigned || /^(release-mac|release-offer|testflight)\.yml$/.test(name);
   for (const raw of list(job['steps'])) {
     const s = map(raw);
-    const action = text(s['uses']);
+    const action = text(s['uses'] ?? '');
     const script = [text(s['run']), text(map(s['with'])['script'])].join('\n').replace(/\\\n/g, ' ');
+    if (
+      hasSigned &&
+      action &&
+      !/^(?:actions\/(?:checkout|setup-node|download-artifact|attest-build-provenance|upload-artifact)@|\.\/\.github\/actions\/(?:setup|xcode|host-app)$)/i.test(
+        action,
+      )
+    )
+      return false;
+    if (
+      sensitive &&
+      /\b(?:curl|wget)\b.*(?:--upload-file|--data-binary|-T\s)|\bgh\s+(?:gist|attestation\s+download)\b|\bgit\s+push\b/.test(
+        script,
+      )
+    )
+      return false;
+    if (
+      /\b(?:security import|notarytool submit|gh release create|node evals\/update\/evidence-(?:asked|mac)|apps\/ios\/Tools\/archive.sh app-store-connect)\b/.test(
+        script,
+      ) &&
+      !script.includes('>/dev/null 2>&1')
+    )
+      return false;
     const allowed =
       where === 'release-mac.yml/host_app'
         ? script.replace('gh release create "$GITHUB_REF_NAME" --draft --verify-tag ', '')

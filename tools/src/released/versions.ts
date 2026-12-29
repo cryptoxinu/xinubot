@@ -23,6 +23,7 @@ export const releasesIn = (root: string): string[] =>
 
 /** Successful approvals include withdrawn builds. Public CI never gets private storage access. */
 export function publishedTags(root: string): Set<string> {
+  if (releasesIn(root).length === 0) return new Set();
   const published = execFileSync(
     'gh',
     [

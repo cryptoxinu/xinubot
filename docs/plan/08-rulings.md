@@ -10624,3 +10624,14 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-724. The release stays private.** The source is public. The Apple signature identifies its holder. The source
+repository keeps only a draft for its sole writer. No workflow publishes it or puts signed files or the name into
+logs, artifacts, caches or pages. TestFlight is internal. Only file digests and build provenance may be made public
+about the signed files. This replaces the public offer and anonymous download in R-566 and L86.
+
+After the checks and approval the release operator copies the matching host image and proof to a separate private
+repository with the existing login. A host gets a read-only credential for that repository alone, after review and
+a trial. It needs neither a relay nor a phone to check. No credential is built into a release. Every install still
+needs the owner's signature for that build under R-568. Withdrawal changes the offer. The way back on the Mac stays.
+Whoever receives the signed app can inspect the signing identity. See `docs/operations/private-updates.md`.

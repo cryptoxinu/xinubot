@@ -15,5 +15,5 @@ awk -F '\t' -v tag="$GITHUB_REF_NAME" -v name="Xinu Host $version" '
 gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/out"
 cd "$RUNNER_TEMP/out"
 LC_ALL=C; export LC_ALL
-shasum -a 256 * > "$RUNNER_TEMP/seen"
+shasum -a 256 -- * > "$RUNNER_TEMP/seen"
 cmp "$RUNNER_TEMP/check/fingerprints" "$RUNNER_TEMP/seen"

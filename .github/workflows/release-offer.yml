@@ -53,7 +53,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 70
     permissions:
-      # Draft access requires push permission. Only the download step receives the job token explicitly.
+      # Draft access requires push permission. The evidence step also reads checks and run logs.
       contents: write
       checks: read
       actions: read

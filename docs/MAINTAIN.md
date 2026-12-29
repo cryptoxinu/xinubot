@@ -181,8 +181,8 @@ Run `pnpm release` with the owner's GitHub login. Each run takes one step and re
 2. GitHub saves sample data for this build under `releases/`. It opens data from **every earlier release** with the new
    build and tries the actions a user would take. Any data loss stops the release.
 3. The owner approves the tag and the signed Mac and phone apps in GitHub.
-4. **The release stays a draft until the offer.** No Mac gets it before then.
-5. The owner can try the build on a copy of their bots before tapping "Update". The Mac makes a backup and rolls back automatically if the new build fails to start.
+4. **The release stays a draft.** After approval, run `pnpm release` again to copy it privately. See `docs/operations/private-updates.md`.
+5. In Updates the owner taps to install now or tonight. The Mac makes a backup and keeps the previous build.
 
 | To do | Command |
 |---|---|
@@ -191,8 +191,7 @@ Run `pnpm release` with the owner's GitHub login. Each run takes one step and re
 | Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
 | Let go of a version that nobody was offered, and go on with a new number: a build cannot be saved, the trials by hand found a fault, or `main` was faster | `pnpm release anew` |
 
-"Published, not proven" means that the version is public and nobody has seen that a Mac gets it. Start the failed job again as
-the command says, or take the version back. Nothing else begins before that.
+If the private offer cannot be confirmed, check `pnpm release state` before trying again. A withdrawal changes the offer for other Macs. It leaves installed copies alone.
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.
 `docs/operations/set-up-once.md` says how a Mac gets its first one.

@@ -67,12 +67,16 @@ test('public workflows keep Mac releases as drafts and expose only unsigned inpu
   const source = readFileSync(join(ROOT, mac), 'utf8');
   for (const change of [
     source.replace('--draft --verify-tag', '--verify-tag'),
+    source.replaceAll('exec >/dev/null 2>&1', ''),
+    source.replace('actions/attest-build-provenance@', 'external/upload@'),
     source.replace('--draft --verify-tag', '--draft=false --verify-tag'),
     source.replace('path: ${{ runner.temp }}/fingerprints', 'path: ${{ runner.temp }}/out'),
   ])
     assert.ok(checkWorkflow(mac, change).some((f) => f.rule === 'release-privacy'));
   for (const step of [
     'run: gh release edit tag --latest',
+    'run: codesign --sign name file\n      - uses: actions/upload-artifact@v7\n        with:\n          path: build',
+
     'run: gh api -X POST repos/a/b/releases',
     'uses: someone/gh-release@v1',
     'uses: actions/upload-artifact@v7\n        with:\n          path: build/Xinu.ipa',

@@ -20,6 +20,8 @@ function remote(answers: Record<string, unknown>): { it: GitHubRemote; sent: str
       });
     if (args.includes(AT + '-updates/commits/main'))
       return JSON.stringify({ sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } });
+    if (args.includes(AT + '-updates/contents/release.json?ref=' + 'a'.repeat(40)))
+      return JSON.stringify({ sha: 'a'.repeat(40) });
     if (args.includes(AT + '-updates/contents/index.json?ref=' + 'a'.repeat(40))) {
       if (answers['index'] instanceof Error) throw answers['index'];
       return JSON.stringify(answers['index'] ?? { lists: {}, withdrawn: [] });
