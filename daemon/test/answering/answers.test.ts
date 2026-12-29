@@ -290,14 +290,16 @@ test('answers.restart: it goes on after the daemon was away, and what came meanw
   const x = await talk(t);
   await begun(x);
   await x.d.stop();
+  const question = 'And the plan?';
   x.mails.box(samAtWork).put({
-    ...{ id: 'm-2', thread: 't-1', at: Date.now() + MINUTE, subject: 'Re: The key', text: 'And the plan?' },
+    ...{ id: 'm-2', thread: 't-1', at: Date.now() + MINUTE, subject: 'Re: The key', text: question },
     headers: proofLines('google', 'firm.example'),
   });
   let isWritten = false;
   const next = await again(t, x, (seen) => {
     if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: NEXT, missing: [] }));
-    if (isWritten) return says('Done.');
+    // The daemon can ask its own questions on startup, before the bot has the conversation.
+    if (isWritten || seen.tools.length === 0 || !textOf(seen).includes(question)) return says('Done.');
     isWritten = true;
     return uses('draft_message', {
       ...{ op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', intent: 'send_if_allowed' },
@@ -468,9 +470,12 @@ test('answers.unproved: a message with no sender proof gets one draft and a reas
   x.comes('m-2', 'When does the plan come?', { headers: [] });
   x.answers({ brief: 'the plan comes tomorrow' });
   x.words.push(NEXT);
-  await x.looks(2);
+  await x.looks();
   assert.equal(x.d.rows("SELECT 1 FROM occurrences WHERE automation GLOB 'answers-*'").length, 2);
   await x.over(2);
+  // Check the next poll after the draft is made, without advancing the clock through the writer's deadline.
+  await x.looks();
+  assert.equal(x.d.rows("SELECT 1 FROM occurrences WHERE automation GLOB 'answers-*'").length, 2);
   assert.deepEqual([x.mails.taken.length, x.waiting().length], [1, 1], x.log());
   assert.match(x.waiting()[0]?.notSent ?? '', /could not check who sent/i);
   assert.equal(x.d.rows('SELECT 1 FROM actions').length, 1);

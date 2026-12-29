@@ -54,7 +54,7 @@ export async function talk(t: TestContext): Promise<Talk> {
         ? says(JSON.stringify({ text: readings.shift() ?? 'none', missing: [] }))
         : /^BRIEF /m.test(textOf(seen))
           ? says(JSON.stringify({ text: words.shift() ?? WROTE, missing: [] }))
-          : (turns.shift() ?? says('Done.')),
+          : ((seen.tools.length > 0 ? turns.shift() : undefined) ?? says('Done.')),
     { spaces: ['personal', 'work'], answersAlone: true },
   );
   const { d, mails } = x;
@@ -111,6 +111,9 @@ export async function talk(t: TestContext): Promise<Talk> {
       await until(`${n} are over`, () => {
         const all = firings();
         return all.length >= n && !all.some((s) => s === 'due' || s === 'running');
+      }).catch((error: unknown) => {
+        const runs = d.rows("SELECT state, needs FROM runs WHERE automation GLOB 'answers-*'");
+        assert.fail(`${String(error)}: ${JSON.stringify({ firings: firings(), runs })}\n${log()}`);
       });
       return firings();
     },
