@@ -1,5 +1,5 @@
 import type { DraftCard, DraftFact, Handoff, Json, JsonObject, SendTarget } from '@xinu/proto';
-import { byOwner } from '../engine/registry.ts';
+import { goesByItself } from '../engine/registry.ts';
 import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
 import { copyOf, offerOf } from '../policy/approvals.ts';
 import { oddCharacters } from '../policy/odd-characters.ts';
@@ -77,7 +77,7 @@ export function sendingOf(r: Reader, d: Draft): Sending {
     return { ...(handoff === undefined ? {} : { handoff }), earlier: copies.map((id) => copyOf(r, id)) };
   }
   const { id: actionId, state, undoUntil } = a;
-  const isGoing = state === 'approved' && byOwner(a);
+  const isGoing = state === 'approved' && goesByItself(a);
   return {
     ...(isGoing && undoUntil !== undefined ? { undoUntil } : {}),
     ...(isGoing && undoUntil === undefined ? { held: true } : {}),
@@ -143,6 +143,7 @@ export function cardBody(
     ...(c.samePerson === undefined ? {} : { samePerson: c.samePerson }),
     ...(c.canSend === undefined ? {} : { canSend: c.canSend }),
     ...(c.notSent === undefined ? {} : { notSent: c.notSent }),
+    ...(d.state === 'open' && c.toGo?.toSign === d.rev && c.touched !== true ? { ordered: true } : {}),
     ...restoredWords(d),
     ...warned(d, text, facts),
     ...sending,

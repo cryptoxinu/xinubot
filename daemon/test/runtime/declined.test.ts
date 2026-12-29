@@ -68,7 +68,7 @@ test('told.reads: the judge gets the words of its conversation as the vault left
       ...{ runId: 'run', threadId: 'thr_a', stepId: 'step', signal: new AbortController().signal },
       budget: { reserve: () => assert.fail(), settle: () => undefined, ratio: () => null },
       chain: [{ provider: 'fake', model: 'judge' }],
-      policy: { spaces: ['personal'], dataClass: 'personal', private: false },
+      policy: { spaces: ['personal'], dataClass: 'personal', private: false, health: false },
       wanted: { before: 'They know me as summer.', order: 'Sign me in with summer.' },
       answer: 'I can not sign in with summer.',
     },

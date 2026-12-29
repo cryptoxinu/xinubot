@@ -26,6 +26,8 @@ const WORDS = {
   find_file: 'find where file document lease contract pdf drive folder attachment lost',
   finds:
     'noticed bill due unpaid owe promise waiting unanswered renewal parcel package delivery birthday follow up',
+  health_numbers:
+    'health steps walked walk slept sleep heart rate pulse resting training workout apple watch',
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
@@ -35,6 +37,7 @@ const WORDS = {
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
     'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
+  plug_in: 'plugin extension install github repository',
   schedule:
     'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
@@ -49,7 +52,9 @@ const WORDS = {
     'track tracking log record list expense expenses spend spent spending cost budget money habit weight run running sleep mood headache workout trip payment subscription inventory collection count total entry add table how much how many',
   vault_catch: 'password pin card number secret code save store hide safe vault credential',
   weather: 'weather rain umbrella sun sunny snow cold warm hot wind temperature forecast degrees jacket',
+  wiki: 'wiki known knowledge background',
   wish: 'missing feature cannot unsupported wish asked',
+  x: 'twitter tweet post reply mention thread',
 } as const;
 
 export const plainWordsOf = (tool: string): string =>

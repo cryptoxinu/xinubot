@@ -84,6 +84,9 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
 
   /// It goes by itself as soon as it can.
   public var isOnItsWay: Bool { state == .queued || state == .sending }
+  /// The Mac took nothing of it, as the app was closed when it was said or a day has passed. It goes as soon as the owner has
+  /// opened the app with their face, and nothing of it is lost (R-703).
+  public var waitsForOwner: Bool { state == .queued && lastError == .needsApproval }
 
   /// The outbox adds names of its own to the body.
   func isOne(of other: Mutation) -> Bool {
@@ -238,6 +241,10 @@ extension Store {
           next = item
           break
         }
+        guard !item.waitsForOwner else {
+          held.insert(item.mutation.threadId)
+          continue
+        }
         guard !held.contains(item.mutation.threadId) else { continue }
         if try item.files.allSatisfy({ try isUp($0, at: now, db) || !files.holds($0) }) {
           next = item
@@ -300,6 +307,31 @@ extension Store {
           DELETE FROM outbox WHERE client_op_id = ? AND kind != 'message' AND (kind != 'decision'
             OR card_id IS NULL OR EXISTS (SELECT 1 FROM cards WHERE id = outbox.card_id AND state != 'open'))
           """, arguments: [id])
+    }
+  }
+
+  /// The Mac wants the owner's face before it takes this message. What stood in it of an opening that is over goes out.
+  public func waitForOwner(_ id: String) async throws {
+    try await db.write { db in
+      let found = try XinuStore.outbox(db, where: "client_op_id = ?", [id]).first
+      guard let item = found else { return }
+      var body = item.mutation.body
+      body.removeValue(forKey: "session")
+      try db.execute(
+        sql: """
+          UPDATE outbox SET state = 'queued', last_error = ?, body = sealed(?)
+          WHERE client_op_id = ?
+          """,
+        arguments: [ErrorCode.needsApproval.rawValue, encoded(body), id])
+    }
+  }
+
+  /// The owner has opened the app: what waited for that goes now, oldest first.
+  public func ownerIsHere() async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: "UPDATE outbox SET last_error = NULL WHERE state = 'queued' AND last_error = ?",
+        arguments: [ErrorCode.needsApproval.rawValue])
     }
   }
 

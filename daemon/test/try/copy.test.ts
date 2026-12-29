@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileS
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
 import { putMeta } from '../../src/backup/claim.ts';
@@ -159,6 +160,9 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
   const d = await wholeDaemon(t, [says('By night train then.')]);
   const thread = await d.thread();
   await d.ask(thread, 'How do I get to Lisbon?');
+  await d.phone.change('PUT', '/owner-place', {
+    authority: d.phone.own({ kind: 'owner_place' }) as unknown as JsonObject,
+  });
   d.store.tx((tx) => {
     tx.prepare("UPDATE runs SET state = 'needs_owner', ended_at = NULL WHERE thread_id = ?").run([thread]);
     // It works for long, and in its second stretch it keeps money back.
@@ -185,7 +189,9 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
     kept.map((row) => row['reserved_from']),
     [null],
   );
-  const meta = db.prepare("SELECT key, value FROM meta WHERE key = 'expected_back_at' OR key GLOB 'paused*'");
+  const meta = db.prepare(
+    "SELECT key, value FROM meta WHERE key IN ('expected_back_at', 'owner_place') OR key GLOB 'paused*'",
+  );
   assert.deepEqual(
     meta.all().map((row) => ({ ...row })),
     [{ key: 'paused', value: '0' }],

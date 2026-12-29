@@ -33,6 +33,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  while_closed: 'This was asked while your app was closed.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
@@ -52,10 +53,12 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
   'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
-  'tight.untrusted': 'This run has read something from outside that you did not write.',
+  'tight.untrusted': 'This run has read something from outside, and it is not certain that you ordered this.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
   'tight.control': 'Code could not tell what this control does.',
+  'tight.place':
+    'This chat holds what lies around you, and the bot wrote this itself. You see all of it before it goes out.',
   'look.not_asked': 'You have a second model look at this, and it thinks that you did not ask for this.',
   'look.wrong_receiver':
     'You have a second model look at this, and it thinks that this goes to somebody else than you meant.',
