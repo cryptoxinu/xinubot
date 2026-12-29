@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { jsonIn } from './files.ts';
-import { COMMIT, type GitWish, wishOf } from './git/address.ts';
+import { COMMIT, type GitAt, type GitWish, wishOf } from './git/address.ts';
 import { insideOf } from './manifest.ts';
 import { type CatalogueEntry, type CatalogueReport, type Clean, isObject, line } from './types.ts';
 
@@ -80,9 +80,20 @@ export async function readCatalogue(
   root: string,
   has: (path: string) => boolean,
   clean: Clean,
+  /** Where the catalogue itself was fetched from. Each entry then says what to ask for to get just that one. */
+  from?: GitAt,
 ): Promise<CatalogueReport> {
   const { name, entries } = await entriesIn(root, has, clean);
-  return { catalogue: { name, entries: entries.map((e) => e.shown) } };
+  const shown = entries.map((e) => {
+    const git = from === undefined || e.where.state !== 'can_import' ? null : gitOf(e.where, from);
+    return git === null ? e.shown : { ...e.shown, source: { kind: 'git' as const, ...git } };
+  });
+  return { catalogue: { name, entries: shown } };
+}
+function gitOf(where: EntryPlace, { url, commit, subdir = '' }: GitAt): GitWish {
+  if ('git' in where) return where.git;
+  const at = [subdir, where.path].filter((p) => p !== '').join('/');
+  return { url, commit, ...(at === '' ? {} : { subdir: at }) };
 }
 
 /** One entry: its folder from the top of the catalogue, or its repository. */

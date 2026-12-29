@@ -66,7 +66,7 @@ export const LOOKS: readonly Look[] = [
   { page: 'open-disk', scene: work, place: 'mac', trouble: 'open-disk' },
   { page: 'connection', scene: work, place: 'connection' },
   { page: 'own-relay', scene: work, place: 'relay' },
-  { page: 'this-mac', scene: work, place: 'device' },
+  { page: 'this-mac', scene: work, place: 'device', sizes },
   { page: 'this-mac-other-fingers', scene: work, place: 'device', trouble: 'other-face', sizes },
   { page: 'this-mac-closed-lid', scene: work, place: 'device', trouble: 'closed-lid' },
   { page: 'this-mac-host-here', scene: work, place: 'device', trouble: 'host-here' },

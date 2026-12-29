@@ -220,7 +220,8 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     resumes: (runId: string, args: JsonObject, wait: ToolWait, by: WaitEnd['by'] = 'answer') => {
       const stepId = newId('stp');
       const resume = tool.resume?.bind(tool) ?? assert.fail('it waits and cannot go on');
-      return done(Promise.resolve(resume('open', args, context(runId, stepId), { stepId, by, wait })));
+      const asked = 'cards' in wait ? wait.cards : [];
+      return done(Promise.resolve(resume('open', args, context(runId, stepId), { stepId, by, wait, asked })));
     },
     /** What the plan was typed as at a place, which only a real page can take. */
     typed: (runId: string, source: string, used: Used[]): void =>

@@ -371,6 +371,11 @@
     "JsonObject": { "description": "A free-form JSON object.", "type": "object", "x-json": true },
     "DeviceKind": { "type": "string", "enum": ["phone", "mac", "cli", "node"] },
     "Origin": { "type": "string", "enum": ["owner", "agent", "untrusted", "imported", "system"] },
+    "PlacePurpose": {
+      "description": "What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places.",
+      "type": "string",
+      "enum": ["weather", "places"]
+    },
     "Effect": { "type": "string", "enum": ["read", "internal_write", "external_effect"] },
     "Mode": { "type": "string", "enum": ["read_only", "ask", "run_everything"] },
     "Channel": { "type": "string", "enum": ["mail", "slack", "text", "x"] },
@@ -495,6 +500,35 @@
         "retryable": { "type": "boolean" },
         "details": { "$ref": "#/$defs/JsonObject" }
       }
+    },
+    "HealthKind": {
+      "description": "What may be read of Apple Health (R-642): steps, minutes asleep, resting pulse, minutes of training. One value a day, and nothing else.",
+      "type": "string",
+      "enum": ["steps", "sleep", "pulse", "training"]
+    },
+    "HealthKinds": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/HealthKind" },
+      "maxItems": 4
+    },
+    "HealthState": {
+      "description": "kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "kinds", "holds"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/HealthKind" }, "maxItems": 4 },
+        "holds": { "type": "boolean" },
+        "first": { "$ref": "#/$defs/OwnDay" }
+      }
+    },
+    "OwnDay": {
+      "description": "A day of the owner's calendar, 2027-01-19.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+      "examples": ["2027-01-19"],
+      "maxLength": 10
     },
     "Month": {
       "description": "A month of UTC, as a platform bills it.",

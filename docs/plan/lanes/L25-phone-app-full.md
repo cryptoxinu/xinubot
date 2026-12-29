@@ -54,7 +54,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | Bot-made screens are merged: a view is typed data, checked by code, and its live rows come from a source with a name out of a closed list | `daemon/src/views/`, `proto/schema/views.json` (R-401, R-411) | What a screen of this lane shows can also be asked for in the chat once its rows are a source. Rule 54 adds three: `usage`, `health`, `waiting` |
 | A change of a rule is judged by code as stricter or looser, and a proposal of kind `rule` is built | `daemon/src/policy/loosens.ts`, `daemon/src/bots/proposals.ts` | A change asked for in the chat is that proposal: stricter is one tap, looser is the signed sheet of rules 14 and 15. The editor is the second way, not the only one |
 | The staged change, its diff and the signed confirmation are built routes of the policy | `daemon/src/policy/routes.ts` | Rules 14 and 15 draw what those routes answer and hold no copy of a rule |
-| The tools `weather` and `places` are built and have a place for the phone's own: the port `ownerPlace`, which nobody provides (`CHANGES.md`, entry 1030) | `daemon/src/lookups/parts.ts` | Slice L25f provides it (R-589, `lanes/W18-plans-to-calls.md`), not L25c: the phone is asked only when a question needs its place, and null means that it does not say. Until then the bot asks the owner near which place |
+| The tools `weather` and `places` ask the phone where it is through the port `ownerPlace`: the way there and back is L25c's, the signature and the rounding are L25f's (R-589) | `daemon/src/gateway/place.ts`, `daemon/src/lookups/parts.ts` | Null means that the phone does not say, and the bot asks the owner near which place |
 | The scheduler (L19a, L19b), memory (L12), voices (L13a), trackers (L24, L93), budgets (L14) and the browser (L17) are not merged | | The slices open after them, as the build plan says, and read their code then |
 
 ## What only the owner can give
@@ -359,6 +359,26 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 |---|---|---|
 | Wi-Fi, then mobile data | foreground, background, force-quit, locked, Low Power Mode, Focus | the alert is delivered unless the system holds it, and its delay is recorded, not gated; a tap opens the exact card after Face ID; no duplicate |
 | No network; host quiet past the expected time (test clock) | locked; background | opening shows "This phone is offline" or "Your Mac has been quiet since [time]" (R-359); one local notice, removed on next contact |
+
+### List D, slice L25d
+
+On the owner's own iPhone, with the signed app, a second device of the same owner beside it, and notices allowed. No test can
+show these: only iOS itself sounds an alarm. Each step has its own reminder a few minutes ahead, made in a talk.
+
+1. **The question.** Say "Remind me to drink water in 5 minutes, with a real alarm". The iPhone asks once whether Xinu Bot may
+   set alarms, and allowing it makes the page "This iPhone" name the alarm as set. A reminder without that word asks nothing.
+2. **Silent mode.** Lock the iPhone, switch silent mode and a Focus on. The alarm sounds at the minute that was shown, over
+   the locked screen. The second device shows the reminder without a sound.
+3. **The buttons.** On one alarm press Stop: the sound ends, and nothing follows a minute later. On another press "In 10
+   minutes": it comes again after ten. On a third press neither and say "Done" on the second device while it sounds: note
+   whether the sound ends by itself and after how long, as Apple promises no time for that push.
+4. **The permission taken back.** Set one, close the app, and switch alarms off for Xinu Bot in the Settings of the iPhone.
+   At the time the usual reminder comes on both devices or, at the latest a minute after, on this one. Never nothing.
+5. **The app gone.** Set one and swipe the app away: the alarm sounds all the same. Set another, swipe the app away, and move
+   the reminder on the second device by ten minutes: note whether the old alarm still sounds, and that the new time does.
+
+A step is passed only when something sounded each time that a reminder was due. What was noted in 3 and 5 decides whether the
+line under an alarm has to say more about opening the app.
 
 ## Security requirements
 | Id | Slice | How |

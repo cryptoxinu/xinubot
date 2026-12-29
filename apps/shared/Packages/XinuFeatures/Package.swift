@@ -38,6 +38,7 @@ let package = Package(
         "XinuFeatures", "Look", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards", "XinuRooms",
         "XinuSpeech", .product(name: "XinuSpeechTesting", package: "XinuSpeech"),
         .product(name: "XinuPlatform", package: "XinuPlatform"),
+        .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuVerify", package: "XinuSecurity"),

@@ -214,7 +214,7 @@ for (const [first, second] of [
 ] as const)
   test(`first-settled: the run goes on at ${first} when the owner is done there first, and then at ${second}`, async (t) => {
     const d = await bothWait(t);
-    assert.equal(d.wait.cards?.length, 2);
+    assert.equal('cards' in d.wait ? d.wait.cards.length : 0, 2);
     assert.equal(d.ends(), null);
     d.ownerDid('solved', `${first}.example`);
     assert.equal(d.ends(), 'answer');
@@ -224,7 +224,7 @@ for (const [first, second] of [
 
     // The other card still waits, and the run rests on that one alone.
     const { wait } = await d.does(d.id, 'open', { source: second });
-    assert.equal(wait !== undefined && 'cards' in wait ? wait.cards?.length : 0, 1);
+    assert.equal(wait !== undefined && 'cards' in wait ? wait.cards.length : 0, 1);
     d.ownerDid();
     await d.resumes(d.id, { source: second }, wait ?? assert.fail());
     await d.does(d.id, 'read', { source: second, ...READS });

@@ -36,7 +36,7 @@ const doing = (is: readonly Act[], maybe: readonly Act[] = []): Doing => ({
 const OURS: Readonly<Record<string, Readonly<Record<string, readonly Act[]>>>> = {
   files_write: { trash: ['delete'] },
   ...{ sheet: {}, doc: {}, shell: {}, house: {}, bot_admin: {}, schedule: {}, skill: {}, skill_admin: {} },
-  ...{ sign_in: {}, lookup: {} },
+  ...{ sign_in: {}, lookup: {}, plug_in: {} },
 };
 /** What changes only things in here, and takes away something that the owner sees. */
 const TAKES_AWAY: ReadonlySet<string> = new Set(['tracker.remove']);
