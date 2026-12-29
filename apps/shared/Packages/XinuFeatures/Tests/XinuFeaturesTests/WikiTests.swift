@@ -292,7 +292,7 @@ import XinuSync
     await demo.daemon.turn {
       $0.beside = { method, path, _ in
         guard (method, path) == ("GET", "/tasks/atlas") else { return nil }
-        return try JSONEncoder().encode(TasksAnswer(bot: "atlas", tasks: [], learnt: rows))
+        return try JSONEncoder().encode(TaskList(bot: "atlas", tasks: [], learnt: rows))
       }
     }
     let model = CanDoModel(
@@ -316,9 +316,8 @@ import XinuSync
     LearntRow(at: Wiki.day - 86_400_000, title: "Trip search", what: .changed, way: .told),
     LearntRow(at: Wiki.day - 86_400_000, title: "Old timetable", what: .gone, way: .noticed),
   ]
-  private static var sizes: [DynamicTypeSize] {
+  nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
-  }
   private func expectAlike(
     _ name: String, _ size: DynamicTypeSize, _ view: some View,
     hasField: Bool = false, hasMenu: Bool = false
