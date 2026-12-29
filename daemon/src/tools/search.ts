@@ -150,7 +150,7 @@ export function toolSearch(o: {
   return {
     name: TOOL_SEARCH,
     description:
-      'Find tools by task (files, documents, writing, mail, calendar, trackers). Prefer to web_search for weather, hours and nearby places. Use tool_call.',
+      'Find tools by task (files, documents, writing, mail, calendar, trackers). For weather, hours and nearby places look here before web_search. Then use tool_call.',
     load: 'always',
     operations: {
       search: {

@@ -50,6 +50,7 @@ const OTHER_PARTS = new RegExp(
 const OF_CONNECTIONS = [
   ...['exchanged', 'proved', 'sign_in_signed'],
   ...['slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
+  ...['removal_stopped', 'removal_forgotten', 'removal_bundle_gone'],
 ];
 /**
  * Of a plug-in that is imported. A kill at the first leaves an import that is still reading and what was laid out in

@@ -14,7 +14,9 @@ import { wiredBy } from '../../src/world/planted.ts';
 const OFF: Readonly<Record<string, RegExp>> = {};
 
 /** An extension of a port that a later lane provides, and the lane. Its row goes when the port is there. */
-const WAITS: Readonly<Record<string, string>> = {};
+const WAITS: Readonly<Record<string, string>> = {
+  'find.nodes': "the files of further Macs, with the helpers of the owner's other computers",
+};
 /** A journey whose tools are there and whose lane still works on it. Its row goes when the journey is whole. */
 const OWED: Readonly<Record<string, string>> = {};
 
