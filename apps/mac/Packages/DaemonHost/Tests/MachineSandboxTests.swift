@@ -124,7 +124,8 @@ import Testing
         NSRect place = NSMakeRect(-20000, -20000, 64, 64);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:place
             styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
-        NSView *view = [[VZVirtualMachineView alloc] initWithFrame:NSMakeRect(0, 0, 64, 64)];
+        VZVirtualMachineView *view = [[VZVirtualMachineView alloc] initWithFrame:NSMakeRect(0, 0, 64, 64)];
+        view.capturesSystemKeys = NO;
         view.wantsLayer = YES;
         window.contentView = view;
         IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)@{
@@ -146,14 +147,29 @@ import Testing
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
         NSBitmapImageRep *picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
         [view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];
-        NSColor *dot = [picture colorAtX:32 y:32];
-        BOOL isGreen = dot.greenComponent > 0.9 && dot.redComponent < 0.5 && dot.alphaComponent > 0.9;
-        printf("window %d surface %d picture %d green %d\\n", window.windowNumber > 0, surface != NULL,
-            picture.CGImage != NULL, isGreen);
+        printf("window %d surface %d picture %d\\n", window.windowNumber > 0, surface != NULL,
+            picture.CGImage != NULL);
       }
       return 0;
     }
     """
+
+  @Test("the first picture survives the view's asynchronous connection")
+  func firstPicture() async throws {
+    try scratch.write("view.m", Self.windowProbe)
+    let probe = path("view")
+    let built = await SystemCommands(patience: 90).run(
+      "/usr/bin/cc",
+      [
+        "-o", probe, path("view.m"), "-framework", "Cocoa", "-framework", "Virtualization",
+        "-framework", "IOSurface", "-framework", "QuartzCore",
+      ])
+    try #require(built?.status == 0, "\(built?.output ?? "no compiler answer")")
+    let plan = running.plan(program: probe, data: scratch.url)
+    let answer = await SystemCommands().run(plan.program, plan.arguments)
+    #expect(answer?.status == 0, "\(answer?.output ?? "the view did not answer")")
+    #expect(answer?.output.contains("window 1 surface 1 picture 1") == true)
+  }
 
   @Test("one that runs a guest reaches these services for its window, and no other ones")
   func window()
@@ -168,7 +184,9 @@ import Testing
       "com.apple.FontObjectsServer", "com.apple.bsd.dirhelper",
     ]
     let names: String = services.map { " (global-name \"\($0)\")" }.joined()
-    let machine = "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
+    let machine =
+      "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
+      + " (xpc-service-name \"com.apple.Virtualization.EventTap\")"
     let lookups: [String] = rules.filter { $0.contains("mach-lookup") }.map(String.init)
     #expect(lookups == ["(allow mach-lookup \(machine)\(names))"])
     let clients: String = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]

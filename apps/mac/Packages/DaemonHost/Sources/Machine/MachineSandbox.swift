@@ -23,16 +23,18 @@ struct MachineSandbox: Sendable, Equatable {
   /// The disk with its helper.
   var kit: String?
 
-  /// The framework reaches its own process under this name, and nothing else is asked for by a guest that runs.
-  private static let framework = "com.apple.Virtualization.VirtualMachine"
+  /// The view connects to the framework's keyboard service even with system shortcuts off. If that connection
+  /// fails, the framework ends the process as soon as the first picture is requested (CHANGES 1821).
+  private static let framework = [
+    "com.apple.Virtualization.VirtualMachine", "com.apple.Virtualization.EventTap",
+  ]
   private static let notices = ["com.apple.system.logger", "com.apple.system.notification_center"]
   /// For the one window that nobody sees (L60, rule 26), and open for as long as a guest runs: a sandbox is set when the
   /// program starts, and nothing that is ours can open more of it later, when somebody looks, or close it again. This is no
   /// small thing. Whoever breaks out of the guest can ask the window server which windows there are, and draw some of their
   /// own. That it gives them no picture of another program, no key that is pressed and no way to press one is up to the
   /// permissions of macOS, which `xinu-vm` never has, and not to this list. The clipboard is not open, and neither is whoever
-  /// gives those permissions. Guests have started with it on a host (CHANGES 1821), and nobody has looked at their picture yet:
-  /// what `view_in_sandbox` shows to be missing is added then.
+  /// gives those permissions.
   static let window = [
     "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
     "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
@@ -120,7 +122,7 @@ struct MachineSandbox: Sendable, Equatable {
     if case .run(let way) = work {
       let way = SandboxText.real(way)
       rules += [
-        "(allow mach-lookup (xpc-service-name \(SandboxText.quoted(Self.framework)))"
+        "(allow mach-lookup \(each("xpc-service-name", Self.framework))"
           + " \(each("global-name", Self.notices + Self.window + [Self.caches])))",
         "(allow iokit-open \(each("iokit-user-client-class", Self.surfaces)))",
         "(allow file-read-metadata \(each("path-ancestors", [way])) (literal \"/var\"))",
