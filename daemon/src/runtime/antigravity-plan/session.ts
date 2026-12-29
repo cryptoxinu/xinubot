@@ -57,6 +57,8 @@ export interface SessionOptions {
   /** The id of the sign-in, whose folder the program works with. */
   account: string;
   model: string;
+  /** What the program calls that model, together with how hard it is to think (`models.ts`). */
+  variant: string;
   systemPrompt: string;
   tools: readonly SdkTool[];
   canUseTool: CanUseTool;
@@ -131,14 +133,14 @@ class AntigravitySession implements SubscriptionSession {
   // -- Before the first word of the owner
 
   async #begin(): Promise<TalkLine | 'none'> {
-    const { account, model, tools } = this.#o;
+    const { account, variant, tools } = this.#o;
     const door = await ToolDoor.open(tools, (name, args) => this.#call(name, args));
     this.#door = door;
     const { signal } = this.#stop;
     signal.throwIfAborted();
     const { url, port, secret } = door;
     const started = await this.#p.start({
-      ...{ account, purpose: { kind: 'talk', model }, signal },
+      ...{ account, purpose: { kind: 'talk', model: variant }, signal },
       door: { url, port, secret, tools: [...this.#tools.keys()] },
     });
     this.#started = started;
@@ -162,7 +164,7 @@ class AntigravitySession implements SubscriptionSession {
       throw notStarted('the program ended before its first line');
     }
     const { conversation_id: talk, agent } = init;
-    if (init['model'] !== model) throw new Unfit(`it took the model ${wordOf(init['model'])}`);
+    if (init['model'] !== variant) throw new Unfit(`it took the model ${wordOf(init['model'])}`);
     if (agent !== 'xinu') throw new Unfit(`it took the agent ${wordOf(agent)}`);
     if (typeof talk !== 'string') throw new Unfit('it did not name its talk');
     this.#talk = talk;

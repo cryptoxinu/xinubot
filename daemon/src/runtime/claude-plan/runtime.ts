@@ -211,6 +211,11 @@ export interface RuntimeDeps {
   idleMs?: number | undefined;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
+  /**
+   * A turn that fails before a word was shown or a tool was used goes to the owner's next model, as at a limit: the
+   * program hung or went, the sign-in is over, the vendor has no room. Absent: only a limit does that (R-714).
+   */
+  passesOnUnanswered?: true | undefined;
 }
 
 /** After an owner stop, how long to let the child stop on its own before closing it from here (N8, ruling 7). */
@@ -219,6 +224,10 @@ const INTERRUPT_GRACE_MS = 5_000;
 const IDLE_MS = 90_000;
 /** After any sign of a reached limit, how long to wait for the result frame before ending the turn as a limit (LN-33). */
 const LIMIT_WAIT_MS = 5_000;
+/** What says of a turn only that no answer came. Another model may well have one. */
+const UNANSWERED: ReadonlySet<ErrorBody['code']> = new Set([
+  ...(['provider_auth', 'provider_capacity', 'provider_error', 'timeout'] as const),
+]);
 /** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
 const RESET_MS_FLOOR = 1_000_000_000_000;
 
@@ -782,7 +791,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
           }
         }
         this.#armIdle();
+        let isUnanswered = true;
         for await (const e of this.#drain(turn, signal)) {
+          if (e.type === 'tool' || (e.type === 'text' && e.text !== '')) isUnanswered = false;
+          const passedOn = isUnanswered ? this.#passedOn(e) : null;
+          if (passedOn !== null) {
+            yield passedOn;
+            continue;
+          }
           // The owner reads in a line that the plan looked at what another model was meant to.
           if (e.type === 'done' && e.reason === 'end' && turn.instead !== null)
             yield { type: 'answered', ref: turn.ref, seen: true, passed: turn.instead };
@@ -1514,6 +1530,36 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #breakNow(error: ErrorBody): void {
     this.#broken = true;
     this.#queue.push({ type: 'done', reason: 'error', error });
+  }
+
+  /**
+   * The end of a turn of which nothing was shown and nothing was done, in the form of a limit, so that the next model
+   * answers now (R-714). Null: it stays as it is. A lost sign-in was reported already and has its card; after anything
+   * else the plan rests for a moment, or the next message would wait as long.
+   */
+  #passedOn(e: RuntimeEvent): RuntimeEvent | null {
+    if (this.#deps.passesOnUnanswered !== true || e.type !== 'done' || e.reason !== 'error') return null;
+    const code = e.error?.code;
+    if (code === undefined || !UNANSWERED.has(code)) return null;
+    // It did what it must not be able to. That is told as what it is.
+    if (this.#toollistBroken || this.#bypass !== null) return null;
+    const { plan } = this.#here();
+    const program = this.#deps.names?.program ?? 'Claude';
+    if (code === 'provider_auth')
+      return {
+        ...{ type: 'done', reason: 'error' },
+        error: bodyOf('provider_quota', `the sign-in at ${program} is no longer good`, { ownText: true }),
+      };
+    this.#deps.reportLimit(
+      { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+      undefined,
+    );
+    return {
+      ...{ type: 'done', reason: 'error' },
+      error: bodyOf('provider_quota', `the program of ${program} gave no answer; it is held briefly`, {
+        ownText: true,
+      }),
+    };
   }
 
   /** The vendor has no such model for this plan. The form is that of a limit, so that the next model answers now. */

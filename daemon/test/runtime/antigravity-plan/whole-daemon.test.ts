@@ -1,0 +1,370 @@
+/**
+ * The owner's Google plan through the whole daemon (R-714): the sign-in in the picker's sheet, an answer with a tool of
+ * ours, and every way in which the plan can fail to answer, each of which leaves the message to the owner's next model.
+ */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { readRun } from '../../../src/engine/rows.ts';
+import { planDoors } from '../../../src/models/plan-door.ts';
+import { antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
+import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
+import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
+import { type Lab, MODEL, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
+import { automationApp } from '../../support/automation-app.ts';
+import { WHY, automation } from '../../support/automations.ts';
+import { NEXT, SECOND, act, send } from '../../support/codex-lab.ts';
+import { until } from '../../support/engine-start.ts';
+import { type FakeOptions, GOOD_CODE, PAGE, hanging } from '../../support/fake-antigravity.ts';
+import { doors } from '../../support/three-models.ts';
+import { wholeDaemon } from '../../support/whole-daemon.ts';
+
+const SECRET = 'the lamp of my aunt';
+const NEXT_SAID = 'From your next model';
+const LIMIT = 'model request failed: Error 429, Message: no more, Status: RESOURCE_EXHAUSTED, Details: []';
+const NOBODY = 'model request failed: Error 401, Message: no, Status: UNAUTHENTICATED, Details: []';
+
+const why = (d: Lab): string => d.lines.slice(-12).join('');
+const heard = (d: Lab, words: string): boolean => d.google.heard.some((h) => h.includes(words));
+const talks = (d: Lab): number => d.google.purposes.filter((p) => p === 'talk').length;
+const laneOf = (d: Lab, run: string): unknown =>
+  d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'];
+/** Signed in, with a plan that behaves so. */
+async function ready(t: TestContext, o: FakeOptions = {}): Promise<Lab> {
+  const d = await lab(t, o);
+  const s = await signIn(d);
+  assert.equal(s.state, 'works', JSON.stringify(s) + why(d));
+  return d;
+}
+/** The next model has answered, once, and what the owner wrote was not lost. */
+function answeredByNext(d: Lab, x: Awaited<ReturnType<typeof send>>): void {
+  assert.equal(x.state, 'succeeded', why(d));
+  assert.equal(x.said.split(NEXT_SAID).length, 2, x.said);
+}
+
+test('antigravity.whole: the owner signs in by the page of Google, and a bot answers from the plan with a tool of ours', async (t) => {
+  const d = await lab(t, {
+    plays: [
+      async (a) => {
+        const r = await a.call('desk', { operation: 'read', args: {} });
+        a.use(100, 10);
+        a.answer(`I looked: ${JSON.stringify(r?.['content'])}`);
+      },
+    ],
+  });
+  await act(d, d.account, 'start');
+  const waiting = await stateOf(d);
+  assert.deepEqual([waiting.state, waiting.verificationUrl, waiting.takesCode], ['waiting', PAGE, true]);
+  await act(d, d.account, 'cancel');
+  assert.equal((await signIn(d)).state, 'works', why(d));
+  const { run, state, said } = await send(d, 'What is on the desk?');
+  assert.equal(state, 'succeeded', why(d));
+  assert.match(said, /the lamp is blue/);
+  assert.equal(d.desk.ran.length, 1);
+  assert.equal(laneOf(d, run), 'runtime');
+  assert.ok(heard(d, 'What is on the desk?'));
+  assert.deepEqual(d.google.models, [`${MODEL}-high`], 'the program has a name for each level');
+  assert.equal(d.script.seen.length, 0, 'no key was used');
+  assert.ok(!d.lines.join('').includes(GOOD_CODE), 'the code stands in no log');
+  const held = JSON.stringify(d.rows('SELECT * FROM meta'));
+  assert.ok(!held.includes(GOOD_CODE), 'and in no row');
+});
+
+test('antigravity.whole: the picker offers the models that the program lists, and none of another maker', async (t) => {
+  const d = await ready(t);
+  assert.deepEqual(
+    planDoors
+      .get('antigravity')
+      ?.models(d.account)
+      .map((m) => m.id),
+    [MODEL],
+  );
+  const s = await stateOf(d);
+  assert.equal(s.paid, 'plan');
+  assert.match(s.trainingAsk ?? '', /Enable Telemetry/);
+  const google = (await doors(d)).signIns.find((x) => x.id === d.account);
+  assert.equal(google?.vendor, 'google', JSON.stringify(google));
+});
+
+test('antigravity.whole: while the switch is off there is no such door, and nothing is fetched or started', async (t) => {
+  let fetched = 0;
+  const d = await wholeDaemon(t, [NEXT], {
+    signIns: [SECOND],
+    swap: (m, root) =>
+      m.name !== 'antigravity-plan'
+        ? m
+        : antigravityPlanModule({
+            ...{ folder: root, platform: 'darwin-arm64' },
+            fetchTarball: () => {
+              fetched += 1;
+              return Promise.resolve(new Uint8Array());
+            },
+          }),
+  });
+  assert.equal(planDoors.get('antigravity'), undefined);
+  assert.ok(!JSON.stringify(await doors(d)).includes('antigravity'));
+  assert.equal(fetched, 0);
+});
+
+test('antigravity.whole: nothing is fetched before the owner signs in, and other bytes than the pinned never start', async (t) => {
+  let fetched = 0;
+  const d = await wholeDaemon(t, [NEXT], {
+    signIns: [SECOND],
+    swap: (m, root) =>
+      m.name !== 'antigravity-plan'
+        ? m
+        : antigravityPlanModule({
+            ...{ folder: root, platform: 'darwin-arm64', isOpen: true },
+            fetchTarball: () => {
+              fetched += 1;
+              return Promise.resolve(new TextEncoder().encode('not what was pinned'));
+            },
+          }),
+  });
+  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'");
+  const account = String(row?.['id']);
+  const provider = { slug: 'fake', kind: 'plan_login', runtime: 'antigravity' };
+  d.store.tx((tx) =>
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), account]),
+  );
+  const door = planDoors.get('antigravity');
+  assert.equal(door?.program().step, 'not_installed');
+  assert.equal(fetched, 0);
+  await act(d, account, 'start');
+  await until('it is known how it went', () => door.signIn(account).step === 'failed');
+  assert.ok(fetched > 0);
+  assert.equal(door.program().step, 'failed');
+});
+
+test('antigravity.whole: a code that Google does not take, and a page that is not Google’s, sign nobody in', async (t) => {
+  const d = await lab(t);
+  const wrong = await signIn(d, '4/0-another-code');
+  assert.equal(wrong.state, 'failed');
+  assert.match(wrong.text, /did not take the code/);
+  answeredByNext(d, await send(d, SECRET));
+  assert.ok(!heard(d, SECRET));
+  assert.equal((await signIn(d)).state, 'works', 'the next try counts');
+
+  const e = await lab(t, { page: 'https://accounts.google.com.example.test/o/oauth2/auth' });
+  await act(e, e.account, 'start');
+  await until(
+    'it is known how it went',
+    () => planDoors.get('antigravity')?.signIn(e.account).step === 'failed',
+  );
+  const s = await stateOf(e);
+  assert.equal(s.verificationUrl, undefined);
+  assert.match(s.text, /not Google’s/);
+});
+
+test('antigravity.whole: before the sign-in, and without the owner’s word, the plan hears nothing', async (t) => {
+  const d = await lab(t);
+  answeredByNext(d, await send(d, SECRET));
+  assert.equal(d.google.starts, 0);
+  for (const says of [{ plan: false }, { trains: 'unknown' }]) {
+    const e = await lab(t, {}, says);
+    await signIn(e);
+    const x = await send(e, SECRET);
+    answeredByNext(e, x);
+    assert.equal(laneOf(e, x.run), 'native', JSON.stringify(says));
+    assert.ok(!heard(e, SECRET), JSON.stringify(says));
+  }
+});
+
+test('antigravity.whole: whoever signs in next inherits nothing that was signed before', async (t) => {
+  const d = await ready(t);
+  assert.equal((await signIn(d)).state, 'works', why(d));
+  answeredByNext(d, await send(d, SECRET));
+  assert.ok(!heard(d, SECRET));
+});
+
+/** Each of these ends a turn of the plan in which the owner has seen nothing yet. */
+const SILENT: Readonly<Record<string, FakeOptions>> = {
+  'its limit': { plays: [(a) => a.end('ERROR', LIMIT)] },
+  'a sign-in that is over': { plays: [(a) => a.end('ERROR', NOBODY)] },
+  'a vendor without room': { plays: [(a) => a.end('ERROR', 'Error 503, Message: busy')] },
+  'an error without a reason': { plays: [(a) => a.end('ERROR', 'something')] },
+  'an answer with nothing in it': { plays: [(a) => a.end('SUCCESS')] },
+  'a program that goes': { plays: [hanging((a) => a.die())] },
+  'a program that is of another kind now': { init: { agent: 'default' } },
+  'a tool that is not ours in its list': { extra: ['run_command'] },
+};
+for (const [what, o] of Object.entries(SILENT))
+  test(`antigravity.whole: after ${what} the next model answers in the same run, once`, async (t) => {
+    const d = await ready(t, o);
+    const thread = await d.thread();
+    answeredByNext(d, await send(d, SECRET, thread));
+    const n = talks(d);
+    answeredByNext(d, await send(d, 'And now?', thread));
+    assert.equal(talks(d), n, 'the plan rests, and is not asked again at once');
+    assert.equal(d.rows('SELECT count(*) AS n FROM runs')[0]?.['n'], 2);
+  });
+
+test('antigravity.whole: a lost sign-in shows one card, and the picker says so', async (t) => {
+  const d = await ready(t, { plays: [(a) => a.end('ERROR', NOBODY)] });
+  answeredByNext(d, await send(d, 'Hello'));
+  assert.equal((await stateOf(d)).state, 'lost');
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in' AND state = 'open'").length, 1);
+});
+
+/** Lets time go by in the steps of a computer that is awake, until the run rests. */
+async function untilRests(d: Lab, run: string, most: number): Promise<number> {
+  const STEP = 5_000;
+  let passed = 0;
+  const isOver = () =>
+    !['queued', 'running'].includes(String(d.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state']));
+  while (!isOver() && passed < most) {
+    await d.waited(STEP);
+    passed += STEP;
+    await new Promise((go) => setTimeout(go, 5));
+  }
+  return passed;
+}
+const saidIn = (d: Lab, run: string): string =>
+  d
+    .rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", run)
+    .map((r) => String(r['blocks']))
+    .join('\n');
+
+test('antigravity.whole: a program that hangs, or that keeps its limit to itself, does not keep the message', async (t) => {
+  const MINUTE = 60_000;
+  for (const [what, o, most] of [
+    ['it says nothing', { plays: [hanging(() => undefined)] }, 4 * MINUTE],
+    ['it only notes errors', { plays: [hanging((a) => a.error())] }, 1 * MINUTE],
+  ] as const)
+    await t.test(what, async (t) => {
+      const d = await ready(t, o);
+      const run = wordOf((await d.phone.send(await d.thread(), SECRET))['runId']);
+      await until('the plan has the message', () => heard(d, SECRET));
+      const passed = await untilRests(d, run, 10 * MINUTE);
+      assert.ok(passed <= most, `${passed / 1000} seconds: ${why(d)}`);
+      answeredByNext(d, { run, state: await d.settled(run), said: saidIn(d, run) });
+    });
+});
+
+test('antigravity.whole: what was half said or done is not begun again by another model', async (t) => {
+  const d = await ready(t, {
+    plays: [
+      hanging(async (a) => {
+        await a.call('desk', { operation: 'read', args: {} });
+        a.die();
+      }),
+    ],
+  });
+  const { state, said } = await send(d, 'Look at the desk.');
+  assert.equal(state, 'failed', why(d));
+  assert.ok(!said.includes(NEXT_SAID));
+  assert.equal(d.desk.ran.length, 1);
+});
+
+test('antigravity.whole: with no other model the owner reads why, and not that a limit is reached', async (t) => {
+  const d = await ready(t, { plays: [hanging((a) => a.die())] });
+  d.store.tx((tx) =>
+    tx
+      .prepare("UPDATE accounts SET paused = 1 WHERE json_extract(config, '$.provider.slug') = 'other'")
+      .run(),
+  );
+  const { state, said } = await send(d, 'Hello');
+  assert.equal(state, 'failed');
+  assert.match(said, /the program of Google gave no answer/);
+});
+
+test('antigravity.whole: one that does something of its own is off until it is installed again', async (t) => {
+  const d = await ready(t, { extra: ['run_command'] });
+  const thread = await d.thread();
+  answeredByNext(d, await send(d, SECRET, thread));
+  assert.ok(!heard(d, SECRET), 'it is looked at before a word of the owner goes in');
+  const n = d.google.starts;
+  d.store.tx((tx) => tx.prepare('DELETE FROM breakers').run());
+  answeredByNext(d, await send(d, 'And now?', thread));
+  assert.equal(d.google.starts, n);
+  const door = planDoors.get('antigravity')?.program();
+  assert.ok(door?.step === 'failed' && /run_command/.test(door.reason ?? ''), JSON.stringify(door));
+});
+
+test('antigravity.whole: signing out ends it at the program and takes its folder away', async (t) => {
+  const d = await ready(t);
+  const folder = join(d.root, 'runtimes', 'logins', 'antigravity', d.account);
+  assert.ok(existsSync(folder));
+  const from = d.google.purposes.length;
+  assert.equal((await act(d, d.account, 'sign_out')).state, 'signed_out');
+  assert.deepEqual(d.google.purposes.slice(from), ['status', 'sign_out', 'status']);
+  assert.ok(!existsSync(folder));
+  answeredByNext(d, await send(d, SECRET));
+  assert.ok(!heard(d, SECRET));
+});
+
+test('antigravity.whole: a sign-out that the program does not carry out is said, and nothing uses the plan', async (t) => {
+  const d = await ready(t, { keeps: true });
+  await assert.rejects(act(d, d.account, 'sign_out'));
+  assert.equal((await stateOf(d)).state, 'signed_out');
+  answeredByNext(d, await send(d, SECRET));
+  assert.ok(!heard(d, SECRET));
+});
+
+test('antigravity.whole: work that the owner did not start uses the plan only by a leave', async (t) => {
+  const d = await ready(t);
+  const { run } = await send(d, 'Hello');
+  const row = d.store.readTx((r) => readRun(r, run));
+  const planner = d.host.port('planner');
+  assert.equal(planner.plan({ ...row, attended: true }).lane, 'runtime');
+  assert.equal(planner.plan({ ...row, attended: false }).lane, 'native');
+  assert.equal(planner.plan({ ...row, automation: 'aut_1' }).lane, 'native');
+});
+
+const WORDS = 'Look at the shop.';
+const marked = (d: Lab): unknown =>
+  d.rows(
+    'SELECT count(*) AS n FROM plan_turns WHERE account_id = ? AND marked_at IS NOT NULL',
+    d.account,
+  )[0]?.['n'];
+const routineRun = (d: Lab): Record<string, unknown> | undefined =>
+  d.rows('SELECT state, wait_ref FROM runs WHERE automation IS NOT NULL ORDER BY created_at DESC LIMIT 1')[0];
+/** A plan with a leave for whatever begins by itself, and a routine that is started. */
+async function routine(d: Lab): Promise<void> {
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    ...{ account: d.account, work: 'all', turnsPerDay: 10 },
+  });
+  const app = automationApp(d.phone);
+  await app.on(automation({ slug: 'shop', prompt: WORDS, why: WHY }));
+  await app.run('shop');
+}
+
+test('antigravity.leave: with a leave a routine reaches the plan, and one turn is counted', async (t) => {
+  const d = await ready(t);
+  await d.host.need('scheduler');
+  await routine(d);
+  await until('the routine reached the plan', () => heard(d, WORDS));
+  assert.equal(marked(d), 1);
+});
+
+test('antigravity.leave: the owner’s own message goes first, also while it only waits (R-637)', async (t) => {
+  const d = await ready(t);
+  await d.host.need('scheduler');
+  const thread = await d.thread();
+  const now = d.host.clock.now();
+  const put = (id: string, source: string, state: string, lease: number | null): void =>
+    d.store.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO runs (id, root_id, thread_id, bot, space, source, origin, mode, attended, state, model, lane,
+             budget_micro, spent_micro, generation, lease_until, created_at)
+           VALUES (?, ?, ?, 'primary', 'personal', ?, ?, 'ask', ?, ?, '', 'native', 0, 0, 0, ?, ?)`,
+        )
+        .run([
+          ...[id, id, thread, source, source === 'owner' ? 'owner' : 'other'],
+          ...[source === 'owner' ? 1 : 0, state, lease, now],
+        ]),
+    );
+  // One at work in the same thread keeps the message of the owner waiting for the whole test.
+  put(`run_${'block'.padEnd(26, '0')}`, 'bot', 'running', now + 3_600_000);
+  put(`run_${'ownerq'.padEnd(26, '0')}`, 'owner', 'queued', null);
+  await routine(d);
+  await until(
+    'the routine waits or has reached the plan',
+    () => routineRun(d)?.['wait_ref'] === 'plan_busy' || heard(d, WORDS),
+  );
+  assert.equal(routineRun(d)?.['state'], 'needs_owner', why(d));
+  assert.ok(!heard(d, WORDS));
+  assert.equal(marked(d), 0);
+});

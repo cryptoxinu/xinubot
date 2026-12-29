@@ -78,6 +78,8 @@
       "hosts": ["generativelanguage.googleapis.com"],
       "id": "google",
       "name": "Google",
+      "plans": ["antigravity"],
+      "extraUseAsk": "Buying AI credits is off in my Google account, and none are left in it that I bought, so this plan never costs more than its price",
       "families": [
         {"word":"flash","strength":"small","goodFor":"Quick questions"},
         {"word":"hydrogen","strength":"middle","goodFor":"Everyday work"},

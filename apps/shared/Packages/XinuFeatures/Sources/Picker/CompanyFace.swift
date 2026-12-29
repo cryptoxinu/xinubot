@@ -27,7 +27,7 @@ struct CompanyFace: Equatable {
   /// A door is called by its company, or by the program of the plan: "openai-key", "codex-plan".
   private static func company(behind door: String) -> String {
     let name = door.split(separator: "-").dropLast().joined(separator: "-")
-    return name == "codex" ? "openai" : name
+    return ["codex": "openai", "antigravity": "google"][name] ?? name
   }
 }
 

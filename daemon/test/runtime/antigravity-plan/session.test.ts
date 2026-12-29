@@ -52,6 +52,7 @@ function lab(
       ...{
         account: 'acc_1',
         model: 'gemini-test',
+        variant: 'gemini-test-high',
         systemPrompt: 'You are Xinu.',
         maxTurns: more.maxTurns ?? 5,
       },

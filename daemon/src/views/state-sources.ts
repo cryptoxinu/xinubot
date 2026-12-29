@@ -302,6 +302,7 @@ const PARTS: Readonly<Record<string, Part>> = {
   library_files: { title: 'Files in the backup' },
   models: { title: 'Models', next: 'It does not answer. Open Models in the app.' },
   'codex-plan': { title: 'ChatGPT plan' },
+  'antigravity-plan': { title: 'Google plan' },
   browser: { title: 'Browser' },
   hooks: { title: 'Triggers from outside' },
   home: { title: 'The files of the bots' },

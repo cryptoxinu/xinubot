@@ -113,7 +113,7 @@ export async function signIn(d: WholeDaemon & { account: string }): Promise<Mode
   return s;
 }
 export async function send(
-  d: Lab,
+  d: WholeDaemon,
   text: string,
   thread?: string,
 ): Promise<{ run: string; state: string; said: string }> {
