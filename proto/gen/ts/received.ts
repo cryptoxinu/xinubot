@@ -6467,10 +6467,52 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+export interface FolderFilesQuery {
+  space?: Slug;
+  q?: string;
+  folderId?: FolderId;
+  file?: string;
+  version?: string;
+  offset?: number;
+}
+
+export interface FolderMatch {
+  folderId: FolderId;
+  label: string;
+  file: string;
+  size: number;
+  modifiedAt: Millis;
+  version: string;
+}
+
+export interface FolderFilesPage {
+  files: FolderMatch[];
+  choices?: FolderInfo[];
+  chunk?: string;
+}
+
+export interface SentItem {
+  id: string;
+  space: Slug;
+  bot: Slug;
+  threadId: ThreadId;
+  cardId?: CardId;
+  what: string;
+  recipient: string;
+  at: Millis;
+  authority: string;
+  result: string;
+  receipt?: string;
+  undoUntil?: Millis;
+}
+
 export interface ErrandsQuery {
   space?: Slug;
   before?: Millis;
   beforeId?: ErrandId;
+  sent?: "all" | "unknown";
+  cursor?: string;
+  q?: string;
   limit?: number;
 }
 
@@ -6495,6 +6537,7 @@ export interface ErrandEntry {
 
 export interface ErrandsAnswer {
   errands: ErrandEntry[];
+  sent?: SentItem[];
   more: boolean;
 }
 
@@ -9293,6 +9336,10 @@ export interface ReceivedTypes {
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
+  "FolderFilesQuery": FolderFilesQuery;
+  "FolderMatch": FolderMatch;
+  "FolderFilesPage": FolderFilesPage;
+  "SentItem": SentItem;
   "ErrandsQuery": ErrandsQuery;
   "ErrandEntry": ErrandEntry;
   "ErrandsAnswer": ErrandsAnswer;
