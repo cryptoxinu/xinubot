@@ -60,6 +60,8 @@ interface Sentence {
   early: boolean;
   text: string;
   endedAt: number | null;
+  /** Until when its last words are waited for. */
+  waits: { cancel(): void } | null;
 }
 
 interface SideOrder {
@@ -119,23 +121,38 @@ class Side {
   }
   #begins(): void {
     const { key, isEarly } = this.#o;
-    this.#open.push({ key: key(), at: this.#p.clock.now(), early: isEarly(), text: '', endedAt: null });
+    this.#open.push({
+      key: key(),
+      at: this.#p.clock.now(),
+      early: isEarly(),
+      text: '',
+      endedAt: null,
+      waits: null,
+    });
     this.#to((e) => e.begins());
   }
   /** Its sound is over, and its last words are on their way. */
   #endsSentence(s: Sentence): void {
     s.endedAt = this.#p.clock.now();
     void this.#ear.then((ear) => {
-      if (ear !== null) return void this.#p.clock.setTimer(WRITES_MS, () => this.#breaks(s, false));
+      if (ear !== null) {
+        if (this.#open.includes(s)) s.waits = this.#p.clock.setTimer(WRITES_MS, () => this.#breaks(s, false));
+        return;
+      }
       this.#breaks(s, true);
       // Nobody could be reached before, and perhaps now.
       if (!this.#isClosed) this.#again();
     });
   }
+  /** Nobody waits for its words any more. */
+  #closes(s: Sentence): void {
+    s.waits?.cancel();
+    this.#open = this.#open.filter((x) => x !== s);
+  }
   /** What is not whole by now stays as it is, and says that it is not sure. `isHeard`: that something was said is certain. */
   #breaks(s: Sentence, isHeard: boolean): void {
     if (!this.#open.includes(s)) return;
-    this.#open = this.#open.filter((x) => x !== s);
+    this.#closes(s);
     if (s.text !== '' || isHeard) this.#tells(s, { text: s.text === '' ? UNHEARD : s.text, broken: true });
     if (this.#open.length === 0) this.#whole?.();
   }
@@ -177,7 +194,10 @@ class Side {
   #heard(text: string, isWhole: boolean): void {
     const now = this.#p.clock.now();
     // A noise is a sentence without words, and the words of the next one are not its.
-    while (this.#open.length > 1 && isNoise(this.#open[0], now)) this.#open.shift();
+    for (const before of this.#open.slice(0, -1)) {
+      if (!isNoise(before, now)) break;
+      this.#closes(before);
+    }
     const [s] = this.#open;
     if (s === undefined) return;
     if (text !== '') {
@@ -187,7 +207,7 @@ class Side {
     }
     if (!isWhole) return void (text !== '' && this.#tells(s, { text, whole: false }));
     if (text === '') return this.#breaks(s, false);
-    this.#open.shift();
+    this.#closes(s);
     this.#tells(s, { text });
     if (this.#open.length === 0) this.#whole?.();
   }
@@ -213,15 +233,17 @@ class Side {
     if (!isNow && this.#open.length > 0) {
       const { promise, resolve } = Promise.withResolvers<void>();
       this.#whole = resolve;
-      await Promise.race([promise, pause(this.#p.clock, LAST_WORDS_MS)]);
+      const late = this.#p.clock.setTimer(LAST_WORDS_MS, resolve);
+      await promise;
+      late.cancel();
     }
     this.#isClosed = true;
     for (const s of [...this.#open]) this.#breaks(s, false);
     void this.#ear.then((e) => e?.close());
   }
 }
-const isNoise = (s: Sentence | undefined, now: number): boolean =>
-  s?.text === '' && s.endedAt !== null && now - s.endedAt > NOISE_MS;
+const isNoise = (s: Sentence, now: number): boolean =>
+  s.text === '' && s.endedAt !== null && now - s.endedAt > NOISE_MS;
 
 /**
  * One call in this process: who hears whom, what is said, and what the talk is told of it. The other side, the bot, the

@@ -41,6 +41,7 @@ test('forget.live: a call is forgotten while it runs, and what comes after that 
   const x = await desk(t);
   await x.answers({ appointments: false });
   await x.d.phone.change('POST', '/calls/choice', { keepText: true });
+  await x.d.phone.resume();
   x.line.thinks = () => ({
     ...{ say: 'I see.', caller: { name: 'Ash Bell', wants: 'The quokka is ill.' } },
     promise: { kind: 'message', what: 'The quokka is ill' },
@@ -62,8 +63,10 @@ test('forget.live: a call is forgotten while it runs, and what comes after that 
   assert.deepEqual([row()['number'], row()['caller'], row()['note']], [null, '{}', null]);
   assert.deepEqual(saying(x), []);
   assert.deepEqual(notes(x.d), [], 'there is no note of it');
-  const last = x.d.phone.frames('call.now').at(-1)?.frame['payload'] as unknown as CallNow;
-  assert.deepEqual([last.before, last.lines, last.over], [0, [], true], 'the apps have no word of it left');
+  const last = (): CallNow | undefined =>
+    x.d.phone.frames('call.now').at(-1)?.frame['payload'] as unknown as CallNow | undefined;
+  await until('the apps hear that it is over', () => last()?.over === true);
+  assert.deepEqual([last()?.before, last()?.lines], [0, []], 'the apps have no word of it left');
 });
 
 test('forget.promise: with an appointment go its card, its note and its text, and the calendar keeps it', async (t) => {

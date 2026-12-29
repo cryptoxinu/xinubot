@@ -783,7 +783,8 @@ export class Talk {
       () =>
         this.#do(() => {
           this.#wasHeard(key, true);
-          if (this.#speaking?.key === key) this.#spoken(key, true);
+          // An order whose answer is lost can have been carried out all the same.
+          if (this.#speaking?.key === key) this.#spoken(key, true, false);
         }),
     );
     // The word that it was spoken can get lost. Nobody waits for that, and nobody says that it was heard.

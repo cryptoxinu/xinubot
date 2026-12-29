@@ -458,7 +458,7 @@ const plain = (lines: readonly CallLine[]): string[] => lines.map((l) => `${l.wh
 test('talk.stream: whoever looks on has each line as it is said, and the whole text at the end though none is kept', async (t) => {
   const x = await talking(t);
   x.line.thinks = () => ({});
-  await x.d.phone.connect();
+  await x.d.phone.resume();
   const app = follows(x);
   x.line.they('We have', { whole: false, key: 'one' });
   await soon('it comes while it is said', () =>
@@ -477,7 +477,7 @@ test('talk.stream: whoever looks on has each line as it is said, and the whole t
   x.d.phone.drop();
   x.line.they('Or two.', { key: 'two' });
   await soon('it is written', async () => (await x.lines()).includes('them: Or two.'));
-  await x.d.phone.connect();
+  await x.d.phone.resume();
   x.line.they('And at', { whole: false, key: 'three' });
   await soon('it comes', () => Promise.resolve(plain(app.lines()).includes('them hearing: And at')));
   assert.ok(app.gaps > 0, 'the app is told that it has missed something');
@@ -494,7 +494,7 @@ test('talk.stream: whoever looks on has each line as it is said, and the whole t
 test('talk.long: of a very long call no line is left out, live, read and at the end', async (t) => {
   const x = await talking(t, { keeps: true });
   x.line.thinks = () => ({ waits: true });
-  await x.d.phone.connect();
+  await x.d.phone.resume();
   const app = follows(x);
   const many = 2300;
   for (let n = 0; n < many; n += 1) x.line.they(`Line ${String(n)}.`, { key: `k${String(n)}` });

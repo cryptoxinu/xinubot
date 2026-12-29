@@ -7,7 +7,7 @@ import type { Wish } from '../../../src/calls/types.ts';
 import { finds, plays, says } from '../../kept/talk.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { sameInternet } from '../../support/mail-daemon.ts';
-import { until } from '../../support/model-lab.ts';
+import { until, untilTold } from '../../support/model-lab.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 import { type FakeLine, SERVICE, VOICE, startLine } from './fake-line.ts';
@@ -235,6 +235,5 @@ export const dialled = (x: Pick<Office, 'line'>, times: number): void =>
 
 /** As `until`, for what has to be asked of the daemon. */
 export async function soon(what: string, done: () => Promise<boolean>): Promise<void> {
-  const limit = performance.now() + 15_000;
-  while (!(await done())) if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
+  await untilTold(what, done);
 }
