@@ -257,6 +257,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
   'POST /wiki/{space}/pages': 'refused',
+  'POST /wiki/{space}/offer': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
 };

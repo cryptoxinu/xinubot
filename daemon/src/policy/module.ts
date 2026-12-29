@@ -36,6 +36,7 @@ import { isWorkRead, registerFacts, setBotNames, setUnreadWork } from './registr
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
 import { type ReadOwner, ownerReader } from './owner-reader.ts';
+import { type SecondLook, secondLook } from './second-look.ts';
 import { ownerOutcome } from './owner-outcome.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
@@ -80,6 +81,8 @@ export function policyModule(o: {
   readOrder?: ReadOrder;
   /** The same for an order in the owner's open app. */
   readOwner?: ReadOwner;
+  /** Who looks at an act a second time, in place of the model. */
+  secondLook?: SecondLook;
 }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
   const built = (): ReturnType<typeof build> => {
@@ -132,7 +135,8 @@ export function policyModule(o: {
   };
 }
 
-function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof policyModule>[0]) {
+function build(h: Host, given: Parameters<typeof policyModule>[0]) {
+  const { dir } = given;
   const { clock, log } = h;
   const store = (): Host['store'] => h.store;
   const labels = () => h.port('labels');
@@ -151,13 +155,16 @@ function build(h: Host, { dir, readOrder: given, readOwner }: Parameters<typeof 
     vaultUse: () => h.optional('vaultUse'),
   });
   const checks = { clock, audit, log, labels, ...where };
-  const readOrder = given ?? orderReader(callParts(h, 'background'));
-  const readsOwner = readOwner ?? ownerReader(callParts(h, 'background'));
+  const call = callParts(h, 'background');
+  const readOrder = given.readOrder ?? orderReader(call);
+  const readOwner = given.readOwner ?? ownerReader(call);
+  const look = given.secondLook ?? secondLook(call, { store, choice: () => h.optional('modelChoice') });
   const hasModel = (): boolean => h.optional('modelClient') !== null;
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
-    readOrder: () => (given === undefined && !hasModel() ? null : readOrder),
-    readOwner: () => (readOwner === undefined && !hasModel() ? null : readsOwner),
+    readOrder: () => (given.readOrder !== undefined || hasModel() ? readOrder : null),
+    readOwner: () => (given.readOwner !== undefined || hasModel() ? readOwner : null),
+    secondLook: () => (given.secondLook !== undefined || hasModel() ? look : null),
   });
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },

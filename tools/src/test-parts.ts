@@ -356,10 +356,45 @@ const SLOW: Readonly<Record<string, number>> = {
   'tools/test/secrets/secrets.test.ts': 24,
 };
 
+// Train 28 reported these file times outside the previous estimate. A single
+// slow test can be only a fraction of its file, so use the runner's file totals.
+const MEASURED: Readonly<Record<string, number>> = {
+  ...SLOW,
+  'daemon/test/bots/bot-picture-daemon.test.ts': 20,
+  'daemon/test/computers/daemon.test.ts': 8,
+  'daemon/test/documents/online-killed.test.ts': 167,
+  'daemon/test/documents/signed-pages.test.ts': 20,
+  'daemon/test/house/own-card-daemon.test.ts': 36,
+  'daemon/test/house/rules/daemon.test.ts': 57,
+  'daemon/test/installation/recovery.test.ts': 24,
+  'daemon/test/installation/way-back.test.ts': 43,
+  'daemon/test/isolation/apart.test.ts': 163,
+  'daemon/test/isolation/hosted.test.ts': 30,
+  'daemon/test/mcp/daemon.test.ts': 13,
+  'daemon/test/policy/corpus.test.ts': 131,
+  'daemon/test/reminders/daemon.test.ts': 57,
+  'daemon/test/runtime/codex-plan/whole-daemon.test.ts': 84,
+  'daemon/test/runtime/history.test.ts': 47,
+  'daemon/test/runtime/policy.test.ts': 15,
+  'daemon/test/scheduler/brief.test.ts': 47,
+  'daemon/test/scheduler/reminder-form.test.ts': 68,
+  'daemon/test/scheduler/reminders.test.ts': 34,
+  'daemon/test/slack/kill-digest.test.ts': 65,
+  'daemon/test/trackers/daemon.test.ts': 22,
+  'daemon/test/update/rescue.test.ts': 320,
+  'daemon/test/update/signed-only.test.ts': 49,
+  'daemon/test/vault-screens/keys.test.ts': 29,
+  'daemon/test/vault/home-kept-work.test.ts': 22,
+  'daemon/test/vault/withdraw-space.test.ts': 22,
+  'evals/test/runner/can-fail.test.ts': 184,
+  'evals/test/tasks/route.test.ts': 46,
+  'tools/test/clean/clean.test.ts': 47,
+};
+
 /** What this run shows to be missing in the list or far from the truth: a line for each such file, as it should stand there. */
 export function outdated(seconds: ReadonlyMap<string, number>): string[] {
   const lines = [...seconds].flatMap(([file, took]) => {
-    const listed = SLOW[file];
+    const listed = MEASURED[file];
     const isRight =
       listed === undefined ? took < LISTED : Math.abs(took - listed) <= Math.max(LISTED, listed / 2);
     return isRight ? [] : [`'${file}': ${Math.round(took)}, // ${listed ?? 'not listed'}`];
@@ -368,7 +403,7 @@ export function outdated(seconds: ReadonlyMap<string, number>): string[] {
 }
 
 /** What a file adds to its part, in seconds of a hosted Linux. One that runs alone holds up the others. */
-export const weight = (file: string): number => (SLOW[file] ?? USUAL) * (ALONE.test(file) ? AT_ONCE : 1);
+export const weight = (file: string): number => (MEASURED[file] ?? USUAL) * (ALONE.test(file) ? AT_ONCE : 1);
 
 /**
  * The files of one part, so that several computers share the work: `2/4` is the second of four. The longest file goes

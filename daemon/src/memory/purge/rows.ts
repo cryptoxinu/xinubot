@@ -18,6 +18,7 @@ import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
 import { orderRows } from '../../policy/standing-purge.ts';
+import { wikiRows } from '../../wiki/purge.ts';
 import { removePeople } from '../people.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -449,21 +450,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...systemRows,
   ...foundRows,
   ...pictureRows,
-  // Pages about people and matters (L38 brings a place of its own).
-  {
-    ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },
-    ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE wiki_pages SET title = '', aliases = '[]', title_key = id WHERE id = :key",
-  },
-  {
-    ...{ name: 'wiki_sources.ref wiki_sources.title wiki_sources.blob wiki_sources.text' },
-    ...{ table: 'wiki_sources', kind: 'page', ids: 'wks_', key: 'x.id', at: 'x.at', blobs: ['blob'] },
-    remove: `UPDATE wiki_sources SET ref = NULL, title = NULL, blob = NULL, text = NULL, state = 'gone' WHERE id = :key`,
-  },
-  {
-    ...{ name: 'wiki_lines.text', table: 'wiki_lines', kind: 'page', ids: 'wkl_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'DELETE FROM wiki_lines WHERE id = :key' },
-  },
+  ...wikiRows,
   // What came in from outside.
   {
     ...{ name: 'imports.source_blob imports.report', table: 'imports', kind: 'import', ids: 'imp_' },

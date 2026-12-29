@@ -34,6 +34,7 @@ import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { moreConnections } from './connectors/more/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
@@ -97,6 +98,7 @@ import { voicesModule } from './voices/module.ts';
 import { waysModule } from './ways/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+import { wikiModule } from './wiki/module.ts';
 
 /** Pictures are found by the search of the memory, and a purge finds what is kept of them, as with files. */
 const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
@@ -285,6 +287,7 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          { module: moreConnections(o.dir.temp, o.web?.ca) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
@@ -331,6 +334,8 @@ export const modules = (o: {
           // Behind the ledger, which knows at a start what a purge that was cut off has written there.
           { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
           { module: memoryModule({ dir: o.dir }) },
+          // Pages on people, companies and projects, written at night from what the modules above read (L38).
+          { module: wikiModule() },
           // Finds a file of the owner over the places that the modules above bring (L47a), and in what memory knows of it.
           { module: findModule() },
           // An earlier assistant comes over (L15): what it brings waits for the owner, thing by thing.

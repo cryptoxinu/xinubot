@@ -1,6 +1,6 @@
 ---
 name: checked-research
-description: Research with each quote and number proved at its page.
+description: Research with each quote and number proved.
 metadata:
   xinu-when: 'look into this thoroughly and give me sources; find out what is really known about it; fact check this for me; I need reliable numbers with their sources; what does the evidence say'
   xinu-not-for: 'what is the capital; what is the weather; compare two offers to buy; find a file of mine; what did we say about it last week'
