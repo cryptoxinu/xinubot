@@ -1467,6 +1467,8 @@ public final class Workspace {
     case .restart: ("POST /host/restart/prepare", [:])
     case .hostedNotice: ("POST /installation/notice", [:])
     case .retire: ("POST /installation/retire", [:])
+    case .restore(let copy):
+      (copy.step == .place ? "POST /restore/staging/place" : "POST /restore/staging", [:])
     }
   }
 

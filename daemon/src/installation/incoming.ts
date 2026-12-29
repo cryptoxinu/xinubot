@@ -221,15 +221,16 @@ export class Incoming {
   // -- The files
 
   async state(): Promise<RestoreStaging> {
-    const open = this.#p.store().readTx(openIn);
+    const { open, isUsed } = this.#p.store().readTx((r) => ({ open: openIn(r), isUsed: hasLived(r) }));
     const nothing = { wanted: [], left: 0, leftBytes: 0, lost: 0 };
-    if (open === null) return { state: 'none', ...nothing };
-    const { set, isPlacing } = open;
+    if (open === null) return { state: 'none', ...nothing, ...(isUsed ? { reason: 'data_present' } : {}) };
+    const { set, fingerprint, isPlacing } = open;
+    const which = { set, fingerprint };
     const why = open.reason === undefined ? {} : { reason: open.reason };
-    if (isPlacing) return { state: 'placing', set, ...nothing };
+    if (isPlacing) return { state: 'placing', ...which, ...nothing };
     // The operator has given no place yet, or the key is not here.
     if (this.#p.backups().state() === 'not_configured')
-      return { state: 'open', set, ...nothing, reason: 'not_configured' };
+      return { state: 'open', ...which, ...nothing, reason: 'not_configured' };
     try {
       const { wanted, lost } = await this.#bring((b) => this.#wanted(b, open));
       const needed = wanted.filter((f) => f.mayLack !== true);
@@ -237,7 +238,7 @@ export class Incoming {
       const heldOf = (name: string): number => (name === half ? this.#held(name) : 0);
       return {
         state: needed.length === 0 ? 'whole' : 'open',
-        ...{ set, left: needed.length, lost },
+        ...{ ...which, left: needed.length, lost },
         leftBytes: needed.reduce((sum, f) => sum + Math.max(0, (f.size ?? 0) - heldOf(f.name)), 0),
         wanted: wanted
           // What was begun goes on first, as nothing else is taken before.
@@ -253,7 +254,7 @@ export class Incoming {
     } catch (e) {
       const reason = reasonOf(e);
       if (reason === undefined) throw e;
-      return { state: 'open', set, ...nothing, reason };
+      return { state: 'open', ...which, ...nothing, reason };
     }
   }
 

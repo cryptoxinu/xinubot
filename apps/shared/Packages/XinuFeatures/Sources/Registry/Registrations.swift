@@ -76,4 +76,5 @@ public let registrations: [Registration] = [
   .surface(HostSurface.self),
   .surface(HostedSurface.self),
   .surface(RecoverySurface.self),
+  .surface(CopyBackSurface.self),
 ]

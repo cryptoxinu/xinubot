@@ -205,11 +205,14 @@ function mountIncoming(h: Host, place: InstallationService, back: Incoming): voi
       if (signed?.kind !== 'restore') throw unsigned();
       if (retireIn(t) !== null) throw new XinuError('conflict', LEAVES.text, { reason: LEAVES.reason });
       back.open(t, signed);
-      const { set } = signed;
+      const { set, fingerprint } = signed;
       h.port('audit').append(t, { kind: 'restore.opened', body: { set, deviceId } });
       place.changed(t);
       // What is wanted takes a look at the place of the backups. The device asks for it next.
-      return { status: 200, response: { state: 'open', set, wanted: [], left: 0, leftBytes: 0, lost: 0 } };
+      return {
+        status: 200,
+        response: { state: 'open', set, fingerprint, wanted: [], left: 0, leftBytes: 0, lost: 0 },
+      };
     },
   });
 
@@ -218,14 +221,14 @@ function mountIncoming(h: Host, place: InstallationService, back: Incoming): voi
     handle(t, { body }, { signed, deviceId }, state) {
       if (signed?.kind !== 'restore') throw unsigned();
       back.place(t, signed, state as RestoreStaging);
-      const { set, without } = signed;
+      const { set, fingerprint, without } = signed;
       h.port('audit').append(t, { kind: 'restore.signed', body: { set, without, deviceId } });
       place.changed(t);
       const { authority } = body;
       openOf(t).afterCommit.push(() => place.also(back.begin(authority)));
       return {
         status: 200,
-        response: { state: 'placing', set, wanted: [], left: 0, leftBytes: 0, lost: 0 },
+        response: { state: 'placing', set, fingerprint, wanted: [], left: 0, leftBytes: 0, lost: 0 },
       };
     },
   });

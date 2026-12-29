@@ -70,6 +70,9 @@
       "GET /installation", "POST /installation/notice", "POST /pause", "POST /pair/complete",
       "GET /pair/status", "POST /recovery/proof",
     ]
+    private static let toStaging = "/restore/staging/"
+    /// The files of a person's own copy that came back, by the name in the path, as far as they are here.
+    public private(set) var brought: [String: Data] = [:]
     public var refusals: [String: ErrorBody] = [:]
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
@@ -813,7 +816,14 @@
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
-        let body = try await answer(request.method, path, request.body.whole(), device)
+        let body =
+          if request.method == "PUT", path.hasPrefix(Self.toStaging) {
+            try takePart(
+              of: String(path.dropFirst(Self.toStaging.count)), request.body.whole(),
+              as: request.headers["Content-Range"] ?? "")
+          } else {
+            try await answer(request.method, path, request.body.whole(), device)
+          }
         if let holdsAnswer, path.hasPrefix(holdsAnswer) {
           await withCheckedContinuation { held.append($0) }
         }
@@ -829,6 +839,23 @@
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
+    }
+
+    /// A part of a person's own copy that comes back (R-725). It goes on where the last one ended.
+    private func takePart(of name: String, _ piece: Data, as range: String) throws -> Data {
+      let held = brought[name] ?? Data()
+      let total = range.split(separator: "/").last.flatMap { Int($0) } ?? 0
+      let isRight =
+        piece.isEmpty
+        ? range == "bytes */\(total)" && held.count == total
+        : range == "bytes \(held.count)-\(held.count + piece.count - 1)/\(total)"
+      guard isRight else {
+        throw refusal(
+          .conflict, ["reason": .string("offset"), "held": .integer(Int64(held.count))])
+      }
+      let joined = held + piece
+      brought[name] = joined
+      return try json(RestorePart(held: joined.count, whole: joined.count == total))
     }
 
     private func prove(_ body: Data) throws -> Data {

@@ -32,10 +32,7 @@ extension Workspace {
 
   /// Fetches one of them into this folder and checks it there. What is there already and is whole is not fetched again.
   @concurrent nonisolated public func carry(_ file: RelayFile, into folder: URL) async throws {
-    let parts = file.name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-    // Names come from the other side, and lead nowhere else than into this folder.
-    guard !parts.isEmpty, parts.allSatisfy(Self.isPlain) else { throw DaemonError.unreadable }
-    let place = parts.reduce(folder) { $0.appending(path: $1) }
+    let (parts, place) = try Self.place(of: file.name, in: folder)
     let files = FileManager.default
     if files.fileExists(atPath: place.path), try await digest(ofFileAt: place) == file.sha256 {
       return
@@ -61,7 +58,69 @@ extension Workspace {
         body: ["set": .string(set), "files": .integer(Int64(files)), "checked": .bool(true)]))
   }
 
+  // -- The copy comes back (R-725)
+
+  /// What of it is there and what is missing. Without a signature for one, nothing is.
+  public func staging() async throws -> RestoreStaging { try await read("/restore/staging") }
+
+  /// Some bytes of one of its files, as it lies in this folder. None of them: the computer has all of it, and looks at it
+  /// again.
+  @concurrent nonisolated public func bring(
+    _ name: String, _ range: Range<Int>, of size: Int, from folder: URL
+  ) async throws -> RestorePart {
+    let (parts, place) = try Self.place(of: name, in: folder)
+    let piece = try Self.piece(range, of: place)
+    let head =
+      range.isEmpty
+      ? "bytes */\(size)" : "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(size)"
+    return try await engine.transfers.inTurn(.up, name) {
+      try await engine.provenForFiles().bring(
+        piece, as: head, to: "/restore/staging/\(parts.joined(separator: ":"))")
+    }
+  }
+
+  /// The person does not want it any more. What was there before is as it was.
+  public func closeStaging() async throws {
+    try await now(Mutation(kind: .other, route: "POST /restore/staging/close"))
+  }
+
+  private nonisolated static func piece(_ range: Range<Int>, of place: URL) throws -> Data {
+    if range.isEmpty { return Data() }
+    let file = try FileHandle(forReadingFrom: place)
+    defer { try? file.close() }
+    try file.seek(toOffset: UInt64(range.lowerBound))
+    guard let piece = try file.read(upToCount: range.count), piece.count == range.count else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    return piece
+  }
+
+  /// Names come from the other side, and lead nowhere else than into this folder.
+  public nonisolated static func place(
+    of name: String, in folder: URL
+  ) throws -> (parts: [String], url: URL) {
+    let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+    guard !parts.isEmpty, parts.allSatisfy(isPlain) else { throw DaemonError.unreadable }
+    return (parts, parts.reduce(folder) { $0.appending(path: $1) })
+  }
   private nonisolated static func isPlain(_ part: String) -> Bool {
     part.wholeMatch(of: /[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}/) != nil
+  }
+}
+
+extension Daemon {
+  /// A part of a file of the copy. Which part, the head says.
+  fileprivate func bring(_ piece: Data, as range: String, to path: String) async throws
+    -> RestorePart
+  {
+    var (request, nonce) = try signed(
+      "PUT", path, piece, type: "application/octet-stream", mutation: false)
+    request.headers["Content-Range"] = range
+    let answer = try await transport.send(request)
+    try check(answer, digest: sha256Hex(answer.body), nonce)
+    guard let part = try? JSONDecoder().decode(RestorePart.self, from: answer.body) else {
+      throw DaemonError.unreadable
+    }
+    return part
   }
 }

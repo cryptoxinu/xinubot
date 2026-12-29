@@ -281,19 +281,21 @@ public struct RestoreFile: Codable, Sendable, Equatable {
   }
 }
 
-/// A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. reason: why the last try to put it in place did not work.
+/// A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. reason: why the last try to put it in place did not work.
 public struct RestoreStaging: Codable, Sendable, Equatable {
   public var state: State
   public var set: String?
+  public var fingerprint: String?
   public var wanted: [RestoreFile]
   public var left: Int
   public var leftBytes: Int
   public var lost: Int
   public var reason: String?
 
-  public init(state: State, set: String? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, reason: String? = nil) {
+  public init(state: State, set: String? = nil, fingerprint: String? = nil, wanted: [RestoreFile], left: Int, leftBytes: Int, lost: Int, reason: String? = nil) {
     self.state = state
     self.set = set
+    self.fingerprint = fingerprint
     self.wanted = wanted
     self.left = left
     self.leftBytes = leftBytes

@@ -161,6 +161,7 @@ test('restore.staging: a copy goes back in parts, and with the second signature 
   });
 
   const all = await sendAll(d.phone, c);
+  assert.deepEqual([all.set, all.fingerprint], [c.set, c.key.fingerprint]);
   assert.deepEqual([all.state, all.left, all.lost], ['whole', 0, 0]);
   assert.deepEqual(
     readdirSync(join(d.root, 'restore', 'incoming', 'half')),
@@ -301,7 +302,9 @@ test('restore.staging: only an empty bot takes one, for the key that was signed 
   // Closing leaves nothing behind.
   assert.equal((await d.phone.change('POST', `${PLACE}/close`))['state'], 'none');
   assert.ok(!existsSync(join(d.root, 'restore', 'incoming')));
+  assert.equal((await state(d.phone)).reason, undefined);
   await d.ask(await d.thread(), 'This one is in use now.');
+  assert.deepEqual([(await state(d.phone)).state, (await state(d.phone)).reason], ['none', 'data_present']);
   await assert.rejects(open(d.phone, c), (e: { answer?: Answer }) => {
     assert.equal(e.answer === undefined ? undefined : reasonOf(e.answer), 'data_present');
     return true;

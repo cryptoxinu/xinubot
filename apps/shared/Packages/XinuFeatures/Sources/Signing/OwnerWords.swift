@@ -73,6 +73,8 @@ enum OwnerWords {
     case .retire(let retire):
       retire.choice == .copy
         ? "Leave this computer with your copy" : "Leave this computer without a copy"
+    case .restore(let copy):
+      copy.step == .place ? "Put your copy in place" : "Bring your copy to this computer"
     case .call(let call): "Call \(call.sheet.business) once"
     }
   }
@@ -117,6 +119,7 @@ enum OwnerWords {
     case .mandate: "Let it do this"
     case .hostedNotice: "I know this"
     case .retire: "Leave for good"
+    case .restore(let copy): copy.step == .place ? "Put it in place" : "Bring it"
     case .call: CallWords.act
     }
   }
@@ -281,6 +284,14 @@ enum OwnerWords {
           ("Undo", "Not possible"),
         ]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .restore(let copy):
+        [
+          ("Your copy", CopySet(copy.set).map { "From \(Words.moment($0.at, now: now))" }),
+          (
+            "Files it lacks",
+            copy.step == .place && copy.without > 0 ? copy.without.formatted() : nil
+          ),
+        ]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
@@ -328,6 +339,10 @@ enum OwnerWords {
           : "")
     case .retire:
       "Your bot stops now and does not start again. Then the one who runs the computer removes everything of it there."
+    case .restore(let copy) where copy.step == .place:
+      "The new bot makes way for yours, and every device is removed. You pair again with a new code from the one who runs the computer, and with your recovery key."
+    case .restore:
+      "The files go to the computer as they are, sealed. Nothing there changes before you sign once more."
     default: nil
     }
   }

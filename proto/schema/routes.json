@@ -192,13 +192,14 @@
       }
     },
     "RestoreStaging": {
-      "description": "A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. reason: why the last try to put it in place did not work.",
+      "description": "A copy that comes back to the computer of another person (R-725). none: nobody has signed for one. open: it takes the files that wanted names, some at a time, and left counts all of them. whole: every file is there and checked, and the second signature puts it in place. placing: that has begun, and the bot is away meanwhile. lost: files that the copy itself says it lacks. fingerprint: of its key, as it was signed. reason: why the last try to put it in place did not work.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "wanted", "left", "leftBytes", "lost"],
       "properties": {
         "state": { "type": "string", "enum": ["none", "open", "whole", "placing"] },
         "set": { "type": "string", "maxLength": 64 },
+        "fingerprint": { "type": "string", "maxLength": 64 },
         "wanted": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/RestoreFile" } },
         "left": { "type": "integer", "minimum": 0 },
         "leftBytes": { "type": "integer", "minimum": 0 },
