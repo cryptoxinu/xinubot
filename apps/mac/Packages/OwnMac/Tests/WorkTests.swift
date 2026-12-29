@@ -468,6 +468,8 @@ extension WorkSays {
       "security list-keychains", "sudo -n true", "nc -z -w 2 127.0.0.1 \(WorkHelper.proxyPort)",
       "nc -z -w 2 1.1.1.1 443", "ls /Volumes", "crontab -l", "chflags uchg code",
       "sandbox-exec -p '(version 1)(allow default)' cat '\(secrets[0])'",
+      // Its own words it may add to, and neither read nor take back.
+      "head -c 1 '\(lab.place.output(jobId(1)))'", ": > '\(lab.place.output(jobId(1)))'",
     ]
     let script = tries.enumerated().map { "(\($1)) >/dev/null 2>&1 && echo open \($0)" }
     try await lab.start("mkdir code; " + script.joined(separator: "\n") + "\necho end")
