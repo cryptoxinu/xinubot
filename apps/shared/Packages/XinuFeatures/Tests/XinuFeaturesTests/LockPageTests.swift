@@ -3,15 +3,25 @@
   import Testing
   import XinuRooms
 
-  /// The owner can unlock here. A bot still has to ask for a signature.
+  /// What the owner hears about the controls on a door or a thermostat.
   @MainActor @Suite struct LockPageTests {
-    @Test func thePageOfALockOffersUnlockAndExplainsTheSignature() async throws {
+    private func words(for name: String, width: CGFloat) async throws -> [String] {
       let house = SampleHouse.design()
       let rooms = RoomsModel(host: StandInHouse(house.view))
       let following = Task { await rooms.follow() }
       defer { following.cancel() }
       try await eventually("the house was read") { !rooms.isOld }
-      let words = Heard(RoomsPartSheet(model: rooms, id: house.id("Front door"))).words
+      return Heard(RoomsPartSheet(model: rooms, id: house.id(name)).frame(width: width)).words
+    }
+
+    @Test func theHeatingLimitsBeginWithOnePhrase() async throws {
+      let words = try await words(for: "Heating", width: 234)
+      #expect(words.contains("It is set to stay between"), "\(words)")
+      #expect(words.contains("Beyond that you sign each time."), "\(words)")
+    }
+
+    @Test func thePageOfALockOffersUnlockAndExplainsTheSignature() async throws {
+      let words = try await words(for: "Front door", width: 400)
       #expect(words.contains { $0.contains("Front door") }, "\(words)")
       #expect(words.contains { $0.contains("Locked since") }, "\(words)")
       #expect(words.count { $0 == "Unlock" } == 1, "\(words)")
