@@ -78,44 +78,42 @@ function isOpen({ rules, nameOf }: From, words: string, keys: readonly string[])
 /**
  * The questions of bots in one space that the owner has answered, the newest first, each once. Not one with words from
  * outside, nor one whose answer holds something of the vault, nor what they have had forgotten.
+ * Which of two came last says the number of the card, as the clock may have been put back.
  */
 export function answeredIn(r: Reader, o: From, isMeant: (about: Set<string>, q: Asked) => boolean): Asked[] {
   const isForgotten = saysForgotten(r, o.space);
   const seen: Set<string>[] = [];
-  return (
-    r
-      .prepare(
-        `SELECT c.rowid AS n, c.id, c.body, c.labels, c.resolved_at, h.bot FROM cards c JOIN threads h ON h.id = c.thread_id
+  return r
+    .prepare(
+      `SELECT c.rowid AS n, c.id, c.body, c.labels, c.resolved_at, h.bot FROM cards c JOIN threads h ON h.id = c.thread_id
        WHERE c.kind = 'question' AND c.created_at >= ?2 AND h.space = ?1 AND h.private_to IS NULL
          AND c.created_by = 'bot' AND c.state = 'resolved' AND c.resolved_at > ?3
          AND c.resolved_by IN (SELECT id FROM devices WHERE ${IN_HAND}) AND c.id NOT IN (${HIDDEN})
        ORDER BY c.created_at DESC LIMIT ${MOST_READ}`,
-      )
-      .all([o.space, o.now - LEARNS_FOR, Math.max(o.rules.from, 0)])
-      // Which of two came last says the number: the clock may have been put back.
-      .toSorted((a, b) => Number(b['n']) - Number(a['n']))
-      .flatMap((c): Asked[] => {
-        const body = JSON.parse(String(c['body'])) as Partial<QuestionCard>;
-        const labels = JSON.parse(String(c['labels'])) as Labels;
-        const { prompt, answer, options } = body;
-        if (labels.untrusted || typeof prompt !== 'string' || typeof answer !== 'string') return [];
-        if (body.answerRanges !== undefined) return [];
-        const [id, at] = [String(c['id']), Number(c['resolved_at'])];
-        const asked = { key: `${ASKED}${id}`, bot: String(c['bot']), prompt, answer, at, labels };
-        const about = aboutOf(prompt);
-        if (!isMeant(about, asked)) return [];
-        const words = `${prompt}\n${answer}`;
-        if (isForgotten(words)) return [];
-        // Only the last answer to a question holds, also where that one was removed.
-        if (seen.some((x) => x.size > 0 && isTheSame(x, about))) return [];
-        seen.push(about);
-        const signs = answerSigns(
-          { prompt, answer, ...(options === undefined ? {} : { options }) },
-          { at, ref: id },
-        );
-        return isOpen(o, words, [...new Set(signs.map((s) => keyText(s.key)))]) ? [asked] : [];
-      })
-  );
+    )
+    .all([o.space, o.now - LEARNS_FOR, Math.max(o.rules.from, 0)])
+    .toSorted((a, b) => Number(b['n']) - Number(a['n']))
+    .flatMap((c): Asked[] => {
+      const body = JSON.parse(String(c['body'])) as Partial<QuestionCard>;
+      const labels = JSON.parse(String(c['labels'])) as Labels;
+      const { prompt, answer, options } = body;
+      if (labels.untrusted || typeof prompt !== 'string' || typeof answer !== 'string') return [];
+      if (body.answerRanges !== undefined) return [];
+      const [id, at] = [String(c['id']), Number(c['resolved_at'])];
+      const asked = { key: `${ASKED}${id}`, bot: String(c['bot']), prompt, answer, at, labels };
+      const about = aboutOf(prompt);
+      if (!isMeant(about, asked)) return [];
+      const words = `${prompt}\n${answer}`;
+      if (isForgotten(words)) return [];
+      // Only the last answer to a question holds, also where that one was removed.
+      if (seen.some((x) => x.size > 0 && isTheSame(x, about))) return [];
+      seen.push(about);
+      const signs = answerSigns(
+        { prompt, answer, ...(options === undefined ? {} : { options }) },
+        { at, ref: id },
+      );
+      return isOpen(o, words, [...new Set(signs.map((s) => keyText(s.key)))]) ? [asked] : [];
+    });
 }
 
 /** What they put right in the chats of a bot in the last month, the newest first. `like`: about these. */
