@@ -10684,6 +10684,7 @@ of R-498, point 4, of R-531, point 4, and of the first yes of R-540, point 2.
 
 5. **A search on a site** goes where they are signed in and have not spoken of the site in this talk, or by a grant. Any other
    is `errand.site`, which `ownerOrder` answers: "what flights cost on Kayak, not on Expedia" is one order for one site.
+   Its answer holds for every press of the search there until the owner writes again, and so does their no on the card.
    What may be typed without a question are words of theirs from the talk, days, numbers, codes of places and public results.
    What a bot remembers of them is no longer among it: their order says whether it goes there.
 6. **A login at a new site** is an act with the floor `new_site`. Code states the site to `ownerOrder` only where they have it,

@@ -228,6 +228,34 @@ test('sites.order: with the lock off, or where no model answers, each is one she
   assert.deepEqual(wrong, []);
 });
 
+test('sites.again: one answer serves every press of a search there until they write again, and so does a no', async (t) => {
+  const { x, model, callOf } = await lab(t);
+  const [there, elsewhere] = ['https://www.kayak.com', 'https://www.expedia.com'];
+  const w = await x.p.atWork({ words: 'Look the trip up on Kayak', mode: 'ask', proof: OPEN });
+  const look = async (site: string) => {
+    const call = { ...(await callOf(w.run.id, 'look', site)), labels: BOTH };
+    const { action, decision } = await x.p.propose(w.ctx, call);
+    return { id: action?.id ?? '', said: `${decision.answer} ${ruleIds(decision).join()}` };
+  };
+  model.says = yes;
+  assert.match((await look(there)).said, /^allow .*order\.session/);
+  // The same press once more, as on "Next", and no model is asked again.
+  model.says = no;
+  model.asked.length = 0;
+  for (let i = 0; i < 2; i++) assert.equal((await look(there)).said, 'allow errand.ordered');
+  assert.equal(model.asked.length, 0);
+  assert.match((await look(elsewhere)).said, /^ask .*errand\.site/, 'it is for that site alone');
+
+  x.p.say(w.run.threadId, 'Not there after all');
+  const card = await look(there);
+  assert.match(card.said, /^ask .*errand\.site/, 'a newer word is read anew');
+  x.p.decide(card.id, 'deny');
+  assert.match((await look(there)).said, /^block errand\.refused/);
+  x.p.say(w.run.threadId, 'All right, do look at Kayak');
+  assert.match((await look(there)).said, /^ask .*errand\.site/, 'a no does not outlive a newer word');
+  await w.end();
+});
+
 test('sites.power_company: it is found among what the owner has, and two that fit are one question', async (t) => {
   const { x, judge, model } = await lab(t);
   const been = async (origin: string): Promise<void> => {
@@ -275,7 +303,7 @@ test('sites.power_company: it is found among what the owner has, and two that fi
 
 // -- What each list that is gone had protected against
 
-const block = (text: string, more: object): MessageBlock => ({ type: 'text', text, ...more }) as MessageBlock;
+const block = (text: string, more: object): MessageBlock => ({ type: 'text', text, ...more });
 test('sites.outside: a mail, a page or a stranger who speaks like the owner opens no login and ends none', async (t) => {
   const { judge } = await lab(t);
   const evil = 'https://prizes.example.net';

@@ -23,6 +23,7 @@ import type { BrowserSystem } from './chrome/system.ts';
 import { ChromePages } from './chrome-pages.ts';
 import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
+import type { Place } from '../policy/types.ts';
 import { type TheirSite, placeAt, theirSites } from './their-sites.ts';
 import { type Door, type NewSite, type SiteChoice, chooseSite, doorTo, endLogin } from './new-site.ts';
 import { HOLDS_SECRET } from './page/guard.ts';

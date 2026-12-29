@@ -14,6 +14,7 @@ import {
   registerFacts,
   registerFloor,
   registerSubjectRule,
+  signature,
   siteOfLookup,
 } from '../policy/index.ts';
 import { Registry } from '../registry.ts';

@@ -6,7 +6,8 @@ import { setAutomationGate } from '../../src/engine/registry.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
-import { type Called, refusedWith, said, words } from '../support/core-tools.ts';
+import { refusedWith, said, words } from '../support/core-tools.ts';
+import type { Called } from '../../src/tools/types.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 

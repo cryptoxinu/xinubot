@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
-import { type Reader, type Run, readRun } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { type OwnMessage, theirMessages } from '../memory/pass/own-messages.ts';
 import { isCalled, siteKey, sitesIn } from '../policy/named-sites.ts';
 import type { Place } from '../policy/types.ts';
