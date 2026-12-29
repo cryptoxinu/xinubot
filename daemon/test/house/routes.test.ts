@@ -36,6 +36,7 @@ test('house.routes: an app that gives a request 20 seconds hears in time that a 
     wire: (h) =>
       mountHouse({
         house: () => ({ pair: pairing }) as unknown as House,
+        talk: () => ({ signed: () => assert.fail('nothing is signed here') }),
         ...{ store: () => h.store, clock: h.clock, log: () => h.log },
       }),
   });
@@ -57,6 +58,7 @@ test('house.routes: whoever asks again why nothing was added reads the same reas
     wire: (h) =>
       mountHouse({
         house: () => ({ pair: () => Promise.resolve(end) }) as unknown as House,
+        talk: () => ({ signed: () => assert.fail('nothing is signed here') }),
         ...{ store: () => h.store, clock: h.clock, log: () => h.log },
       }),
   });
@@ -92,6 +94,10 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   assert.equal((await pair(d, lamps[1].code)).state, 'added');
   const { parts } = await view(d);
   assert.deepEqual(parts.map((p) => p.name).sort(), ['Desk lamp', 'Floor lamp']);
+  assert.ok(
+    parts.every((p) => p.ofAccount === undefined),
+    'they came with no account',
+  );
   assert.equal(lamps[0].controllers, 1);
 
   // Named, put into rooms and in order.
@@ -195,6 +201,25 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   await cold(two.id, 'Tall one');
   assert.equal(await heats(), undefined);
 
+  // A scene that is removed is gone with the names that meant it. What was in it stays, as it is.
+  d.store.tx((x) => {
+    x.prepare('INSERT INTO house_names (alias, group_id, uses, created_at) VALUES (?, ?, 1, 0)').run([
+      ...['book time', kept.id],
+    ]);
+  });
+  assert.ok((await view(d)).names.some((n) => n.group === kept.id));
+  assert.deepEqual(await change('DELETE', `/house/groups/${kept.id}`), { ok: true });
+  const without = await view(d);
+  assert.deepEqual(
+    without.groups.map((g) => g.id),
+    [group],
+  );
+  assert.equal(
+    without.names.some((n) => n.group === kept.id),
+    false,
+  );
+  assert.equal(without.parts.length, 2);
+
   // What cannot be is refused by its code, and nothing happens.
   const nobody = `prt_${'0'.repeat(26)}`;
   const wrong: [string, string, JsonObject, RegExp][] = [
@@ -206,6 +231,7 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
     ['PATCH', `/house/parts/${nobody}`, { name: 'x' }, /not_found/],
     ['PATCH', `/house/rooms/rm_${'0'.repeat(26)}`, { name: 'x' }, /not_found|invalid_argument/],
     ['DELETE', `/house/devices/dev_${'0'.repeat(26)}`, {}, /not_found/],
+    ['DELETE', `/house/groups/${kept.id}`, {}, /not_found/],
   ];
   for (const [method, path, form, code] of wrong)
     await assert.rejects(change(method, path, form), code, `${method} ${path} ${JSON.stringify(form)}`);
@@ -227,17 +253,25 @@ const calls = (args: JsonObject): Turn => ({
 });
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
-test('house.daemon: a bot that means a lamp he did not name shows it first, and his "Do it" switches it', async (t) => {
+test('house.daemon: "it is dark in here" turns a lamp on, and one that he wants left alone is shown first with "Do it"', async (t) => {
   const turns: Turn[] = [];
   const { d, home } = await withHouse(t, turns);
   const lamp = await home.lamp('Desk lamp');
   await pair(d, lamp.code);
   const [part] = now(d).parts;
   assert.ok(part !== undefined);
-  const args = { parts: [part.id], ability: 'power', value: 'on' };
-  d.script.add(calls({ op: 'call', name: 'house', operation: 'act', args }), says('Shall I?'));
-  assert.equal(await d.ask(await d.thread(), 'It is dark in here.'), 'succeeded', d.lines.slice(-5).join(''));
-  assert.equal(lamp.is('onOff')['onOff'], false);
+  const wishes = async (words: string, value: 'on' | 'off'): Promise<void> => {
+    const args = { parts: [part.id], ability: 'power', value };
+    d.script.add(calls({ op: 'call', name: 'house', operation: 'act', args }), says('There.'));
+    assert.equal(await d.ask(await d.thread(), words), 'succeeded', d.lines.slice(-5).join(''));
+  };
+  await wishes('It is dark in here.', 'on');
+  assert.equal(lamp.is('onOff')['onOff'], true, 'one tap sets it back, so nothing asks first');
+  assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
+
+  await d.phone.change('PATCH', `/house/parts/${part.id}`, { leaveAlone: true });
+  await wishes('I am going to bed.', 'off');
+  assert.equal(lamp.is('onOff')['onOff'], true);
   const [card] = d.rows(
     "SELECT id, body FROM cards WHERE kind = 'house' AND state = 'open' ORDER BY id DESC",
   );
@@ -245,11 +279,11 @@ test('house.daemon: a bot that means a lamp he did not name shows it first, and 
   const path = `/cards/${String(card?.['id'])}/answer`;
   const late = d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() - 1 });
   await assert.rejects(late, /house_too_late/);
-  assert.equal(lamp.is('onOff')['onOff'], false);
+  assert.equal(lamp.is('onOff')['onOff'], true);
   await d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() + 60_000 });
-  await until('the lamp is on', () => lamp.is('onOff')['onOff'] === true);
+  await until('the lamp is off', () => lamp.is('onOff')['onOff'] === false);
   await until('it is written', () => now(d).parts[0]?.state[0]?.source !== 'assumed');
-  const [row] = d.rows('SELECT result FROM house_log WHERE value_to = \'"on"\' ORDER BY id DESC');
+  const [row] = d.rows('SELECT result FROM house_log WHERE value_to = \'"off"\' ORDER BY id DESC');
   assert.equal(row?.['result'], 'confirmed');
 });
 

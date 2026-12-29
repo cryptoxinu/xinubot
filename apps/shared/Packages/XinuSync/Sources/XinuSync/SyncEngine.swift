@@ -69,6 +69,10 @@ public actor SyncEngine {
   private var quietTime: Duration = .seconds(10)
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
+  private var houseChange: Task<Void, Never>?
+  private var presenceStream: UUID?
+  private var presenceWrite: Task<Void, any Error>?
+  private var pendingScreens = 0
   /// The host proved itself in this try, and nothing stands before Stop and Deny, whatever else goes wrong. Each
   /// greeting begins without it.
   private var isProven = false
@@ -168,7 +172,7 @@ public actor SyncEngine {
     loop?.cancel()
     nap?.cancel()
     watch?.cancel()
-    socket?.close()
+    reconnect()
     for retry in retries.values { retry.cancel() }
     let ending = loop
     loop = nil
@@ -191,7 +195,7 @@ public actor SyncEngine {
   /// The way out is another one, as from Wi-Fi to cellular. A stream over the old way can be dead without a word, so a
   /// new one begins at once, and what was missed is read before it.
   func pathChanged() {
-    socket?.close()
+    reconnect()
     opening?.cancel()
     nap?.cancel()
   }
@@ -368,6 +372,9 @@ public actor SyncEngine {
     case DaemonError.refused(let body) where body.isWaitingForUpdate:
       isProven = true
       set(.updateWaits)
+    case DaemonError.refused(let body) where body.code == .noticePending:
+      isProven = true
+      set(.noticeWaits)
     case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
     default: set(.hostSilent(.distantPast))
     }
@@ -398,7 +405,7 @@ public actor SyncEngine {
     self.socket = socket
     heard = .now
     daemonClock.begins()
-    watchForSilence(socket)
+    watchForSilence()
     // From the first ping on each change arrives live. What the owner changed elsewhere is read after it, so nothing
     // falls in between.
     while try await take(socket.receive()) != "ping" {}
@@ -407,7 +414,19 @@ public actor SyncEngine {
     paused = link.paused
     set(paused ? .paused : .live)
     await house.say(.linked)
-    try await tellPresence()
+    do {
+      try await follow(socket)
+    } catch {
+      endPresence()
+      await changeHouse { $0.endLooks() }.value
+      throw error
+    }
+  }
+
+  private func follow(_ socket: any Socket) async throws {
+    try Task.checkCancellation()
+    presenceStream = UUID()
+    try await queuePresence(on: socket).value
     for work in onLive { Task { await work() } }
     Task {
       await uploads.hurry()
@@ -446,12 +465,12 @@ public actor SyncEngine {
   }
 
   /// It wakes when the line could be late or dead, and not to look at one that lives.
-  private func watchForSilence(_ socket: any Socket) {
+  private func watchForSilence() {
     watch?.cancel()
     watch = Task { [clock] in
       while !Task.isCancelled {
         let quiet = heard.duration(to: .now)
-        if quiet >= Self.quietLimit { return socket.close() }
+        if quiet >= Self.quietLimit { return reconnect() }
         let isWatched = presence == .active
         if isWatched, quiet >= Self.lateLimit { await house.say(.doubtful) }
         try? await clock.sleep(
@@ -628,8 +647,15 @@ public actor SyncEngine {
     switch type {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
+      if pendingScreens > 0, case .string(let screen)? = fields["lookScreen"] {
+        // Replies arrive in order. A previous foreground may have ended while its ping travelled.
+        pendingScreens -= 1
+        if pendingScreens == 0, presence == .active {
+          await changeHouse { $0.foreground(screen) }.value
+        }
+      }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked":
+    case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -648,6 +674,8 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // To the one view that looks, and to no table either.
+    case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .placeAsked(let ask): Task { await answer(ask) }
     case .notesAsked(let ask): Task { await answer(ask) }
@@ -799,10 +827,25 @@ public actor SyncEngine {
   func set(presence: StreamPresence.Presence) async {
     guard presence != self.presence else { return }
     self.presence = presence
-    if let socket { watchForSilence(socket) }
+    if socket != nil { watchForSilence() }
     if loop != nil { wakeOrRest() }
-    if presence == .active { await house.say(.doubtful) }
-    try? await tellPresence()
+    let local = changeHouse {
+      if presence == .active { $0.say(.doubtful) } else { $0.endLooks() }
+    }
+    guard let socket, presenceStream != nil else { return await local.value }
+    try? await queuePresence(on: socket).value
+  }
+
+  /// Playback ends in order with the other local changes, without waiting for a socket write.
+  private func changeHouse(
+    _ change: @escaping @MainActor @Sendable (HouseFeed) -> Void
+  ) -> Task<Void, Never> {
+    let next = Task { @MainActor [house, previous = houseChange] in
+      await previous?.value
+      change(house)
+    }
+    houseChange = next
+    return next
   }
 
   /// A line in front is asked every few seconds whether it lives, and one that nobody looks at is not.
@@ -810,12 +853,32 @@ public actor SyncEngine {
     if presence == .active { daemon.transport.woke() } else { daemon.transport.rested() }
   }
 
-  private func tellPresence() async throws {
-    guard let socket else { return }
+  private func queuePresence(on socket: any Socket) -> Task<Void, any Error> {
+    // Reserve this frame's place before either the main actor or the preceding send can suspend us.
     let frame = StreamPresence(
       presence: presence, timeZone: TimeZone.current.identifier, kit: StreamPresence.ownKit)
-    try await socket.send(
-      String(decoding: daemon.bytes(frame, for: "WS", "/stream"), as: UTF8.self))
+    if presence == .active { pendingScreens += 1 }
+    let write = Task { [previous = presenceWrite, houseChange, stream = presenceStream] in
+      await houseChange?.value
+      try await previous?.value
+      guard stream == presenceStream else { throw CancellationError() }
+      do {
+        let bytes = try daemon.bytes(frame, for: "WS", "/stream")
+        try await socket.send(String(decoding: bytes, as: UTF8.self))
+      } catch {
+        // After a lost transition only a new stream can establish the current foreground.
+        socket.close()
+        throw error
+      }
+    }
+    presenceWrite = write
+    return write
+  }
+
+  private func endPresence() {
+    presenceStream = nil
+    presenceWrite = nil
+    pendingScreens = 0
   }
 
   // MARK: Outbox
@@ -946,18 +1009,32 @@ public actor SyncEngine {
   }
 
   /// Ends the stream. The loop begins a new one, and what waits goes with it.
-  func reconnect() { socket?.close() }
+  func reconnect() {
+    endPresence()
+    socket?.close()
+  }
 
   /// What a daemon answers while an unfinished update waits for the owner.
   private static let whileWaiting: Set<String> = [
     "GET /update", "POST /update/back", "POST /update/again",
   ]
+  /// The same before the person has read who runs the computer.
+  private static let beforeNotice: Set<String> = [
+    "GET /installation", "POST /installation/notice", "POST /pause",
+  ]
   private func takes(_ route: String) -> Bool {
-    current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
+    switch current {
+    case .updateWaits: Self.whileWaiting.contains(route)
+    case .noticeWaits: Self.beforeNotice.contains(route)
+    default: current.isLive
+    }
   }
 
   /// Whether the Mac is new enough for this route. A screen that needs it says so in its own place.
   func has(_ route: String) -> Bool { daemon.spoken.has(route) }
+
+  /// Camera deadlines use the same clock as the tap that opened the look.
+  func lookTime() -> Millis? { daemonClock.time(at: .now) }
 
   #if DEBUG
     /// For a test, since what ships has nothing yet that is newer than its daemon.
@@ -1060,6 +1137,21 @@ public actor SyncEngine {
       method, path, daemon.bytes(body, for: method, path), mutation: true)
   }
 
+  /// For what is good for this moment only and is never repeated: it goes once, on a live, verified link, or not at all.
+  /// `tapped` goes with it as `at`, in the daemon's own time.
+  func once(
+    _ route: String, _ body: JSONObject? = nil, tapped: ContinuousClock.Instant? = nil
+  ) async throws -> Data {
+    guard isProven, takes(route) else { throw TransportError.hostSilent }
+    let (method, path) = Self.split(route)
+    guard var body else { return try await daemon.send(method, path) }
+    if let tapped {
+      guard let time = daemonClock.time(at: tapped) else { throw TransportError.hostSilent }
+      body["at"] = .integer(Int64(time))
+    }
+    return try await daemon.send(method, path, daemon.bytes(body, for: method, path))
+  }
+
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once. `unsent` is thrown
   /// when nothing left this device. With `waits` it also waits for a link that is being made. `times` go with it in the
@@ -1088,6 +1180,8 @@ public actor SyncEngine {
         let bytes = try sent ?? daemon.bytes(body, for: method, path)
         sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          // Whoever has given up on this says nothing about the connection, which may be another one by now.
+          if Task.isCancelled { throw Self.tells(error) ? error : NoWord() }
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
             reconnect()

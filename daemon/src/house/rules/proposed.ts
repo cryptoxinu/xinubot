@@ -14,11 +14,12 @@ import type { House } from '../house.ts';
 import { readPart } from '../rows.ts';
 import { type OtherRule, overlaps, touchWords } from './overlap.ts';
 import { houseOf } from './place.ts';
-import { DAYS, pastOf, replay, replayWords } from './replay.ts';
+import { isToldAtAll, readPhones } from './presence.ts';
+import { pastOf, replay, replayWords } from './replay.ts';
 import { sentence } from './sentence.ts';
 import { ASK_MS, ruleIn } from './triggers.ts';
-import type { HouseRule } from './types.ts';
-import { watchedBy } from './when.ts';
+import { type HouseRule, REPLAY_DAYS } from './types.ts';
+import { goesByPresence, watchedBy } from './when.ts';
 
 const DAY = 86_400_000;
 const MOST_OVERLAPS = 100;
@@ -43,7 +44,7 @@ function timesOf(a: Automation, r: Reader, now: number): number[] | undefined {
   const { trigger } = a;
   if (!isTimed(trigger)) return undefined;
   const times: number[] = [];
-  let next = nextFiring(trigger, ownerZone(r), now - DAYS * DAY);
+  let next = nextFiring(trigger, ownerZone(r), now - REPLAY_DAYS * DAY);
   while (next !== null && next.at <= now && times.length < MOST_TIMES) {
     times.push(next.at);
     next = nextFiring(trigger, ownerZone(r), next.at);
@@ -64,7 +65,7 @@ function asksWords({ when }: HouseRule, r: Reader): string[] {
 export function proposedOf(
   r: Reader,
   a: Automation,
-  { bot, version, threadId }: { bot: string; version: number; threadId?: string },
+  { bot, version, threadId, offer }: { bot: string; version: number; threadId?: string; offer?: string },
   o: { house: House; clock: Clock; p: Parts },
 ): ProposedRule {
   const rule = a.job?.params as unknown as HouseRule;
@@ -83,5 +84,7 @@ export function proposedOf(
       .slice(0, MOST_OVERLAPS)
       .map((x) => x.words),
     isTapEnough: takesTap(a, bot),
+    ...(offer === undefined ? {} : { offer }),
+    ...(goesByPresence(rule) ? { presence: isToldAtAll(readPhones(r, now)) ? 'told' : 'untold' } : {}),
   };
 }

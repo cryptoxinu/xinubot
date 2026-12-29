@@ -75,6 +75,13 @@ export const plain = (): Pick<Job, 'asked'>[] =>
     .filter((x) => x.is === 'done')
     .map(({ id, lang, order }) => ({ asked: { id, lang, asks: order } }));
 
+/** Where the daemon of a live run asks this model. */
+export function liveAt(spec: ProviderSpec, model: string): Live['model']['at'] {
+  const baseUrl = spec.baseUrl ?? OWN_ADDRESS[spec.wire];
+  if (baseUrl === undefined) throw new Error(`${spec.slug} needs a base address`);
+  return { slug: spec.slug, wire: spec.wire, baseUrl, model, published: spec.prices === undefined };
+}
+
 /** Gives each order to a model once, in the daemon that ships. A process holds one daemon at a time. */
 export async function playAll(o: {
   spec: ProviderSpec;
@@ -86,16 +93,7 @@ export async function playAll(o: {
   tell?: (over: number) => void;
 }): Promise<Heard[]> {
   const { spec, key, ledger } = o;
-  const baseUrl = spec.baseUrl ?? OWN_ADDRESS[spec.wire];
-  if (baseUrl === undefined) throw new Error(`${spec.slug} needs a base address`);
-  const at = {
-    slug: spec.slug,
-    wire: spec.wire,
-    baseUrl,
-    model: o.model,
-    published: spec.prices === undefined,
-  };
-  const live: Live = { model: { at, key }, ledger };
+  const live: Live = { model: { at: liveAt(spec, o.model), key }, ledger };
   const heard: Heard[] = [];
   for (const { asked } of o.jobs) {
     let h = NOTHING;
