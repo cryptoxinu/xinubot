@@ -101,6 +101,8 @@
     public var silent: Set<DeviceId> = []
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
+    /// The Macs that help, as they are without a word of the owner's. What was signed for one is in `items`.
+    public var macs = NodesAnswer(open: false, nodes: [])
     /// Parts that do not work, beside the ones that do.
     public var faults: [HealthComponent] = []
     public var dates: [DateRow] = []
@@ -116,6 +118,20 @@
     public var audit: [AuditEntry] = []
 
     public init() { for _ in 0..<3 { note("start") } }
+
+    /// Each with the house that the owner has signed for it.
+    var helping: NodesAnswer {
+      var answer = macs
+      answer.nodes = macs.nodes.map { mac in
+        guard case .object(let house)? = item("thing_setting", "node:\(mac.id):ns:house")?.value,
+          case .string(let name)? = house["name"], case .string(let mark)? = house["mark"]
+        else { return mac }
+        var mac = mac
+        mac.house = NodeHouse(name: name, isThere: mark == mac.here, devices: 0)
+        return mac
+      }
+      return answer
+    }
 
     /// A Mac that is ready but for one row, and one that nobody has measured.
     public static let leftAlone = HostAnswer(
@@ -240,6 +256,7 @@
         }
         let page = found.prefix(settings.auditPage)
         return try json(AuditPage(entries: Array(page), more: page.count < found.count))
+      case ["nodes"]: return try json(settings.helping)
       case ["devices"]:
         return try json(
           DevicesAnswer(

@@ -11,6 +11,10 @@ struct Pauses {
   static let listening = Pauses([
     .seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(15), .seconds(30),
   ])
+  /// For a Mac that helps and that nobody looks at.
+  static let helping = Pauses([
+    .seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60),
+  ])
   /// For what the daemon refused for now.
   static let refused = Pauses([.seconds(5), .seconds(15)])
 

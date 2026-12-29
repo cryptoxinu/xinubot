@@ -404,7 +404,7 @@
         asked.owner, [.device], by: device, epoch: epoch, at: now().millis)
       guard case .device(let new) = body else { throw refusal(.approvalMismatch) }
       let offer = PairingOffer(
-        offerId: new.offerId, name: new.name, kind: new.deviceKind == .mac ? .mac : .phone,
+        offerId: new.offerId, name: new.name, kind: .init(rawValue: new.deviceKind.rawValue)!,
         signPub: new.signPub, approvePub: new.approvePub, link: new.link,
         hostInstalled: new.hostInstalled, issuedAt: new.offerIssuedAt,
         expiresAt: new.offerExpiresAt, proof: asked.proof)
@@ -418,6 +418,7 @@
       if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
+      if offer.kind == .node { kinds[id] = .node }
       offered[id] = (asked.hostTag, Self.place)
       isStillAsked = false
       append(

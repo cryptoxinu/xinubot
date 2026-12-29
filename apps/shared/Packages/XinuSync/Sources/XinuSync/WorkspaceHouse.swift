@@ -48,18 +48,20 @@ extension Workspace {
   }
 
   /// Listens for what announces itself. Returns when that ends.
-  public func findDevices() async throws -> Millis {
-    let answer: HouseFindAnswer = try await ask("POST /house/find")
+  public func findDevices(in home: DeviceId? = nil) async throws -> Millis {
+    let answer: HouseFindAnswer = try await ask(
+      "POST /house/find", home.map { ["home": .string($0)] } ?? [:])
     return answer.until
   }
 
   /// Adds a device and waits until it is told how that ended. The code is in the body of this request and nowhere else.
   /// With the `op` of an earlier call it asks how that one stands.
   public func pair(
-    candidate: String?, code: String?, as op: UUID = UUID()
+    candidate: String?, code: String?, as op: UUID = UUID(), in home: DeviceId? = nil
   ) async throws -> HousePairAnswer {
     var body: JSONObject = ["proof": .object(code.map { ["code": .string($0)] } ?? [:])]
     if let candidate { body["candidate"] = .string(candidate) }
+    if let home { body["home"] = .string(home) }
     var isUnderWay = false
     while true {
       let answer: HousePairAnswer
