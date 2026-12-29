@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { PlaceAnswer, PlaceAsked, PlacePurpose } from '@xinu/proto';
+import type { MessageBlock, PlaceAnswer, PlaceAsked, PlacePurpose } from '@xinu/proto';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Host, PortMap } from '../host.ts';
+import { ownWords } from '../memory/pass/own-words.ts';
 import { isHeld } from './held.ts';
 import type { PlacePermission } from './place-permission.ts';
 import type { PresenceBook } from './presence.ts';
@@ -105,19 +106,19 @@ export class PhonePlace implements OwnerPlace {
 
   /**
    * The phone that the owner wrote this run's message on, with the app open. A run that anything else has begun has none,
-   * and a message from a Mac has no phone with it. Neither has a talk that has read something from outside: a page or a
-   * mail could else have the bot ask.
+   * and a message from a Mac has no phone with it. What counts is that the owner has just written or spoken it themselves:
+   * one that is only pasted asks for nothing. What the talk has read before, such as a map, takes nothing away from it.
    */
   #phoneOf(runId: string, threadId: string): { deviceId: string; revision: number } | null {
     const h = this.#h();
     const found = h.store.readTx((r) => {
       const run = findRun(r, runId);
       if (run === null || run.threadId !== threadId || !isOwnersTurn(run)) return null;
-      if (h.optional('labels')?.read(threadId).labels.untrusted !== false) return null;
       const wrote = r
-        .prepare("SELECT DISTINCT device_id FROM messages WHERE run_id = ? AND role = 'owner'")
+        .prepare("SELECT device_id, source, origin, blocks FROM messages WHERE run_id = ? AND role = 'owner'")
         .all([runId]);
-      const deviceId = wrote.length === 1 ? wrote[0]?.['device_id'] : null;
+      const [deviceId, ...others] = new Set(wrote.map((m) => m['device_id']));
+      if (others.length > 0 || !wrote.some(isOwnersOwn)) return null;
       // Only a phone can be among those that signed.
       if (typeof deviceId !== 'string' || !this.#permission.phones(r).includes(deviceId)) return null;
       return isHeld(r, deviceId) ? null : { deviceId, revision: this.#permission.revision(r) };
@@ -130,6 +131,12 @@ export class PhonePlace implements OwnerPlace {
     this.drop();
   }
 }
+
+/** Whether they wrote or spoke something in it. What was pasted, quoted or tapped on a view is somebody else's. */
+const isOwnersOwn = (m: Readonly<Record<string, unknown>>): boolean =>
+  m['source'] === 'owner' &&
+  m['origin'] === 'owner' &&
+  ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]).trim() !== '';
 
 const nobodyWaits = (): XinuError => new XinuError('not_found', 'nobody waits for this place');
 /** Whether it has no more digits than were asked for. */

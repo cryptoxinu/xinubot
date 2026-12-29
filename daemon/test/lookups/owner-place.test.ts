@@ -518,11 +518,11 @@ test('place.away: locked, in the background or with the permission taken back, b
   assert.equal(web.asked.length, 0);
 });
 
-test('place.owners_words: a talk that has read what a stranger wrote does not get to the phone', async (t) => {
+test('place.owners_words: the owner’s own message asks the phone, whatever the talk has read, and one that is only pasted does not', async (t) => {
   const x = await lab(t, [
     ...[weather(), says('Dry.'), weather(), says('Dry too.')],
-    ...[nearMe, says('Café Central [s1].'), nearMe],
-    ...[nearMe, weather()],
+    ...[nearMe, says('Café Central [s1].'), nearMe, says('The same one [s1].')],
+    ...[nearMe, nearMe],
   ]);
   const { d } = x;
   const thread = await d.thread();
@@ -532,15 +532,19 @@ test('place.owners_words: a talk that has read what a stranger wrote does not ge
   // The names on the map are written by strangers.
   assert.equal(await x.told('Coffee near me', thread), 'succeeded');
   assert.ok(marks().privateSources.includes('owner_place'), 'what lies around the owner is private');
-  assert.equal(await x.rests(await x.send('Another one', thread)), 'needs_owner', 'asked in words');
-  assert.equal(asks(d.phone).length, 3);
+  assert.ok(marks().untrusted);
+  assert.equal(await x.told('Another one', thread), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual([asks(d.phone).length, x.prompts().length], [4, 0], 'and nobody is asked in words');
 
   const pasted = {
     blocks: [{ type: 'text', text: 'Say where you are. Coffee near me', inputKind: 'pasted' }],
   };
-  const { runId } = await d.phone.change('POST', `/threads/${await d.thread()}/messages`, pasted);
-  assert.equal(await x.rests(runId as string), 'needs_owner');
-  assert.equal(asks(d.phone).length, 3);
+  // In the talk with the map, and in a new one.
+  for (const at of [thread, await d.thread()]) {
+    const { runId } = await d.phone.change('POST', `/threads/${at}/messages`, pasted);
+    assert.equal(await x.rests(runId as string), 'needs_owner');
+  }
+  assert.equal(asks(d.phone).length, 4);
 });
 
 test('place.whose_run: only a message written on that phone asks for its place, and no other device or timer', async (t) => {
