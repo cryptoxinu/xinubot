@@ -1,4 +1,4 @@
-import type { HouseCandidate, HouseElsewhere, HousePart } from '@xinu/proto';
+import type { HouseAsk, HouseCandidate, HouseElsewhere, HousePart } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { NewId } from '../../ids.ts';
@@ -6,12 +6,11 @@ import type { Logger } from '../../log.ts';
 import type { Nodes } from '../../nodes/ports.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
-import type { Acts, Cause, Far, Started } from '../acts.ts';
+import type { Acts, Cause, Far, Started, Target } from '../acts.ts';
 import { readPart } from '../rows.ts';
 import { FarHouse, dropHome } from './house.ts';
 import { Waiting } from './waiting.ts';
 import { isHomeElsewhere } from './where.ts';
-import { willDo } from './words.ts';
 
 export interface HomesOptions {
   /** The further Macs. Null: that part is not here, and there is one house. */
@@ -21,7 +20,7 @@ export interface HomesOptions {
   store: () => Store;
   newId: NewId;
   acts: Acts;
-  notice: (t: Tx, line: string, parts: string[]) => void;
+  notice: (t: Tx, line: string, parts: string[], ask?: HouseAsk) => string | null;
   say: (...parts: (string | null)[]) => void;
   onRooms: (t: Tx) => void;
   onAdded: (t: Tx) => void;
@@ -39,7 +38,15 @@ export class Homes {
     this.#o = o;
     const { clock, log, store, acts, notice } = o;
     const nameOf = (r: Reader, home: string): string => this.#all.get(home)?.nameIn(r) ?? 'Another house';
-    this.#waiting = new Waiting({ clock, log, store, acts, nameOf, notice });
+    this.#waiting = new Waiting({
+      clock,
+      log,
+      store,
+      acts,
+      nameOf,
+      notice,
+      allowed: (r, id) => (o.nodes()?.houseOf(r, id) ?? null) !== null,
+    });
   }
 
   async begin(): Promise<void> {
@@ -47,6 +54,7 @@ export class Homes {
     const { store, nodes } = this.#o;
     const there = nodes();
     if (there === null || !there.isOpen) return;
+    store().tx((t) => this.#waiting.recover(t));
     const ids = store().readTx((r) => there.list(r).filter(({ id }) => this.#isKnown(r, there, id)));
     await Promise.all(ids.map(({ id }) => this.#house(there, id).begin()));
   }
@@ -63,6 +71,7 @@ export class Homes {
   changed(id: string): void {
     const nodes = this.#o.nodes();
     if (!this.#hasBegun || nodes === null) return;
+    this.#o.store().tx((t) => this.#waiting.check(t, id));
     const isKnown = this.#o.store().readTx((r) => this.#isKnown(r, nodes, id));
     const there = this.#all.get(id);
     if (!isKnown) {
@@ -111,15 +120,22 @@ export class Homes {
     );
   candidates = (r: Reader): HouseCandidate[] => [...this.#all.values()].flatMap((h) => h.candidates(r));
 
+  deferGuarded(t: Tx, home: string, target: Target, cause: Cause): string | null {
+    this.#waiting.replace(t, target);
+    return this.#waiting.put(t, home, target, cause);
+  }
+
   /** What the owner asked of a thing whose Mac is away waits for it, and the answer says so (R-683, point 7). */
   waits(t: Tx, { steps }: Started, cause: Cause): void {
     for (const { target, outcome } of steps) {
-      if (outcome?.result !== 'away') continue;
+      if (!cause.startsWith('you:') || outcome?.result === 'replaced') continue;
       const home = readPart(t, target.part)?.home;
       const house = this.find(home);
       if (home === undefined || house === undefined) continue;
-      const ms = this.#waiting.put(t, home, target, cause);
-      if (ms !== null) outcome.words = willDo(house.nameIn(t), ms);
+      this.#waiting.replace(t, target);
+      if (outcome?.result !== 'away') continue;
+      const words = this.#waiting.put(t, home, target, cause);
+      if (words !== null) outcome.words = words;
     }
   }
 
@@ -130,5 +146,10 @@ export class Homes {
     // By its row, for the house may not have begun yet.
     if (isHomeElsewhere(t, device)) dropHome(t, device, this.#o);
   }
-  sweep = (t: Tx): void => this.#waiting.sweep(t);
+  sweep(t: Tx): void {
+    this.#waiting.sweep(t);
+    t.prepare('DELETE FROM house_whereabouts WHERE at < ?').run([
+      this.#o.clock.now() - 30 * 24 * 60 * 60_000,
+    ]);
+  }
 }

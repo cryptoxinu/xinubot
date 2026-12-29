@@ -147,7 +147,7 @@ test('daemon.house_makers: a Shelly needs no code, a relay in the wall waits for
   // It is a second device of the same maker, and an account of its own.
   shut.isShut = false;
   shut.outputs.push({ sort: 'light', name: 'Lamp', status: { output: true, brightness: 80 } });
-  assert.equal((await adds('shelly:shellyplus1-b2')).words, 'Added: Lamp. No room yet.');
+  assert.equal((await adds('shelly:shellyplus1-b2')).words, 'Added: “Lamp”. No room yet.');
   assert.equal((await app(d.phone).list()).accounts.length, 2);
   assert.equal(now(d).parts.length, 3);
 });

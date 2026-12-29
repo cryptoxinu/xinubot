@@ -408,7 +408,7 @@ struct HouseLayer: ViewModifier {
         RoomsArrange(model: rooms).sheetLook()
       }
       .sheet(isPresented: $rooms.showsHome) {
-        if let home = client?.home { RoomsHome(desk: home).sheetLook() }
+        if let home = client?.home { RoomsHome(desk: home, houses: rooms.elsewhere).sheetLook() }
       }
       .cover(item: adding) { _ in
         RoomsAdd(rooms: rooms, camera: Compat.isPhone ? scanner.view : nil) {

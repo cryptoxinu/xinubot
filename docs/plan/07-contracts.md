@@ -2749,6 +2749,22 @@ interface NodeFiles {
 interface Ask { signal?: AbortSignal }
 ```
 
+**A helper house.** On each connection the Mac sends a fresh challenge in `node.hello`. The host signs the challenge,
+the paired device ID, its network mark key and the current public approval keys and epoch (`system.house_trust`).
+The paired daemon signs the host public key and the same body. The Mac checks both signatures and the binding to this
+connection, keeps the host pin and the public keys in its own Keychain, and holds the network mark key in memory.
+No private signing key travels. A changed network is checked at signing and each call checks the current permission.
+The line ends after 45 seconds without a frame. A removal that did not finish is retried before the store is reused.
+
+The phone names the one house it watches and clears its previous report when it changes houses. A report expires
+after 30 days. A scene operates only on its members in the chosen house, also after a question. Outside labels are quoted.
+Restore discards the links of the old helper identities.
+
+An owner's latest order for a setting replaces any waiting one, even for Stop. The card names the setting and its time
+limit. An order needing a signature waits up to 12 hours for a fresh question on return. Only the owner's signed tap
+sends it. No signature is saved in `house_waiting`. Revocation cancels waiting orders. Dispatch and the log entry
+commit together. An interrupted send with no answer is reported without repeating it, including in a routine.
+
 **What holds for `NodeFiles`.** Each call passes three gates: the Mac says that it has the operation and that its own switch
 is on (`node.capabilities`), the owner has signed `node:<id>:ns:files`, and the Mac is there. The errors are
 `permission_missing`, `policy_blocked` and `node_offline`; a call never goes to the server's own files instead. A path is

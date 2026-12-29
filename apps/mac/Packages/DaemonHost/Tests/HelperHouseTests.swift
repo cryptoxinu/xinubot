@@ -11,7 +11,11 @@ private final class Vault: SecretVault {
   let items = Mutex<[String: Data]>([:])
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
   func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
-  func delete(_ name: String) throws { items.withLock { _ = $0.removeValue(forKey: name) } }
+  let cannotDelete = Mutex(false)
+  func delete(_ name: String) throws {
+    if cannotDelete.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
+    items.withLock { _ = $0.removeValue(forKey: name) }
+  }
   func list() throws -> [StoredSecret] {
     items.withLock { $0.keys.sorted().map { StoredSecret(name: $0, changed: nil) } }
   }
@@ -51,12 +55,20 @@ private struct Bench {
         hasProfile
           ? LaunchPlan(house: ["/bin/x", "house"], profile: "(version 1)", data: data) : nil
       }, isOurs: { true }, secrets: Secrets(vault: vault), run: run, table: launcher.table,
-      clock: clock, network: { NetworkNow() }, approvals: { HouseApprovals(HelperState()) }, log: { _ in })
+      clock: clock, network: { NetworkNow() }, approvals: { HouseApprovals(HelperState()) },
+      log: { _ in })
     parts.launcher = launcher
     house = HelperHouse(data: data, vault: vault, network: network, parts)
   }
 
   func begin() async {
+    let bundle: JSONObject = [
+      "network": .string(Data(repeating: 7, count: 32).base64EncodedString()),
+      "approvals": .object(["epoch": .integer(1), "keys": .array([])]),
+    ]
+    do { try await house.receiveTrust(JSONEncoder().encode(bundle), host: "test") } catch {
+      Issue.record(error)
+    }
     let heard = heard
     await house.began { word in heard.all.withLock { $0.append(word) } }
   }
@@ -149,6 +161,20 @@ private struct Bench {
     await b.house.ended()
   }
 
+  @Test func removalHasToFinishBeforeAnotherGreeting() async throws {
+    let b = try Bench()
+    await b.begin()
+    try b.vault.write("house.hap", Data([1]))
+    b.vault.cannotDelete.withLock { $0 = true }
+    await #expect(throws: CocoaError.self) { try await b.house.forget() }
+    #expect(try b.vault.read("house.hap") != nil)
+    b.vault.cannotDelete.withLock { $0 = false }
+    await b.begin()
+    #expect(try b.vault.read("house.hap") == nil)
+    #expect(try b.vault.read("paired.approvals") != nil)
+    await b.house.ended()
+  }
+
   @Test func withThePairingItsKeysAndFilesGo() async throws {
     let b = try Bench()
     await b.begin()
@@ -156,8 +182,8 @@ private struct Bench {
     try b.vault.write("house.hap", Data([1]))
     let file = b.scratch.url.appending(path: "helper/house.json")
     try Data("{}".utf8).write(to: file)
-    #expect(try b.vault.list().count == 2)
-    await b.house.forget()
+    #expect(try b.vault.list().count == 3)
+    try await b.house.forget()
     #expect(try b.vault.list().isEmpty && b.launcher.last.signals == [SIGTERM])
     #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     #expect(FileManager.default.fileExists(atPath: b.run.folder.path(percentEncoded: false)))

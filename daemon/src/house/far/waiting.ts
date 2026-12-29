@@ -1,14 +1,15 @@
-import type { HouseActOutcome, HouseKind, Json } from '@xinu/proto';
+import type { HouseAsk, HouseKind, Json } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
-import type { Acts, Cause, Started, Target } from '../acts.ts';
-import { type Happened, outcomeLine } from '../cards.ts';
+import type { Acts, Cause, Target } from '../acts.ts';
+import { outcomeLine } from '../cards.ts';
 import { classOf } from '../classes.ts';
-import type { Ability, Limits, Value } from '../model.ts';
+import { type Ability, type Limits, type Value, isAct } from '../model.ts';
 import { readPart } from '../rows.ts';
-import { isBack } from './words.ts';
+import { signFor, wouldDo } from '../words.ts';
+import { isBack, quoted, willDo } from './words.ts';
 
 /** An order to shut, lock or switch something off, or to heat, is still meant hours later. Any other one is not. */
 const LONG_MS = 12 * 60 * 60_000;
@@ -31,6 +32,9 @@ export function waitsFor(
 }
 
 interface Row {
+  state: 'waiting' | 'sent' | 'ended';
+  dispatch: number | null;
+  needsSignature: boolean;
   id: number;
   home: string;
   target: Target;
@@ -40,7 +44,14 @@ interface Row {
 }
 const rowOf = (x: Record<string, unknown>): Row => ({
   ...{ id: Number(x['id']), home: String(x['home']), cause: String(x['cause']) as Cause },
+  state: x['state'] as Row['state'],
+  needsSignature: x['needs_signature'] === 1,
+  dispatch: x['dispatch'] as number | null,
   target: {
+    ...(x['quiet'] === 1 ? { quiet: true as const } : {}),
+    ...(x['require_group'] === null
+      ? {}
+      : { requireGroup: JSON.parse(String(x['require_group'])) as string | null }),
     ...{ part: String(x['part_id']), ability: x['ability'] as Ability },
     value: JSON.parse(String(x['value'])) as Json,
   },
@@ -53,7 +64,8 @@ interface WaitingParts {
   store: () => Store;
   acts: Acts;
   nameOf: (r: Reader, home: string) => string;
-  notice: (t: Tx, line: string, parts: string[]) => void;
+  notice: (t: Tx, line: string, parts: string[], ask?: HouseAsk) => string | null;
+  allowed: (r: Reader, home: string) => boolean;
 }
 
 /**
@@ -69,25 +81,69 @@ export class Waiting {
     this.#o = o;
   }
 
-  /** Returns for how long it waits. Null: it does not. The newest order for a value is the only one. */
-  put(t: Tx, home: string, target: Target, cause: Cause): number | null {
-    const part = readPart(t, target.part);
-    const ms = part === null ? null : waitsFor(part, target.ability, target.value);
-    if (ms === null || !cause.startsWith('you:')) return null;
-    const now = this.#o.clock.now();
-    t.prepare(
-      `INSERT INTO house_waiting (home, part_id, ability, value, cause, log_id, until, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, (SELECT ifnull(max(id), 0) FROM house_log), ?6, ?7)
-       ON CONFLICT (part_id, ability) DO UPDATE SET value = excluded.value, cause = excluded.cause,
-         log_id = excluded.log_id, until = excluded.until, created_at = excluded.created_at`,
-    ).run([...[home, target.part, target.ability, JSON.stringify(target.value), cause], ...[now + ms, now]]);
-    return ms;
+  /** Stop and immediate commands supersede a queued command too. A dispatch still owes its result. */
+  replace(t: Tx, target: Target): void {
+    t.prepare("DELETE FROM house_waiting WHERE state = 'waiting' AND part_id = ? AND ability = ?").run([
+      target.part,
+      target.ability,
+    ]);
   }
-  /** Of a device that is the owner's no more nothing is carried out. */
-  forget = (t: Tx, device: string): void =>
-    void t.prepare('DELETE FROM house_waiting WHERE cause = ?').run([`you:${device}`]);
-  sweep = (t: Tx): void =>
-    void t.prepare('DELETE FROM house_waiting WHERE until < ?').run([this.#o.clock.now()]);
+
+  put(t: Tx, home: string, target: Target, cause: Cause): string | null {
+    const part = readPart(t, target.part);
+    if (part === null || !cause.startsWith('you:') || !this.#o.allowed(t, home)) return null;
+    const { ability, value, quiet, requireGroup } = target;
+    const sign = classOf(part.kind, ability, value, part.limits) === 'guarded';
+    const ms = sign ? LONG_MS : waitsFor(part, ability, value);
+    if (ms === null) return null;
+    const now = this.#o.clock.now();
+    // Never keep or reuse an approval. A guarded order only authorizes a request for a fresh signature.
+    t.prepare(
+      `INSERT INTO house_waiting (home, part_id, ability, value, needs_signature, quiet, require_group, cause, log_id, until, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT ifnull(max(id), 0) FROM house_log), ?, ?)`,
+    ).run([
+      home,
+      target.part,
+      ability,
+      JSON.stringify(value),
+      sign ? 1 : 0,
+      quiet ? 1 : 0,
+      requireGroup === undefined ? null : JSON.stringify(requireGroup),
+      cause,
+      now + ms,
+      now,
+    ]);
+    return willDo(this.#o.nameOf(t, home), ms, wouldDo(quoted(part.name), ability, value), sign);
+  }
+
+  recover(t: Tx): void {
+    for (const row of t.prepare("SELECT * FROM house_waiting WHERE state = 'sent'").all([]))
+      this.#tell(t, rowOf(row));
+    this.sweep(t);
+  }
+
+  check(t: Tx, home: string): void {
+    if (!this.#o.allowed(t, home))
+      t.prepare("UPDATE house_waiting SET state='ended' WHERE state='waiting' AND home=?").run([home]);
+    for (const row of this.#rows(t, home)) {
+      if (row.state === 'ended')
+        this.#finish(t, row, 'Permission to use this Mac ended. I cancelled the waiting order.');
+    }
+  }
+
+  forget(t: Tx, device: string): void {
+    t.prepare('DELETE FROM house_waiting WHERE cause = ?').run([`you:${device}`]);
+    if (this.#rows(t, device).length > 0)
+      this.#o.notice(t, 'I cancelled the waiting orders for the Mac you removed.', []);
+  }
+
+  sweep(t: Tx): void {
+    const now = this.#o.clock.now();
+    for (const { home } of t.prepare('SELECT DISTINCT home FROM house_waiting').all([]))
+      this.check(t, String(home));
+    for (const row of t.prepare("SELECT * FROM house_waiting WHERE state='waiting' AND until < ?").all([now]))
+      this.#finish(t, rowOf(row), 'The time for this order ran out. Nothing was sent.');
+  }
 
   #rows = (r: Reader, home: string): Row[] =>
     r.prepare('SELECT * FROM house_waiting WHERE home = ? ORDER BY id').all([home]).map(rowOf);
@@ -125,42 +181,74 @@ export class Waiting {
 
   #go(home: string, isReady: (r: Reader, row: Row) => boolean): void {
     const { store, acts, clock, log } = this.#o;
-    const started = store().tx((t): Started | null => {
-      const rows = this.#rows(t, home).filter((row) => isReady(t, row));
-      for (const { id } of rows) t.prepare('DELETE FROM house_waiting WHERE id = ?').run([id]);
-      const still = rows.filter((row) => row.until >= clock.now() && !wasAskedSince(t, row));
-      const steps = still.map((row) => acts.start(t, [row.target], { cause: row.cause, reach: 'here' }));
-      return steps.length === 0
-        ? null
-        : {
-            outcomes: steps.flatMap((s) => s.outcomes),
-            rows: steps.flatMap((s) => s.rows),
-            steps: steps.flatMap((s) => s.steps),
-            before: [],
-          };
+    const sent = store().tx((t) => {
+      this.check(t, home);
+      const pending: number[] = [];
+      for (const row of this.#rows(t, home)) {
+        if (row.state !== 'waiting' || !isReady(t, row)) continue;
+        const { target, cause, id } = row;
+        const { part: idOfPart, ability, value } = target;
+        const part = readPart(t, idOfPart);
+        if (
+          part === null ||
+          part.home !== home ||
+          row.until < clock.now() ||
+          wasAskedSince(t, row) ||
+          !part.abilities.includes(ability) ||
+          !isAct(ability, value, part.limits)
+        ) {
+          this.#finish(t, row, 'This order no longer applies. Nothing was sent.');
+          continue;
+        }
+        if (row.needsSignature || classOf(part.kind, ability, value, part.limits) === 'guarded') {
+          this.#finish(t, row, isBack(this.#o.nameOf(t, home), signFor(part, target)), {
+            kind: 'sign',
+            parts: [part.id],
+            set: [{ ability, value }],
+          });
+          continue;
+        }
+        // Acts sends after commit. This transaction commits both its log entry and our dispatch marker.
+        const [step] = acts.start(t, [target], { cause, reach: 'here' }).steps;
+        if (step?.outcome?.result === 'away') continue;
+        if (step === undefined || step.row === null) {
+          this.#finish(t, row, step?.outcome?.words ?? 'Nothing was sent.');
+          continue;
+        }
+        t.prepare("UPDATE house_waiting SET state='sent',dispatch=? WHERE id=?").run([step.row, id]);
+        pending.push(step.row);
+      }
+      return pending;
     });
-    if (started !== null)
-      void this.#tell(home, started).catch((e: unknown) => log().error('house.waited', e));
+    for (const dispatch of sent)
+      void acts
+        .ended(dispatch)
+        .then(() =>
+          store().tx((t) => {
+            const rows = t
+              .prepare("SELECT * FROM house_waiting WHERE state='sent' AND dispatch=?")
+              .all([dispatch]);
+            for (const row of rows) this.#tell(t, rowOf(row));
+          }),
+        )
+        .catch((e: unknown) => log().error('house.waited', e));
   }
-  /** One card for all of them, once it is known what came of each. */
-  async #tell(home: string, started: Started): Promise<void> {
-    const { acts, store, nameOf, notice } = this.#o;
-    const ends = new Map<number, HouseActOutcome | null>(
-      await Promise.all(started.rows.map(async ({ id }) => [id, await acts.ended(id)] as const)),
-    );
-    store().tx((t) => {
-      const all = started.steps.flatMap(({ target, outcome, row }): Happened[] => {
-        const part = readPart(t, target.part);
-        const end = outcome ?? (row === null ? null : (ends.get(row) ?? null));
-        return part === null ? [] : [{ part, ability: target.ability, value: target.value, outcome: end }];
-      });
-      if (all.length === 0) return;
-      notice(
-        t,
-        isBack(nameOf(t, home), outcomeLine(all)),
-        all.map((h) => h.part.id),
-      );
-    });
+
+  #tell(t: Tx, row: Row): void {
+    const { target, dispatch, home } = row;
+    const part = readPart(t, target.part);
+    const outcome = dispatch === null ? null : this.#o.acts.outcomeOf(dispatch, t);
+    const line =
+      part === null || outcome === null || outcome.result === 'no_answer'
+        ? 'I do not know if it arrived. I did not send it again.'
+        : outcomeLine([{ part, ability: target.ability, value: target.value, outcome }]);
+    this.#finish(t, row, isBack(this.#o.nameOf(t, home), line));
+  }
+
+  /** A committed notice is the receipt. With no destination, keep the row for the next pass. */
+  #finish(t: Tx, row: Row, line: string, ask?: HouseAsk): void {
+    if (this.#o.notice(t, line, [row.target.part], ask) !== null)
+      t.prepare('DELETE FROM house_waiting WHERE id=?').run([row.id]);
   }
 }
 

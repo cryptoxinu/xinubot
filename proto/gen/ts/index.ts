@@ -8779,11 +8779,23 @@ export interface BackupStored {
   size: number;
 }
 
+export interface HouseTrustRequest {
+  deviceId: DeviceId;
+  challenge: string;
+}
+
+export interface HouseTrustAnswer {
+  body: string;
+  signature: string;
+  hostPub: string;
+}
+
 export interface NodeHelloParams {
   protocolVersion: number;
   appVersion: string;
   osVersion: string;
   platform: "mac";
+  challenge?: string;
 }
 
 export interface NodeApprover {
@@ -10207,6 +10219,7 @@ export interface HelperParams {
   "node.file_find": NodeFileFindParams;
   "node.file_read": NodeFileReadParams;
   "system.link_admit": LinkAdmitParams;
+  "system.house_trust": HouseTrustRequest;
   "system.network_mark": Nothing;
   "house.start": HouseStartParams;
   "house.stop": Nothing;
@@ -10378,6 +10391,7 @@ export interface HelperResults {
   "node.file_find": NodeFileEntries;
   "node.file_read": NodeFilePiece;
   "system.link_admit": Done;
+  "system.house_trust": HouseTrustAnswer;
   "system.network_mark": NetworkSeen;
   "house.start": Done;
   "house.stop": Done;

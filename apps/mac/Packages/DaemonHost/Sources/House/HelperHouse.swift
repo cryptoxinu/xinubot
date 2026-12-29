@@ -35,6 +35,11 @@ public actor HelperHouse {
     }
   }
 
+  private final class Trust: Sendable {
+    let key = Mutex<Data?>(nil)
+    let approvals = Mutex(HouseApprovals(HelperState()))
+  }
+  private let trust: Trust
   private let keeper: HouseKeeper
   private let watch: NetworkWatch
   private let vault: any SecretVault
@@ -56,16 +61,26 @@ public actor HelperHouse {
       data: data, vault: vault, network: network,
       .init(
         plan: plan, isOurs: isOurs, secrets: Secrets(vault: vault), run: run, table: table,
-        clock: clock, network: { NetworkNow() }, approvals: { HouseApprovals(HelperState()) }, log: log))
+        clock: clock, network: { NetworkNow() }, approvals: { HouseApprovals(HelperState()) },
+        log: log))
   }
   init(
     data: URL, vault: any SecretVault, network: any NetworkReading, _ parts: HouseKeeper.Parts
   ) {
-    let secrets = parts.secrets
-    let watch = NetworkWatch(network, key: { try secrets.networkKey() }, clock: parts.clock)
+    let trust = Trust()
+    self.trust = trust
+    let watch = NetworkWatch(
+      network,
+      key: {
+        guard let key = trust.key.withLock({ $0 }) else {
+          throw HelperFailure(.conflict, "Waiting for the host.")
+        }
+        return key
+      }, clock: parts.clock)
     let passage = Passage()
     self.passage = passage
     var parts = parts
+    parts.approvals = { trust.approvals.withLock { $0 } }
     parts.child = .helper
     parts.way = { try passage.open() }
     parts.network = { watch.now() }
@@ -73,6 +88,25 @@ public actor HelperHouse {
     self.vault = vault
     self.watch = watch
     keeper = HouseKeeper(parts)
+  }
+
+  /// The paired line checked both signatures and the challenge for this connection.
+  public func receiveTrust(_ body: Data, host: String) async throws {
+    struct Bundle: Decodable {
+      let network: Data
+      let approvals: HouseApprovals
+    }
+    try finishRemoval()
+    let incoming = try JSONDecoder().decode(Bundle.self, from: body)
+    let pin = Data(host.utf8)
+    guard incoming.network.count == 32, !pin.isEmpty,
+      (try vault.read("paired.host") ?? pin) == pin
+    else { throw HelperFailure(.conflict, "Pair with this Mac again.") }
+    try vault.write("paired.host", pin)
+    try vault.write("paired.approvals", JSONEncoder().encode(incoming.approvals))
+    trust.key.withLock { $0 = incoming.network }
+    trust.approvals.withLock { $0 = incoming.approvals }
+    await keeper.approvalsChanged()
   }
 
   /// The bot is there, and hears from now on what `tells` says.
@@ -99,7 +133,10 @@ public actor HelperHouse {
   }
   private func starts(_ number: Int, in mark: String) async throws {
     leave()
-    guard tells != nil else { throw HelperFailure(.conflict, "the bot is not there any more") }
+    try finishRemoval()
+    guard trust.key.withLock({ $0 != nil }), tells != nil else {
+      throw HelperFailure(.conflict, "the bot is not there any more")
+    }
     // Nobody else makes it, and after a removal it is gone.
     try FileManager.default.createDirectory(
       at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -130,13 +167,24 @@ public actor HelperHouse {
     tells = nil
     leave()
     await keeper.stop()
+    trust.key.withLock { $0 = nil }
+    trust.approvals.withLock { $0 = HouseApprovals(HelperState()) }
   }
 
   /// The pairing is over: the keys of the things in this house and all that the program has written go.
-  public func forget() async {
+  public func forget() async throws {
     await ended()
-    for one in (try? vault.list()) ?? [] { try? vault.delete(one.name) }
-    try? FileManager.default.removeItem(at: data)
+    try Data().write(to: removal, options: .atomic)
+    try finishRemoval()
+  }
+
+  private var removal: URL { data.appendingPathExtension("removing") }
+
+  private func finishRemoval() throws {
+    guard FileManager.default.fileExists(atPath: removal.path) else { return }
+    for one in try vault.list() { try vault.delete(one.name) }
+    do { try FileManager.default.removeItem(at: data) } catch CocoaError.fileNoSuchFile {}
+    try FileManager.default.removeItem(at: removal)
   }
 
   private func leave() {

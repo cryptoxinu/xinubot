@@ -245,6 +245,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
+    store,
     ...{ clock, log, audit, auditLog, authority, changes, grants, states },
     signals: () => h.port('signals'),
     async confirmed() {

@@ -6,6 +6,7 @@ import { nextDue } from '../engine/jobs.ts';
 import { EXPECTED_BACK, HELD_BY } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { forget } from '../house/adopting.ts';
 import { formerKeys } from '../gateway/meta.ts';
 import { forgetBundles } from '../connections/leftover.ts';
 import type { Grants } from '../policy/types.ts';
@@ -116,6 +117,12 @@ function endDevices(t: Tx, at: number): string[] {
   t.prepare(
     "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE state <> 'retired'",
   ).run([at]);
+  // A restored Mac has a new identity. Its old links can never become local devices.
+  for (const { id } of t.prepare('SELECT id FROM house_links WHERE home IS NOT NULL').all([]))
+    forget(t, String(id));
+  t.prepare('DELETE FROM house_rooms WHERE home IS NOT NULL').run([]);
+  t.prepare('DELETE FROM house_doing WHERE home IS NOT NULL').run([]);
+  t.prepare('DELETE FROM house_homes').run([]);
   t.prepare('DELETE FROM push_tokens').run();
   return enrolled;
 }

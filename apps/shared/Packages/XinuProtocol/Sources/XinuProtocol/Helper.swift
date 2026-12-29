@@ -2335,21 +2335,45 @@ public struct BackupStored: Codable, Sendable, Equatable {
   }
 }
 
+public struct HouseTrustRequest: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+  public var challenge: String
+
+  public init(deviceId: DeviceId, challenge: String) {
+    self.deviceId = deviceId
+    self.challenge = challenge
+  }
+}
+
+public struct HouseTrustAnswer: Codable, Sendable, Equatable {
+  public var body: String
+  public var signature: String
+  public var hostPub: String
+
+  public init(body: String, signature: String, hostPub: String) {
+    self.body = body
+    self.signature = signature
+    self.hostPub = hostPub
+  }
+}
+
 public struct NodeHelloParams: Codable, Sendable, Equatable {
   public var protocolVersion: Int
   public var appVersion: String
   public var osVersion: String
   public let platform: String
+  public var challenge: String?
 
-  public init(protocolVersion: Int, appVersion: String, osVersion: String) {
+  public init(protocolVersion: Int, appVersion: String, osVersion: String, challenge: String? = nil) {
     self.protocolVersion = protocolVersion
     self.appVersion = appVersion
     self.osVersion = osVersion
     self.platform = "mac"
+    self.challenge = challenge
   }
 
   private enum CodingKeys: String, CodingKey {
-    case protocolVersion, appVersion, osVersion, platform
+    case protocolVersion, appVersion, osVersion, platform, challenge
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2359,6 +2383,7 @@ public struct NodeHelloParams: Codable, Sendable, Equatable {
     self.osVersion = try values.decode(String.self, forKey: .osVersion)
     self.platform = try values.decode(String.self, forKey: .platform)
     try decoder.require(self.platform == "mac", "platform")
+    self.challenge = try values.decodeIfPresent(String.self, forKey: .challenge)
   }
 }
 
@@ -4541,6 +4566,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeFileFind = "node.file_find"
   case nodeFileRead = "node.file_read"
   case systemLinkAdmit = "system.link_admit"
+  case systemHouseTrust = "system.house_trust"
   case systemNetworkMark = "system.network_mark"
   case houseStart = "house.start"
   case houseStop = "house.stop"

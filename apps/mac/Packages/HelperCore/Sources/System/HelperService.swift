@@ -2,6 +2,7 @@ import Foundation
 import Installations
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 /// The operations of one namespace. The lane that owns it registers one.
 public protocol NamespaceHandling: Sendable {
@@ -375,6 +376,27 @@ final class HelperSession: Sendable {
       return .object(["ok": .bool(true)])
     case .systemReadiness: return try jsonValue(await parts.readiness())
     case .systemPower: return try jsonValue(parts.power.now())
+    case .systemHouseTrust:
+      let request = try fromJSON(HouseTrustRequest.self, params)
+      let state = parts.state.now
+      guard let device = state.devices[request.deviceId], device.kind == "node", !device.revoked,
+        let signer = parts.signer, UUID(uuidString: request.challenge) != nil
+      else { throw HelperFailure(.policyBlocked, "This Mac is not paired as a helper.") }
+      struct Trust: Encodable {
+        let kind = "house-trust-v1"
+        let deviceId: String
+        let challenge: String
+        let network: Data
+        let approvals: HouseApprovals
+      }
+      let trust = Trust(
+        deviceId: request.deviceId, challenge: request.challenge,
+        network: try parts.secrets.networkKey(), approvals: HouseApprovals(state))
+      let body = String(decoding: try JSONEncoder().encode(trust), as: UTF8.self)
+      return try jsonValue(
+        HouseTrustAnswer(
+          body: body, signature: try signer.sign(body),
+          hostPub: base64url(try signer.publicKey().x963Representation)))
     case .systemNetworkMark: return try jsonValue(await parts.network())
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices

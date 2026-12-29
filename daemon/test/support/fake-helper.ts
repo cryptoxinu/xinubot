@@ -434,6 +434,22 @@ export class FakeHelper {
         this.admitted = p as unknown as HelperParams['system.link_admit'];
         this.onAdmitted();
         return { ok: true };
+      case 'system.house_trust': {
+        const approvals = {
+          epoch: this.memory.epoch,
+          keys: [...this.memory.keys].flatMap(([id, k]) =>
+            k.ended ? [] : [{ id, device: k.deviceId, pub: k.pub }],
+          ),
+        };
+        const body = JSON.stringify({
+          kind: 'house-trust-v1',
+          deviceId: p['deviceId'],
+          challenge: p['challenge'],
+          approvals,
+          network: Buffer.alloc(32, 7).toString('base64'),
+        });
+        return { body, signature: this.vault.signs.sign(body), hostPub: this.vault.signs.publicKey };
+      }
       case 'system.network_mark':
         return this.network === null ? {} : { mark: { ...this.network } };
       case 'system.alarm_devices':

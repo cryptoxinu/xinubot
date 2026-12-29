@@ -83,7 +83,7 @@ export class HouseTalk {
       const device = String(row?.['device_id']);
       return {
         readings,
-        one: isSame(readings) ? first : chosen(r, readings, { device, last: this.last.in(m.threadId) }),
+        one: chosen(r, readings, { device, last: this.last.in(m.threadId) }),
         cause: `you:${device}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
         isPlain: isPlain(m.words),
@@ -162,7 +162,7 @@ export class HouseTalk {
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
     // On a card that asks stands all that would be asked. Only what is to change makes them too many to do at once.
-    const steps = wishes.map((w) => this.#stepOf(t, w)).filter((s) => s.parts.length > 0);
+    const steps = wishes.map((w) => this.#stepOf(w, house)).filter((s) => s.parts.length > 0);
     const parts = new Set(wishes.flatMap((w) => (w.do === 'act' ? w.parts : [])));
     const others = [...parts].filter((id) => {
       const row = readPart(t, id);
@@ -171,7 +171,7 @@ export class HouseTalk {
     if (steps.length === 0) this.#put(t, at, { line: `Nothing to do.${also}`, parts: [] });
     else if (isLate) this.#askFirst(t, at, steps, { also, age });
     else if (others.length > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
-    else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w)), cause, also });
+    else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w, house)), cause, also });
   }
 
   /** One thing that needs a signature (R-478): what the owner has chosen for it says what words alone may do. */
@@ -182,6 +182,10 @@ export class HouseTalk {
     const target = { part: part.id, ability: c.ability, value: c.value };
     if (hasChoice(part) && part.choice === 'never')
       return this.says(t, at, isNeverOpened(part.name), [part.id]);
+    if (part.home !== undefined && this.#p.house.homes.far(t, part.home)?.reach !== 'here') {
+      const line = this.#p.house.homes.deferGuarded(t, part.home, target, cause);
+      if (line !== null) return this.says(t, at, line, [part.id]);
+    }
     const { standing } = part;
     if (hasChoice(part) && part.choice === 'always' && standing !== undefined && isSure)
       return void this.#do(t, at, { groups: [{ targets: [{ ...target, authority: standing }] }], cause });
@@ -214,16 +218,16 @@ export class HouseTalk {
     return this.#begin(t, card.id, { groups: [{ targets: [target] }], cause, ...taint(card.body) });
   }
 
-  #stepOf(r: Reader, w: Act | RunScene): HouseAskStep {
+  #stepOf(w: Act | RunScene, house: OneHouse): HouseAskStep {
     if (w.do === 'act')
       return { parts: ids([...w.parts, ...w.same]), set: [{ ability: w.ability, value: w.value }] };
-    const members = readGroups(r).find((g) => g.id === w.group)?.members ?? [];
+    const members = house.view.groups.find((g) => g.id === w.group)?.members ?? [];
     return { scene: w.group, parts: members.map((m) => m.part), set: [] };
   }
   /** Those that seem to be so already are asked beside the others, and named only when they are silent. */
-  #groupsFor(r: Reader, w: Act | RunScene): Group[] {
+  #groupsFor(r: Reader, w: Act | RunScene, house: OneHouse): Group[] {
     if (w.do === 'scene' || w.parts.length === 0 || w.same.length === 0)
-      return this.#groupsOf(r, [this.#stepOf(r, w)]);
+      return this.#groupsOf(r, [this.#stepOf(w, house)]);
     const { ability, value } = w;
     const targets = (parts: readonly string[]): Target[] => parts.map((part) => ({ part, ability, value }));
     return [{ targets: targets(w.parts) }, { targets: targets(w.same), isBeside: true }];
@@ -234,7 +238,11 @@ export class HouseTalk {
         return { targets: parts.flatMap((part) => set.map((s) => ({ part: String(part), ...s }))) };
       const name = readGroups(r).find((g) => g.id === scene)?.name ?? '';
       const says = { sent: `${name}: sent and not confirmed yet.`, done: `${name}: done.` };
-      return { targets: this.#p.house.targetsOf(r, scene), says, scene };
+      return {
+        targets: this.#p.house.targetsOf(r, scene).filter((x) => parts.includes(x.part)),
+        says,
+        scene,
+      };
     });
   }
 
@@ -365,8 +373,8 @@ export class HouseTalk {
     // A thing that was taken out of the house since the card was made is no longer meant.
     const there = steps
       .map((s) => ({ ...s, parts: s.parts.filter((p) => readPart(t, p) !== null) }))
-      .filter((s) =>
-        s.scene === undefined ? s.parts.length > 0 : readGroups(t).some((g) => g.id === s.scene),
+      .filter(
+        (s) => s.parts.length > 0 && (s.scene === undefined || readGroups(t).some((g) => g.id === s.scene)),
       );
     this.#begin(t, cardId, { groups: this.#groupsOf(t, there), cause, ...taint(body) });
   }
@@ -400,9 +408,6 @@ export class HouseTalk {
   }
 }
 
-/** A scene over two houses is one wish, whichever of them is asked. What is saved is another thing in each. */
-const isSame = (all: readonly Reading<Command>[]): boolean =>
-  all.every((x) => x.means.do !== 'save') && new Set(all.map((x) => JSON.stringify(x.means))).size === 1;
 /** Of one house beside others, what a scene of it keeps. Undefined: there is one house, and all of it counts. */
 const lightsOf = ({ view }: OneHouse): string[] | undefined =>
   view.homes === undefined ? undefined : view.parts.filter((p) => !p.leaveAlone).map((p) => p.id);

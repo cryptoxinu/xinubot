@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCompat
 import XinuPlatform
+import XinuProtocol
 import XinuSync
 
 /// Whether this phone says when its owner comes home and leaves. The place stays on the phone.
@@ -9,7 +10,11 @@ public struct RoomsHome: View {
   private let desk: HomeDesk
   @Environment(\.dynamicTypeSize) private var textSize
 
-  public init(desk: HomeDesk) { self.desk = desk }
+  private let houses: [HouseElsewhere]
+  public init(desk: HomeDesk, houses: [HouseElsewhere] = []) {
+    self.desk = desk
+    self.houses = houses
+  }
 
   public var body: some View {
     ScrollView { content.padding(.bottom, Space.xl) }
@@ -27,6 +32,18 @@ public struct RoomsHome: View {
       if let more = HomeWords.more(desk) {
         Text(verbatim: more).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("home.more")
+      }
+      if !houses.isEmpty {
+        Text("This iPhone watches one house at a time. Choose the house you’re in now.")
+          .font(Letters.second).foregroundStyle(Tint.text2)
+        ForEach(houses, id: \.id) { house in
+          WordButton(
+            desk.home == house.id && desk.isOn ? "Watching \(house.name)" : "I’m at \(house.name)",
+            .ink, id: "home.remote.\(house.id)"
+          ) {
+            Task { await desk.turnOn(home: house.id) }
+          }.disabled(desk.isBusy)
+        }
       }
       acts
       Text(verbatim: HomeWords.stays).font(Letters.small).foregroundStyle(Tint.text2)

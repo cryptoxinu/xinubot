@@ -45,6 +45,7 @@ import {
   isMissed,
   isNeverOpened,
   notByProgram,
+  partName,
   refusal,
   replaced,
   sayWhat,
@@ -270,7 +271,7 @@ export class Acts {
         ...(isCut ? { isCut: true as const } : {}),
       };
       const why = this.#isOldTap(target, o)
-        ? { result: 'replaced' as const, words: replaced(part.name) }
+        ? { result: 'replaced' as const, words: replaced(partName(part)) }
         : this.#whyNot(part, target, o);
       if (why !== null) {
         const outcome = { part: part.id, at: now, ...why };
@@ -304,7 +305,7 @@ export class Acts {
       started.rows.push({ id: row, part: id });
       started.steps.push({ target, outcome: null, row, ...cut });
       sends.push({
-        ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
+        ...{ ...target, id: row, to, before, name: partName(part), kind: part.kind, cause: o.cause },
         ...{ isWatched, way: wayOf(t, part), waitMs: waitOf(part, ability, value) },
         ...(part.via !== undefined && ability === 'media' && value === 'next' ? { request } : {}),
         ...(most === undefined ? {} : { most: most.volume }),

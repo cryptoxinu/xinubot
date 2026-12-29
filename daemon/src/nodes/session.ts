@@ -31,7 +31,7 @@ export type Asked = Extract<
   'node.hello' | 'node.house_said' | 'node.house_ended' | 'node.house_moved'
 >;
 /** What such a Mac may say. There is no other word of it that does anything. */
-export type Heard = { [M in Asked]: (p: HelperParams[M]) => HelperResults[M] };
+export type Heard = { [M in Asked]: (p: HelperParams[M]) => HelperResults[M] | Promise<HelperResults[M]> };
 const isAsked = (name: unknown): name is Asked =>
   typeof name === 'string' &&
   Object.hasOwn(helperMethods, name) &&
@@ -161,7 +161,7 @@ export class NodeSession {
     if (!isObject(m) || m['jsonrpc'] !== '2.0')
       return this.#refuse(null, RPC.request, 'invalid_argument', 'not a request');
     if (m['method'] === undefined) this.#answered(m);
-    else this.#said(m);
+    else void this.#said(m);
   }
 
   #answered({ id, error, result }: Record<string, unknown>): void {
@@ -176,7 +176,7 @@ export class NodeSession {
     w.reject(new XinuError(code, `that Mac did not do ${w.method}`));
   }
 
-  #said(m: Record<string, unknown>): void {
+  async #said(m: Record<string, unknown>): Promise<void> {
     const name = m['method'];
     const id = typeof m['id'] === 'number' || typeof m['id'] === 'string' ? m['id'] : null;
     if (!isAsked(name)) return this.#refuse(id, RPC.method, 'unsupported', 'no such operation');
@@ -186,7 +186,8 @@ export class NodeSession {
     if (name !== 'node.hello' && !this.#isKnown)
       return this.#refuse(id, RPC.ours, 'conflict', 'the first word is node.hello');
     try {
-      const result = (this.#heard[name] as unknown as (p: never) => Json)(params as never);
+      const heard = (this.#heard[name] as unknown as (p: never) => Json | Promise<Json>)(params as never);
+      const result = heard instanceof Promise ? await heard : heard;
       if (name === 'node.hello') {
         this.#isKnown = true;
         this.#hello.cancel();

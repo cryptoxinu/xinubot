@@ -1199,6 +1199,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "BackupFile": BackupFile.self,
   "BackupFiles": BackupFiles.self,
   "BackupStored": BackupStored.self,
+  "HouseTrustRequest": HouseTrustRequest.self,
+  "HouseTrustAnswer": HouseTrustAnswer.self,
   "NodeHelloParams": NodeHelloParams.self,
   "NodeApprover": NodeApprover.self,
   "NodeHelloResult": NodeHelloResult.self,

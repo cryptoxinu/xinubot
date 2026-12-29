@@ -22,7 +22,7 @@ test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its c
   const lamp = await home.lamp('Desk lamp');
   const thread = await d.thread();
   const { code } = lamp;
-  const line = 'Added: Desk lamp. No room yet. I could not check who made it.';
+  const line = 'Added: “Desk lamp”. No room yet. I could not check who made it.';
   const added = await pair(d, code);
   assert.equal(added.state, 'added');
   // A slow one is asked for again, and then only told how it stands. The whole sentence is on the card, see below.
@@ -49,7 +49,7 @@ test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its c
     d
       .rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id")
       .map((c) => (JSON.parse(String(c['body'])) as HouseCard).line);
-  await until('the card says it', () => lines().at(-1) === 'Desk lamp: off.');
+  await until('the card says it', () => lines().at(-1) === '“Desk lamp”: off.');
   assert.equal(lines()[0], line);
   assert.equal(d.server.calls().length, 0);
 

@@ -7805,11 +7805,23 @@ export interface BackupStored {
   size: number;
 }
 
+export interface HouseTrustRequest {
+  deviceId: DeviceId;
+  challenge: string;
+}
+
+export interface HouseTrustAnswer {
+  body: string;
+  signature: string;
+  hostPub: string;
+}
+
 export interface NodeHelloParams {
   protocolVersion: number;
   appVersion: string;
   osVersion: string;
   platform: "mac";
+  challenge?: string;
 }
 
 export interface NodeApprover {
@@ -9967,6 +9979,8 @@ export interface ReceivedTypes {
   "BackupFile": BackupFile;
   "BackupFiles": BackupFiles;
   "BackupStored": BackupStored;
+  "HouseTrustRequest": HouseTrustRequest;
+  "HouseTrustAnswer": HouseTrustAnswer;
   "NodeHelloParams": NodeHelloParams;
   "NodeApprover": NodeApprover;
   "NodeHelloResult": NodeHelloResult;

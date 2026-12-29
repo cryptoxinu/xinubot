@@ -116,7 +116,20 @@ struct PartView: View {
   }
 
   @ViewBuilder private func controls(_ look: TileLook) -> some View {
-    if !part.answers || part.isGuarded {
+    if !part.answers, let home = part.home, part.kind == .thermostat, part.moves(.target),
+      model.elsewhere.contains(where: { $0.id == home && $0.place == .away })
+    {
+      Menu("Set temperature") {
+        ForEach(
+          Array(stride(from: part.targets.lowerBound, through: part.targets.upperBound, by: 5)),
+          id: \.self
+        ) { degrees in
+          Button(HouseWords.degrees(degrees)) {
+            model.act(part.id, HouseSetting(ability: .target, value: .integer(Int64(degrees))))
+          }
+        }
+      }.accessibilityIdentifier("part.awayTemperature")
+    } else if !part.answers || part.isGuarded {
       KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
     } else if part.isSpeaker {
       SpeakerControls(model: model, part: part)

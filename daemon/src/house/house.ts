@@ -198,7 +198,7 @@ export class House {
     this.homes = new Homes({
       ...{ clock, log, store, newId: o.newId, acts: this.acts },
       nodes: () => o.nodes?.() ?? null,
-      notice: (t, line, parts) => void this.#notice(t, line, parts),
+      notice: (t, line, parts, ask) => this.#notice(t, line, parts, ask),
       say: (...what) => this.#say(...what),
       onRooms: (t) => o.onRooms?.(t),
       onAdded: (t) => o.onAdded?.(t),
@@ -1023,7 +1023,9 @@ export class House {
     const room = isOneRoom ? rooms.find((r) => r.id === first?.room)?.name : undefined;
     const names = added.map((p) => p.name);
     const what =
-      link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
+      link.kind === 'fabric'
+        ? words.added(names, room ?? null)
+        : words.handedOver(words.label(link.name), added.length);
     // Said once, by the adding that makes them so many.
     const line = [
       what,

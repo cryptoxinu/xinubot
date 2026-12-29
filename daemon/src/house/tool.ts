@@ -18,6 +18,7 @@ import { calledIn, hasTitle, labelsOf } from './cards.ts';
 import { classOf, hasChoice, isEasy, needsItsWord } from './classes.ts';
 import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
+import { chosen, housesIn, readIn } from './far/which.ts';
 import { OWN, houseOfOwner } from './far/where.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
@@ -107,7 +108,7 @@ export function houseTool(p: HouseToolParts): Tool {
   };
 
   /** What an act is, checked. Throws for what no signature can allow yet, before anything is asked (R-475). */
-  function targetsOf(r: Reader, op: string, args: unknown): Target[] {
+  function targetsOf(r: Reader, op: string, args: unknown, ctx: ToolContext): Target[] {
     let targets: Target[];
     if (op === 'scene') {
       const scene = sceneOf(r, args);
@@ -121,6 +122,22 @@ export function houseTool(p: HouseToolParts): Tool {
         group === undefined
           ? [...new Set(parts)].map((part) => ({ part, ability, value }))
           : house.targetsOf(r, group, ability, value);
+    }
+    if (ctx.attended && (op === 'scene' || (args as ActArgs).group !== undefined)) {
+      const homes = housesIn(house.view(r));
+      if (homes.length > 1) {
+        const { readings } = readIn(ownWords(r, ctx.runId), homes, (_, home) => {
+          const ids = new Set<string>(home.view.parts.map((part) => part.id));
+          const here = targets.filter((x) => ids.has(x.part));
+          return here.length === 0 ? null : here;
+        });
+        const selected = chosen(r, readings, {
+          device: deviceOf(r, ctx.runId),
+          last: talk.last.in(ctx.threadId),
+        });
+        if (selected === null) throw new XinuError('invalid_argument', 'Ask which house the owner means.');
+        targets = selected.means;
+      }
     }
     for (const { part, ability, value } of targets) {
       const row = readPart(r, part);
@@ -235,7 +252,7 @@ export function houseTool(p: HouseToolParts): Tool {
     args: unknown,
     ctx: ToolContext,
   ): { target: Aim; risks: ActionFacts['risks'] } {
-    const targets = targetsOf(r, op, args);
+    const targets = targetsOf(r, op, args, ctx);
     const target = aimOf(r, targets);
     const guard = guardOf(r, op, args, targets, ctx);
     const isGuarded = target.parts.some((x) => x.class === 'guarded');
@@ -254,7 +271,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const at = { threadId: ctx.threadId, runId: ctx.runId, ...taint };
     if (ctx.approved === undefined) {
       return p.store().tx((t) => {
-        const wanted = targetsOf(t, op, args);
+        const wanted = targetsOf(t, op, args, ctx);
         const [first] = wanted;
         if (first === undefined || guardOf(t, op, args, wanted, ctx) === 'none') {
           talk.askFirst(t, at, wanted);
@@ -385,7 +402,7 @@ export function houseTool(p: HouseToolParts): Tool {
   /** The other houses, and in which one the owner is: for a run that they watch, and as no more than that (R-485). */
   function housesOf(r: Reader, { homes = [] }: HouseView, ctx: ToolContext): JsonObject {
     if (homes.length === 0) return {};
-    const at = ctx.attended ? houseOfOwner(r, deviceOf(r, ctx.runId)) : null;
+    const at = ctx.attended ? houseOfOwner(r, deviceOf(r, ctx.runId), ctx.clock.now()) : null;
     return {
       homes: homes.map(({ id, name, place, line }) => ({ id, name, place, line })),
       note: 'What has no home is in the house of the server. When the owner names no house, act in the one where the owner is; when that is not known, ask in one short question.',
@@ -576,7 +593,7 @@ export function houseTool(p: HouseToolParts): Tool {
     ...{ schema, labels: 'per_result' as const },
     effect: (args: unknown, ctx: ToolContext) =>
       read((r) =>
-        asksFirst(r, 'act', args, targetsOf(r, 'act', args), ctx) ? 'internal_write' : 'external_effect',
+        asksFirst(r, 'act', args, targetsOf(r, 'act', args, ctx), ctx) ? 'internal_write' : 'external_effect',
       ),
   });
 

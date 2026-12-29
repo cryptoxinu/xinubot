@@ -39,6 +39,18 @@ import XinuSecurity
       now: { [slept] in slept.date }, send: { [server] in try server.hear($0) })
   }
 
+  @Test func itNamesTheHouseUntilAnotherIsChosen() async throws {
+    let desk = desk()
+    desk.open()
+    await desk.turnOn(home: "lake")
+    region.crosses(.away, at: slept.date.addingTimeInterval(60))
+    try await eventually("away from the lake") { server.words == [.home, .away] }
+    #expect(server.heard.map(\.home) == ["lake", "lake"])
+    await desk.turnOn()
+    #expect(server.words == [.home, .away, .unknown, .home])
+    #expect(server.heard.map(\.home) == ["lake", "lake", "lake", nil])
+  }
+
   @Test func whoTurnsItOnIsHomeAndIsSeenLeaving() async throws {
     let desk = desk()
     desk.open()

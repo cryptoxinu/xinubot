@@ -15,7 +15,7 @@ import { inHouse } from './far/words.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { OWNER, type PartRow, type RoomRow, readParts, readRoomRows } from './rows.ts';
-import { areAsked, done, noAnswer, sent, together } from './words.ts';
+import { areAsked, done, noAnswer, partName, sent, together } from './words.ts';
 
 /** As many tiles as a card shows (R-474, point 6). */
 const MOST = 6;
@@ -130,7 +130,7 @@ export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: L
 
 /** One thing that was asked of a part, and what came of it. Null while nobody knows. */
 export interface Happened {
-  part: Pick<PartRow, 'id' | 'name' | 'kind' | 'limits'>;
+  part: Pick<PartRow, 'id' | 'name' | 'kind' | 'limits' | 'home'> & Partial<Pick<PartRow, 'nameBy'>>;
   ability: Ability;
   value: Value;
   outcome: HouseActOutcome | null;
@@ -171,7 +171,7 @@ export function outcomeLine(all: readonly Happened[], says?: Says): string {
           ? [typeof says.done === 'string' ? says.done : says.done(all.filter(isDone))]
           : [];
   // Those that were silent in one sentence, and each other fault by itself.
-  const isSilent = (h: Happened): boolean => h.outcome?.words === noAnswer(h.part.name);
+  const isSilent = (h: Happened): boolean => h.outcome?.words === noAnswer(partName(h.part));
   const silent = [...new Map(failed.filter(isSilent).map((h) => [h.part.name, h.part])).values()];
   const words = [...new Set(failed.filter((h) => !isSilent(h)).flatMap((h) => h.outcome?.words ?? []))];
   if (silent.length > 0) lines.push(noAnswer(together(silent)));
@@ -192,7 +192,7 @@ export function setBackLine(old: readonly Happened[]): string {
       ...mine.filter((h) => h.ability !== 'power'),
       ...mine,
     ];
-    return first === undefined ? '' : done(part.name, first.ability, first.value);
+    return first === undefined ? '' : done(partName(part), first.ability, first.value);
   });
   return `Set back as last heard. ${lines.join(' ')}`;
 }

@@ -27,9 +27,14 @@ CREATE TABLE house_waiting (
   part_id TEXT NOT NULL REFERENCES house_parts ON DELETE CASCADE,
   ability TEXT NOT NULL,
   value TEXT NOT NULL CHECK (json_valid(value)),
+  needs_signature INTEGER NOT NULL DEFAULT 0,
+  quiet INTEGER NOT NULL DEFAULT 0,
+  require_group TEXT CHECK (require_group IS NULL OR json_valid(require_group)),
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sent', 'ended')),
+  dispatch INTEGER,
   cause TEXT NOT NULL,
   log_id INTEGER NOT NULL,
   until INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  UNIQUE (part_id, ability)
+  created_at INTEGER NOT NULL
 ) STRICT;
+CREATE UNIQUE INDEX house_waiting_current ON house_waiting(part_id, ability) WHERE state = 'waiting';

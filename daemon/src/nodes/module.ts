@@ -1,3 +1,4 @@
+import { signText } from '../gateway/identity.ts';
 import { mountSocket } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import { NODE_KEYS } from '../policy/node-items.ts';
@@ -19,7 +20,19 @@ export function nodesModule({ isOpen = HELPERS.open }: { isOpen?: boolean } = {}
     core: false,
     requires: [],
     wire(h) {
-      const made = new Registry({ isOpen, clock: h.clock, log: () => h.log, store: () => h.store });
+      const made = new Registry({
+        isOpen,
+        trust: async (deviceId, challenge) => {
+          const reply = await h.port('helper').call('system.house_trust', { deviceId, challenge });
+          return {
+            ...reply,
+            proof: signText(h.port('identity'), `house-trust-v1\n${reply.hostPub}\n${reply.body}`),
+          };
+        },
+        clock: h.clock,
+        log: () => h.log,
+        store: () => h.store,
+      });
       registry = made;
       h.provide('nodes', made);
       mountSocket('/node', made);
@@ -28,6 +41,8 @@ export function nodesModule({ isOpen = HELPERS.open }: { isOpen?: boolean } = {}
       h.extend('devices', (d) =>
         // Also of one that comes back out of an old copy: what was signed for it goes each time.
         d.onRevoked((t, id, { approvalOnly }) => {
+          if (approvalOnly || t.prepare('SELECT kind FROM devices WHERE id=?').get([id])?.['kind'] !== 'node')
+            openOf(t).afterCommit.push(() => made.refreshApprovals());
           if (approvalOnly) return;
           dropSettings(t, settingKeysOf(t, `${NODE_KEYS}${id}`));
           openOf(t).afterCommit.push(() => made.forget(id));

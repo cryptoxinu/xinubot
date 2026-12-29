@@ -50,6 +50,10 @@ test('restore.replay_order, restore.old_set: what was forgotten, taken back, pur
   );
   const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
 
+  // A house belongs to the device identity in the old set, never to a new pairing.
+  d.store.tx((t) =>
+    t.prepare("INSERT INTO house_homes (id,name,created_at) VALUES (?, 'Lake house', 1)").run([d.phone.id]),
+  );
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await rested(d);
   const backups = d.host.port('backupService');
@@ -73,7 +77,9 @@ test('restore.replay_order, restore.old_set: what was forgotten, taken back, pur
   const count = (table: string): unknown => copy.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'];
   assert.deepEqual([count('facts'), count('vectors')], [4, 0], 'vectors.not_in_set');
 
+  assert.equal(count('house_homes'), 1);
   const n = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  assert.deepEqual(n.rows('SELECT id FROM house_homes'), []);
   const { report } = (await n.mac.call('daemon.restore_status', {})) as unknown as { report: RestoreReport };
   assert.deepEqual([report.set, report.ledgerCopy, report.olderThanPurges], [set, 'ok', 1]);
   const lines = readFileSync(join(n.root, 'ledger', 'revocations.jsonl'), 'utf8')

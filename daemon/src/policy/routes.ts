@@ -25,7 +25,7 @@ import { visibleCard } from '../gateway/routes/cards.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
-import type { Row, Tx } from '../store/index.ts';
+import type { Row, Store, Tx } from '../store/index.ts';
 import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
@@ -46,7 +46,7 @@ import {
   raises,
 } from './signed-items.ts';
 import { type FoundPlace, settingItems } from './staging.ts';
-import { grantsNotes } from './waiting.ts';
+import { type Waiting, grantsNotes, itemsOf } from './waiting.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
@@ -54,6 +54,7 @@ const AUDIT_PAGE = 200;
 const LIMIT_AHEAD_MS = 15 * 60_000;
 
 export interface RouteParts {
+  store: () => Store;
   clock: Clock;
   log: Logger;
   audit: AuditSink;
@@ -116,6 +117,18 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<PolicyConfirmRequest>, Answer>('POST /policy/confirm', {
+    async prepare(_, c) {
+      if (c.signed?.kind !== 'policy') return;
+      const { pendingId } = c.signed;
+      const items = o.store().readTx((r) => {
+        const row = r
+          .prepare("SELECT source FROM proposals WHERE id=? AND kind='rule' AND state='open'")
+          .get([pendingId]);
+        return row === undefined ? [] : itemsOf(JSON.parse(String(row['source'])) as Waiting);
+      });
+      for (const item of items)
+        for (const rule of changeRulesOf(item.kind, item.key)) await rule.beforeConfirm?.(item);
+    },
     handle(t, { body }, c) {
       const { authority, grants = [] } = body;
       if (grants.length > 0)

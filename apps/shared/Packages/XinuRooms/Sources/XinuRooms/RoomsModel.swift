@@ -144,7 +144,7 @@ public final class RoomsModel {
   }
 
   /// The houses of the owner in which another Mac of theirs stands (R-683).
-  var elsewhere: [HouseElsewhere] { view?.homes ?? [] }
+  public var elsewhere: [HouseElsewhere] { view?.homes ?? [] }
 
   func parts(in home: DeviceId?) -> [HousePart] {
     (view?.parts ?? []).filter { $0.home == home }

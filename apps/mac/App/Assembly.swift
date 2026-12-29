@@ -118,18 +118,18 @@ struct Assembly {
       .init(
         plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
         network: { network.now() }, log: { log.write($0) }))
-    // The house in which this Mac stands, for a bot on another Mac (R-683). It waits for the same profile, and until then
-    // this Mac says to that bot too that it knows no network.
-    let helperPlan: LaunchPlan? = nil
+    // The paired helper uses the bundled house program with a profile confined to its own folder.
+    let helperData = data.appending(path: "helper")
     let helper =
       HelperDesk.isOpen
       ? HelperDesk(
         config: config,
         house: HelperHouse(
-          data: data.appending(path: "helper"),
+          data: helperData,
           vault: KeychainVault(service: "\(HelperDesk.service(config)).house"),
-          plan: { helperPlan }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
-          network: helperPlan == nil ? NoNetwork() : SystemNetwork(), log: { log.write($0) }))
+          plan: { try LaunchPlan.helperHouse(files: files, data: helperData) }, isOurs: isOurs,
+          run: run, table: SystemProcesses(), clock: clock,
+          network: SystemNetwork(), log: { log.write($0) }))
       : nil
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock,

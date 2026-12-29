@@ -178,6 +178,12 @@ export class Runs {
     // A room that finds its leader on a later try still belongs to this occurrence's Next.
     const request = skipsOf(store, clock, i.occurrenceId);
     const failed: Happened[] = [];
+    if (hasBegun)
+      failed.push(
+        ...store()
+          .readTx((r) => this.#unsaid(r, i.occurrenceId))
+          .filter((h) => h.part.home !== undefined && h.outcome?.result === 'no_answer'),
+      );
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
@@ -217,10 +223,17 @@ export class Runs {
             : [{ part, ability: target.ability, value: target.value, outcome: end }];
         }),
       );
-      const isSilent = ({ outcome }: Happened): boolean =>
-        outcome?.result === 'no_answer' || outcome?.result === 'away';
+      const isSilent = ({ outcome, part }: Happened): boolean =>
+        (outcome?.result === 'no_answer' && part.home === undefined) || outcome?.result === 'away';
       silent = ended.filter(isSilent);
-      failed.push(...ended.filter((h) => h.outcome?.result === 'refused' || h.outcome?.result === 'failed'));
+      failed.push(
+        ...ended.filter(
+          (h) =>
+            h.outcome?.result === 'refused' ||
+            h.outcome?.result === 'failed' ||
+            (h.part.home !== undefined && h.outcome?.result === 'no_answer'),
+        ),
+      );
       const left = start + n * TRY_MS - clock.now();
       const isOver = n === TRIES || clock.now() - start >= TRIES * TRY_MS;
       if (silent.length === 0 || isOver) {
@@ -306,14 +319,15 @@ export class Runs {
       targets.map((x) => x.part),
     );
     const done = t.prepare(
-      `SELECT 1 AS n FROM house_log WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
+      `SELECT 1 AS n FROM house_log WHERE cause = ? AND part_id = ? AND ability = ? AND (result = 'confirmed' OR (? = 1 AND result IN ('sent','no_answer')))`,
     );
     const since = t.prepare(
       `SELECT 1 AS n FROM house_log WHERE part_id = ?1 AND id > ?2 AND result IN ('told', 'confirmed', 'sent')
          AND ability IN (SELECT value FROM json_each(?3)) AND cause NOT IN (SELECT value FROM json_each(?4)) LIMIT 1`,
     );
     return targets.filter(({ part, ability }) => {
-      if (done.get([cause, part, ability]) !== undefined) return false;
+      if (done.get([cause, part, ability, readPart(t, part)?.home === undefined ? 0 : 1]) !== undefined)
+        return false;
       const from = idsOf(t, own, part);
       if (from === null) return true;
       const alike = LIGHT.includes(ability) ? LIGHT : [ability];

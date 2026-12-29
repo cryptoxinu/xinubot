@@ -11,6 +11,7 @@ const MOST_UNREAD = 4 * 1024 * 1024;
 interface Run {
   number: number;
   stream: Duplex;
+  allowed(): boolean;
   end(): void;
 }
 /**
@@ -90,7 +91,7 @@ export class NodeHouse implements HostSide {
     if (!this.#isSigned(mark))
       throw new XinuError('policy_blocked', 'the owner has not allowed that Mac to be there for this house');
     this.#run?.end();
-    const run = this.#open(session);
+    const run = this.#open(session, mark);
     this.#run = run;
     try {
       await session.call('node.house_start', { run: run.number, mark });
@@ -98,10 +99,18 @@ export class NodeHouse implements HostSide {
       run.end();
       throw e;
     }
+    if (!run.allowed()) {
+      run.end();
+      throw offline();
+    }
     return { stream: run.stream, onEnd: (fn) => void run.stream.once('close', fn) };
   }
 
-  #open(session: NodeSession): Run {
+  check(): void {
+    if (this.#run !== null && !this.#run.allowed()) this.#run.end();
+  }
+
+  #open(session: NodeSession, mark: string): Run {
     const number = ++this.#number;
     let rest = '';
     const stream = new Duplex({
@@ -112,7 +121,13 @@ export class NodeHouse implements HostSide {
         const lines = (rest + String(chunk)).split('\n');
         rest = lines.pop() ?? '';
         try {
-          for (const line of lines) session.tell('node.house_say', { run: number, line });
+          for (const line of lines) {
+            if (!run.allowed()) {
+              run.end();
+              return done(offline());
+            }
+            session.tell('node.house_say', { run: number, line });
+          }
           done();
         } catch (e) {
           done(e as Error);
@@ -123,6 +138,11 @@ export class NodeHouse implements HostSide {
     stream.on('error', () => undefined);
     const run: Run = {
       ...{ number, stream },
+      allowed: () =>
+        this.#run === run &&
+        this.#session() === session &&
+        this.#isSigned(mark) &&
+        placeIn(this.#seen) === mark,
       end: () => {
         if (this.#run === run) this.#run = null;
         stream.destroy();

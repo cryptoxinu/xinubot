@@ -126,7 +126,7 @@ public final class HelperMac {
   /// The owner ends it at this Mac. The phone shows it as away until it is removed there too.
   public func leave() async throws {
     await stop()
-    await work.forget()
+    try await work.forget()
     try erase()
     state = .alone
   }
@@ -164,13 +164,18 @@ public final class HelperMac {
     while !Task.isCancelled {
       way.woke()
       var why = State.away
-      do { try await connect(daemon, identity.epoch) } catch { why = await reason(error, daemon) }
+      do { try await connect(daemon, identity) } catch { why = await reason(error, daemon) }
       if Task.isCancelled { break }
       if state == .connected { pauses.reset() }
       if why == .removed {
-        await work.forget()
-        // When it cannot be erased now, the next start asks the host again and hears the same.
-        try? erase()
+        do {
+          try await work.forget()
+          try erase()
+        } catch {
+          state = .unreadable
+          await rest(pauses.next())
+          continue
+        }
         (state, loop) = (.removed, nil)
         return
       }
@@ -179,15 +184,17 @@ public final class HelperMac {
     }
   }
 
-  private func connect(_ daemon: Daemon, _ epoch: Int) async throws {
+  private func connect(_ daemon: Daemon, _ identity: Identity) async throws {
+    let epoch = identity.epoch
     _ = try await daemon.hello()
     let socket = try await daemon.stream("/node", epoch: epoch, after: 0)
     let system = ProcessInfo.processInfo.operatingSystemVersion
     try await HelperLine(socket, clock: clock).run(
-      work,
+      work, identity: identity,
       hello: NodeHelloParams(
         protocolVersion: ProtocolRange.own.max, appVersion: version,
-        osVersion: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)"),
+        osVersion: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)",
+        challenge: UUID().uuidString),
       opened: { [weak self] in await self?.opened() })
   }
   private func opened() { state = .connected }

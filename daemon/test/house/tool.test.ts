@@ -345,6 +345,20 @@ test('house.tool: a search says what was heard, how it is added, and no address'
   assert.doesNotMatch(JSON.stringify(json), /127\.0\.0\.1|A1B2/);
 });
 
+test('house.elsewhere.tool: a scene stays in the named house', async (t) => {
+  const h = await chatHouse(
+    t,
+    some,
+    (d) => void d.has(11, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' } }, THERE),
+  );
+  h.scene(
+    'Dinner',
+    [1, 11].map((n) => ({ part: prt(n), set: [OFF] })),
+  );
+  await h.calls('scene', { name: 'Dinner' }, { said: 'Dinner at the lake house' });
+  assert.deepEqual([acts(h.driver), acts(h.lake)], [[], ['act power "off"']]);
+});
+
 test('house.elsewhere.tool: a bot acts in the house that the owner named, and asks where nobody can tell which', async (t) => {
   const h = await chatHouse(
     t,

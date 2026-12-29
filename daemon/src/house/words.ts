@@ -222,11 +222,16 @@ export type WhyFailed = keyof typeof WHY_FAILED;
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
   why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';
+export const label = (name: string): string => `“${outsideName(name)}”`;
+export const partName = (p: { name: string; nameBy?: string }): string =>
+  p.nameBy === 'device' ? label(p.name) : p.name;
 export const behind = (bridge: string): string =>
-  `This comes through ${bridge}. Remove it in the app of the bridge, or remove the whole bridge here.`;
+  `This comes through ${label(bridge)}. Remove it in the app of the bridge, or remove the whole bridge here.`;
 
 export const added = (names: readonly string[], room: string | null): string =>
-  room === null ? `Added: ${listed(names)}. No room yet.` : `Added: ${listed(names)}, in ${room}.`;
+  room === null
+    ? `Added: ${listed(names.map(label))}. No room yet.`
+    : `Added: ${listed(names.map(label))}, in ${label(room)}.`;
 /** After the line of an adding, while no list of the makers' roots is here that names its maker (CHANGES 437). */
 export const UNKNOWN_MAKER = 'I could not check who made it.';
 /** From so many devices on that it speaks to itself, the program is at the edge of what it may take (E25, R-624). */
@@ -271,7 +276,9 @@ const underWay = (what: string, d: Deed): string => `${doingOf(d)} ${what} ...`;
 export const isAsked = (w: Omit<Wish, 'isWatched'>): string => underWay(thingIn(w.name, w.kind), w);
 export const areAsked = (of: readonly { name: string; kind: HouseKind }[], d: Deed): string => {
   const [first] = of;
-  return of.length === 1 && first !== undefined ? isAsked({ ...d, ...first }) : underWay(together(of), d);
+  return of.length === 1 && first !== undefined
+    ? isAsked({ ...d, ...first, name: partName(first) })
+    : underWay(together(of), d);
 };
 function wouldBe(d: Deed): string {
   if (d.ability === 'lock') return d.value === 'locked' ? 'locked' : 'unlocked';
@@ -385,7 +392,7 @@ export const listed = (names: readonly string[]): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 /** A few by their names, and more of them by their number: "12 lights". */
 export function together(of: readonly { name: string; kind: HouseKind }[]): string {
-  if (of.length <= 3) return listed(of.map((p) => p.name));
+  if (of.length <= 3) return listed(of.map(partName));
   const [kind, ...more] = new Set(of.map((p) => p.kind));
   return `${of.length} ${(more.length === 0 && kind !== undefined ? MANY[kind] : undefined) ?? 'things'}`;
 }
@@ -446,9 +453,9 @@ export function signFor(
 ): string {
   if (ability === 'target') {
     const { min = TARGET_LIMITS.min, max = TARGET_LIMITS.max } = p.limits;
-    return `${staysBetween(p.name, { min, max })} Set ${degrees(Number(value))} once?`;
+    return `${staysBetween(partName(p), { min, max })} Set ${degrees(Number(value))} once?`;
   }
-  const what = thingIn(p.name, p.kind);
+  const what = thingIn(partName(p), p.kind);
   if (p.kind === 'alarm') return `Disarm ${what}?`;
   if (p.kind === 'valve') return `Open ${what}?`;
   return `${wouldDo(what, ability, value)}?`;
