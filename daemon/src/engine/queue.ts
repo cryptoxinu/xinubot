@@ -1,6 +1,7 @@
 import type { Engine } from './engine.ts';
 import { sayLowDisk } from './disk.ts';
 import { expireDue } from './expiry.ts';
+import { isLimitUnread, signedAnew } from './go-on.ts';
 import { isClosedSpace } from './registry.ts';
 import { OF_ACTIVE, runsWhere } from './rows.ts';
 import { periodsNow } from './periods.ts';
@@ -91,6 +92,7 @@ export class Queue {
     e.ownerDispatch.pass();
     e.lookups.pass();
     lookAtWords(e);
+    if (e.store.readTx(isLimitUnread)) e.store.tx((t) => signedAnew(e, t));
     // Those that find no place now, because their space was closed or others came first, wait here for the next one.
     for (const run of [...this.#recovered.values()].sort((a, b) => urgency(b) - urgency(a))) {
       if (isClosedSpace(run.space) || !this.#hasPlace(run)) continue;
@@ -132,7 +134,8 @@ export class Queue {
     let next: number | null = null;
     for (const run of waiting) {
       if (isClosedSpace(run.space)) continue;
-      if (this.#hasPlace(run) && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
+      if (!this.#hasPlace(run)) e.workers.lookAgain(run.id);
+      else if (e.workers.resume(run.id, e.host.room !== 'enough')) continue;
       const until = run.waitUntil;
       if (until !== undefined && until > now) next = Math.min(next ?? Infinity, until);
     }

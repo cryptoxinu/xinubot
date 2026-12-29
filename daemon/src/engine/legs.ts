@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { legOf } from './limits.ts';
 import { legHooks } from './registry.ts';
 import type { LegEnd, Run } from './types.ts';
-import { restOf, takenBy } from './usage.ts';
+import { costOfLegs, legCost, restOf, worstLeg } from './usage.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 
@@ -17,20 +17,25 @@ export interface Leg {
   /** The steps that counted, without those of its checkpoint. */
   steps: number;
   digest?: string;
-  spentMicro: number;
   /** Its claim on money holds for the day and the month that both run since then. Without it, it keeps nothing. */
   claimFrom?: number;
 }
 
 const legOfRow = (r: Record<string, unknown>): Leg => ({
   ...{ leg: Number(r['leg']), startedAt: Number(r['started_at']) },
-  ...{ steps: Number(r['steps'] ?? 0), spentMicro: Number(r['spent_micro'] ?? 0) },
+  steps: Number(r['steps'] ?? 0),
   ...(r['ended_by'] === null ? {} : { endedBy: r['ended_by'] as LegEnd | 'end' }),
   ...(typeof r['checkpoint_digest'] === 'string' ? { digest: r['checkpoint_digest'] } : {}),
   ...(typeof r['reserved_from'] === 'number' ? { claimFrom: r['reserved_from'] } : {}),
 });
-export const legsOf = (r: Reader, runId: string): Leg[] =>
-  r.prepare('SELECT * FROM run_legs WHERE run_id = ? ORDER BY leg').all([runId]).map(legOfRow);
+/** All legs of this run, with what each has cost until now. */
+export function legsOf(r: Reader, runId: string): (Leg & { spentMicro: number })[] {
+  const costs = costOfLegs(r, runId);
+  return r
+    .prepare('SELECT * FROM run_legs WHERE run_id = ? ORDER BY leg')
+    .all([runId])
+    .map((row) => ({ ...legOfRow(row), spentMicro: legCost(costs, row) }));
+}
 /** The leg that this run is in. Null for one that works in none. */
 export function presentLeg(r: Reader, run: Run): Leg | null {
   if (run.leg === undefined) return null;
@@ -89,13 +94,13 @@ const stepsIn = (r: Reader, run: Run): number =>
 /** Closes the present leg, once: how it ended first is how it ended. */
 export function closeLeg(t: Tx, run: Run, by: LegEnd | 'end', now: number): void {
   if (run.leg === undefined) return;
-  const own = takenBy(t, { runId: run.id, leg: legOf(run), since: 0 });
+  const spent = costOfLegs(t, run.id).get(legOf(run)) ?? 0;
   const { changes } = t
     .prepare(
       `UPDATE run_legs SET ended_at = ?, ended_by = ?, steps = ?, spent_micro = ?
      WHERE run_id = ? AND leg = ? AND ended_at IS NULL`,
     )
-    .run([now, by, stepsIn(t, run), own.settled + own.held, run.id, run.leg]);
+    .run([now, by, stepsIn(t, run), spent, run.id, run.leg]);
   if (changes === 1 && by !== 'end') for (const hook of legHooks()) hook(t, run.id);
 }
 
@@ -104,7 +109,3 @@ export function mayStepAside(r: Reader, run: Run): boolean {
   const leg = presentLeg(r, run);
   return leg?.endedBy !== undefined && stepsIn(r, run) - leg.steps < ASIDE_STEPS;
 }
-
-/** The most that a leg of this run has cost, which the next one may cost as well. */
-export const worstLeg = (r: Reader, runId: string): number =>
-  Math.max(0, ...legsOf(r, runId).map((l) => l.spentMicro));

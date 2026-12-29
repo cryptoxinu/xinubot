@@ -1,7 +1,7 @@
 import type { ConnectionChoice, NotesAnswer } from '@xinu/proto';
 import { plain } from '../../connections/identity.ts';
 import { MOST_ACCOUNTS, type Named, type NotesScope } from '../../policy/notes-items.ts';
-import { visible } from '../../policy/odd-characters.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 
 const MOST_NAME = 120;
@@ -27,7 +27,7 @@ export function notesChoices(
   prior: NotesScope | null,
 ): ConnectionChoice[] {
   const title = ({ name }: Named): string => {
-    const line = visible(plain(mask(name).text, MOST_NAME)).replaceAll('"', "'");
+    const line = insideQuotes(plain(mask(name).text, MOST_NAME));
     return plain(line, line.length > MOST_SIGNED ? MOST_SIGNED / 2 : MOST_NAME) || 'Notes';
   };
   // Older Macs silently stopped after 20 accounts. Only an explicit end proves that page is complete.

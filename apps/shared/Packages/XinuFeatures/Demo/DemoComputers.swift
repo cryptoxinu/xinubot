@@ -19,7 +19,7 @@
     /// `kind`: "taken", "check", "waits" and "away" stand for another device, a check of the site, a computer that has
     /// to be given back, and one that cannot start. "mac.<how it is>" adds the own Mac of the bots.
     func fill(_ kind: String, run: RunId) async {
-      let now = Date().millis
+      let now = SampleTime.now().millis
       let work = ComputerWork(bot: "poppy", runId: run, task: "Booking the table")
       let control = ControlState(holder: .agent, gen: 3, since: now)
       let still = ControlState(holder: .none, gen: 1, since: now)

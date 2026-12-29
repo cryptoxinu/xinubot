@@ -53,6 +53,18 @@ test('no_sandbox.over: one that comes each hour waits as one, for a day and no l
   assert.deepEqual([lab.stored().failures, lab.notices('automation_failed').length], [1, 1]);
 });
 
+test('no_sandbox.sleep: only the time in which it was tried counts, and not a night of the Mac in between', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = off;
+  await lab.make(automation(HOURLY));
+  await lab.pass(10 * HOUR, 10 * MINUTE);
+  await lab.b.clock.jump(20 * HOUR);
+  await lab.pass(HOUR, 10 * MINUTE);
+  assert.deepEqual([lab.stored().failures, lab.notices('automation_failed')], [0, []]);
+  await lab.pass(16 * HOUR, 10 * MINUTE);
+  assert.deepEqual([lab.stored().failures, lab.notices('automation_failed').length], [1, 1]);
+});
+
 test('no_sandbox.often: one that comes every five minutes is no more too late than one of the morning, and reports once', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = off;
