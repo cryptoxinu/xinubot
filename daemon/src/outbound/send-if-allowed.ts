@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { CanSend, ErrorCode, SendTarget } from '@xinu/proto';
+import { grantLimit } from '../connectors/shared/send-guard.ts';
 import { withDeadline } from '../clock.ts';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, epochOf, isPaused, readAction, readRun } from '../engine/rows.ts';
@@ -26,6 +27,7 @@ import { putNotice } from '../engine/health.ts';
 import { grantMaySend } from '../voices/grant-may-send.ts';
 import { type SentOrNot, type ToSend, type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
+import { placeOf } from '../voices/who-waits.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
@@ -85,7 +87,7 @@ interface ForCard {
 interface Came {
   came: SentOrNot;
   card?: ForCard;
-  /** Another message there is on its way, and what becomes of it is not known yet. */
+  /** An earlier message is on its way or its send still counts against the hourly limit. */
   isBehind?: true;
 }
 type Judged =
@@ -241,18 +243,40 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if ('sent' in came || isBehind) return;
       const { code, why } = came.notSent;
       if (FOR_THEIR_WORD.has(why)) tell(draftId, d.rev, card, true);
-      else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card);
+      else if (!LATER.has(code) && why !== 'unread' && card !== UNREAD) giveUp(d, card, why);
     } catch (e) {
       // It waits as before, and is tried again for as long as it may wait.
       if (!(e instanceof HasMoved)) log.error('outbound.release', e, { draft: draftId });
     }
   }
-  /** From here on it is a draft as any other, and they are told. */
-  function giveUp({ id, rev }: Draft, card: ForCard = {}): void {
+  /** An answer elsewhere can settle it. Otherwise it stays on its card for the owner. */
+  function giveUp({ id, rev, context }: Draft, card: ForCard = {}, reason?: string): void {
     const why = { notSent: heldBack('needs_approval'), ...card };
     o.store().tx((t) => {
       const d = o.drafts().read(t, id);
       if (d.state !== 'open' || d.actionId !== null || isOwners(d)) return;
+      // A fresh reply by the owner in the very talk that held this draft settles it. A separate message still goes.
+      const { thread, askedIn } = context;
+      if (
+        reason === 'you_replied' &&
+        d.rev === rev &&
+        d.context.toGo?.held === true &&
+        d.context.takenOver !== true &&
+        d.context.asksWho === undefined &&
+        d.context.unread !== true &&
+        d.context.replySource?.startsWith('message:') &&
+        thread !== undefined &&
+        askedIn !== undefined &&
+        placeOf(thread) === placeOf(askedIn.thread)
+      ) {
+        o.drafts().withdraw(t, d);
+        putNotice(t, {
+          code: 'draft_not_sent',
+          threadId: d.threadId,
+          text: 'You already replied in this conversation, so I withdrew the draft.',
+        });
+        return;
+      }
       o.drafts().save(t, { ...d, context: { ...without(d.context, 'toGo', 'canSend', 'copies'), ...why } });
       if (d.rev >= rev) tellNotAfterAll(t, d, why.notSent);
     });
@@ -389,7 +413,9 @@ export function sendIfAllowedBy(o: SendIfParts): {
       if (d.rev !== by.rev) return MOVED;
       // Whoever asked who writes can have the owner's answer since, and what could not be read may be there now: it is looked at.
       const kept = keptFor({ ...d, context: without(d.context, 'asksWho', 'unread') });
-      if (kept !== null) return { came: not(kept.code, kept.why) };
+      // A view of the card can have raised a warning before the scheduled look. Read the thread again on release.
+      const checkAgain = run === null && (kept?.why === 'you_replied' || kept?.why === 'thread_moved');
+      if (kept !== null && !checkAgain) return { came: not(kept.code, kept.why) };
       return { noted: note(r, draftId), text: o.drafts().textOf(r, d) };
     });
     if ('came' in first) return first;
@@ -418,7 +444,26 @@ export function sendIfAllowedBy(o: SendIfParts): {
         : { came: not('needs_approval', 'who gets it has changed, so the owner has to see it first') };
     }
     const { decision, action } = j;
-    if (decision.answer !== 'allow') return heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
+    if (decision.answer !== 'allow') {
+      const held = heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
+      if (
+        run === null &&
+        decision.answer === 'ask' &&
+        decision.rules.some((r) => r.ruleId === 'grant.limit')
+      ) {
+        const limit = o.store().readTx((r) => grantLimit(r, { target: action.target }, clock.now()));
+        if (limit?.limit === 'sends_to_one_an_hour') {
+          tell(
+            draftId,
+            by.rev,
+            { notSent: 'This message is waiting for the hourly sending limit to clear.' },
+            true,
+          );
+          return { ...held, isBehind: true };
+        }
+      }
+      return held;
+    }
     const frozen = await o.effects().freeze(action);
     if (by.signal.aborted) return STOPPED;
 
