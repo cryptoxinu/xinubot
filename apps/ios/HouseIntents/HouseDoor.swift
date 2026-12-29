@@ -3,7 +3,7 @@ import XinuShared
 
 /// What a widget, a control, Siri or a shortcut asks of the house. Unlocking, opening and heating are not among it, so no
 /// shortcut can hold one of them.
-enum HouseAsk: Sendable, Equatable {
+enum HouseWish: Sendable, Equatable {
   case power(String, on: Bool)
   case lock(String)
   case scene(String)
@@ -29,15 +29,15 @@ struct HouseSaid: Sendable, Equatable {
 @MainActor
 final class HouseDoor {
   let read: @MainActor () async -> ShownHouse?
-  let act: @MainActor (HouseAsk) async -> HouseSaid
+  let act: @MainActor (HouseWish) async -> HouseSaid
   /// Shows the page of what was asked for, once the app is in front.
-  let open: @MainActor (HouseAsk) -> Void
+  let open: @MainActor (HouseWish) -> Void
 
   init(
     read: @escaping @MainActor () async -> ShownHouse?,
-    act: @escaping @MainActor (HouseAsk) async -> HouseSaid = { _ in
+    act: @escaping @MainActor (HouseWish) async -> HouseSaid = { _ in
       HouseSaid(end: .failed, words: "Open Xinu Bot to do this.")
-    }, open: @escaping @MainActor (HouseAsk) -> Void = { _ in }
+    }, open: @escaping @MainActor (HouseWish) -> Void = { _ in }
   ) {
     (self.read, self.act, self.open) = (read, act, open)
   }
