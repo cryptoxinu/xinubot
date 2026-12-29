@@ -48,8 +48,12 @@ final class HandClock: Clock {
     let id = UUID()
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { go in
-        state.withLock { $0.waits.append(Wait(id: id, until: deadline.at, go: go)) }
-        if Task.isCancelled { cancel(id) }
+        let due = state.withLock { state in
+          guard deadline.at > state.at else { return true }
+          state.waits.append(Wait(id: id, until: deadline.at, go: go))
+          return false
+        }
+        if due { go.resume() } else if Task.isCancelled { cancel(id) }
       }
     } onCancel: {
       cancel(id)
@@ -107,7 +111,11 @@ final class FakeField: TurnSink {
 
   var isUntouched: Bool { wasEmpty && edits == editsBefore }
   func begin() { (wasEmpty, editsBefore) = (text.isEmpty, edits) }
-  func keep(_ words: String) { kept = words }
+  var onKeep: (() -> Void)?
+  func keep(_ words: String) {
+    kept = words
+    onKeep?()
+  }
   func drop() { kept = "" }
   func write(_ words: String) {
     text = text.isEmpty ? words : text + " " + words

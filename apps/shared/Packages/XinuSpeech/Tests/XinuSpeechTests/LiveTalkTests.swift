@@ -326,6 +326,16 @@ struct LiveBench {
     #expect(bench.field.sent.count == 1 && bench.field.written.isEmpty)
   }
 
+  @Test func thePauseStartsAtTheLastWordEvenWhenKeepingItTakesTime() async throws {
+    let bench = try await LiveBench()
+    defer { bench.end() }
+    try await bench.listens()
+    // Saving the words occupies the main actor until the pause is already over.
+    bench.field.onKeep = { [clock = bench.clock] in clock.pass(LiveTalk.pause) }
+    bench.hears("Book a seat.")
+    try await eventually("another pause was needed") { bench.field.sent == ["Book a seat."] }
+  }
+
   @Test func withoutAConnectionItSaysSoAndKeepsWhatIsSaid() async throws {
     let bench = try await LiveBench()
     defer { bench.end() }
@@ -338,6 +348,7 @@ struct LiveBench {
     }
     try await eventually("it does not listen") { bench.live.state != .speaking(messageId: "own") }
     try await bench.asks("Book a seat.")
+    #expect(bench.field.sent == ["Book a seat."])
     #expect(bench.live.note == .noConnection)
     bench.live.link(isLive: true)
     #expect(bench.live.note == nil && bench.live.isOn)

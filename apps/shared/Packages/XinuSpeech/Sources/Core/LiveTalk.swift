@@ -823,9 +823,10 @@ public final class LiveTalk {
   private func after(_ time: Duration, _ act: @escaping @MainActor (LiveTalk) -> Void) -> Task<
     Void, Never
   > {
-    let (session, clock) = (session, clock)
+    let session = session
+    let wait = clock.waitFromNow(time)
     return Task { [weak self] in
-      guard (try? await clock.sleep(for: time)) != nil, !Task.isCancelled, let self,
+      guard (try? await wait()) != nil, !Task.isCancelled, let self,
         session == self.session
       else { return }
       act(self)
@@ -854,6 +855,12 @@ public struct LiveLines: Sendable {
 }
 
 extension Clock where Duration == Swift.Duration {
+  /// Count from the event itself, even when the task first runs after its deadline.
+  fileprivate func waitFromNow(_ time: Swift.Duration) -> @Sendable () async throws -> Void {
+    let deadline = now.advanced(by: time)
+    return { try await self.sleep(until: deadline, tolerance: nil) }
+  }
+
   /// How long it is since now.
   fileprivate func stamp() -> () -> Swift.Duration {
     let from = now
