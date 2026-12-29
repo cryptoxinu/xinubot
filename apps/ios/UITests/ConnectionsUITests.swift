@@ -12,6 +12,8 @@ final class ConnectionsUITests: DemoCase {
     start(
       "scene.\(scene)",
       ["XINU_FACTS": "0", "XINU_DARK": look == "dark" ? "1" : "0"].merging(more) { $1 })
+    // The rows come after the page. A swipe before that goes over a page without them.
+    if more["XINU_OPEN"] == "connections" { see("connections.search") }
   }
 
   /// What the owner needs to connect one more account: the service, the space, and the page of the service.
@@ -27,12 +29,6 @@ final class ConnectionsUITests: DemoCase {
     shot("connected")
     tap("connection.done")
     isGone("connection.sheet")
-  }
-
-  /// A list may begin below the edge of the screen.
-  private func reach(_ id: String) {
-    for _ in 0..<12 where !(element(id).exists && element(id).isHittable) { app.swipeUp() }
-    tap(id)
   }
 
   func testConnectsInTwoTapsLight() { connects() }
@@ -57,7 +53,7 @@ final class ConnectionsUITests: DemoCase {
     app.buttons["Closed"].tap()
     comesToRest("conversations.sign")
     shot("conversations-changed")
-    tap("conversations.sign")
+    reach("conversations.sign")
     isGone("connection.sheet")
   }
   func testChoosesConversationsLight() { choosesConversations() }

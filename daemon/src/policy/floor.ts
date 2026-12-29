@@ -4,7 +4,8 @@ import type { Case } from './case.ts';
 import { isFirstContact } from './correspondents.ts';
 import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
 import type { AccessAnswer } from './kinds.ts';
-import { floorRules } from './registries.ts';
+import { speaksOfItself } from './own-voice.ts';
+import { floorRules, nameOfOwner } from './registries.ts';
 import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
 import type { Risk } from './types.ts';
@@ -50,6 +51,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
   for (const risk of a.risks) if (!ELSEWHERE.has(risk)) add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
+  if (c.external && speaksOfItself(a, nameOfOwner(t)) !== null) add('speaks_of_itself');
   // One move of up to 20 goes unasked with full access, so a hundred small ones a day are the most (R-163).
   if (access?.goes === 'own') {
     // A tool that does not say how much it moves to the Trash could mean everything.

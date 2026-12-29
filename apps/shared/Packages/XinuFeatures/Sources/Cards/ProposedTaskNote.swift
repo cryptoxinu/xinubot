@@ -94,7 +94,7 @@ enum ProposedTaskWords {
       all.append(
         Note(
           symbol: "exclamationmark.triangle",
-          text: Text("Not only the bot's own words. From elsewhere: \(places)"), id: "from"))
+          text: Text("Some of these words come from \(places), not from the bot"), id: "from"))
     }
     if task.sharedBy == .all {
       all.append(
@@ -113,7 +113,7 @@ enum ProposedTaskWords {
         Note(
           symbol: "terminal",
           text: Text(
-            "It brings a program, \(Text(MarkedText.attributed(name)).exactly()). \(Text(trial(program)))"
+            "It comes with a small program, \(Text(MarkedText.attributed(name)).exactly()), \(Text(trial(program)))"
           ), id: "program"))
     }
     if task.isCut == true {
@@ -127,11 +127,11 @@ enum ProposedTaskWords {
     switch program.trial {
     case .ended:
       program.exitCode == 0
-        ? "It ran through in a trial" : "It ended with an error in a trial"
-    case .stopped: "It took too long in a trial and was stopped"
-    case .noSandbox: "It could not be tried on your Mac"
-    case .notRunnable: "It cannot be run"
-    case .unknown: "It was not tried"
+        ? "which worked in a trial" : "which ended with an error in a trial"
+    case .stopped: "which took too long in a trial and was stopped"
+    case .noSandbox: "which could not be tried on your Mac"
+    case .notRunnable: "which cannot be run"
+    case .unknown: "which was not tried"
     }
   }
 }

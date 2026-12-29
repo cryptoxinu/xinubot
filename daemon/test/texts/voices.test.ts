@@ -93,12 +93,13 @@ test('texts.excerpt: what was said is from outside, each line has its writer, an
 test('texts.waiting: what they wrote last and nobody answered, in each of their chats, with who gets an answer there', async (t) => {
   const x = await textParts(t);
   const { texts, clock } = x;
-  const threads = textThreads(parts(x)) as unknown as {
-    excerpt: (ref: ThreadRef, most: number) => Promise<{ unanswered: string[] }>;
-    waiting: (a: Account, to: string[]) => Promise<{ text: string; thread: ThreadRef; from?: string }[]>;
-  };
+  const threads = textThreads(parts(x));
   const waits = async (...to: string[]) =>
-    (await threads.waiting(at(x), to)).map((w) => [w.text, w.thread['chat'], w.from ?? null]);
+    ((await threads.waiting?.(at(x), to)) ?? assert.fail()).map((w) => [
+      w.text,
+      w.thread['chat'],
+      w.from ?? null,
+    ]);
   const then = async (...a: Parameters<typeof texts.says>) => {
     await clock.advance(1000);
     return texts.says(...a);

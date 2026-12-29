@@ -65,8 +65,9 @@ final class LinkUITests: DemoCase {
     picture("light-only-ours")
     tap("link.automatic")
     // Here nothing leads to the Mac, and the page says so.
-    see("link.problem")
+    comesToRest("link.problem")
     see("link.action")
+    XCTAssertTrue(element("link.sheet").exists, "the page went with the first try to connect")
   }
 
   /// Without a live link nothing can be signed, and the card says why.

@@ -3,7 +3,7 @@ import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import type { SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { SampleSource, TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type { SampleBatch } from '../../voices/samples.ts';
 import type {
   Account as VoiceAccount,
@@ -71,13 +71,11 @@ export const textThreads = ({ clock, store, texts, mask }: VoiceParts): ThreadSo
       },
       newest: { id: newest.id, own: isOwn(newest), at: newest.at, text: wordsOf(newest, mask) },
       newestIncomingId: all.findLast((m) => !isOwn(m))?.id ?? null,
-      ...{ unanswered: unanswered(all, isOwn).map((m) => wordsOf(m, mask)) },
+      unanswered: unanswered(all, isOwn).map((m) => wordsOf(m, mask)),
     };
   },
-  ...{
-    waiting: (account: VoiceAccount, to: string[]): Promise<WaitingText[]> =>
-      waitingFrom({ texts, mask }, texts.row(account.id), to, clock.now() - LATELY_MS),
-  },
+  waiting: (account: VoiceAccount, to: string[]): Promise<Waiting[]> =>
+    waitingFrom({ texts, mask }, texts.row(account.id), to, clock.now() - LATELY_MS),
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
     const a = texts.row(account.id);
     const chat = await ownChatWith(texts, a, to, thread);
@@ -91,22 +89,17 @@ export const textThreads = ({ clock, store, texts, mask }: VoiceParts): ThreadSo
   },
 });
 
-interface WaitingText {
-  text: string;
-  thread: ThreadRef;
-  /** Who wrote it, unless the chat has exactly the people who were asked about: then an answer goes to the chat. */
-  from?: string;
-}
 /**
  * What these people wrote lately and the owner has not answered, the newest last: in a chat with one of them, and in every
- * group that they are in. The chats of one person, one for each service, are one talk.
+ * group that they are in. The chats of one person, one for each service, are one talk. `from` is left out where the chat has
+ * exactly these people: an answer goes to the chat there, and else to that one alone.
  */
 async function waitingFrom(
   { texts, mask }: Pick<VoiceParts, 'texts' | 'mask'>,
   a: Account,
   to: readonly string[],
   since: number,
-): Promise<WaitingText[]> {
+): Promise<Waiting[]> {
   const wanted = people(to);
   const talks = new Map<string, TextChat[]>();
   for (const c of await texts.chats(a)) {

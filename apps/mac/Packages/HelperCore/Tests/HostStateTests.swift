@@ -64,7 +64,8 @@ private let laptop = """
     #expect(
       SystemPower.state(of: [battery])
         == HostPowerState(
-          onMains: .value(false), hasBattery: .value(true), percent: .value(50), minutesLeft: 90))
+          onMains: .value(false), hasBattery: .value(true), percent: .value(50), source: .battery,
+          minutesLeft: 90))
     var plugged = battery
     plugged.onMains = true
     #expect(SystemPower.state(of: [plugged]).onMains == .value(true))
@@ -75,12 +76,32 @@ private let laptop = """
     #expect(
       SystemPower.state(of: [])
         == HostPowerState(onMains: .value(true), hasBattery: .value(false), percent: .null))
-    // The box beside a Mac is not its own battery: nothing sleeps because a lid is closed.
+    // The box beside a Mac is not its own battery: nothing sleeps because a lid is closed. Its level counts all the same.
     var box = battery
     box.isInternal = false
     #expect(
       SystemPower.state(of: [box])
-        == HostPowerState(onMains: .value(false), hasBattery: .value(false), percent: .null))
+        == HostPowerState(
+          onMains: .value(false), hasBattery: .value(false), percent: .value(50), source: .ups,
+          minutesLeft: 90))
+    box.onMains = true
+    #expect(
+      SystemPower.state(of: [box])
+        == HostPowerState(
+          onMains: .value(true), hasBattery: .value(false), percent: .value(50), source: .ups))
+  }
+
+  @Test func theBatteryInsideGoesBeforeABoxAndOfTwoBoxesTheEmptierCounts() {
+    var box = battery
+    (box.isInternal, box.level) = (false, 8)
+    let both = SystemPower.state(of: [box, battery])
+    #expect(both.source == .battery && both.percent == .value(50))
+    var other = box
+    other.level = 4
+    #expect(SystemPower.state(of: [box, other]).percent == .value(5))
+    other.level = nil
+    let unread = SystemPower.state(of: [box, other])
+    #expect(unread.source == .ups && unread.percent == .null)
   }
 
   @Test func whatMacOSDidNotSayIsNull() {
@@ -88,7 +109,8 @@ private let laptop = """
     (silent.onMains, silent.most) = (nil, 0)
     #expect(
       SystemPower.state(of: [silent])
-        == HostPowerState(onMains: .null, hasBattery: .value(true), percent: .null))
+        == HostPowerState(
+          onMains: .null, hasBattery: .value(true), percent: .null, source: .battery))
   }
 
   /// It is never taken for a Mac without a battery.

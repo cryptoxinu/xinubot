@@ -55,8 +55,8 @@ public enum MakingStep: String, CaseIterable, Codable, Sendable {
 public enum MakingFault: String, Error, CaseIterable, Codable, Sendable {
   /// Apple named no image, or none that this Mac can run.
   case noImage = "no_image"
-  /// It is newer than the macOS of this Mac.
-  case newer
+  /// Apple's framework does not run it on this Mac.
+  case refused
   case download
   case install
   case start
