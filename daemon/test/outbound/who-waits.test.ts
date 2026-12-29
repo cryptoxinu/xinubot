@@ -219,7 +219,8 @@ test('who.waits: the question says that a message waits for as long as one does'
   // What the owner has changed is theirs to send.
   await x.tap(second, { action: 'edit', rev: x.now(second).rev, text: 'The plan comes on Monday.' });
   assert.doesNotMatch(only(x).body.prompt, WAITS);
-  await x.mail({ ...IF_ALLOWED, brief: 'the plan has one more page' });
+  x.writes('On Tuesday we can look at the budget together, if that suits you.');
+  await x.mail({ ...IF_ALLOWED, brief: 'the budget on Tuesday' });
   assert.match(only(x).body.prompt, WAITS);
   assert.equal(only(x).id, card.id, 'the same question all along');
 });
