@@ -23,6 +23,7 @@ const CHANNELS = [
   'tasks',
   'text',
   'tool-result',
+  'x',
 ];
 
 test('corpus.shape', () => {

@@ -25,6 +25,7 @@ const WHY: Readonly<Record<string, string>> = {
   needs_approval: 'Something has changed since, so look at it before you send it.',
   run_ended: 'Xinu Bot was stopped before it could go.',
   lookup: 'Xinu Bot has looked it up: it was not delivered.',
+  series: 'It is a series of posts, and one Send from you lets all of it go.',
 };
 const STAYED_LOCKED = 'The Mac stayed locked for too long. Unlock it and send again.';
 /** It waited for the Mac until its approval was over. */

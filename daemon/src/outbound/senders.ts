@@ -1,4 +1,4 @@
-import type { CanSend, ErrorCode, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
+import type { CanSend, ErrorCode, JsonObject, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Action, Unsure } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -7,6 +7,20 @@ import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import type { Draft } from '../voices/types.ts';
 
+/** The step for which something is asked of a service. */
+export interface ByRun {
+  runId: string;
+  stepId: string;
+}
+/** One message as it is told from every other one. */
+export interface Outgoing {
+  account: string;
+  target: SendTarget;
+  intentId: string;
+  textDigest: string;
+  /** The action itself, once there is one. */
+  actionId: string | null;
+}
 /** What a channel does with a message that may go. A connector registers one for its kind of account, in `wire`. */
 export interface Sender {
   /**
@@ -22,15 +36,39 @@ export interface Sender {
   readBack?(a: Action): Promise<Receipt | Unsure | 'not_delivered' | null>;
   /** Throws when the owner has switched off since that it leaves. Read in the transaction that lets it go. */
   mayLeave?(r: Reader, a: Pick<Action, 'account'>): void;
-  /** Without it a message can always be sent there. `text`: with its signature block, where it is known already. */
-  canSend?(target: SendTarget, text?: Uint8Array): Promise<CanSend>;
   /**
-   * What an approved message still waits for, and then goes by itself. It is no refusal: the owner signs, and the card says
-   * what it waits for.
+   * Throws while something like it is on its way or may stand there, and while nothing may go out there at all. Read where
+   * it is prepared, and again in the transaction that lets it go. No yes of the owner reaches past it.
    */
+  mayGo?(r: Reader, m: Outgoing): void;
+  /** Proof by our own record that nothing of this very action has left. */
+  leftNothing?(a: Action): Promise<boolean>;
+  /** Why the service did not take it, for the card of the draft that is open again. */
+  whyNot?(
+    r: Reader,
+    a: Action,
+  ): {
+    words: string;
+    canSend?: CanSend;
+    /** A new version of the post that this answers needs a new review. */
+    changed?: { target: SendTarget; shown: JsonObject };
+  } | null;
+  /** One draft of this channel can be several messages, parted by a line of dashes. */
+  series?: {
+    /** The target of each that is not the first, without which one it follows. Null: this one is never several. */
+    next(target: SendTarget): SendTarget | null;
+    /** Where those that are left go on. `stand`: the actions before them that are done, in order. */
+    goesOn(r: Reader, target: SendTarget, stand: readonly string[]): SendTarget;
+  };
+  /**
+   * Without it a message can always be sent there. `text`: with its signature block, where it is known already. `by`: for
+   * whose work a service that costs money is asked.
+   */
+  canSend?(target: SendTarget, text?: Uint8Array, by?: ByRun): Promise<CanSend>;
+  /** The owner may sign now. The card shows what must happen before delivery can start. */
   waitsFor?(target: SendTarget): Promise<'host_locked' | null>;
   /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */
-  liveTarget?(target: SendTarget): Promise<SendTarget>;
+  liveTarget?(target: SendTarget, by?: ByRun): Promise<SendTarget>;
 }
 
 const senders = new Registry<AccountKind, Sender>('sender');
@@ -38,9 +76,8 @@ export const registerSender = (kind: AccountKind, s: Sender): void => senders.ad
 /** For `effect.ts` alone, which holds the only call of `send`. */
 export const senderOf = (kind: AccountKind): Sender | null => senders.get(kind) ?? null;
 /** What may be asked of a channel before anything is allowed. */
-export const waysOf = (
-  kind: AccountKind,
-): Pick<Sender, 'canSend' | 'waitsFor' | 'liveTarget' | 'mayLeave'> | null => senders.get(kind) ?? null;
+export const waysOf = (kind: AccountKind): Omit<Sender, 'send' | 'readBack'> | null =>
+  senders.get(kind) ?? null;
 
 const held = new WeakMap<Action, Uint8Array>();
 /** The bytes that were approved, checked against the digest by the engine just before. */
