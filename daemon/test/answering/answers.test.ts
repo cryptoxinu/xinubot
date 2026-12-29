@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
+import { answeredUnder, keepAnswered } from '../../src/voices/answering.ts';
 import { finds, says, uses } from '../kept/talk.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
@@ -9,7 +10,8 @@ import { mayConnect } from '../support/mail-daemon.ts';
 import { WROTE } from '../support/mail-desk.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { AIM, DANA, KIM, MINUTE, type Talk, talk } from './support/talk.ts';
 
 const NEXT = 'The plan comes tomorrow, and I will send it to you then.';
@@ -236,32 +238,45 @@ test('answers.again: work that came to nothing is tried again, and not for a mes
   assert.equal((await x.over(2)).length, 2);
 });
 
+/** The next daemon on the same data, while the mailbox has gone on without it. */
+const again = (t: TestContext, { d, web }: Talk, turns: (seen: Seen) => Turn): Promise<WholeDaemon> =>
+  wholeDaemon(t, turns, {
+    ...{ root: d.root, web, secrets: Object.fromEntries(d.mac.secrets), rules: mayConnect },
+    ...{ spaces: ['personal', 'work'], clockOff: 5 * MINUTE, answers: true },
+  });
+
 test('answers.restart: it goes on after the daemon was away, and what came meanwhile has its answer', async (t) => {
   const x = await talk(t);
   await begun(x);
-  const { d, web } = x;
-  await d.stop();
+  await x.d.stop();
   x.mails.box(samAtWork).put({
     ...{ id: 'm-2', thread: 't-1', at: Date.now() + MINUTE, subject: 'Re: The key', text: 'And the plan?' },
     headers: proofLines('google', 'firm.example'),
   });
   let isWritten = false;
-  const next = await wholeDaemon(
-    t,
-    (seen) => {
-      if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: NEXT, missing: [] }));
-      if (isWritten) return says('Done.');
-      isWritten = true;
-      return uses('draft_message', {
-        ...{ op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', intent: 'send_if_allowed' },
-        recipients: [{ handle: DANA }],
-      });
-    },
-    {
-      ...{ root: d.root, web, secrets: Object.fromEntries(d.mac.secrets), rules: mayConnect },
-      ...{ spaces: ['personal', 'work'], clockOff: 5 * MINUTE, answers: true },
-    },
-  );
+  const next = await again(t, x, (seen) => {
+    if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: NEXT, missing: [] }));
+    if (isWritten) return says('Done.');
+    isWritten = true;
+    return uses('draft_message', {
+      ...{ op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', intent: 'send_if_allowed' },
+      recipients: [{ handle: DANA }],
+    });
+  });
   await until('it is answered', () => x.mails.taken.length === 2);
   assert.ok(x.mails.taken[1]?.text.includes(NEXT), next.lines.slice(-8).join(''));
+});
+
+test('answers.cut_off: a daemon that ended after "it is done" and before the end of the right ends it at its next start', async (t) => {
+  const x = await talk(t);
+  const { mandateId } = await begun(x);
+  x.d.store.tx((tx) => {
+    const now = answeredUnder(tx, mandateId) ?? assert.fail('it is kept nowhere');
+    keepAnswered(tx, mandateId, { ...now, done: true }, x.d.host.clock.now());
+  });
+  await x.d.stop();
+  const next = await again(t, x, () => says('Done.'));
+  const state = (): unknown => next.rows('SELECT state FROM mandates')[0]?.['state'];
+  await until('its right has ended', () => state() !== 'active');
+  assert.deepEqual(next.rows("SELECT key FROM meta WHERE key GLOB 'answering:*'"), []);
 });

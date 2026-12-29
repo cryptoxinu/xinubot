@@ -10650,5 +10650,5 @@ with it and ends with it. There is no second kind of permission, no list of its 
    floors stay: each answer in Telegram and the first post of a bot in a conversation of Slack take a tap.
 
 *Tests:* `answers.whole`, `answers.home`, `answers.newcomer`, `answers.figure`, `answers.asks`, `answers.who_writes`,
-`answers.done`, `answers.stop`, `answers.again`, `answers.restart`, `answers.off`, `answers.switch`,
-`reply_grant.free_busy`.
+`answers.done`, `answers.stop`, `answers.again`, `answers.restart`, `answers.cut_off`, `answers.off`,
+`answers.switch`, `reply_grant.free_busy`.
