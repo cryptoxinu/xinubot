@@ -573,6 +573,20 @@ export class Imap implements MailBackend {
       s.end();
     }
   }
+  /** No retry after a lost answer. Prefer SPECIAL-USE, never guess between two folders. */
+  async fileDraft(c: Credentials, raw: Buffer, check: () => void): Promise<boolean> {
+    const s = await this.#open(c, enteredIn(c));
+    try {
+      const boxes = placed(await s.boxes()).filter((b) => b.role === 'drafts');
+      const [box] = boxes;
+      if (!box || boxes.length !== 1) return false;
+      check();
+      await s.addDraft(box.raw, raw);
+      return true;
+    } finally {
+      s.end();
+    }
+  }
   newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
     return this.#at(c, async (s, boxes) => {
       const all: Head[] = [];

@@ -39,6 +39,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   'apple-notes': "Your notes in Apple's Notes",
   'calendar-contacts': 'Your calendar and contacts',
   'github-notices': 'News from GitHub',
+  'more-connections': 'Apps and notices',
   slack: 'Your Slack',
   lookups: 'Weather and places',
   memory: 'What your bots remember',

@@ -182,6 +182,9 @@ export class Session {
     });
     return out;
   }
+  async addDraft(raw: string, mail: Buffer): Promise<void> {
+    await this.#say('APPEND', [{ text: raw }, '(\\Draft \\Seen)', { bytes: mail }]);
+  }
   /** Adds a mail to the mailbox of what was sent, marked as read. */
   async addSent(raw: string, mail: Buffer): Promise<void> {
     await this.#say('APPEND', [{ text: raw }, '(\\Seen)', { bytes: mail }]);
