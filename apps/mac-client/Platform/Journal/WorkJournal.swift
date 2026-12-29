@@ -98,7 +98,11 @@ struct WorkDay: Codable, Equatable {
     day.entries = []
     save()
   }
-  func current() { day.today(Date()) }
+  func current() {
+    let before = day.entries.count
+    day.today(Date())
+    if day.entries.count != before { save() }
+  }
 
   private func unwatch() {
     if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }

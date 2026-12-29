@@ -37,7 +37,13 @@ public struct KitPage: View {
     let isSimple = model.view.simple == true && Compose(model).hasRest
     let compose = Compose(model, isShort: isSimple && !showsRest)
     KitContent(compose: compose) {
-      WithRest(isThere: isSimple, isOpen: $showsRest) { parts(compose) }
+      VStack(alignment: .leading, spacing: gap) {
+        if let free = model.view.free {
+          PageCanvas(page: free, model: model, bot: bot, act: act).id(free.digest)
+        }
+        if let sketch = model.view.sketch { Sketch(items: sketch, model: model) }
+        WithRest(isThere: isSimple, isOpen: $showsRest) { parts(compose) }
+      }
     }
     .environment(\.kitForm, .page)
     .kitScreen(model, bot: bot, act: act)

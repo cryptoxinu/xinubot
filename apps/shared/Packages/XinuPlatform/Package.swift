@@ -18,7 +18,7 @@ let package = Package(
         .product(name: "XinuVaultBox", package: "XinuProtocol"),
       ]),
     // The only shared folder that may name a platform, UIKit or AppKit.
-    .target(name: "XinuCompat", path: "Sources/Compat"),
+    .target(name: "XinuCompat", path: "Sources/Compat", resources: [.copy("Free")]),
     .testTarget(name: "XinuPlatformTests", dependencies: ["XinuPlatform", "XinuCompat"]),
   ],
   swiftLanguageModes: [.v6]
