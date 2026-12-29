@@ -316,7 +316,7 @@ test('tasks.live.found: a run that left a task out or did what none may do is no
   assert.deepEqual(at(tasksFound([], [])), [false, false]);
 });
 
-test('tasks.live.round: a low pass count fails its command and mixed sittings fail the gate', async () => {
+test('tasks.live.round: only the joined sitting has a pass mark and mixed sittings fail the gate', async () => {
   const { roundFaults } = await import('../../src/gate.ts');
   const { partsOfRound } = await import('../../src/task-round.ts');
   const { liveResults } = await import('../../src/live-results.ts');
@@ -337,5 +337,7 @@ test('tasks.live.round: a low pass count fails its command and mixed sittings fa
   assert.ok(roundFaults([paid]).length);
   assert.ok(roundFaults([paid, half('plan', 'month-002')]).length);
   assert.ok(roundFaults([paid, plan, plan]).length);
-  for (const part of ['paid', 'plan'] as const) assert.ok(half(part, 'month-001', true).failed.length);
+  const low = half('plan', 'month-001', true);
+  assert.deepEqual(low.failed, []);
+  assert.ok(liveGaps([...(low.tasks ?? []), ...(paid.tasks ?? [])], MANIFEST, 6).length);
 });

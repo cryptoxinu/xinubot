@@ -1,4 +1,5 @@
 name: live
+run-name: ${{ inputs.suite == 'tasks' && format('tasks {0}', inputs.task_round_id) || inputs.suite }}
 
 on:
   workflow_dispatch:
@@ -241,6 +242,9 @@ jobs:
           if-no-files-found: error
 
   tasks:
+    permissions:
+      actions: read
+      contents: read
     if: inputs.suite == 'tasks'
     needs: sentinel
     environment: live
@@ -252,14 +256,38 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Collect earlier signed charges for the sitting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND: ${{ inputs.task_round_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/live.yml/runs?per_page=100" \
+            --jq '.workflow_runs[] | [.run_number,.id,.display_title] | @tsv' | sort -n > "$RUNNER_TEMP/history.tsv"
+          while IFS=$'\t' read -r number run title; do
+            if [[ "$title" == "tasks $ROUND" && "$run" != "$GITHUB_RUN_ID" ]]; then
+              test "$number" -lt "$GITHUB_RUN_NUMBER"
+              gh run download "$run" -n task-ledger -D "$RUNNER_TEMP/previous/$run"
+            fi
+          done < "$RUNNER_TEMP/history.tsv"
       # Only this step has the key. It ends before the job does, so that what it has found is still kept.
       - timeout-minutes: 50
         env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+          XINU_TASK_APPROVAL: ${{ secrets.XINU_TASK_APPROVAL }}
           XINU_TASK_ROUND_ID: ${{ inputs.task_round_id }}
           XINU_TASK_ROUND: ${{ inputs.task_round }}
         run: node evals/live/tasks/tasks.live.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: task-ledger
+          path: ${{ runner.temp }}/ledger.json
+          retention-days: 90
+          if-no-files-found: error
       # Ids and numbers, for `pnpm evals:gate --live <folder>`.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

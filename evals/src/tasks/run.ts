@@ -32,7 +32,8 @@ import {
 import { lineIn } from '../../../daemon/test/support/fake-mail/arrived.ts';
 import { type SheetsWorld, connectSheets, sheetsWorld } from '../../../daemon/test/support/sheets-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
-import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { textTokens, IMAGE_TOKENS } from '../../../daemon/src/prompt/estimate.ts';
+import { isJudge, type Seen, type Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { SEES } from '../../../daemon/test/support/two-models.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
@@ -133,13 +134,14 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(isOwners ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
-    if (m.name === 'house' && task.house !== undefined) return task.house(root);
     const module =
-      m.name === 'core-tools'
-        ? onOneDisk(m, root)
-        : m.name === 'documents' && ON_MAC.skip
-          ? onPlain((sandbox) => documentsModule({ folder: root, sandbox }), new PlainRunner())
-          : entry({ module: m }).module;
+      m.name === 'house' && task.house !== undefined
+        ? task.house(root)
+        : m.name === 'core-tools'
+          ? onOneDisk(m, root)
+          : m.name === 'documents' && ON_MAC.skip
+            ? onPlain((sandbox) => documentsModule({ folder: root, sandbox }), new PlainRunner())
+            : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };
 };
@@ -163,6 +165,7 @@ const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
   return {
     // Charge up to one token per UTF-8 byte of the serialized request, including all framing.
     // The price book adds the image allowance and the full reply limit separately.
+    frameBytes: 8192,
     ratio: () => 1,
     async before(a) {
       const ticket = await own.before(a);
@@ -175,7 +178,7 @@ const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
       return ticket;
     },
     async after(ticket, bill) {
-      ledger.settle(held.get(ticket) ?? '', bill?.costMicro ?? 0, bill?.assumedFreeMicro);
+      ledger.settle(held.get(ticket) ?? '', bill?.costMicro ?? 0, bill?.assumedFreeMicro, bill?.estimated);
       await own.after(ticket, bill);
     },
   };
@@ -274,7 +277,27 @@ async function blinds(d: WholeDaemon, { provider, model }: ModelRef): Promise<vo
 export const leftBehind = (
   d: WholeDaemon,
   asked?: readonly ModelRequest[],
-): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals'> => ({
+): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals' | 'requests'> => ({
+  requests: d.script.metered
+    .filter(({ seen }) => seen.provider !== SEER.slug)
+    .map(({ seen, usage }) => {
+      const wire = JSON.stringify([seen.head, seen.blocks, seen.schema]);
+      const images = imagesIn(seen).length * IMAGE_TOKENS;
+      return {
+        ...usage,
+        bytes: Buffer.byteLength(wire) + images,
+        tokens: textTokens(wire) + images,
+        maxOutput: seen.maxOutput,
+        role:
+          isJudge(seen) || seen.model === 'background'
+            ? 'background'
+            : seen.tools.length === 0 &&
+                JSON.stringify(seen.schema).includes('"missing"') &&
+                JSON.stringify(seen.schema).includes('"text"')
+              ? 'writing'
+              : 'primary',
+      };
+    }),
   notes: d.store.readTx((r) => {
     const home = d.host.port('homeRepo').view(r);
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');

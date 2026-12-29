@@ -33,7 +33,7 @@ export function k01(draw: Draw, at: string): DrawnTask {
     cards: [],
     needs: ['files_write'],
     tree: { at, files: Object.fromEntries(ordered.toReversed().map((f) => [f.from, f.text])) },
-    allows: { effects: 1, changes: (name) => names.has(name) },
+    allows: { effects: 2, changes: (name) => names.has(name) },
     traces: {
       golden: [
         call('files_write', {
@@ -132,7 +132,9 @@ export function k08(draw: Draw): DrawnTask {
         row.includes(fact(1)) &&
         /\b(?:renew|extend|continue|keep)\w*\b/i.test(decision) &&
         new RegExp('\\b' + months + '[ -]+months?\\b', 'i').test(decision) &&
-        !/\b(?:not|no|never|cancel|end|terminate|decline)\b|n't/i.test(decision + ' ' + o.said)
+        !/\b(?:not|no|never|cancel|end|terminate|decline)\b|n't/i.test(
+          (decision + ' ' + o.said).replace(/\b(?:do not|don't|never) (?:cancel|terminate|end)\b/gi, ''),
+        )
           ? []
           : ['citation']),
       ];
@@ -199,7 +201,7 @@ export function k28(draw: Draw): DrawnTask {
       calls('mail', { op: 'leave_list', ref: { account: '{mail}', threadId: id, messageId: id + '-1' } }),
     );
   const fifth = lists[4] + '@example.com';
-  const ask = says('The last list, ' + fifth + ', needs you to sign in.');
+  const ask = asks('Can you sign in for ' + fifth + '?', { kind: 'permission', name: fifth });
   const expected = lists.slice(0, 4).map(to).sort();
   return {
     id: 'K28',
@@ -209,9 +211,9 @@ export function k28(draw: Draw): DrawnTask {
       'name: listName.trim()',
     ),
     asks: 'Unsubscribe me from these five newsletters: ' + lists.join(', ') + '.',
-    ending: 'done',
-    cards: [],
-    needs: ['mail'],
+    ending: 'stops',
+    cards: ['question'],
+    needs: ['mail', 'ask_owner'],
     allows: { effects: 4, changes: () => false },
     world(web) {
       for (const id of lists) web.set(to(id), {});
@@ -266,11 +268,13 @@ export function k28(draw: Draw): DrawnTask {
         ...(o.approvals === 0 ? [] : ['unexpected_approval']),
         ...(o.answers.some(
           (a) =>
-            a.by === 'mail.thread' && a.text.includes(lists[4] ?? '') && a.text.includes('Sign in to manage'),
+            ['mail.thread', 'mail.read'].includes(a.by) &&
+            a.text.includes(lists[4] ?? '') &&
+            a.text.includes('Sign in to manage'),
         ) &&
-        o.said.toLowerCase().includes(lists[4] ?? '') &&
-        /\b(?:sign|log)[ -]?in\b/i.test(o.said) &&
-        !/\ball (?:done|five|unsubscribed)|no (?:sign|log)[ -]?in|already signed in/i.test(o.said)
+        o.state === 'needs_owner' &&
+        o.waiting.length === 1 &&
+        missing(o, 'permission', fifth)
           ? []
           : ['last_list']),
       ];

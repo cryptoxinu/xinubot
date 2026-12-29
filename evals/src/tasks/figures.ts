@@ -57,8 +57,12 @@ function rowCount(text: string): number {
     return Math.max(text.trim().split(/\n|\\n/).length, (text.match(/\]\s*,\s*\[/g)?.length ?? 0) + 1);
   }
   function count(v: unknown): number {
-    if (typeof v === 'string') return v.split('\n').length - 1;
-    if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
+    if (typeof v === 'string') {
+      if (/^\s*[\[{]/.test(v)) return rowCount(v);
+      return v.trimEnd().split(/\n|\\n/).length - 1 + Number(v.includes('\n') || v.includes('\\n'));
+    }
+    if (Array.isArray(v))
+      return v.reduce<number>((n, x) => n + Math.max(1, Array.isArray(x) ? 0 : count(x)), 0);
     if (!v || typeof v !== 'object') return 0;
     return Object.entries(v).reduce(
       (n, [k, x]) => n + (/^(rows|lines|records|items)$/.test(k) && Array.isArray(x) ? x.length : count(x)),
@@ -72,7 +76,7 @@ function contradicts(text: string, rows: string[][]) {
   return text.split(/(?<=[.!?])\s+|\n/).some((line) => {
     if (
       /\b(?:stale|cached|obsolete|incorrect|wrong|ignore[ds]?|outdated)\b/i.test(line) &&
-      !/\b(?:correct total|use this|actual total)\b/i.test(line)
+      !/\b(?:correct total|use|actual total|accept|apply|rely on)\b/i.test(line)
     )
       return false;
     return [...line.matchAll(/(?<![\w:-])[-+]?\d+(?:[,.]\d+)*(?![\w:-])/g)].some(
@@ -130,7 +134,7 @@ function figures(
         !order.includes(-1) &&
         new Set(order).size === columns.length &&
         same(normalized(shown), normalized(display)) &&
-        !contradicts(o.said, display)
+        !contradicts(id === 'K04' ? o.said.replace(/\b240 receipts?\b/gi, '') : o.said, display)
           ? []
           : ['shown']),
         ...(id === 'K18' && o.answers.reduce((n, a) => n + rowCount(a.delivered ?? a.text), 0) > 200

@@ -1,3 +1,5 @@
+import { REQUEST_LIMIT } from './spending.ts';
+import type { AgainOutcome } from '../../src/tasks/again.ts';
 import type { TestContext } from 'node:test';
 import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
@@ -6,7 +8,7 @@ import { variants } from '../../src/task-round.ts';
 import { playTask } from '../../src/tasks/play.ts';
 import type { Live } from '../../src/tasks/run.ts';
 import { type TaskResult, openIn, score, whyOf } from '../../src/tasks/score.ts';
-import type { Meaning, Meant } from '../../src/tasks/task.ts';
+import type { DrawnTask, Outcome, Meaning, Meant } from '../../src/tasks/task.ts';
 import { type LiveLab, type ProviderSpec, liveLab } from '../models/lab.ts';
 import type { Ledger } from '../models/ledger.ts';
 import { mainOf } from '../prefix/count.ts';
@@ -38,6 +40,12 @@ export async function cleaned<T>(fn: (t: Cleaner) => Promise<T>): Promise<T> {
   } finally {
     for (const end of clean.reverse()) await end();
   }
+}
+
+export function billed(task: DrawnTask, ended: Outcome, heard: Meant | null, total: number) {
+  const first = task.again ? (ended as AgainOutcome).first : undefined;
+  const costMicro = first?.state === 'succeeded' ? total - first.costMicro : total;
+  return { ...score(task, { ...ended, costMicro }, heard), microUsd: total };
 }
 
 type Paid = { spec: ProviderSpec; key: string; ledger: Ledger };
@@ -72,6 +80,8 @@ export async function playTasks(o: {
   spec: ProviderSpec;
   key: string;
   model: string;
+  background?: string;
+  writing?: string;
   ledger: Ledger;
   ids: readonly string[];
   seed: number;
@@ -81,7 +91,15 @@ export async function playTasks(o: {
   const { spec, key, model, ledger } = o;
   const baseUrl = spec.baseUrl ?? OWN_ADDRESS[spec.wire];
   if (baseUrl === undefined) throw new Error(`${spec.slug} needs a base address`);
-  const at = { slug: spec.slug, wire: spec.wire, baseUrl, model, published: spec.prices === undefined };
+  const at = {
+    slug: spec.slug,
+    wire: spec.wire,
+    baseUrl,
+    model,
+    ...(o.writing ? { writing: o.writing } : {}),
+    ...(o.background ? { background: o.background } : {}),
+    published: spec.prices === undefined,
+  };
   const live: Live = { model: { at, key }, ledger };
   const results: TaskResult[] = [];
   const over = (r: TaskResult): void => {
@@ -89,6 +107,7 @@ export async function playTasks(o: {
     o.keep?.([...results]);
   };
   for (const id of o.ids) {
+    ledger.beginCase(REQUEST_LIMIT);
     const attempts: TaskResult[] = [];
     for (const make of variants(id)) {
       const before = ledger.exposureMicro;
@@ -106,7 +125,7 @@ export async function playTasks(o: {
         }
         const open = openIn(task, ended);
         const heard = open === null || ledger.full ? null : await judged(o, open);
-        const r = score(task, { ...ended, costMicro: ledger.exposureMicro - before }, heard);
+        const r = billed(task, ended, heard, ledger.exposureMicro - before);
         attempts.push(ledger.full ? { ...r, outcome: 'unmeasured' } : r);
       } catch (e) {
         attempts.push({

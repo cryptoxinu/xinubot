@@ -50,8 +50,7 @@ test('month.sim: one card on a quiet day and results continue with the app close
   );
   assert.equal(lab.runs().length, 0);
   if (!existsSync(new URL('../../../daemon/src/scheduler/goes-on.ts', import.meta.url))) {
-    t.skip('WAITING for wave28/works-on: R-707 requires all six reports even with the app closed');
-    return;
+    assert.fail('NOT COMPLETE for wave28/works-on: R-707 requires all six reports even with the app closed');
   }
   lab.scripts.answer = () => ({ result: 'report', text: 'The daily count is ready.' });
   await lab.make(automation({ slug: 'reports', trigger: every('0 11 * * *') }));

@@ -18,7 +18,7 @@ import { OWNER_ORDERS, RISK_ORDERS } from '../told/owner.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
 import { type Part, partsOfRound, split } from './task-round.ts';
-import { MANIFEST, TASKS } from './tasks/manifest.ts';
+import { TASKS } from './tasks/manifest.ts';
 import { MEANINGS } from './tasks/meanings.ts';
 
 const LARGEST_CAP = 5;
@@ -226,6 +226,32 @@ async function main(): Promise<void> {
   const cap = capOf(text);
   const sizes = Object.hasOwn(LIVE, suite) ? LIVE[suite] : undefined;
   if (sizes === undefined) throw new Error(`give --suite, one of ${Object.keys(LIVE).join(', ')}`);
+  if (suite === 'tasks') {
+    const { forecast } = await import('../live/tasks/forecast.ts');
+    const round = partsOfRound();
+    await forecast(round, cap);
+    for (const route of ['local', 'plan', 'key'])
+      console.log(
+        route +
+          ' ' +
+          round
+            .filter((p) => p.route === route)
+            .map((p) => p.id)
+            .join(', '),
+      );
+    console.log(
+      'Nothing sent. A paid sitting needs XINU_TASK_APPROVAL in the live environment. Use one ROUND for both halves.',
+    );
+    console.log(
+      'Owner plan with paid extra use off: XINU_TASK_ROUND_ID="$ROUND" node evals/live/tasks/plan.live.ts',
+    );
+    console.log(
+      'gh workflow run live.yml --ref main -f suite=tasks -f task_round_id="$ROUND" -f task_round=paid -f cap_dollars=' +
+        cap +
+        ' (use all for the entire set on the key)',
+    );
+    return;
+  }
   const load = await sizes();
   let plan = planOf(suite, cap, []);
   if (load === null) console.log(`${suite}: no estimate; it ends at the cap of ${cap} dollars at the latest`);
@@ -243,73 +269,7 @@ async function main(): Promise<void> {
       );
     const sum = all.reduce((n, e) => n + (e.dollars ?? 0), 0);
     console.log(`  together about ${sum.toFixed(2)} dollars, and one run may spend ${cap}`);
-    if (suite === 'tasks') {
-      const full = tasksLoad(true);
-      const missing = MANIFEST.filter(({ id }) => !TASKS[id]).map((r) => r.id);
-      const [whole] = estimate(full);
-      console.log(
-        '  All ' +
-          MANIFEST.length +
-          ' tasks including the full tool budgets for ' +
-          (missing.join(', ') || 'no missing cases') +
-          '.',
-      );
-      console.log(
-        '  ' +
-          full.requests +
-          ' main and ' +
-          (full.cheap?.requests ?? 0) +
-          ' judge requests, about ' +
-          (whole?.dollars?.toFixed(2) ?? 'unknown') +
-          ' dollars before the cap.',
-      );
-      const round = partsOfRound();
-      for (const [name, parts] of [
-        ['All cases', round],
-        ['Paid key with the Claude plan', round.filter((p) => p.route === 'key')],
-      ] as const) {
-        const jobs = pricedJobs(parts, cap);
-        const total = jobs.reduce((s, j) => s + j.estimateMicro, 0);
-        const limits = jobs.reduce((s, j) => s + j.capMicro, 0);
-        const usd = (micro: number) => '$' + (Math.ceil(micro / 10000) / 100).toFixed(2);
-        console.log(name + ' about ' + usd(total) + ', including reserve ' + usd(limits));
-        for (const job of jobs)
-          console.log(
-            '  Job about ' +
-              usd(job.estimateMicro) +
-              ', limit ' +
-              usd(job.capMicro) +
-              ' for ' +
-              job.ids.join(', '),
-          );
-      }
-      console.log(
-        'Local checks without a model: ' +
-          round
-            .filter((p) => p.route === 'local')
-            .map((p) => p.id)
-            .join(', '),
-      );
-      console.log(
-        'Owner plan: ' +
-          round
-            .filter((p) => p.route === 'plan')
-            .map((p) => p.id)
-            .join(', '),
-      );
-      for (const part of round) if (part.waiting) console.log(part.id + ' waiting for ' + part.waiting);
-    }
-    plan =
-      suite === 'tasks'
-        ? [
-            '  ROUND=$(uuidgen)  # Keep this same name for both halves.',
-            '  Owner plan on the Mac with paid extra use off: XINU_TASK_ROUND_ID="$ROUND" node evals/live/tasks/plan.live.ts',
-            '  Remaining cases: gh workflow run live.yml --ref main -f suite=tasks -f task_round_id="$ROUND" -f task_round=paid -f cap_dollars=' +
-              cap,
-            '  Or all cases on the key: gh workflow run live.yml --ref main -f suite=tasks -f task_round_id="$ROUND" -f task_round=all -f cap_dollars=' +
-              cap,
-          ]
-        : planOf(suite, cap, all);
+    plan = planOf(suite, cap, all);
   }
   console.log('Nothing was sent. The owner starts it with');
   for (const line of plan) console.log(line);

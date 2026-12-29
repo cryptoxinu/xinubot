@@ -134,7 +134,10 @@ type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
-  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities'>;
+  at?: Pick<
+    SignIn,
+    'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities' | 'background' | 'writing'
+  >;
   key?: string;
   /** The signed day/month spending ceiling in micros. Default $100 when the whole `real` option is absent. */
   dayMicro?: number;

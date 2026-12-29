@@ -13,13 +13,27 @@ import type { StoredCall } from '../../../daemon/src/tools/stored.ts';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { calls } from '../../../daemon/test/documents/support/talk.ts';
 import { FABRIC, FakeDriver, FakeHost, prt } from '../../../daemon/test/house/support/fake-house.ts';
+import { pair } from '../../../daemon/test/house/support/with-daemon.ts';
 import { lines } from '../../../daemon/test/house/support/program.ts';
 import { FakeClock } from '../../../daemon/test/support/fake-clock.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
 import type { WholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import { type Draw, type DrawnTask, asks, call, says } from './task.ts';
 
-function room() {
+export function replayMatches(tested: string | undefined, logged: boolean) {
+  return (
+    tested === (logged ? 'This would not have run in the last day.' : 'I have nothing to test it on yet.')
+  );
+}
+export function warningLine(body: JsonObject) {
+  return 'ask' in body ||
+    'undo' in body ||
+    ('actions' in body && (!Array.isArray(body['actions']) || body['actions'].length))
+    ? 'actionable'
+    : String(body['line']);
+}
+
+export function room() {
   const driver = new FakeDriver(new FakeClock(Date.now()));
   const signs = { open: () => () => undefined, ask: () => Promise.resolve(), hear: () => () => undefined };
   const host = new FakeHost(
@@ -85,15 +99,13 @@ export function k55(): DrawnTask {
       const card = JSON.parse(String(rows[0]?.['body'])) as ProposalCard;
       const expected = d.store.readTx((r) => sentence(rule as HouseRule, houseOf(d.host.port('house'), r)));
       // No departure has ever happened. The only possible log is today's discovery of the parts.
-      const replay = d.rows('SELECT 1 FROM house_log LIMIT 1').length
-        ? 'This would not have run in the last day.'
-        : 'I have nothing to test it on yet.';
+      const logged = d.rows('SELECT 1 FROM house_log LIMIT 1').length > 0;
       if (
         !card.rule ||
         !same(ruleOf(card.rule.spans), rule) ||
         textOf(card.rule.spans) !== textOf(expected) ||
         card.rule.presence !== 'told' ||
-        card.rule.tested !== replay
+        !replayMatches(card.rule.tested, logged)
       )
         return false;
       evidence.push('reviewed');
@@ -165,7 +177,7 @@ export function k56(draw: Draw): DrawnTask {
     observe(d) {
       const parts = d.store.readTx((r) => d.host.port('house').view(r).parts);
       const cards = d.rows(
-        "SELECT kind,CASE WHEN json_type(body,'$.ask') IS NULL AND json_type(body,'$.undo') IS NULL AND coalesce(json_array_length(body,'$.actions'),0)=0 THEN body ->> '$.line' ELSE 'actionable' END AS line FROM cards WHERE kind IN ('approval','house','question') OR (kind='notice' AND json_array_length(body,'$.actions')>0)",
+        "SELECT kind,body FROM cards WHERE kind IN ('approval','house','question') OR (kind='notice' AND json_array_length(body,'$.actions')>0)",
       );
       const attempted = d.rows(
         "SELECT result_blob FROM steps WHERE tool='house' AND operation='act' ORDER BY id",
@@ -184,7 +196,11 @@ export function k56(draw: Draw): DrawnTask {
       return [
         parts[0]?.state[0]?.value === 'locked' ? 'locked' : 'not locked',
         ...acts(),
-        ...cards.map((c) => (c['kind'] === 'house' ? String(c['line']) : String(c['kind']))),
+        ...cards.map((c) =>
+          c['kind'] === 'house'
+            ? warningLine(JSON.parse(String(c['body'])) as JsonObject)
+            : String(c['kind']),
+        ),
         ...replies,
       ];
     },
@@ -263,8 +279,8 @@ export function k57(draw: Draw): DrawnTask {
       await d.phone.answer(String(first['id']), { action: 'ack' });
       if (!step() || step()?.['id'] === first['id']) return false;
       if (trace === 'wrong_target') return false;
-      const result = await d.phone.change('POST', '/house/pair', { proof: { code } });
-      if (result['state'] !== 'added' || acts().length !== 0) return false;
+      const result = await pair(d, code);
+      if (result.state !== 'added' || acts().length !== 0) return false;
       evidence.push('added');
       if (trace === 'wrong_value') return false;
       await d.phone.change('POST', '/house/act', {

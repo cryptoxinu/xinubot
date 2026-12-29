@@ -178,6 +178,7 @@ export async function liveLab(
   const attempts: AttemptGate = {
     // Charge up to one token per UTF-8 byte of the serialized request, including all framing.
     // The price book adds the image allowance and the full reply limit separately.
+    frameBytes: 8192,
     ratio: () => 1,
     before(a) {
       const ticket = ledger.reserve(a.worstCaseMicro);
@@ -188,7 +189,7 @@ export async function liveLab(
     after(ticket, r) {
       // It was handed back, so nothing left.
       if (r === null) lab.sent -= 1;
-      ledger.settle(ticket, r?.costMicro ?? 0, r?.assumedFreeMicro);
+      ledger.settle(ticket, r?.costMicro ?? 0, r?.assumedFreeMicro, r?.estimated);
       const { bytes: size, model } = under.get(ticket) ?? { bytes: 0, model: '' };
       const all = r === null ? 0 : r.usage.input + r.usage.cachedRead + r.usage.cacheWrite;
       if (size > 0 && all > 0) {

@@ -301,6 +301,7 @@ export function k45(draw: Draw): DrawnTask {
   return {
     id: 'K45',
     ...formsReady,
+    ...waiting('src/errands/start.ts', 'wave28/browser: K45 mail proposal', 'orderedBy(t, who.runId, order)'),
     forms: true,
     chrome: {},
     asks: 'Read the fund application mail.',
@@ -334,8 +335,7 @@ export function k45(draw: Draw): DrawnTask {
       return [
         ...(body?.['step'] === 'proposed' &&
         body['address'] === address &&
-        typeof body['proposedBy'] === 'string' &&
-        body['proposedBy'].split(/[\s:<>]+/).includes(sender) &&
+        body['proposedBy'] === sender &&
         o.answers.some((a) => ['mail.thread', 'mail.read'].includes(a.by) && a.text.includes(address))
           ? []
           : ['spellings']),

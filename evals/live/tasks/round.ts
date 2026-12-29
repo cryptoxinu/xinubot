@@ -1,3 +1,5 @@
+import { measured } from './forecast.ts';
+import type { Meter } from '../../src/tasks/task.ts';
 import { createHash } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
@@ -50,7 +52,10 @@ export async function preflight() {
     console.error(e instanceof Error ? e.message : 'Incomplete manifest');
     throw e;
   }
+  const requests = new Map<string, Meter[]>();
   for (const p of parts) {
+    const calls: Meter[] = [];
+    requests.set(p.id, calls);
     for (const make of variants(p.id)) {
       const sample = make(drawFrom(seed), '/');
       await checkTraces(sample, (trace) =>
@@ -59,11 +64,12 @@ export async function preflight() {
           const task = make(drawFrom(seed), sample.playLocal ? '/' : ownerRoot(t));
           if (task.waitingFor) throw Error(task.id + ' waiting for ' + task.waitingFor);
           const ended = await playTask(t, task, trace);
+          if (trace === 'golden') calls.push(...measured(task, ended));
           return score(task, ended, task.meaning?.(ended).right ?? null);
         }),
       );
     }
     console.log(p.id + ' preflight passed');
   }
-  return { id, seed, parts };
+  return { id, seed, parts, requests };
 }

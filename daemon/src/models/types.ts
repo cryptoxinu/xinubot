@@ -173,6 +173,8 @@ export interface Bill {
  * to settle, the stream ends with `accounting_failed`, and no request goes out through the same object again.
  */
 export interface AttemptGate {
+  /** Extra input framing reserved by a caller with a hard external spending limit. */
+  frameBytes?: number;
   ratio(ref: ModelRef): number | null;
   before(a: {
     ref: ModelRef;

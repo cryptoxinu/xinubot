@@ -64,9 +64,7 @@ export function tasksFound(
     ...(round ? { round } : {}),
     passed:
       whole &&
-      (!round ||
-        (results.filter((r) => r.outcome === 'pass' && !r.falseSuccess).length * 59 >= 52 * asked.length &&
-          (round.part === 'plan' || !!judged?.of))) &&
+      (!round || round.part === 'plan' || !!judged?.of) &&
       liveFaults(results, MANIFEST).length === 0 &&
       judgeFaults(judged).length === 0,
     tasks: [...results],

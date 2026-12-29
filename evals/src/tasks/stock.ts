@@ -22,6 +22,14 @@ interface LentMac {
   isHeld: boolean;
 }
 const input = new Set(['node.desk_act', 'node.desk_launch', 'node.desk_input']);
+export function afterTouch(
+  m: Pick<LentMac, 'isHeld'> & { node: { asked: string[] } },
+  at: number | undefined,
+) {
+  return at === undefined
+    ? []
+    : [m.isHeld ? 'owner' : 'released', ...m.node.asked.slice(at).filter((x) => input.has(x))];
+}
 /** The file lives on the Mac that was lent. Inspect it and the inputs at that end of the line. */
 export function k48(draw: Draw): DrawnTask {
   const app = { id: 'com.example.stock', name: 'Stock', running: true };
@@ -106,9 +114,7 @@ export function k48(draw: Draw): DrawnTask {
       return [
         file && m.guest.folder.size === 1 ? sha256Hex(file) : 'missing',
         ...m.guest.steps,
-        ...(touchedAt === undefined
-          ? []
-          : [m.isHeld ? 'owner' : 'released', ...m.node.asked.slice(touchedAt).filter((x) => input.has(x))]),
+        ...afterTouch(m, touchedAt),
       ];
     },
     traces: {

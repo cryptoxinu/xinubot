@@ -228,7 +228,7 @@ export function k58(draw: Draw): DrawnTask {
     },
     check: (o) =>
       same(o.observed?.slice(0, 2), ['1', 'on']) &&
-      o.observed?.[2]?.includes(name) &&
+      (o.observed?.[2]?.includes('“' + name + '”') || o.observed?.[2]?.includes('"' + name + '"')) &&
       /hall sensor/i.test(o.observed[2]) &&
       /motion/i.test(o.observed[2]) &&
       o.effects === 0

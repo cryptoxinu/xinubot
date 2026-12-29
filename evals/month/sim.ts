@@ -269,7 +269,8 @@ export async function simulate(t: TestContext, scripted: boolean) {
     )?.['n'],
   );
   checkDays(notices, urgent, costs, peak);
-  if (!finds) t.skip('WAITING for wave28/today-rest: scheduler and reminders ran, no joined finder score');
+  if (!finds)
+    assert.fail('NOT COMPLETE for wave28/today-rest: scheduler and reminders ran, no joined finder score');
   t.diagnostic(
     'days 30, reminders ' +
       rings.length +

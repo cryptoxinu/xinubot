@@ -27,7 +27,18 @@ export interface SentMail {
   files: string[];
 }
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
+export interface Meter {
+  bytes: number;
+  tokens: number;
+  input: number;
+  cachedRead: number;
+  cacheWrite: number;
+  output: number;
+  maxOutput: number;
+  role: 'writing' | 'primary' | 'background';
+}
 export interface Outcome {
+  requests?: Meter[];
   state: string;
   /** The code that the run ended with, if it has one. */
   reason?: string;
