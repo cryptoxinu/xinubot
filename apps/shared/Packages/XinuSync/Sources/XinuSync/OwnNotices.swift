@@ -52,7 +52,8 @@ struct OwnNotices: Sendable {
   /// here, for the owner may close the app for good in the next moment, and taken back when it has gone.
   func unsent(_ waits: Bool, now: Date) async {
     guard waits else { return await notifier.withdraw([Self.unsentId]) }
-    let words = "What you last wrote has not left this device yet. Open the app, and it goes by itself."
+    let words =
+      "What you last wrote has not left this device yet. Open the app, and it goes by itself."
     try? await notifier.schedule(
       notice(Self.unsentId, words, .phone), .at(now + Self.unsentPause))
   }

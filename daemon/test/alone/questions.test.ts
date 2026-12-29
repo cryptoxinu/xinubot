@@ -13,7 +13,7 @@ import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { Feed } from '../support/triggers-lab.ts';
-import { type Alone, alone } from './lab.ts';
+import { type Alone, HOUR, alone } from './lab.ts';
 
 // What a routine asks while the app is closed (R-707): nothing of it is lost because there is more of it, many make one sound,
 // and a question ends with the work that it was asked for.
@@ -204,14 +204,15 @@ test('alone.outdated: a question ends with the work it was asked for, one line s
   const at = desk(x);
   await app.on(shop());
   const first = await at.comes('needs_owner');
-  // An earlier hour puts the next firing on the next day.
-  const atEight = { trigger: every('0 8 * * *') };
-  await app.on(shop({ ...atEight, budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
+  // Change it after ten so that the next ten is tomorrow, a full day after the first run.
+  await d.waited(2 * HOUR);
+  const atTen = { trigger: every('0 10 * * *') };
+  await app.on(shop({ ...atTen, budget: { perRunMicro: 90_000, perDayMicro: 90_000 } }));
   const second = await at.comes('succeeded');
   assert.equal(x.run(first).state, 'needs_owner', 'the same work at another time');
   assert.notEqual(second, first);
 
-  await app.on(shop({ ...atEight, prompt: 'Look at the garden.' }));
+  await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
   await until('it is closed', () => x.run(first).state === 'cancelled').catch(() => assert.fail(x.why()));
   assert.deepEqual([x.run(first).reason, at.open('question').length], ['outdated', 0]);
   assert.equal(at.lines('automation_outdated').length, 1);
@@ -231,7 +232,7 @@ test('alone.outdated: a question ends with the work it was asked for, one line s
   );
 
   // One of the same name is another one, and asks for itself.
-  await app.on(shop({ ...atEight, prompt: 'Look at the garden.' }));
+  await app.on(shop({ ...atTen, prompt: 'Look at the garden.' }));
   const fourth = await at.comes('needs_owner');
   assert.equal(at.open('question')[0]?.['run_id'], fourth);
   assert.equal(at.lines('automation_outdated').length, 2);
