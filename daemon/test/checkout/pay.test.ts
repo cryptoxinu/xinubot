@@ -10,7 +10,9 @@ import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { SHOP, readsOutside, says } from '../support/vault-use-lab.ts';
 
 const ASK = 'Buy the blue mug that is in my cart.';
-const TYPED = { number: NUMBER, code: CODE, expiry: '2031-04' };
+/** As the vault keeps it, and as it is typed. */
+const BARE = NUMBER.replaceAll(' ', '');
+const TYPED = { number: BARE, code: CODE, expiry: '2031-04' };
 const places = ({ d }: PayLab): Map<string, Buffer | string> =>
   new Map<string, Buffer | string>([
     ...filesIn(d.root),
@@ -19,6 +21,8 @@ const places = ({ d }: PayLab): Map<string, Buffer | string> =>
     ['the requests to the model', d.script.seen.map((s) => JSON.stringify(s)).join('')],
     ['the mirror', JSON.stringify([d.phone.applied(), d.phone.frames(), d.phone.state()])],
   ]);
+/** Where the number of the card lies, with its spaces or without them. */
+const numberIn = (x: PayLab): string[] => [NUMBER, BARE].flatMap((n) => finds(n, places(x)));
 const send = async ({ d }: PayLab, text = ASK): Promise<string> =>
   (await d.phone.send(await d.thread(), text))['runId'] as string;
 const last = ({ d }: PayLab): string => d.lines.slice(-6).join('');
@@ -59,7 +63,7 @@ test('ask.each: one card with the shop, the things and the sum, one yes, one pre
     [bought?.['state'], bought?.['service_ref'], bought?.['item_id'], bought?.['total']],
     ['paid', 'A-10294', item, 1840],
   );
-  assert.deepEqual(finds(NUMBER, places(x)), []);
+  assert.deepEqual(numberIn(x), []);
 
   // The same cart in another work could be a mistake: the owner is asked, and reads that it was bought already.
   const second = await send(x, 'Buy it.');
@@ -136,7 +140,7 @@ test('always.inside: within the limits nobody is asked, and the month holds all 
   assert.equal(await x.d.settled(await send(x, 'Buy the green mug.')), 'needs_owner', last(x));
   assert.match(x.card().payload, /although this card is on “Always”: With it the limit of this month/);
   assert.equal(x.shop.presses, 2);
-  assert.deepEqual(finds(NUMBER, places(x)), []);
+  assert.deepEqual(numberIn(x), []);
 });
 
 const ASKS: [string, (x: PayLab) => void, RegExp][] = [
@@ -201,9 +205,12 @@ test('unknown.lookup: nothing is pressed again, and only a mail of the shop itse
   const x = await payLab(t, [buys(), says('Nobody knows yet.')]);
   await x.keepCard();
   x.shop.answers = { state: 'unknown' };
-  assert.equal(await x.d.settled(await send(x)), 'needs_owner', last(x));
+  const run = await send(x);
+  assert.equal(await x.d.settled(run), 'needs_owner', last(x));
   await x.allow();
   await until(() => states(x)[0] === 'unknown', 'nobody knows');
+  // The time below passes at once, and a run that is still under way would lose the end of its own.
+  await x.d.settled(run, 'needs_owner');
   const { clock } = x.d.host;
   const { store } = x.d;
   const action = { id: String(x.purchases()[0]?.['id']), space: 'personal' } as Action;
@@ -277,7 +284,7 @@ test('daemon.checkout: a daemon that dies after the press presses no second time
   await next.d.settled(run, 'needs_owner');
   assert.deepEqual(states(next), ['unknown']);
   assert.equal(x.shop.presses, 1);
-  assert.deepEqual(finds(NUMBER, places(next)), []);
+  assert.deepEqual(numberIn(next), []);
   // It counts for the month as long as nobody knows.
   assert.equal(next.d.rows("SELECT sum(total) AS n FROM purchases WHERE state = 'unknown'")[0]?.['n'], 1840);
 });

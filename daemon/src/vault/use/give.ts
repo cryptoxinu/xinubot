@@ -76,7 +76,7 @@ interface Known {
 
 interface Begun extends Known {
   id: string;
-  end(outcome: string, why?: string): void;
+  end: (outcome: string, why?: string) => void;
 }
 
 /** Of the vault as a tool: one field of one item goes to one place, once (L82b). */
