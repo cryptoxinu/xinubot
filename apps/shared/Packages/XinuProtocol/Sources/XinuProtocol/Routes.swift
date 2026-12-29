@@ -10723,20 +10723,33 @@ public struct ModelLeave: Codable, Sendable, Equatable {
   }
 }
 
-/// A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now.
+/// A model that can take over for this scope now. A paid key is named as such.
+public struct ModelLeaveFallback: Codable, Sendable, Equatable {
+  public var work: PlanLeaveWork
+  public var next: String
+
+  public init(work: PlanLeaveWork, next: String) {
+    self.work = work
+    self.next = next
+  }
+}
+
+/// A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now.
 public struct ModelLeavePlan: Codable, Sendable, Equatable {
   public var account: AccountId
   public var label: String
   public var says: String
   public var next: String?
+  public var fallbacks: [ModelLeaveFallback]?
   public var not: String?
   public var leaves: [ModelLeave]
 
-  public init(account: AccountId, label: String, says: String, next: String? = nil, not: String? = nil, leaves: [ModelLeave]) {
+  public init(account: AccountId, label: String, says: String, next: String? = nil, fallbacks: [ModelLeaveFallback]? = nil, not: String? = nil, leaves: [ModelLeave]) {
     self.account = account
     self.label = label
     self.says = says
     self.next = next
+    self.fallbacks = fallbacks
     self.not = not
     self.leaves = leaves
   }

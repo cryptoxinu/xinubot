@@ -7465,12 +7465,19 @@ export interface ModelLeave {
   usedToday: number;
 }
 
-/** A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now. */
+/** A model that can take over for this scope now. A paid key is named as such. */
+export interface ModelLeaveFallback {
+  work: PlanLeaveWork;
+  next: string;
+}
+
+/** A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now. */
 export interface ModelLeavePlan {
   account: AccountId;
   label: string;
   says: string;
   next?: string;
+  fallbacks?: ModelLeaveFallback[];
   not?: string;
   leaves: ModelLeave[];
 }

@@ -104,17 +104,25 @@ private let all = PlanLeaveWork.everything
     var plan = ModelLeavePlan(account: "acc_1", label: "Claude plan", says: "", leaves: [share])
     #expect(PlanLeaveWords.used(share) == "7 used today. New limit 5")
     #expect(PlanLeaveWords.stopped(share, of: plan) == "“The brief” no longer uses Claude plan.")
-    #expect(PlanLeaveWords.after(plan).hasSuffix("waits for the next day and you are told."))
+    #expect(PlanLeaveWords.after(plan, for: brief) == "The allowance renews each day.")
     let now = Date(timeIntervalSince1970: 1_798_553_540)
     #expect(
-      PlanLeaveWords.usedUp(plan, until: now, now: now)
-        == "Used up for today. The work waits until \(Words.moment(now, now: now)).")
-    (plan.next, plan.leaves) = ("Haiku 5.5", [whole, share])
+      PlanLeaveWords.usedUp(plan, for: brief, until: now, now: now)
+        == "Used up for today. The allowance renews at \(Words.moment(now, now: now)).")
+    plan.leaves = [whole, share]
+    plan.fallbacks = [
+      ModelLeaveFallback(work: brief, next: "Haiku 5.5 with a paid key"),
+      ModelLeaveFallback(work: all, next: "Another plan"),
+    ]
     #expect(PlanLeaveWords.stopped(whole, of: plan).contains("own allowances"))
     // The routine does not end with its own share: the wider one covers it.
     #expect(
       PlanLeaveWords.stopped(share, of: plan) == "“The brief” now counts with all the other work.")
-    #expect(PlanLeaveWords.after(plan) == "When they are used up, Haiku 5.5 may take over.")
+    #expect(
+      PlanLeaveWords.after(plan, for: brief)
+        == "When these turns run out, Haiku 5.5 with a paid key may take over.")
+    #expect(PlanLeaveWords.after(plan, for: all).contains("Another plan"))
+    #expect(PlanLeaveWords.usedUp(plan, for: brief, until: now, now: now).contains("paid key"))
   }
 
   @Test func theRouteOfTheSheetSaysWhatItIsFor() {
@@ -148,12 +156,13 @@ private let all = PlanLeaveWork.everything
       plans: [
         ModelLeavePlan(
           account: "acc_1", label: "Claude plan", says: "",
+          fallbacks: [ModelLeaveFallback(work: brief, next: "Haiku 5.5 with a paid key")],
           leaves: [
             ModelLeave(work: all, turnsPerDay: 20, usedToday: 6),
             ModelLeave(work: brief, name: "Morning brief", turnsPerDay: 5, usedToday: 5),
           ]),
         ModelLeavePlan(
-          account: "acc_2", label: "ChatGPT plan", says: "", next: "Haiku 5.5", leaves: []),
+          account: "acc_2", label: "ChatGPT plan", says: "", leaves: []),
         ModelLeavePlan(
           account: "acc_3", label: "Another plan", says: "",
           not: "First say at this sign-in that its paid extra use is off", leaves: []),

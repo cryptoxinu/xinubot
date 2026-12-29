@@ -90,7 +90,7 @@ The limits in money, the pace and the cost by day come below it from `GET /usage
 
 A card for each plan that is signed in (R-718). Without a leave it says "Answers only when you write" and has one button,
 "Let routines use it". With one it shows for each share its name, a bar and "6 of 20 used today", then "Change" and "Stop",
-and below them who goes on when the share is used up, or that the work waits for the next day.
+and who can take over for that share now. A paid key is named. With no known fallback the page says when the share renews.
 
 - Call: `GET /models/leaves`. The part is not there while no plan is signed in, and in a try-out.
 - "Let routines use it", "Allow more work" and "Change" open the sheet: what it is for, and 5, 20 or 60 times a day. What the

@@ -995,6 +995,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ModelSignIn": ModelSignIn.self,
   "ModelDoor": ModelDoor.self,
   "ModelLeave": ModelLeave.self,
+  "ModelLeaveFallback": ModelLeaveFallback.self,
   "ModelLeavePlan": ModelLeavePlan.self,
   "ModelLeaveRoutine": ModelLeaveRoutine.self,
   "ModelLeavesAnswer": ModelLeavesAnswer.self,

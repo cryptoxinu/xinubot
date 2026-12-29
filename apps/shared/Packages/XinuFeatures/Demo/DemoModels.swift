@@ -441,7 +441,9 @@
             account: "acc_openai", label: "ChatGPT plan",
             says:
               "OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account.",
-            next: "Haiku 5.5",
+            fallbacks: [
+              ModelLeaveFallback(work: .all(PlanLeaveAll()), next: "Haiku 5.5 with a paid key")
+            ],
             leaves: [ModelLeave(work: .all(PlanLeaveAll()), turnsPerDay: 20, usedToday: 6)])
         ],
         routines: [

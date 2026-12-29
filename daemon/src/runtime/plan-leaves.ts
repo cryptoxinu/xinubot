@@ -97,7 +97,7 @@ export function noticingLimits(r: Reader, now: number): { account: string; title
       JOIN plan_turns p ON p.account_id = l.account_id AND p.day = ? AND p.work = 'all'
       AND p.step_id GLOB 'today:*' AND p.state = 'used'
       WHERE l.work = 'all' AND l.mandate_id IS NULL AND l.ended_at IS NULL
-      GROUP BY l.account_id HAVING count(*) >= l.turns_a_day / ? ORDER BY l.account_id`,
+      GROUP BY l.account_id HAVING count(*) >= CAST(l.turns_a_day / ? AS INTEGER) ORDER BY l.account_id`,
     )
     .all([day.name, NOTICING_SHARE])
     .map((row) => ({
@@ -340,6 +340,12 @@ export class PlanLeaves {
    */
   coversWork(r: Reader, work: Work, account?: string): boolean {
     return this.#covers(r, work, account);
+  }
+
+  /** The same day and remaining turns as look(), before the routine has a run of its own. */
+  availableForWork(r: Reader, work: Work, account: string): boolean {
+    const day = periodAt(r, 'day', timeFor(r, this.#clock.now(), false));
+    return day.unsure === null && this.#covers(r, work, account, day.name);
   }
 
   #covers(r: Reader, work: Work, account?: string, day?: string): boolean {

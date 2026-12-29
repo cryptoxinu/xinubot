@@ -1,5 +1,6 @@
 import type {
   Json,
+  ModelLeaveFallback,
   ModelLeaveLessRequest,
   ModelLeavePlan,
   ModelLeavesAnswer,
@@ -19,6 +20,7 @@ import { aloneChain, withSignIns } from '../runtime/alone-chain.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { LabelStore } from '../policy/types.ts';
 import { NONE } from '../tools/labels.ts';
+import { planLanes } from '../runtime/runtimes.ts';
 import type { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { Automations, OwnRoutine } from '../scheduler/versions.ts';
 import { shownName } from './automatic-words.ts';
@@ -68,11 +70,18 @@ export function mountLeaveRoutes(p: LeaveParts): void {
       throw new XinuError('not_found', 'there is no such routine of yours that asks a model');
   }
 
-  /** A plan has a single line for all visible routines. If any can reach a paid key, say so first. */
-  function nextAfter(r: Reader, account: string, all: readonly OwnRoutine[]): string | undefined {
+  /** Resolve each visible routine independently, including those offered on the permission sheet.
+   * Work with its own share never draws on the blanket one. Name a possible paid key there first. */
+  function nextAfter(
+    r: Reader,
+    account: string,
+    all: readonly OwnRoutine[],
+    separate: ReadonlySet<string>,
+  ): ModelLeaveFallback[] {
     const control = p.control();
     const accounts = rowsOf(r);
-    let other: string | undefined;
+    const fallbacks: ModelLeaveFallback[] = [];
+    let blanket: string | undefined;
     for (const { bot, slug, threadId, choice: a } of all) {
       const { space } = a.delivery;
       const policy = contextPolicy(threadId === null ? NONE : p.labels().read(threadId).labels, space);
@@ -90,21 +99,32 @@ export function mountLeaveRoutes(p: LeaveParts): void {
         control,
         own,
         found.chain,
-        (id) => id !== account && p.planLeaves.coversWork(r, { bot, automation: slug, mandate: null }, id),
+        (id) =>
+          id === account || p.planLeaves.availableForWork(r, { bot, automation: slug, mandate: null }, id),
       );
-      const next = control
-        .choices(chain, policy)
-        .find((c) => c.skipped === undefined && c.ref.profile !== account)?.ref;
+      if (!chain.some((ref) => ref.profile === account)) continue;
+      const next = control.choices(chain, policy).find(({ ref, skipped }) => {
+        if (skipped !== undefined || ref.profile === account) return false;
+        const runtime = control.runtimeOf(ref);
+        if (runtime === null) return true;
+        const lane = planLanes.get(runtime);
+        return (
+          ref.profile !== undefined &&
+          lane?.ready() === true &&
+          lane.billingSafe(ref.profile) &&
+          lane.planLimited(ref.profile) === null &&
+          planDoors.get(runtime)?.signIn(ref.profile).step === 'signed_in'
+        );
+      })?.ref;
       if (next === undefined) continue;
-      const name = shownName(p.facts().all(), next);
-      if (
-        control.runtimeOf(next) === null &&
-        accounts.some((x) => x.id === next.profile && x.auth === 'api_key')
-      )
-        return `${name} with a paid key`;
-      other ??= name;
+      const paid = accounts.some((x) => x.id === next.profile && x.auth === 'api_key');
+      const name = shownName(p.facts().all(), next) + (paid ? ' with a paid key' : '');
+      const work = { kind: 'automation' as const, bot, slug };
+      fallbacks.push({ work, next: name });
+      if (!separate.has(keyOf(work)) && (paid || blanket === undefined)) blanket = name;
     }
-    return other;
+    if (blanket !== undefined) fallbacks.push({ work: { kind: 'all' }, next: blanket });
+    return fallbacks;
   }
 
   function view(r: Reader, deviceId: string): ModelLeavesAnswer {
@@ -126,11 +146,11 @@ export function mountLeaveRoutes(p: LeaveParts): void {
             : !p.isPlanOnly(x.runtime, x.id)
               ? 'First say at this sign-in that its paid extra use is off'
               : undefined);
-      const next = nextAfter(r, x.id, all);
+      const fallbacks = nextAfter(r, x.id, all, new Set(own.map((l) => l.work)));
       return [
         {
           ...{ account: x.id, label: x.label, says: door.unasked },
-          ...(next === undefined ? {} : { next }),
+          fallbacks,
           ...(not === undefined ? {} : { not }),
           leaves: own.map(({ work, turnsPerDay, usedToday }) => {
             const name = nameOf.get(work);

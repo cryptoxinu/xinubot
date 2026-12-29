@@ -26,7 +26,7 @@ import {
   resultOk,
 } from '../support/plan-daemon.ts';
 import { accountId } from '../support/sign-in.ts';
-import { BEHIND, main, says, second } from '../support/two-models.ts';
+import { BEHIND, SECOND, main, says, second } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 3_600_000;
@@ -99,7 +99,15 @@ async function withPlan(
     await app.on(
       automation({
         ...{ slug, name: `The ${slug}`, prompt: `Look at the ${slug}.`, why: WHY, trigger },
-        ...(o.signIns === undefined ? {} : { models: [main, second] }),
+        ...(o.signIns === undefined
+          ? {}
+          : {
+              models: [
+                main,
+                second,
+                ...o.signIns.slice(1).map(({ slug, model }) => ({ provider: slug, model })),
+              ],
+            }),
       }),
     );
   const fire = async (slug = 'shop'): Promise<RunRow> => {
@@ -120,7 +128,7 @@ test('allowance.signed: with one signature a routine runs on the Claude plan, an
   assert.equal(plan?.account, account);
   assert.deepEqual(plan.leaves, [], 'nothing is allowed until the owner says so');
   assert.match(plan.says, /Anthropic's terms/);
-  assert.equal(plan.next, undefined, 'no other model may take over');
+  assert.deepEqual(plan.fallbacks, [], 'no other model may take over');
   assert.deepEqual(
     before.routines
       .filter((r) => ['shop', 'post', 'garden'].includes(r.slug))
@@ -157,7 +165,10 @@ test('allowance.next_model: when the turns of the day are used up, the next mode
     native: () => says('other', 'By key.'),
   });
   await allow(d, account, 1);
-  assert.match((await leaves(d)).plans[0]?.next ?? '', /paid key/i);
+  assert.match(
+    (await leaves(d)).plans[0]?.fallbacks?.find((f) => f.work.kind === 'all')?.next ?? '',
+    /paid key/i,
+  );
   assert.equal((await fire()).state, QUIET);
   assert.equal(sent(d), 1, 'the first used the plan');
   assert.equal((await fire('post')).state, QUIET);
@@ -168,6 +179,26 @@ test('allowance.next_model: when the turns of the day are used up, the next mode
   d.script.check();
   assert.equal(sent(d), 1, 'the second was not sent to the plan');
   assert.deepEqual(told(d), [], 'nobody has to hear of that');
+});
+
+test('allowance.scope: each routine sees its actual next model, passing over a spent plan to a paid key', async (t) => {
+  const spare = { ...SECOND, id: 'C', slug: 'spare', model: 'third' };
+  const { d, account, fire } = await withPlan(t, { signIns: [BEHIND, spare] });
+  const other = planSignIn(d, { account: accountId(BEHIND.id), slug: 'other', model: 'second' });
+  const next = (page: ModelLeavesAnswer, slug: string): string | undefined =>
+    page.plans
+      .find((plan) => plan.account === account)
+      ?.fallbacks?.find((f) => f.work.kind === 'automation' && f.work.slug === slug)?.next;
+  const before = await allow(d, other, 1, only('shop'));
+  assert.ok(next(before, 'shop'));
+  assert.doesNotMatch(next(before, 'shop') ?? '', /paid key/i);
+  assert.match(next(before, 'post') ?? '', /paid key/i);
+  assert.equal((await fire()).state, QUIET);
+  assert.equal(d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", other).length, 1);
+  const after = await allow(d, account, 5, only('shop'));
+  assert.match(next(after, 'shop') ?? '', /paid key/i);
+  d.store.tx((tx) => tx.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([accountId(spare.id)]));
+  assert.equal(next(await leaves(d), 'shop'), undefined);
 });
 
 test('allowance.waits: with no other model it waits, says so once, and goes on as soon as more is allowed', async (t) => {
@@ -336,7 +367,7 @@ test('allowance.quota_wake: another allowed plan ends a vendor wait at once', as
   await allow(d, account, 5);
   assert.equal((await fire()).ref, 'plan_quota');
   await allow(d, other, 5, only('shop'));
-  await until('the new plan answered', () => runsOf(d).at(-1)?.state === QUIET, 20_000);
+  await assert.doesNotReject(until('the new plan answered', () => runsOf(d).at(-1)?.state === QUIET, 20_000));
   assert.equal(d.rows("SELECT id FROM plan_turns WHERE account_id = ? AND state = 'used'", other).length, 1);
 });
 
@@ -441,7 +472,8 @@ test('allowance.today: signed, tool-free and limited to a fifth, with no effect 
   await allow(d, account, 5, only('shop'));
   assert.equal((await ask()) ?? null, null);
   assert.equal(d.probe.sessions.length, 0);
-  await allow(d, account, 5);
+  // A fifth of six is still one turn.
+  await allow(d, account, 6);
   assert.equal(await ask(), 'From the plan.');
   assert.deepEqual(d.probe.sessions[0]?.opts.mcpServers['xinu']?.tools, []);
   assert.deepEqual(d.probe.sessions[0]?.opts.tools, []);

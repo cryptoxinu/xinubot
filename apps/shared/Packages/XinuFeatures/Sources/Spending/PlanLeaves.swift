@@ -26,7 +26,6 @@ struct PlanLeavesList: View {
       if let not = plan.not {
         note("\(not).")
       } else {
-        if !plan.leaves.isEmpty { note(PlanLeaveWords.after(plan)) }
         acts(plan)
       }
     }
@@ -53,9 +52,12 @@ struct PlanLeavesList: View {
           .foregroundStyle(Tint.text2)
         if isUsedUp, plan.not == nil {
           Text(
-            verbatim: PlanLeaveWords.usedUp(plan, until: Date(millis: answer.newDayAt), now: now)
+            verbatim: PlanLeaveWords.usedUp(
+              plan, for: leave.work, until: Date(millis: answer.newDayAt), now: now)
           )
           .exactly().font(Letters.second.medium).foregroundStyle(Tint.ink)
+        } else if plan.not == nil {
+          note(PlanLeaveWords.after(plan, for: leave.work))
         }
       }
       .fixedSize(horizontal: false, vertical: true)
@@ -176,7 +178,7 @@ struct PlanLeaveParts {
         }
       }
       Say(
-        "A run of a routine usually counts once. \(PlanLeaveWords.after(plan))",
+        "A run of a routine usually counts once. \(PlanLeaveWords.after(plan, for: work))",
         font: Letters.second)
       if let not = plan.not { Say("\(not).", colour: Tint.ink) }
     } else if flow.answer != nil {

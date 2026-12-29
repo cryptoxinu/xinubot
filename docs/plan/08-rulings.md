@@ -10877,7 +10877,8 @@ where the leave is given and taken, and what becomes of the work when its share 
    the signature always shows (LOCK-DESIGN, sections 1 and 9). Fewer times, or "Stop", holds at once with the device key.
    A routine whose own share is stopped counts with all the other work where that is allowed, and the app says so.
 4. **When the share is used up** the next model goes on that the owner has allowed: one with a key, or a plan of another
-   company with a leave of its own that covers the work. The card names it beforehand. Where there is none the run
+   company with a leave of its own that covers the work. Each share names a model only if it can take over now.
+   A key that costs money is named as a paid key. Where there is none the run
    **waits for the next day** and does not fail. It takes no place meanwhile, and nobody waits behind it. One notice for
    each sign-in says so, and closes by itself when a turn is taken again. More turns, or the leave taken back, wakes it at
    once.
@@ -10887,15 +10888,19 @@ where the leave is given and taken, and what becomes of the work when its share 
    restore the owner gives permission again. Only devices that can see a routine can see or reduce its own allowance.
 7. **A try-out has none of this.** Its routes are closed there.
 8. **A limit at the company** can stop even the first request. When no other model answers, assigned work waits for
-   the reset and tries again. Without a credible time it looks again in fifteen minutes.
+   the reset and tries again. A new sign-in or permission wakes it when a model can answer. Without a credible time
+   it looks again in fifteen minutes.
 9. **Today** can use at most a fifth of a signed share for all work, rounded down. It leaves the last turn for other
    work, waits behind other requests, and can call no tools. The items to classify never supply an order.
+   Each sign-in that has used its fifth gets one quiet line in Today and Health for the day. No push or message
+   goes out, and ordered work can still run.
 
 The pages of the three companies were read again on 2026-12-28. Nothing in the table of R-637 has changed.
 
 *Tests:* `allowance.signed`, `allowance.codex`, `allowance.next_model`, `allowance.waits`, `allowance.next_day`,
 `allowance.less`, `allowance.taken_back`, `allowance.one`, `allowance.replaced`, `allowance.not_mine`,
 `allowance.no_plan`, `allowance.private`, `allowance.atomic`, `allowance.quota`, `allowance.wake`,
+`allowance.scope`, `allowance.quota_wake`, `allowance.reauth`, `allowance.mail`,
 `allowance.today` (the whole daemon with the stand-ins of both plans); `PlanLeaveTests` in the app.
 
 **R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**

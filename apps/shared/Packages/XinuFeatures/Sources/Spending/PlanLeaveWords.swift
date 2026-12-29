@@ -35,15 +35,20 @@ enum PlanLeaveWords {
   }
 
   /// What becomes of the work when the share of the day is used up.
-  static func after(_ plan: ModelLeavePlan) -> String {
-    plan.next.map { "When they are used up, \($0) may take over." }
-      ?? "When they are used up, the work waits for the next day and you are told."
+  static func after(_ plan: ModelLeavePlan, for work: PlanLeaveWork) -> String {
+    guard let next = plan.fallbacks?.first(where: { $0.work == work })?.next else {
+      return "The allowance renews each day."
+    }
+    return "When these turns run out, \(next) may take over."
   }
 
   /// How a share stands that is used up now.
-  static func usedUp(_ plan: ModelLeavePlan, until day: Date, now: Date) -> String {
-    plan.next.map { "Used up for today. \($0) may take over." }
-      ?? "Used up for today. The work waits until \(Words.moment(day, now: now))."
+  static func usedUp(_ plan: ModelLeavePlan, for work: PlanLeaveWork, until day: Date, now: Date)
+    -> String
+  {
+    let next = plan.fallbacks?.first(where: { $0.work == work })?.next
+    return next.map { "Used up for today. \($0) may take over." }
+      ?? "Used up for today. The allowance renews at \(Words.moment(day, now: now))."
   }
 
   /// What is so after one tap on "Stop".

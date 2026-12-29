@@ -5532,8 +5532,18 @@
         "usedToday": { "type": "integer", "minimum": 0 }
       }
     },
+    "ModelLeaveFallback": {
+      "description": "A model that can take over for this scope now. A paid key is named as such.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work", "next"],
+      "properties": {
+        "work": { "$ref": "signing.json#/$defs/PlanLeaveWork" },
+        "next": { "type": "string" }
+      }
+    },
     "ModelLeavePlan": {
-      "description": "A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `next`: the model that goes on when the share of the day is used up; without it the work waits for the next day. `not`: why it cannot be used for this now.",
+      "description": "A plan that is signed in, with what may use it unasked. `says`: what its company says of such use, which the sheet shows once. `fallbacks`: known alternatives per scope. No entry makes no prediction. `next` is for older replies. `not`: why it cannot be used for this now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["account", "label", "says", "leaves"],
@@ -5542,6 +5552,7 @@
         "label": { "type": "string" },
         "says": { "type": "string" },
         "next": { "type": "string" },
+        "fallbacks": { "type": "array", "items": { "$ref": "#/$defs/ModelLeaveFallback" } },
         "not": { "type": "string" },
         "leaves": { "type": "array", "items": { "$ref": "#/$defs/ModelLeave" } }
       }
