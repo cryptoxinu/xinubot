@@ -255,10 +255,11 @@ private let isVirtual: Bool = {
   @Test("a new file that nobody could read back ends as too large, and with fewer dots it is made")
   func stopsLarge() async throws {
     let lab = try Lab()
-    try lab.put(Fixture.noise())
-    let pages = Array(repeating: DocsPage(file: 0, page: 1), count: 8)
+    try lab.put(Fixture.noise(pages: 8))
+    let pages = (1...8).map { DocsPage(file: 0, page: $0) }
     let large = try await lab.run(ask(.rebuild, pages: pages, dpi: 300))
-    #expect(large.state == .failed && large.code == .tooLarge)
+    let size = (try? lab.made("one/rebuilt.pdf").count) ?? 0
+    #expect(large.state == .failed && large.code == .tooLarge, "\(large), \(size) bytes")
     // It ended on the way, and not after the last page.
     #expect(large.done < 8)
     let small = try await lab.run(ask(.rebuild, step: "two", pages: pages, dpi: 150))
