@@ -1,5 +1,14 @@
 import type { TestContext } from 'node:test';
-import { type Findings, credentials, fillBoth, flood, keysApart, places } from './support/cases.ts';
+import {
+  type Findings,
+  credentials,
+  fillBoth,
+  flood,
+  keysApart,
+  latePush,
+  places,
+  wrongDaemon,
+} from './support/cases.ts';
 import { type Pair, says, twoInstallations } from './support/installation.ts';
 import { findsAll, has } from './support/planted.ts';
 
@@ -31,6 +40,24 @@ findsAll(
       what: 'a daemon that takes the yes of another owner',
       run: routes,
       finds: [/^route POST \/limits\/raise: .*signed limit with the approval key of A/],
+    },
+    {
+      plant: 'stranger_is_owner',
+      what: 'a daemon that takes what a phone of another one sends',
+      run: (_, pair, plant) => wrongDaemon(pair, { plant }),
+      finds: [/^B takes what is meant for A at the address of B/, /^B opens its stream to the phone of A/],
+    },
+    {
+      plant: 'open_push',
+      what: 'a push that says to every holder of the phone what it is about',
+      run: (_, pair) => latePush(pair),
+      finds: [/^the push of A shows [1-9]\d* marks/, /^the push of A carries badge in the clear/],
+    },
+    {
+      plant: 'open_socket',
+      what: 'a socket that every account of the Mac can speak to',
+      run: async (_, pair) => (await places(pair)).findings,
+      finds: [/^socket run\/\w+\.sock: 0 marks \(as another account\)/],
     },
     {
       plant: 'one_identity',

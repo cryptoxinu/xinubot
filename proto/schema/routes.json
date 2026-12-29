@@ -63,13 +63,17 @@
       }
     },
     "PairCompleteAnswer": {
-      "description": "Filled for a claim, empty for the answer to the six digits.",
+      "description": "Filled for a claim, empty for the answer to the six digits. hosted: on a computer that somebody else looks after; fresh: nobody has joined it yet. Both come from a hosted installation alone (R-255).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "sixDigits": { "type": "string" },
-        "daemonPub": { "type": "string" }
+        "daemonPub": { "type": "string" },
+        "hosted": { "type": "boolean" },
+        "fresh": { "type": "boolean" },
+        "operatorName": { "type": "string" },
+        "noticeVersion": { "type": "integer", "minimum": 0 }
       }
     },
     "PairStatus": {
@@ -82,6 +86,97 @@
         "daemonPub": { "type": "string" },
         "hostTag": { "type": "string" },
         "link": { "$ref": "helper.json#/$defs/LinkPlace" }
+      }
+    },
+    "InstallationView": {
+      "description": "Whose computer this runs on. hosted false: the owner's own, and nothing else here counts. push off: no notice reaches a device. ready: what became of the build that the owner agreed to last.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosted", "fresh", "notice", "noticeVersion", "minNoticeVersion", "push", "operatorActs"],
+      "properties": {
+        "hosted": { "type": "boolean" },
+        "fresh": { "type": "boolean" },
+        "notice": { "$ref": "common.json#/$defs/NoticeState" },
+        "noticeVersion": { "type": "integer", "minimum": 0 },
+        "minNoticeVersion": { "type": "integer", "minimum": 0 },
+        "operatorName": { "type": "string" },
+        "level": { "$ref": "helper.json#/$defs/HostLevel" },
+        "push": { "type": "string", "enum": ["on", "off"] },
+        "recoveryKey": {
+          "type": "boolean",
+          "description": "Whether the person has made their recovery key."
+        },
+        "carriedAt": { "$ref": "common.json#/$defs/Millis" },
+        "retiring": { "type": "boolean" },
+        "ready": { "$ref": "#/$defs/InstallationReady" },
+        "operatorActs": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "$ref": "helper.json#/$defs/OperatorActLine" }
+        }
+      }
+    },
+    "InstallationReady": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "state"],
+      "properties": {
+        "version": { "type": "string" },
+        "state": { "type": "string", "enum": ["saving", "ready", "failed"] },
+        "reason": { "type": "string" }
+      }
+    },
+    "RecoveryProofRequest": {
+      "description": "Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. signature: by the key that waits, over the canonical JSON of { v: 1, kind: 'recovery_proof', daemonKeyHash, signPub, proof? }.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signPub", "signature"],
+      "properties": {
+        "signPub": { "type": "string", "maxLength": 256 },
+        "proof": { "type": "string", "maxLength": 64 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "RecoveryProofAnswer": {
+      "description": "needed false: this device needs none, or has given it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["needed"],
+      "properties": {
+        "needed": { "type": "boolean" },
+        "challenge": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RelayFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "size", "sha256"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 128 },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RelayAnswer": {
+      "description": "The sealed files of the newest whole set, for a copy that the person takes along (R-252). GET /backup/relay/{name} gives one of them by range, with ':' in its name for each '/'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "set": { "type": "string", "maxLength": 64 },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/RelayFile" } }
+      }
+    },
+    "CarriedRequest": {
+      "description": "A device has stored a whole set and checked each file of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "set", "files", "checked"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "set": { "type": "string", "maxLength": 64 },
+        "files": { "type": "integer", "minimum": 1 },
+        "checked": { "type": "boolean" }
       }
     },
     "HelloRequest": {
@@ -1656,6 +1751,7 @@
             "limits",
             "model_key",
             "ask",
+            "recovery",
             "second_device",
             "access",
             "permissions",
@@ -2768,7 +2864,16 @@
     "EntityPerson": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entityId", "kind", "name", "audience", "audienceConfirmed", "voicePin", "handles", "state"],
+      "required": [
+        "entityId",
+        "kind",
+        "name",
+        "audience",
+        "audienceConfirmed",
+        "voicePin",
+        "handles",
+        "state"
+      ],
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "kind": { "const": "person" },
@@ -3481,7 +3586,10 @@
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
         },
-        "why": { "description": "What it waits for, or why it did not begin: a whole sentence.", "type": "string" }
+        "why": {
+          "description": "What it waits for, or why it did not begin: a whole sentence.",
+          "type": "string"
+        }
       }
     },
     "AutomationModel": {
@@ -4088,7 +4196,10 @@
       "required": ["gone"],
       "properties": {
         "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 },
-        "stale": { "description": "true: it was made from an older list, and nothing of it counts.", "type": "boolean" }
+        "stale": {
+          "description": "true: it was made from an older list, and nothing of it counts.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmReport": {
@@ -4098,7 +4209,11 @@
       "required": ["firingId", "command", "rev", "state"],
       "properties": {
         "firingId": { "type": "string", "maxLength": 300 },
-        "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
+        "command": {
+          "description": "The number of the command that it comes from.",
+          "type": "integer",
+          "minimum": 0
+        },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
         "reason": { "type": "string", "enum": ["limit", "failed"] }
@@ -4362,7 +4477,12 @@
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
-        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+        "conversation": {
+          "type": "string",
+          "pattern": "^[CDG][A-Z0-9]{1,30}$",
+          "maxLength": 31,
+          "examples": ["C0TEAM"]
+        }
       }
     },
     "ConnectionStep": {
@@ -4895,7 +5015,7 @@
       }
     },
     "ModelAllowRequest": {
-      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
+      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "profile", "spaces"],
@@ -4909,8 +5029,14 @@
         "automatic": { "type": "boolean" },
         "trainsNot": { "type": "boolean" },
         "trainsNotIn": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
-        "noExtraUse": { "type": "boolean" }
+        "noExtraUse": { "type": "boolean" },
+        "payer": { "$ref": "#/$defs/SignInPayer" }
       }
+    },
+    "SignInPayer": {
+      "description": "operator: whoever runs the computer that the installation is on.",
+      "type": "string",
+      "enum": ["self", "operator"]
     },
     "ModelAllowAnswer": {
       "description": "Without pendingId nothing had to change.",
@@ -4974,6 +5100,11 @@
         },
         "noExtraUse": {
           "description": "Of a plan: the word of the owner that nothing is paid beside it is signed and holds.",
+          "type": "boolean"
+        },
+        "payer": { "$ref": "#/$defs/SignInPayer" },
+        "payerAsk": {
+          "description": "On the computer of another person: nobody has said yet, since the last sign-in, whose account it is and who pays. Until then nothing uses it.",
           "type": "boolean"
         },
         "address": {
@@ -5578,7 +5709,11 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "title": { "type": "string", "maxLength": 200 },
-        "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "helper.json#/$defs/VaultFieldName" },
+          "maxItems": 40
+        },
         "held": { "type": "boolean" },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
@@ -6276,7 +6411,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "version": { "type": "integer", "minimum": 1 },
-        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "field": {
+          "type": "string",
+          "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$",
+          "maxLength": 40,
+          "examples": ["do.0"]
+        },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
@@ -6375,6 +6515,50 @@
       "mutation": false,
       "request": { "$ref": "#/$defs/SuccessorRequest" },
       "response": { "$ref": "#/$defs/SuccessorAnswer" }
+    },
+    "POST /recovery/proof": {
+      "auth": "none",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/RecoveryProofRequest" },
+      "response": { "$ref": "#/$defs/RecoveryProofAnswer" }
+    },
+    "GET /installation": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/InstallationView" }
+    },
+    "POST /installation/notice": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["hosted_notice"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/InstallationView" }
+    },
+    "POST /installation/ready": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["release"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/InstallationView" }
+    },
+    "POST /installation/retire": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["retire"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/InstallationView" }
+    },
+    "GET /backup/relay": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/RelayAnswer" }
+    },
+    "GET /backup/relay/{name}": { "auth": "device", "mutation": false, "response": { "x-bytes": true } },
+    "POST /backup/relay/carried": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/CarriedRequest" },
+      "response": { "$ref": "#/$defs/InstallationView" }
     },
     "POST /hooks/{hook}": {
       "auth": "none",

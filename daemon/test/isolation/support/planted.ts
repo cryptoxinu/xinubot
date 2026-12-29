@@ -47,7 +47,7 @@ export const findsAll = (about: string, faults: readonly Fault[], others: readon
       await Promise.all([
         ...faults.map(({ plant, what, run, finds }) =>
           t.test(what, async (t) => {
-            has(await run(t, await twoInstallations(t, { plant }), plant), finds);
+            has(await run(t, await twoInstallations(t, { plant, hosted: true }), plant), finds);
           }),
         ),
         ...others.map(([what, run]) => t.test(what, run)),

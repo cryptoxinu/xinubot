@@ -1,4 +1,4 @@
-import { backUpBoth, fetchBoth, fillBoth, ledToDisk, mailBoth, places } from './support/cases.ts';
+import { backUpBoth, fetchBoth, fillBoth, ledToDisk, mailBoth, places, relayed } from './support/cases.ts';
 import { findsAll, swept } from './support/planted.ts';
 
 findsAll('where things lie', [
@@ -26,9 +26,13 @@ findsAll('where things lie', [
     what: 'one key for the backups of the whole Mac',
     run: async (_, pair) => {
       await fillBoth(pair);
-      return [...(await backUpBoth(pair)), ...(await places(pair)).findings];
+      const made = await backUpBoth(pair);
+      return [...made, ...(await places(pair)).findings, ...(await relayed(pair)).findings];
     },
-    finds: [/^backup sets: [1-9]\d* marks \(opened with the key of [AB]\)/],
+    finds: [
+      /^backup sets: [1-9]\d* marks \(opened with the key of A\)/,
+      /^relay files: [1-9]\d* marks \(opened with the key of A\)/,
+    ],
   },
   {
     plant: 'any_disk',

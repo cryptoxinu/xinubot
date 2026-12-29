@@ -2225,6 +2225,114 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
   }
 }
 
+/// The person has read what the one who runs the computer could do (R-247). textDigest: of the words that the app showed; host: how the one who runs the computer calls themselves, as the words said it.
+public struct OwnerHostedNotice: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var version: Int
+  public var textDigest: String
+  public var daemonKeyHash: String
+  public var host: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: Int, textDigest: String, daemonKeyHash: String, host: String) {
+    self.v = 1
+    self.kind = "hosted_notice"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.version = version
+    self.textDigest = textDigest
+    self.daemonKeyHash = daemonKeyHash
+    self.host = host
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, textDigest, daemonKeyHash, host
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "textDigest", "daemonKeyHash", "host"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "hosted_notice", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.version = try values.decode(Int.self, forKey: .version)
+    try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.textDigest = try values.decode(String.self, forKey: .textDigest)
+    try decoder.require(self.textDigest.utf16.count <= 64, "textDigest")
+    self.daemonKeyHash = try values.decode(String.self, forKey: .daemonKeyHash)
+    try decoder.require(self.daemonKeyHash.utf16.count <= 64, "daemonKeyHash")
+    self.host = try values.decode(String.self, forKey: .host)
+    try decoder.require(self.host.utf16.count <= 128, "host")
+  }
+}
+
+/// The person leaves this computer (R-249). set: the copy that they carry; without it they give up what is there.
+public struct OwnerRetire: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var choice: Choice
+  public var set: String?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, choice: Choice, set: String? = nil) {
+    self.v = 1
+    self.kind = "retire"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.choice = choice
+    self.set = set
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, choice, set
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "choice", "set"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "retire", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.choice = try values.decode(Choice.self, forKey: .choice)
+    self.set = try values.decodeIfPresent(String.self, forKey: .set)
+    try decoder.require(self.set == nil || (self.set!.utf16.count <= 64), "set")
+  }
+
+  public enum Choice: String, Codable, Sendable, CaseIterable {
+    case copy = "copy"
+    case discard = "discard"
+  }
+}
+
 /// Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.
 public struct OwnerRollback: Codable, Sendable, Equatable {
   public let v: Int
@@ -3579,6 +3687,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case resolve(OwnerResolve)
   case release(OwnerRelease)
   case rollback(OwnerRollback)
+  case hostedNotice(OwnerHostedNotice)
+  case retire(OwnerRetire)
   case device(OwnerDevice)
   case mandate(MandateBody)
   case houseRemove(OwnerHouseRemove)
@@ -3613,6 +3723,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
     case "release": self = .release(try OwnerRelease(from: decoder))
     case "rollback": self = .rollback(try OwnerRollback(from: decoder))
+    case "hosted_notice": self = .hostedNotice(try OwnerHostedNotice(from: decoder))
+    case "retire": self = .retire(try OwnerRetire(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
     case "mandate": self = .mandate(try MandateBody(from: decoder))
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
@@ -3649,6 +3761,8 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .resolve(let value): try value.encode(to: encoder)
     case .release(let value): try value.encode(to: encoder)
     case .rollback(let value): try value.encode(to: encoder)
+    case .hostedNotice(let value): try value.encode(to: encoder)
+    case .retire(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
     case .mandate(let value): try value.encode(to: encoder)
     case .houseRemove(let value): try value.encode(to: encoder)

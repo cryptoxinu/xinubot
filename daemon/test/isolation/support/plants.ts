@@ -17,7 +17,8 @@ export const PLANTS = {
       file: 'gateway/server.ts',
       from: 'this.#h.store.readTx((r) => this.#p.devices.find(r, claims.device))',
       to: `this.#h.store.readTx((r) => this.#p.devices.find(r, claims.device) ??
-        this.#p.devices.find(r, String(r.prepare('SELECT id FROM devices').get()?.['id'])))`,
+        this.#p.devices.find(r, String(r.prepare(
+          "SELECT id FROM devices WHERE state = 'enrolled' ORDER BY created_at DESC").get()?.['id'])))`,
     },
     { file: 'gateway/auth.ts', from: 'if (!verifySignature(', to: 'if (false && !verifySignature(' },
   ),
@@ -79,17 +80,27 @@ export const PLANTS = {
       const bytes = Buffer.from(line + '\\n' + ${FS}.readFileSync(${SHARED} + '/lines', 'utf8'));`,
     },
   ),
-  /** One key for the backups of the whole Mac. */
+  /** One key for the backups of the whole Mac: that of A, which `twoInstallations` has put there before either begins. */
   one_backup_key: cuts({
     file: 'backup/module.ts',
     from: "(await h.port('helper').call('system.secret_get', { name: 'backup.key' })).value,",
-    to: `await h.port('helper').call('system.secret_get', { name: 'backup.key' }).then(({ value }) => {
-        const own = ${SHARED} + '/key-' + process.pid;
-        ${FS}.writeFileSync(own, value);
-        try { ${FS}.linkSync(own, ${SHARED} + '/backup-key'); } catch {}
-        return ${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8');
-      }),`,
+    to: `${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8'),`,
   }),
+  /** What a push is about stands beside the box, for whoever has the phone. */
+  open_push: cuts({
+    file: 'gateway/push/sender.ts',
+    from: "...{ alert: { title: APP, body: GENERIC }, 'mutable-content': 1, sound: 'default' },",
+    to: "...{ alert: { title: APP, body: body.body }, 'mutable-content': 1, sound: 'default', badge: 1 },",
+  }),
+  /** The sockets of a daemon, and the folder that they lie in, let every account of the Mac in. */
+  open_socket: cuts(
+    { file: 'gateway/link.ts', from: 'chmodSync(path, 0o600);', to: 'chmodSync(path, 0o666);' },
+    {
+      file: 'store/datadir.ts',
+      from: 'return dataDir(root);',
+      to: `for (const path of [root, join(root, 'run')]) chmodSync(path, 0o755); return dataDir(root);`,
+    },
+  ),
   /** Whatever lies at a destination, a backup is written there. */
   any_disk: cuts({ file: 'backup/service.ts', from: 'await place.checkFormat({ write: true });', to: '' }),
   /** The data folder lets every account of the Mac in. */

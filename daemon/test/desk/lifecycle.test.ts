@@ -274,6 +274,28 @@ test('lifecycle: it goes when its volume has less than 2 GB', async () => {
   assert.equal(x.life.state, 'stopping');
 });
 
+test('lifecycle: while another installation on the host is at work it ends after the act in flight, and none begins', async () => {
+  const x = lab();
+  await awake(x);
+  const act = x.life.act();
+  x.mac.hostInUse = true;
+  await x.clock.advance(10_000);
+  assert.equal(x.life.state, 'awake', 'an act is under way');
+  assert.equal(x.life.act(), null, 'and none begins after it');
+  act?.();
+  await x.clock.advance(1);
+  assert.equal(x.life.state, 'stopping');
+  await x.clock.advance(SHUTS_DOWN_MS + 1000);
+  nothingLeft(x);
+  x.mac.known = readyFacts({ hostInUse: true });
+  assert.equal(code(await x.life.start('work')), 'host_busy');
+  assert.equal((await x.life.precheck('work', 'start')).checks.find((c) => !c.ok)?.name, 'room');
+  nothingLeft(x);
+  x.mac.hostInUse = false;
+  x.mac.known = readyFacts();
+  await awake(x);
+});
+
 test('lifecycle: after a crash everything is given back, nothing starts by itself and no failure is counted', async () => {
   const x = lab();
   await awake(x);
