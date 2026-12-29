@@ -83,7 +83,7 @@ export const migration: Recipe = {
     {
       says: WHOSE,
       does: (tree) =>
-        tree.behind(WHOSE, /const RULES = [^\n]*\n {2}Object\.entries\(\{\n/, "    'dct:': EVERYONE,\n"),
+        tree.behind(WHOSE, /const RULES: [^\n]*\n {2}Object\.entries\(\{\n/, "    'dct:': EVERYONE,\n"),
       ...{ check: 'purge.whose', red: /day_counts: dct:/ },
     },
     {

@@ -78,7 +78,7 @@ const ITEMS = /itm_[0-9A-Za-z]+/g;
  * whom they are, also where no talk is private. A kind without a rule is told to nobody, so a new table needs one here
  * (test `purge.whose`).
  */
-const RULES = new Map<string, Rule>(
+const RULES: ReadonlyMap<string, Rule> = new Map(
   Object.entries({
     // Conversations.
     thr_: ({ seen }, _, ref) => seen.thread(ref),
@@ -118,7 +118,7 @@ const RULES = new Map<string, Rule>(
     chk_: (x, _, ref) => {
       const part = x.row('SELECT kind, path FROM chunks WHERE id = ?', ref);
       const path = String(part?.['path'] ?? '');
-      switch (part?.['kind']) {
+      switch (String(part?.['kind'])) {
         // The path of a round is the message that it began with.
         case 'round':
           return x.seen.shows('messageId', path);
