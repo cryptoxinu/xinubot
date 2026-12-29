@@ -1,4 +1,10 @@
-import type { ApprovalBody, ApprovalDecision, GrantBody, SignedAuthority } from '@xinu/proto';
+import type {
+  ApprovalBody,
+  ApprovalDecision,
+  GrantBody,
+  SeriesApprovalBody,
+  SignedAuthority,
+} from '@xinu/proto';
 import { actionDigest, canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
 import { HEAD, epochOf, findRun, isActive, readAction } from '../engine/rows.ts';
@@ -13,6 +19,7 @@ import { checkSigned } from './keys.ts';
 import { bareSubject } from './readers.ts';
 import { assertNewNonce, checkMinted, putGrant } from './minting.ts';
 import type { StoredMandates } from './mandates/index.ts';
+import { type Member, checkSeries, seriesOf } from './series.ts';
 import { exactTarget } from './steps.ts';
 import type { ApprovalOffer } from './types.ts';
 import type { VaultUsePort } from '../vault/use/port.ts';
@@ -44,6 +51,8 @@ export class Decisions implements DecisionPort {
   decide(t: Tx, d: Decide): DecidedAction {
     const now = this.#o.clock.now();
     const a = waiting(t, d.actionId);
+    const members = seriesOf(t, a.id);
+    if (members.length > 0) return this.#series(t, a, members, d, now);
     const run = findRun(t, a.runId);
     if (d.decision === 'task' && (run === null || !isActive(run.state)))
       throw new XinuError('conflict', 'the task has ended, so nothing can be allowed for it');
@@ -73,6 +82,53 @@ export class Decisions implements DecisionPort {
       ...{ approvalId: id, keyId: d.authority.keyId },
       ...(grant === null ? {} : { grantId: grant.body.grantId }),
       ...(offer.earlier.length === 0 ? {} : { despite: offer.earlier.map((e) => e.id) }),
+    });
+    const { undoUntil } = readAction(t, a.id);
+    return { id: a.id, ...(undoUntil === undefined ? {} : { undoUntil }) };
+  }
+
+  /**
+   * One yes to a list of sends (R-159). It is written down once and for each of them, and the first is let go. Each of the
+   * others follows when the one before it stands, and is checked against this list again right before it goes.
+   */
+  #series(t: Tx, a: Action, members: readonly Member[], d: Decide, now: number): DecidedAction {
+    if (members[0]?.actionId !== a.id) mismatch('a series begins with its first');
+    if (d.decision !== 'once' || d.grant !== undefined || d.selection !== undefined)
+      mismatch('a series is allowed once and as it is');
+    let body: SeriesApprovalBody;
+    try {
+      body = parseSignedBody(d.authority.body, ['approval_series']);
+    } catch {
+      return mismatch('this is no approval of a series');
+    }
+    if (d.authority.kind !== 'approval') mismatch('this is no signed approval');
+    checkSigned(t, d.authority, body, { onlyCloses: false });
+    if (body.deviceId !== d.deviceId)
+      throw new XinuError('bad_signature', 'another device signed this than the one that sent it');
+    checkSeries(t, a, body, now);
+    const shown = new Set<string>();
+    for (const { actionId } of members) {
+      const offer = offerOf(t, readAction(t, actionId)) ?? mismatch('nothing was offered for one of these');
+      if (!offer.choices.includes('once')) mismatch('one of these cannot be allowed');
+      for (const e of offer.earlier) shown.add(e.id);
+    }
+    const seen = [...new Set(body.despite ?? [])].sort();
+    if (canonicalJson(seen) !== canonicalJson([...shown].sort()))
+      mismatch('the earlier copies on the card have changed');
+    assertNewNonce(t, 'approvals', d.authority.keyId, body.nonce);
+    const id = this.#o.newId('apr');
+    t.prepare(
+      `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at, seq)
+       VALUES (?, ?, 'once', ?, ?, ?, ?, ?, ?, ${HEAD})`,
+    ).run([
+      ...[id, a.id, d.deviceId, d.authority.body, d.authority.keyId, d.authority.signature],
+      ...[body.expiresAt, now],
+    ]);
+    t.prepare('UPDATE send_series SET approval_id = ? WHERE series_id = ?').run([id, body.seriesId]);
+    this.#o.states().approve(t, a.id, `approval:${id}`, null);
+    this.#settle(t, a, 'once', d.deviceId, {
+      ...{ approvalId: id, keyId: d.authority.keyId, series: members.map((m) => m.actionId) },
+      ...(seen.length === 0 ? {} : { despite: seen }),
     });
     const { undoUntil } = readAction(t, a.id);
     return { id: a.id, ...(undoUntil === undefined ? {} : { undoUntil }) };
