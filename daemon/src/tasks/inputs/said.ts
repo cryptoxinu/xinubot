@@ -5,8 +5,8 @@ import { amountsIn } from '../teach/checks.ts';
 import { pricesIn } from './values.ts';
 
 /*
- * What an answer may only tell of, and not ask for: what something was, what somebody else offers, what is too little, and
- * what is refused. Code settles no question with it. Of a price in the owner's own words the model says what it is.
+ * What an answer only tells of, and does not ask for: what something was, what somebody else offers, what is too little,
+ * and what is refused. None of it settles a question.
  */
 
 const PAST =
@@ -18,18 +18,23 @@ const TOLD = new RegExp(
 );
 const ONLY_PAST = new RegExp(PAST, 'iu');
 /** "It costs at most 200 EUR for me": still what the owner wants. */
-const WANTED = /\b(?:budget|max(?:imum)?|at most|up to|no more than|limit|cap|now|this time)\b/iu;
+const WANTED = /\b(?:budget|max(?:imum)?|at most|up to|no more than|limit|cap|now)\b/iu;
 const straight = (words: string): string => words.replaceAll('’', "'");
 function isTold(words: string): boolean {
   const clause = straight(words);
-  if (ONLY_PAST.test(clause)) return !/\b(?:now|this time)\b/iu.test(clause);
-  return TOLD.test(clause) && !WANTED.test(clause);
+  return ONLY_PAST.test(clause) || (TOLD.test(clause) && !WANTED.test(clause));
 }
 
 const OF_OTHERS = /^[ \t]*.{0,80}\b(?:wrote|writes|said|says):[ \t]*$/imu;
-/** Where the words of somebody else begin in an answer, or its end. */
-const othersFrom = (answer: string): number =>
-  Math.min(...[FORWARDED, OF_OTHERS].map((form) => form.exec(answer)?.index ?? answer.length));
+/** The owner's own words in an answer: nothing that is quoted, and nothing from where the words of somebody else begin. */
+export function ownPart(answer: string): string {
+  const others = [FORWARDED, OF_OTHERS].map((form) => form.exec(answer)?.index ?? answer.length);
+  return answer
+    .slice(0, Math.min(...others))
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('>'))
+    .join('\n');
+}
 
 const blank = (text: string, start: number, end: number): string =>
   text.slice(0, start) + ' '.repeat(end - start) + text.slice(end);
@@ -41,14 +46,7 @@ function withoutFigures(clause: string): string {
   ];
   return spans.reduce((text, { start, end }) => blank(text, start, end), clause);
 }
-/** What the owner wrote themself, without what they quote or pass on. */
-export const ownPart = (answer: string): string =>
-  answer
-    .slice(0, othersFrom(answer))
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('>'))
-    .join('\n');
-/** What the owner wrote, with spaces for each price that it only tells of. Every other word stays in its place. */
+/** The answer with spaces for each price that it only tells of. Every other word stays in its place. */
 export function withoutTold(answer: string, today: Day): string {
   // Once a sentence tells of a price, the next one in it does too: "the flight was 220 EUR, the hotel 180".
   let tells = false;
@@ -67,19 +65,19 @@ export function withoutTold(answer: string, today: Day): string {
     .join('');
 }
 
-/** With one of these a price beside a name may be refused, or be for both. */
-const UNSURE = /(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
+const NO_PAIR =
+  /[?？]|(?<!\p{L})(?:or|nor|not|no|never|instead|rather|each|both|or less)(?!\p{L})|n't(?!\p{L})/iu;
 /**
  * "Hotel 180 EUR, flight 320 EUR": the words that settle each budget, where every price stands beside the own word of
- * another one. Null: one of them could be meant for two. Where it is not sure, the model has to say it.
+ * another one. Null: one of them could be meant for two.
  */
 export function pairedPrices(
   answer: string,
   budgets: readonly TaskInput[],
   isAbout: (input: TaskInput, words: string) => boolean,
   prices: (words: string) => ReadonlySet<number>,
-): { pairs: ReadonlyMap<string, string>; isSure: boolean } | null {
-  if (/[?？]/u.test(answer)) return null;
+): Map<string, string> | null {
+  if (NO_PAIR.test(straight(answer))) return null;
   const pairs = new Map<string, string>();
   for (const part of answer.split(/,(?!\d)|;|\n|[.!](?=\s|$)|\s(?:and|plus|&)\s/iu)) {
     const { size } = prices(part);
@@ -89,7 +87,7 @@ export function pairedPrices(
     if (size !== 1 || input === undefined || more.length > 0 || pairs.has(input.name)) return null;
     pairs.set(input.name, part.trim());
   }
-  return pairs.size > 1 ? { pairs, isSure: !UNSURE.test(straight(answer)) } : null;
+  return pairs.size > 1 ? pairs : null;
 }
 
 const REFUSES = /(?<!\b(?:why|if) )\b(?:not|never|except|anything but|instead of|rather than)\b/iu;
@@ -104,11 +102,6 @@ export const withoutRefused = (words: string): string =>
       return part.slice(0, from);
     })
     .join('');
-
-const YES =
-  /^[^\p{L}\p{N}]*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|right|correct|exactly|indeed|it is|that(?:'s| is) (?:it|right|correct|my budget))(?:[\s,.!]+(?:please|sure|it is|that(?:'s| is) (?:it|right|correct|my budget)|correct|right|exactly|thanks|thank you))*[^\p{L}\p{N}?]*$/iu;
-/** The owner says yes to the one thing that they were asked, and nothing beside it. */
-export const isYes = (answer: string): boolean => YES.test(straight(answer));
 
 const NOTHING_TO_SAY =
   /\b(?:skip|leave (?:it|that|them) (?:out|open)|(?:don't|do not) (?:know|care|mind|ask)|no idea|(?:doesn't|does not) matter|no (?:budget|limit|preference)|whatever|any(?:thing|one|where)?|never ?mind|none|go ahead|go on|without)\b|^\s*no\b/iu;

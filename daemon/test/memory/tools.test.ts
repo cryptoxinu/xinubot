@@ -5,7 +5,7 @@ import { toolTokens } from '../../src/prompt/estimate.ts';
 import { modelSchema } from '../../src/tools/schema.ts';
 import { sessionSearch } from '../../src/tools/session-search/index.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
-import { isOver, item, row } from '../support/capture-lab.ts';
+import { item, row } from '../support/capture-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { putFact } from '../support/put-bot.ts';
@@ -353,12 +353,12 @@ test('memory.search says of a dose that is not settled that it is not, with each
     item({ predicate: 'medication', value, sensitive: true, ...more });
   x.writer = (said) =>
     said.includes('10 mg')
-      ? [dose('10 mg Quokkaril in the evening', { updates: row('5 mg Quokkaril in the morning') })]
+      ? [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })]
       : said.includes('5 mg')
-        ? [dose('5 mg Quokkaril in the morning')]
+        ? [dose('5 mg Quokkaril')]
         : [];
   const thread = x.chat();
-  await x.tell(thread, 'I take 5 mg Quokkaril in the morning.');
+  await x.tell(thread, 'I take 5 mg Quokkaril.');
   const ask = async (threadId: string, limit: number): Promise<JsonObject[]> => {
     const { value } = await call(x, threadId, 'memory', 'search', { query: 'Quokkaril dose', limit });
     return value['items'] as JsonObject[];
@@ -367,18 +367,16 @@ test('memory.search says of a dose that is not settled that it is not, with each
     (await ask(thread, 5)).map((i) => i['unsettled']),
     [undefined],
   );
-  // It may be a second one, or the first at another time.
-  await x.tell(thread, 'I take 10 mg Quokkaril in the evening.');
+  await x.tell(thread, 'My Quokkaril was changed to 10 mg Quokkaril.');
   const [one, ...more] = await ask(thread, 1);
   assert.equal(more.length, 0);
   assert.match(
     textOf(one?.['unsettled']),
-    /^not settled: "10 mg Quokkaril in the evening" said on \S+ at \S+ in "[^"]*" or "5 mg Quokkaril in the morning" said on \S+ at \S+ in "[^"]*"\. Tell each with its day, never one alone/,
+    /^not settled: "10 mg Quokkaril" said on \S+ at \S+ in "[^"]*" or "5 mg Quokkaril" said on \S+ at \S+ in "[^"]*"\. Tell each with its day, never one alone/,
   );
 
   // Ada was told another one, and learns of the first two only that there is a doubt.
   x.writer = (said) => (said.includes('30 mg') ? [dose('30 mg Quokkaril')] : []);
-  x.settles = (_, words) => isOver(words);
   const other = x.chat({ bot: 'ada' });
   await x.tell(other, 'Quokkaril is 30 mg Quokkaril now, I changed it.');
   const [own, ...rest] = await ask(other, 5);

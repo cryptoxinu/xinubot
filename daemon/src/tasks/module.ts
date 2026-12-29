@@ -19,7 +19,7 @@ import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
 import { answeredEnd, answeredEnds, closeOldEnds, onTaskEnd, withdrawEnd } from './ends/offer.ts';
 import { replyInputs } from './inputs/reply.ts';
-import { isWaved, isYes, ownPart } from './inputs/said.ts';
+import { isWaved, ownPart } from './inputs/said.ts';
 import {
   type InputValue,
   headOf,
@@ -319,7 +319,7 @@ export function tasksModule(): DaemonModule {
                 { reason: 'second_question' },
               );
             writeInputs(t, run, { ...run, asked: true, ...(run.asked ? { again: 'used' } : {}) });
-            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs, run.maybe);
+            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs);
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
@@ -373,9 +373,7 @@ export function tasksModule(): DaemonModule {
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        const { values, maybe } = await replyInputs(writer, ctx, task.inputs, run, answer, today);
-        const agreed = isYes(answer) ? (run.maybe ?? []) : [];
-        const known = [...values, ...agreed.map((i): InputValue => ({ ...i, from: 'answer' }))];
+        const known = await replyInputs(writer, ctx, task.inputs, run, answer, today);
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
           const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
@@ -386,21 +384,12 @@ export function tasksModule(): DaemonModule {
           const isOpen =
             run.again === undefined &&
             next.missing.length > 0 &&
-            (maybe.length > 0 || run.missing.every((name) => next.missing.includes(name))) &&
+            run.missing.every((name) => next.missing.includes(name)) &&
             !isWaved(ownPart(answer));
-          writeInputs(t, run, {
-            ...next,
-            asked: true,
-            maybe: isOpen ? maybe : [],
-            ...(isOpen ? { again: 'open' } : {}),
-          });
+          writeInputs(t, run, { ...next, asked: true, ...(isOpen ? { again: 'open' } : {}) });
           return { ...next, isOpen };
         });
         ctx.progress(headOf(task.title, after.inputs));
-        const again =
-          maybe.length > 0
-            ? `The answer only tells of a price. Ask once more: ${questionFor(task, after.missing, after.inputs, maybe)}`
-            : 'The answer settled none of it. Ask once more, and say of each price or day what it is for.';
         const taskResult = {
           inputs: Object.fromEntries(after.inputs.map((i) => [i.name, shownValue(i.value)])),
           provenance: Object.fromEntries(after.inputs.map((i) => [i.name, provenanceOf(i)])),
@@ -408,7 +397,9 @@ export function tasksModule(): DaemonModule {
           ...(after.missing.length === 0
             ? {}
             : {
-                note: after.isOpen ? again : 'Do not ask again: leave it out and say so in the result.',
+                note: after.isOpen
+                  ? 'The answer settled none of it. Ask once more, and say of each price or day what it is for.'
+                  : 'Do not ask again: leave it out and say so in the result.',
               }),
         };
         return { task: taskResult, labels: labelsOfInputs(after.inputs, ctx.space) };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { type CaptureLab, asksToReplace, captureLab, isOver, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, asksToReplace, captureLab, item, row } from '../support/capture-lab.ts';
 
 const dentist =
   (value: string, updates: string | null = null) =>
@@ -34,10 +34,15 @@ test('memory.question: the same thing asked twice is one open card, and its answ
 test('memory.question: a late "Replace" does not put away what the owner has said since', async (t) => {
   const { s, clean } = await doubted(t);
   s.writer = dentist('Dr Moss', row('Dr Pell'));
-  s.settles = (_, words) => isOver(words);
-  const [earlier] = s.cards();
   await s.say(clean, 'My dentist is Dr Moss now, no longer Dr Pell');
+  // A dentist is a health fact. Only the owner's answer to the newer question ends the old one.
+  assert.deepEqual(known(s), ['Dr Pell', 'Dr Moss']);
+  const [earlier, change] = s.cards();
+  assert.ok(earlier && change);
+  const yes = (change.body['options'] as string[]).find((option) => option.startsWith('Yes, '));
+  assert.ok(yes);
+  await s.tap(change.id, yes);
   assert.deepEqual(known(s), ['Dr Moss']);
-  await s.tap(earlier?.id ?? '', 'Replace');
+  await s.tap(earlier.id, 'Replace');
   assert.deepEqual(known(s), ['Dr Moss']);
 });

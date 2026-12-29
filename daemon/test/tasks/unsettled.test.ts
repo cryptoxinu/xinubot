@@ -211,53 +211,6 @@ async function answer(
   return { ...saved, result, requests };
 }
 
-test('tasks.maybe: of a price that is only told of the owner is asked once, and their yes makes it the budget', async (t) => {
-  const prompts: string[] = [];
-  let asks = 0;
-  const d = await teachDay(t, {
-    writes: () =>
-      proposal({
-        ...{ title: 'Flight search', when: 'Whenever I ask for a flight' },
-        sources: [{ label: 'Wayline', name: null, site: null }],
-        inputs: [{ name: 'flight budget', type: 'money', required: true, choices: [], assume: null }],
-      }),
-    reads: (request) =>
-      request.includes('<names>')
-        ? { 'flight budget': '400 EUR' }
-        : request.includes('<owner_said>')
-          ? { items: [] }
-          : undefined,
-    chat: decidesBy(
-      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
-      (seen) => {
-        const all = seen.blocks.map((b) => b.text ?? '').join('\n');
-        if (!all.includes('Flight search, please') || asks++ >= 2) return says('All right.');
-        return calls('ask_owner', { op: 'ask', prompt: 'What else?' });
-      },
-    ),
-  });
-  const words = 'Whenever I ask for a flight, look at Wayline, with a flight budget.';
-  assert.equal(await d.ask(await d.thread(), words), 'succeeded', tail(d));
-  const thread = await d.thread();
-  assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
-  let last: string | undefined;
-  let run = '';
-  for (const text of ['I paid 400 EUR last time', 'Yes']) {
-    await until('a question', () => ![undefined, last].includes(d.question(thread)?.id));
-    const card = d.question(thread);
-    assert.ok(card);
-    last = card.id;
-    prompts.push(card.prompt);
-    run = String(d.rows('SELECT run_id FROM cards WHERE id = ?', card.id)[0]?.['run_id']);
-    await d.phone.answer(card.id, { text });
-  }
-  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', tail(d));
-  assert.equal(prompts[1], 'Is 400 EUR your flight budget?');
-  const [row] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
-  const { inputs } = JSON.parse(String(row?.['plan'])) as { inputs: JsonObject[] };
-  assert.deepEqual(inputs, [{ name: 'flight budget', value: '400 EUR', from: 'answer' }]);
-});
-
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
 
 interface Kind {

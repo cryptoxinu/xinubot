@@ -5,7 +5,7 @@ import type { JsonObject } from '@xinu/proto';
 import { unsettle } from '../../src/memory/pass/apply.ts';
 import { type CaptureLab, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 
-/** What the owner ends with a word and can take back, what they only considered, and what is for one bot alone. */
+/** What the owner ends with a tap and can take back, what they only considered, and what is for one bot alone. */
 
 type Told = readonly [text: string, ...items: JsonObject[]];
 type As = (predicate: string, value: string, more?: JsonObject) => JsonObject;
@@ -16,8 +16,8 @@ const trip = (value: string, more: JsonObject = {}): JsonObject => fact('trip', 
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** Each message in a chat of its own, so that only the rows carry what was said before. */
-const told = (t: TestContext, ...messages: Told[]): Promise<CaptureLab> => toldTo(captureLab(t), ...messages);
-async function toldTo(s: CaptureLab, ...messages: Told[]): Promise<CaptureLab> {
+async function told(t: TestContext, ...messages: Told[]): Promise<CaptureLab> {
+  const s = captureLab(t);
   for (const [text, ...items] of messages) {
     s.writer = () => items;
     await s.say(s.chat(), text);
@@ -31,23 +31,30 @@ const open = (s: CaptureLab): string[] =>
 const RAMIPRIL: Told = ['I take ramipril, 5 mg', grave('medication/ramipril', '5 mg')];
 const NUTS: Told = ['I am allergic to nuts', grave('allergic_to', 'nuts')];
 
-// -- Health: the owner says it, sees in one line what came of it and can take it back
+// -- Health: the owner says it with a tap, sees what came of it and can take it back
 
-test('health.undo: what the owner says is over is over without a question, and the undo brings the row back as it was', async (t) => {
+test('health.undo: a button says what it does, one line says what it did, and its undo brings the row back as it was', async (t) => {
   const over = (i: JsonObject | undefined, span: string): JsonObject => ({
     ...{ ...i, stance: 'denied', value: '', span },
     updates: row(textOf(i?.['value'])),
   });
-  for (const [first, text, line] of [
-    [RAMIPRIL, 'I stopped the ramipril', 'Ramipril is over.'],
-    [NUTS, 'I am no longer allergic to nuts', 'The allergy to nuts is over.'],
+  for (const [first, text, yes, line] of [
+    [RAMIPRIL, 'I stopped the ramipril', 'Yes, ramipril is over', 'Ramipril is over.'],
+    [
+      NUTS,
+      'I am no longer allergic to nuts',
+      'Yes, the allergy to nuts is over',
+      'The allergy to nuts is over.',
+    ],
   ] as const) {
     const s = await told(t, first);
-    s.settles = (_, words) => isOver(words);
     const [was] = s.facts('valid_to IS NULL');
     s.writer = () => [over(first[1], text)];
     await s.say(s.chat(), text);
-    assert.deepEqual([open(s), s.cards()], [[], []], text);
+    const [card, ...more] = s.cards();
+    assert.deepEqual([card?.body['options'], more], [[yes, 'No, it still holds'], []]);
+    await s.tap(card?.id ?? '', yes);
+    assert.deepEqual(open(s), [], text);
     const [notice] = s.notices();
     assert.deepEqual([notice?.body['text'], notice?.body['actions']], [line, ['undo', 'ack']]);
     s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
@@ -63,7 +70,7 @@ test('health.undo_change: the undo of a new dose or another medicine lets both s
       'My ramipril is 10 mg now',
       grave('medication/ramipril', '10 mg'),
       ['Yes, 10 mg instead of 5 mg', 'Keep both'],
-      'Ramipril: 5 mg before, 10 mg now.',
+      'Ramipril is now 10 mg, not 5 mg.',
     ],
     [
       'I take metformin 500 mg instead of ramipril',
@@ -72,12 +79,13 @@ test('health.undo_change: the undo of a new dose or another medicine lets both s
       'Ramipril is over.',
     ],
   ] as const) {
-    const s = captureLab(t);
-    s.settles = (_, words) => isOver(words);
-    await toldTo(s, RAMIPRIL, [text, { ...found, updates: row('5 mg') }]);
+    const s = await told(t, RAMIPRIL, [text, { ...found, updates: row('5 mg') }]);
     const cards = () => s.cards().filter((c) => c.state === 'open');
     const both = ['5 mg', textOf(found['value'])];
-    assert.deepEqual([open(s), cards()], [both.slice(1), []], text);
+    const [card] = cards();
+    assert.deepEqual([open(s), card?.body['options']], [both, options], text);
+    await s.tap(card?.id ?? '', options[0]);
+    assert.deepEqual(open(s), both.slice(1), text);
     const [notice] = s.notices();
     assert.equal(notice?.body['text'], line);
     s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
@@ -89,11 +97,9 @@ test('health.undo_change: the undo of a new dose or another medicine lets both s
   }
 });
 
-test('health.undo_dose: a new dose is as often as the first, and its undo leaves what they said', async (t) => {
-  const s = captureLab(t);
-  s.settles = (_, words) => isOver(words);
-  await toldTo(
-    s,
+test('health.undo_dose: a new dose is as often as the first once the owner says yes, and its undo leaves what they said', async (t) => {
+  const s = await told(
+    t,
     ['I take 5 mg ramipril every day', grave('medication/ramipril', '5 mg ramipril')],
     [
       'My ramipril is 10 mg now',
@@ -101,7 +107,10 @@ test('health.undo_dose: a new dose is as often as the first, and its undo leaves
     ],
   );
   const both = ['10 mg', '5 mg ramipril every day'];
-  assert.deepEqual([open(s), s.cards()], [['10 mg ramipril every day'], []]);
+  assert.deepEqual(open(s).sort(), both);
+  const [card] = s.cards();
+  await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
+  assert.deepEqual(open(s), ['10 mg ramipril every day']);
   const [notice] = s.notices();
   s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
   assert.deepEqual(open(s).sort(), both, 'nobody has said how often the new one is');

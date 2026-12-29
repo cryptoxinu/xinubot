@@ -208,24 +208,18 @@ function unsettled(answer: string, inputs: TaskInput[], today: Day, isCounting: 
 }
 
 const CAN_BE_REFUSED: ReadonlySet<string> = new Set(['date', 'days', 'person', 'place', 'airport']);
-/** What an answer says. `maybe`: prices that it only tells of and a model takes for a budget, for the owner to say. */
-interface Reply {
-  values: InputValue[];
-  maybe: Pick<InputValue, 'name' | 'value'>[];
-}
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
 export async function replyInputs(
   writer: WriterParts,
   ctx: OneCall & { signal: AbortSignal },
   inputs: TaskInput[],
   run: Resolved,
-  words: string,
+  said: string,
   today: Day,
-): Promise<Reply> {
+): Promise<InputValue[]> {
   const missing = inputs.filter((i) => run.missing.includes(i.name));
   const budgets = inputs.filter((i) => i.type === 'money');
-  // What is quoted or passed on is of somebody else, and fills nothing, whoever reads it.
-  const own = ownPart(words);
+  const own = ownPart(said);
   const answer = budgets.length === 0 ? own : withoutTold(own, today);
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
@@ -254,11 +248,10 @@ export async function replyInputs(
     },
     (words) => pricesIn(words, today, isCounting),
   );
-  const tellsOfPrice = answer !== own;
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
   for (const i of [...eligible, ...open]) {
-    const pair = open.includes(i) || paired?.isSure !== true ? undefined : paired.pairs.get(i.name);
+    const pair = open.includes(i) ? undefined : paired?.get(i.name);
     const priced = pair === undefined ? null : valueIn(i, pair, today);
     if (priced !== null) {
       found.set(i.name, priced);
@@ -297,7 +290,6 @@ export async function replyInputs(
     left.some((i) => i.name === name && CAN_BE_REFUSED.has(i.type));
   const [only] = left;
   const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
-  const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
   // With one thing to say, the sentence is the answer to it.
   if (left.length === 1 && missing.length === 1 && isFree && rest.trim() !== '') {
     take(
@@ -308,6 +300,7 @@ export async function replyInputs(
         .slice(0, 200),
     );
   } else if (left.length > 0) {
+    const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
     const read = await valuesFrom(writer, of, { labelled, rest, replacements }, left, ctx.signal);
     for (const [name, value] of read) {
       // A day that was only refused is no answer, whoever reads it.
@@ -315,24 +308,6 @@ export async function replyInputs(
       const isNamed = holds(plain(words), plain(value));
       if (!isNamed || holds(plain(withoutRefused(words)), plain(value)) || !isRefusal(name))
         take(name, value);
-    }
-  }
-  // "Hotel 180 EUR, flight 320 EUR, no more": the model reads what code is not sure of, and gives each its own price.
-  // "The flight costs 300 EUR" only tells of one, and the owner says whether that is it.
-  const maybe: Reply['maybe'] = [];
-  const unsure = eligible.filter(
-    (i) => i.type === 'money' && !found.has(i.name) && (tellsOfPrice || paired?.pairs.has(i.name) === true),
-  );
-  if (unsure.length > 0) {
-    const none = new Map<string, string>();
-    const words = { labelled: none, rest: own, replacements: none };
-    const read = await valuesFrom(writer, of, words, unsure, ctx.signal);
-    for (const i of unsure) {
-      const price = valueIn(i, read.get(i.name) ?? '', today);
-      if (price === null) continue;
-      const pair = paired?.pairs.get(i.name);
-      if (pair === undefined) maybe.push({ name: i.name, value: price });
-      else if (valueIn(i, pair, today) === price) found.set(i.name, price);
     }
   }
   // A labelled answer takes precedence even when its correction could not be verified.
@@ -346,5 +321,5 @@ export async function replyInputs(
       missing.every((m) => valueIn(m, i.value, today) === null)
     )
       found.set(i.name, i.value);
-  return { values: [...found].map(([name, value]) => ({ name, value, from: 'answer' })), maybe };
+  return [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
 }

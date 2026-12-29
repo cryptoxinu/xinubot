@@ -16,9 +16,9 @@ import {
   request,
   weekday,
 } from './ask.ts';
-import { type Decision, type Statement, type Turn, asEnded, timeClause } from './decide.ts';
+import { type Decision, type Statement, type Turn, timeClause } from './decide.ts';
 import { bears, placeIn } from './evidence.ts';
-import { type Answered, type Ends, isMoney, isTheirs } from './matter.ts';
+import { isMoney, isTheirs } from './matter.ts';
 import { NEXT_WORD, clausesOf, sentencesOf } from './own-words.ts';
 import type { Place } from './phrases.ts';
 
@@ -65,12 +65,10 @@ const mayChange = (d: Decision): d is Statement & Decision =>
   d.do === 'keep' && !d.past && !d.unsure && !d.byBot;
 /** The statement of a card that may be spared: the owner's words can say themselves what it would ask. */
 const statementOf = (d: Decision): Decision =>
-  d.do === 'which' || d.do === 'over'
-    ? { ...d.statement, ...(d.from === undefined ? {} : { from: d.from }) }
-    : d;
+  d.do === 'which' ? { ...d.statement, ...(d.from === undefined ? {} : { from: d.from }) } : d;
 /**
- * The rows to ask about: those that the reading was shown, as no others are for this model. The health of others the owner
- * alone settles (`isTheirs`). Of money they do too, and there only the day counts from which something holds.
+ * The rows to ask about: those that the reading was shown, as no others are for this model. Some things the owner alone
+ * settles (`isTheirs`). Of money they do too, and there only the day counts from which something holds.
  */
 export function toSettle(decisions: readonly Decision[], shown: readonly Fact[]): Fact[] {
   const named = decisions
@@ -129,28 +127,18 @@ export function settledBy(
 ): Decision[] {
   return decisions.map((given) => {
     const d = statementOf(given);
-    const isCard = given.do === 'which' || given.do === 'over';
-    if (!mayChange(d) || (isCard && d.ends === undefined)) return given;
+    if (!mayChange(d)) return given;
     const part = turn.parts?.find((x) => x.id === d.from?.message);
     const today = part?.day ?? turn.today;
     const message = { start: part?.start ?? 0, end: part?.end ?? turn.words.length };
-    if (d.ends !== undefined && isCard) {
-      const isSaid = (v: Verdict, row: Fact): boolean => saysIt(turn.words, message, v, row, d, today);
-      const answers = new Map(d.of.map((f) => [f.id, believed(verdicts.get(f.id), (v) => isSaid(v, f))]));
-      const from = d.of.map((f) => (answers.get(f.id) === 'later' ? verdicts.get(f.id)?.from : undefined));
-      return ofHealth(
-        given,
-        d,
-        d.ends((f) => answers.get(f.id) ?? null),
-        from.find((x) => x !== undefined),
-      );
-    }
     const said = d.of.flatMap((row) => {
       const verdict = verdicts.get(row.id);
       if (verdict === undefined || isTheirs(row, d)) return [];
       return saysIt(turn.words, message, verdict, row, d, today) ? [{ row, ...verdict }] : [];
     });
     const settled = said.filter((x) => x.answer === 'settled' && !isMoney(x.row.predicate));
+    // The card stays for whatever these words leave open.
+    if (given.do === 'which' && settled.length < d.of.length) return given;
     const starts = said.find((x) => x.answer === 'later')?.from;
     return {
       ...d,
@@ -158,31 +146,6 @@ export function settledBy(
       ...(starts === undefined ? {} : { starts }),
     };
   });
-}
-/** What code believes of an answer about the owner's own health. */
-function believed(v: Verdict | undefined, isSaid: (v: Verdict) => boolean): Answered {
-  if (v === undefined) return null;
-  if (v.answer === 'settled') return isSaid(v) ? 'over' : null;
-  if (v.answer === 'later') return isSaid(v) ? 'later' : 'stays';
-  return v.answer === 'not_said' ? 'not_said' : 'stays';
-}
-/** What is over holds at once, what is left open is one question, and what is new is only added. */
-function ofHealth(
-  given: Extract<Decision, { do: 'which' | 'over' }>,
-  d: Statement & Decision,
-  ends: Ends,
-  starts: Day | undefined,
-): Decision {
-  const { over, ask, beside } = ends;
-  const ids = (rows: readonly Fact[]): string[] => rows.map((f) => f.id);
-  if (over.length > 0)
-    return {
-      ...given,
-      refs: ids(over),
-      statement: { ...given.statement, of: [...over, ...beside], settled: ids(over) },
-    };
-  if (ask.length > 0) return { ...given, refs: ids(ask), statement: { ...given.statement, of: ask } };
-  return { ...d, ...asEnded(d, ends), ...(starts === undefined ? {} : { starts }) };
 }
 /** Fewer words stand in a sentence by chance: "in Leeds", "to", "my". */
 const LEAST_WORDS = 3;

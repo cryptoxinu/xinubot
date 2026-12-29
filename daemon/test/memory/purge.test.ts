@@ -18,7 +18,7 @@ import { earlierCopies } from '../../src/policy/duplicates.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { checkpointsWith } from '../../src/memory/purge/files.ts';
 import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
-import { isOver, item } from '../support/capture-lab.ts';
+import { item } from '../support/capture-lab.ts';
 import { columnsWith, traces } from '../support/canary.ts';
 import { ASKS_CHECKPOINT, checkpoint, shortLegs } from '../support/checkpoints.ts';
 import { allowed, atWork } from '../support/engine-start.ts';
@@ -26,7 +26,7 @@ import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { crashAt, reasonOf, settled } from '../support/race.ts';
 import { calls, filler, says, textOf } from '../support/loop-lab.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const HOUR = 60 * 60_000;
@@ -268,8 +268,12 @@ test('purge.settled: the line about a medicine that is over goes with the medici
   x.writer = () => [
     dose({ stance: 'denied', value: '', span: 'I stopped the Quokkatown', updates: row?.id ?? '' }),
   ];
-  x.settles = (_, words) => isOver(words);
   await x.tell(chat, 'I stopped the Quokkatown', says('Good.'));
+  await x.wait(1);
+  const [card] = x.openCards('question');
+  assert.ok(card !== undefined);
+  const body = { ...card.body, answer: 'Yes, quokkatown is over' } as never;
+  x.tx((tx) => tx.updateCard(card.id, { state: 'resolved', body, resolvedBy: DEVICE }));
   await x.wait(1);
   const lines = (): string[] =>
     x.store.readTx((r) =>
