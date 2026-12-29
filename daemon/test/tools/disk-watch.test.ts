@@ -9,7 +9,7 @@ function watched() {
   const clock = new FakeClock();
   const job = { cpu: 10, bytes: 0, counts: 0, over: 0, takesMs: 0 };
   const stop = new AbortController();
-  const one = { pid: 7, ppid: 1, started: '1.0', memory: 0 };
+  const one = { pid: 7, ppid: 1, name: 'one', started: '1.0', memory: 0 };
   const done = watchDisk(
     {
       ...{ clock, mostBytes: 100, lookMs: 400, work: () => workOf([{ ...one, cpu: job.cpu }]) },
@@ -66,7 +66,8 @@ test('disk_watch.many_files: a count that takes long is a small part of the time
 });
 
 test('disk_watch.who: another process with the same number is other work', () => {
-  const at = (started: string): string => workOf([{ pid: 7, ppid: 1, started, memory: 5, cpu: 1 }]);
+  const at = (started: string): string =>
+    workOf([{ pid: 7, ppid: 1, name: 'one', started, memory: 5, cpu: 1 }]);
   assert.notEqual(at('1.0'), at('2.0'));
   assert.notEqual(workOf([]), at('1.0'));
 });
