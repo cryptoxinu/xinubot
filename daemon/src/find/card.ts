@@ -60,7 +60,8 @@ export const requestOf = (q: Asked): string =>
   plain(q.about === '' ? (q.phrase ?? [...q.words, q.who ?? ''].join(' ')) : q.about, LABEL);
 
 export const lookedOf = (all: readonly Looked[]): LookedPlace[] =>
-  all.slice(0, MOST_PLACES).map(({ label, state, found, namesOnly, cut, limits }) => ({
+  all.slice(0, MOST_PLACES).map(({ label, state, found, namesOnly, cut, limits, mac }) => ({
+    ...(mac === undefined ? {} : { mac: mac.id, seenAt: mac.seenAt }),
     ...{ label: plain(label, LABEL), state, found },
     ...(namesOnly === undefined ? {} : { namesOnly }),
     ...(cut === undefined ? {} : { cut }),
@@ -129,6 +130,7 @@ export function cardOf(
 const STATES: Readonly<Record<LookedPlace['state'], string>> = {
   searched: 'looked',
   offline: 'could not be reached',
+  not_allowed_yet: 'choose folders on this Mac to let me look there',
   no_permission: 'I may not look there',
   needs_sign_in: 'you need to sign in there again',
   not_covered: 'cannot be searched',
@@ -143,9 +145,10 @@ export const LIMITS: Readonly<Record<LookedLimit, string>> = {
   withheld: 'the system keeps a folder in it from me',
   picked_only: 'no other file there can be found',
 };
-const howOf = ({ state, namesOnly, cut, limits = [] }: LookedPlace): string =>
+const howOf = ({ state, namesOnly, cut, limits = [], waiting }: LookedPlace): string =>
   [
     STATES[state],
+    ...(waiting === true ? ['I will look when it is back online'] : []),
     ...(namesOnly === true ? ['by name only'] : []),
     ...(cut === true ? ['not all of it'] : []),
     ...limits.map((l) => LIMITS[l]),

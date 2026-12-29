@@ -709,7 +709,8 @@ const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
 /** What only takes away from what bots may do holds from the device alone: "This Mac only", and "Ask first" (R-163). */
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' &&
-  ((isLocalOnlyKey(key) && value === true) ||
+  ((key.startsWith('mac-folders:') && value === null) ||
+    (isLocalOnlyKey(key) && value === true) ||
     (isAccessKey(key) && value === ASK_FIRST) ||
     (SEND_KEY.test(key) && value === 'show'));
 

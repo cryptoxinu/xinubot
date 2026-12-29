@@ -17,6 +17,7 @@ import {
   requestOf,
 } from '../../find/card.ts';
 import type { FindAnswer, Finder } from '../../find/finder.ts';
+import type { MacWaits } from '../../find/mac-waits.ts';
 import { type Handed, type Hands, NotHad } from '../../find/hand.ts';
 import { type Goal, type Picks, type Search, asJson, isSameGoal } from '../../find/picks.ts';
 import { askedOf } from '../../find/query.ts';
@@ -46,6 +47,7 @@ const NAME_TOLD = 120;
 const PLACE_TOLD = 160;
 
 export interface FindToolParts {
+  macs?: MacWaits;
   store: () => Store;
   finder: () => Pick<Finder, 'find'>;
   contextOf: (runId: string) => SpaceContext;
@@ -152,7 +154,17 @@ export function findFileTool(p: FindToolParts): Tool {
       ...{ words: [...new Set([...found.asked.words, ...sayingOf(found.asked.about)])], labels },
     };
     const body = (t: Tx): MadeBody => {
-      const row = before === null ? p.picks().add(t, next) : p.picks().again(t, before.id, next);
+      const saved =
+        p.macs?.prepare(
+          t,
+          { runId, threadId, bot, space, askedBy },
+          a.query,
+          found.looked,
+          candidates,
+          looked,
+        ) ?? candidates;
+      const details = { ...next, candidates: saved };
+      const row = before === null ? p.picks().add(t, details) : p.picks().again(t, before.id, details);
       const card = cardOf(row, { looked, draft, isClear: found.isClear && candidates === fresh });
       return {
         ...{ body: asJson(card), fallback: inWords(card, zone) },
@@ -318,7 +330,9 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
   if (f.groups.length === 0)
     return {
       ...{ found: false, ...wheres },
-      next: 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
+      next: places.some((p) => p.mac && p.state === 'offline')
+        ? 'Say where you looked and that the search will continue when the Mac is online.'
+        : 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
     };
   const factsOf = (r: Ranked): JsonObject => ({
     ...{ name: plain(r.hit.name, NAME_TOLD), date: dayIn(changedAt(r.hit), zone), size: r.hit.size },
@@ -354,7 +368,8 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
       : {}),
   };
 }
-const lineOf = ({ label, state, found, namesOnly, cut, limits }: LookedPlace): JsonObject => ({
+const lineOf = ({ label, state, found, namesOnly, cut, limits, seenAt }: LookedPlace): JsonObject => ({
+  ...(state === 'offline' && seenAt !== undefined ? { lastSeen: seenAt } : {}),
   ...{ place: plain(label, PLACE_TOLD), state },
   ...(state === 'searched' ? { found } : {}),
   ...(namesOnly === undefined ? {} : { byNameOnly: true }),

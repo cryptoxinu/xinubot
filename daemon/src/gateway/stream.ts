@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseNow, JsonObject, NotesAsked, PlaceAsked } from '@xinu/proto';
+import type { HouseNow, JsonObject, MacFileRequest, NotesAsked, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -201,6 +201,7 @@ class Client {
 
 /** What one device is asked, live, and answers by a request of its own. */
 export type DeviceQuestion =
+  | { type: 'files.request'; payload: MacFileRequest; canSend: () => boolean }
   | { type: 'place.asked'; payload: PlaceAsked }
   | { type: 'notes.asked'; payload: NotesAsked; canSend: () => boolean };
 
@@ -255,13 +256,14 @@ export class Streams implements DeltaSink {
   ask(deviceId: string, q: DeviceQuestion): void | (() => void) {
     const { type, payload } = q;
     const text = JSON.stringify({ type, payload, at: this.#h.clock.now() });
-    const canSend = q.type === 'notes.asked' ? q.canSend : undefined;
+    const canSend = 'canSend' in q ? q.canSend : undefined;
+    const key = q.type === 'files.request' ? type + q.payload.askId : type;
     for (const client of this.#clients) {
-      if (client.device.id === deviceId) client.latest(type, text, canSend);
+      if (client.device.id === deviceId) client.latest(key, text, canSend);
     }
     if (canSend === undefined) return;
     return () => {
-      for (const client of this.#clients) if (client.device.id === deviceId) client.withdraw(type, canSend);
+      for (const client of this.#clients) if (client.device.id === deviceId) client.withdraw(key, canSend);
     };
   }
 
@@ -278,6 +280,7 @@ export class Streams implements DeltaSink {
     const client: Client = new Client(this.#h, ws, device, hello.after, () => this.#text.joined(client));
     this.#clients.add(client);
     this.#presence.opened(device.id, client);
+    if (device.kind === 'mac') queueMicrotask(() => this.#h.optional('macFileLine')?.opened(device.id));
     let ping = clock.setTimer(PING_MS, function beat() {
       client.ping(clock.now());
       ping = clock.setTimer(PING_MS, beat);

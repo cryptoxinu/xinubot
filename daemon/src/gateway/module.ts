@@ -23,6 +23,7 @@ import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { MacNotes } from './notes.ts';
+import { MacFileLine } from './mac-files.ts';
 import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
 import { mountBlobs } from './routes/blobs.ts';
@@ -68,6 +69,7 @@ export function gatewayModule(o: {
   let late: LateWords;
   let place: PhonePlace;
   let notes: MacNotes;
+  let macFiles: MacFileLine;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -96,6 +98,7 @@ export function gatewayModule(o: {
       ...{ host, devices, presence: parts.presence },
       left: (deviceId) => {
         notes.left(deviceId);
+        macFiles.left(deviceId, () => parts.presence.connected(deviceId));
       },
     });
     serving = { ...parts, mutations, streams };
@@ -112,6 +115,7 @@ export function gatewayModule(o: {
           streams.close();
           place.close();
           notes.close();
+          macFiles.close();
           closeSync();
           closeLate();
           parts.intake.holding.stop();
@@ -166,6 +170,10 @@ export function gatewayModule(o: {
         tell: (deviceId, askId) =>
           serving?.streams.ask(deviceId, { type: 'place.asked', payload: { askId } }),
       });
+      macFiles = new MacFileLine(host.clock, (id, payload, canSend) =>
+        serving?.streams.ask(id, { type: 'files.request', payload, canSend }),
+      );
+      host.provide('macFileLine', macFiles);
       notes = new MacNotes({
         ...{ host: h, devices: () => devices, presence },
         tell: (deviceId, payload, canSend) =>
@@ -287,6 +295,7 @@ export function gatewayModule(o: {
       mountLink(parts);
       mountPlace(place);
       mountNotes(notes);
+      macFiles.mount();
     },
     /**
      * What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). What a part has

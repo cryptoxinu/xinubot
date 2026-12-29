@@ -7,6 +7,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { StoredFile } from '../voices/drafts.ts';
 import { without } from '../voices/without.ts';
 import { cardOf, inWords } from './card.ts';
+import type { MacWaits } from './mac-waits.ts';
 import type { Candidates, FileKey, Goal, Picks, Search } from './picks.ts';
 import { shownName, sourcesFor } from './sources.ts';
 import type { Asker, Checked, FileSource, OnlineAt } from './types.ts';
@@ -65,6 +66,7 @@ export interface AttachPort {
   attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): { rev: number };
 }
 export interface HandParts {
+  macs?: MacWaits;
   clock: Clock;
   store: () => Store;
   picks: Picks;
@@ -213,6 +215,8 @@ export class Hands {
         return 'stays';
       };
       const body = without(card.body, 'problem');
+      if ((action === 'look_when_on' || action === 'no_mac') && this.#p.macs)
+        return show(this.#p.macs.tap(t, s, body, action));
       if (action === 'more') {
         const all = s.candidates.shown;
         return show({ ...body, candidates: all, more: 0 });

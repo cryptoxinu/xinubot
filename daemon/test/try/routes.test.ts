@@ -72,6 +72,7 @@ const CLOSED: readonly string[] = [
     // Where the phone is, what Notes on a Mac says, and the cards of pages that the web tools have read.
     'POST /place/answers',
     'POST /notes/answers',
+    'POST /files/answers',
     'GET /messages/{id}/links',
     'POST /secrets/{name}',
     'POST /accounts/{id}/stage',
