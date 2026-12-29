@@ -20,7 +20,25 @@ import { type Alone, alone } from './lab.ts';
 
 const [DANA, KIM] = ['dana@firm.example', 'kim@other.example'];
 const ORDER = 'Every Friday mail Dana the report';
-const REPORT = 'The report of this week: every lamp is sold.';
+const GOODS = [
+  'lamp',
+  'chair',
+  'desk',
+  'table',
+  'sofa',
+  'bed',
+  'rug',
+  'mirror',
+  'shelf',
+  'vase',
+  'clock',
+  'stool',
+];
+function report(week: number): string {
+  const item = GOODS[week];
+  assert.ok(item, `unexpected report number ${week + 1}`);
+  return `The report says every ${item} was sold this week.`;
+}
 const ACTS = [{ tool: 'draft_message', operation: 'send', to: [DANA] }];
 
 interface Friday {
@@ -28,7 +46,7 @@ interface Friday {
   app: OpenApp;
   mails: FakeMail;
   /** To whom the routine writes the next time. */
-  writes: { to: string };
+  writes: { to: string; repeat: boolean };
   /** What each run of the routine was told of its mail after the call had said that it is sent. */
   notes: string[];
   /** What the last call gave back to the model of the talk. */
@@ -37,8 +55,9 @@ interface Friday {
 }
 /** The owner says it in their open app, and the bot makes the routine with these acts. Then the app is gone. */
 async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
-  const writes = { to: DANA };
+  const writes = { to: DANA, repeat: false };
   const notes: string[] = [];
+  let week = -1;
   let answered = '';
   const routine = {
     ...{ name: 'Friday report', slug: 'friday', prompt: 'Write the report and mail it.', why: WHY },
@@ -49,7 +68,7 @@ async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
     const all = textOf(seen);
     const last = seen.blocks.at(-1);
     if (asksCheckpoint(seen)) return says(checkpoint('It is written.'));
-    if (/^BRIEF /m.test(all)) return says(JSON.stringify({ text: REPORT, missing: [] }));
+    if (/^BRIEF /m.test(all)) return says(JSON.stringify({ text: report(week), missing: [] }));
     if (all.includes('<act>')) {
       const message = /id: (\S+) \(new\)/.exec(all)?.[1] ?? '';
       const read = { ordered: 'yes', time: 'now', is_set: false, message, receivers: ['Dana'] };
@@ -62,10 +81,12 @@ async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
         notes.push(last.text);
         return says('Done.');
       }
+      // A revision of a draft gets the same report. Each new Friday has news of its own.
+      if (!writes.repeat) week += 1;
       const letter = {
         op: 'draft',
         channel: 'mail',
-        brief: 'the report of this week',
+        brief: report(week),
         subject: 'The report',
       };
       return calls({
@@ -129,9 +150,9 @@ test('alone.sends: a routine ordered in the open app sends ten Fridays in a row 
     await over(x);
     assert.equal(mails.taken.length, n, `Friday ${n}: ${x.why()}`);
   }
-  for (const mail of mails.taken) {
+  for (const [week, mail] of mails.taken.entries()) {
     assert.deepEqual([lineIn(mail.lines, 'To'), lineIn(mail.lines, 'Cc')], [DANA, undefined]);
-    assert.ok(mail.text.includes(REPORT));
+    assert.ok(mail.text.includes(report(week)), mail.text);
   }
   assert.deepEqual([waiting('approval'), waiting('draft')], [[], []]);
   const by = x.d.rows("SELECT DISTINCT state, authorised_by FROM actions WHERE tool = 'draft_message'");
@@ -148,8 +169,28 @@ test('alone.sends: a routine ordered in the open app sends ten Fridays in a row 
   assert.deepEqual(more, []);
   assert.match(String((JSON.parse(card?.body ?? '{}') as DraftCard).notSent), /\S/);
   writes.to = DANA;
-  await over(x);
+  // Only this Friday has to finish, whether the earlier draft still waits or has expired.
+  const before = await x.due('friday');
+  await x.reaches('the following Friday is over', () => {
+    const runs = x.d.rows(
+      "SELECT state FROM occurrences WHERE automation = 'friday' AND state NOT IN ('skipped', 'coalesced') ORDER BY id",
+    );
+    return ['done', 'nothing_to_do'].includes(String(runs[before]?.['state']));
+  });
   assert.equal(mails.taken.length, 11, x.why());
+  assert.equal(lineIn(mails.taken.at(-1)?.lines ?? [], 'To'), DANA);
+  assert.ok(mails.taken.at(-1)?.text.includes(report(11)));
+});
+
+test('alone.sends_copy: a report that still copies the last one after revision stays a draft', async (t) => {
+  const { x, mails, writes, waiting } = await friday(t, ACTS);
+  await over(x);
+  writes.repeat = true;
+  await waits(x);
+  assert.equal(mails.taken.length, 1);
+  assert.equal(waiting('draft').length, 1);
+  const [draft] = x.d.rows("SELECT lint FROM drafts WHERE state = 'open'");
+  assert.match(String(draft?.['lint']), /LN-10/);
 });
 
 test('alone.sends_after: the right outlives the daemon', async (t) => {
@@ -161,7 +202,11 @@ test('alone.sends_after: the right outlives the daemon', async (t) => {
   const drafts = x.d.rows('SELECT id FROM drafts ORDER BY id').map((d) => String(d['id']));
   assert.equal(drafts.length, 2, 'one draft for each mail');
   assert.equal(notes.length, 2, 'each run is told which mail is out');
-  for (const note of notes) assert.ok(drafts.some((id) => note.includes(id)), note);
+  for (const note of notes)
+    assert.ok(
+      drafts.some((id) => note.includes(id)),
+      note,
+    );
   assert.deepEqual(waiting('draft'), []);
 });
 
