@@ -10184,6 +10184,17 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner has tapped Stop following on the phone, or taken the activity away there. token is the address that the phone gave for it.
+public struct UnfollowRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var token: String
+
+  public init(clientOpId: ClientOpId, token: String) {
+    self.clientOpId = clientOpId
+    self.token = token
+  }
+}
+
 /// What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.
 public struct PushSealed: Codable, Sendable, Equatable {
   public let v: Int
@@ -12162,6 +12173,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/push/unfollow", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),

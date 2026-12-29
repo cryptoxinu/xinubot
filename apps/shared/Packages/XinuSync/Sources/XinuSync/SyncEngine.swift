@@ -1070,6 +1070,8 @@ public actor SyncEngine {
         let bytes = try sent ?? daemon.bytes(body, for: method, path)
         sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          // Whoever has given up on this says nothing about the connection, which may be another one by now.
+          if Task.isCancelled { throw Self.tells(error) ? error : NoWord() }
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
             reconnect()

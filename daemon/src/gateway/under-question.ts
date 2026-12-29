@@ -134,6 +134,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
+  'POST /push/unfollow': 'own',
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
   // Nor is such a Mac asked for a note.

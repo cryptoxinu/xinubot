@@ -6,7 +6,9 @@ import XinuProtocol
 import XinuReminders
 import XinuRooms
 import XinuSpeech
+import XinuStore
 import XinuSync
+import XinuVerify
 
 /// The whole app, the same for both platforms: paired or not, locked or open, and covered when it is not in front.
 public struct AppView: View {
@@ -59,8 +61,7 @@ public struct AppView: View {
         wasInTryOut = true
       }
       .onChange(of: client.destination) { _, asked in
-        // What a notice or an address leads to is of the real bots.
-        if asked != nil, client.tryOut != nil { leaveTryOut() }
+        if let asked, asked.followedThread == nil, client.tryOut != nil { leaveTryOut() }
       }
       .onChange(of: isUnpaired) {
         guard isUnpaired else { return }
@@ -101,6 +102,32 @@ public struct AppView: View {
 
   private func leaveTryOut() { Task { await client.closeTryOut() } }
 
+  private func activity(over real: Workspace) -> AppLink? {
+    guard client.destination?.followedThread != nil, !client.isCovered, real.link != .connecting
+    else { return nil }
+    return client.destination
+  }
+
+  /// The activity may have outlived its talk. Check the real roster before taking the copy off the screen.
+  private func follow(_ link: AppLink, from copy: Workspace, to real: Workspace) async {
+    guard let thread = link.followedThread else { return }
+    for await roster in real.store.observeRoster() {
+      guard !Task.isCancelled, client.tryOut === copy, case .open(let current) = client.phase,
+        current === real, activity(over: real) == link
+      else { return }
+      if real.link.isLive && !roster.isRead { continue }
+      guard
+        roster.threads.contains(where: { $0.id == thread })
+          || roster.away.contains(where: { $0.id == thread })
+      else {
+        client.destination = nil
+        return
+      }
+      // Leave the destination for the real workspace to resolve the exact run and card.
+      return await client.closeTryOut()
+    }
+  }
+
   /// The iPhone scans a code. A Mac shows one.
   private func pair() {
     if Compat.isPhone {
@@ -123,6 +150,7 @@ public struct AppView: View {
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
       if let tryOut = client.tryOut {
+        let asked = activity(over: workspace)
         VStack(spacing: 0) {
           TryOutBand(leave: leaveTryOut)
           WorkspaceView(workspace: tryOut, scanner: scanner, desk: deskOfTryOut)
@@ -130,10 +158,15 @@ public struct AppView: View {
         .background(Tint.canvas)
         .environment(client).environment(tryOut.secrets).environment(\.isTryOut, true)
         .environment(\.tryOutKind, TryOutKind(client.tryOutStatus))
+        .environment(\.runFollower, nil)
+        .task(id: asked) {
+          if let asked { await follow(asked, from: tryOut, to: workspace) }
+        }
         .id(ObjectIdentifier(tryOut))
       } else {
         WorkspaceView(
-          workspace: workspace, scanner: scanner, desk: desk, start: wasInTryOut ? .update : nil
+          workspace: workspace, scanner: scanner, desk: desk,
+          start: wasInTryOut && client.destination == nil ? .update : nil
         )
         .environment(client).environment(workspace.secrets)
         .id(ObjectIdentifier(workspace))
@@ -191,6 +224,15 @@ struct LockScreen: View {
   }
 }
 
+extension AppLink {
+  fileprivate var followedThread: ThreadId? {
+    switch self {
+    case .run(_, let thread), .activityThread(let thread): thread
+    default: nil
+    }
+  }
+}
+
 /// The open app, and the layer above it for sheets and questions.
 struct WorkspaceView: View {
   let workspace: Workspace
@@ -241,7 +283,7 @@ struct WorkspaceView: View {
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }
-    .onChange(of: client.destination, initial: true) { follow(client.destination) }
+    .onChange(of: destination, initial: true) { follow(destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
@@ -266,12 +308,24 @@ struct WorkspaceView: View {
     !workspace.isInSight || !workspace.isAttended && !roster.isAtWork
   }
 
+  /// After unlock the first roster can still be empty, or from before the phone caught up. Keep the tap in the
+  /// usual place until then, so a newer address can replace it and no lookup outlives this workspace.
+  private var destination: AppLink? {
+    guard client.destination?.followedThread != nil else { return client.destination }
+    guard !workspace.isTryOut, !client.isCovered, case .open(let current) = client.phase,
+      current === workspace, roster.isLoaded, workspace.link != .connecting,
+      !workspace.link.isLive || roster.isKnown
+    else { return nil }
+    return client.destination
+  }
+
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
   /// moment is not answered by it, and goes.
   private func follow(_ link: AppLink?) {
     // They are of the real bots, and the app leaves the try-out for them.
     guard let link, !workspace.isTryOut else { return }
     client.destination = nil
+    if let thread = link.followedThread, roster.threads[thread] == nil { return }
     stage.endSigning()
     stage.surface = nil
     stage.open(nil)
@@ -281,6 +335,14 @@ struct WorkspaceView: View {
     case .card(let id, let thread):
       jump = .thread(thread)
       stage.open(id, in: thread)
+    case .run(_, let thread), .activityThread(let thread):
+      jump = .thread(thread)
+      if case .run(let run, _) = link, let card = roster.waitingApproval(for: run, in: thread) {
+        stage.open(card, in: thread)
+      } else if desk.panel?.surface == Stage.cardSurface {
+        desk.fill(false)
+        desk.closePanel()
+      }
     case .device, .phone: jump = .device
     case .mac: jump = .mac
     case .computer(let id): jump = .surface(ComputerSurface.route(id))

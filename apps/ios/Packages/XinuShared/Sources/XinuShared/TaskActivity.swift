@@ -2,8 +2,8 @@ import ActivityKit
 import Foundation
 import XinuProtocol
 
-/// A run that the owner follows outside the app. What stands in the attributes is set on the phone and never travels.
-/// Only the state comes with a push: a code and numbers (rule 46).
+/// A run that the owner follows outside the app. Its title is not here: the island is open to anybody on a locked phone
+/// too. Only the state comes with a push: a code and numbers (rule 46).
 public struct TaskActivityAttributes: ActivityAttributes {
   public struct ContentState: Codable, Hashable, Sendable {
     /// The state of the run as the protocol names it.
@@ -22,12 +22,10 @@ public struct TaskActivityAttributes: ActivityAttributes {
 
   public let runId: String
   public let threadId: String
-  public let title: String
 
-  public init(runId: String, threadId: String, title: String) {
+  public init(runId: String, threadId: String) {
     self.runId = runId
     self.threadId = threadId
-    self.title = title
   }
 
   /// After so long without a push the system calls it old.

@@ -126,7 +126,10 @@ targets:
   XinuPhoneTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    # The forms and the pictures are read from where they lie.
+    sources:
+      - path: Tests
+        excludes: [Forms, Pictures]
     dependencies: [target: XinuPhone]
     settings:
       base:

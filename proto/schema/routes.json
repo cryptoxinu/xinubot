@@ -5216,6 +5216,16 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "UnfollowRequest": {
+      "description": "The owner has tapped Stop following on the phone, or taken the activity away there. token is the address that the phone gave for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "token"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "token": { "type": "string", "maxLength": 1024 }
+      }
+    },
     "PushSealed": {
       "description": "What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.",
       "type": "object",
@@ -7395,6 +7405,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/PushRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /push/unfollow": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/UnfollowRequest" },
       "response": { "x-json": true }
     },
     "POST /place/answers": {
