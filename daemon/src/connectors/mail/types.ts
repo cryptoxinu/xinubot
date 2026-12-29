@@ -124,6 +124,8 @@ export interface ListFacts {
   leave: Leaving | null;
 }
 export interface Whole extends Head {
+  /** Message-ID on an outgoing message. Only for matching copies in the owner's sent mail. */
+  internetId?: string;
   body: Body;
   /** Of a mail of a list. */
   list?: ListFacts;

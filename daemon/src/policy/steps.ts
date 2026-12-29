@@ -15,9 +15,11 @@ import { freeRule, sharedRule } from './free-list.ts';
 import {
   type AccessAnswer,
   isNewSinceSigned,
+  goesUnopened,
   isUnaskedPicture,
   leavesOwner,
   movesRows,
+  runsBrought,
   startsByItself,
 } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
@@ -241,10 +243,12 @@ export function startOf(
   // Looking into the account of another space sends nothing, but it is not this bot's to do unasked.
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)
     return { answer: 'ask', rules: [fired(5, 'other_space')] };
+  if (runsBrought(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.brought')] };
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
+  if (goesUnopened(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.place')] };
   if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);

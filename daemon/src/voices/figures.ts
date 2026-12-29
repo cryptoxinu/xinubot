@@ -166,9 +166,11 @@ export function askForThemselves(t: Tx, o: FigureParts): void {
 }
 
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
-export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): string[] {
+export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): ReturnType<typeof givenBy> {
   const owner = [ownerWords(r, d.runId, -1, 'talk'), ...newFigures(text, d.context.modelText)];
-  return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted: drafts.labelsOf(r, d).untrusted });
+  const { untrusted } = drafts.labelsOf(r, d);
+  const signed = d.context.offeredAmounts;
+  return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted, signed });
 }
 const isClaim = (c: Json): c is JsonObject & Claim =>
   typeof c === 'object' && c !== null && !Array.isArray(c) && typeof c['recordId'] === 'string';
@@ -180,7 +182,7 @@ function judged(r: Reader, o: FigureParts, d: Draft): ClaimState {
   const text = drafts.textOf(r, d);
   const { missing, ask } = d.context;
   const { space } = d;
-  const q = { space, text, missing, given: givenIn(r, drafts, d, text) };
+  const q = { space, text, missing, ...givenIn(r, drafts, d, text) };
   const had = d.claims.filter(isClaim);
   const now = claimsOf(metricClaims(), { ...q, figures: had });
   if (now.open.length > 0) return now;

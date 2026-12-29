@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject, ModelSignIn } from '@xinu/proto';
+import { rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { codexPlanModule } from '../../src/runtime/codex-plan/index.ts';
 import { wordOf } from '../../src/runtime/codex-plan/rpc.ts';
@@ -124,4 +125,22 @@ export async function send(
     .map((r) => String(r['blocks']))
     .join('\n');
   return { run, state, said };
+}
+
+/** Makes the sign-in of `other` one at a Claude plan, at which the owner has signed in and for whose bill they signed. */
+export function asClaudePlan(d: Lab): string {
+  const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'other'");
+  const models = [{ id: 'second', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
+  const provider = { slug: 'other', kind: 'plan_login', runtime: 'claude', models };
+  const id = String(row?.['id']);
+  const [entry] = d.rows("SELECT value, created_at FROM policy_items WHERE key = 'personal/other'");
+  const billing = { plan: true, overage: false, account: id };
+  const value = { ...(JSON.parse(String(entry?.['value'])) as JsonObject), billing };
+  const at = Number(entry?.['created_at']);
+  d.store.tx((tx) => {
+    signed(tx, { kind: 'provider_entry', key: 'personal/other', value, at, version: 2 });
+    rememberAccount(tx, id, { email: 'owner@example.test', organization: 'Acme' }, 0);
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), id]);
+  });
+  return id;
 }

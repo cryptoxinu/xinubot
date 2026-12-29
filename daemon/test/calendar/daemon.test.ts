@@ -342,10 +342,13 @@ test('daemon.calendar_late_secret: a password that stood in an event goes out of
     "SELECT id FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'calendar_changed'",
   );
 
+  const history = async () => JSON.stringify((await d.phone.call('GET', '/errands?sent=all'))['sent']);
+  assert.match(await history(), /Open in talk to undo/);
   await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
   assert.deepEqual(kept(), []);
+  assert.doesNotMatch(await history(), /Open in talk to undo/);
   await assert.rejects(
     d.phone.change('POST', `/cards/${String(notice?.['id'])}/answer`, { answer: { action: 'undo' } }),
     { code: 'not_found' },

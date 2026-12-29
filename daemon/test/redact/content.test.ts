@@ -82,6 +82,18 @@ test('content.fields: each field of an event, a card or a screen is content or f
   );
 });
 
+test('content.find: the quotation and meeting notes are read, while the kind, id and line counts stay', () => {
+  const visitor = { text: () => 'GONE', key: (s: string) => s, numbers: true };
+  const card = {
+    findId: 'fnd_1',
+    kind: 'meeting',
+    quote: 'Meet upstairs',
+    lines: ['With the team', 'Room 2'],
+  };
+  assert.deepEqual(inContent(card, visitor), { ...card, quote: 'GONE', lines: ['GONE', 'GONE'] });
+  assert.deepEqual(inContent({ lines: 1234 }, visitor), { lines: 1234 });
+});
+
 test('content.ready: the name that rebuilds a view stays, while its words and raw input are read', () => {
   const view = { ready: 'money', title: 'Money', blocks: [{ type: 'text', text: 'Savings' }] };
   const visitor = { text: () => 'GONE', key: (s: string) => s };

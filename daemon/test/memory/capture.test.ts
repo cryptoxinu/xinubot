@@ -147,7 +147,15 @@ test('capture.what_counts: a plus, a minus, a currency and a dose are kept as th
       const told = s.store.readTx((r) =>
         r.prepare("SELECT count(*) AS n FROM events WHERE type = 'memory.kept'").get(),
       );
-      assert.deepEqual([s.facts().map((f) => f.value), told?.['n']], isKept ? [[value], 1] : [[], 0]);
+      if (predicate === 'medication') {
+        const doses = s.facts().filter((f) => f.predicate.startsWith('medication/'));
+        assert.deepEqual(
+          doses.map((f) => f.value),
+          isKept ? ['1.5 mg'] : [],
+        );
+        assert.equal(s.cards().length, isKept ? 0 : 1);
+        assert.ok(!s.facts().some((f) => f.value === '5 mg Quokkaril'));
+      } else assert.deepEqual([s.facts().map((f) => f.value), told?.['n']], isKept ? [[value], 1] : [[], 0]);
     });
 });
 

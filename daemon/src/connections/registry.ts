@@ -195,3 +195,7 @@ export function refuseOrphans(): void {
  */
 export const sourceRef = (accountId: string, inside?: string): string =>
   inside === undefined ? accountId : `${accountId}/${inside}`;
+/** Of an answer that says when the owner is busy and not with what. No calendar has such a name for anything in it. */
+const BUSY = 'free_busy';
+export const busyRef = (accountId: string): string => sourceRef(accountId, BUSY);
+export const isBusyRef = (source: string): boolean => source.split('/').slice(1).join('/') === BUSY;

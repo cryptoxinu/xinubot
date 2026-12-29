@@ -12,7 +12,7 @@ import { settle } from '../support/fake-clock.ts';
 import { type TempStore, tempStore } from '../support/temp-store.ts';
 
 const [ONE, TWO] = ['acc_00000000000000000000000001', 'acc_00000000000000000000000002'];
-const GONE = { code: 'provider_quota', details: { ownText: true } };
+const GONE = { code: 'provider_auth', details: { ownText: true, reason: 'plan_signed_out' } };
 
 /** Signs a leave that ran unattended work on the sign-in `account`. */
 const grantLeave = (x: TempStore, account: string): void => {

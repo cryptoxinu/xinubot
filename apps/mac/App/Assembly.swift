@@ -136,6 +136,7 @@ struct Assembly {
     let store = TextStore(clock: clock)
     let texts = TextProof(state: state, store: store, app: SystemMessages(), mac: mac)
     let handlers: [String: any NamespaceHandling] = [
+      "files": ChosenFolders(state: state),
       "apple.messages": TextDesk(state: state, store: store, proof: texts, mac: mac),
       "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),

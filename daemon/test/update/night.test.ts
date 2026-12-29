@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { morningItems, morningTold } from '../../src/attention/morning.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { nextLocal, ownerZone } from '../../src/engine/zone.ts';
+import { isQuiet } from '../../src/update/night.ts';
 import { because, readRelease } from '../../src/update/release.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
@@ -13,8 +14,20 @@ import type { Turn } from '../support/scripted-provider/script.ts';
 import { type Updating, isGood, updating } from '../support/updating.ts';
 import { says } from '../support/used-daemon.ts';
 import { inTwoHalves } from '../support/whole-daemon.ts';
+import { fileWork } from './file-work.ts';
 
 const [MINUTE, DAY] = [60_000, 24 * 60 * 60_000];
+
+test('file hold: a night is quiet if a file only waits for an answer or an unlock', async (t) => {
+  const { d } = await updating(t, []);
+  const move = await fileWork(d);
+  const quiet = () => d.store.readTx((r) => isQuiet(r, d.host.clock.now() + 11 * MINUTE));
+  assert.equal(quiet(), false);
+  move('queued');
+  assert.equal(quiet(), true);
+  move('review');
+  assert.equal(quiet(), true);
+});
 
 /** It is noon for the owner, whenever this runs. */
 async function atNoon(t: TestContext, turns: Turn[] = [], modelClock?: FakeClock): Promise<Updating> {

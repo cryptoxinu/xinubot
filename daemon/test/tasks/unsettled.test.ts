@@ -148,6 +148,15 @@ async function answer(
         ],
       }),
     reads(request) {
+      if (request.includes('<budgets>')) {
+        requests.push(request);
+        const best = requests.length === 1 ? fallback : '180 EUR';
+        const gives = text.includes('instead') && typeof best === 'string';
+        const budgets = JSON.parse(/<budgets>\n(.*)\n/.exec(request)?.[1] ?? '[]') as string[];
+        return Object.fromEntries(
+          budgets.map((name) => [name, { is: gives ? 'gives' : 'other', value: gives ? best : null }]),
+        );
+      }
       const names = /<names>\n([^]*?)\n<\/names>/.exec(request)?.[1];
       if (names !== undefined) {
         requests.push(request);
@@ -211,6 +220,61 @@ async function answer(
   return { ...saved, result, requests };
 }
 
+for (const yes of ['Yes', '> Yes'])
+  test(`tasks.maybe: ask once about a past price and check who says "${yes}"`, async (t) => {
+    const prompts: string[] = [];
+    let asks = 0;
+    const d = await teachDay(t, {
+      writes: () =>
+        proposal({
+          ...{ title: 'Flight search', when: 'Whenever I ask for a flight' },
+          sources: [{ label: 'Wayline', name: null, site: null }],
+          inputs: [{ name: 'flight budget', type: 'money', required: true, choices: [], assume: null }],
+        }),
+      reads: (request) =>
+        request.includes('<budgets>')
+          ? {
+              'flight budget': request.includes('last time')
+                ? { is: 'other', value: '400 EUR' }
+                : { is: 'accepts', value: null },
+            }
+          : request.includes('<owner_said>')
+            ? { items: [] }
+            : undefined,
+      chat: decidesBy(
+        (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+        (seen) => {
+          const all = seen.blocks.map((b) => b.text ?? '').join('\n');
+          if (!all.includes('Flight search, please') || asks++ >= 2) return says('All right.');
+          return calls('ask_owner', { op: 'ask', prompt: 'What else?' });
+        },
+      ),
+    });
+    const words = 'Whenever I ask for a flight, look at Wayline, with a flight budget.';
+    assert.equal(await d.ask(await d.thread(), words), 'succeeded', tail(d));
+    const thread = await d.thread();
+    assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
+    let last: string | undefined;
+    let run = '';
+    for (const text of ['I paid 400 EUR last time', yes]) {
+      await until('a question', () => ![undefined, last].includes(d.question(thread)?.id));
+      const card = d.question(thread);
+      assert.ok(card);
+      last = card.id;
+      prompts.push(card.prompt);
+      run = String(d.rows('SELECT run_id FROM cards WHERE id = ?', card.id)[0]?.['run_id']);
+      await d.phone.answer(card.id, { text });
+    }
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', tail(d));
+    assert.equal(prompts[1], 'Is 400 EUR your flight budget?');
+    const [row] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
+    const { inputs } = JSON.parse(String(row?.['plan'])) as { inputs: JsonObject[] };
+    assert.deepEqual(
+      inputs,
+      yes === 'Yes' ? [{ name: 'flight budget', value: '400 EUR', from: 'answer' }] : [],
+    );
+  });
+
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
 
 interface Kind {
@@ -227,7 +291,7 @@ interface Kind {
 const kinds: Kind[] = [
   {
     ...{ kind: 'a refusal names no choice', ask: ['company', 'choice'], text: 'not for Hertz' },
-    ...{ inputs: [hotel], missing: ['company'], requests: 0 },
+    ...{ inputs: [hotel], missing: ['company'], requests: 2 },
   },
   {
     ...{ kind: 'one amount answers the missing budget', ask: ['flight budget', 'money'], text: '900 euros' },
@@ -241,7 +305,7 @@ const kinds: Kind[] = [
       { name: 'passengers', value: '2', from: 'answer' },
       { name: 'hotel budget', value: '180 EUR', from: 'answer' },
     ],
-    ...{ missing: [], requests: 1 },
+    ...{ missing: [], requests: 2 },
   },
   {
     ...{
@@ -251,24 +315,24 @@ const kinds: Kind[] = [
     },
     text: '2 passengers. Hotel budget: 180 EUR instead of 150 EUR.',
     inputs: [{ name: 'passengers', value: '2', from: 'answer' }, hotel],
-    ...{ missing: [], requests: 1 },
+    ...{ missing: [], requests: 2 },
   },
   {
     ...{ kind: 'two prices stay open', ask: ['passengers', 'number'], writer: '180 EUR' },
     text: 'Hotel budget: 180 EUR for the 2 passengers or up to 220 including taxes. Passengers: 3.',
     inputs: [{ name: 'passengers', value: '3', from: 'answer' }, hotel],
-    ...{ missing: [], requests: 0 },
+    ...{ missing: [], requests: 2 },
   },
   {
     ...{ kind: 'two prices settle nothing', ask: ['flight budget', 'money'], writer: '220 EUR' },
     ...{ text: 'Hotel budget: 180 EUR or 220 EUR.', remembered: false },
-    ...{ inputs: [], missing: ['flight budget', 'hotel budget'], requests: 0 },
+    ...{ inputs: [], missing: ['flight budget', 'hotel budget'], requests: 2 },
   },
   {
     ...{ kind: 'a question answers nothing', ask: ['passengers', 'number'], writer: '150 euros' },
     text: '2 passengers, 150 euros, is that for 2 nights or 3?',
     inputs: [{ name: 'passengers', value: '2', from: 'answer' }, hotel],
-    ...{ missing: [], requests: 0 },
+    ...{ missing: [], requests: 2 },
   },
 ];
 for (const { kind, ask, text, writer, remembered, inputs, missing, requests } of kinds)
@@ -284,3 +348,99 @@ for (const { kind, ask, text, writer, remembered, inputs, missing, requests } of
     assert.equal(labels['private'], isPrivate);
     assert.deepEqual(labels['privateSources'], isPrivate ? ['memory:personal'] : []);
   });
+
+test('audit.daemon: one price in the initial request names only the hotel', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        title: 'Trip search',
+        when: 'Whenever I ask for a trip',
+        sources: [{ label: 'Wayline', name: null, site: null }],
+        inputs: ['hotel budget', 'flight budget'].map((name) => ({
+          name,
+          type: 'money',
+          required: true,
+          choices: [],
+          assume: null,
+        })),
+      }),
+    reads: (request) => (request.includes('<owner_said>') ? { items: [] } : undefined),
+    chat: decidesBy(
+      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+      (seen) =>
+        seen.blocks.some((b) => b.text?.includes('Trip search, please'))
+          ? calls('ask_owner', { op: 'ask', prompt: 'What else?' })
+          : says('All right.'),
+    ),
+  });
+  assert.equal(
+    await d.ask(
+      await d.thread(),
+      'Whenever I ask for a trip, look at Wayline with a hotel budget and a flight budget.',
+    ),
+    'succeeded',
+    tail(d),
+  );
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Trip search, please. Hotel budget 120 EUR.'), 'needs_owner', tail(d));
+  const card = d.question(thread) ?? assert.fail();
+  assert.match(card.prompt, /flight budget/);
+  assert.doesNotMatch(card.prompt, /hotel budget/);
+});
+
+test('round2.15: the owner can supply a previously declined budget alongside the remaining one', async (t) => {
+  let asks = 0;
+  const names = ['hotel budget', 'flight budget'];
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        title: 'Trip search',
+        when: 'Whenever I ask for a trip',
+        sources: [{ label: 'Wayline', name: null, site: null }],
+        inputs: names.map((name) => ({ name, type: 'money', required: true, choices: [], assume: null })),
+      }),
+    reads: (request) =>
+      request.includes('<budgets>')
+        ? { 'hotel budget': { is: 'refuses', value: null }, 'flight budget': { is: 'other', value: null } }
+        : request.includes('<owner_said>')
+          ? { items: [] }
+          : undefined,
+    chat: decidesBy(
+      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+      (seen) =>
+        seen.blocks.some((b) => b.text?.includes('Trip search, please')) && asks++ < 2
+          ? calls('ask_owner', { op: 'ask', prompt: 'What else?' })
+          : says('All right.'),
+    ),
+  });
+  assert.equal(
+    await d.ask(
+      await d.thread(),
+      'Whenever I ask for a trip, look at Wayline with a hotel budget and a flight budget.',
+    ),
+    'succeeded',
+    tail(d),
+  );
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Trip search, please.'), 'needs_owner', tail(d));
+  const first = d.question(thread) ?? assert.fail();
+  const run = String(d.rows('SELECT run_id FROM cards WHERE id = ?', first.id)[0]?.['run_id']);
+  await d.phone.answer(first.id, { text: 'Leave the hotel budget open.' });
+  await until('the flight question', () => ![undefined, first.id].includes(d.question(thread)?.id));
+  const second = d.question(thread) ?? assert.fail();
+  assert.doesNotMatch(second.prompt, /hotel budget/);
+  await d.phone.answer(second.id, { text: 'Hotel budget 180 EUR. Flight budget 420 EUR.' });
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', tail(d));
+  const [row] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
+  const plan = JSON.parse(String(row?.['plan'])) as {
+    inputs: JsonObject[];
+    missing: string[];
+    refused?: string[];
+  };
+  assert.deepEqual(plan.inputs, [
+    { name: 'hotel budget', value: '180 EUR', from: 'answer' },
+    { name: 'flight budget', value: '420 EUR', from: 'answer' },
+  ]);
+  assert.deepEqual(plan.missing, []);
+  assert.deepEqual(plan.refused ?? [], []);
+});

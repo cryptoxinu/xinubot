@@ -24,6 +24,7 @@ export const JOURNEYS: readonly Journey[] = [
   {
     ...{ id: 'S2', title: 'Text to a friend in the personal voice', owner: 'L23', phase: 3 },
     needsTools: ['draft_message', 'messages'],
+    whole: true,
   },
   // Seeded mail and calendar give the rows that were expected.
   {
