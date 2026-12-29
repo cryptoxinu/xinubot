@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -308,8 +309,9 @@ test('folder mentions need the signed space, the same file version and a current
     names.map((n) => n['file']),
     ['plan.md'],
   );
-  const id = String(names[0]?.['folderId']);
-  const q = '/folders?space=personal&folderId=' + id + '&version=' + String(names[0]?.['version']) + '&file=';
+  const id = names[0]?.['folderId'];
+  assert.ok(typeof id === 'string' && typeof names[0]?.['version'] === 'string');
+  const q = '/folders?space=personal&folderId=' + id + '&version=' + names[0]['version'] + '&file=';
   const get = () => d.phone.call('GET', q + 'plan.md');
   assert.equal((await get())['chunk'], Buffer.from('old\n').toString('base64'));
   await assert.rejects(d.phone.call('GET', q + 'alias'));
@@ -357,17 +359,17 @@ test('folder choice and signature both count, including for edits and Undo', asy
   assert.deepEqual(await list(), []);
   await openFolder(d, folder);
   const [choice] = await list();
-  assert.ok(choice);
+  assert.ok(typeof choice?.['folderId'] === 'string' && typeof choice['version'] === 'string');
   const q =
     '/folders?space=personal&folderId=' +
-    String(choice['folderId']) +
+    choice['folderId'] +
     '&version=' +
-    String(choice['version']) +
+    choice['version'] +
     '&file=plan.md';
   assert.equal((await d.phone.call('GET', q))['chunk'], Buffer.from('old\n').toString('base64'));
   const files = d.host.port('fileParts');
   const { folderFile } = await import('../../src/documents/files.ts');
-  const doc = folderFile(files, 'personal', { folderId: String(choice['folderId']), relPath: 'plan.md' });
+  const doc = folderFile(files, 'personal', { folderId: choice['folderId'], relPath: 'plan.md' });
   assert.ok(doc);
   assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'succeeded');
   assert.equal(text(), 'new\n');
@@ -379,4 +381,53 @@ test('folder choice and signature both count, including for edits and Undo', asy
   assert.ok(!existsSync(join(folder, 'withdrawn.txt')));
   await assert.rejects(d.phone.call('GET', q));
   assert.deepEqual(await list(), []);
+});
+
+test('files.rename: a stopped batch reports the moved, failed and untried names and can be undone', async (t) => {
+  const { folder } = plan(t);
+  const { hostOfFiles, oneDisk } = await import('../support/mac-disk.ts');
+  const { coreToolsModule } = await import('../../src/tools/core-tools.ts');
+  const { trashIn } = await import('../support/open-folder.ts');
+  const folderId = 'fld_0123456789ABCDEFGHJKMNPQRS';
+  const pairs = ['one', 'two', 'three'].map((name) => ({
+    from: join(folder, name + '.pdf'),
+    to: join(folder, name + '-new.pdf'),
+  }));
+  for (const pair of pairs) writeFileSync(pair.from, 'scan');
+  const tried: string[] = [];
+  const helper = hostOfFiles({
+    'files.list': () => ({ folders: [{ path: folder, folderId, access: 'write' }] }),
+    'files.stat': () => ({ kind: 'file', size: 4, modifiedAt: 1 }),
+    'files.move': ({ from, to }) => {
+      tried.push(from.relPath);
+      if (from.relPath === 'two.pdf') throw new Error('The disk is full.');
+      renameSync(join(folder, from.relPath), join(folder, to.relPath));
+      return { ok: true };
+    },
+  });
+  const d = await wholeDaemon(t, [calls('files_write', { op: 'move', pairs }), says('One scan moved.')], {
+    swap: (m, root) =>
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk(), helper, toTrash: trashIn(root) })
+        : m,
+  });
+  await d.host.need('core-tools');
+  await openFolder(d, folder);
+  assert.equal(await d.ask(await d.thread(), 'Rename these scans.'), 'succeeded');
+  assert.deepEqual(tried, ['one.pdf', 'two.pdf']);
+  assert.deepEqual(
+    pairs.map((p) => existsSync(p.from)),
+    [false, true, true],
+  );
+  const [result] = d.rows(`SELECT receipt ->> '$.ref.moved[0].from' AS moved,
+    receipt ->> '$.ref.failed[0].from' AS failed, receipt ->> '$.ref.failed[1].why' AS untried
+    FROM actions WHERE tool='files_write' AND operation='move'`);
+  assert.equal(result?.['moved'], pairs[0]?.from);
+  assert.equal(result?.['failed'], pairs[1]?.from);
+  assert.equal(result?.['untried'], 'Not tried');
+  await undoes(d);
+  for (const pair of pairs) {
+    assert.equal(readFileSync(pair.from, 'utf8'), 'scan');
+    assert.ok(!existsSync(pair.to));
+  }
 });

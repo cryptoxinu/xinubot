@@ -184,7 +184,8 @@ test('sent: the exact draft, receiver, authority, undo and result share one row'
   const [pending] = await sent('work');
   assert.equal(pending?.['id'], act.actionId);
   assert.equal(pending?.['recipient'], NORA);
-  assert.match(String(pending?.['what']), /by nine/);
+  assert.ok(typeof pending?.['what'] === 'string');
+  assert.match(pending['what'], /by nine/);
   assert.equal(typeof pending?.['undoUntil'], 'number');
   assert.deepEqual(await sent('personal'), []);
   await d.waited(10500);
@@ -195,6 +196,7 @@ test('sent: the exact draft, receiver, authority, undo and result share one row'
   assert.equal(rows[0]?.['authority'], 'You approved it');
   assert.ok(rows[0]?.['receipt']);
   assert.deepEqual((await d.phone.call('GET', '/errands?sent=all&q=unrelated'))['sent'], []);
-  const older = '/errands?sent=all&cursor=' + act.actionId + '&before=' + String(rows[0]?.['at']);
+  assert.ok(typeof rows[0]?.['at'] === 'number');
+  const older = '/errands?sent=all&cursor=' + act.actionId + '&before=' + String(rows[0]['at']);
   assert.deepEqual((await d.phone.call('GET', older))['sent'], []);
 });

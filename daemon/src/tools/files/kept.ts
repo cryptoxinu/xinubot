@@ -233,13 +233,11 @@ export class KeptFiles {
         if (!this.#p.host || at.folderId !== o.row.folderId || at.zone !== 'folder_write')
           throw new XinuError('permission_missing', 'This folder is closed.');
         o.mayGo?.();
-        await this.#p
-          .host()
-          .call('files.write', {
-            place: placeOf(at),
-            data: Buffer.from(next).toString('base64'),
-            expectedSha256: o.old,
-          });
+        await this.#p.host().call('files.write', {
+          place: placeOf(at),
+          data: Buffer.from(next).toString('base64'),
+          expectedSha256: o.old,
+        });
         o.isOut(true);
       } else await replaceOwn(path, next, { ...o, publish: this.#p.publish });
     } catch (e) {

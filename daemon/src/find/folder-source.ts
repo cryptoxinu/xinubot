@@ -357,14 +357,12 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
           digests: [sha256],
         });
         signal.throwIfAborted();
-        const { sha256: blob } = await p
-          .blobs()
-          .put(Readable.from([data]), {
-            mediaType: typeByEnding(basename(real)),
-            origin: 'untrusted',
-            labels,
-            maxBytes,
-          });
+        const { sha256: blob } = await p.blobs().put(Readable.from([data]), {
+          mediaType: typeByEnding(basename(real)),
+          origin: 'untrusted',
+          labels,
+          maxBytes,
+        });
         return { blob, labels };
       }
       const digest = await digestOf(real, () => signal.throwIfAborted());
