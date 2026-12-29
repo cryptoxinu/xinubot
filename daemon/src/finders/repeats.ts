@@ -23,6 +23,8 @@ const keyOf = (text: string) => text.toLowerCase().replace(/\d+/g, '#').replace(
 export function repeats(samples: Sample[], space: string, now: number, zone: string): Candidate[] {
   const byText = new Map<string, Sample[]>();
   for (const s of samples) {
+    // The sample is in message order. A clock put back can leave a future date in it.
+    if (s.kind === 'ask' && s.at > now) continue;
     const key = keyOf(s.text);
     if (!/[a-z]/.test(key) || s.text.length > 450 || holdsSecret(s.text)) continue;
     const group = byText.get(key) ?? [];
@@ -84,7 +86,8 @@ export function noticeRepeats(t: Tx, finds: Finds, reminders: Reminders, now: nu
     for (const m of t
       .prepare(
         `SELECT m.blocks,m.created_at FROM messages m JOIN threads th ON th.id=m.thread_id
- WHERE th.space=? AND th.private_to IS NULL AND m.origin='owner' AND m.role='owner' AND m.source='owner' AND m.created_at>=? ORDER BY m.created_at DESC LIMIT 500`,
+ WHERE th.space=? AND th.private_to IS NULL AND m.origin='owner' AND m.role='owner' AND m.source='owner'
+ AND m.created_at>=? ORDER BY m.n DESC LIMIT 500`,
       )
       .all([space, from])) {
       const text = ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]).trim();

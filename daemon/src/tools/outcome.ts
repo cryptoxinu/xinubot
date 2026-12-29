@@ -345,9 +345,6 @@ function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed': {
       const ref = a.receipt?.ref as { part?: unknown } | undefined;
-      const end = openEnd(a.receipt);
-      if (end !== null) return { ...said(OPEN[end]), isError: false };
-      if (endedUnseen(a)) return unknown('it was taken');
       // The receipt confirms submission only, including for requests made before this version (R-632).
       if (a.tool === 'mail' && a.operation === 'leave_list')
         return {
@@ -356,6 +353,9 @@ function outcomeOf(a: Action): Outcome {
           ),
           isError: false,
         };
+      const end = openEnd(a.receipt);
+      if (end !== null) return { ...said(OPEN[end]), isError: false };
+      if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
       const of = partSeen(a);
       const level = a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`;

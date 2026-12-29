@@ -36,6 +36,11 @@ test('finders.repeat: uneven days, only twice and two unlike asks never count', 
   ])
     assert.deepEqual(repeats(set, 'personal', NINE + 3 * DAY, 'UTC'), []);
 });
+test('finders.repeat: an ask dated in the future after a clock change cannot complete a pattern', () => {
+  const asks = samples.map((s) => ({ ...s, kind: 'ask' as const }));
+  assert.deepEqual(repeats(asks, 'personal', NINE + DAY, 'UTC'), []);
+  assert.equal(repeats(asks, 'personal', NINE + 2 * DAY, 'UTC').length, 1);
+});
 test('finders.repeat: never stays settled across a sweep', async (t) => {
   const x = await findLab(t);
   const c = repeats(samples, 'personal', NINE + 2 * DAY, 'UTC')[0];
