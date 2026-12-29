@@ -19,7 +19,7 @@ import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
 import { answeredEnd, answeredEnds, closeOldEnds, onTaskEnd, withdrawEnd } from './ends/offer.ts';
 import { replyInputs } from './inputs/reply.ts';
-import { isWaved } from './inputs/said.ts';
+import { isWaved, ownPart } from './inputs/said.ts';
 import {
   type InputValue,
   headOf,
@@ -385,7 +385,7 @@ export function tasksModule(): DaemonModule {
             run.again === undefined &&
             next.missing.length > 0 &&
             run.missing.every((name) => next.missing.includes(name)) &&
-            !isWaved(answer);
+            !isWaved(ownPart(answer));
           writeInputs(t, run, { ...next, asked: true, ...(isOpen ? { again: 'open' } : {}) });
           return { ...next, isOpen };
         });

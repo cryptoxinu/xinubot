@@ -210,7 +210,7 @@ test('settled.own_health: what holds one at a time counts at once when the owner
   // One line tells it, with an undo.
   const [line] = s.notices();
   s.store.tx((tx) => unsettle(tx, s.ledger, line?.id ?? ''));
-  assert.equal(s.facts("valid_to IS NULL AND value = 'Ines Okoro'").length, 1);
+  assert.equal(one(s, 'Ines Okoro').validTo, null);
 
   const weighs = (value: string, more: JsonObject = {}): JsonObject => grave('weight', value, more);
   const w = await lab(
@@ -222,23 +222,22 @@ test('settled.own_health: what holds one at a time counts at once when the owner
   assert.equal(one(w, '82 kilos').supersededBy, one(w, '80 kilos').id);
   assert.deepEqual(w.cards(), []);
 
-  // Words that do not say it end nothing and ask nothing, and of somebody else there is still the one card.
+  // Words that do not say it, and somebody else, still bring the one card.
   const her = { subject: 'Mara' };
-  for (const [settles, first, then, cards] of [
-    [NOT_SAID, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()], 0],
+  for (const [settles, first, then] of [
+    [NOT_SAID, ['My therapist is Ines Okoro', therapist('Ines Okoro')], [now, next()]],
     [
       settled,
       ["Mara's therapist is Ines Okoro", therapist('Ines Okoro', her)],
       ["Mara's therapist is Dr Hollander now", next(her)],
-      1,
     ],
-  ] as [Settles, Told, Told, number][]) {
+  ] as [Settles, Told, Told][]) {
     const x = await lab(t, settles, first, then);
-    assert.deepEqual([one(x, 'Ines Okoro').validTo, x.cards().length], [null, cards], then[0]);
+    assert.deepEqual([one(x, 'Ines Okoro').validTo, x.cards().length], [null, 1], then[0]);
   }
 });
 
-test('settled.theirs: a second illness ends nothing, and what nobody knows the kind of ends by no answer', async (t) => {
+test('settled.theirs: an illness, a treatment and what nobody knows the kind of end by the owner alone', async (t) => {
   for (const [first, then] of [
     [
       ['I go to dialysis', grave('therapy', 'dialysis')],
@@ -292,7 +291,7 @@ test('settled.guards: health is kept from the question, and from its answer too'
 test('settled.undo_own: the value that stood beside another comes back about what it was said of', async (t) => {
   const s = await lab(
     t,
-    settled,
+    NOT_SAID,
     ['I take 5 mg Quokkaril every day', grave('medication/quokkaril', '5 mg Quokkaril')],
     [
       'The dose of Quokkaril is 10 mg now',
@@ -304,13 +303,18 @@ test('settled.undo_own: the value that stood beside another comes back about wha
       .facts("valid_to IS NULL AND value <> '(none)'")
       .map((f) => [f.subject, f.value])
       .sort();
-  assert.deepEqual([open(), s.cards()], [[['owner', '10 mg Quokkaril every day']], []]);
-  const [notice] = s.notices();
-  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
-  assert.deepEqual(open(), [
+  const both = open();
+  assert.deepEqual(both, [
     ['Quokkaril', 'The dose of Quokkaril is 10 mg now'],
     ['owner', '5 mg Quokkaril every day'],
   ]);
+  const [card] = s.cards();
+  const [yes = ''] = (card?.body['options'] ?? []) as string[];
+  await s.tap(card?.id ?? '', yes);
+  assert.ok(!open().some(([, value]) => value === '5 mg Quokkaril every day'), JSON.stringify(open()));
+  const [notice] = s.notices();
+  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+  assert.deepEqual(open(), both);
 });
 
 // -- What is shown of many
