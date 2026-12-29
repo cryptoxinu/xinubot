@@ -125,7 +125,7 @@ test('shell.guest_servers: a server that came with a plug-in gives its tools to 
   assert.ok(!kept.includes(KEY) && !kept.includes(Buffer.from(KEY).toString('base64')));
 
   await owner.sign(id, (i) =>
-    String(i['key']).endsWith(':kinds')
+    (i['key'] as string).endsWith(':kinds')
       ? { ...i, value: { ...(i['value'] as JsonObject), effect: 'read' } }
       : i,
   );

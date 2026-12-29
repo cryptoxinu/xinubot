@@ -47,7 +47,8 @@ export const answersIn = (seen: Seen): string =>
 function listsWithWork(folder: string): string {
   const list: Manifest = { ...PRESENT, on: [...PRESENT.on, ...WORK_MANIFEST.on] };
   const at = join(folder, 'tmp', 'lists');
-  mkdirSync(at, { recursive: true });
+  // The first thing in the data folder, which nobody else may open.
+  mkdirSync(at, { recursive: true, mode: 0o700 });
   writeFileSync(join(at, `${digestOf(list)}.json`), JSON.stringify(list));
   return at;
 }
