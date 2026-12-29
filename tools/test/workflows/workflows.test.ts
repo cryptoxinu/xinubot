@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
@@ -967,6 +967,53 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
 });
 
 test(
+  'workflows.lane: retry a stalled checkout at the exact commit without history or tags',
+  { skip: NO_LANE_FILE },
+  (t) => {
+    const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/lane.yml'), 'utf8')) as {
+      jobs: { test: { 'timeout-minutes': number; steps: { run?: string }[] } };
+    };
+    assert.equal(jobs.test['timeout-minutes'], 25);
+    const script = jobs.test.steps[0]?.run ?? '';
+    const source = scratchRepo(t);
+    source.commit('first');
+    source.write('proof', 'pinned');
+    const sha = source.commit('second');
+    source.git('tag', 'not-needed');
+    source.write('proof', 'newer');
+    source.commit('third');
+    const dir = scratchDir(t);
+    const env = cleanEnv({
+      GITHUB_SERVER_URL: 'file://' + dirname(source.dir),
+      GITHUB_REPOSITORY: basename(source.dir),
+      GITHUB_SHA: sha,
+      GITHUB_REF_NAME: 'lane/desk-build',
+    });
+    const simulate = `attempt=0
+timeout() {
+    attempt=$((attempt + 1))
+    if [ "$attempt" = 1 ]; then [ "$3" = 90s ] || exit 99; return 124; fi
+    shift 3
+    "$@"
+}
+`;
+    const result = spawnSync('bash', ['-c', simulate + script], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const read = (...args: string[]): string =>
+      execFileSync('git', args, { cwd: dir, env, encoding: 'utf8' }).trim();
+    assert.equal(read('rev-parse', 'HEAD'), sha);
+    assert.equal(read('rev-list', '--count', 'HEAD'), '1');
+    assert.equal(read('tag'), '');
+    assert.equal(readFileSync(join(dir, 'proof'), 'utf8'), 'pinned');
+    const failed = spawnSync('bash', ['-c', 'timeout() { return 124; }\n' + script], {
+      cwd: scratchDir(t),
+      env,
+    });
+    assert.equal(failed.status, 1);
+  },
+);
+
+test(
   'workflows.parts: every test file is in one part, and what the desk joins takes the most machines',
   { skip: NO_LANE_FILE },
   () => {
@@ -989,8 +1036,8 @@ test(
     for (const list of [...lists, partsOf('ci.yml') as string[]]) {
       const parts = list.map((part) => partOf(files, part));
       assert.deepEqual(parts.flat().sort(), files, list.join(' '));
-      // On Dec 28 slow machines did 180 seconds of the files in a minute, three at once. A job is cut off after 20 minutes,
-      // and then nobody hears of the tests behind that: once this is red, divide by more.
+      // On Dec 28 slow machines did 180 seconds of the files in a minute, three at once. Keep the original 16-minute test budget,
+      // leaving the extra checkout allowance for network delays.
       for (const [i, part] of parts.entries()) {
         const minutes = part.reduce((sum, file) => sum + weight(file), 0) / 180;
         assert.ok(minutes < 20 * 0.8, `${list[i] ?? ''} takes about ${String(Math.round(minutes))} minutes`);

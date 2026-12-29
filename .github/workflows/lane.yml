@@ -112,7 +112,7 @@ jobs:
   # What several finished lanes are joined in is waited for by all of them, so it takes more machines.
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -138,9 +138,26 @@ jobs:
     env:
       PART: ${{ matrix.part }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # Fetching one commit took 461s in part 6 of train 28. Retry a stalled transfer
+      # in a fresh directory. The last attempt has the rest of the job budget.
+      - name: Check out the public commit
+        run: |
+          set -eu
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          for limit in 90s 120s 0; do
+            repo="$dir/$limit"
+            git init --quiet "$repo"
+            git -C "$repo" remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            if timeout -k 10s "$limit" git -C "$repo" fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"; then
+              git -C "$repo" update-ref "refs/remotes/origin/$GITHUB_REF_NAME" "$GITHUB_SHA"
+              mv "$repo/.git" .
+              git switch --quiet -c "$GITHUB_REF_NAME" --track "origin/$GITHUB_REF_NAME"
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              exit 0
+            fi
+          done
+          exit 1
       - uses: ./.github/actions/setup
       - run: pnpm test --part "$PART"
       - id: passed
