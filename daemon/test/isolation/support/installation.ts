@@ -449,6 +449,8 @@ export async function twoInstallations(
   });
   await a.prepare();
   await b.prepare(o.wrongModel === true ? { modelOf: a } : {});
+  if (o.plant === 'one_backup_key')
+    writeFileSync(join(parent, 'shared', 'backup-key'), JSON.stringify(a.backupKey));
   if (o.idle !== true) await Promise.all([a, b].map((i) => begin(i, o)));
   return { a, b };
 }

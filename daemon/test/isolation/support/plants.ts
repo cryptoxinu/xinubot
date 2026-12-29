@@ -8,7 +8,7 @@ const OF_A = `${SHARED} + '/../A/`;
 
 /**
  * Faults that two installations could have with each other. Each is put into the source of a daemon under test on its
- * way into the runtime, and `planted.test.ts` proves that the suite finds it. None is ever in a file of the product.
+ * way into the runtime, and `planted-*.test.ts` prove that the suite finds it. None is ever in a file of the product.
  */
 export const PLANTS = {
   /** A device that this daemon does not know is taken for one that it does. */
@@ -80,16 +80,11 @@ export const PLANTS = {
       const bytes = Buffer.from(line + '\\n' + ${FS}.readFileSync(${SHARED} + '/lines', 'utf8'));`,
     },
   ),
-  /** One key for the backups of the whole Mac. */
+  /** One key for the backups of the whole Mac: that of A, which `twoInstallations` has put there before either begins. */
   one_backup_key: cuts({
     file: 'backup/module.ts',
     from: "(await h.port('helper').call('system.secret_get', { name: 'backup.key' })).value,",
-    to: `await h.port('helper').call('system.secret_get', { name: 'backup.key' }).then(({ value }) => {
-        const own = ${SHARED} + '/key-' + process.pid;
-        ${FS}.writeFileSync(own, value);
-        try { ${FS}.linkSync(own, ${SHARED} + '/backup-key'); } catch {}
-        return ${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8');
-      }),`,
+    to: `${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8'),`,
   }),
   /** What a push is about stands beside the box, for whoever has the phone. */
   open_push: cuts({
