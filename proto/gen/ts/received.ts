@@ -6605,6 +6605,16 @@ export interface VaultGivenScan {
   text: string;
   photo?: VaultGivenPhoto;
   space?: Slug;
+  file?: VaultGivenFile;
+}
+
+/** The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728). */
+export interface VaultGivenFile {
+  blob: Sha256;
+  key: Base64Url32;
+  name: string;
+  mediaType: string;
+  size: number;
 }
 
 /** A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b). */
@@ -9629,6 +9639,7 @@ export interface ReceivedTypes {
   "VaultGivenWords": VaultGivenWords;
   "VaultGivenPhoto": VaultGivenPhoto;
   "VaultGivenScan": VaultGivenScan;
+  "VaultGivenFile": VaultGivenFile;
   "VaultGivenSent": VaultGivenSent;
   "VaultAddRequest": VaultAddRequest;
   "VaultAddAnswer": VaultAddAnswer;

@@ -73,4 +73,8 @@ export const KINDS: Readonly<Record<Kind, KindRow>> = {
   },
 };
 
-export const isSecretField = (kind: Kind, field: string): boolean => KINDS[kind].secret.includes(field);
+/** The key of a sealed file (`sealed-file.ts`). Any kind of item can have one. */
+export const FILE_FIELD = 'file';
+
+export const isSecretField = (kind: Kind, field: string): boolean =>
+  field === FILE_FIELD || KINDS[kind].secret.includes(field);

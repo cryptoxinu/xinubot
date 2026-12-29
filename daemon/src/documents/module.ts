@@ -15,6 +15,7 @@ import { sheetTool } from '../tools/sheet/sheet.ts';
 import type {} from '../tools/shell/module.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { DocumentEditor, type Formats } from './editor.ts';
+import { madeFile } from './files.ts';
 import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex } from './index.ts';
@@ -40,6 +41,8 @@ declare module '../host.ts' {
 /** The process that reads and writes documents, and the keeper of what bots have changed. */
 export interface DocumentWork {
   work: ParserProcess['work'];
+  /** All words of a document that is no file of anybody yet. Nothing of it is written down. */
+  words: (file: { name: string; bytes: Uint8Array }, signal: AbortSignal) => Promise<string>;
   /** Whether a bot has changed the file with this digest, so that no old signature may stand beside it (R-548). */
   isAltered: (tag: string) => boolean;
   /** Writes checked bytes to a place of the owner, under a new name and with a version to go back to. */
@@ -197,6 +200,11 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       h.provide('docText', made);
       h.provide('documentWork', {
         work: (files, how) => parser.work(files, how),
+        async words({ name, bytes }, signal) {
+          const how = { ask: { op: 'index' }, withEntries: true, isUrgent: true, signal } as const;
+          const { entries } = await parser.ask(madeFile(name, bytes), how);
+          return (entries?.entries ?? []).map((e) => e.text).join('\n');
+        },
         isAltered: (tag) => journal.isAltered(tag),
         ...{ editor, online },
       });

@@ -2,6 +2,7 @@ import { forgetPreviews, forgetPreviewsOf, showsPicture } from '../bots/picture-
 import type { SqlDriver, Store, Tx } from '../store/index.ts';
 import { PART_TYPE } from '../store/blob-rows.ts';
 import { type BlobStore, MAX_BLOB_BYTES, SWEEP_AGE_MS } from '../store/blobs.ts';
+import { SEALED_TYPE, itemOfFile } from '../vault/sealed-file.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { Visibility } from './private.ts';
 
@@ -78,6 +79,7 @@ export class Files {
       this.#uploaded(sha) ??
       this.#shown(sha, (id) => this.#seen.thread(id), null) ??
       this.#proposed(sha) ??
+      this.#sealed(sha) ??
       (showsPicture(this.#r, this.#deviceId, sha, this.#now, (id) => this.#seen.shows('proposalId', id))
         ? { mediaType: 'image/jpeg' }
         : null) ??
@@ -98,6 +100,12 @@ export class Files {
     return all.some((p) => this.#seen.shows('proposalId', String(p['id'])))
       ? { mediaType: 'text/plain' }
       : null;
+  }
+
+  /** The sealed file of an item that this device sees. What opens it stands in the item. */
+  #sealed(sha: string): Held | null {
+    const item = itemOfFile(this.#r, sha);
+    return item !== null && this.#seen.vault(item) ? { mediaType: SEALED_TYPE } : null;
   }
 
   #upload(sha: string): Upload | null {

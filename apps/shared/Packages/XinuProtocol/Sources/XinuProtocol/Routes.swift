@@ -11406,15 +11406,17 @@ public struct VaultGivenScan: Codable, Sendable, Equatable {
   public var text: String
   public var photo: VaultGivenPhoto?
   public var space: Slug?
+  public var file: VaultGivenFile?
 
-  public init(text: String, photo: VaultGivenPhoto? = nil, space: Slug? = nil) {
+  public init(text: String, photo: VaultGivenPhoto? = nil, space: Slug? = nil, file: VaultGivenFile? = nil) {
     self.text = text
     self.photo = photo
     self.space = space
+    self.file = file
   }
 
   private enum CodingKeys: String, CodingKey {
-    case text, photo, space
+    case text, photo, space, file
   }
 
   public init(from decoder: any Decoder) throws {
@@ -11422,7 +11424,25 @@ public struct VaultGivenScan: Codable, Sendable, Equatable {
     self.text = try values.decode(String.self, forKey: .text)
     self.photo = try values.decodeIfPresent(VaultGivenPhoto.self, forKey: .photo)
     self.space = try values.decodeIfPresent(Slug.self, forKey: .space)
+    self.file = try values.decodeIfPresent(VaultGivenFile.self, forKey: .file)
     try decoder.require([self.photo != nil, self.space != nil].count { $0 } == 1, "not exactly one of photo, space")
+  }
+}
+
+/// The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728).
+public struct VaultGivenFile: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var key: Base64Url32
+  public var name: String
+  public var mediaType: String
+  public var size: Int
+
+  public init(blob: Sha256, key: Base64Url32, name: String, mediaType: String, size: Int) {
+    self.blob = blob
+    self.key = key
+    self.name = name
+    self.mediaType = mediaType
+    self.size = size
   }
 }
 
