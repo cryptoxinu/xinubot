@@ -167,7 +167,6 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       const { source, item } = taken(key);
       return x.seen.vault(item) && (!RULES.has(startOf(source)) || x.other(source));
     },
-    /** Where a kept item was used: for whoever is told of the item and of the run. */
     'pay:': (x, key) => {
       const purchase = x.row('SELECT item_id, run_id FROM purchases WHERE id = ?', key);
       return (
@@ -176,6 +175,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
         x.seen.run(String(purchase['run_id']))
       );
     },
+    /** Where a kept item was used: for whoever is told of the item and of the run. */
     'vlu:': (x, key) => {
       const use = x.row('SELECT item_id, run_id FROM vault_uses WHERE id = ?', key);
       return use === undefined || (x.seen.vault(String(use['item_id'])) && isIn(x, 'runId', use['run_id']));
