@@ -81,6 +81,10 @@ export const besideKey = (key: string, value: string): string =>
   `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;
 /** The words of a predicate as people write them. */
 export const spoken = (key: string): string => shownKey(key).replaceAll('_', ' ').replaceAll('/', ' ');
+/** The key of a risk that the owner knows begins so (`risks.ts`). */
+export const RISK_KEY = 'way/risk:';
+/** The same where the owner reads it. What such a key says besides stands in the value, in whole words. */
+export const spokenToOwner = (key: string): string => (key.startsWith(RISK_KEY) ? 'known risk' : spoken(key));
 
 /**
  * A predicate as it is kept: lower case, words joined, one qualifier at most. Two things that can both be so must never
@@ -111,12 +115,6 @@ const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
 /** Whether a value says how often or at what time of day: two of these in one breath are no change of each other. */
 export const isTimed = (value: string): boolean => value.replace(ONLY_NOW, ' ').search(HOW_OFTEN) >= 0;
-/** How often something is taken, as its value says it: "every day". */
-export const oftenIn = (value: string): string =>
-  (value.replace(ONLY_NOW, ' ').match(HOW_OFTEN) ?? []).join(' ').toLowerCase();
-/** The times of day in a value: what is taken in the evening is no change of what is taken in the morning. */
-export const dayTimeIn = (value: string): string =>
-  (value.toLowerCase().match(/(?<!\p{L})(?:morning|evening|night)(?!\p{L})/gu) ?? []).join(' ');
 const ONLY_NOW = /(?<!\p{L})(?:now|instead|only)(?!\p{L})/giu;
 /** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];

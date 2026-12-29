@@ -44,6 +44,8 @@ export interface BlobStore {
   dropRef(t: Tx, sha256: string): void;
   /** The same for content that was purged: when nobody else has the file, it goes with the commit. */
   dropNow(t: Tx, sha256: string): void;
+  /** Deletes a file to which nothing refers, without waiting for the sweep. Any other stays. */
+  dropUnused(t: Tx, sha256: string): void;
   sweep(olderThanMs: number): Promise<number>;
   erase(t: Tx, goes: (sha256: string) => boolean): void;
   /** A crash between the file and its row, or between the row and the file, leaves a file that no row names. */
@@ -235,9 +237,12 @@ export class FileBlobStore implements BlobStore {
   }
 
   dropNow(t: Tx, sha256: string): void {
-    const open = openOf(t);
-    const { db, afterCommit } = open;
-    dropRef(open, sha256);
+    dropRef(openOf(t), sha256);
+    this.dropUnused(t, sha256);
+  }
+
+  dropUnused(t: Tx, sha256: string): void {
+    const { db, afterCommit } = openOf(t);
     if (db.prepare('DELETE FROM blobs WHERE sha256 = ? AND refs = 0').run([sha256]).changes === 0) return;
     // A file that a crash leaves here has no row, and the sweep takes it.
     afterCommit.push(() => {

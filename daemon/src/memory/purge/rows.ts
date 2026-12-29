@@ -255,6 +255,15 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT 'vlf:' || source || ':' || item_id AS ref FROM vault_files WHERE item_id IN ${REFS}`,
     remove: "DELETE FROM vault_files WHERE source || ':' || item_id = :key",
   },
+  // Where a kept item was used. The row itself stays without it: by it the value is looked for until that work is over,
+  // and a login goes once to an account that is still here.
+  {
+    ...{ name: 'vault_uses.place', table: 'vault_uses', kind: 'vault', ids: 'vlu:', key: 'x.id' },
+    at: 'x.created_at',
+    goes: `SELECT 'vlu:' || id AS ref FROM vault_uses WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
+    remove: `UPDATE vault_uses SET place = '{}',
+               account_id = (SELECT a.id FROM accounts a WHERE a.id = vault_uses.account_id) WHERE id = :key`,
+  },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {
     ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },

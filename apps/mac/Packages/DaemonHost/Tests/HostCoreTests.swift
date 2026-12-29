@@ -1,6 +1,7 @@
 import Foundation
 import HelperCore
 import HelperTestSupport
+import Installations
 import LinkCore
 import Synchronization
 import Testing
@@ -146,7 +147,8 @@ struct HostBench {
     volume: DataVolume.State? = nil,
     house: ((RunFolder, URL, TestClock) -> HouseKeeper)? = nil,
     near: ((RunFolder, URL, TestClock) -> NearKeeper)? = nil, network: NetworkWatch? = nil,
-    machine: MachineKeeper? = nil
+    machine: MachineKeeper? = nil,
+    installation: ((Scratch) -> ThisInstallation) = { _ in ThisInstallation() }
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
@@ -163,7 +165,8 @@ struct HostBench {
       .init(
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
-        posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
+        posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true,
+        installation: installation(scratch)))
     keeper = link.map { [memory, run, clock, scratch, state] link in
       var parts = LinkKeeper.Parts(
         program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
@@ -200,6 +203,40 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 }
 
 @Suite("host-core") struct HostCoreTests {
+  /// R-247: what the operator of a shared computer sees, written by Xinu Host, and the daemon hears of each change there.
+  @Test("status.follows: the state goes into the file, and a new level to the daemon, each once")
+  func theOperatorsListFollowsTheState() async throws {
+    let paths = { (scratch: Scratch) in
+      HostPaths(
+        root: "\(scratch.url.path)/host", volumes: "\(scratch.url.path)/home",
+        jobs: "\(scratch.url.path)/jobs", homes: "\(scratch.url.path)/users")
+    }
+    let b = try HostBench(
+      daemon([answer(1, #"{"ok":true}"#)]),
+      installation: { scratch in
+        ThisInstallation(
+          HostedRecord(
+            generation: 1, accountUUID: UUID().uuidString, uid: 21_001, account: "xinuhosted1",
+            volumeUUID: UUID().uuidString, dataRoot: "/x", releaseDir: "/y", operatorName: "Kim",
+            limits: .init(diskGB: 30, peakMB: 3500, runs: 2), nightlyHour: 4),
+          paths: paths(scratch))
+      })
+    let seen = {
+      SeenStatus(path: paths(b.scratch).status(1), now: b.clock.millis())
+    }
+    await b.core.followHost(.starting)
+    #expect(seen()?.state == .starting && seen()?.daemonKeyHash != nil)
+    #expect(b.core.service.installation.hasNews(b.clock.millis()))
+    await b.core.begin()
+    await b.running()
+    await b.core.followHost(.serving)
+    #expect(seen()?.state == .running)
+    #expect(!b.core.service.installation.hasNews(b.clock.millis()))
+    await b.core.followHost(.down("a sentence of this Mac"))
+    #expect(seen()?.state == .fault("daemon"))
+    b.kill()
+  }
+
   @Test func theStartedDaemonIsGreetedAndAsked() async throws {
     let b = try HostBench(daemon([answer(1, status(paused: true))]))
     await b.core.begin()
@@ -481,7 +518,8 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         var parts = HouseKeeper.Parts(
           plan: { LaunchPlan(house: ["/bin/x"], profile: "(version 1)", data: data) },
           isOurs: { true }, secrets: Secrets(vault: HostMemory()), run: run, table: houses.table,
-          clock: clock, network: { NetworkNow(mark: mark) }, log: { _ in })
+          clock: clock, network: { NetworkNow(mark: mark) },
+          approvals: { HouseApprovals(HelperState()) }, log: { _ in })
         parts.launcher = houses
         let made = HouseKeeper(parts)
         keeper.withLock { $0 = made }

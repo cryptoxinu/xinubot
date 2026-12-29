@@ -194,7 +194,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ corrected: corrected(lessons, voice.features, learnt), thread: excerpt?.text ?? null },
   } satisfies Request);
   const prefix = prefixOf(voice, exemplars);
-  const chain = await p.chain('write_out', { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space });
+  const scope = { id: q.runId, bot: q.bot, threadId: q.threadId, space: q.space };
+  const chain = await p.chain('write_out', scope);
   const parts: WriterParts = { ...p, budget: q.quiet === true ? () => p.budget().quiet() : p.budget };
   // Accepting an example says that it shows how the owner writes, and not that any provider may read it.
   const labels = [
@@ -234,6 +235,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
   const base = {
     ...{ runId: q.runId, threadId: q.threadId, key: q.key, chain, policy },
+    ...{ behind: () => p.chain('talk', scope), order: ask.brief },
     ...{ prefix, request, withSubject, length, kept, until },
     calls: { left: q.isAskedAgain === true ? MOST_CALLS + 1 : MOST_CALLS, mayRepeat: true },
   };

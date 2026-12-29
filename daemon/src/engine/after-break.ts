@@ -67,7 +67,9 @@ interface Asked {
   answer: unknown;
   isOwners: boolean;
 }
-const IS_ASKED = `c.kind = 'question' AND c.created_by = 'engine' AND json_extract(c.body, '$.options[0]') = '${GO_ON}'`;
+/** The card `c` asks whether a run shall go on. The question at the end of a task offers "Go on" too, but not "Stop". */
+export const IS_ASKED = `c.kind = 'question' AND c.created_by = 'engine'
+  AND json_extract(c.body, '$.options[0]') = '${GO_ON}' AND json_extract(c.body, '$.options[1]') = '${STOP}'`;
 /** A bot's own question can look the same, but the engine did not make it. */
 const ASKED = `SELECT c.id, c.state, json_extract(c.body, '$.answer') AS answer,
     c.resolved_by IS NOT NULL AND ${isOwners('c.resolved_by')} AS is_owners

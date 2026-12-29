@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { type CaptureLab, captureLab, forget, isOver, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, forget, item, row } from '../support/capture-lab.ts';
 
 const says =
   (...items: JsonObject[]) =>
@@ -11,7 +11,7 @@ const says =
 const open = (s: CaptureLab): string[] =>
   s.facts('valid_to IS NULL').flatMap((f) => (f.value === '(none)' || f.open === false ? [] : [f.value]));
 
-test('over.no_longer: a medicine or an allergy that is over in the words of the owner is over, whatever the reading names by mistake', async (t) => {
+test('over.no_longer: a medicine or an allergy that is over in the words of the owner is asked about, and nothing but the answer ends it', async (t) => {
   const med = (name: string, value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
   const allergy = (value: string, more: JsonObject = {}): JsonObject =>
@@ -25,7 +25,6 @@ test('over.no_longer: a medicine or an allergy that is over in the words of the 
   ] as const)
     for (const named of [right, wrong, null]) {
       const s = captureLab(t);
-      s.settles = (_, words) => isOver(words);
       const chat = s.chat();
       s.writer = says(med('ramipril', '5 mg'), med('metformin', '500 mg'), allergy('nuts'), allergy('eggs'));
       await s.say(chat, 'I take ramipril, 5 mg, and metformin, 500 mg. I am allergic to nuts and to eggs.');
@@ -35,13 +34,20 @@ test('over.no_longer: a medicine or an allergy that is over in the words of the 
       s.writer = says({ ...found, stance: 'denied', span: text, updates });
       await s.say(chat, text);
       const about = `${text} (${String(named)})`;
-      // Of the last one nothing is known, so the words are kept and nothing is over.
-      const left = right === null ? [...all, text] : all.filter((v) => v !== right);
-      assert.deepEqual([open(s), s.cards()], [left, []], about);
-      const what = right === 'nuts' ? 'The allergy to nuts' : 'Metformin';
+      // Of the last one nothing is known. What the reading names by mistake is on the card too, and the owner says.
+      const isAsked = right !== null || named !== null;
+      assert.deepEqual(open(s), [...all, ...(isAsked ? [] : [text])], about);
+      const [card, ...more] = s.cards();
+      assert.deepEqual([card !== undefined, more], [isAsked, []], about);
+      if (card === undefined || right === null) continue;
+      const options = card.body['options'] as string[];
+      const what = `${right === 'nuts' ? 'the allergy to nuts' : 'metformin'} is over`;
+      const yes = options.find((o) => o.endsWith(what)) ?? assert.fail(about);
+      if (named === right) assert.deepEqual(options, [`Yes, ${what}`, 'No, it still holds']);
+      await s.tap(card.id, yes);
       assert.deepEqual(
-        s.notices().map((n) => n.body['text']),
-        right === null ? [] : [`${what} is over.`],
+        open(s),
+        all.filter((v) => v !== right),
         about,
       );
     }

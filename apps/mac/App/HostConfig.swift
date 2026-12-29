@@ -1,7 +1,9 @@
 import DaemonHost
 import Foundation
 import HelperCore
+import Installations
 import PermissionGuide
+import ServiceManagement
 
 /// The names of this build, from the Info.plist that its signature seals.
 struct HostConfig: Sendable, Equatable {
@@ -11,6 +13,11 @@ struct HostConfig: Sendable, Equatable {
   /// The chat app of the same installation lies beside the copy of Xinu Host that runs.
   static func clientPath(beside host: String) -> String {
     (host as NSString).deletingLastPathComponent + "/Xinu Bot.app"
+  }
+  /// This copy lies where the operator's command puts that of another person.
+  static var isHostedCopy: Bool {
+    let path = Bundle.main.bundleURL.path(percentEncoded: false)
+    return StartGate.release(path.hasSuffix("/") ? String(path.dropLast()) : path) != nil
   }
   /// The job of launchd, in the app's `Contents/Library/LaunchAgents`.
   static let agentFile = "agent.plist"
@@ -84,9 +91,18 @@ struct HostConfig: Sendable, Equatable {
 enum StartGate {
   static func refusal(
     path: String, config: HostConfig?, code: any CodeChecking,
-    files: (String) -> FileFacts? = fileFacts
+    files: (String) -> FileFacts? = fileFacts, real: (String) -> String? = realPath
   ) -> String? {
-    if path != HostConfig.hostPath {
+    if let release = Self.release(path) {
+      // The path may lead over the link of the release that counts. What it leads to is looked at, folder by folder.
+      guard let place = real(path), Self.release(place)?.generation == release.generation,
+        release.folders(of: place).allSatisfy({ isRoots(files($0)) })
+      else {
+        return
+          "This copy of Xinu Host is in a folder that others may change. Whoever runs this computer has to put it "
+          + "in place again."
+      }
+    } else if path != HostConfig.hostPath {
       guard let folder = secondFolder(path) else {
         return "Xinu Host runs only from the Applications folder. Move it there and open it again."
       }
@@ -99,6 +115,28 @@ enum StartGate {
       return "This copy of Xinu Host does not match its signature. Install it again."
     }
     return nil
+  }
+
+  /// The copy of an installation on the computer of another person, where the operator's command puts it (R-254).
+  struct Release {
+    let generation: Int
+    /// Each folder from that of the releases down to the app itself.
+    func folders(of place: String) -> [String] {
+      let root = HostPaths.standard.root
+      let below = place.dropFirst(root.count).split(separator: "/")
+      return [root] + below.indices.map { "\(root)/" + below[...$0].joined(separator: "/") }
+    }
+  }
+  static func release(_ path: String) -> Release? {
+    let start = "\(HostPaths.standard.root)/releases/"
+    guard path.hasPrefix(start) else { return nil }
+    let parts = path.dropFirst(start.count).split(
+      separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 3, let generation = Int(parts[0]), generation > 0,
+      String(generation) == parts[0], !["", ".", ".."].contains(parts[1]),
+      parts[2] == HostConfig.hostName
+    else { return nil }
+    return Release(generation: generation)
   }
 
   /// The folder right below Applications that holds another copy, for a second installation on this Mac.
@@ -125,20 +163,47 @@ enum StartGate {
   }
 }
 
+/// Without any link in it. Nil when nothing is there.
+func realPath(_ path: String) -> String? {
+  guard let real = realpath(path, nil) else { return nil }
+  defer { free(real) }
+  return String(cString: real)
+}
+
+/// What starts Xinu Host at login. In an installation on the computer of another person it is a job that the operator's
+/// command has written, as macOS takes no login item from an app that lies where that one does.
+struct LoginStart: Sendable {
+  let label: String
+  let isHosted: Bool
+  let launchd: any Launchd
+
+  func status() async -> SMAppService.Status {
+    if isHosted { return await launchd.isLoaded(label) == false ? .notRegistered : .enabled }
+    return SMAppService.agent(plistName: HostConfig.agentFile).status
+  }
+}
+
 /// What keeps the app from beginning.
 enum StartHold: Equatable {
   /// The Mac was not unlocked since its start.
   case locked
   /// The volume with the data is not open. After a start of the Mac this can take a minute.
   case volume(DataVolume.State)
+  /// It belongs to another person than the computer, and its record is not the right one (R-242).
+  case registry(RegistryFault)
+  /// The operator has stopped it, or the computer needed the room.
+  case rests(ThisInstallation.Rest)
   case damaged
   case other
 
   struct NoVolume: Error { let state: DataVolume.State }
+  struct Resting: Error { let why: ThisInstallation.Rest }
 
   init(_ error: any Error) {
     switch error {
     case let error as NoVolume: self = .volume(error.state)
+    case let fault as RegistryFault: self = .registry(fault)
+    case let error as Resting: self = .rests(error.why)
     case let failure as HelperFailure where failure.code == .hostLocked: self = .locked
     case let failure as HelperFailure where failure == StateBox.damaged: self = .damaged
     default: self = .other
@@ -148,7 +213,7 @@ enum StartHold: Equatable {
   /// It can end while nobody is at this Mac.
   var isQuiet: Bool {
     switch self {
-    case .locked, .volume: true
+    case .locked, .volume, .registry, .rests: true
     case .damaged, .other: false
     }
   }
@@ -157,6 +222,8 @@ enum StartHold: Equatable {
     switch self {
     case .locked: "Xinu Host waits until this Mac is unlocked."
     case .volume(let state): state.sentence
+    case .registry(let fault): fault.sentence
+    case .rests(let why): why.sentence
     case .damaged:
       "The list of your devices and permissions in the Keychain is damaged. Xinu Bot was not started, because an "
         + "empty list would forget which devices you revoked."

@@ -73,6 +73,8 @@ export function putNotice(
     actions?: NoticeAction[];
     /** What `raise` would sign. */
     raise?: NoticeCard['raise'];
+    /** What `read_codes` would sign. */
+    codes?: NoticeCard['codes'];
     threadId?: string;
     runId?: string;
     actionId?: string;
@@ -93,6 +95,7 @@ export function putNotice(
     body: {
       ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
       ...(n.raise === undefined ? {} : { raise: n.raise }),
+      ...(n.codes === undefined ? {} : { codes: n.codes }),
       ...(n.chips === undefined ? {} : { chips: n.chips }),
       ...(n.opens === undefined ? {} : { opens: n.opens }),
       ...(n.other === undefined ? {} : { other: n.other }),

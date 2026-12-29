@@ -18,6 +18,7 @@ import { textOf } from './loop-lab.ts';
 import { type MailDaemon, knowsWhose, mailDaemon, switchMail } from './mail-daemon.ts';
 import { until } from './model-lab.ts';
 import type { ScriptEvent, Seen, Turn } from './scripted-provider/script.ts';
+import { onPlain } from './plain-runner.ts';
 
 // A bot of those that ship whose tracker fills itself from mail, as its recipe makes it, in the daemon as it ships.
 
@@ -128,7 +129,9 @@ export async function fillingDaemon(
       : {
           fixtures: o.eyes.fixtures,
           swap: (module, folder) =>
-            module.name === 'documents' ? documentsModule({ folder, sandbox: new PlainRunner() }) : module,
+            module.name === 'documents'
+              ? onPlain((sandbox) => documentsModule({ folder, sandbox }), new PlainRunner())
+              : module,
         }),
   });
   const { d } = m;

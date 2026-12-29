@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
+import { IS_ASKED } from '../../engine/after-break.ts';
 import { XinuError } from '../../errors.ts';
 import { endQuestions } from '../../gateway/asked.ts';
 import type { Store, Tx } from '../../store/index.ts';
@@ -156,14 +157,16 @@ export function questionEnded(
 }
 
 /**
- * Closes the questions and forms of runs that are over: nobody would read an answer. What code has asked by itself stands for
- * as long as its own rule says (`gateway/asked.ts`), and so do the buttons at the end of a task from before that rule.
+ * Closes the questions and forms for which a run waited that is over: nobody would read an answer. What code has asked by
+ * itself stands for as long as its own rule says (`gateway/asked.ts`), and so do the buttons at the end of a task from before
+ * that rule.
  */
 export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE (c.kind IN ('question', 'screen_help', 'secret_form') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
+       WHERE (c.kind = 'question' AND c.created_by = 'bot' OR c.kind IN ('screen_help', 'secret_form')
+           OR c.kind = 'files' AND c.body ->> 'waits' = 1 OR ${IS_ASKED})
          AND c.state = 'open' AND r.ended_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
          AND NOT EXISTS (SELECT 1 FROM taught a WHERE a.card_id = c.id AND a.state = 'asked')

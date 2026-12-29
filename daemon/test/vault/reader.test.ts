@@ -182,6 +182,121 @@ test('hold: the site where somebody signs in is told, and nothing that stands be
   }
 });
 
+/** What waits or is taken out of a message, and what of it is only held. */
+const outOf = (text: string, how: 'late' | 'unread'): { all: string; held: string } => {
+  const taken = recognise(text);
+  const said = (places: readonly { start: number; end: number }[]): string =>
+    places.map((p) => text.slice(p.start, p.end)).join(' | ');
+  const waits = held(text, taken, how);
+  return { all: said([...waits, ...taken]), held: said(waits) };
+};
+
+test('hold: ordinary words around an address are never taken for a secret', () => {
+  const wrong = [
+    'Sign in to https://shop.example.com please and have the list read.',
+    'Please sign in to https://shop.example.com before noon and send me the invoice.',
+    'Sign in to https://shop.example.com for my sister and see whether the parcel has left.',
+    'Log in to shop.example.com, rename the old orders and tell me which are open.',
+    'Sign in to https://shop.example.com when you have time and look for a blue kettle.',
+    'Sign in to https://shop.example.com because the last order is missing and ask them why.',
+    'Can you sign in to https://shop.example.com as soon as you can and cancel the second order?',
+    'Sign in to https://shop.example.com and take the list to Kim.',
+    'Sign in to https://shop.example.com and come back with the results.',
+    'Sign in to https://shop.example.com so that I can see what is new this week.',
+    'Sign in to https://shop.example.com with my password and check my orders.',
+    'Sign in to https://shop.example.com, water the plants and have a nice day.',
+    'Sign in to https://shop.example.com today and have everything ready by Friday.',
+    'Sign in to https://shop.example.com with the password in my vault and mow the lawn.',
+    'Sign in to https://shop.example.com so that I know what is the status of my parcel.',
+    'Sign in to https://shop.example.com\nDownload the last invoice\nMow the lawn',
+    'Sign in to https://shop.example.com.\nHas the parcel left?\nThanks!',
+  ].flatMap((text) =>
+    (['late', 'unread'] as const).flatMap((how) => {
+      const { all } = outOf(text, how);
+      return all === '' ? [] : [`${how}: ${text} => ${all}`];
+    }),
+  );
+  assert.deepEqual(wrong, []);
+  // An address can hold a value itself. The words behind it do not wait with it.
+  for (const how of ['late', 'unread'] as const)
+    assert.equal(
+      outOf('Sign in to https://shop.example.com/login and have the list read.', how).held,
+      'https://shop.example.com/login',
+    );
+});
+
+// Written after the rule and set aside from it. Ten of the first fourteen went through at once, three made the rule wider.
+test('hold: ordinary words around an address that nobody had in mind are not taken for a secret either', () => {
+  const wrong = [
+    'Open https://shop.example.com and compare both kettles by weight.',
+    'Go to https://shop.example.com, put two lamps in the basket but do not order yet.',
+    'Log in at https://shop.example.com again, the page had crashed.',
+    'Sign in to https://shop.example.com only if the bakery is closed tomorrow.',
+    'Could you log in to https://shop.example.com while I drive and read me the news?',
+    'Sign in to https://shop.example.com once more; yesterday it was slow.',
+    'Sign in to https://shop.example.com under my name and book a table for four.',
+    'My sister uses https://shop.example.com every week and likes it a lot.',
+    'Log in to shop.example.com before the sale ends, then write to Kim about it.',
+    'Sign in to https://shop.example.com and see if grandma got her flowers.',
+    'After you sign in to https://shop.example.com turn off all newsletters.',
+    'Sign in to https://shop.example.com without buying anything, just look around.',
+    'Is https://shop.example.com down, or does signing in fail for me alone?',
+  ].flatMap((text) =>
+    (['late', 'unread'] as const).flatMap((how) => {
+      const { all } = outOf(text, how);
+      return all === '' ? [] : [`${how}: ${text} => ${all}`];
+    }),
+  );
+  assert.deepEqual(wrong, []);
+});
+
+test('hold: things in a line of their own below an address wait, as a name and a password stand there so', () => {
+  for (const how of ['late', 'unread'] as const) {
+    const { held: waits } = outOf('Sign in to https://shop.example.com\nGreen lamp, size two', how);
+    assert.ok(waits.includes('Green lamp') && !waits.includes('shop'), `${how}: ${waits}`);
+  }
+});
+
+test('hold: a name and a password that stand beside an address are still caught', () => {
+  const site = 'Sign in to https://shop.example.com';
+  const missed = [
+    [`${site} robin marigold`, 'marigold'],
+    [`${site} robin@example.com marigold`, 'marigold'],
+    [`${site} with robin and marigold please`, 'marigold'],
+    [`${site} for robin marigold`, 'marigold'],
+    [`${site} robin pw: marigold`, 'marigold'],
+    [`${site} robin\npw: marigold`, 'marigold'],
+    [`${site}\nrobin / Kelpie77`, 'Kelpie77'],
+    [`${site}\nrobin@example.com\nKelpie77`, 'Kelpie77'],
+    [`${site}\nrobin\nmarigold`, 'marigold'],
+    [`${site}:\nrobin marigold\nand check my orders`, 'marigold'],
+    [`${site} because it is the status of my order, pw marigold`, 'marigold'],
+    [`${site} please and have the list read, pw: marigold`, 'marigold'],
+    [`${site} please and have the list read, it is marigold`, 'marigold'],
+    [`${site} before noon with robin marigold`, 'marigold'],
+    [`${site} with my email and marigold`, 'marigold'],
+    [`${site} only marigold`, 'marigold'],
+    [`${site} under robin marigold`, 'marigold'],
+    [`${site} only if the word is marigold`, 'marigold'],
+    [`${site} if the bakery is closed, marigold`, 'marigold'],
+    [`After you sign in to https://shop.example.com robin marigold`, 'marigold'],
+    [`After you sign in to https://shop.example.com use marigold`, 'marigold'],
+    // Words of every day, where a value stands.
+    [`${site} correct horse battery marigold`, 'correct horse battery marigold'],
+    [`${site} let it snow`, 'let it snow'],
+    [`${site} with let it snow`, 'let it snow'],
+    [`${site} with the password let it snow`, 'let it snow'],
+    [`${site} the great marigold`, 'the great marigold'],
+    [`${site} one two three four`, 'one two three four'],
+  ].flatMap(([text = '', value = '']) =>
+    (['late', 'unread'] as const).flatMap((how) => {
+      const { all } = outOf(text, how);
+      return all.includes(value) && !all.includes('shop') ? [] : [`${how}: ${text} => ${all}`];
+    }),
+  );
+  assert.deepEqual(missed, []);
+});
+
 test('hold: the words behind the name of a secret, and not behind the first "is" of the sentence (LC-12, LC-19)', () => {
   const back = (text: string, how: 'late' | 'unread'): string[] =>
     held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));

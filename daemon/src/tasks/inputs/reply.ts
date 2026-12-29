@@ -219,7 +219,8 @@ export async function replyInputs(
 ): Promise<InputValue[]> {
   const missing = inputs.filter((i) => run.missing.includes(i.name));
   const budgets = inputs.filter((i) => i.type === 'money');
-  const answer = budgets.length === 0 ? said : withoutTold(said, today);
+  const own = ownPart(said);
+  const answer = budgets.length === 0 ? own : withoutTold(own, today);
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
   // A settled budget can start a refusal even though the question no longer lists it.
@@ -247,12 +248,10 @@ export async function replyInputs(
     },
     (words) => pricesIn(words, today, isCounting),
   );
-  const own = ownPart(said);
-  const tellsOfPrice = budgets.length > 0 && withoutTold(own, today) !== own;
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
   for (const i of [...eligible, ...open]) {
-    const pair = open.includes(i) || paired?.isSure !== true ? undefined : paired.pairs.get(i.name);
+    const pair = open.includes(i) ? undefined : paired?.get(i.name);
     const priced = pair === undefined ? null : valueIn(i, pair, today);
     if (priced !== null) {
       found.set(i.name, priced);
@@ -291,7 +290,6 @@ export async function replyInputs(
     left.some((i) => i.name === name && CAN_BE_REFUSED.has(i.type));
   const [only] = left;
   const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
-  const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
   // With one thing to say, the sentence is the answer to it.
   if (left.length === 1 && missing.length === 1 && isFree && rest.trim() !== '') {
     take(
@@ -302,6 +300,7 @@ export async function replyInputs(
         .slice(0, 200),
     );
   } else if (left.length > 0) {
+    const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
     const read = await valuesFrom(writer, of, { labelled, rest, replacements }, left, ctx.signal);
     for (const [name, value] of read) {
       // A day that was only refused is no answer, whoever reads it.
@@ -309,19 +308,6 @@ export async function replyInputs(
       const isNamed = holds(plain(words), plain(value));
       if (!isNamed || holds(plain(withoutRefused(words)), plain(value)) || !isRefusal(name))
         take(name, value);
-    }
-  }
-  // "The flight costs 300 EUR", "hotel 180 EUR, flight 320 EUR, no more": the model reads what code is not sure of.
-  const unsure = eligible.filter(
-    (i) => i.type === 'money' && !found.has(i.name) && (tellsOfPrice || paired?.pairs.has(i.name) === true),
-  );
-  if (unsure.length > 0) {
-    const none = new Map<string, string>();
-    const words = { labelled: none, rest: own, replacements: none };
-    const read = await valuesFrom(writer, of, words, unsure, ctx.signal);
-    for (const i of unsure) {
-      const price = valueIn(i, read.get(i.name) ?? '', today);
-      if (price !== null) found.set(i.name, price);
     }
   }
   // A labelled answer takes precedence even when its correction could not be verified.

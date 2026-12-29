@@ -119,6 +119,7 @@ struct SigningPage: View {
       } else {
         ActPage(
           model: model, approval: approval, differences: differences, stage: stage, bot: bot,
+          bots: bots,
           now: workspace.now)
       }
       if model.handsOver, let handOver = model.handOver {
@@ -135,7 +136,8 @@ struct SigningPage: View {
       } else {
         OwnerPage(
           request: body, change: change, words: words, connector: connector, account: model.account,
-          warning: OwnerWords.warning(body, now: workspace.now()), before: model.before)
+          warning: OwnerWords.warning(body, now: workspace.now()), before: model.before,
+          place: model.codes?.sourceName)
       }
       ForEach(Array(OwnerWords.automations(body).enumerated()), id: \.offset) { _, item in
         AutomationTick(model: model, item: item, isOffered: OwnerWords.offersTicks(body))
@@ -211,6 +213,7 @@ private struct ActPage: View {
   let differences: [DraftDifference]
   let stage: Stage
   let bot: BotFace?
+  let bots: [BotFace]
   let now: @Sendable () -> Date
 
   var body: some View {
@@ -234,8 +237,9 @@ private struct ActPage: View {
     if !approval.earlier.isEmpty { earlier }
     StrangeWarnings(strange: model.strange)
     Facts {
+      if let use = approval.vault { SignedFact(VaultWords.kind(use.kind), UseWords.item(use)) }
       if let text = ShortText.of(approval.payloadText) {
-        SignedFact(content.tool == "sign_in" ? "Login" : "What", text)
+        SignedFact(content.tool == "sign_in" && approval.vault == nil ? "Login" : "What", text)
           .accessibilityIdentifier("signing.payload")
       }
       if let account = ActionWords.account(content.target) {
@@ -261,6 +265,7 @@ private struct ActPage: View {
       if let disclosure = approval.disclosure { SignedFact("Would leave", disclosure) }
     }
     .padding(.top, Space.l)
+    if approval.vault != nil { UseSheetPart(model: model, approval: approval, bots: bots) }
     // On the Mac it stands in the foot, where it takes no room from the facts.
     if Compat.isPhone, let changeRule = model.changeRule(on: stage) {
       QuietAction(to: Text("Change this rule"), id: "signing.rule", action: changeRule)
@@ -576,6 +581,8 @@ struct OwnerPage: View {
   let warning: String?
   /// How much each limit allows until now.
   var before: [String: Int] = [:]
+  /// Where codes are read.
+  var place: String?
   /// For a picture of what stands behind the folds.
   var opensFolds = false
 
@@ -589,9 +596,10 @@ struct OwnerPage: View {
     }
     if words.isEmpty {
       let fields = OwnerWords.fields(request)
-      if before[limit ?? ""] != nil || !fields.isEmpty {
+      if before[limit ?? ""] != nil || place != nil || !fields.isEmpty {
         Facts {
           if let limit, let now = before[limit] { SignedFact("Until now", Money.words(now)) }
+          if let place { SignedFact("Read in", place) }
           ForEach(fields) { SignedFact($0) }
         }
         .padding(.top, Space.s)

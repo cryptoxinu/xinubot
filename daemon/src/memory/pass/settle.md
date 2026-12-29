@@ -13,8 +13,7 @@ For each note give back its number `n` and `answer`:
 - `later`: they say so for a day that is still to come and that they name. Give that day in `from`, as `2027-05-01`. Where
   they name no day, or only a month, it is `part`.
 - `part`: it is so only for a part of it, for some people, for some time, or under a condition: "until Friday", "for
-  half of them", "if the board agrees", "for this week". Also where the new thing comes beside the note and not in its place: "I also take", "another 5 mg in the
-  evening".
+  half of them", "if the board agrees", "for this week".
 - `other`: they speak of somebody or something else, also where the name is nearly the same: another person of the same
   first name, a relative of the owner, another workshop, something that the owner has only heard.
 - `not_said`: anything else: a question, a wish, a plan that is only considered, a joke, a doubt, something that both

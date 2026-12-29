@@ -112,19 +112,13 @@ export function apply(
   };
   // One card for a message, and none where there is no talk to put it in. What may be over goes first, with every row that
   // it is said of. What no card can ask about is kept beside its row, so that recall tells of both.
-  // What the owner's own words have settled needs no card.
-  const all = decisions.flatMap((d) => (d.do === 'over' ? [{ d, m: sourceOf(d, d.statement.quote) }] : []));
-  const [ended, overs] = [true, false].map((is) => all.filter((x) => isSettled(x.d) === is)) as [
-    typeof all,
-    typeof all,
-  ];
-  for (const { d, m } of ended) write(d, () => areOver(t, ledger, g, d.refs, m));
-  for (const same of Map.groupBy(overs, ({ m }) => m.id).values()) {
-    const [first] = same;
+  const overs = decisions.flatMap((d) => (d.do === 'over' ? [{ d, m: sourceOf(d, d.statement.quote) }] : []));
+  for (const all of Map.groupBy(overs, ({ m }) => m.id).values()) {
+    const [first] = all;
     if (first === undefined) continue;
     const { d, m } = first;
-    const refs = [...new Set(same.flatMap((x) => x.d.refs))];
-    if (g.threadId === '') for (const x of same) write(x.d, () => keep(t, ledger, g, x.d.statement, m));
+    const refs = [...new Set(all.flatMap((x) => x.d.refs))];
+    if (g.threadId === '') for (const x of all) write(x.d, () => keep(t, ledger, g, x.d.statement, m));
     else {
       asked.add(m.id);
       write(d, () => whichIsOver(t, ledger, g, refs, m));
@@ -134,8 +128,7 @@ export function apply(
     if (d.do !== 'keep' && d.do !== 'which') continue;
     const statement = d.do === 'which' ? d.statement : d;
     const m = sourceOf(d, statement.quote);
-    if (d.do === 'which' && isSettled(d)) write(d, () => change(t, ledger, g, d, m));
-    else if (d.do === 'keep' || asked.has(m.id) || g.threadId === '')
+    if (d.do === 'keep' || asked.has(m.id) || g.threadId === '')
       write(d, () => keep(t, ledger, g, statement, m));
     else {
       asked.add(m.id);
@@ -144,8 +137,6 @@ export function apply(
   }
   return { results, dropped, placed };
 }
-const isSettled = (d: Extract<Decision, { do: 'which' | 'over' }>): boolean =>
-  (d.statement.settled ?? []).length > 0;
 const KEPT: ReadonlySet<Result['status']> = new Set(['saved', 'known', 'closed']);
 
 /** Parts of what a row says, each as a row of its own. Null, and none of them, when the ledger does not take one. */
@@ -172,44 +163,6 @@ export function finish(t: Tx, ledger: Ledger, row: Fact, m: Pick<Said, 'id' | 'r
   if (row.kind !== 'promise') return ledger.write(t, isOver(row, m)).id;
   ledger.close(t, row.id, 'owner');
   return row.id;
-}
-/** The owner has said that these are over: each ends as by a tap, with its line and an undo. */
-function areOver(t: Tx, ledger: Ledger, g: Group, refs: readonly string[], m: Said): Result | null {
-  const rows = standing(t, ledger, refs, m);
-  for (const row of rows) {
-    const end = finish(t, ledger, row, m);
-    ledger.audit(t, { op: ENDED_BY_ANSWER, target: row.id, after: end, origin: 'system' });
-    settled(t, ledger, g, row, end);
-  }
-  const [first] = rows;
-  return first === undefined ? null : { messageId: m.id, id: first.id, status: 'closed' };
-}
-/** The new amount in the row that it is said of. */
-const amended = (row: Fact, f: NewFact): NewFact => ({
-  ...f,
-  ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },
-  ...{ value: withAmount(row.value, f.value) ?? f.value, sensitive: row.sensitive },
-  ...(row.due === null ? {} : { due: row.due }),
-  knownTo: row.scope.startsWith('space:') ? f.knownTo : null,
-});
-/** A new amount takes the place of the one that a row has. `beside`: the row that holds it as it was said. */
-export function amend(
-  t: Tx,
-  ledger: Ledger,
-  g: Pick<Group, 'threadId' | 'bot'>,
-  { row, beside, fact }: { row: Fact; beside: Fact; fact: NewFact },
-  m: Pick<Said, 'id' | 'runId' | 'at'>,
-): string {
-  const kept = ledger.write(t, { ...amended(row, fact), instead: row.id });
-  ledger.tie(t, row.id, kept.id);
-  // What stands beside it may say just that already.
-  ledger.end(t, beside.id, kept.id);
-  // It says the same in fewer words, so it is no earlier value of it.
-  if (beside.id !== kept.id) ledger.untie(t, row.id, beside.id);
-  // One about somebody else is not replaced by it, and over all the same.
-  if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null) finish(t, ledger, beside, m);
-  if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id, fact, beside);
-  return kept.id;
 }
 /**
  * An end about health is told in one line under the talk, with an undo. `fact`: what the owner was asked about, for when
@@ -241,11 +194,8 @@ export function settled(
 function lineOfHealth(row: Fact, now: Fact, bot: string): string {
   const [{ thing, isKnown } = { thing: '', isKnown: false }] = thingsOf([row], bot);
   if (!isKnown && now.value !== NONE_VALUE) return `Changed: ${thing}.`;
-  const name = `${thing[0]?.toUpperCase() ?? ''}${thing.slice(1)}`;
-  if (!isNewAmount(row, now)) return `${name} is over.`;
-  // The same dose at another time.
-  const [is, was] = amountOf(now) === amountOf(row) ? [now.value, row.value] : [amountOf(now), amountOf(row)];
-  return `${name}: ${was ?? ''} before, ${is ?? ''} now.`;
+  const [is, was] = isNewAmount(row, now) ? [amountOf(now), amountOf(row)] : [];
+  return `${thing[0]?.toUpperCase() ?? ''}${thing.slice(1)}${is === undefined ? ' is over' : ` is now ${is}, not ${was ?? ''}`}.`;
 }
 export const SETTLED = 'memory_settled';
 /**
@@ -317,14 +267,13 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   const over = of.filter((f) => s.settled?.includes(f.id) === true && ledger.saidAt(t, f) <= m.at);
   const instead = s.isEnd === true ? undefined : over[0];
   const kept = ledger.write(t, instead === undefined ? fact : { ...fact, instead: instead.id });
-  for (const f of over) {
-    if (f.id === kept.id) continue;
-    const isOpen = ledger.read(t, f.id)?.validTo === null;
-    const end = isOpen ? finish(t, ledger, f, m) : kept.id;
-    // For when the owner has what they said here forgotten: then it was no end of these.
-    ledger.audit(t, { op: ENDED_BY_ANSWER, target: f.id, after: kept.id, origin: 'system' });
-    settled(t, ledger, g, f, end, isOpen ? undefined : fact);
-  }
+  for (const f of over) if (ledger.read(t, f.id)?.validTo === null) finish(t, ledger, f, m);
+  // For when the owner has what they said here forgotten: then it was no end of these.
+  for (const f of over)
+    if (f.id !== kept.id) {
+      ledger.audit(t, { op: ENDED_BY_ANSWER, target: f.id, after: kept.id, origin: 'system' });
+      settled(t, ledger, g, f, kept.id, fact);
+    }
   const isClosed = s.isEnd === true && over.length > 0;
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };
@@ -360,18 +309,6 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
 }
 
 type Which = Extract<Decision, { do: 'which' }>;
-/** The owner's words say themselves what they change: the same as by a tap, and no question. */
-function change(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | null {
-  const [row, ...more] = standing(t, ledger, d.statement.settled ?? [], m);
-  const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
-  if (row === undefined || more.length > 0 || isInstead(row, fact)) return keep(t, ledger, g, d.statement, m);
-  const kept = keep(t, ledger, g, { ...d.statement, of: [], settled: [] }, m);
-  const beside = kept === null ? null : ledger.read(t, kept.id);
-  if (beside === null) return kept;
-  const id = amend(t, ledger, g, { row, beside, fact }, m);
-  ledger.audit(t, { op: ENDED_BY_ANSWER, target: row.id, after: id, origin: 'system' });
-  return { messageId: m.id, id, status: 'saved' };
-}
 /** "It is 10 mg now", and nothing says of what: it is kept beside what is known, and the owner says what it changes. */
 function which(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | null {
   const said = saidAgain(t, ledger, g, d, m);

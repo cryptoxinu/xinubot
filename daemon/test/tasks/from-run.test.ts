@@ -4,12 +4,12 @@ import type { JsonObject } from '@xinu/proto';
 import type { TaskJson } from '../../src/tasks/schema/types.ts';
 import { type Did, madeFromRun, requireOnlyDone } from '../../src/tasks/teach/from-run.ts';
 import { draftOf } from '../../src/tasks/teach/draft.ts';
-import { closeQuestions } from '../../src/tools/cards/ask-owner.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { LONG } from '../support/pages.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { upkept } from '../support/upkeep.ts';
 import { isSameTask } from '../../src/tasks/teach/words.ts';
 import { TASK_ID } from './words.ts';
 
@@ -171,8 +171,8 @@ test('save-from-run: work that went well is picked up once a day, and never agai
   assert.deepEqual(tasksIn(d), [name]);
 
   await d.ask(first, 'Undo that.');
-  // The run is over. Upkeep must leave the teacher its question until the owner answers.
-  d.store.tx(closeQuestions);
+  // The owner is not at the phone at once, and meanwhile the questions of ended runs are put away.
+  await upkept(d, 11 * 60_000);
   const card = d.question(first) ?? assert.fail('the question about taking the task back is open');
   assert.ok(card.options.includes('Take it back'));
   await d.phone.answer(card.id, { option: 'Take it back' });

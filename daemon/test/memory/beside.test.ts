@@ -93,11 +93,12 @@ test('beside.also: a second medicine, debt, account or decision stands beside th
         assert.equal(r.values.length, 2, `${about}: ${r.values.join(' | ')}`);
         assert.ok(r.values[0]?.includes(one['value'] as string), about);
         assert.ok(r.values[1]?.includes(/[\d€]+/.exec(reading['value'] as string)?.[0] ?? '-'), about);
-        assert.equal(r.cards, 0, about);
+        // Of a medicine the owner is asked where the reading names another one, or none.
+        assert.ok(r.cards <= (/medicine|twice/.test(name) ? 1 : 0), `${about}: ${r.cards}`);
       }
 });
 
-test('beside.languages: in no language does a wrong reading replace a medicine: both stay', async (t) => {
+test('beside.languages: in no language does a wrong reading replace a medicine: both stay, and the owner is asked', async (t) => {
   for (const text of [
     'Ich nehme auch Metformin, 500 mg',
     'También tomo metformina, 500 mg',
@@ -113,7 +114,7 @@ test('beside.languages: in no language does a wrong reading replace a medicine: 
       ['Ramipril, 5 mg', med('5 mg', { predicate: 'medication/ramipril' })],
       [text, (updates) => med('500 mg', { updates })],
     );
-    assert.deepEqual([r.values.length, r.cards], [2, 0], `${text}: ${r.values.join(' | ')}`);
+    assert.deepEqual([r.values.length, r.cards], [2, 1], `${text}: ${r.values.join(' | ')}`);
     // Without a name in the reading, the owner's words say what it is the amount of.
     assert.equal(r.values[1], text);
   }
@@ -136,62 +137,66 @@ test('beside.one_message: two of a kind in one message are two rows, and one tha
   assert.deepEqual(items[0]?.unsettled?.sides.length, 2, 'and neither is told alone');
 });
 
-test('beside.named: an amount takes the place of the dose of the medicine that it is said of, and of no other', async (t) => {
+test('beside.named: an amount stands beside the medicine until the owner says that it is a new dose of it', async (t) => {
   const first: [string, JsonObject] = [
     'I take ramipril, 5 mg',
     med('5 mg', { predicate: 'medication/ramipril' }),
   ];
-  for (const [text, dose, isSettled, isNew] of [
-    ['My ramipril is 10 mg now', '10 mg', true, true],
-    ['I take ramipril, 10 mg', '10 mg', true, true],
-    ['The dose is 10 mg now', '10 mg', true, true],
-    // Its answer that they say no such thing counts.
-    ['The dose is 10 mg now', '10 mg', false, false],
-    ['It was raised to 10 mg', '10 mg', true, true],
-    ['It was raised to 10 mg', '10 mg', false, false],
-    // The reading names the wrong medicine.
-    ['I take ramipril and metformin, 500 mg', '500 mg', false, false],
-    ['I now take metformin, 500 mg', '500 mg', false, false],
+  for (const [text, reading, expected, cards] of [
+    ['My ramipril is 10 mg now', med('10 mg'), '10 mg', 1],
+    ['I take ramipril, 10 mg', med('10 mg'), '10 mg', 1],
+    ['It was raised to 10 mg', med('10 mg'), '10 mg', 1],
+    ['The dose is 10 mg now', med('10 mg'), '10 mg', 1],
+    // The reading names the wrong medicine: the owner says so.
+    ['I take ramipril and metformin, 500 mg', med('500 mg'), '500 mg', 1],
+    ['I now take metformin, 500 mg', med('500 mg'), '500 mg', 1],
   ] as const) {
-    const r = await two(t, first, [text, (updates) => med(dose, { updates })], isSettled);
+    const r = await two(t, first, [text, (updates) => ({ ...reading, updates })]);
     const about = `${text}: ${r.values.join(' | ')}`;
-    assert.deepEqual(
-      [r.values.length, r.values[0] === '5 mg', r.cards],
-      isNew ? [1, false, 0] : [2, true, 0],
-      about,
-    );
-    assert.ok(r.values.at(-1)?.includes(dose), about);
-    assert.deepEqual(
-      r.s.notices().map((n) => n.body['text']),
-      isNew ? ['Ramipril: 5 mg before, 10 mg now.'] : [],
-      about,
-    );
+    assert.deepEqual([r.values.length, r.values[0], r.cards], [2, '5 mg', cards], about);
+    assert.ok(r.values[1]?.includes(expected), about);
   }
 });
 
-test('beside.added: what is new is added without a question, and only what the words name is over', async (t) => {
+test('beside.asked: in doubt both stay and one card asks, for medicine and allergy only', async (t) => {
   const { s } = await two(
     t,
     ['I take ramipril, 5 mg', med('5 mg', { predicate: 'medication/ramipril' })],
     ['With breakfast I take 10 mg', () => med('10 mg')],
   );
-  assert.deepEqual([values(s).length, s.cards()], [2, []]);
+  assert.equal(values(s).length, 2);
+  const [card, ...more] = s.cards();
+  assert.equal(more.length, 0);
+  // No word of the owner says whether that is ramipril.
+  assert.deepEqual(card?.body['options'], [
+    ...['Yes, 10 mg instead of 5 mg', 'Yes, ramipril is over', 'Keep both'],
+  ]);
+  // It was the same medicine: the new amount stands alone, and the other two are history.
+  await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
+  assert.deepEqual(
+    s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
+    [['medication/ramipril', '10 mg']],
+  );
+  assert.ok(s.facts('valid_to IS NOT NULL').every((f) => f.supersededBy === last(s)?.id));
 
   const nuts: [string, JsonObject] = ['I am allergic to nuts', med('nuts', { predicate: 'allergic_to' })];
   const eggs = (updates: string): JsonObject => med('eggs', { predicate: 'allergic_to', updates });
   const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
   assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of the first');
   const { items } = await plain.s.find('What am I allergic to?');
-  assert.ok(
-    items.every((i) => i.unsettled === undefined),
-    'one is no doubt of the other',
+  assert.equal(
+    items[0]?.unsettled?.sides.length,
+    2,
+    'the reading points at it, so the two are told together',
   );
-  for (const [isSettled, left] of [
-    [false, ['nuts', 'eggs']],
-    [true, ['eggs']],
+  for (const [answer, left] of [
+    ['Keep both', ['nuts', 'eggs']],
+    ['Yes, the allergy to nuts is over', ['eggs']],
   ] as const) {
-    const r = await two(t, nuts, ['I am allergic to eggs, not nuts', eggs], isSettled);
-    assert.deepEqual([r.values, r.cards], [left, 0]);
+    const r = await two(t, nuts, ['I am allergic to eggs, not nuts', eggs]);
+    assert.deepEqual([r.values, r.cards], [['nuts', 'eggs'], 1]);
+    await r.s.tap(r.s.cards()[0]?.id ?? '', answer);
+    assert.deepEqual(values(r.s), left);
   }
 
   const debts = await two(
@@ -216,7 +221,7 @@ test('beside.added: what is new is added without a question, and only what the w
   assert.deepEqual([conditions.values.length, conditions.cards], [2, 0]);
 });
 
-test('beside.instead: one thing in the place of another ends the old one, under a key of its own', async (t) => {
+test('beside.instead: one thing in the place of another ends the old one once the owner says so, under a key of its own', async (t) => {
   const { s } = await two(
     t,
     ['I take ramipril, 5 mg', med('5 mg', { predicate: 'medication/ramipril' })],
@@ -224,9 +229,12 @@ test('beside.instead: one thing in the place of another ends the old one, under 
       'I take metformin 500 mg instead of ramipril',
       (updates) => med('500 mg', { predicate: 'medication/metformin', updates }),
     ],
-    true,
   );
-  assert.deepEqual([s.cards(), s.notices().map((n) => n.body['text'])], [[], ['Ramipril is over.']]);
+  const [card, ...more] = s.cards();
+  assert.deepEqual([values(s), more], [['5 mg', '500 mg'], []]);
+  assert.equal(card?.body['prompt'], '"metformin, 500 mg": is that instead of "medication ramipril, 5 mg"?');
+  assert.deepEqual(card.body['options'], ['Yes, ramipril is over', 'Keep both']);
+  await s.tap(card.id, 'Yes, ramipril is over');
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
     [['medication/metformin', '500 mg']],

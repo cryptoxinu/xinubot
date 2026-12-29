@@ -49,7 +49,8 @@ function noHost(): HelperLink {
   return {
     client: {
       call: () => Promise.reject(new XinuError('unsupported', 'a test of a backup has no Xinu Host')),
-      ...{ handle: () => undefined, serve: () => undefined, close: () => undefined },
+      ...{ handle: () => undefined, serve: () => undefined },
+      ...{ close: () => undefined, withhold: () => undefined },
     },
     health: {
       ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '', macosBuild: '', bootTime: 0, epoch: 0 },

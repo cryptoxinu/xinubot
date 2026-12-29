@@ -12,6 +12,7 @@ import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { typed } from '../../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 import { PIPELINE, withShipped } from './lab.ts';
+import { onPlain } from '../../support/plain-runner.ts';
 
 export interface TrackerDay extends WholeDaemon {
   /** A tracker as the owner edits it. */
@@ -54,7 +55,7 @@ export async function trackerDay(
     ...rest,
     swap: (m, folder) =>
       m.name === 'documents'
-        ? documentsModule({ folder, sandbox: new PlainRunner() })
+        ? onPlain((sandbox) => documentsModule({ folder, sandbox }), new PlainRunner())
         : m.name === 'trackers'
           ? trackersModule({ templates: withShipped(templates) })
           : m.name === 'sheet-links' && asksEveryMs !== undefined

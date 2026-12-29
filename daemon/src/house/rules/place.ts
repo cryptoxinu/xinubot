@@ -37,7 +37,7 @@ export const houseOf = (house: Pick<House, 'shown'>, r: Reader): RuleHouse => ({
 /** As it is now. What a thing said before it went silent is no word of now, so no condition holds by it. */
 export function momentOf(h: RuleHouse, r: Reader, at: number): Moment {
   return {
-    ...{ at, place: h.place, zone: ownerZone(r), isHome: isSomebodyHome(readPhones(r)) },
+    ...{ at, place: h.place, zone: ownerZone(r), isHome: isSomebodyHome(readPhones(r, at)) },
     valueOf(part, ability) {
       const p = partIn(h, part);
       return p !== undefined && isOfNow(p.reach) ? stateOf(p.state, ability)?.value : undefined;
