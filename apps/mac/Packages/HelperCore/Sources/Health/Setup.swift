@@ -59,8 +59,8 @@ public func setupSteps(_ i: HealthInputs, startsAtLogin: Bool) -> [SetupStep] {
     }
   let service = daemonRow(i.daemon)
   let isServing = i.daemon == .running
-  return checked + [
-    login, permissions,
+  // On the computer of another person there are none to give (R-250).
+  return checked + [login] + (i.operatorName == nil ? [permissions] : []) + [
     SetupStep(
       id: "address",
       title: i.link == nil

@@ -85,9 +85,17 @@ export const claimsOwn = (a: Call): boolean =>
 export const readsStore = (a: Call): boolean =>
   claimsOwn(a) || (changesCalendar(a) && a.effect !== 'read' && a.effect !== 'internal_write');
 
+/**
+ * What the owner ordered at home, in the words of this run or on a standing signature (R-709). The tool of the house says
+ * so from their own words, for a run that they attend, and states a risk for what still needs a signature.
+ */
+const isOrderedAtHome = ({ a, run, external }: Case): boolean =>
+  external && run.attended && a.tool === 'house' && a.target['ordered'] === true && a.risks.length === 0;
+
 /** The rule that lets this effect go unasked at step 5, or null. Steps 1 to 4 come first and win. */
 export function freeRule(c: Case): string | null {
   const { a } = c;
+  if (isOrderedAtHome(c)) return 'free.home';
   const row = rowOf(a);
   if (row === undefined || !c.external || c.sends || !claimsOwn(a)) return null;
   if (a.store?.access !== 'only_owner' || a.risks.length > 0 || c.recipients.length > 0) return null;

@@ -21,6 +21,7 @@ import { XinuError } from '../../errors.ts';
 import { keptElsewhere } from '../../memory/pass/turns.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
@@ -484,9 +485,21 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const { origin, evidence } = evidenceFor(t, o.blobs(), {
         ...{ collection: c, values: {}, source: undefined, runId: ctx.runId, labels, now: ctx.clock.now() },
       });
-      o.records().remove(t, c, {
-        ...{ recordId: textOf(a['recordId']), origin, evidence, labels, runId: ctx.runId },
-      });
+      const recordId = textOf(a['recordId']);
+      // It goes at once: the owner reads which row it was, whoever wrote it, and one tap brings it back (R-709).
+      const isTold = labels.untrusted;
+      const changeId = o.records().newChange();
+      const row = titleOf(c, findRow(t, recordId)?.data ?? {});
+      o.records().remove(
+        t,
+        c,
+        { recordId, origin, evidence, labels, runId: ctx.runId, changeId },
+        { isTold },
+      );
+      if (isTold) {
+        const text = `“${outsideName(row)}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
+        tell(t, c, { text, changeId, ctx, canFollow: false });
+      }
       return answer({ ok: true }, labelsOfRows(t, c, []));
     });
   }

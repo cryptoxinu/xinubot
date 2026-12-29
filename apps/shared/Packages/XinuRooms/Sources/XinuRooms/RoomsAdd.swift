@@ -92,10 +92,15 @@ struct AddingStep: View {
     case .code(let thing, let app): code(thing, app)
     case .adding:
       Hero(
-        .app, state: .working, title: Text("Adding it"),
-        line: Text("This can take a minute. It goes on when you close this page.")
+        .app, state: .working,
+        title: model.isForButton ? Text("Press the button on the bridge") : Text("Adding it"),
+        line: model.isForButton
+          ? Text("It is the round one on top. I wait for it for 30 seconds.")
+          : Text("This can take a minute. It goes on when you close this page.")
       )
-      .padding(.top, Space.xxl).accessibilityElement(children: .combine)
+      .padding(.horizontal, Space.page).padding(.top, Space.xxl).accessibilityElement(
+        children: .combine
+      )
       .accessibilityIdentifier("add.adding")
     case .notKnown:
       Hero(
@@ -206,6 +211,7 @@ private struct HeardList: View {
   let rooms: RoomsModel
   let model: AddingModel
   let button: String
+  @Environment(\.newDevices) private var newDevices
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -259,12 +265,30 @@ private struct HeardList: View {
   }
 
   @ViewBuilder private var share: some View {
+    if let newDevices {
+      GroupLabel("A new device, out of its box")
+      Button {
+        model.takeNew(newDevices)
+      } label: {
+        ListRow(
+          Text("Set it up with this iPhone"),
+          line: Text("It gets your Wi-Fi over Bluetooth, and then your server adds it.")
+        ) {
+          Tile("iphone")
+        } end: {
+          Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
+            .accessibilityHidden(true)
+        }
+      }
+      .buttonStyle(RowStyle())
+      .accessibilityIdentifier("add.new")
+    }
     GroupLabel("Share each from the app it lives in")
     ForEach(HomeApp.allCases, id: \.self) { app in
       Button {
         model.show(app)
       } label: {
-        ListRow(Text(verbatim: app.name)) {
+        ListRow(Text(verbatim: app.name), isBeside: true) {
           Tile(app.symbol)
         } end: {
           Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
@@ -312,6 +336,11 @@ private struct AddedThings: View {
           }
         }
         .padding(Space.l).ground(.card)
+      }
+      if model.isByPhone {
+        Text("iOS lists it too, in Settings, General, Matter Accessories.").font(Letters.second)
+          .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("add.ios")
       }
       if let words = model.alsoChanged {
         Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)

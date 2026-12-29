@@ -108,6 +108,8 @@ export function letGoOfHealth(
     run.threadId,
   ]);
 }
+/** What brought the note about a computer that the owner has given back (`add`). */
+export const GIVEN_BACK = 'computer';
 
 type Source = { stepId: string; tool: string; label: string };
 
@@ -126,16 +128,18 @@ export class ThreadLabels implements LabelStore {
     this.#store = store;
   }
 
-  add(t: Tx, threadId: string, l: Labels, stepId: string): void {
+  add(t: Tx, threadId: string, l: Labels, stepId: string, by?: string): void {
     const { labels, sources } = this.#row(t, threadId);
     const there = new Set(partsOf(labels));
     const fresh = partsOf(l).filter((p) => !there.has(p));
-    if (fresh.length === 0) return;
+    const brought = by !== undefined && isFromOutside(l) ? [{ stepId, tool: by, label: OUTSIDE }] : [];
+    if (fresh.length === 0 && brought.length === 0) return;
     const step = t.prepare('SELECT tool FROM steps WHERE id = ?').get([stepId]);
     const tool = typeof step?.['tool'] === 'string' ? step['tool'] : '';
     this.#write(t, threadId, unionLabels(labels, l), [
       ...sources,
       ...fresh.map((label) => ({ stepId, tool, label })),
+      ...brought,
     ]);
   }
 

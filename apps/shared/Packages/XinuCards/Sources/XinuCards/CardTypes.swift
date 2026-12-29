@@ -206,6 +206,8 @@ public enum ActionEffect: Sendable {
   case now(Mutation, orSign: SigningRequest? = nil)
   /// It moves things that stand in a room: within 3 seconds, or not at all.
   case atHome(Mutation)
+  /// It opens a way into the home or lets something heat there. The face is asked at once, and it goes at once (R-477).
+  case openAtHome(HouseOpening)
   /// The text of a draft, as this revision has it, in the Messages of this device. The owner sends it there.
   case openInMessages(rev: Int)
   /// Words that the owner takes along to another app.
@@ -218,6 +220,19 @@ public enum ActionEffect: Sendable {
   case open(surface: String, [String: String])
   /// Leaves the app and may come back with one more effect.
   case system(any SystemAction)
+}
+
+/// One act on one thing at home, as the owner reads it and signs it.
+public struct HouseOpening: Sendable, Equatable {
+  public let part: PartId
+  public let name: String
+  public let setting: HouseSetting
+  /// What stands beside the face: "Unlock Front door".
+  public let reason: String
+
+  public init(part: PartId, name: String, setting: HouseSetting, reason: String) {
+    (self.part, self.name, self.setting, self.reason) = (part, name, setting, reason)
+  }
 }
 
 public protocol SystemAction: Sendable {
@@ -236,6 +251,8 @@ public enum SigningRequest: Sendable {
   case mandate([VerifiedOffer])
   /// One form, with every line that would be typed into it.
   case errand(VerifiedErrand)
+  /// One call to a business. One signature, one dialling.
+  case call(VerifiedCall)
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
@@ -247,7 +264,7 @@ extension ActionEffect {
   /// Needs the daemon now, so a queue is of no use.
   var needsLink: Bool {
     switch self {
-    case .now, .atHome, .sign, .openInMessages: true
+    case .now, .atHome, .openAtHome, .sign, .openInMessages: true
     case .answer, .queue, .sendAgain, .discard, .open, .system, .copy: false
     }
   }
@@ -256,7 +273,7 @@ extension ActionEffect {
   var needsApprovalKey: Bool {
     switch self {
     case .sign(.decision): false
-    case .sign: true
+    case .sign, .openAtHome: true
     default: false
     }
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { type TakenUp, intentOf } from '../../src/engine/module.ts';
-import { ownWords } from '../../src/house/tool.ts';
+import { ownWords } from '../../src/house/orders.ts';
 import { purgeOwn } from '../../src/store/purge.ts';
 import { type EngineTest, allRuns, atWork, engineStart, rest } from '../support/engine-start.ts';
 

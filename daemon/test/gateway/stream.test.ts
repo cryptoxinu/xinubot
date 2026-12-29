@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { type TestContext, test } from 'node:test';
 import type { WebSocket } from 'ws';
+import type { HouseFrame } from '@xinu/proto';
 import type { Device } from '../../src/gateway/devices.ts';
 import { PresenceBook } from '../../src/gateway/presence.ts';
 import { Streams } from '../../src/gateway/stream.ts';
@@ -388,4 +389,46 @@ test('inbox.after_reconnect: right within two seconds, with no push', async (t) 
     .filter((e) => e.type === 'inbox.changed')
     .at(-1)?.payload;
   assert.deepEqual(told, { counts: inbox['counts'], badge: inbox['badge'] });
+});
+
+test('house.camera_look, stream.look: a look goes to the one device, of its pictures only the newest waits, and nothing of it comes after its end', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  for (const d of [phone, mac]) {
+    await d.sync();
+    await d.connect();
+  }
+  event(g);
+  await until(() => phone.frames().length > 0 && mac.frames().length > 0);
+  phone.presence('active');
+  const deltas = g.host.port('deltas');
+  await until(() => deltas.lookScreen(phone.id) !== undefined);
+  const screen = deltas.lookScreen(phone.id);
+  assert.ok(screen);
+  const look = (n: number, piece: Pick<HouseFrame, 'picture' | 'sound' | 'over'>): void =>
+    screen.show({ look: 'look-1', n, ...piece });
+  phone.ws?.pause();
+  // Far more than any buffer of the system between the two takes.
+  const big = 'A'.repeat(512 * 1024);
+  let n = 0;
+  while (n < 200) {
+    look(++n, { picture: `${big}${n}` });
+    look(++n, { sound: `voice ${n}` });
+    if (n % 20 === 0) await turn();
+  }
+  look(++n, { over: 'closed' });
+  event(g, 'after the look');
+  phone.ws?.resume();
+  await until(() => phone.cursor === g.host.store.head().seq);
+  assert.equal(phone.closed, null, 'pictures never end the socket');
+  const got = phone.frames('house.frame').map((f) => f.frame['payload'] as unknown as HouseFrame);
+  assert.deepEqual(got.at(-1), { look: 'look-1', n, over: 'closed' });
+  assert.equal(got.filter((f) => f.over !== undefined).length, 1);
+  assert.ok(got.length < n / 2, 'most were left out');
+  assert.deepEqual(
+    got.map((f) => f.n),
+    got.map((f) => f.n).sort((a, b) => a - b),
+    'and none came late',
+  );
+  assert.deepEqual(mac.frames('house.frame'), []);
 });

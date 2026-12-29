@@ -51,13 +51,15 @@ struct PurgeList: Decodable, Equatable, Sendable {
       ? []
       : [
         "These could not be opened, and may still hold it: "
-          + notOpened.prefix(Self.shown).joined(separator: ", ")
+          + notOpened.prefix(Self.shown).map(PlainPlace.file).joined(separator: ", ")
           + (notOpened.count > Self.shown ? " and \(notOpened.count - Self.shown) more." : ".")
       ]
     let whole =
       clearOnly.isEmpty
       ? []
-      : ["Browser profiles, virtual machines and backups can only be cleared as a whole."]
+      : [
+        "What the browsers of your bots, their own Macs and your backups hold can only be cleared as a whole."
+      ]
     var said: Set<String> = []
     return files + notSearched.map(Self.words).filter { said.insert($0).inserted } + whole
   }

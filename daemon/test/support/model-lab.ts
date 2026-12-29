@@ -44,6 +44,14 @@ export async function until(what: string, done: () => boolean, ms = 15_000): Pro
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
+/** The same for what has to be asked for. It waits for each answer: a question in every turn of the loop floods a daemon. */
+export async function untilTold(what: string, isSo: () => Promise<boolean>, ms = 15_000): Promise<void> {
+  const limit = performance.now() + ms;
+  while (!(await isSo())) {
+    if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
 
 type Before = Parameters<AttemptGate['before']>[0];
 type After = Parameters<AttemptGate['after']>[1];

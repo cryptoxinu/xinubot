@@ -15,6 +15,8 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** What parts that were missing have still to take back of devices that were never the owner's (R-665). */
+  | 'take_back_owed'
   /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
   | `alarm_command:${string}`
   | `alarms_said:${string}`
@@ -29,6 +31,8 @@ export type MetaKey =
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`
+  /** The sheet of a rule that opens something, as the owner has signed it: `<bot>/<slug>` (R-709). */
+  | `house_rule:${string}`
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
@@ -42,8 +46,12 @@ export type MetaKey =
   | `blob_upload:${string}`
   /** Which conversation a chat was opened to answer (L13b). */
   | `reply_to:${string}`
+  /** The owner answers this person themself, since when (R-547). By a digest of the account and the address. */
+  | `taken_over:${string}`
   /** Whatever is drafted in this chat the owner sees first (L13b). */
-  | `see_first:${string}`;
+  | `see_first:${string}`
+  /** The risks that a run at work was told to name to the owner. They are known once its answer stands (R-699). */
+  | `risk_said:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

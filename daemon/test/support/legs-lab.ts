@@ -1,7 +1,7 @@
 import type { TestContext } from 'node:test';
 import type { CardRecord, JsonObject } from '@xinu/proto';
 import { LONG_WORK } from '../../src/engine/go-on.ts';
-import { type Leg, legsOf } from '../../src/engine/legs.ts';
+import { legsOf } from '../../src/engine/legs.ts';
 import {
   type LegEnd,
   LegEnded,
@@ -29,7 +29,7 @@ export interface LegsTest extends EngineTest {
   write(ctx: RunContext, digest?: string, line?: string): void;
   /** A whole leg, its checkpoint and the way to the next one. */
   leg(ctx: RunContext, o?: { micro?: number; digest?: string; line?: string }): RunOutcome | null;
-  legs(runId: string): Leg[];
+  legs(runId: string): ReturnType<typeof legsOf>;
   /** The lines of the owner's for this run. */
   lines(runId: string): JsonObject[];
   /** The cards with which this run waits or waited. */

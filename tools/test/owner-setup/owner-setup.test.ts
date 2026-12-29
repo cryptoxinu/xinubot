@@ -33,7 +33,6 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     'live/XINU_TOLD_ORDERS',
   ]);
   assert.equal(secrets.size, 3 + 12 + 10);
-  // The parts of the phone app that need an app group have names and profiles of their own, and are said to stay off.
   assert.deepEqual(
     x.apple.of('bundleIds').map((b) => String(b.attributes['identifier']).slice(PREFIX.length + 1)),
     ['phone', 'phone.notices', 'phone.share', 'phone.widgets', 'host', 'client'],
@@ -42,7 +41,6 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     secrets.get(`testflight/XINU_${n}_PROFILE`),
   );
   assert.equal(new Set(ofPhone).size, 4);
-  assert.match(x.said.join('\n'), /name no app group yet\. Both stay off/);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);
   assert.equal(secrets.get('live/XINU_SENTINEL'), secrets.get('release/XINU_SENTINEL'));
   assert.deepEqual([secrets.get('release/XINU_TEAM'), secrets.get('testflight/XINU_PREFIX')], [TEAM, PREFIX]);
@@ -106,8 +104,11 @@ test('owner-setup: where Apple allows more, there is less to do by hand', async 
   const x = await lab(t);
   await sitting(x.outside);
   assert.deepEqual(
-    x.opened.filter((p) => !p.includes('/integrations/')),
-    ['https://appstoreconnect.apple.com/apps'],
+    // Only the group of the app and its two extensions is left, which no program can give to a name.
+    x.opened
+      .filter((p) => !p.includes('/integrations/'))
+      .map((p) => p.replace(/^.*\/(list|edit|apps)\b.*$/, '$1')),
+    ['list', 'edit', 'edit', 'edit', 'apps'],
   );
 });
 
@@ -680,6 +681,35 @@ test('owner-setup: a tick that is missing is asked for again, and leaves one pro
   z.person.ticks = [false, true];
   await sitting(z.outside);
   assert.equal(left(z), 2);
+});
+
+test('owner-setup: a name that is not in the app group is asked for again, and nothing goes on without it', async (t) => {
+  const x = await lab(t);
+  // Return was pressed for the share page without saving.
+  x.person.groups = [true, false, true];
+  await sitting(x.outside);
+  assert.match(x.said.join('\n'), /"Xinu Bot Share" still lacks "App Groups"/);
+  for (const name of ['XINU_PHONE_PROFILE', 'XINU_SHARE_PROFILE', 'XINU_WIDGETS_PROFILE']) {
+    const paper = Buffer.from(x.github.secrets.get(`testflight/${name}`) ?? '', 'base64').toString();
+    assert.match(paper, new RegExp(`<string>group\\.${PREFIX.replaceAll('.', '\\.')}</string>`), name);
+  }
+
+  // Where Apple refuses the ability to a program, a person ticks it on the same page.
+  const z = await lab(t);
+  z.apple.refuses = (type, a) =>
+    type === 'bundleIdCapabilities' && a['capabilityType'] === 'APP_GROUPS'
+      ? [409, 'ENTITY_ERROR', 'not a valid value']
+      : undefined;
+  await sitting(z.outside);
+  assert.equal(z.asked.filter((q) => q.includes('lies in the group')).length, 3);
+
+  const y = await lab(t);
+  y.person.groups = Array<boolean>(20).fill(false);
+  await assert.rejects(sitting(y.outside), /"Xinu Bot Phone" lacks "App Groups"/);
+  assert.equal(y.github.secrets.size, 0);
+  y.person.groups = [];
+  await sitting(y.outside);
+  assert.equal(y.github.secrets.size, 25);
 });
 
 test('owner-setup: another model key takes the place of the first, here and after the move', async (t) => {

@@ -21,7 +21,8 @@ struct LinkWords {
   /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
   /// way of saying it.
   @MainActor static func banner(_ workspace: Workspace) -> LinkWords? {
-    LinkWords(workspace) ?? emptied(workspace.link, at: workspace.news.emptyAt)
+    LinkWords(workspace)
+      ?? emptied(workspace.link, by: workspace.news.emptied, host: workspace.hostedBy)
       ?? banner(workspace.link)
   }
   static func banner(_ link: LinkState, only: LinkRelay.Kind? = nil) -> LinkWords? {
@@ -38,17 +39,26 @@ struct LinkWords {
     {
       self = restart
     } else if workspace.link != .paused,
-      let empty = Self.emptied(workspace.link, at: workspace.news.emptyAt)
+      let empty = Self.emptied(
+        workspace.link, by: workspace.news.emptied, host: workspace.hostedBy)
     {
       self = empty
+    } else if let host = workspace.hostedBy, workspace.connection.view?.only == nil,
+      let there = Self.hosted(workspace.link, by: host)
+    {
+      self = there
     } else {
       self.init(workspace.link, only: workspace.connection.view?.only)
     }
   }
 
-  /// The battery of the Mac was nearly empty when it was heard last. Nil when it was not, or the silence is on this side.
-  static func emptied(_ link: LinkState, at percent: Int?) -> LinkWords? {
-    guard let percent else { return nil }
+  /// The battery of the Mac, or its UPS, was nearly empty when it was heard last. Nil when it was not, or the silence is on
+  /// this side.
+  static func emptied(_ link: LinkState, by low: HostLowPower?, host: String? = nil) -> LinkWords? {
+    guard let low else { return nil }
+    let percent = low.percent
+    if let host { return emptiedThere(link, at: percent, host) }
+    if low.source == .ups { return emptiedBox(link, at: percent) }
     switch link {
     case .paused:
       return Self(
@@ -63,6 +73,110 @@ struct LinkWords {
           "It was at \(percent) percent and not plugged in when it was heard last. Plug it in and start it. What you write is sent when it is there.",
         symbol: "battery.0percent")
     default: return nil
+    }
+  }
+  private static func emptiedBox(_ link: LinkState, at percent: Int) -> LinkWords? {
+    switch link {
+    case .paused:
+      return Self(
+        title: "The UPS of your Mac is nearly empty",
+        words:
+          "It was at \(percent) percent, so everything has stopped before the Mac switches off. Once the power is back, your bots go on by themselves.",
+        symbol: "battery.25percent")
+    case .hostSilent, .daemonDown, .unreachable:
+      return Self(
+        title: "The UPS of your Mac is probably empty",
+        words:
+          "It was at \(percent) percent and without power when it was heard last. Once the power is back, start the Mac if it does not start by itself. What you write is sent when it is there.",
+        symbol: "battery.0percent")
+    default: return nil
+    }
+  }
+
+  private static func emptiedThere(_ link: LinkState, at percent: Int, _ host: String)
+    -> LinkWords?
+  {
+    switch link {
+    case .paused:
+      return Self(
+        title: "The computer of your bot is nearly out of power",
+        words:
+          "It was at \(percent) percent, so everything has stopped before it switches off. \(host) looks after it. Once it has power, your bots go on by themselves.",
+        symbol: "battery.25percent")
+    case .hostSilent, .daemonDown, .unreachable:
+      return Self(
+        title: "The computer of your bot is probably out of power",
+        words:
+          "It was at \(percent) percent and without power when it was heard last. \(host) looks after it. What you write is sent when it is there.",
+        symbol: "battery.0percent")
+    default: return nil
+    }
+  }
+
+  /// On the computer of another person: nothing there can be done by whoever reads this, so it names who can. Nil where the
+  /// words are the same as at a Mac of the own.
+  static func hosted(_ link: LinkState, by host: String) -> LinkWords? {
+    switch link {
+    case .live, .paused, .revoked, .noInternet, .signInPage, .noticeWaits: return nil
+    case .connecting:
+      return Self(
+        title: "Connecting to your bot",
+        words: "It takes longer than usual. What you write is sent when it is there.",
+        symbol: "arrow.triangle.2.circlepath")
+    case .unreachable:
+      return Self(
+        title: "Your bot cannot be reached from here",
+        words:
+          "There is internet, and no way to the computer of \(host) answers. It keeps trying.",
+        symbol: "wifi.slash")
+    case .notListed:
+      return Self(
+        title: "Your bot does not know this \(Compat.deviceWord) any more",
+        words: "Ask \(host) for a new code and pair it again to go on. You can still read.",
+        symbol: "person.crop.circle.badge.questionmark")
+    case .hostSilent:
+      return Self(
+        title: "Cannot reach your bot",
+        words:
+          "The computer of \(host) may be asleep, or \(host) may have stopped your bot. Ask them if it lasts.",
+        symbol: "wifi.slash")
+    case .daemonDown:
+      return Self(
+        title: "Xinu Bot is not answering",
+        words: "The computer is on. \(host) can start your bot there again.",
+        symbol: "wifi.slash")
+    case .notVerified:
+      return Self(
+        title: "This did not prove that it is your bot",
+        words:
+          "Nothing was sent, and what is here stays locked to your bot. Ask \(host) whether something was changed there before you pair again.",
+        symbol: "exclamationmark.triangle")
+    case .tooOld(.app, let isProven):
+      return Self(
+        title: "This app is too old for your bot",
+        words: isProven
+          ? "Update it to go on. You can still read, stop and say no."
+          : "Update it to go on. You can still read.",
+        symbol: "arrow.down.circle")
+    case .tooOld(.daemon, let isProven):
+      return Self(
+        title: "Your bot is too old for this app",
+        words: isProven
+          ? "\(host) can put a new version in place. You can still read, stop and say no."
+          : "\(host) can put a new version in place. You can still read.",
+        symbol: "arrow.down.circle")
+    case .updateWaits:
+      return Self(
+        title: "Your bot waits for your word",
+        words:
+          "A new version of Xinu Bot did not come up there. Your bots are stopped until you say how to go on.",
+        symbol: "arrow.uturn.backward.circle")
+    case .clock(let seconds):
+      return Self(
+        title: "The clocks do not match",
+        words:
+          "This \(Compat.deviceWord) and the computer of \(host) are \(abs(seconds)) seconds apart. Set yours to automatic, and ask \(host) if it lasts.",
+        symbol: "clock.badge.exclamationmark")
     }
   }
 
@@ -163,6 +277,11 @@ struct LinkWords {
         words:
           "A new version of Xinu Bot did not come up there. Your bots are stopped until you say how to go on.",
         symbol: "arrow.uturn.backward.circle")
+    case .noticeWaits:
+      self = Self(
+        title: "Read who runs this computer",
+        words: "Your bot answers once you have signed that you know it.",
+        symbol: "person.2")
     case .clock(let seconds):
       self = Self(
         title: "The clocks do not match",
@@ -185,21 +304,9 @@ struct LinkHelp: View {
   var body: some View {
     switch workspace.link {
     case .daemonDown, .clock: retry(.main)
-    case .hostSilent, .unreachable:
-      if workspace.connection.view?.only != nil {
-        if let problem {
-          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
-            .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
-        }
-        Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
-          .disabled(workspace.connection.trying != nil)
-        retry(.pale)
-      } else {
-        retry(.main)
-      }
-      // A Mac in its place has another address, and only its code leads there.
-      WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
-        .frame(minHeight: Size.touch)
+    // A choice that got nowhere connects anew, and its page keeps what it says meanwhile.
+    case .connecting where problem != nil || workspace.connection.trying != nil: away
+    case .hostSilent, .unreachable: away
     case .notVerified, .notListed:
       Pill("Pair again", size: .large, id: "link.pair_again", action: pairAgain)
       retry(.pale)
@@ -210,6 +317,27 @@ struct LinkHelp: View {
       }
     default: EmptyView()
     }
+  }
+
+  @ViewBuilder private var away: some View {
+    if workspace.connection.view?.only != nil {
+      if let problem {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
+      }
+      Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
+        .disabled(workspace.connection.trying != nil)
+      retry(.pale)
+    } else {
+      retry(.main)
+    }
+    // A Mac in its place has another address, and only its code leads there.
+    WordButton(
+      workspace.hostedBy == nil
+        ? "My Mac was replaced or restored" : "That computer was replaced or restored",
+      id: "link.pair_again", action: pairAgain
+    )
+    .frame(minHeight: Size.touch)
   }
 
   /// The other relay may take over from now on. It goes over the first one that leads to the Mac (R-355, point 4).

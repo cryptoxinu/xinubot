@@ -24,6 +24,7 @@ import {
   neutral,
   rewrite,
 } from './withdraw-entry.ts';
+import { OF_CALLS } from './withdraw-calls.ts';
 import { OF_ERRANDS } from './withdraw-errands.ts';
 import { OF_HOUSE } from './withdraw-house.ts';
 import { isObject, isSame, parsed } from './withdraw-values.ts';
@@ -239,16 +240,25 @@ export const OF_SPACE = {
       void rewrite(t, 'system_runs', x, ['as_of', 'because', 'rows', 'log'], swaps),
   },
   entities: {
-    columns: ['name', 'handles', 'card_names'],
+    columns: ['name', 'handles', 'card_names', 'own_record'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => {
       rewrite(t, 'entities', x, ['name', 'card_names'], swaps);
       // Nobody is reached at a stand-in.
-      const handles = (parsed(x['handles']) as Json[]).filter((h) =>
-        isSame(swapped(h, swaps, { whole: 'all' }), h),
-      );
-      t.prepare('UPDATE entities SET handles = ? WHERE rowid = ?').run([
-        ...[JSON.stringify(handles), Number(x['n'])],
+      const reached = (all: Json): Json[] =>
+        (all as Json[]).filter((h) => isSame(swapped(h, swaps, { whole: 'all' }), h));
+      const own = typeof x['own_record'] === 'string' ? (parsed(x['own_record']) as JsonObject) : null;
+      const ownNow =
+        own === null
+          ? null
+          : {
+              ...swapped(own, swaps, { whole: 'all' }),
+              ...{ name: swapped(own['name'] ?? '', swaps), handles: reached(own['handles'] ?? []) },
+            };
+      t.prepare('UPDATE entities SET handles = ?, own_record = ? WHERE rowid = ?').run([
+        JSON.stringify(reached(parsed(x['handles']))),
+        ownNow === null ? null : JSON.stringify(ownNow),
+        Number(x['n']),
       ]);
     },
   },
@@ -364,6 +374,7 @@ export const OF_SPACE = {
   },
   ...OF_HOUSE,
   ...OF_ERRANDS,
+  ...OF_CALLS,
   grants: {
     ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
     ...signed('permission'),

@@ -5,6 +5,7 @@ import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import { isHosted } from '../installation/payer.ts';
 import { idMaker } from '../ids.ts';
 import { speaksFor } from '../model-control/labels.ts';
 import type { Resolved } from '../model-control/types.ts';
@@ -21,6 +22,7 @@ import { LateVerdicts } from './late.ts';
 import { NativeRuntime } from './native.ts';
 import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
+import { planQueuedBusyIn } from './plan-busy-check.ts';
 import { planCompactor } from './plan-compaction.ts';
 import { PlanLeaves } from './plan-leaves.ts';
 import { Planner } from './planner.ts';
@@ -65,11 +67,17 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const choice = () => h.optional('modelChoice');
       // The owner's signed leaves (R-637): the one engine both plans share, asked read-only here to decide whether a run
       // nobody attends may offer a plan model at all. The reservation and the mark happen later, in the plan runtime.
-      const planLeaves = new PlanLeaves({ store, clock });
+      const planLeaves = new PlanLeaves({ store, clock, isHosted: () => isHosted(h) });
       // A leave that hangs on a mandate ends when the mandate does, in the mandate's own stop transaction (R-637 points
       // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
       // modules are loaded; idempotent, so a second plan module's own end would change nothing.
       h.extend('mandates', (m) => m.onStop((t, id) => void planLeaves.endForMandate(t, id)));
+      // A leave scoped to one automation ends when that automation goes or a bot replaces it with a free edit of its own
+      // (A2): the owner signed it for the work he tapped, which a removal or an unbidden bot edit is not. Wired from the
+      // one core place, beside the mandate hook, in the scheduler's own ending transaction; idempotent.
+      h.extend('automations', (a) =>
+        a.onEnded((t, id) => void planLeaves.endForAutomation(t, id.bot, id.slug)),
+      );
       const pickModels = modelPicker({
         ...{ store, sources, control, choice },
         leaveCovers: (run, account) => planLeaves.probe(run, account),
@@ -190,6 +198,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           laneModel,
         }),
       );
+      // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
+      // this for the queued-owner half of that question (a planner resolve), so a still-queued owner message holds the
+      // wait instead of flapping it. One reentrant read, no write and no model call — safe inside the lease engine's tx.
+      h.provide('planBusyQueued', (r, account, exceptRunId) => planQueuedBusyIn(r, h, account, exceptRunId));
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
       // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.
       const compact = planCompactor(asking);
@@ -217,6 +229,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
+          codeOff: (module) => h.health().find((x) => x.module === module)?.code,
           deltas: () => h.optional('deltas'),
           pickModels,
           choice,

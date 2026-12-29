@@ -35,6 +35,15 @@ import XinuProtocol
         candidates: [], more: 0, looked: [], waits: waits))
   }
 
+  /// A call waits only while the owner has to say something or to sign.
+  private func call(_ step: CallStep) -> CardRecord.Body {
+    .call(
+      CallCard(
+        callId: ulid("act", 1), step: step, business: "Harbour Kitchen", number: "+13125550142",
+        site: "harbour.example", asks: "A table for four",
+        lookUps: CallLookUps(count: 1, micro: 8_000)))
+  }
+
   /// What waits is counted once, over all bots: no plain text, nothing answered, nothing from an archived thread.
   @Test func onlyWhatNeedsTheOwnerWaits() async throws {
     let store = try Store(.memory, of: "one")
@@ -54,14 +63,15 @@ import XinuProtocol
           card(11, digest(asksOwner: true)), card(12, digest(asksOwner: true, done: true)),
           card(13, digest(asksOwner: false)), card(14, digest(asksOwner: true, done: false)),
           card(15, files(waits: true)), card(16, files(waits: nil)),
+          card(17, call(.sheet)), card(18, call(.calling)), card(19, call(.over)),
         ]))
     var contents = store.observeRoster().makeAsyncIterator()
     let content = try #require(await contents.next())
-    #expect(content.waiting.map(\.id) == [1, 5, 7, 9, 11, 14, 15].map { ulid("crd", $0) })
+    #expect(content.waiting.map(\.id) == [1, 5, 7, 9, 11, 14, 15, 17].map { ulid("crd", $0) })
     // What nobody answered in time is not among the answered ones.
     #expect(content.earlier.map(\.id) == [ulid("crd", 3)])
     #expect(content.ranOut.map(\.id) == [ulid("crd", 4)])
-    #expect(content.threads.map(\.waiting) == [7])
+    #expect(content.threads.map(\.waiting) == [8])
   }
 
   /// An empty list means "no bots" only after the daemon has said so, never at the first start.

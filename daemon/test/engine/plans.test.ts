@@ -45,9 +45,9 @@ async function aPass(t: TestContext, ref = 'crd_none') {
 
 test('plans: a pass of the engine goes through no run that is over', async (t) => {
   const { asked, planOf } = await aPass(t);
-  // What waits, what is queued, what is overdue, and when the next one is.
+  // What waits, what is queued, what is overdue, when the next one is, and whose signed limit has not been read yet.
   const active = asked.filter((sql) => /\bFROM runs\b[^]*'(?:queued|needs_owner)'/.test(sql));
-  assert.equal(active.length, 4, asked.join('\n'));
+  assert.equal(active.length, 5, asked.join('\n'));
   for (const sql of active) {
     const plan = planOf(sql);
     assert.ok(

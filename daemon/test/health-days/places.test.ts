@@ -155,6 +155,8 @@ test('health.this_host: only a model on the socket of this installation counts, 
         { find: () => found },
         () => true,
         undefined,
+        undefined,
+        undefined,
         () => isOn,
       ).reasons([{ provider: 'one', model }], { ...with_, health });
     const saysNo = (all: string[]): boolean => /numbers from Apple Health/.test(all.join());

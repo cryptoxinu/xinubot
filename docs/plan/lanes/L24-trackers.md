@@ -205,7 +205,7 @@ hours?, status}[], gaps: {date, problem}[]}`, built by code from `send_card.trip
 | 9 | Code sets origin and labels. A write from an untrusted context, or from an extraction, is `untrusted`; an owner edit is `owner`. A row carries the union of the labels of its current values. Results, cards and trigger inputs carry them on, so a fresh session that reads such a row is tainted. |
 | 10 | **Evidence.** Each revision has one evidence record, and each protected field that changed has its own. A field the source does not support stays empty, is listed in `empty`, and the card says so. Nothing is guessed. |
 | 11 | **Protected fields.** A change to one from an untrusted source is a proposal of kind `tracker_field` with old value, new value and evidence; the row does not change. The owner's acceptance writes it with origin `owner`. In a new row an untrusted source may fill the key fields; any other protected field stays empty and becomes a proposal. |
-| 12 | An untrusted write never replaces a value the owner wrote, protected or not. That is a proposal too. A proposal the owner rejected does not come back from the same source. |
+| 12 | An untrusted write never replaces a value the owner wrote, protected or not. That is a proposal too. Removing a whole row is done at once, in a talk with the owner and in a routine of theirs (R-707). Once something from outside was read it is told with an Undo, whoever wrote the row (R-709). In a sheet that others can change it stays a proposal. A proposal the owner rejected does not come back from the same source. |
 
 ### Extraction
 

@@ -16,7 +16,8 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
-import { type AwakeState, NOT_ASKED, STAY_AWAKE, awakeRow, awakeStep } from '../host/awake.ts';
+import { type AwakeState, MAY_SLEEP, NOT_ASKED, STAY_AWAKE, awakeRow, awakeStep } from '../host/awake.ts';
+import { letsSleep } from '../host/state.ts';
 import type { PolicyHost } from '../policy/host-rules.ts';
 import type { TrustChange } from '../policy/types.ts';
 import type { Health } from '../works.ts';
@@ -28,6 +29,13 @@ import { nearHost } from './near-host.ts';
 import { identityFrom } from './identity.ts';
 import type { HelperTransport } from './transport.ts';
 
+declare module '../host.ts' {
+  interface PortMap {
+    /** L85b: whether the Mac is kept awake hangs on the hold of its battery, so it is asked anew when that has changed. */
+    staysAwake: { again(): void };
+  }
+}
+
 const LOCKED_RETRY_MS = 5000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How old the facts about the Mac may be that another device is shown. */
@@ -36,7 +44,7 @@ export const HOST_MS = 5 * 60 * 1000;
 const OFFER_REST_MS = 5 * 60 * 1000;
 
 /** The channel as the modules use it. */
-export type HostClient = Pick<HelperClient, 'call' | 'handle' | 'serve' | 'close'>;
+export type HostClient = Pick<HelperClient, 'call' | 'handle' | 'serve' | 'close' | 'withhold'>;
 
 /** What step 2 of a start leaves for the module: the open channel and the key that was read once. */
 export interface HelperLink {
@@ -195,6 +203,8 @@ export function helperModule(o: {
   let next: { cancel(): void } | null = null;
   let stopped = false;
   let awake: AwakeState = NOT_ASKED;
+  /** Whether the last question let the Mac sleep. */
+  let maySleep = false;
   const others: (() => HealthComponent[])[] = [];
   const own: string[] = [];
   /** What any part has reported since the start. */
@@ -212,11 +222,16 @@ export function helperModule(o: {
   /** Xinu Host lets go of the hold when the channel closes, and macOS when its time is over (L85b, rule 11). */
   const stayAwake = async (h: Host, client: HostClient): Promise<void> => {
     const askedAt = h.clock.elapsed();
-    const answer = await client.call('system.keep_awake', STAY_AWAKE).catch((e: unknown) => {
-      h.log.error('helper.awake', e);
-      return null;
-    });
-    awake = awakeStep(awake, askedAt, answer);
+    const lets = h.store.readTx(letsSleep);
+    maySleep = lets;
+    const answer = await client
+      .call('system.keep_awake', lets ? MAY_SLEEP : STAY_AWAKE)
+      .catch((e: unknown) => {
+        h.log.error('helper.awake', e);
+        return null;
+      });
+    // Asked once more meanwhile, for the other: that answer counts.
+    if (lets === maySleep) awake = awakeStep(awake, askedAt, answer, lets);
   };
   return {
     name: 'helper',
@@ -243,11 +258,12 @@ export function helperModule(o: {
       };
       const hostProbe: HostProbe = {
         async sample() {
-          const { loadPerCore, freeDiskBytes, freeOutsideBytes, memory } = await refresh(client);
+          const { loadPerCore, freeDiskBytes, freeOutsideBytes, diskBytes, memory } = await refresh(client);
           if (typeof loadPerCore !== 'number') throw new XinuError('tool_failed', 'the load is not a number');
           return {
             ...{ loadPerCore, freeDiskBytes },
             ...(freeOutsideBytes === undefined ? {} : { freeOutsideBytes }),
+            ...(diskBytes === undefined ? {} : { diskBytes }),
             ...(memory === undefined ? {} : { memory }),
           };
         },
@@ -300,6 +316,11 @@ export function helperModule(o: {
       h.provide('hostProbe', hostProbe);
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
+      h.provide('staysAwake', {
+        again() {
+          if (!stopped && h.store.readTx(letsSleep) !== maySleep) void stayAwake(h, client);
+        },
+      });
       h.provide('healthParts', healthParts);
       answer(h, client, {
         ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
@@ -443,6 +464,12 @@ function answer(
   });
   client.handle('daemon.resume', async () => {
     await need('engine').resume(by);
+    // The same as "Resume" of an app: plugged in, it ends the hold of the battery too.
+    const power = h.optional('hostPower');
+    if (power !== null) {
+      h.store.tx((t) => power.goOn(t));
+      await h.port('pauseSwitch').after();
+    }
     return { ok: true };
   });
   client.handle('daemon.link_seen', (seen) => need('linkSwitch').seen(seen));

@@ -23,7 +23,7 @@ import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/tur
 import { type Tx, cardRecord } from '../store/index.ts';
 import { type Changes, cardChange } from './changes.ts';
 import { labelsOf, policyAt, threadAt } from './check.ts';
-import { ROLE_WORDS, nameOf, sameModel, sameRef, signInNames } from './labels.ts';
+import { ROLE_WORDS, listed, nameOf, sameModel, sameRef, signInNames } from './labels.ts';
 import { type Option, forCard, optionsFor } from './options.ts';
 import type { Places } from './places.ts';
 import { type Resolver, behind } from './resolver.ts';
@@ -444,7 +444,7 @@ export class ModelTalk {
       (o) => o.not === undefined && !all.some((d) => sameModel(d, o.ref)),
     );
     const names = signInNames(t);
-    const said = `${by.map((r) => nameOf(r, names)).join(' and ')} ${TURNED_DOWN}`;
+    const said = `${listed(by.map((r) => nameOf(r, names)))} ${TURNED_DOWN}`;
     // A crash between this line and the end of the run comes here once more.
     const isSaid = t
       .prepare(

@@ -41,6 +41,7 @@ export type BackupTrouble =
   | 'home_damaged'
   | 'blob_missing'
   | 'not_as_written'
+  | 'host_short'
   | 'stopped';
 
 const SAYS: Readonly<Record<BackupTrouble, [ErrorCode, string]>> = {
@@ -58,6 +59,7 @@ const SAYS: Readonly<Record<BackupTrouble, [ErrorCode, string]>> = {
   home_damaged: ['tool_failed', 'the history of the files in home/ is damaged'],
   blob_missing: ['tool_failed', 'a file that the database names is missing or damaged'],
   not_as_written: ['tool_failed', 'the place for backups does not hold what was written there'],
+  host_short: ['host_busy', 'this computer is short of memory, and other work on it goes first'],
   stopped: ['conflict', 'the backup was stopped'],
 };
 

@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import type { PairedPart } from '@xinu/proto/house';
+import { hueOf, pointOf } from '../../colour.ts';
 import { type Ability, type Kind, type Limits, type Value, isTold, shownText } from '../../model.ts';
 
 /** An endpoint as this file sees it: its device types and the state of its clusters, by matter.js's names. */
@@ -66,36 +67,6 @@ const RVC: Readonly<Record<number, string>> = {
     0x42: 'docked',
   },
 };
-
-/** The colour of a lamp that only knows a point on the plane of colours, and the point of a colour. */
-export function hueOf(x: number, y: number): { hue: number; saturation: number } {
-  const [X, Z] = [x / y, (1 - x - y) / y];
-  const rgb = [
-    3.2406 * X - 1.5372 - 0.4986 * Z,
-    -0.9689 * X + 1.8758 + 0.0415 * Z,
-    0.0557 * X - 0.204 + 1.057 * Z,
-  ].map((c) => Math.max(0, c));
-  const most = Math.max(...rgb, 1e-6);
-  const [r = 0, g = 0, b = 0] = rgb.map((c) => gamma(c / most));
-  const span = Math.max(r, g, b) - Math.min(r, g, b);
-  if (span < 1e-4) return { hue: 0, saturation: 0 };
-  const top = Math.max(r, g, b);
-  const sixth = top === r ? ((g - b) / span + 6) % 6 : top === g ? (b - r) / span + 2 : (r - g) / span + 4;
-  return { hue: Math.round(sixth * 60) % 360, saturation: Math.round((span / top) * 100) };
-}
-export function pointOf(hue: number, saturation: number): { x: number; y: number } {
-  const channel = (n: number): number => {
-    const k = (n + hue / 60) % 6;
-    return linear(1 - (saturation / 100) * Math.max(0, Math.min(k, 4 - k, 1)));
-  };
-  const [r, g, b] = [channel(5), channel(3), channel(1)];
-  const X = 0.4124 * r + 0.3576 * g + 0.1805 * b;
-  const Y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  const sum = X + Y + 0.0193 * r + 0.1192 * g + 0.9505 * b;
-  return { x: X / sum, y: Y / sum };
-}
-const gamma = (c: number): number => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
-const linear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 function colourOf(c: Cluster): Value | null {
   if (has(c, 'hueSaturation')) {
@@ -328,9 +299,19 @@ export function aboutOf(c: Cluster | undefined): About {
   };
 }
 
+/** Whether this door is told to open and to close, and says when it cannot. */
+const canMove = (c: Cluster | undefined): boolean =>
+  c !== undefined && has(c, 'positioning') && Array.isArray(c['currentErrorList']);
+/** It stands, or waits to begin, and names nothing that is wrong. A door in any other state is left alone. */
+const isClear = (c: Cluster): boolean =>
+  canMove(c) &&
+  (c['currentErrorList'] as unknown[]).length === 0 &&
+  [0, 2].includes(num(c['mainState']) ?? -1);
+
 function limitsOf(t: Thing): Limits {
-  // A door that moves is shown. It closes from here only once its driver knows that nothing stands in its way.
-  if (t.kind !== 'blind' && abilitiesOf(t).includes('cover')) return { tellsOnly: ['cover'] };
+  // A door that moves is only shown where its maker has no standard for how it is moved, and for what stands in its way.
+  const isShown = t.kind !== 'blind' && !t.endpoints.some((e) => canMove(e.state('closureControl')));
+  if (isShown && abilitiesOf(t).includes('cover')) return { tellsOnly: ['cover'] };
   if (!t.endpoints.some((e) => e.state('thermostat') !== undefined)) return {};
   const c = t.endpoints.map((e) => e.state('thermostat')).find((s) => s !== undefined) ?? {};
   const modes = ['off'];
@@ -391,7 +372,10 @@ export function askOf(t: Thing, ability: Ability, value: Value, isQuiet = false)
 
   switch (ability) {
     case 'power':
-      if (t.kind === 'valve') return value === 'off' ? ask('valveConfigurationAndControl', 'close') : null;
+      if (t.kind === 'valve')
+        return value === 'off'
+          ? ask('valveConfigurationAndControl', 'close')
+          : ask('valveConfigurationAndControl', 'open', {});
       return (
         ask('onOff', value === 'on' ? 'on' : 'off') ??
         write('fanControl', { percentSetting: value === 'on' ? 100 : 0 })
@@ -437,9 +421,15 @@ export function askOf(t: Thing, ability: Ability, value: Value, isQuiet = false)
       return mode === undefined ? null : write('thermostat', { systemMode: Number(mode[0]) });
     }
     case 'lock':
-      return value === 'locked' ? ask('doorLock', 'lockDoor', {}) : null;
+      return ask('doorLock', value === 'locked' ? 'lockDoor' : 'unlockDoor', {});
     case 'cover':
-      if (t.kind !== 'blind') return null;
+      if (t.kind !== 'blind') {
+        // Fully open or fully closed, and nothing between: 0 and 1 are what the standard calls the two.
+        if (value !== 0 && value !== 100) return null;
+        return ask('closureControl', 'moveTo', (c) =>
+          isClear(c) ? { position: value === 0 ? 0 : 1 } : null,
+        );
+      }
       return value === 'stop'
         ? ask('windowCovering', 'stopMotion')
         : ask('windowCovering', 'goToLiftPercentage', {

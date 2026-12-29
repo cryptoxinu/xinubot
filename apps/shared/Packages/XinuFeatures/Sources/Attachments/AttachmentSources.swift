@@ -15,6 +15,12 @@ public struct AttachmentSources: Sendable {
     }
   }
 
+  /// The one that is open now.
+  struct OpenPage: Identifiable {
+    let id: String
+    let page: Page
+  }
+
   public var camera: Page?
   public var scanner: Page?
   /// Stands in for the photo picker, which runs outside the app where no test reaches it.

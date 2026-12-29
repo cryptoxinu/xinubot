@@ -33,6 +33,8 @@ struct LinkBanner: View {
       }
     }
     .animation(Motion.calm(Motion.settle), value: workspace.link)
+    // A sheet that went with its reason does not come again with the next one.
+    .onChange(of: look == nil) { if look == nil { explains = false } }
     .task(id: workspace.link) {
       isSlow = false
       guard workspace.link == .connecting else { return }
@@ -79,7 +81,9 @@ struct LinkBanner: View {
   }
 
   private var look: LinkWords? {
-    if workspace.link == .connecting, !isSlow { return nil }
+    // The sheet hangs on the banner. While it is open every try to connect leaves both where they are, or what it has to
+    // say about that try would go with it.
+    if workspace.link == .connecting, !isSlow, !explains { return nil }
     return LinkWords.banner(workspace)
   }
 
@@ -90,23 +94,36 @@ struct LinkBanner: View {
 
   private var short: String {
     if isRestarting { return "The Mac is restarting" }
-    if LinkWords.emptied(workspace.link, at: workspace.news.emptyAt) != nil {
-      return workspace.link == .paused
+    let isOwn = workspace.hostedBy == nil
+    if LinkWords.emptied(workspace.link, by: workspace.news.emptied) != nil {
+      let isPaused = workspace.link == .paused
+      if !isOwn {
+        return isPaused
+          ? "Your bot’s computer is nearly out of power"
+          : "Your bot’s computer is probably out of power"
+      }
+      if workspace.news.emptied?.source == .ups {
+        return isPaused
+          ? "The UPS of your Mac is nearly empty" : "The UPS of your Mac is probably empty"
+      }
+      return isPaused
         ? "The battery of your Mac is nearly empty" : "The battery of your Mac is probably empty"
     }
     switch workspace.link {
     case .hostSilent, .unreachable, .daemonDown:
       guard let date = workspace.lastContact else { return "Not connected" }
       return "Not connected · last seen \(Words.moment(date, now: workspace.now()))"
-    case .notVerified: return "This is not your Mac"
+    case .notVerified: return isOwn ? "This is not your Mac" : "This is not your bot"
     case .noInternet: return "No internet"
     case .signInPage: return "This network wants you to sign in"
     case .notListed: return "Pair this \(Compat.deviceWord) again"
     case .connecting: return "Connecting"
-    case .paused: return "Paused on your Mac"
+    case .paused: return isOwn ? "Paused on your Mac" : "Paused"
     case .tooOld(.app, _): return "This app needs an update"
     case .tooOld(.daemon, _): return "Xinu Host needs an update"
-    case .updateWaits: return "Your Mac waits for your word"
+    case .updateWaits:
+      return isOwn ? "Your Mac waits for your word" : "Your bot waits for your word"
+    case .noticeWaits: return "Read who runs this computer"
     case .clock: return "The clocks do not match"
     case .live, .revoked: return ""
     }

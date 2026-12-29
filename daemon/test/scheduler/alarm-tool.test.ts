@@ -150,15 +150,18 @@ test('alarm.ordered: what was read on the way takes nothing from an order, and e
   const thread = await ask('Read the page and wake me in time for what it wants.');
   assert.deepEqual(await alarms(), ['Renew your pass']);
   const [made] = notices('reminder_made');
-  assert.match(made?.body.text ?? '', /It was made while reading what page gave back\.$/);
+  assert.match(made?.body.text ?? '', /Renew your pass.+It was made while reading what page gave back\.$/);
   assert.equal(notices('reminder_unasked').length, 0, 'nobody says that it was not asked for');
 
   slug = String(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'")[0]?.['slug']);
   await ask('Look again. I have done it, so away with it.', thread);
   assert.deepEqual(await alarms(), []);
+  assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'question'"), [], 'nothing is asked');
   const [stopped] = notices('automation_stopped');
+  assert.match(stopped?.body.text ?? '', /was stopped while something from outside was being read/);
   await x.phone.answer(stopped?.id ?? assert.fail(), { action: 'undo' });
   assert.deepEqual(await alarms(), ['Renew your pass'], 'it is back, and an alarm again');
+  await x.stop();
 });
 
 test('alarm.ordered: work on the side of an order sets one, on the phone that the order came from', async (t) => {

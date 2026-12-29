@@ -27,10 +27,11 @@ import XinuStore
       LinkWords.restarting(link, backAt: back, now: at)
     }
     let time = Words.moment(now.addingTimeInterval(600), now: now)
+    // Early in a process SwiftUI calls two equal keys with a value in them unequal, so what they say is compared.
+    let said: LocalizedStringKey = "Back about \(time). What you write is sent when it is there."
     for link in [LinkState.hostSilent(now), .daemonDown, .unreachable, .connecting] {
       #expect(words(link, now)?.title == "The Mac is restarting")
-      #expect(
-        words(link, now)?.words == "Back about \(time). What you write is sent when it is there.")
+      #expect(words(link, now).map { String(describing: $0.words) } == String(describing: said))
     }
     // It is late, and then the silence has another reason.
     #expect(words(.daemonDown, now.addingTimeInterval(39 * 60)) != nil)
@@ -129,15 +130,19 @@ import XinuStore
   }
 
   @Test func anEmptyBatteryIsSaidInPlainWords() {
+    let (inside, box) = (HostLowPower(percent: 9), HostLowPower(percent: 9, source: .ups))
     #expect(
-      LinkWords.emptied(.paused, at: 9)?.title == "The battery of your Mac is nearly empty")
+      LinkWords.emptied(.paused, by: inside)?.title == "The battery of your Mac is nearly empty")
+    #expect(LinkWords.emptied(.paused, by: box)?.title == "The UPS of your Mac is nearly empty")
     for link in [LinkState.hostSilent(now), .daemonDown, .unreachable] {
       #expect(
-        LinkWords.emptied(link, at: 9)?.title == "The battery of your Mac is probably empty")
-      #expect(LinkWords.emptied(link, at: nil) == nil)
+        LinkWords.emptied(link, by: inside)?.title == "The battery of your Mac is probably empty")
+      #expect(LinkWords.emptied(link, by: box)?.title == "The UPS of your Mac is probably empty")
+      #expect(LinkWords.emptied(link, by: nil) == nil)
     }
     for link in [LinkState.live, .noInternet, .connecting] {
-      #expect(LinkWords.emptied(link, at: 9) == nil)
+      #expect(LinkWords.emptied(link, by: inside) == nil)
+      #expect(LinkWords.emptied(link, by: box) == nil)
     }
   }
 

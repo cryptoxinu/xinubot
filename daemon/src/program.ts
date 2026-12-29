@@ -9,7 +9,7 @@ import { inheritedTransport } from './helper/transport.ts';
 import { type Host, type ModuleEntry, type Running, start } from './host.ts';
 import { type Logger, createLogger } from './log.ts';
 import { modules, rescueModules } from './modules.ts';
-import { PARTS } from './parts.ts';
+import { partsOf } from './parts.ts';
 import type { Clock } from './ports.ts';
 import { placeRestore } from './restore/place.ts';
 import { PatternRedactor } from './redact/pattern-redactor.ts';
@@ -21,6 +21,7 @@ import type { ToTrash } from './tools/files/trash.ts';
 import { emptyTemp, useOwnTemp } from './store/temp.ts';
 import { UpdateFiles } from './update/journal.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
+import { takeOperatorBack } from './update/operator-back.ts';
 import { openRescue, rescueDir } from './update/rescue.ts';
 import type { WebOptions } from './web/module.ts';
 import { type Waits, listenerCopy, turnBack, waitsFor } from './update/listener.ts';
@@ -140,7 +141,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
       modules({ ...shared, dir, toTrash, ...(waits === null ? {} : { waits }), ...o.outside }),
     ),
     // One that waits for the owner's word is without most of them on purpose.
-    ...(waits === null ? { expects: Object.keys(PARTS) } : {}),
+    ...(waits === null ? { expects: partsOf(o.outside ?? {}) } : {}),
     steps: {
       guard: async () => {
         if (BUILD_KIND === 'release') checkRuntime(process);
@@ -160,6 +161,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
           await emptyTemp(own, { log });
           if (waits === null) {
             const version = opened().health.appVersion;
+            await takeOperatorBack(opened().client, own.root, { version, now: clock.now() });
             await turnBack(own.root, version);
             await placeRestore(opened().client, own.root, { log, version });
           } else await openListener(waits, log);

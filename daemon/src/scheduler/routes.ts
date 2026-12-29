@@ -195,9 +195,12 @@ export function mountScheduler(o: RouteParts): void {
       if (items.length === 0)
         throw new XinuError('invalid_argument', 'nothing was named', { field: 'items' });
       const { keyId } = body.authority;
-      versions.enable(t, items, purpose, { deviceId: c.deviceId, keyId });
+      const waits = versions.enable(t, items, purpose, { deviceId: c.deviceId, keyId });
       ownerActed(t, c.deviceId, p.clock.now());
-      return ok({ enabled: items.map(({ bot, slug, version }) => ({ bot, slug, version })) });
+      const enabled = items
+        .filter((x) => !waits.some((w) => w.bot === x.bot && w.slug === x.slug))
+        .map(({ bot, slug, version }) => ({ bot, slug, version }));
+      return ok({ enabled, ...(waits.length === 0 ? {} : { waits: waits.map((w) => ({ ...w })) }) });
     },
     after,
   });

@@ -6,6 +6,7 @@ import { type Grammar, Language, type Verb, type Words, wordsOf } from './gramma
 import { type Ability, type Value, isAct, shownText, stateOf } from './model.ts';
 import { type Meaning, Names } from './names.ts';
 import { settingsOf } from './settings.ts';
+import { isOneThing } from '../runtime/one-thing.ts';
 
 /** One thing that is done to one or more parts. */
 export interface Act {
@@ -19,6 +20,8 @@ export interface Act {
   left: { part: string; why: 'named' | 'leave_alone' | 'guarded' }[];
   /** "everything", "all lights": more than one name for one thing. */
   many: boolean;
+  /** It is one thing by its name, and this act needs the owner's signature (R-477). */
+  isGuarded?: true;
 }
 export interface RunScene {
   do: 'scene';
@@ -482,9 +485,12 @@ class Reader {
       if ('ask' in m) return null;
       if (m.how === 'name') {
         for (const id of m.parts) {
-          // What needs a signature is no command of the grammar (until L92c, which makes its card).
-          if (named.has(id) || !this.#can(id, ability, value) || this.#isGuarded(id, ability, value))
-            return null;
+          if (named.has(id) || !this.#can(id, ability, value)) return null;
+          if (this.#isGuarded(id, ability, value)) {
+            // One thing by its name gets a card with its button. Of two, a model says that each is asked for alone.
+            if (things.length > 1 || m.parts.length > 1 || !this.#canBeSigned(id)) return null;
+            act.isGuarded = true;
+          }
           act.parts.push(id);
         }
         able += m.parts.length;
@@ -537,6 +543,11 @@ class Reader {
     if (part === undefined || part.limits.tellsOnly?.includes(ability) === true) return false;
     return part.abilities.includes(ability) && isAct(ability, value, part.limits);
   }
+  /** What it moves is known, and it is no camera, which has a page of its own. */
+  #canBeSigned(id: string): boolean {
+    const part = this.#names.part(id);
+    return part !== undefined && part.limits.unsaid !== true && part.kind !== 'camera';
+  }
   #isGuarded(id: string, ability: Ability, value: Value): boolean {
     const part: HousePart | undefined = this.#names.part(id);
     return part === undefined || classOf(part.kind, ability, value, part.limits) === 'guarded';
@@ -568,6 +579,8 @@ class Reader {
     }
     const [first] = done;
     if (first === undefined) return null;
+    // Beside something else its card would hold up the rest, or say that all was done.
+    if (done.length > 1 && done.some((d) => d.do === 'act' && d.isGuarded === true)) return null;
     // One order, however it was said.
     const at = (id: string): number => this.#names.all.indexOf(id);
     for (const d of done) if (d.do === 'act') d.left.sort((a, b) => at(a.part) - at(b.part));
@@ -670,7 +683,8 @@ function savedName(text: string, g: Grammar): string | null {
     const found = new RegExp(`^${phrase.split(' ').join('\\s+')}:?\\s+(\\S.*)$`, 'isu').exec(plain)?.[1];
     if (found === undefined) continue;
     const name = shownText(found.replace(/[\s.!,]+$/u, '').replace(/^["“'‘]|["”'’]$/gu, ''));
-    return name === '' || name.includes('?') || name.split(' ').length > 5 ? null : name;
+    const isName = name !== '' && !name.includes('?') && name.split(' ').length <= 5 && isOneThing(name);
+    return isName ? name : null;
   }
   return null;
 }

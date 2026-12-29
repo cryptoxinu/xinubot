@@ -4,9 +4,11 @@ import { type Reader, isHeldBy } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { HostClient } from '../helper/host-ports.ts';
 import type { Host } from '../host.ts';
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import {
+  FED_MS,
   type HostPower,
+  PAUSED_BY_POWER,
   POWER_AT_FIRST,
   type PowerEffect,
   type PowerState,
@@ -36,11 +38,17 @@ import type { TimeSaid } from './time-said.ts';
 export const HOST_READINESS = 'host_readiness';
 export const HOST_LID = 'host_lid';
 const UNREAD_POWER: HostPower = { onMains: null, battery: null };
+/** A look that comes to nothing is made again no sooner than this. */
+const AGAIN_MS = 60_000;
 
 export function powerFrom(said: HostPowerState | null): HostPower {
   if (said === null) return UNREAD_POWER;
-  const { onMains, hasBattery, percent } = said;
-  return { onMains, battery: hasBattery === false ? 'none' : percent };
+  const { onMains, hasBattery, percent, source } = said;
+  if (hasBattery !== false) return { onMains, battery: percent };
+  // Without a battery it runs on something all the same when it is not on mains.
+  return source === 'ups' || onMains === false
+    ? { onMains, battery: percent, isUps: true }
+    : { onMains, battery: 'none' };
 }
 
 /**
@@ -51,7 +59,7 @@ export class HostCare {
   readonly #h: Host;
   readonly #client: HostClient;
   readonly #restart: HostRestart;
-  readonly #time: Pick<TimeSaid, 'offMs'>;
+  readonly #time: Pick<TimeSaid, 'offMs' | 'waitsFor'>;
   /** Of the newest reading, in the order in which Xinu Host took them. */
   #newest = -1;
   /** How often Xinu Host has said by itself how the Mac is fed. */
@@ -62,10 +70,12 @@ export class HostCare {
   #power: HostPower = UNREAD_POWER;
   #allows = true;
   #isStopped = false;
+  /** While the Mac is plugged in with a battery that is still low. */
+  #fed: { cancel(): void } | null = null;
   /** An older Xinu Host knows neither question, which is said once. */
   readonly #failed = new Set<string>();
 
-  constructor(h: Host, client: HostClient, restart: HostRestart, time: Pick<TimeSaid, 'offMs'>) {
+  constructor(h: Host, client: HostClient, restart: HostRestart, time: Pick<TimeSaid, 'offMs' | 'waitsFor'>) {
     this.#time = time;
     this.#h = h;
     this.#client = client;
@@ -82,6 +92,20 @@ export class HostCare {
   }
   stop(): void {
     this.#isStopped = true;
+    this.#fed?.cancel();
+    this.#fed = null;
+  }
+
+  /** In the transaction of the owner's "Resume": plugged in, nothing is lost by going on, whatever the level is. */
+  goOn(t: Tx): void {
+    if (this.#power.onMains !== true || !isHeldBy(t, 'power')) return;
+    this.#do(t, { do: 'resume', by: PAUSED_BY_POWER });
+    setHostState(t, 'power', { phase: 'normal', isSaid: true }, this.#h.clock.now());
+    openOf(t).afterCommit.push(() => {
+      this.#allows = true;
+      this.#lookAgain(null);
+      this.#h.optional('staysAwake')?.again();
+    });
   }
 
   look(): Promise<void> {
@@ -143,6 +167,7 @@ export class HostCare {
       restartsAfterPowerCut: set?.restartsAfterPowerCut ?? null,
       installsUpdates: installsUpdates(posture),
       clockOffMs: this.#time.offMs(),
+      clockWaits: this.#time.waitsFor(),
       loginDoorOpen: set?.loginDoorOpen ?? null,
     };
     this.#rows = store.tx((t) => {
@@ -176,23 +201,41 @@ export class HostCare {
   async #feed(): Promise<void> {
     const { store, clock } = this.#h;
     const pause = this.#h.port('pauseSwitch');
-    const effects = store.tx((t) => {
+    const now = clock.now();
+    const { effects, state } = store.tx((t) => {
       const before = hostState(t, 'power') ?? POWER_AT_FIRST;
-      const { state, effects: due } = powerStep(before, this.#power, isHeldBy(t, 'power'));
+      const { state, effects: due } = powerStep(before, this.#power, isHeldBy(t, 'power'), now);
       const told = due.find((e) => e.do === 'tell')?.percent ?? tellsOf(before);
       for (const e of due) this.#do(t, e);
       const next = { ...withoutTells(state), ...(told === undefined ? {} : { tells: told }) };
-      if (JSON.stringify(next) !== JSON.stringify(before)) setHostState(t, 'power', next, clock.now());
+      if (JSON.stringify(next) !== JSON.stringify(before)) setHostState(t, 'power', next, now);
       this.#allows = allowsBackground(state);
-      return due;
+      return { effects: due, state };
     });
+    this.#lookAgain(state.fed === undefined ? null : state.fed.since + FED_MS - now);
     if (effects.some((e) => e.do === 'pause' || e.do === 'resume')) await pause.after();
+    // Not before everything has stopped: nothing on its way is cut off by a Mac that falls asleep.
+    this.#h.optional('staysAwake')?.again();
     store.tx((t) => {
       const s = hostState(t, 'power');
       if (s?.tells === undefined) return;
-      t.append({ type: 'host.low_power', payload: { percent: s.tells } });
+      t.append({
+        type: 'host.low_power',
+        payload: { percent: s.tells, ...(s.isUps === true ? { source: 'ups' as const } : {}) },
+      });
       setHostState(t, 'power', withoutTells(s), clock.now());
     });
+  }
+
+  /** Nothing says that a level has not changed, so that is looked at when its time is over. */
+  #lookAgain(ms: number | null): void {
+    this.#fed?.cancel();
+    this.#fed = null;
+    if (ms === null || this.#isStopped) return;
+    this.#fed = this.#h.clock.setTimer(
+      Math.max(AGAIN_MS, ms),
+      () => void this.look().catch((e: unknown) => this.#h.log.error('host.power', e)),
+    );
   }
 
   #do(t: Tx, e: PowerEffect): void {
@@ -232,7 +275,11 @@ export class HostCare {
 }
 
 const tellsOf = (s: PowerState & { tells?: number }): number | undefined => s.tells;
-const withoutTells = ({ phase, isSaid }: PowerState): PowerState => ({ phase, isSaid });
+const withoutTells = (s: PowerState & { tells?: number }): PowerState => {
+  const rest = { ...s };
+  delete rest.tells;
+  return rest;
+};
 
 function tellRows(t: Tx, rows: readonly ReadinessRow[]): void {
   const [first] = rows;

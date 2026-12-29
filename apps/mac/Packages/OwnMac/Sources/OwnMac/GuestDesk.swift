@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import HostLine
 import MacCore
@@ -34,6 +35,8 @@ import MacCore
   /// After so many steps the guest gets a moment to take them.
   static let stepsAtOnce = 40
   static let stepPause: Double = 0.01
+  /// After so long without one picture of what is new, a capture is no still one: the next want is told so.
+  static let stuckAfter = 10_000
 
   private struct Capture {
     var want: ScreenLook
@@ -44,6 +47,8 @@ import MacCore
     /// The last one is still on its way to the daemon.
     var isOnItsWay = false
     var due = 0
+    /// Since when there is something to show of which no picture could be made.
+    var stuckSince: Int?
   }
 
   private let machine: any GuestMachine
@@ -56,9 +61,13 @@ import MacCore
   private var usedAt = 0
   private var front: InsideLine?
   private var frontFrom = 0
+  /// What the helper shows at `LinkPort.desk`. Nil: it has not said that it serves that port.
+  private var value: String?
 
   private var hands = Hands()
   private var typing: Task<Void, Never>?
+  /// Over which the helper types a text now that no key has.
+  private var typingLine: InsideLine?
   /// Counts what ends all that is still being typed.
   private var cuts = 0
 
@@ -108,6 +117,18 @@ import MacCore
     }
   }
 
+  /// The helper has said at its own port that it will show this value at `LinkPort.desk`. Nil: nobody has, so whoever listens
+  /// there is not connected to. Nothing that was begun under another value goes on.
+  func trust(_ value: String?) {
+    guard value != self.value else { return }
+    self.value = value
+    turns += 1
+    typingLine?.close(.conflict)
+    closeFront()
+    dropFiles()
+    dropAsked()
+  }
+
   /// The daemon has the last picture of this capture.
   func shown(_ look: Int) { captures[look]?.isOnItsWay = false }
 
@@ -117,9 +138,9 @@ import MacCore
     captures = [:]
     release()
     dropFiles()
-    for line in asked.values { line.close(.conflict) }
-    asked = [:]
+    dropAsked()
     closeScreen()
+    value = nil
   }
 
   // MARK: The picture
@@ -132,6 +153,9 @@ import MacCore
       captures[want.number]?.want = want
       // Another pace needs no other picture.
       if old.maxEdge != want.maxEdge { captures[want.number]?.isForced = true }
+    }
+    if let since = captures[want.number]?.stuckSince, clock.millis() - since >= Self.stuckAfter {
+      return .refused(.timeout)
     }
     return .done
   }
@@ -152,11 +176,15 @@ import MacCore
   private func closeScreen() {
     watching?.cancel()
     watching = nil
+    closeFront()
+    screen?.close()
+    screen = nil
+  }
+
+  private func closeFront() {
     front?.close(.conflict)
     front = nil
     frontFrom = 0
-    screen?.close()
-    screen = nil
   }
 
   /// False: there is nothing to look for any more.
@@ -175,7 +203,11 @@ import MacCore
     let due = captures.filter { _, one in
       !one.isOnItsWay && one.due <= now && (one.isForced || mark == nil || one.mark != mark)
     }
-    guard !due.isEmpty, let image = screen.draw() else { return true }
+    guard !due.isEmpty else { return true }
+    guard let image = screen.draw() else {
+      for number in due.keys { stuck(number) }
+      return true
+    }
     let turn = turns
     let (app, isSecret) = await inFront()
     guard !Task.isCancelled else { return false }
@@ -184,6 +216,10 @@ import MacCore
       pack(image, mark, for: number, as: one.want, app, isSecret)
     }
     return true
+  }
+
+  private func stuck(_ number: Int) {
+    if captures[number]?.stuckSince == nil { captures[number]?.stuckSince = clock.millis() }
   }
 
   private func pack(
@@ -195,14 +231,18 @@ import MacCore
     defer { captures[number] = one }
     let now = clock.millis()
     let pace = Int(1000 / max(one.want.fps, Self.slowest))
-    one.mark = mark
     one.due = now + pace
     var packed: Data?
     for quality in Self.qualities where packed == nil {
       packed = Jpeg.pack(image, longest: want.maxEdge, quality: quality)
       if (packed?.count ?? 0) > Self.largestPicture { packed = nil }
     }
-    guard let packed else { return }
+    guard let packed else {
+      one.stuckSince = one.stuckSince ?? now
+      return
+    }
+    one.mark = mark
+    one.stuckSince = nil
     if packed == one.last, !one.isForced { return }
     one.last = packed
     one.isForced = false
@@ -215,29 +255,67 @@ import MacCore
         y: hands.place?.y))
   }
 
-  /// What the helper inside says of the app in front. Nil for each: nobody can say.
+  /// What the helper inside says of the app in front. Nil for each: nobody can say. The connection, the hello and the answer
+  /// have the half second together.
   private func inFront() async -> (app: String?, isSecret: Bool?) {
-    let turn = turns
+    let until = clock.millis() + Int(Self.frontWithin * 1000)
     if front == nil || front?.ended != nil {
       front = nil
-      guard clock.millis() >= frontFrom else { return (nil, nil) }
+      guard value != nil, clock.millis() >= frontFrom else { return (nil, nil) }
+      let turn = turns
       frontFrom = clock.millis() + Self.frontAgain
-      guard let end = await machine.call(port: LinkPort.desk) else { return (nil, nil) }
-      let line = InsideLine(end, clock: clock)
+      guard let line = await connect(until: until) else { return (nil, nil) }
       guard turn == turns else {
         line.close(.conflict)
         return (nil, nil)
       }
       front = line
     }
-    guard case .front(let app, let isSecret)? = await front?.ask(.front, within: Self.frontWithin)
-    else {
-      front?.close(.failed)
-      front = nil
-      frontFrom = clock.millis() + Self.frontAgain
+    guard let asked = front else { return (nil, nil) }
+    let says = await asked.ask(.front, within: seconds(until: until))
+    guard case .front(let app, let isSecret) = says else {
+      asked.close(.failed)
+      if front === asked {
+        front = nil
+        frontFrom = clock.millis() + Self.frontAgain
+      }
       return (nil, nil)
     }
     return (app, isSecret)
+  }
+
+  // MARK: The way to the helper
+
+  private func seconds(until: Int) -> Double { Double(until - clock.millis()) / 1000 }
+
+  /// A connection to the helper, on which it has to show its value before anything is written. Nil: the helper serves no such
+  /// port, nobody took the connection in time, or whoever served it is not the one any more.
+  private func connect(until: Int) async -> InsideLine? {
+    guard let value else { return nil }
+    let turn = turns
+    guard let end = await reach(until: until) else { return nil }
+    guard turn == turns else {
+      Darwin.close(end)
+      return nil
+    }
+    return InsideLine(end, shows: value, clock: clock, until: until)
+  }
+
+  /// The framework gives no time by which a connection stands or fails, so one that comes too late is closed here.
+  private func reach(until: Int) async -> Int32? {
+    let left = seconds(until: until)
+    return await withCheckedContinuation { one in
+      let first = First(one)
+      let limit = Task { [clock] in
+        guard (try? await clock.sleep(seconds: left)) != nil else { return }
+        _ = first.give(nil)
+      }
+      Task { [machine] in
+        let end = await machine.call(port: LinkPort.desk)
+        limit.cancel()
+        if !first.give(end), let end { Darwin.close(end) }
+      }
+    }
   }
 
   // MARK: The owner's hands
@@ -248,7 +326,9 @@ import MacCore
     var next = hands
     let steps: [ScreenStep]
     do { steps = try next.steps(for: touch) } catch {
-      if error == .unsupported, case .text(let text) = touch { return await inside(.type(text)) }
+      if error == .unsupported, case .text(let text) = touch {
+        return await type(text, on: screen, unless: cut)
+      }
       return .refused(error)
     }
     hands = next
@@ -262,10 +342,30 @@ import MacCore
     return .done
   }
 
+  /// A text with a character that no key has, by the helper inside. The connection is there for this text alone, so its end is
+  /// the end of the typing.
+  private func type(
+    _ text: String, on screen: any GuestScreen, unless cut: Int
+  ) async -> DeskAnswer {
+    // The guest puts together what is held here and what is typed there.
+    for step in hands.liftModifiers() { screen.take(step) }
+    let until = clock.millis() + Int(Self.insideWithin * 1000)
+    let line = await connect(until: until)
+    defer { line?.close(.conflict) }
+    guard cut == cuts else { return .refused(.conflict) }
+    guard let line else { return .refused(.unsupported) }
+    typingLine = line
+    defer { if typingLine === line { typingLine = nil } }
+    return Self.answer(await line.ask(.type(text), within: seconds(until: until)))
+  }
+
+  /// First the keys go up, then whoever types inside is stopped.
   private func release() {
     cuts += 1
     let steps = hands.release()
     for step in steps { screen?.take(step) }
+    typingLine?.close(.conflict)
+    typingLine = nil
   }
 
   /// A Mac in which nobody but the owner has hands yet has nothing else to stop than files on their way.
@@ -273,6 +373,8 @@ import MacCore
     guard gen >= self.gen else { return .refused(.conflict) }
     self.gen = gen
     self.isFrozen = isFrozen
+    // Whoever had it before has their hands off it now.
+    release()
     if isFrozen {
       turns += 1
       dropFiles()
@@ -283,14 +385,15 @@ import MacCore
   // MARK: What only a program inside can do
 
   private func inside(_ ask: InsideAsk) async -> DeskAnswer {
-    let turn = turns
-    guard let end = await machine.call(port: LinkPort.desk) else { return .refused(.unsupported) }
-    let (id, line) = (UUID(), InsideLine(end, clock: clock))
-    defer { line.close(.conflict) }
+    let (turn, until) = (turns, clock.millis() + Int(Self.insideWithin * 1000))
+    let line = await connect(until: until)
+    defer { line?.close(.conflict) }
     guard turn == turns else { return .refused(.conflict) }
+    guard let line else { return .refused(.unsupported) }
+    let id = UUID()
     asked[id] = line
     defer { asked[id] = nil }
-    return Self.answer(await line.ask(ask, within: Self.insideWithin))
+    return Self.answer(await line.ask(ask, within: seconds(until: until)))
   }
 
   private func file(_ number: Int, _ ask: InsideAsk) async -> DeskAnswer {
@@ -303,15 +406,13 @@ import MacCore
     if isFirst {
       let turn = turns
       guard files[number] == nil, files.count < Self.mostFiles else { return .refused(.conflict) }
-      guard let end = await machine.call(port: LinkPort.desk) else {
-        return .refused(.unsupported)
-      }
-      let line = InsideLine(end, clock: clock)
+      let made = await connect(until: clock.millis() + Int(Self.insideWithin * 1000))
       guard turn == turns, files[number] == nil, files.count < Self.mostFiles else {
-        line.close(.conflict)
+        made?.close(.conflict)
         return .refused(.conflict)
       }
-      files[number] = line
+      guard let made else { return .refused(.unsupported) }
+      files[number] = made
     }
     guard let line = files[number] else { return .refused(.conflict) }
     let says = await line.ask(ask, within: Self.insideWithin)
@@ -330,7 +431,26 @@ import MacCore
     files = [:]
   }
 
+  private func dropAsked() {
+    for line in asked.values { line.close(.conflict) }
+    asked = [:]
+  }
+
   private static func answer(_ says: InsideSays) -> DeskAnswer {
     if case .refused(let why) = says { .refused(why) } else { .says(says) }
+  }
+}
+
+/// Of two that both could give the answer the first one does.
+@MainActor private final class First {
+  private var one: CheckedContinuation<Int32?, Never>?
+  init(_ one: CheckedContinuation<Int32?, Never>) { self.one = one }
+
+  /// False: the answer was given already.
+  func give(_ end: Int32?) -> Bool {
+    guard let one else { return false }
+    self.one = nil
+    one.resume(returning: end)
+    return true
   }
 }
