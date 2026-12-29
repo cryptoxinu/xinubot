@@ -8,7 +8,7 @@ struct TodayChoices: View {
   @State private var preferred = ""
   @State private var start = ""
   @State private var maps = false
-  @State private var error = ""
+  @State private var problem = ""
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -20,11 +20,11 @@ struct TodayChoices: View {
             do {
               lists = Dictionary(
                 uniqueKeysWithValues: try await day.choose().map { ($0.id, $0.title) })
-              error = ""
-            } catch { error = "Allow Reminders in System Settings, then choose your lists." }
+              problem = ""
+            } catch { problem = "Allow Reminders in System Settings, then choose your lists." }
           }
         }
-        if !error.isEmpty { Text(error) }
+        if !problem.isEmpty { Text(problem) }
         ForEach(lists.keys.sorted(), id: \.self) { id in
           Toggle(
             lists[id] ?? "",
