@@ -212,7 +212,9 @@ function readingOf(sentence: string, around: Around): Reading {
   if (cue.TASTE.test(said) && !told) return at('memory', !cue.WANTS_SHOWN.test(said));
   if (told) {
     // "Keep your answers short" holds for good without a word that says so. "Keep the summary short" may be for once.
-    const manner = cue.MANNER.test(said) && !forOnce(said) && aboutTheBot(said);
+    // A singular object describes this response. An explicit standing order was read above.
+    const oneAnswer = /\b(?:the|this|that) (?:answer|reply|response)\b/u.test(said);
+    const manner = cue.MANNER.test(said) && !oneAnswer && !forOnce(said) && aboutTheBot(said);
     return manner ? at('bot_rule', false) : NONE;
   }
   if (/^(?:i|we|my|our|ich|wir|mein\p{L}*)(?![\p{L}\p{N}])/u.test(said) && said.split(' ').length > 1)

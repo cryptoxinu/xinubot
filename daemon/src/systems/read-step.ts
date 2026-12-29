@@ -5,11 +5,11 @@ import type { FetchPage } from '../tools/web/fetch-tool.ts';
 import { onDisk } from './disk.ts';
 import { StepFailed } from './failed.ts';
 import { healthOf } from './health.ts';
-import { labelsOf, readPages, runStep } from './job.ts';
+import { cleaner, labelsOf, ledgerFor, readPages, runStep } from './job.ts';
 import { automationSlug, digestOf } from './manifest.ts';
 import type { SystemParts } from './parts.ts';
 import type { KeptRow } from './result.ts';
-import { type SystemId, findSystem, findVersion, ledgerOf } from './rows.ts';
+import { type SystemId, findSystem, findVersion } from './rows.ts';
 import type { StepRunner } from './runner.ts';
 
 /** Whose step, and for which work. */
@@ -54,7 +54,14 @@ export const stepReader =
         x.name,
         stateOf(r, { bot: s.bot, slug: automationSlug(s.slug, x.name) }) as Json,
       ]);
-      return { s, v, step, ledger: ledgerOf(r, s), steps: Object.fromEntries(saved), zone: ownerZone(r) };
+      return {
+        s,
+        v,
+        step,
+        ledger: ledgerFor(r, s, v.draft.system.book),
+        steps: Object.fromEntries(saved),
+        zone: ownerZone(r),
+      };
     });
     if ('why' in found) return { is: 'not_checked', why: found.why };
     const { s, v, step, ledger, steps, zone } = found;
@@ -71,6 +78,7 @@ export const stepReader =
       {
         ...{ id, occurrenceId: id, bot: s.bot, draft, digest: s.digest, step, pages, ledger, zone, state },
         ...{ steps: others, dueAt: now, now, missed: 0 },
+        clean: cleaner(p),
       },
       signal,
     );

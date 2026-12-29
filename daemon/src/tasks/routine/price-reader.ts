@@ -80,6 +80,7 @@ export const priceReader = (fetch: () => FetchPage | null, robots: () => Robots 
     if (allowed === 'unreachable') return missed;
     signal.throwIfAborted();
     const page = await read(space, u.href, { bot, slug: automation }, signal, 0, {
+      sameHost: true,
       select: '[itemprop="price"], [data-price], .price',
     });
     if (page.status !== 'ok' || page.finalUrl !== u.href || page.nextOffset !== undefined) return missed;

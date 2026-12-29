@@ -221,6 +221,7 @@ Ends with the milestone "Extended".
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | open | | | | | | | | Written, not merged. Left: one real post |
 | L97 | Calls to businesses | open | | | | | | | | Written, not merged. Left: a provider and a number |
+| L98 | How the owner decides | review | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
 | L60a | The bot's Mac: the machine | in_audit | | t3/own-mac-host-e11-l60a | | | | | | Merged, and switched off. Left: the rest of E11 on the host |
 
 ## Phase 6: reach

@@ -8,7 +8,7 @@ import { wordsOfItem } from './signed-words.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';
 import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
-import { isLocalOnlyKey, isSetting, mcpServer } from './settings.ts';
+import { SECOND_LOOK, isBrake, isLocalOnlyKey, isSetting, mcpServer } from './settings.ts';
 import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } from './signed-items.ts';
 import { refusedWhom } from './untold.ts';
 
@@ -75,8 +75,8 @@ export function settingItem(v: Json): SettingItem {
   if (known === undefined || typeof key !== 'string' || !ITEM_KEY.test(key) || value === undefined)
     return wrong('this is no item');
   checkValue(known, key, value);
-  // Off is how a space begins, so no row has to go on saying it.
-  return { kind: known, key, value: isLocalOnlyKey(key) && value === false ? null : value };
+  // Off is how each of these begins, so no row has to go on saying it.
+  return { kind: known, key, value: isBrake(key) && value === false ? null : value };
 }
 
 /**
@@ -124,6 +124,10 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
     }
     if (isLocalOnlyKey(key)) {
       if (value !== null && typeof value !== 'boolean') wrong('"This Mac only" is on or off');
+      return;
+    }
+    if (key === SECOND_LOOK) {
+      if (value !== null && typeof value !== 'boolean') wrong('the second look is on or off');
       return;
     }
     if (isAccessKey(key) || SEND_KEY.test(key)) return checkAccess(key, value);

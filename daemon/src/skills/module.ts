@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { registerTodayPart } from '../attention/today-parts.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/module.ts';
+import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { DaemonModule } from '../host.ts';
 import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.ts';
 import { putSkillSetting } from '../policy/skill-items.ts';
@@ -26,6 +27,7 @@ import { type News, hintText, lacksLine, newsOf, ownWords, sessionOf, touchedSin
 import { type Listed, readIndex } from './index-text.ts';
 import { type Sceptic, sceptic } from './learn/challenge.ts';
 import { Learning } from './learn/learning.ts';
+import { learntOf } from './learn/history.ts';
 import { LEARN_GATE } from './learn/loop.ts';
 import { Library } from './library.ts';
 import { SkillProposals } from './proposing.ts';
@@ -158,7 +160,19 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
             ) !== null,
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
-        skillAdminTool({ library: made, proposals: proposing, learning }),
+        skillAdminTool({
+          ...{ library: made, proposals: proposing, learning },
+          learned: ({ bot, space }) =>
+            store()
+              .readTx((r) => learntOf(r, h.port('homeRepo'), bot, [space]))
+              // Where it is from can be a word of somebody else, and the owner reads that in the app.
+              .map(({ at, title, what, way }) => ({
+                title,
+                what,
+                way,
+                on: dayOf(at, h.store.readTx(ownerZone)).name,
+              })),
+        }),
       ];
       h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
       registerBuilder('skill');

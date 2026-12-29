@@ -312,7 +312,7 @@ export function requireZone(tz: string): void {
 const WORK = ['prompt', 'script', 'job', 'task'] as const;
 
 /** Registered sources that bring what strangers write. It stands here, as a signed file is judged where none is registered. */
-const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github']);
+const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github', 'linear', 'sentry']);
 /** Its runs have no tools. A group can fold several firings into one run, so one member is enough. */
 export const runsWithoutTools = (t: Trigger): boolean =>
   t.kind === 'group'
@@ -343,9 +343,9 @@ export function readAutomation(v: unknown): Automation {
   checkTrigger(a.trigger, 'trigger');
   if (runsWithoutTools(a.trigger)) {
     // Until a dedicated reader can prove which firing it serves, even a tool named github is outside.
-    if (a.tools.length > 0) refuse('GitHub notices cannot use tools', 'tools');
+    if (a.tools.length > 0) refuse('Issue and check notices cannot use tools', 'tools');
     if (a.prompt === undefined || a.gate !== undefined || a.brief === true)
-      refuse('GitHub notices need a prompt alone, without another check or task', 'automation');
+      refuse('Issue and check notices need a prompt alone, without another check or task', 'automation');
   }
   if (a.gate !== undefined) {
     if (a.prompt === undefined) refuse('only a prompt has a check before it', 'gate');

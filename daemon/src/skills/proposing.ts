@@ -9,6 +9,7 @@ import { shownIn, spacesOfSkillText } from '../bots/skill-front.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { switchSkillOff } from '../policy/skill-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -38,6 +39,7 @@ import { draftOfSkill, filesAt } from './vouch.ts';
 /** So many of one bot wait for the owner at once (rule 19). */
 export const MAX_OPEN = 10;
 const MOST_IN_LINE = 200;
+const MOST_OF_FROM = 200;
 
 /** Who asks, and in which chat. */
 export interface Asking {
@@ -245,7 +247,9 @@ export class SkillProposals {
       });
     const { sources } = this.#o.labels().read(by.threadId);
     const from = labels.untrusted ? sources.map((s) => ({ ...s })) : [];
-    const pasted = labels.untrusted ? wordsOf(sources) : [];
+    const named =
+      ask.from === undefined ? [] : [`It names as its source: ${outsideName(ask.from, MOST_OF_FROM)}`];
+    const pasted = labels.untrusted ? [...wordsOf(sources), ...named] : named;
     const works = this.#o.roster().find(t, by.bot)?.rights.spaces ?? [];
     const elsewhere = works.filter(
       (s) => s !== by.space && (plan.skill.spaces.length === 0 || plan.skill.spaces.includes(s)),
@@ -275,6 +279,7 @@ export class SkillProposals {
         ...(ask.evidence === undefined ? {} : { evidence: [...ask.evidence] }),
         ...(elsewhere.length === 0 ? {} : { alsoReadIn: elsewhere }),
         ...(from.length === 0 ? {} : { from }),
+        ...(ask.from === undefined ? {} : { learntFrom: outsideName(ask.from, MOST_OF_FROM) }),
       },
     };
   }

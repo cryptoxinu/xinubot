@@ -136,9 +136,7 @@ function targetPill(a: RuleAct, field: string, h: RuleHouse): RuleSpan {
   const { ability, value } = a;
   const isOpen = (p: HousePart): boolean =>
     ability !== undefined && value !== undefined && can(p, ability, value) && !isGuarded(p, ability, value);
-  const parts = h.parts
-    .filter((p) => isOpen(p) && p.untried !== true)
-    .map((p) => ({ text: p.name, value: { part: p.id, group: null } }));
+  const parts = h.parts.filter(isOpen).map((p) => ({ text: p.name, value: { part: p.id, group: null } }));
   const text = a.part === undefined ? groupName(h, a.group ?? '') : nameOf(h, a.part);
   const own = a.part === undefined ? { group: a.group ?? '' } : { part: a.part };
   return withChoices(text, field, own, [

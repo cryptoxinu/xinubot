@@ -89,13 +89,16 @@ test('spec-conformance: scripts and digests', () => {
 const SHIPPED = join(import.meta.dirname, '../../../recipes/skills');
 const names = readdirSync(SHIPPED).sort();
 
-test('builtin-text: twenty skills that parse, fit their limits, and hold no account and no script', () => {
+test('builtin-text: twenty-seven skills that parse, fit their limits, and hold no account and no script', () => {
   assert.deepEqual(names, [
-    ...['adding-a-connector', 'automation-authoring', 'checked-research', 'contract-duties'],
-    ...['decision-help', 'designing-a-bot', 'follow-up', 'inbox-clean-up'],
-    ...['learn-a-subject', 'learn-loop', 'long-running-tasks', 'meeting-preparation'],
+    ...['adding-a-connector', 'automation-authoring', 'checked-research', 'compare-and-buy'],
+    ...['contract-duties', 'data-sellers', 'decision-help', 'designing-a-bot'],
+    ...['follow-up', 'inbox-clean-up', 'learn-a-subject', 'learn-from-a-page'],
+    ...['learn-loop'],
+    ...['long-running-tasks', 'meeting-preparation', 'morning-card', 'notes-to-actions'],
     ...['page-wont-open', 'receipts-into-a-list', 'show-it-well', 'sign-in-and-secrets'],
-    ...['skill-authoring', 'subscriptions-and-prices', 'week-review', 'writing-for-the-owner'],
+    ...['skill-authoring', 'subscriptions-and-prices', 'trip-planning'],
+    ...['use-and-health', 'week-review', 'writing-for-the-owner'],
   ]);
   let lines = '';
   for (const name of names) {

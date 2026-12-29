@@ -19,7 +19,7 @@ export interface Parts {
   newId: ReturnType<typeof idMaker>;
   home: () => HomeRepo;
   /** The files as they lie on the disk. */
-  files: AutomationFiles;
+  files: Pick<AutomationFiles, 'read'>;
   roster: () => Pick<Roster, 'find' | 'list'>;
   mandates: () => Mandates;
   blobs: () => BlobStore;

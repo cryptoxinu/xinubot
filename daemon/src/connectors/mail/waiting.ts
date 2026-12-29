@@ -91,7 +91,7 @@ export class WaitingMail {
   }
 
   #accountsFor(r: Reader, space: string, given: unknown): Account[] {
-    if (given === undefined) return this.#p.mail.accounts(space);
+    if (given === undefined) return this.#p.mail.ownersAccounts(space);
     const a = typeof given === 'string' ? mailBehind(r, given) : null;
     if (a === null || a.space !== space)
       throw new XinuError('invalid_argument', 'this space has no such mail account', {

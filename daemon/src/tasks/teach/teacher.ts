@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
-import { ASKING, METHOD, STANDING, STARTS_DO, TALK, TASTE } from '../route/cues.ts';
+import { TALK } from '../route/cues.ts';
 import {
   ADDRESS,
   addressedTo,
@@ -655,26 +655,7 @@ function meantIn(
     as === undefined ||
     (x.home === HOME_OF[as].home && x.act === HOME_OF[as].act) ||
     (x.act !== undefined && x.act === HOME_OF[as].act);
-  // The tool supplies no words of its own. A request for this answer or a single
-  // errand can be mistaken for a standing instruction in any conversation.
-  const clarify = (x: Placed): Placed => {
-    if (x.sure || x.act !== undefined) return x;
-    const words = bare(s.words.slice(x.start, x.end));
-    if (
-      STANDING.test(words) ||
-      ASKING.test(words) ||
-      METHOD.test(words) ||
-      /\b(?:any ?more|no longer|when i|whenever)\b/u.test(words)
-    )
-      return x;
-    const once =
-      /\b(?:the|this|that) (?:answer|reply|response)\b/u.test(words) ||
-      (x.home === 'task' &&
-        ours.length === 0 &&
-        (STARTS_DO.test(words) || mayTakeBack(words) || /^call\b/u.test(words))) ||
-      (x.home === 'bot_rule' && TASTE.test(words) && !/\b(?:you|your)\b/u.test(words));
-    return once ? { ...x, asks: true } : x;
-  };
+  // One reading of the owner's words. Only uncertainty about their scope warrants a question.
   const read = (x: Placed): Placed => {
     if (x.sure) return x;
     if (as === undefined) {
@@ -697,7 +678,7 @@ function meantIn(
       ...(of === undefined ? {} : { task: of }),
     };
   };
-  if (ours.length > 0) return ours.map(read).map(clarify);
+  if (ours.length > 0) return ours.map(read);
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
   // "Change Rental car:" says which task is meant, and is no word of its rule. An undo may be found by that name.
@@ -709,14 +690,17 @@ function meantIn(
   if (first === undefined || last === undefined) return [];
   if (all.some((x) => x.start > first.start && x.end < last.end && !free.includes(x)))
     throw new XinuError('invalid_argument', 'say in "sentence" which sentence of that message teaches');
-  return [
-    clarify(
-      read({
-        ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
-        ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
-      }),
-    ),
-  ];
+  const found = read({
+    ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
+    ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
+  });
+  // Without a teaching statement or a named task, a bare call could turn an ordinary
+  // errand into a recurring one. A lone preference may also be about this answer.
+  const unclear =
+    found.act === undefined &&
+    found.task === undefined &&
+    (as === undefined || (free.length === 1 && found.home === 'bot_rule'));
+  return [unclear ? { ...found, asks: true } : found];
 }
 
 /** What stands in the vault already is of the vault, however little the words around it say of that. */

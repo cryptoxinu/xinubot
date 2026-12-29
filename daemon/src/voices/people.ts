@@ -55,7 +55,8 @@ export const peopleImporter = (o: PeopleImportParts): Importer => ({
           "SELECT id, kind, label FROM accounts WHERE space = ? AND state = 'ok' AND paused = 0 ORDER BY id",
         )
         .all([space])
-        .map((a): Account => ({ id: String(a['id']), kind: String(a['kind']), label: String(a['label']) })),
+        .map((a): Account => ({ id: String(a['id']), kind: String(a['kind']), label: String(a['label']) }))
+        .filter((a) => peopleSource(a.kind)?.isOwners?.(r, a) ?? true),
     );
     const since = o.clock.now() - YEAR;
     const met: Met[] = [];

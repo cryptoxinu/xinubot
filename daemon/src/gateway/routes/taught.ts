@@ -10,6 +10,7 @@ import type {
   TaskUndoRequest,
 } from '@xinu/proto';
 import type { CommitInfo, HomeRepo } from '../../bots/home-repo.ts';
+import { learntOf } from '../../skills/learn/history.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -70,7 +71,8 @@ export function mountTaught(o: TaughtRoutes): void {
   mount<RouteInput, TaskList>('GET /tasks/{bot}', {
     handle(t, { params }) {
       const bot = params['bot'] ?? '';
-      return ok(listOf(t, o.home(), bot, spaces(t, bot)));
+      const works = spaces(t, bot);
+      return ok({ ...listOf(t, o.home(), bot, works), learnt: learntOf(t, o.home(), bot, works) });
     },
   });
   mount<RouteInput, TaskNote>('GET /tasks/{bot}/{name}', {

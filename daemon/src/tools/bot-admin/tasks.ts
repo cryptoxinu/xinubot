@@ -1,6 +1,6 @@
 import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { draftOfSkill } from '../../skills/vouch.ts';
-import { available } from '../../tasks/pick/available.ts';
+import { available, pathOfTask } from '../../tasks/pick/available.ts';
 import type { Home, HomeFile } from '../../bots/home-repo.ts';
 import { textOf as textOfBlob } from '../../bots/import/registry.ts';
 import type { ProposalDraft } from '../../bots/proposals.ts';
@@ -40,11 +40,14 @@ type Here = Pick<ToolContext, 'bot' | 'space' | 'threadId' | 'runId'>;
 /** One task of a bot as a file. A task of the other space is not there for this chat. */
 export function taskFileFrom(
   r: Reader,
-  o: { repo: Home; redactor: Pick<Redactor, 'redactJson'>; at: number },
+  o: { repo: Home; redactor: Pick<Redactor, 'redactJson'>; at: number; mayHear: (path: string) => boolean },
   { bot, task, space }: { bot: string; task: string; space: string },
 ): ReturnType<typeof taskFileOf> {
   const view = available(r, o.repo);
-  const json = spaceOf(view, bot, task) === space ? taskAt(view, bot, task) : null;
+  const json =
+    spaceOf(view, bot, task) === space && o.mayHear(pathOfTask(view, bot, task))
+      ? taskAt(view, bot, task)
+      : null;
   if (json === null) throw new XinuError('not_found', 'there is no such task here', { field: 'task' });
   return taskFileOf(r, json, { redactor: o.redactor, space, at: o.at });
 }
