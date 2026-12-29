@@ -113,8 +113,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     async let _: Void = assembly.builds.judge()
     async let _: Void = {
       for await _ in center.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
-        model.helper?.mac.woke()
-        await model.look()
+        await model.woke()
       }
     }()
     await model.run()

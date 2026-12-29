@@ -16,8 +16,8 @@ public actor HelperHouse {
     case network(NetworkSeen)
   }
 
-  /// Of a line of the program. As a text inside of a message it can become twice as long, and a message has 4 MB.
-  static let longest = LineChannel.maxLine / 2 - 1024
+  /// Bytes in one line of the program, as `NodeHouseLine` has it. One that says more loses its line, and is started anew.
+  static let longest = 1024 * 1024
 
   /// The two ends of the way to the program that starts next. It has no name, so nobody else finds or joins it.
   private final class Passage: Sendable {

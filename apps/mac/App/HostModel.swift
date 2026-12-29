@@ -112,6 +112,12 @@ final class HostModel {
     if setup != steps { setup = steps }
   }
 
+  /// What was open to another Mac may have died while this one slept.
+  func woke() async {
+    helper?.mac.woke()
+    await look()
+  }
+
   /// Looks at the Mac again and shows what it found.
   func look() async {
     await core.monitor.check()

@@ -10,8 +10,10 @@ struct HouseWork: HelperWork {
   /// The switch at this Mac.
   let isOn: @Sendable () -> Bool
 
-  static let operations: [HelperMethod] = [
-    .nodeHouseMark, .nodeHouseStart, .nodeHouseStop, .nodeHouseSay,
+  /// By the names under which that bot looks for them (`OPERATIONS` in `daemon/src/nodes/registry.ts`).
+  static let operations: [String: HelperMethod] = [
+    "house_mark": .nodeHouseMark, "house_start": .nodeHouseStart, "house_stop": .nodeHouseStop,
+    "house_say": .nodeHouseSay,
   ]
 
   func began(_ line: HelperLine) async {
@@ -38,11 +40,11 @@ struct HouseWork: HelperWork {
   private func done(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     if method == .nodeCapabilities {
       let house = NodeNamespace(
-        name: "house", operations: Self.operations.map(\.rawValue), switchOn: isOn(),
+        name: "house", operations: Self.operations.keys.sorted(), switchOn: isOn(),
         permission: .notNeeded)
       return try jsonValue(NodeCapabilities(namespaces: [house]))
     }
-    guard Self.operations.contains(method) else {
+    guard Self.operations.values.contains(method) else {
       throw HelperFailure(.unsupported, "this Mac does not offer that")
     }
     guard isOn() else { throw HelperFailure(.policyBlocked, "it is turned off at that Mac") }

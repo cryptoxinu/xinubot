@@ -59,13 +59,16 @@ private final class Kept: Sendable {
     let can = try fromJSON(
       NodeCapabilities.self, try await work.answer(.nodeCapabilities, .object([:])).get())
     #expect(can.namespaces.map(\.name) == ["house"] && can.namespaces[0].switchOn)
-    #expect(can.namespaces[0].operations == HouseWork.operations.map(\.rawValue))
+    // The very words that the daemon looks for. With one of them missing this Mac counts as one that cannot help.
+    let words = ["house_mark", "house_say", "house_start", "house_stop"]
+    #expect(can.namespaces[0].operations == words)
     let seen = try fromJSON(
       NetworkSeen.self, try await work.answer(.nodeHouseMark, .object([:])).get())
-    #expect(seen.mark != nil && seen == (await work.network()))
+    #expect(seen.mark != nil)
+    #expect(await work.network() == seen)
     // Its files, its health, its secrets, its screen: whatever that bot asks for.
     for method in HelperMethod.allCases
-    where method != .nodeCapabilities && !HouseWork.operations.contains(method) {
+    where method != .nodeCapabilities && !HouseWork.operations.values.contains(method) {
       let answer = await work.answer(method, .object([:]))
       #expect(answer == .failure(.init(.unsupported, "this Mac does not offer that")), "\(method)")
     }
