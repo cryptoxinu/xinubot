@@ -40,8 +40,9 @@ export const realNetwork: NetworkParts = {
   own: ownNetworks,
   home: homeAddresses,
 };
-/** The clients that no list of hosts holds back. */
-const reachesAll = (client: Asker['client']): boolean => client === 'chrome' || client === 'machine';
+const ofMachine = (client: Asker['client']): boolean => client === 'machine' || client === 'machine_shell';
+/** The clients that no list of hosts holds back, and a job whose list a bot has helped to write. */
+const reachesAll = (client: Asker['client']): boolean => client === 'chrome' || ofMachine(client);
 /** A provider gives a home another address now and then. */
 const HOME_KEPT_MS = 10 * 60_000;
 /** Whoever has not said it by then does not know it. */
@@ -224,7 +225,7 @@ export class Dialer implements GuardedDialer {
     if (named !== null) return refuse(named);
     if (isIP(host) !== 0) return [host];
     const ask = (): Promise<string[]> => this.#net.resolve(host);
-    const asked = client === 'machine' ? this.#machineNames.run(signal, ask) : ask();
+    const asked = ofMachine(client) ? this.#machineNames.run(signal, ask) : ask();
     const found = await until(signal, asked).catch((e: unknown) => {
       if (e instanceof XinuError && e.code === 'paused') return refuse('paused', e);
       if (signal.aborted) return refuse('timeout', late());

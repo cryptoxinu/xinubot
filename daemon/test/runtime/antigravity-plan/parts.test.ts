@@ -111,12 +111,12 @@ async function door(t: TestContext, use: UseTool) {
     });
   const call = (method: string, params: JsonObject = {}, headers?: Record<string, string>) =>
     ask(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), headers);
-  return { ask, call, next: () => d.beginTurn() };
+  return { ask, call, next: () => d.beginTurn(), end: () => d.endTurn() };
 }
 
 test('antigravity.lock: the door to our tools opens for the secret of its start alone', async (t) => {
   const used: string[] = [];
-  const { ask, call, next } = await door(t, (name) => {
+  const { ask, call, next, end } = await door(t, (name) => {
     used.push(name);
     return Promise.resolve(said('it is tidy'));
   });
@@ -130,9 +130,19 @@ test('antigravity.lock: the door to our tools opens for the secret of its start 
   assert.match((await call('resources/list'))?.text ?? '', /nothing but tools/);
   assert.match((await call('tools/call', desk))?.text ?? '', /it is tidy/);
   assert.match((await call('tools/call', { name: 'desk', arguments: 'all' }))?.text ?? '', /-32602/);
-  next();
+  // Same request within a turn, different arguments under the same id, then no active turn.
+  assert.match((await call('tools/call', desk))?.text ?? '', /it is tidy/);
+  assert.match(
+    (await call('tools/call', { name: 'desk', arguments: { other: true } }))?.text ?? '',
+    /-32600/,
+  );
+  end();
   assert.match((await call('tools/call', desk))?.text ?? '', /-32600/);
   assert.deepEqual(used, ['desk']);
+  // The program may number its calls from one again on the next turn.
+  next();
+  assert.match((await call('tools/call', desk))?.text ?? '', /it is tidy/);
+  assert.deepEqual(used, ['desk', 'desk']);
 });
 
 test('antigravity.lock: a call of a turn that is over gets no answer, so the model is not asked again', async (t) => {

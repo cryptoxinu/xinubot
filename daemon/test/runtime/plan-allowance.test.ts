@@ -512,6 +512,21 @@ test('allowance.health: a health label before or during startup keeps the prompt
   assert.equal(sent(d), 0);
 });
 
+test('allowance.notice_queued: a queued run keeps its place ahead of Today', async (t) => {
+  const { d, account } = await withPlan(t);
+  await allow(d, account, 6);
+  const threadId = await d.thread();
+  d.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,spent_micro,generation,created_at)
+      VALUES ('waiting','waiting',?,'primary','personal','automation','ask',0,'queued','','runtime',0,0,0,?)`,
+    ).run([threadId, d.host.clock.now()]);
+  });
+  assert.equal(await askToday(d, threadId), null);
+  assert.equal(d.probe.sessions.length, 0);
+  assert.equal(d.rows('SELECT id FROM runs WHERE thread_id=?', threadId).length, 1);
+});
+
 test('allowance.today: signed, tool-free and limited to a fifth, with no effect on foreign work', async (t) => {
   const { d, account } = await withPlan(t);
   const threadId = await d.thread();
@@ -583,11 +598,11 @@ test('allowance.notice_next: a refusal before send leaves the next ordinary mode
     chain: [main, second],
   })) satisfies typeof resolve);
   const lane = planLanes.get('claude');
-  assert.ok(lane?.notice);
+  assert.ok(typeof lane?.notice === 'function');
   let tried = false;
-  t.mock.method(lane, 'notice', async () => {
+  t.mock.method(lane, 'notice', () => {
     tried = true;
-    return null;
+    return Promise.resolve(null);
   });
   assert.equal(await askToday(d, await d.thread()), undefined);
   assert.ok(tried);
@@ -595,7 +610,7 @@ test('allowance.notice_next: a refusal before send leaves the next ordinary mode
 });
 test('allowance.notice_error: an assistant limit holds the plan even without a result', async (t) => {
   const { d, account } = await withPlan(t, {}, [
-    async () => [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+    () => Promise.resolve([{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }]),
   ]);
   await allow(d, account, 20);
   assert.equal(await askToday(d, await d.thread()), null);
@@ -605,7 +620,10 @@ test('allowance.notice_error: an assistant limit holds the plan even without a r
 test('allowance.notice_seconds: the breaker reads a vendor reset in seconds', async (t) => {
   let reset = 0;
   const { d, account } = await withPlan(t, {}, [
-    async () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: reset } }],
+    () =>
+      Promise.resolve([
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: reset } },
+      ]),
   ]);
   reset = Math.floor((d.host.clock.now() + HOUR) / 1000);
   await allow(d, account, 20);
@@ -614,7 +632,7 @@ test('allowance.notice_seconds: the breaker reads a vendor reset in seconds', as
 });
 test('allowance.notice_paid: a billing error ends the grant', async (t) => {
   const { d, account } = await withPlan(t, {}, [
-    async () => [{ type: 'assistant', message: { content: [] }, error: 'billing_error' }],
+    () => Promise.resolve([{ type: 'assistant', message: { content: [] }, error: 'billing_error' }]),
   ]);
   await allow(d, account, 20);
   assert.equal(await askToday(d, await d.thread()), null);

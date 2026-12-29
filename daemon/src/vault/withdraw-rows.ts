@@ -124,6 +124,7 @@ export class Rows {
     rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
     this.#jobs();
+    this.#desk();
     this.#documents();
     this.#found();
     this.#made();
@@ -347,6 +348,23 @@ export class Rows {
     }
   }
 
+  /** What ran in the bot's own Mac, and what its projects are called. */
+  #desk(): void {
+    for (const [table, columns, time] of DESK_TEXTS)
+      for (const x of this.#rows(
+        `SELECT id, thread_id, ${time} AS at, ${columns.join(', ')} FROM ${table} WHERE thread_id ${inThreads}`,
+      )) {
+        const swaps = this.#reach.at(String(x['thread_id']), Number(x['at'] ?? Infinity));
+        for (const column of columns) {
+          const was = x[column];
+          const next = typeof was === 'string' ? swapped(was, swaps) : was;
+          if (next !== was)
+            this.#t
+              .prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`)
+              .run([String(next), String(x['id'])]);
+        }
+      }
+  }
   /** The documents that a bot composed: their names, and what stands in each version. A file that was built stays. */
   #documents(): void {
     for (const d of this.#rows(`SELECT id, thread_id, title FROM documents WHERE thread_id ${inThreads}`)) {
@@ -439,6 +457,10 @@ const OWN_STAY = { chips: true, owner: null } as const;
 const THREAD = '(SELECT v.thread_id FROM views v WHERE v.id = view_id)';
 const OF_VIEW = `view_id IN (SELECT id FROM views WHERE thread_id ${inThreads})`;
 const NEWEST = '(SELECT max(r.created_at) FROM view_revs r WHERE r.view_id = views.id)';
+const DESK_TEXTS = [
+  ['desk_projects', ['name', 'repository', 'hosts'], 'created_at'],
+  ['desk_jobs', ['command', 'left_over'], 'ended_at'],
+] as const;
 const VIEW_TEXTS = [
   ['views', 'title', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],
   ['views', 'name', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],

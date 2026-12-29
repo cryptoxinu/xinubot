@@ -145,7 +145,7 @@ test('antigravity.whole: Forget with the switch off removes the login, its model
   });
   const source = signInSource({ store: () => d.store, helper: () => assert.fail('no vendor call') });
   const descriptor = await source.get(account);
-  assert.ok(descriptor?.forget);
+  assert.ok(typeof descriptor?.forget === 'function');
   await descriptor.forget(account);
   assert.ok(!existsSync(folder));
   assert.equal(

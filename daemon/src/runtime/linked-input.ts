@@ -28,4 +28,13 @@ const parts = new Registry<'linked', LinkedInput>('input of linked runs');
 export function registerLinkedInput(l: LinkedInput): void {
   parts.add('linked', l);
 }
+/** What one kind of news says to a model, for a part that is no bot. Null: there is nothing to say of it any more. */
+export type NewsWords = (r: Reader, input: StoredInput) => Part[] | null;
+const news = new Registry<StoredInput['kind'], NewsWords>('news of a kind');
+
+/** In `wire` only. */
+export function registerNews(kind: StoredInput['kind'], words: NewsWords): void {
+  news.add(kind, words);
+}
+export const newsWords = (kind: StoredInput['kind']): NewsWords | undefined => news.get(kind);
 export const linkedInput = (): LinkedInput | undefined => parts.get('linked');
