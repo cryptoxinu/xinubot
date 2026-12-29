@@ -450,7 +450,9 @@ extension WorkSays {
       "\(lab.place.folder(otherProject))/in/private", "\(lab.place.signIn("codex"))/auth.json",
     ]
     for path in secrets { try Data("private".utf8).write(to: URL(filePath: path)) }
-    let home = NSHomeDirectory()
+    let outside = try Scratch()
+    defer { withExtendedLifetime(outside) {} }
+    let home = try realPath(outside.url)
     let tries = [
       "cat '\(secrets[0])'", "cat '\(secrets[1])'", "ls '\(home)'",
       "ls '\(lab.place.root)/projects'", "ln '\(secrets[0])' mine", "touch /private/tmp/xinu-x",
@@ -593,7 +595,11 @@ extension WorkSays {
 }
 
 /// Runs alone and as root, on a machine that is thrown away after it: it makes the account.
-@Suite("helper.own_account", .enabled(if: getuid() == 0), .serialized) struct WorkAccountTests {
+@Suite(
+  "helper.own_account",
+  .enabled(if: getuid() == 0, "needs root on a disposable machine; runs on GitHub's Mac"),
+  .serialized)
+struct WorkAccountTests {
   @Test("the account is hidden, in no group of people, and its home is closed")
   func isMade() async throws {
     let made = try #require(WorkAccount.made())

@@ -170,6 +170,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     dfl_: ofThread('SELECT thread_id FROM doc_files WHERE id = ?'),
     dce_: ofThread('SELECT thread_id FROM doc_edits WHERE id = ?'),
     fjb_: ofThread('SELECT thread_id FROM file_jobs WHERE id = ?'),
+    dpr_: ofThread('SELECT thread_id FROM desk_projects WHERE id = ?'),
+    djb_: ofThread('SELECT thread_id FROM desk_jobs WHERE id = ?'),
     pic_: belongs('SELECT thread_id, run_id FROM picture_refs WHERE id = ?', {
       ...{ thread_id: 'threadId', run_id: 'runId' },
     }),
