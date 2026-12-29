@@ -100,33 +100,69 @@ export function audienceOfRun(r: Reader, runId: string): Audience {
   return audienceOf(rows.flatMap((x) => [x['owner'], ...listed(x['asked'])]));
 }
 
-/** For whom an automation looks at something, without a run. */
-export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }): Audience {
+/** Whose the talks of an automation are. Undefined: it has no row. */
+function ownersOf(r: Reader, a: { bot: string; slug: string }): unknown[] | undefined {
   const row = r
     .prepare(`SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`)
     .get([a.bot, a.slug]);
-  return row === undefined ? 'nobody' : audienceOf(listed(row['owners']));
+  return row === undefined ? undefined : listed(row['owners']);
+}
+/** For whom an automation looks at something, without a run. */
+export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }): Audience {
+  const owners = ownersOf(r, a);
+  return owners === undefined ? 'nobody' : audienceOf(owners);
+}
+/** Whether this device may be told of an automation. One without a row is of no private talk, and is not left out unsaid. */
+export const showsAutomation = (r: Reader, a: { bot: string; slug: string }, deviceId: string): boolean =>
+  (ownersOf(r, a) ?? []).every((owner) => owner === null || owner === deviceId);
+
+const talkOwner = (id: string, talk: string): string =>
+  `CASE WHEN ${id} IS NOT NULL AND ${talk}.id IS NULL THEN 0 ELSE ${talk}.private_to END`;
+/** For whom a system is: by the talk that made it, and by that of its version in force. */
+const systemOwners = `SELECT json_array(${talkOwner('s.thread_id', 'made')}, ${talkOwner('v.thread_id', 'changed')}) AS owners
+  FROM systems s LEFT JOIN system_versions v ON v.bot = s.bot AND v.slug = s.slug AND v.digest = s.digest
+  LEFT JOIN threads made ON made.id = s.thread_id LEFT JOIN threads changed ON changed.id = v.thread_id
+  WHERE s.bot = ? AND s.slug = ?`;
+/** The history of its files outlives a system, so it is written down for whom it has been. */
+export function keepSystemAudience(t: Tx, { bot, slug }: { bot: string; slug: string }, now: number): void {
+  const owners = t.prepare(systemOwners).get([bot, slug])?.['owners'];
+  if (owners === undefined) return;
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = (SELECT json_group_array(value) FROM (
+       SELECT value FROM json_each(meta.value) UNION SELECT value FROM json_each(excluded.value)))`,
+  ).run([`system_audience:${bot}/${slug}`, String(owners), now]);
 }
 
-const FILE = /^bots\/([^/]+)\/automations\/([^/]+)(?:\/|$)/;
-/**
- * Whether this device may read what `home/` holds of an automation. `before`: also as it was, for one that is shared now
- * can have been private, and one that was removed stays with whom it was for. Any other file is no automation's.
- */
-export function showsFileOf(r: Reader, path: string, deviceId: string, { before = false } = {}): boolean {
-  const [, bot, slug] = FILE.exec(path) ?? [];
-  if (bot === undefined || slug === undefined) return true;
-  const now = r
-    .prepare(`SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`)
-    .get([bot, slug]);
-  const kept = r.prepare('SELECT value FROM meta WHERE key = ?').get([`automation_audience:${bot}/${slug}`]);
+const FILE = /^bots\/([^/]+)\/(automations|systems)\/([^/]+)(?:\/|$)/;
+const OWNERS: Readonly<Record<string, { now: string; kept: string }>> = {
+  automations: {
+    now: `SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`,
+    kept: 'automation_audience',
+  },
+  systems: { now: systemOwners, kept: 'system_audience' },
+};
+/** The owners of what a file belongs to, as it is now and, where it is gone or `before`, as it was. */
+function ownersOfFile(r: Reader, path: string, before: boolean): unknown[] {
+  const [, bot, kind = '', slug] = FILE.exec(path) ?? [];
+  const of = OWNERS[kind];
+  if (bot === undefined || slug === undefined || of === undefined) return [];
+  const now = r.prepare(of.now).get([bot, slug]);
+  const kept = r.prepare('SELECT value FROM meta WHERE key = ?').get([`${of.kept}:${bot}/${slug}`]);
   return [
     ...(now === undefined ? [] : [now['owners']]),
     ...(before || now === undefined ? [kept?.['value']] : []),
-  ]
-    .flatMap((x) => (x === undefined ? [] : listed(x)))
-    .every((owner) => owner === null || owner === deviceId);
+  ].flatMap((x) => (x === undefined ? [] : listed(x)));
 }
+/**
+ * Whether this device may read what `home/` holds of an automation or a system. `before`: also as it was, for one that is
+ * shared now can have been private, and one that was removed stays with whom it was for. Any other file is neither's.
+ */
+export const showsFileOf = (r: Reader, path: string, deviceId: string, { before = false } = {}): boolean =>
+  ownersOfFile(r, path, before).every((owner) => owner === null || owner === deviceId);
+/** Whether whoever reads along there may hear of this file of `home/`, by the automation or the system that it belongs to. */
+export const mayHearFile = (r: Reader, there: Audience, path: string): boolean =>
+  mayHear(there, audienceOf(ownersOfFile(r, path, false)));
 
 /** For whom these talks are together. Null is none; one that is gone is nobody's. */
 export function audienceOfThreads(r: Reader, ids: readonly (string | null)[]): Audience {
@@ -145,6 +181,16 @@ export const isSameAudience = (x: Audience, y: Audience): boolean =>
 /** Whether whoever reads along there may hear of something that is for `of`. */
 export const mayHear = (there: Audience, of: Audience): boolean =>
   of === 'space' || isSameAudience(there, of);
+
+/** The reason of what ends with a device, as a hold of an automation has it too. */
+export const DEVICE_GONE = 'device_removed';
+/** Whether this is for a device alone that is no longer one of the owner's. One that was never there is no removed one. */
+export const isOfRemoved = (r: Reader, its: Audience): boolean =>
+  typeof its === 'object' &&
+  r.prepare("SELECT 1 AS n FROM devices WHERE id = ? AND state <> 'enrolled'").get([its.device]) !==
+    undefined;
+/** Whether a run works for such a device: nobody could read what it says, answer it or stop it. */
+export const isLeftRun = (r: Reader, runId: string): boolean => isOfRemoved(r, audienceOfRun(r, runId));
 
 /** Only a current run carries current labels. Only shared work may use a name. */
 export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'

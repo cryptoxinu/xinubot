@@ -10,7 +10,16 @@ import { savedAs } from '../../media/saved.ts';
 import { type Value, favouriteIn, shownText } from '../../model.ts';
 import { PLACES } from '../../nears.ts';
 import { stepped } from '../../volume.ts';
-import { NOTHING_LINED_UP, NO_STATION, listed, noneSaved, notTurnedDown, severalSaved } from '../../words.ts';
+import {
+  NOTHING_LINED_UP,
+  NO_STATION,
+  cameOffMute,
+  keepsVolume,
+  listed,
+  noneSaved,
+  notTurnedDown,
+  severalSaved,
+} from '../../words.ts';
 import {
   type AskPlayer,
   type Group,
@@ -73,6 +82,8 @@ export interface Sought {
 export interface Allowed {
   name: string;
   most: number;
+  /** The same for "louder" to one on mute, where that is less: it begins in silence, however loud it stands. */
+  onMute?: number;
 }
 export interface SonosWish {
   /** Shared only by rooms of one request. */
@@ -82,63 +93,82 @@ export interface SonosWish {
   /** Of this speaker and of each that plays along with it. */
   allowed: (ref: string) => Allowed;
   /** Limits can change while the write waits for a channel. */
-  withinLimits?: (volumes: ReadonlyMap<string, number>) => boolean;
+  withinLimits?: (volumes: ReadonlyMap<string, number>, isUnmuted: boolean) => boolean;
   requireGroup?: string | null;
+  /** The volume is set only while it still stands at this one. */
+  onlyAt?: number;
+  /** The owner ordered it: a speaker that plays along and stays loud or silent is named, and holds nothing back. */
+  isOrdered?: true;
+  /** A rule that the owner has set does it: one that is silent is named and holds nothing back, one that is loud does. */
+  isRule?: true;
 }
-/** `others`: more speakers than this one are something else now. `words`: why it could not be done. */
-export type SonosDone = Omit<Done, 'result'> & { result: Said | 'failed'; others?: true; words?: string };
+/** One that was turned down before anything began to sound. */
+export interface Lowered {
+  ref: string;
+  name: string;
+  from: number;
+  to: number;
+}
+/**
+ * `others`: more speakers than this one are something else now. `words`: why it could not be done, or what else came of
+ * it. `lowered`: what "Undo" has to turn up again. `isUnasked`: no request for the next title has gone out.
+ */
+export type SonosDone = Omit<Done, 'result'> & {
+  result: Said | 'failed';
+  others?: true;
+  words?: string;
+  lowered?: readonly Lowered[];
+  isUnasked?: true;
+};
 class CannotDo extends Error {}
+/** Somebody moved a room since the group was read, and nothing was asked of it. */
+class GroupChanged extends CannotDo {
+  constructor() {
+    super('The speaker group changed.');
+  }
+}
 class PartialStart extends Error {}
 class WriteRefused extends PlayerSaidNo {}
 
 /** A later refusal, even after a change of leader, cannot undo what the speakers already did. */
 interface Changes {
-  lower: Map<string, string>;
+  lower: Map<string, Lowered>;
   unsure: Map<string, string>;
   station?: 'selected' | 'uncertain';
+  /** The next title was asked for, whatever came of it. */
+  isSkipping?: true;
   /** The same of what went into the queue. */
   queue?: 'selected' | 'uncertain';
 }
-type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number> };
-type Skip = { said: Promise<Said>; changes: Changes };
+type Attempt = SonosWish & { changes: Changes; volumes: Map<string, number>; left: Left; note?: string };
+/** Of an order or a rule of the owner: those that play all the same, too loud or without a word on how loud they are. */
+interface Left {
+  loud: string[];
+  silent: string[];
+}
+type Skip = { said: Promise<Said>; changes: Changes; left: Left };
 /** A join affects the group being left as well as the one being checked for playback. */
-type CheckedGroup = { refs: string[]; affected: Membership[] };
+type CheckedGroup = { refs: string[]; affected: readonly Membership[] };
 const involved = (groups: readonly Membership[]): string[] => groups.flatMap((g) => [g.lead, ...g.refs]);
-
-type SkipResult = 'confirmed' | 'no_answer';
-/** A different leader claimed this queue while we were reading the speakers. */
-class AlreadySkipped extends Error {
-  readonly result: SkipResult;
-
-  constructor(result: SkipResult) {
-    super('Another room has already claimed this skip.');
-    this.result = result;
-  }
-}
-
-/** Only a rule can resume the same request in another daemon. */
-export class RuleSkips {
-  /** Carry an existing reservation over to every member of the checked group. */
-  readonly previous: (target: string, refs: readonly string[]) => SkipResult | undefined;
-  /** Undefined only for the caller that reserved every member before its first write. */
-  readonly claim: RuleSkips['previous'];
-  readonly confirm: (refs: readonly string[]) => void;
-
-  constructor(previous: RuleSkips['previous'], claim: RuleSkips['claim'], confirm: RuleSkips['confirm']) {
-    this.previous = previous;
-    this.claim = claim;
-    this.confirm = confirm;
-  }
-}
 
 function changed(c: Changes): boolean {
   return c.lower.size + c.unsure.size > 0 || c.station !== undefined || c.queue !== undefined;
 }
 
-/** Leave room in the 300 characters of an outcome for both what changed and what could not be confirmed. */
-function partialStart(w: Attempt, why?: string, loud: string[] = [], silent: string[] = []): string {
-  const { value, changes } = w;
-  const lower = [...changes.lower.values()];
+/** Leave room in the 300 characters of an outcome for each of its reasons: names give way to their number. */
+function fitted(lists: readonly string[][], message: (rooms: (names: string[]) => string) => string): string {
+  const all = message(listed);
+  if (all.length <= 300) return all;
+  const budget = (300 - message(() => '').length) / lists.filter((a) => a.length > 0).length;
+  return message((names) => {
+    const namesOnly = listed(names);
+    if (namesOnly.length <= budget) return namesOnly;
+    return names.length === 1 ? 'one speaker' : `${names.length} speakers`;
+  });
+}
+
+function partialStart({ value, changes }: Attempt, why?: string, { loud, silent }: Left = NONE_LEFT): string {
+  const lower = [...changes.lower.values()].map((l) => l.name);
   const unsure = [...changes.unsure.values()];
   const what = isJoin(value)
     ? 'the join'
@@ -147,7 +177,7 @@ function partialStart(w: Attempt, why?: string, loud: string[] = [], silent: str
       : value === 'radio'
         ? 'the radio'
         : 'playback';
-  const message = (rooms: (names: string[]) => string): string => {
+  return fitted([lower, unsure, loud, silent], (rooms) => {
     const lines = [`I couldn't confirm ${what}.`];
     if (why !== undefined) lines.push(why);
     if (changes.station === 'selected') lines.push('I selected the station.');
@@ -159,16 +189,26 @@ function partialStart(w: Attempt, why?: string, loud: string[] = [], silent: str
     if (loud.length > 0) lines.push(`${rooms(loud)} stayed too loud.`);
     if (silent.length > 0) lines.push(`I couldn't check ${rooms(silent)}.`);
     return lines.join(' ');
-  };
-  const all = message(listed);
-  if (all.length <= 300) return all;
-  const budget =
-    (300 - message(() => '').length) / [lower, unsure, loud, silent].filter((a) => a.length).length;
-  return message((names) => {
-    const namesOnly = listed(names);
-    if (namesOnly.length <= budget) return namesOnly;
-    return names.length === 1 ? 'one speaker' : `${names.length} speakers`;
   });
+}
+const NONE_LEFT: Left = { loud: [], silent: [] };
+
+/** What else came of an act that was done. Undefined: nothing did. */
+function alongside({ changes, left: { loud, silent } }: Attempt): string | undefined {
+  const byGoal = Map.groupBy(changes.lower.values(), (l) => l.to);
+  const lower = [...byGoal].map(([to, of]) => ({ to, names: of.map((l) => l.name) }));
+  const unsure = [...changes.unsure.values()];
+  const said = fitted([...lower.map((l) => l.names), unsure, loud, silent], (rooms) =>
+    [
+      ...lower.map(({ to, names }) => `${rooms(names)} turned down to ${to}.`),
+      ...(unsure.length > 0 ? [`I may have turned down ${rooms(unsure)} but couldn't check.`] : []),
+      ...(loud.length > 0 ? [`${rooms(loud)} did not get quieter.`] : []),
+      ...(silent.length > 0
+        ? [`I couldn't check how loud ${rooms(silent)} ${silent.length === 1 ? 'is' : 'are'}.`]
+        : []),
+    ].join(' '),
+  );
+  return said === '' ? undefined : said;
 }
 
 /** Nobody there, or nobody who speaks so, or its program has ended. */
@@ -329,7 +369,12 @@ export class Sonos {
     return mine;
   }
   async #act(send: AskPlayer, wish: SonosWish): Promise<SonosDone> {
-    const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() }, volumes: new Map() };
+    const w: Attempt = {
+      ...wish,
+      changes: { lower: new Map(), unsure: new Map() },
+      ...{ volumes: new Map(), left: { loud: [], silent: [] } },
+    };
+    const lowered = () => (w.changes.lower.size === 0 ? {} : { lowered: [...w.changes.lower.values()] });
     const ask: AskPlayer = (ref, { volume, unmute, ...q }, what, affected) => {
       if (what === 'question') return send(ref, q, what);
       const { requireGroup } = w;
@@ -341,7 +386,7 @@ export class Sonos {
           : new Map([[ref, volume]]);
       const beforeSend = () => {
         this.#ours(refs);
-        if (volumes.size > 0 && w.withinLimits?.(volumes) === false)
+        if (volumes.size > 0 && w.withinLimits?.(volumes, unmute === true) === false)
           throw new CannotDo('The volume would exceed the current speaker limit.');
       };
       beforeSend();
@@ -356,7 +401,7 @@ export class Sonos {
               this.#ours([requireGroup]);
               const other = new Player(requireGroup, send);
               if (requireGroup === ref || (await other.leader().catch(silently)) !== source)
-                throw new CannotDo('The speaker group changed.');
+                throw new GroupChanged();
             }
             lead = source;
           }),
@@ -368,7 +413,7 @@ export class Sonos {
               groupFor(groups, group.lead) !== group ||
               (requireGroup === null ? group.members.length !== 1 : groupFor(groups, requireGroup) !== group)
             )
-              throw new CannotDo('The speaker group changed.');
+              throw new GroupChanged();
             refs = refsOf([group]);
           }),
         );
@@ -393,19 +438,28 @@ export class Sonos {
       also: [],
       others: true,
       words,
+      ...lowered(),
     });
     try {
       const result = await this.#do(p, ask, w).catch((e: unknown) => {
-        // Only an explicit 800 from the write itself permits another attempt. A readback can fail too.
         const { station, queue } = w.changes;
-        if (e instanceof WriteRefused && e.code === 800 && station === undefined && queue === undefined)
-          return this.#do(p, ask, w);
+        if (station !== undefined || queue !== undefined) throw e;
+        // Only an explicit 800 from the write itself permits another attempt. A readback can fail too.
+        const isMoved = e instanceof WriteRefused && e.code === 800;
+        // Two people can move rooms at once. What the owner wants goes on with the rooms as they are now, checked anew.
+        const isTheirs = (w.isOrdered === true || w.isRule === true) && w.requireGroup === undefined;
+        if (isMoved || (isTheirs && e instanceof GroupChanged)) return this.#do(p, ask, w);
         throw e;
       });
       if (result !== 'confirmed' && changed(w.changes)) return partial();
       if (result === 'refused' || result === 'no_answer') return { result, also: [] };
       const done = await this.#after(p, ask, w, result);
-      return changed(w.changes) ? { ...done, others: true } : done;
+      const more = [w.note, alongside(w)].filter((x) => x !== undefined).join(' ');
+      return {
+        ...done,
+        ...(changed(w.changes) ? { others: true as const, ...lowered() } : {}),
+        ...(more === '' || done.words !== undefined ? {} : { words: more }),
+      };
     } catch (e) {
       if (e instanceof PartialStart) {
         if (isSound(w.value)) {
@@ -425,8 +479,9 @@ export class Sonos {
       }
       if (e instanceof CannotDo) return { result: 'refused', also: [], words: e.message };
       if (e instanceof PlayerSaidNo) return { result: 'refused', also: [] };
-      if (isSilent(e)) return { result: 'no_answer', also: [] };
-      throw e;
+      if (!isSilent(e)) throw e;
+      const isUnasked = w.value === 'next' && w.changes.isSkipping === undefined;
+      return { result: 'no_answer', also: [], ...(isUnasked ? { isUnasked } : {}) };
     }
   }
   /** A separation can release the old volume. The source and the latest group must agree before that. */
@@ -488,9 +543,14 @@ export class Sonos {
   async #do(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { value } = w;
     if (isObject(value) && favouriteIn(value) === undefined) {
-      const { most } = w.allowed(p.ref);
-      if (typeof value['volume'] === 'number') return this.#loud(p, Math.min(value['volume'], most));
-      if (typeof value['step'] === 'number') return this.#step(p, value['step'], most);
+      const { name, most } = w.allowed(p.ref);
+      if (typeof value['volume'] === 'number') {
+        const to = Math.min(value['volume'], most);
+        if (w.onlyAt !== undefined && ![w.onlyAt, to].includes(await p.volume()))
+          throw new CannotDo(keepsVolume(name));
+        return this.#loud(p, to);
+      }
+      if (typeof value['step'] === 'number') return this.#step(p, value['step'], w);
       const other = value['with'];
       return typeof other === 'string' && isRef(other)
         ? this.#join(p, new Player(other, ask), ask, w)
@@ -508,35 +568,39 @@ export class Sonos {
       return (await isAlone()) ? 'confirmed' : this.#sure(() => p.standAlone(affected), isAlone);
     }
     if (value === 'next') return this.#nextFor(p, ask, w);
-    const { lead, source } = await this.#playbackGroup(p, ask);
+    const { lead, source } = await leadOf(p, ask);
     return this.#inTurn(`${lead.ref} plays`, () => this.#plays(p, lead, source, ask, w));
   }
+  /**
+   * The group and what it does are read once, before anything of it is changed. Each write looks at the group once more in
+   * its own turn: a room that joins while the others get quieter has told nobody how loud it is.
+   */
   async #plays(p: Player, lead: Player, source: Source, ask: AskPlayer, w: Attempt): Promise<Said> {
     const { value } = w;
+    const name = favouriteIn(value);
+    if (name === undefined && value !== 'paused' && value !== 'playing' && value !== 'radio')
+      return 'refused';
+    const group = await this.#group(p, lead);
+    const now = await lead.transport();
     if (value === 'paused') {
-      if ((await lead.transport()) === 'paused') return 'confirmed';
-      const { affected } = await this.#group(p, lead);
+      if (now === 'paused') return 'confirmed';
       return this.#sure(
-        () => lead.pause(affected),
+        () => lead.pause(group.affected),
         async () => (await lead.transport()) === 'paused',
       );
     }
-    const name = favouriteIn(value);
-    if (value !== 'playing' && value !== 'radio' && name === undefined) return 'refused';
     const choose = name !== undefined || (value === 'radio' && !isRadio(source.uri));
-    if (!choose && (await lead.transport()) === 'playing') return 'confirmed';
+    if (!choose && now === 'playing') return 'confirmed';
     if (!choose && source.uri === '') throw new CannotDo(NOTHING_LINED_UP);
     const chosen = choose ? await chosenOf(p, name) : undefined;
     const station = chosen !== undefined && isRadio(chosen.uri) ? chosen : undefined;
 
-    const { refs } = await this.#group(p, lead);
-    const check = () => this.#group(p, lead, refs);
-    await this.#allWithin(refs, ask, w, check);
-    let group = await check();
+    await this.#allWithin(group.refs, group, ask, w);
+    let { affected } = group;
     if (station !== undefined) {
       const take = async (): Promise<void> => {
         try {
-          await lead.take(group.affected, station.uri, station.meta);
+          await lead.take(affected, station.uri, station.meta);
           w.changes.station = 'uncertain';
         } catch (e) {
           if (isSilent(e)) w.changes.station = 'uncertain';
@@ -547,21 +611,27 @@ export class Sonos {
       const taken = await this.#sure(take, async () => isTaken((await lead.source()).uri));
       if (taken !== 'confirmed') return taken;
       w.changes.station = 'selected';
-      // Some speakers release their followers on taking a station. No new room may start unchecked.
-      group = await this.#group(lead, lead, refs, 'station');
+      affected = await this.#leftOf(lead, group);
     } else if (chosen !== undefined) {
       const ready = await this.#lineUp(lead, chosen, group, w);
       if (ready !== 'confirmed') return ready;
-      group = await this.#group(lead, lead, refs, 'station');
+      affected = await this.#leftOf(lead, group);
     }
     return this.#sure(
-      () => lead.play(group.affected),
+      () => lead.play(affected),
       () => this.#soon(async () => (await lead.transport()) === 'playing'),
     );
   }
 
+  /** Some speakers release their followers on taking something else to play. No new room may start unchecked. */
+  async #leftOf(lead: Player, before: CheckedGroup): Promise<CheckedGroup['affected']> {
+    const { refs, affected } = await this.#group(lead, lead);
+    if (refs.some((ref) => !before.refs.includes(ref))) throw new GroupChanged();
+    return affected;
+  }
   /** Puts it behind what plays now, and goes there. Whatever else is in the queue stays in it. */
-  async #lineUp(lead: Player, saved: Saved, { affected, refs }: CheckedGroup, w: Attempt): Promise<Said> {
+  async #lineUp(lead: Player, saved: Saved, group: CheckedGroup, w: Attempt): Promise<Said> {
+    const { affected } = group;
     let first: number;
     try {
       first = await lead.add(affected, saved);
@@ -576,7 +646,7 @@ export class Sonos {
     if (!(await isThere())) {
       const taken = await this.#sure(() => lead.take(affected, queue), isThere);
       if (taken !== 'confirmed') return taken;
-      now = (await this.#group(lead, lead, refs, 'station')).affected;
+      now = await this.#leftOf(lead, group);
     }
     const gone = await this.#sure(
       () => lead.goTo(now, first),
@@ -591,70 +661,47 @@ export class Sonos {
   }
 
   async #nextFor(p: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
+    const { lead } = await leadOf(p, ask);
+    // A follower can still name its former leader. That is seen before it shares the title of the others.
+    const group = await this.#group(p, lead);
     const request = w.request ?? {};
-    const rule = request instanceof RuleSkips ? request : undefined;
-    const { lead, refs: initial } = await this.#playbackGroup(p, ask, rule !== undefined);
-    // Even on a cache hit, a new member may carry this queue into the next retry.
-    const previous = rule?.previous(p.ref, initial);
     const skips = this.#skips.get(request) ?? new Map<string, Skip>();
     const last = skips.get(lead.ref);
-    if (last !== undefined) {
-      // On a retry this room may already have turned down members of its former group.
-      const shared = last.said.finally(() => {
-        for (const [ref, name] of last.changes.lower) w.changes.lower.set(ref, name);
+    if (last !== undefined)
+      return last.said.finally(() => {
+        for (const [ref, l] of last.changes.lower) w.changes.lower.set(ref, l);
         for (const [ref, name] of last.changes.unsure) w.changes.unsure.set(ref, name);
+        w.left = last.left;
+        if (last.changes.isSkipping === true) w.changes.isSkipping = true;
       });
-      // Wait for an in-flight confirmation, but keep this room's own answer if two groups merged.
-      return rule === undefined ? shared : shared.then((result) => rule.previous(p.ref, initial) ?? result);
-    }
-    if (previous !== undefined) return previous;
-    let writing = false;
-    let taken: SkipResult | undefined;
-    const beforeWrite = (refs: readonly string[]): void => {
-      if (writing) return;
-      // Reductions can run in parallel. They must all use the same decision, even on a late reply.
-      taken ??= rule?.claim(p.ref, refs);
-      if (taken !== undefined) throw new AlreadySkipped(taken);
-      writing = true;
-    };
     const said = this.#inTurn<Said>(`${lead.ref} plays`, async () => {
       // Some begin to play with it.
-      const playing = (await lead.transport()) === 'playing';
-      const refs = playing ? undefined : (await this.#group(p, lead)).refs;
-      const check = () => this.#group(p, lead, refs);
-      if (refs !== undefined) {
-        const found = rule?.previous(p.ref, refs);
-        if (found !== undefined) return found;
-        const guarded: AskPlayer = (ref, q, what, affected) => {
-          if (what === 'act') beforeWrite(refs);
-          return ask(ref, q, what, affected);
-        };
-        await this.#allWithin(refs, guarded, w, check);
-      }
+      if ((await lead.transport()) !== 'playing') await this.#allWithin(group.refs, group, ask, w);
       const before = await lead.track();
-      const { affected, refs: members } = await check();
       const isOther = async (): Promise<boolean> => {
         const after = await lead.track();
         return before.position !== null && after.position !== null && after.position !== before.position;
       };
-      beforeWrite(members);
       const result = await this.#sure(
-        () => lead.next(affected),
+        () => {
+          w.changes.isSkipping = true;
+          return lead.next(group.affected);
+        },
         () => this.#soon(isOther),
       );
       // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
-      if (result !== 'sent' && result !== 'confirmed') return result;
-      rule?.confirm(members);
-      return 'confirmed';
-    }).catch((e: unknown) => {
-      if (e instanceof AlreadySkipped) return e.result;
-      // Share an in-flight read, but let the next attempt make its own after a timeout.
-      if (!writing && isSilent(e)) skips.delete(lead.ref);
+      return result === 'sent' ? 'confirmed' : result;
+    });
+    skips.set(lead.ref, { said, changes: w.changes, left: w.left });
+    this.#skips.set(request, skips);
+    return said.catch((e: unknown) => {
+      // It was not asked for, so the next try is the first one.
+      if (e instanceof GroupChanged) {
+        if (skips.get(lead.ref)?.said === said) skips.delete(lead.ref);
+        delete w.changes.isSkipping;
+      }
       throw e;
     });
-    skips.set(lead.ref, { said, changes: w.changes });
-    this.#skips.set(request, skips);
-    return said;
   }
   /** One that was put on mute and is asked for a volume is meant to be heard, but never before it is as loud as that. */
   async #loud(p: Player, n: number): Promise<Said> {
@@ -677,28 +724,31 @@ export class Sonos {
       () => p.setVolume(n),
       async () => (await p.volume()) === n,
     );
-  async #step(p: Player, step: number, most: number): Promise<Said> {
+  async #step(p: Player, step: number, w: Attempt): Promise<Said> {
+    const { name, most, onMute = most } = w.allowed(p.ref);
     const now = await p.volume();
     const to = stepped(now, step, most);
     // On mute it is as quiet as it gets, and stays so.
     if (step < 0) return this.#setTo(p, to);
     // How loud one on mute stands nobody has heard, so it does not come back louder than it may be.
-    if (await p.isMuted()) return this.#loud(p, Math.min(to, most));
+    if (await p.isMuted()) {
+      const on = Math.min(to, onMute);
+      if (on < to) w.note = cameOffMute(name, on);
+      return this.#loud(p, on);
+    }
     return to === now ? 'confirmed' : this.#setTo(p, to);
   }
   async #join(p: Player, other: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
-    const { lead } = await this.#playbackGroup(other, ask);
+    const { lead } = await leadOf(other, ask);
     const isThere = async (): Promise<boolean> => {
       if (lead.ref !== p.ref && (await p.source()).follows !== lead.ref) return false;
       await this.#joined(p, lead, other.ref);
       return true;
     };
     if (await isThere()) return 'confirmed';
-    const { refs } = await this.#group(other, lead, undefined, p);
-    const check = () => this.#group(other, lead, refs, p);
-    await this.#allWithin([p.ref], ask, w, check);
-    const { affected } = await check();
-    return this.#sure(() => p.follow(affected, lead.ref), isThere);
+    const group = await this.#group(other, lead, p);
+    await this.#allWithin([p.ref], group, ask, w);
+    return this.#sure(() => p.follow(group.affected, lead.ref), isThere);
   }
   /** The source can name the new leader while the two rooms still play apart. */
   async #joined(p: Player, lead: Player, other: string): Promise<Group> {
@@ -707,13 +757,6 @@ export class Sonos {
     if (group?.lead !== lead.ref || groupFor(groups, lead.ref) !== group || groupFor(groups, other) !== group)
       throw new ConnectionError('bad_answer');
     return group;
-  }
-  async #playbackGroup(p: Player, ask: AskPlayer, checkLeader = false) {
-    const playing = await leadOf(p, ask);
-    // A follower can still name its former leader. Check before sharing even a completed Next.
-    const check = checkLeader || playing.lead.ref !== p.ref || this.#notMine().length > 0;
-    const refs = check ? (await this.#group(p, playing.lead)).refs : [];
-    return { ...playing, refs };
   }
   #ours(refs: readonly string[]): void {
     const excluded = this.#notMine();
@@ -732,16 +775,11 @@ export class Sonos {
         new Set(refs).size !== refs.length ||
         refs.some((ref) => groupFor(groups, ref) !== current)
       )
-        throw new CannotDo('The speaker group changed.');
+        throw new GroupChanged();
     }
   }
-  /** Look again after the last wait, including a track read or a volume readback. */
-  async #group(
-    p: Player,
-    lead: Player,
-    checked?: readonly string[],
-    move?: Player | 'station',
-  ): Promise<CheckedGroup> {
+  /** Those that play with `p` under `lead`, and for a join the group that `mover` leaves. */
+  async #group(p: Player, lead: Player, mover?: Player): Promise<CheckedGroup> {
     const groups = await lead.groups();
     const mine = groups.filter((g) => g.lead === lead.ref || g.members.some((m) => m.ref === p.ref));
     const [group] = mine;
@@ -753,38 +791,32 @@ export class Sonos {
       !refs.includes(lead.ref) ||
       new Set(refs).size !== refs.length
     )
-      throw new CannotDo('The speaker group changed.');
+      throw new GroupChanged();
     const affected = [{ lead: group.lead, refs }];
-    if (move instanceof Player) {
-      const from = groups.filter((g) => g.members.some((m) => m.ref === move.ref));
+    if (mover !== undefined) {
+      const from = groups.filter((g) => g.members.some((m) => m.ref === mover.ref));
       const [origin] = from;
-      if (from.length !== 1 || origin === undefined || origin === group)
-        throw new CannotDo('The speaker group changed.');
+      if (from.length !== 1 || origin === undefined || origin === group) throw new GroupChanged();
       affected.push({ lead: origin.lead, refs: refsOf(from) });
     }
     this.#ours(involved(affected));
-    if (
-      checked !== undefined &&
-      (refs.some((ref) => !checked.includes(ref)) || (move !== 'station' && refs.length !== checked.length))
-    )
-      throw new CannotDo('The speaker group changed.');
     return { refs, affected };
   }
   /**
    * Before any of these begins to sound: somebody may have left it louder than the owner allows. Each has a limit of its
-   * own. When one does not come under it, or does not say how loud it is, nothing begins.
+   * own. When one does not come under it, or does not say how loud it is, nothing begins by itself; on an order of the
+   * owner it does, and they hear which one that is. A rule of theirs begins without the word of another room as well.
    */
   async #allWithin(
     refs: readonly string[],
+    { affected }: CheckedGroup,
     ask: AskPlayer,
     w: Attempt,
-    check: () => Promise<CheckedGroup>,
   ): Promise<void> {
     const [tooLoud, unheard]: [string[], string[]] = [[], []];
     const { lower, unsure } = w.changes;
     let stopped: CannotDo | undefined;
     let ownError: unknown;
-    let silentReads = 0;
     await atOnce(ASK_AT_ONCE, refs, async (ref) => {
       const { name, most } = w.allowed(ref);
       const p = new Player(ref, ask);
@@ -800,8 +832,6 @@ export class Sonos {
           w.volumes.set(ref, before);
           return true;
         }
-        const { affected } = await check();
-        if (expired) return true;
         const set = async (): Promise<void> => {
           sent = true;
           try {
@@ -814,7 +844,7 @@ export class Sonos {
         const isLow = async (): Promise<boolean> => {
           const now = await p.volume();
           checked = true;
-          if (!expired && now < before) lower.set(ref, name);
+          if (!expired && now < before) lower.set(ref, { ref, name, from: before, to: now });
           if (!expired && now <= most) w.volumes.set(ref, now);
           return now <= most;
         };
@@ -825,9 +855,11 @@ export class Sonos {
           expired = true;
           return new ConnectionError('server_unreachable');
         };
-        // The one that was asked has the time of the act, and its silence is that of the act.
+        // The one that was asked has the time of the act, and its silence is that of the act. An order does not wait for it.
         const work = lowerIfNeeded();
-        const isLow = await (ref === w.ref ? work : withDeadline(this.#clock, QUIET_MS, work, late));
+        const isLow = await (ref === w.ref && w.isOrdered !== true
+          ? work
+          : withDeadline(this.#clock, QUIET_MS, work, late));
         if (!isLow) tooLoud.push(name);
       } catch (e) {
         if (e instanceof CannotDo) {
@@ -839,25 +871,18 @@ export class Sonos {
         if (ref === w.ref) ownError = e;
         if (checked) tooLoud.push(name);
         else if (sent) unsure.set(ref, name);
-        else {
-          unheard.push(name);
-          if (isSilent(e) && reasonOf(e) !== 'bad_answer') silentReads++;
-        }
+        else unheard.push(name);
       }
     });
     if (stopped !== undefined) throw stopped;
-    if (changed(w.changes) && (unsure.size > 0 || tooLoud.length + unheard.length > 0))
-      throw new PartialStart(partialStart(w, undefined, tooLoud, unheard));
+    const isLoud = unsure.size + tooLoud.length > 0;
+    if (w.isOrdered === true || (w.isRule === true && !isLoud && ownError === undefined)) {
+      Object.assign(w.left, { loud: tooLoud, silent: unheard });
+      return;
+    }
+    if (changed(w.changes) && (isLoud || unheard.length > 0))
+      throw new PartialStart(partialStart(w, undefined, { loud: tooLoud, silent: unheard }));
     if (ownError instanceof Error) throw ownError;
-    // A rule can retry its reads. Refusals, unconfirmed reductions and partial effects stay final.
-    if (
-      w.value === 'next' &&
-      w.request instanceof RuleSkips &&
-      tooLoud.length === 0 &&
-      silentReads > 0 &&
-      silentReads === unheard.length
-    )
-      throw new ConnectionError('server_unreachable');
     if (tooLoud.length + unheard.length > 0) throw new CannotDo(notTurnedDown(tooLoud, unheard));
   }
   /** What it does once it has made up its mind. */
@@ -965,7 +990,7 @@ async function leadOf(p: Player, ask: AskPlayer): Promise<{ lead: Player; source
   if (source.follows === undefined) return { lead: p, source };
   const lead = new Player(source.follows, ask);
   const playing = await lead.source();
-  if (playing.follows !== undefined) throw new CannotDo('The speaker group changed.');
+  if (playing.follows !== undefined) throw new GroupChanged();
   return { lead, source: playing };
 }
 /** Null while it changes: what it was is over, and what comes is not there yet. */

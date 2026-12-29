@@ -1,45 +1,14 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { PageCards } from '../../src/web/link-cards.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY } from '../support/automations.ts';
-import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { LONG } from '../support/pages.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { QUIET, privateDaemon, schedule } from '../support/private-daemon.ts';
 
 const [SHOP, SECOND] = ['https://example.org/shop', 'https://example.org/second'];
-const schedule = (operation: string, args: JsonObject = {}): Turn =>
-  calls({ name: 'tool_call', args: { op: 'call', name: 'schedule', operation, args } });
-const QUIET: JsonObject = { language: 'sh', source: 'echo \'{"result":"nothing"}\'' };
-
-/** The whole daemon with the phone that has a private talk, and another phone that does not see it. */
-async function start(t: TestContext, turns: Turn[]) {
-  const web = await startFixtureWeb(t);
-  for (const name of ['shop', 'second']) web.set(`example.org/${name}`, { body: page(`The ${name}`, LONG) });
-  const d = await wholeDaemon(t, turns, { web });
-  for (const part of ['scheduler', 'triggers'] as const)
-    assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
-  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
-  const [open, own] = [await d.thread(), await d.thread()];
-  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
-  const slugs = async (app: ReturnType<typeof automationApp>): Promise<string[]> =>
-    (await app.all()).map((a) => a.slug);
-  return {
-    ...{ d, web, other, open, own },
-    says: async (thread: string, text: string): Promise<string> => d.ask(thread, text),
-    row: (slug: string) => d.rows('SELECT * FROM automations WHERE slug = ?', slug)[0],
-    /** Which of the two phones has it on its list. */
-    listed: async (slug: string): Promise<boolean[]> =>
-      Promise.all([d.phone, other].map(async (x) => (await slugs(automationApp(x))).includes(slug))),
-    /** What the last call gave back to the model. */
-    back: (): string => d.script.seen.at(-1)?.blocks.at(-1)?.body ?? '',
-    log: (): string => d.lines.slice(-8).join(''),
-  };
-}
 
 test('daemon.private_change: a watch that a private talk turns to another page is of that talk, with the page and its card', async (t) => {
   const watch = (url: string): JsonObject => ({
@@ -49,7 +18,7 @@ test('daemon.private_change: a watch that a private talk turns to another page i
       ...{ extract: { type: 'text' }, state: 'changed', cooldown: 0 },
     },
   });
-  const x = await start(t, [
+  const x = await privateDaemon(t, [
     ...[schedule('create', { automation: watch(SHOP) }), says('I look at it each hour.')],
     ...[schedule('update', { slug: 'watch', automation: watch(SECOND) }), says('I look there now.')],
     says(`It is at ${SECOND}`),
@@ -89,7 +58,7 @@ test('daemon.private_report: what a private talk had planned reports there, and 
     ...{ name: 'The ring', slug: 'ring', prompt: 'Look for the ring.', why: WHY },
     trigger: { kind: 'cron', expr: '0 21 * * *', tz: 'owner' },
   };
-  const x = await start(t, [
+  const x = await privateDaemon(t, [
     ...[schedule('create', { automation: ring }), says('I look each evening.')],
     calls({ name: 'send_card', args: { op: 'text', markdown: 'The ring is there again.' } }),
     says('Done.'),
@@ -125,7 +94,7 @@ test('daemon.private_left: the private work of a removed phone pauses, and anoth
     ...{ name: 'Gift list', slug: 'gifts', script: QUIET },
     trigger: { kind: 'cron', expr: '0 8 * * *', tz: 'owner' },
   };
-  const x = await start(t, [schedule('create', { automation: gifts }), says('It is planned.')]);
+  const x = await privateDaemon(t, [schedule('create', { automation: gifts }), says('It is planned.')]);
   const { d, other } = x;
   assert.equal(await x.says(x.own, 'Look at the presents each morning.'), 'succeeded', x.log());
   assert.deepEqual(await x.listed('gifts'), [true, false]);
@@ -159,7 +128,7 @@ test('daemon.private_files: the file of private work, its history and its change
     ...{ name: `The ${slug}`, slug, script: QUIET },
     trigger: { kind: 'cron', expr: '0 8 * * *', tz: 'owner' },
   });
-  const x = await start(t, [
+  const x = await privateDaemon(t, [
     ...[schedule('create', { automation: plan('gifts') }), says('It is planned.')],
     ...[schedule('create', { automation: plan('tide') }), says('That one too.')],
   ]);
@@ -201,7 +170,7 @@ test('daemon.private_opened: a shared talk does not know it, until its owner nam
     trigger: { kind: 'cron', expr: '0 8 * * *', tz: 'owner' },
   });
   const [first, second] = ['echo \'{"result":"nothing"}\'', 'echo \'{"result":"nothing"}\' # again'];
-  const x = await start(t, [
+  const x = await privateDaemon(t, [
     ...[schedule('create', { automation: gifts(first) }), says('It is planned.')],
     ...[schedule('list'), says('Nothing is planned.')],
     ...[schedule('update', { slug: 'gifts', automation: gifts(second) }), says('There is none.')],

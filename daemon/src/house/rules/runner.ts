@@ -23,7 +23,6 @@ import type { Cause, Target } from '../acts.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
 import { classOf, hasChoice, needsItsWord } from '../classes.ts';
 import type { House } from '../house.ts';
-import { RuleSkips } from '../makers/sonos/index.ts';
 import { type Ability, LIGHT, type Value } from '../model.ts';
 import { orderOf } from '../orders.ts';
 import { askedIn } from '../results.ts';
@@ -135,7 +134,8 @@ export class Runs {
     cutOff: (r, o) => {
       const its = { bot: o.bot, automation: o.slug };
       const opened = this.#opened(r, o.id).flatMap((x) => this.#openedNotice(r, its, x));
-      const left = this.#unsaid(r, o.id).filter(isWatched);
+      const rule = ruleIn(inForce(this.#p.host().p, r, o));
+      const left = [...this.#unsaid(r, o.id).filter(isWatched), ...this.#cutSkips(r, o.id, o.key, rule)];
       const told = [...opened, ...(left.length === 0 ? [] : this.#toldOf(r, its, left))];
       return told.length === 0 ? null : report(told);
     },
@@ -161,7 +161,6 @@ export class Runs {
     const rule = params as unknown as HouseRule;
     const cause: Cause = `rule:${i.occurrenceId}`;
     const first = firstOf(i.key);
-    const acts = first === null ? rule.do : (rule.then?.do ?? []);
     const asked = first === null && isByHand(i.key);
     // One that a restart cut off goes on. What it did already was right to do.
     const hasBegun = store().readTx((r) => idsOf(r, [cause]) !== null);
@@ -175,9 +174,12 @@ export class Runs {
     }
 
     const start = clock.now();
-    // A room that finds its leader on a later try still belongs to this occurrence's Next.
-    const request = skipsOf(store, clock, i.occurrenceId);
-    const failed: Happened[] = [];
+    const failed: Happened[] = hasBegun
+      ? store().readTx((r) => this.#cutSkips(r, i.occurrenceId, i.key, rule))
+      : [];
+    // Done, and with something that the owner hears: a room beside it was silent or was turned down.
+    const noted: Happened[] = [];
+    let skips: string[] = [];
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
@@ -185,20 +187,16 @@ export class Runs {
       const only: ReadonlySet<string> | null = again;
       const started = store().tx((t) => {
         if (!this.#stands(t, i, params)) return null;
-        const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
+        const all = this.#targets(t, i.key, rule);
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
-        const open = this.#open(t, mine, cause, first);
+        skips = all.filter(isNext).map((x) => x.part);
+        const open = this.#open(t, mine, { cause, first, skips });
         const unsure = open.filter(
           (x) => isOpening(t, x) && !isArrival(t, { ...x, key: i.key, cause, now: clock.now() }),
         );
         failed.push(...unsure.flatMap((x) => this.#unsure(t, i, x)));
-        const s = house.start(
-          t,
-          open.filter((x) => !unsure.includes(x)).map((x) => this.#carried(t, i, x)),
-          cause,
-          undefined,
-          request,
-        );
+        const going = open.filter((x) => !unsure.includes(x)).map((x) => this.#carried(t, i, x));
+        const s = house.start(t, going, cause);
         if (n === 1 && !hasBegun) this.#beside(t, i, rule, { cause, isFirst: first === null });
         return s;
       });
@@ -208,19 +206,24 @@ export class Runs {
         break;
       }
       await house.ended(started);
-      const ended = store().readTx((r) =>
-        started.steps.flatMap(({ target, outcome, row }): Happened[] => {
+      const { ended, isSkipped } = store().readTx((r) => ({
+        ended: started.steps.flatMap(({ target, outcome, row }): Happened[] => {
           const part = readPart(r, target.part);
           const end = outcome ?? (row === null ? null : house.acts.outcomeOf(row, r));
           return part === null || end === null
             ? []
             : [{ part, ability: target.ability, value: target.value, outcome: end }];
         }),
-      );
+        isSkipped: hasSkipped(r, cause, skips),
+      }));
       const isSilent = ({ outcome }: Happened): boolean =>
         outcome?.result === 'no_answer' || outcome?.result === 'away';
-      silent = ended.filter(isSilent);
-      failed.push(...ended.filter((h) => h.outcome?.result === 'refused' || h.outcome?.result === 'failed'));
+      const isFailed = ({ outcome }: Happened): boolean =>
+        outcome?.result === 'refused' || outcome?.result === 'failed';
+      const isLeft = (h: Happened): boolean => isNext(h) && isSkipped;
+      silent = ended.filter((h) => isSilent(h) && !isLeft(h));
+      failed.push(...ended.filter((h) => isFailed(h) || (isSilent(h) && isLeft(h))));
+      noted.push(...ended.filter((h) => h.outcome?.result === 'confirmed' && h.outcome.words !== undefined));
       const left = start + n * TRY_MS - clock.now();
       const isOver = n === TRIES || clock.now() - start >= TRIES * TRY_MS;
       if (silent.length === 0 || isOver) {
@@ -232,12 +235,12 @@ export class Runs {
     }
     // Read from the log, as it can have been opened before a restart that nobody was told of yet.
     const opened = store().readTx((r) => this.#opened(r, i.occurrenceId));
-    if (failed.length === 0 && opened.length === 0) return { result: 'nothing' };
+    if (failed.length + noted.length + opened.length === 0) return { result: 'nothing' };
     return {
       ...report(
         store().readTx((r) => [
           ...opened.flatMap((h) => this.#openedNotice(r, i, h)),
-          ...(failed.length === 0 ? [] : this.#toldOf(r, i, failed)),
+          ...this.#toldOf(r, i, failed, noted),
         ]),
       ),
       ...(opened.length > 0 || failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
@@ -270,6 +273,21 @@ export class Runs {
       });
   }
 
+  #targets(r: Reader, key: string, rule: HouseRule): Target[] {
+    const acts = firstOf(key) === null ? rule.do : (rule.then?.do ?? []);
+    return allTargets(acts, rule.except ?? [], houseOf(this.#p.house, r));
+  }
+
+  /** The log holds the expected playback state. Only the rule says whether it asked for the next title. */
+  #cutSkips(r: Reader, occurrence: string, key: string, rule: HouseRule | null): Happened[] {
+    if (rule === null) return [];
+    const rooms = this.#targets(r, key, rule)
+      .filter(isNext)
+      .map((x) => x.part);
+    if (rooms.length === 0 || !hasSkipped(r, `rule:${occurrence}`, rooms)) return [];
+    return this.#unsaid(r, occurrence).filter((h) => h.ability === 'media' && rooms.includes(h.part.id));
+  }
+
   /** What this start has opened, by the word of the thing itself. */
   #opened(r: Reader, occurrence: string): Target[] {
     return r
@@ -297,23 +315,29 @@ export class Runs {
 
   /**
    * What is still to be done: not what this start has done already, and nothing that somebody has set since, for his hand
-   * counts more than a step that comes later (R-482, point 5).
+   * counts more than a step that comes later (R-482, point 5). `skips`: all that it asks for the next title.
    */
-  #open(t: Tx, targets: readonly Target[], cause: Cause, first: string | null): Target[] {
+  #open(
+    t: Tx,
+    targets: readonly Target[],
+    { cause, first, skips }: { cause: Cause; first: string | null; skips: readonly string[] },
+  ): Target[] {
     const own = [cause, ...(first === null ? [] : [`rule:${first}`])];
     this.#p.house.acts.noteTurns(
       t,
       targets.map((x) => x.part),
     );
     const done = t.prepare(
-      `SELECT 1 AS n FROM house_log WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
+      `SELECT 1 AS n FROM house_log
+       WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
     );
+    const isSkipped = hasSkipped(t, cause, skips);
     const since = t.prepare(
       `SELECT 1 AS n FROM house_log WHERE part_id = ?1 AND id > ?2 AND result IN ('told', 'confirmed', 'sent')
          AND ability IN (SELECT value FROM json_each(?3)) AND cause NOT IN (SELECT value FROM json_each(?4)) LIMIT 1`,
     );
-    return targets.filter(({ part, ability }) => {
-      if (done.get([cause, part, ability]) !== undefined) return false;
+    return targets.filter(({ part, ability, value }) => {
+      if (isNext({ value }) ? isSkipped : done.get([cause, part, ability]) !== undefined) return false;
       const from = idsOf(t, own, part);
       if (from === null) return true;
       const alike = LIGHT.includes(ability) ? LIGHT : [ability];
@@ -379,12 +403,12 @@ export class Runs {
   }
 
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
-  #toldOf(r: Reader, i: Named, failed: readonly Happened[]): Told[] {
+  #toldOf(r: Reader, i: Named, failed: readonly Happened[], noted: readonly Happened[] = []): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
     const name = this.#nameIn(r, i);
     const isUnsure = (h: Happened): boolean => h.outcome?.words === notSure(name);
     const watched = failed.filter(isWatched);
-    const others = failed.filter((h) => !isWatched(h) && !isUnsure(h));
+    const others = [...noted, ...failed.filter((h) => !isWatched(h) && !isUnsure(h))];
     const unsure = failed.filter(isUnsure);
     return [
       ...(unsure.length === 0
@@ -435,48 +459,19 @@ export class Runs {
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
-/** Any member can inherit the playing queue. Remember the whole checked group together before a write. */
-function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkips {
-  const key = `house_next:${occurrence}`;
-  const record = (t: Tx, refs: readonly string[], result: 'confirmed' | 'no_answer'): void => {
-    t.prepare(
-      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
-    ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
-  };
-  // An overlap can pass the queue on again. It carries the reservation, but proves nothing about
-  // a new room's own skip. Preserve each original answer, including one still awaiting readback.
-  const previous = (t: Tx, target: string, refs: readonly string[]) => {
-    const rows = t
-      .prepare(
-        `SELECT room.key AS ref, room.value AS result FROM meta, json_each(meta.value) AS room
-         WHERE meta.key = ? AND room.key IN (SELECT value FROM json_each(?))`,
-      )
-      .all([key, JSON.stringify(refs)]);
-    if (rows.length === 0) return undefined;
-    const known = new Map(rows.map((row) => [row['ref'], row['result']]));
-    const missing = refs.filter((ref) => !known.has(ref));
-    if (missing.length > 0) record(t, missing, 'no_answer');
-    return known.get(target) === 'confirmed' ? 'confirmed' : 'no_answer';
-  };
-  return new RuleSkips(
-    (target, refs) => store().tx((t) => previous(t, target, refs)),
-    (target, refs) =>
-      store().tx((t) => {
-        // Leaders have separate queues of commands. Check and reserve the whole group in one transaction.
-        const found = previous(t, target, refs);
-        if (found !== undefined) return found;
-        t.prepare(
-          `DELETE FROM meta WHERE key GLOB 'house_next:*' AND NOT EXISTS (
-             SELECT 1 FROM occurrences WHERE id = substr(meta.key, length('house_next:') + 1) AND state = 'due'
-           )`,
-        ).run();
-        record(t, refs, 'no_answer');
-        return undefined;
-      }),
-    (refs) => store().tx((t) => record(t, refs, 'confirmed')),
-  );
-}
+/**
+ * It is asked for once: a title that was skipped without a word would be two. So once a request for it has gone out its
+ * silence is told like a refusal, and after a restart what was asked counts as done.
+ */
+const isNext = ({ value }: Pick<Happened, 'value'>): boolean => value === 'next';
+/** One of these rooms was asked for it by this start. For all of them then: they may play the same. */
+const hasSkipped = (r: Reader, cause: Cause, rooms: readonly string[]): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM house_log WHERE cause = ? AND ability = 'media' AND t_out IS NOT NULL
+         AND part_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    )
+    .get([cause, JSON.stringify(rooms)]) !== undefined;
 
 /** What closes a way into the house or shuts a thing off, and what opens one: nobody may take it for done. */
 const isWatched = ({ part, ability, value, outcome }: Happened): boolean =>

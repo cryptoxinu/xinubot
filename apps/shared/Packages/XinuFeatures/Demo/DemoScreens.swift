@@ -246,6 +246,7 @@
       case ("access", let bot): go(to: .access(bot))
       case ("new_bot", _): go(to: .newBot)
       case ("memory", let bot): go(to: .memory(bot))
+      case ("ways", _): go(to: .ways("personal"))
       case ("connections", _): go(to: .surface(SurfaceRoute(surface: "connections")))
       case ("computers", _): go(to: .surface(SurfaceRoute(surface: "computers")))
       case (let surface?, let bot):

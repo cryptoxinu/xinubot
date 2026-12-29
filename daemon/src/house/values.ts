@@ -26,7 +26,7 @@ const WATCHED: ReadonlySet<Kind> = new Set<Kind>(['lock', 'garage', 'gate', 'ala
 
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const equal = (a: Json, b: Json): boolean => canonical(a) === canonical(b);
+export const isSameValue = (a: Json, b: Json): boolean => canonical(a) === canonical(b);
 const canonical = (v: Json): string =>
   isObject(v) ? JSON.stringify(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : JSON.stringify(v);
 
@@ -39,14 +39,17 @@ export function newsOf(
   at: number,
 ): News | null {
   const was = before?.value;
-  if (was !== undefined && equal(was, next)) return null;
+  if (ability === 'media') {
+    const [then, now] = [was === undefined ? undefined : filledIn(next, was), filledIn(was, next)];
+    if (then !== undefined && isSameValue(then, now)) return 'reading';
+    return playIn(then) === playIn(now) ? 'number' : 'word';
+  }
+  if (was !== undefined && isSameValue(was, next)) return null;
   if (ability === 'power' || ability === 'lock') return 'turn';
   if (ability === 'mode') return kind === 'alarm' ? 'turn' : 'word';
   if (ability === 'vacuum' || ability === 'camera') return 'word';
   const [a, b] = [isObject(was) ? was : {}, isObject(next) ? next : {}];
   if (ability === 'cover') return isShut(a) === isShut(b) ? 'number' : 'turn';
-  if (ability === 'media' && isObject(was) && isObject(next) && isSameButUnsaid(a, b)) return 'reading';
-  if (ability === 'media') return a['play'] === b['play'] ? 'number' : 'word';
   if (ability === 'sensor' && TURNS.some((n) => a[n] !== b[n])) return 'turn';
   // That it is not known any more is no noise.
   if (next === null || was === undefined || before === undefined || at - before.at >= QUIET_MS)
@@ -65,21 +68,17 @@ export function newsOf(
   });
   return isMoved ? 'number' : null;
 }
-/**
- * Whether two words of a speaker differ only in that one of them leaves out what plays, or who plays along. Nobody turned
- * a speaker that could not say it for a moment, nor when it can again.
- */
-function isSameButUnsaid(a: JsonObject, b: JsonObject): boolean {
-  const isLeftOut = (n: string): boolean => (a[n] === undefined) !== (b[n] === undefined);
-  // Without what plays there is only how loud it is.
-  const said = isLeftOut('play')
-    ? ['volume']
-    : isLeftOut('with')
-      ? ['play', 'title', 'by', 'radio', 'volume']
-      : [];
-  return (
-    said.length > 0 && said.every((n) => a[n] === b[n]) && (a['muted'] ?? false) === (b['muted'] ?? false)
-  );
+const playIn = (v: Value | undefined): Json | undefined => (isObject(v) ? v['play'] : undefined);
+/** What a speaker plays or who plays along it cannot always say. Nobody has turned it then, so what it said last fills it. */
+export function filledIn(was: Value | undefined, next: Value): Value {
+  if (!isObject(next)) return next;
+  const { muted, ...said } = next;
+  const left = [
+    ...(next['play'] === undefined ? ['play', 'title', 'by', 'radio'] : []),
+    ...(next['with'] === undefined ? ['with'] : []),
+  ];
+  const kept = Object.entries(isObject(was) ? was : {}).filter(([k]) => left.includes(k));
+  return { ...Object.fromEntries(kept), ...said, ...(muted === true ? { muted } : {}) };
 }
 /** What nobody may miss one change of, however often it comes: a way in, an alarm, and what warns of fire, gas or water. */
 export function isNeverLeftOut(kind: Kind, ability: Ability, was: Value | undefined, next: Value): boolean {

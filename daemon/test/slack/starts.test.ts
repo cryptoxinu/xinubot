@@ -63,6 +63,15 @@ const ready = async (t: TestContext, filter: JsonObject[] = ANY) => {
 const noticesOf = (x: SlackTest): string[] =>
   x.cards('notice').flatMap((c) => (c.body['code'] === 'slack_gap' ? [JSON.stringify(c.body['text'])] : []));
 
+test('slack.watch: a filter finds the words around a hidden code alone', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'text', op: 'contains', value: '482913' }]);
+  const plain = new SlackWatch(x, account, [{ field: 'text', op: 'contains', value: 'Bring the key' }]);
+  await plain.look();
+  const said = x.there.say('C0TEAM', DANA, 'Your login code is 482913. Bring the key.');
+  assert.deepEqual(await w.look(), []);
+  assert.deepEqual(await plain.look(), [`slack:${account}:C0TEAM:${said.ts}`]);
+});
+
 test('slack.trigger_table: a message starts the work once, and an edit, a reaction, a notice or a word of the owner nothing', async (t) => {
   const { x, account, w } = await ready(t);
   assert.equal(w.got.length, 0, 'what was there before is no news');

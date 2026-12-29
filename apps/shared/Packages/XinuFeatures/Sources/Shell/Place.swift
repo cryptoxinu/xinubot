@@ -57,6 +57,8 @@ public enum Place: Hashable, Sendable {
   case kept
   /// What all bots know, or one of them.
   case memory(Slug?)
+  /// How the owner decides, in one space.
+  case ways(Slug)
   /// Whom the bots know in a space, and one of them.
   case people(Slug)
   case person(EntityId, in: Slug)
@@ -126,6 +128,11 @@ struct PhoneShell: View {
       guard let card else { return }
       stage.page = nil
       go(.card(card))
+    }
+    .onChange(of: stage.pageView) { _, view in
+      guard let view else { return }
+      stage.pageView = nil
+      if path.last != .view(view) { go(.view(view)) }
     }
     .onChange(of: stage.pageSurface) { _, route in
       guard let route else { return }
@@ -237,6 +244,7 @@ struct PhoneShell: View {
       case "log": return .log
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "ways": return .ways("personal")
       case "people": return .people("personal")
       case "library": return .library(nil)
       case _ where name.hasPrefix("library."): return .library(String(name.dropFirst(8)))
@@ -271,7 +279,7 @@ struct PhoneShell: View {
     /// "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
-    /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
+    /// "memory.<slug>", "ways", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
     /// "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
@@ -388,6 +396,8 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
+    case .ways(let space):
+      WaysPage(workspace: workspace, roster: roster, stage: stage, space: space, go: go).id(space)
     case .people(let space):
       PeoplePage(workspace: workspace, roster: roster, stage: stage, space: space, go: go)
         .id(space)

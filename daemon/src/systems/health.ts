@@ -1,18 +1,29 @@
-import type { SystemRun, SystemStep, SystemView } from '@xinu/proto';
+import type { DigestItem, SystemPagePlace, SystemRun, SystemStep, SystemView } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { nextTimes } from '../scheduler/missed.ts';
 import { findAutomation } from '../scheduler/rows.ts';
-import { bookView } from './book.ts';
-import { type Step, automationSlug } from './manifest.ts';
+import { isShared } from './audience.ts';
+import { bookOf, bookView } from './book.ts';
+import { type PagePlan, type Step, automationSlug } from './manifest.ts';
 import type { SystemParts } from './parts.ts';
-import { type StepRun, type Stored, findVersion, ledgerOf, runsWhere } from './rows.ts';
+import {
+  type StepRun,
+  type Stored,
+  booksOf,
+  findVersion,
+  ledgerOf,
+  runsWhere,
+  systemsWhere,
+} from './rows.ts';
 import { lastLine, stepWhen } from './words.ts';
 
 export type Health = SystemView['health'];
 type HealthParts = Pick<SystemParts, 'clock' | 'jobs'>;
 /** So many failures in a row, and the system counts as one that fails. */
 const FAILING = 3;
+/** Of the books that began with other money and are closed. */
+const MOST_BOOKS = 20;
 
 export interface StepHealth {
   view: SystemStep;
@@ -57,7 +68,9 @@ function stepOf(p: HealthParts, r: Reader, s: Stored, step: Step): StepHealth {
   };
 }
 const HELD: Readonly<Record<string, string>> = {
-  changed: 'Its files are not the ones that were checked.',
+  changed: 'Its files were changed after they were checked. Let it go on, or ask your bot to look at it.',
+  secret:
+    'Something in its code is in your vault now and was taken out. Let it go on without that, or ask your bot to look at it.',
   device: 'A device that was never yours had a part in it. Let it go on only if you want it.',
 };
 /** How it stands, from what is kept and not from what anybody says. */
@@ -74,9 +87,16 @@ export function healthOf(
       .map((x) => x.view.name)
       .join(', ');
   if (s.state === 'removed') return { health: 'stopped', words: 'You can bring it back for 30 days.', steps };
-  if (s.state === 'stopped') return { health: 'stopped', words: 'It was stopped.', steps };
-  if (s.state === 'paused') return { health: 'paused', words: 'It is paused.', steps };
-  if (s.state === 'held') return { health: 'held', words: HELD[s.reason ?? ''] ?? 'It stands still.', steps };
+  if (s.state === 'stopped')
+    return { health: 'stopped', words: 'It is off: nothing of it runs until you let it go on.', steps };
+  if (s.state === 'paused')
+    return { health: 'paused', words: 'It is paused: nothing of it runs until you let it go on.', steps };
+  if (s.state === 'held')
+    return {
+      health: 'held',
+      words: HELD[s.reason ?? ''] ?? 'It waits for you: look at it, then let it go on.',
+      steps,
+    };
   const failing = names((x) => x.isFailing);
   if (failing !== '')
     return { health: 'failing', words: `Failed ${FAILING} times or more in a row: ${failing}.`, steps };
@@ -88,18 +108,32 @@ export function healthOf(
   return { health: 'ok', steps };
 }
 
-/** A system as a screen and a bot read it. Null: its version is gone. */
-export function viewOf(p: HealthParts, r: Reader, s: Stored): SystemView | null {
+/** A system as a screen and a bot read it. Null: its version is gone. `places`: where its pages are found. */
+export function viewOf(
+  p: HealthParts,
+  r: Reader,
+  s: Stored,
+  places: (pages: readonly PagePlan[]) => SystemPagePlace[],
+): SystemView | null {
   const v = findVersion(r, s, s.digest);
   if (v === null) return null;
   const { system } = v.draft;
   const { health, words, steps } = healthOf(p, r, s);
+  const now = system.book === undefined ? null : bookOf(system.book);
+  const closed = booksOf(r, s)
+    .filter(({ plan }) => bookOf(plan) !== now)
+    .slice(0, MOST_BOOKS)
+    .map(({ plan, digest }) => bookView(plan, ledgerOf(r, s, plan), digest));
   return {
     ...{ bot: s.bot, slug: s.slug, name: system.name, purpose: system.purpose, space: s.space },
     ...{ version: s.version, digest: s.digest, state: s.state, health, since: s.since, why: s.authority.by },
     ...(words === undefined ? {} : { healthWords: words }),
     ...{ inputs: system.inputs, steps: steps.map((x) => x.view) },
-    ...(system.book === undefined ? {} : { book: bookView(system.book, ledgerOf(r, s), s.digest) }),
+    ...(system.book === undefined
+      ? {}
+      : { book: bookView(system.book, ledgerOf(r, s, system.book), s.digest) }),
+    ...(closed.length === 0 ? {} : { closedBooks: closed }),
+    ...(system.pages === undefined ? {} : { pages: places(system.pages) }),
     canRollBack:
       s.state !== 'removed' && s.previousDigest !== null && findVersion(r, s, s.previousDigest) !== null,
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
@@ -114,3 +148,24 @@ export const runView = (x: StepRun): SystemRun => ({
     ? {}
     : { because: x.because.map(({ field, value }) => ({ field, value: String(value) })) }),
 });
+/**
+ * What the morning card says of the systems of a space. It names a step of its own that failed already; of the others it
+ * hears from here. Every device sees that card, so one of a private talk is not on it.
+ */
+export const inMorningCard = (p: HealthParts, r: Reader, space: string): DigestItem[] =>
+  systemsWhere(r, "space = ? AND state IN ('on', 'held')", [space]).flatMap((s) => {
+    if (!isShared(r, s)) return [];
+    const { health, words, steps } = healthOf(p, r, s);
+    if (health === 'ok' || words === undefined) return [];
+    const isTold = steps
+      .filter((x) => x.isFailing || x.isLate || x.view.held !== undefined)
+      .some((x) => x.view.delivery !== 'brief');
+    if (health !== 'held' && !isTold) return [];
+    const name = findVersion(r, s, s.digest)?.draft.system.name ?? s.slug;
+    return [
+      {
+        ...{ id: `system/${s.bot}/${s.slug}`, title: name, summary: words, asksOwner: false },
+        ...{ source: { kind: 'xinu' as const, ref: `system:${s.bot}/${s.slug}` }, actions: [] },
+      },
+    ];
+  });

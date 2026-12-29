@@ -74,9 +74,9 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   const sent = rows.flatMap((row): Copy[] => {
     const [sameTarget, sameIntent] = [isThere(row), row['intent_id'] === s.intentId];
     if (!sameTarget && !sameIntent) return [];
-    const isSameText = [row['text_digest'], row['bare']].some(
-      (d) => d !== null && (d === s.textDigest || d === s.bare),
-    );
+    const isSameText = saysSame(s, row['text_digest'], row['bare']);
+    // All posts of an account go to one place, and one order can be for several. One that says something else is no copy.
+    if (!isSameText && s.send?.channel === 'x') return [];
     const same = sameIntent || isSameText;
     const rule = ruleOf(sameTarget, same, row['done'] === 1);
     return rule === null
@@ -85,6 +85,9 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   });
   return withinOneYes([...sent, ...fromOlderData(r, s, { places, named: sent.map((c) => c.id) })]);
 }
+
+const saysSame = (s: SendId, ...digests: unknown[]): boolean =>
+  digests.some((d) => d !== null && (d === s.textDigest || d === s.bare));
 
 /** All of them, however many: what is more than one yes can name stands behind one name, which changes with any of them. */
 function withinOneYes(all: Copy[]): Copy[] {
@@ -123,7 +126,7 @@ const copyId = (row: Row): string =>
 /**
  * What a restore or a way back has brought back as a draft: the owner can have sent it since that copy was made, and in the
  * copy nothing had its yes. So the same message asks again before it goes, whatever became of the draft. Where an action
- * that is `named` already says the same, that is the copy: it had its yes then, or it is this very draft, sent since. Once
+ * or a report that is `named` already says the same, that is the copy of this draft. Once
  * that one is named no more, as a day after it has gone, this is again: what went today says nothing of what went then.
  */
 function fromOlderData(
@@ -134,7 +137,10 @@ function fromOlderData(
   const isNamed = r.prepare(
     `SELECT 1 FROM actions WHERE id IN (SELECT value FROM json_each(:named)) AND text_digest = :text
        AND target_key IN (SELECT value FROM json_each(:places))
-       AND ((intent_id = :intent AND ${MAY_HAVE_GONE}) OR id = :own)`,
+       AND ((intent_id = :intent AND ${MAY_HAVE_GONE}) OR id = :own)
+     UNION ALL
+     SELECT 1 FROM handoffs WHERE id IN (SELECT value FROM json_each(:named)) AND state = 'reported'
+       AND draft_id = :draft AND text_digest = :text AND target_key IN (SELECT value FROM json_each(:places))`,
   );
   return r
     .prepare(
@@ -146,9 +152,11 @@ function fromOlderData(
       const its = JSON.parse(String(row['places'])) as string[];
       const isThere = its.some((k) => places.includes(k));
       if (!isThere && row['intent_id'] !== s.intentId) return [];
+      if (s.send?.channel === 'x' && !saysSame(s, row['text'], row['bare'])) return [];
       const [text, intent, own] = [row['text'] ?? '', row['intent_id'] ?? '', row['action_id'] ?? ''];
       const of = { named: JSON.stringify(named), places: JSON.stringify(its) };
-      if (isNamed.get({ ...of, text, intent, own }) !== undefined) return [];
+      const draft = s.send?.channel === 'x' ? String(row['id']) : null;
+      if (isNamed.get({ ...of, text, intent, own, draft }) !== undefined) return [];
       const rule = isThere ? 'dup.unresolved' : 'dup.other_target';
       return [{ id: copyId(row), state: 'expired', at: Number(row['at']), rule }];
     });
