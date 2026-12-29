@@ -96,7 +96,17 @@ test('the toolbar shares just the chosen document and a second tap stops it', as
   button.innerText = 'Second';
   assert.ok((await send({ op: 'click', ref: first })).stopped);
   assert.equal(clicks, 0);
-  const next = await read();
+  button.innerText = 'Pay now';
+  document.body.innerText = 'Wind Shop\nTotal $18.00\nPay today';
+  const before = await send({ op: 'read' });
+  assert.match(before.money, /Wind Shop\nTotal \$18\.00/);
+  document.body.innerText = 'Wind Shop\nTotal $80.00\nPay today';
+  const changed = await send({ op: 'click', ref: before.items[0].ref });
+  assert.match(changed.stopped, /approval again/);
+  assert.equal(clicks, 0);
+  assert.notEqual(changed.items[0].ref, before.items[0].ref);
+  assert.match(changed.money, /\$80\.00/);
+  const next = changed.items[0].ref;
   assert.ok((await send({ op: 'click', ref: next })).done);
   assert.ok((await send({ op: 'click', ref: next })).stopped);
   assert.equal(clicks, 1);

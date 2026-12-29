@@ -12,6 +12,7 @@ import type { Clock } from '../../ports.ts';
 import { sameJson } from '../../policy/case.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { asSent } from './as-sent.ts';
+import { reportRefusal } from '../more/failure.ts';
 import { type DraftPlaces, fileDraft } from './file-draft.ts';
 import { enteredIn } from './imap/index.ts';
 import { configOf, fromIn, mailRow, reasonIn } from './index.ts';
@@ -67,22 +68,27 @@ export class MailSender implements Sender {
     current: () => void,
   ): Promise<void> {
     const backend = configOf(row).backend;
-    await this.#p.connections().use(
-      row.id,
-      row.space,
-      async (c, s) => {
-        const check = (): void => {
-          s.throwIfAborted();
-          current();
-          this.#p.store().readTx((r) => mustBeSignIn(r, mailRow(r, row.id, row.space), signIn));
-        };
-        const letter = await beforeIt(() => this.#letter(c, { row, signIn }, target, body));
-        check();
-        await fileDraft(places, backend, c, letter, target.replyTo, s, check);
-      },
-      signal,
-      signIn,
-    );
+    await this.#p
+      .connections()
+      .use(
+        row.id,
+        row.space,
+        async (c, s) => {
+          const check = (): void => {
+            s.throwIfAborted();
+            current();
+            this.#p.store().readTx((r) => mustBeSignIn(r, mailRow(r, row.id, row.space), signIn));
+          };
+          const letter = await beforeIt(() => this.#letter(c, { row, signIn }, target, body));
+          check();
+          await fileDraft(places, backend, c, letter, target.replyTo, s, check);
+        },
+        signal,
+        signIn,
+      )
+      .catch((error: unknown) =>
+        reportRefusal(this.#p.store(), this.#p.connections(), row.id, signIn, error),
+      );
   }
 
   /** Submits the mail once. Whose yes it has was judged before, and no mail service asks for that. */

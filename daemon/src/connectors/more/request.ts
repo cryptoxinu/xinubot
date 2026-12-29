@@ -2,10 +2,24 @@ import type { Json } from '@xinu/proto';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
-import type { Ask, Http } from '../../web/http.ts';
-import { jsonOf } from '../shared/api-reader.ts';
+import { type Ask, type Got, type Http, retryAfter } from '../../web/http.ts';
+import { isObject, jsonOf } from '../shared/api-reader.ts';
 
 export type Transport = Pick<Http, 'ask'>;
+export class Unavailable extends ConnectionError {
+  readonly headers: Got['headers'];
+  constructor(headers: Got['headers'] = {}) {
+    super('server_unreachable');
+    this.headers = headers;
+  }
+  resumeAt(now: number): number {
+    const reset = Number(this.headers['x-ratelimit-requests-reset']);
+    return Math.max(
+      now + Math.max(1000, retryAfter(this.headers, now) ?? 300_000),
+      Number.isSafeInteger(reset) ? reset : 0,
+    );
+  }
+}
 export function key(c: Credentials, name = 'token'): string {
   const s = c.entry(name)?.trim();
   if (!s || !/^[-a-zA-Z0-9_.~+/=]{1,2048}$/.test(s)) throw new ConnectionError('key_missing');
@@ -26,7 +40,8 @@ export async function request(
   c: Credentials,
   path: string,
   method: Ask['method'] = 'GET',
-  body?: string,
+  body?: string | Uint8Array,
+  options: { headers?: (headers: Got['headers']) => void; type?: string } = {},
 ): Promise<Json> {
   const token = key(c);
   const url = new URL(path, origins[service]);
@@ -39,17 +54,37 @@ export async function request(
         : `OAuth oauth_consumer_key="${key(c, 'key')}", oauth_token="${token}"`;
   const signal = c.signal ?? new AbortController().signal;
   signal.throwIfAborted();
-  const got = await http.ask({
-    url,
-    method,
-    signal,
-    asker: { credentialId: service },
-    totalMs: 12000,
-    maxBytes: 2 * 1024 * 1024,
-    headers: { authorization, accept: 'application/json', 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body }),
-  });
+  const got = await http
+    .ask({
+      url,
+      method,
+      signal,
+      asker: { credentialId: service },
+      totalMs: service === 'trello' ? 12000 : 4500,
+      maxBytes: 2 * 1024 * 1024,
+      headers: {
+        authorization,
+        accept: 'application/json',
+        'content-type': options.type ?? 'application/json',
+      },
+      ...(body === undefined ? {} : { body }),
+    })
+    .catch((error: unknown) => {
+      if (signal.aborted || service === 'trello' || error instanceof ConnectionError) throw error;
+      throw new Unavailable();
+    });
+  if (got.status === 408 || got.status === 429 || got.status >= 500) throw new Unavailable(got.headers);
+  const data = jsonOf(got.body);
+  if (service === 'linear' && isObject(data) && Array.isArray(data['errors'])) {
+    for (const error of data['errors']) {
+      const ext = isObject(error) ? error['extensions'] : null;
+      if (isObject(ext) && (ext['code'] === 'RATELIMITED' || ext['code'] === 'INTERNAL_SERVER_ERROR'))
+        throw new Unavailable(got.headers);
+      if (isObject(ext) && ext['code'] === 'UNAUTHENTICATED') throw new ConnectionError('key_rejected');
+    }
+  }
   if (got.status === 401 || got.status === 403) throw new ConnectionError('key_rejected');
   if (got.status < 200 || got.status >= 300) return unreadable();
-  return jsonOf(got.body);
+  options.headers?.(got.headers);
+  return data;
 }

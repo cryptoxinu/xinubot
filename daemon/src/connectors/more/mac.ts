@@ -9,7 +9,24 @@ import { healthOf } from '../shared/suite-part.ts';
 import { key, unreadable } from './request.ts';
 import { type App, item, operation, text, word } from './tool.ts';
 
-type Ask = (q: Record<string, unknown>, signal?: AbortSignal) => Promise<Json>;
+export type Ask = (q: Record<string, unknown>, signal?: AbortSignal) => Promise<Json>;
+export function macError(code: Json | undefined): XinuError {
+  const message =
+    code === 'permission'
+      ? 'Allow Xinu Connect to control Mail or Things in System Settings, Privacy & Security, Automation.'
+      : code === 'original'
+        ? 'Open the original message in Mail and let it finish downloading.'
+        : code === 'account'
+          ? 'Enable exactly one Mail account with this sending address.'
+          : code === 'updateRejected'
+            ? 'Things rejected the update. Check the to-do and copy the current authorization token from Things settings into Connections.'
+            : code === 'cancelled'
+              ? 'The app cancelled the request.'
+              : code === 'unavailable'
+                ? 'Install the app in Applications on the Mac running the bot.'
+                : 'Check Xinu Connect and the app on the Mac that runs the bot.';
+  return new XinuError('tool_failed', message);
+}
 /** A signed, fixed-purpose application, never a shell. Neither text nor an app token goes into argv. */
 const helper = '/Applications/Xinu Connect.app/Contents/MacOS/XinuConnect';
 const invoke: Ask = (q, signal) =>
@@ -26,9 +43,7 @@ const invoke: Ask = (q, signal) =>
         }
         const reply = jsonOf(out);
         if (!isObject(reply) || reply['error']) {
-          reject(
-            new XinuError('tool_failed', 'Check Xinu Connect and the app on the Mac that runs the bot.'),
-          );
+          reject(macError(isObject(reply) ? reply['error'] : undefined));
           return;
         }
         resolve(reply);
@@ -76,7 +91,9 @@ export function macCommand(
   a: Record<string, string>,
   c: Credentials,
 ): Promise<Json> {
-  const { id, title, text, query, mode, when, completed } = a;
+  const { id, title, text, query, mode, when, completed, deadline } = a;
+  if (service === 'things' && text && [...text].length > 10000)
+    throw new XinuError('invalid_argument', 'Things notes can have at most 10,000 characters.');
   if (service === 'things' && (op === 'read' || op === 'find'))
     return ask({ kind: 'things', id, query }, c.signal);
   const bear = service === 'bear';
@@ -101,15 +118,16 @@ export function macCommand(
         return unreadable();
     }
   }
-  if (op === 'add') return run('add', { title, notes: text, when });
-  if (op === 'change' && (title || text || when || completed))
-    return run('update', { id, title, notes: text, when, completed, 'auth-token': key(c) });
+  if (op === 'add') return run('add', { title, notes: text, when, deadline });
+  if (op === 'change' && (title || text || when || completed || deadline))
+    return run('update', { id, title, notes: text, when, deadline, completed, 'auth-token': key(c) });
   return unreadable();
 }
 
 export function localApp(service: Local, ask: Ask = askMac): App {
   const bear = service === 'bear';
   const name = bear ? 'Bear' : 'Things';
+  const notes = { ...text, maxLength: 10000 };
   const check = (c: Credentials) =>
     bear
       ? ask({ kind: 'bear', url: 'bear://x-callback-url/tags?token=' + encodeURIComponent(key(c)) }, c.signal)
@@ -141,17 +159,26 @@ export function localApp(service: Local, ask: Ask = askMac): App {
       identity: () => Promise.resolve({ service, principal: 'local', shown: name + ' on this Mac' }),
       async proof(_a, c) {
         await check(c);
-        return { account: name, item: 'The app answered on this Mac.' };
+        return {
+          account: name,
+          item: bear
+            ? 'Bear answered the tag request.'
+            : 'Things returned its version. The first update will check the token.',
+        };
       },
       health: (_a, c) => healthOf(() => check(c)),
     },
     description: bear
       ? 'Read, find, add or change Bear notes by ID. Change appends by default. Replace keeps the title.'
-      : 'Find or read Things to-dos, add one or change one by ID. Text replaces notes. Use a date for when.',
+      : 'Find or read Things to-dos, add one or change one by ID. Text replaces notes (10,000 characters). Use dates for when and deadline.',
     operations: {
       read: operation('read', { id: item }, ['id']),
       find: operation('read', { query: word }, ['query']),
-      add: operation('external_effect', { title: word, text, ...(bear ? {} : { when: word }) }, ['title']),
+      add: operation(
+        'external_effect',
+        { title: word, ...(bear ? { text } : { text: notes, when: word, deadline: word }) },
+        ['title'],
+      ),
       change: bear
         ? operation('external_effect', { id: item, text, mode: { enum: ['append', 'prepend', 'replace'] } }, [
             'id',
@@ -159,7 +186,14 @@ export function localApp(service: Local, ask: Ask = askMac): App {
           ])
         : operation(
             'external_effect',
-            { id: item, title: word, text, when: word, completed: { enum: ['true', 'false'] } },
+            {
+              id: item,
+              title: word,
+              text: notes,
+              when: word,
+              deadline: word,
+              completed: { enum: ['true', 'false'] },
+            },
             ['id'],
           ),
     },

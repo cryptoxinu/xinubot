@@ -16,6 +16,7 @@ import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
+import { filesHere } from './chat-files.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
@@ -140,7 +141,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by.threadId) },
+        ...{ old, files: filesHere(r, a.attachments ?? [], by.threadId) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -362,28 +363,6 @@ export class Pipeline {
       throw new XinuError('not_found', 'there is no such draft in this chat');
     this.#p.drafts.mustBeAt(r, d, q.rev);
     return d;
-  }
-  /**
-   * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
-   * and whatever the call says of that counts for nothing.
-   */
-  #filesHere(r: Reader, files: readonly Attachment[], threadId: string): Attachment[] {
-    return files.map((f, n) => {
-      const there = r
-        .prepare(
-          `SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND body ->> 'blob' = ?2
-           UNION ALL SELECT 1 FROM messages m, json_each(m.blocks) b WHERE m.thread_id = ?1 AND b.value ->> 'blob' = ?2`,
-        )
-        .get([threadId, f.sha256]);
-      const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
-      if (there === undefined || kept === undefined)
-        // By its place and not by its name, which can be a stranger's word and would stand in the log.
-        throw new XinuError(
-          'not_found',
-          `this chat has no such file as attachments[${n}]; show it on a card first`,
-        );
-      return { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
-    });
   }
 
   /**

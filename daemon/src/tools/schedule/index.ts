@@ -73,7 +73,7 @@ function scheduleGuide(): string {
     if (!findSource(`registered:${name}`)) continue;
     const event =
       name === 'linear' ? 'open issues assigned to you in Linear' : 'unresolved issues in one Sentry project';
-    guide += `\nFor newly seen ${event}, use a signed prompt with tools: [] and a connected ${name}_notices account. First check is quiet, then every five minutes, first 100 issues. Trigger example: {"kind":"event_source","source":{"type":"registered","name":"${name}","params":{"account":"ACCOUNT_ID","maxRunsPerDay":5}},"state":"new_items","extract":{"type":"text"},"cooldown":0}\n`;
+    guide += `\nFor newly seen ${event}, use a signed prompt with tools: [] and a connected ${name}_notices account. First check is quiet, then every five minutes, first 1,000 issues. Trigger example: {"kind":"event_source","source":{"type":"registered","name":"${name}","params":{"account":"ACCOUNT_ID","maxRunsPerDay":5}},"state":"new_items","extract":{"type":"text"},"cooldown":0}\n`;
   }
   return guide;
 }

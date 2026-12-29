@@ -26,6 +26,7 @@ test('Chrome native messaging: one handoff, one run, stop cancels the outstandin
   const { request } = JSON.parse(command.subarray(4).toString()) as { request: string };
   const result = {
     site: 'https://example.test',
+    money: 'Wind Shop\nTotal $18.00',
     items: [
       { name: 'Save', ref: 'one', kind: 'button', tag: 'button', visible: 'Save' },
       { name: 'Name', ref: 'field', kind: 'text', tag: 'input' },
@@ -39,6 +40,7 @@ test('Chrome native messaging: one handoff, one run, stop cancels the outstandin
   assert.equal(facts.target.control, 'Save');
   assert.match(facts.payload.toString(), /Click “Save” on https:\/\/example.test/);
   assert.ok(b.details('click', { ref: 'order' }, 'run').risks.includes('purchase'));
+  assert.match(b.details('click', { ref: 'order' }, 'run').payload.toString(), /Wind Shop.*Total \$18\.00/s);
   assert.deepEqual(b.details('type', { ref: 'field', text: 'Sam' }, 'run').typed, {
     origin: result.site,
     text: 'Sam',
@@ -46,6 +48,21 @@ test('Chrome native messaging: one handoff, one run, stop cancels the outstandin
   assert.throws(() => b.details('click', { ref: 'two' }, 'run'));
   assert.throws(() => b.details('click', { ref: 'one' }, 'other'));
   await assert.rejects(b.ask('read', {}, t.signal, 'other'));
+  const click = b.ask('click', { ref: 'order' }, t.signal, 'run');
+  const [retry] = (await once(socket, 'data')) as [Buffer];
+  const id = (JSON.parse(retry.subarray(4).toString()) as { request: string }).request;
+  const changed = {
+    ...result,
+    stopped: 'Payment details changed.',
+    money: 'Wind Shop\nTotal $80.00',
+    items: [{ name: 'Pay now', ref: 'updated', kind: 'submit', tag: 'button' }],
+  };
+  socket.write(frame({ request: id, result: changed }));
+  assert.deepEqual(await click, changed);
+  assert.throws(() => b.details('click', { ref: 'order' }, 'run'));
+  const updated = b.details('click', { ref: 'updated' }, 'run');
+  assert.ok(updated.risks.includes('purchase'));
+  assert.match(updated.payload.toString(), /Total \$80\.00/);
   const waiting = b.ask('read', {}, t.signal, 'run');
   assert.throws(() => b.details('click', { ref: 'one' }, 'run'));
   socket.end();

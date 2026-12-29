@@ -25,13 +25,20 @@ interface Request {
 }
 interface Session {
   socket: Socket;
-  controls: Map<string, { origin: string; control: string; kind: string; visible: string; tag: string }>;
+  controls: Map<
+    string,
+    { origin: string; control: string; kind: string; visible: string; tag: string; money: string }
+  >;
   run?: string;
   pending: Request | null;
 }
 
 /** One native port for the life of the shared document. Nothing listens on TCP. */
 export class TabBridge {
+  readonly #clean: (value: string) => string;
+  constructor(clean: (value: string) => string = (s) => s) {
+    this.#clean = clean;
+  }
   #server: Server | undefined;
   readonly #ports = new Set<Socket>();
   #session: Session | null = null;
@@ -119,10 +126,18 @@ export class TabBridge {
     );
     const label = insideQuotes(name.replace(/\s+/g, ' '));
     const action = act.kind === 'type' ? 'Type ' + JSON.stringify(act.text) + ' in' : 'Click';
+    const amount =
+      act.kind === 'click' && control.money
+        ? '\nFrom the page\n' +
+          control.money
+            .split('\n')
+            .map((line) => '“' + insideQuotes(line) + '”')
+            .join('\n')
+        : '';
     return {
       target: { ...control, class: judged.class },
       risks: risksOf(act, judged.class),
-      payload: Buffer.from(`${action} “${label}” on ${origin}`),
+      payload: Buffer.from(`${action} “${label}” on ${origin}${amount}`),
       ...(act.kind === 'type' ? { typed: { origin, text: act.text } } : {}),
     };
   }
@@ -145,19 +160,22 @@ export class TabBridge {
           if (!isObject(result) || signal.aborted || s !== this.#session) return reject(gone());
           const { site, items } = result;
           if (
-            op === 'read' &&
+            (op === 'read' || typeof result['stopped'] === 'string') &&
             typeof site === 'string' &&
             URL.canParse(site) &&
             /^https?:\/\//.test(site) &&
             new URL(site).origin === site &&
             Array.isArray(items)
           ) {
+            const money =
+              typeof result['money'] === 'string' ? this.#clean(result['money'].slice(-4010)) : '';
             for (const item of items.slice(0, 100)) {
               if (!isObject(item)) continue;
               const { ref, name, kind, visible, tag } = item;
               if (typeof ref === 'string' && typeof name === 'string' && typeof kind === 'string')
                 s.controls.set(ref, {
                   origin: site,
+                  money,
                   visible: typeof visible === 'string' ? visible.slice(0, 90) : '',
                   tag: typeof tag === 'string' ? tag.slice(0, 20) : '',
                   control: name.slice(0, 90),

@@ -11,6 +11,8 @@ import type { GitHubEventWatch as Watch } from '../github/source.ts';
 import { isObject } from '../shared/api-reader.ts';
 import { masker } from '../shared/mask.ts';
 import { connected } from './account.ts';
+import { reportRefusal } from './failure.ts';
+import { nextIssueCheck, resilientLook } from './recovery.ts';
 import { type Page, type Service, issueKey, issuePage, names, newIssues } from './issues.ts';
 import type { Transport } from './request.ts';
 
@@ -54,24 +56,27 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
   };
   async function read(w: Watch, signal: AbortSignal) {
     const { account, signIn } = h.store.readTx((r) => approved(r, w));
-    const page = await h.port('connections').use(
-      account,
-      w.space,
-      async (c) => {
-        const result = await issuePage(http, name, c);
-        h.store.readTx((r) => {
-          const live = approved(r, w);
-          if (
-            live.signIn !== signIn ||
-            live.identity !== identityKey(r, { service, principal: result.principal })
-          )
-            return choose();
-        });
-        return result;
-      },
-      signal,
-      signIn,
-    );
+    const page = await h
+      .port('connections')
+      .use(
+        account,
+        w.space,
+        async (c) => {
+          const result = await issuePage(http, name, c);
+          h.store.readTx((r) => {
+            const live = approved(r, w);
+            if (
+              live.signIn !== signIn ||
+              live.identity !== identityKey(r, { service, principal: result.principal })
+            )
+              return choose();
+          });
+          return result;
+        },
+        signal,
+        signIn,
+      )
+      .catch((error: unknown) => reportRefusal(h.store, h.port('connections'), account, signIn, error));
     signal.throwIfAborted();
     return { account, page };
   }
@@ -85,7 +90,12 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
     return as;
   }
   return {
-    everyMinutes: () => 5,
+    everyMinutes: () => null,
+    begin() {
+      const started = h.clock.now();
+      return { started, next: started };
+    },
+    nextAt: (_, state) => nextIssueCheck(state),
     prepare(t, space) {
       const { account, maxRunsPerDay } = params(name, t);
       const { identity, label } = h.store.readTx((r) => connected(r, service, account, space));
@@ -104,11 +114,13 @@ export function issueSource(h: Host, http: Transport, name: Service): TriggerSou
       const { prior, maxRunsPerDay } = params(name, t);
       const event = name === 'linear' ? 'an open issue is assigned to you' : 'a new unresolved issue appears';
       const label = typeof prior['label'] === 'string' ? prior['label'] : names[name];
-      return `when ${event} at ${label}. Every 5 minutes, the first 100 issues. At most ${maxRunsPerDay} runs a day, with the issue title and no tools.`;
+      return `when ${event} at ${label}. Every 5 minutes, the first 1,000 issues. At most ${maxRunsPerDay} runs a day, with the issue title and no tools.`;
     },
     async poll(w, state, signal) {
-      const { account, page } = await read(w, signal);
-      return newIssues(name, account, w.space, page, state);
+      return resilientLook(state, h.clock.now(), signal, async () => {
+        const { account, page } = await read(w, signal);
+        return newIssues(name, account, w.space, page, state, h.clock.now());
+      });
     },
     async confirm(w, keys, signal) {
       const { account, page } = await read(w, signal);

@@ -7,7 +7,7 @@ import type { ToolContext } from '../../src/tools/types.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import { cloud } from '../support/mail-cloud.ts';
 import { signIn } from '../support/mail-daemon.ts';
-import { desk, WROTE } from '../support/mail-desk.ts';
+import { desk, WROTE, says } from '../support/mail-desk.ts';
 import { inTime } from '../support/mcp-start.ts';
 
 test('the IMAP server receives one draft and no sent copy, even beside another folder named Drafts', async (t) => {
@@ -74,10 +74,26 @@ test('daemon.mail: a real draft card goes to the connected mailbox without switc
     async () => tool.facts?.('save_draft', args, { ...ctx, threadId: 'different' }),
     /conversation/,
   );
-  const { target, payload } = await tool.facts('save_draft', args, ctx);
   x.web.set('gmail.googleapis.com/gmail/v1/users/me/drafts', { status: 200, body: '{"id":"draft1"}' });
-  const result = await tool.run('save_draft', args, { ...ctx, key: 'saved', approved: { target, payload } });
-  assert.equal(result.receipt?.level, 'submitted');
+  let called = false;
+  d.script.script.answer = () => {
+    if (called) return says('Saved.');
+    called = true;
+    return {
+      events: [
+        {
+          tool_call: { name: 'tool_call', args: { op: 'call', name: 'mail', operation: 'save_draft', args } },
+        },
+        { stop: 'tool_calls' },
+      ],
+    };
+  };
+  assert.equal(
+    await d.ask(draft.threadId, 'Save that in my mail drafts.'),
+    'succeeded',
+    d.lines.slice(-6).join('\n'),
+  );
+  assert.equal(d.rows("SELECT state FROM actions WHERE operation='save_draft'")[0]?.['state'], 'confirmed');
   const posts = x.web.asked.filter((a) => a.host === 'gmail.googleapis.com' && a.method === 'POST');
   assert.equal(posts.length, 1);
   const { message } = JSON.parse(posts[0]!.body) as { message: { threadId: string; raw: string } };
@@ -86,4 +102,13 @@ test('daemon.mail: a real draft card goes to the connected mailbox without switc
   assert.match(body, /In-Reply-To: <m-1@mail.example>/);
   assert.ok(body.includes(Buffer.from(WROTE).toString('base64')));
   assert.deepEqual(x.mails.taken, []);
+  const approved = await tool.facts('save_draft', args, ctx);
+  x.web.set('gmail.googleapis.com/gmail/v1/users/me/drafts', { status: 403 });
+  await assert.rejects(
+    tool.run('save_draft', args, { ...ctx, key: 'second', approved }),
+    /account does not allow/,
+  );
+  const [account] = d.rows('SELECT config,state FROM accounts WHERE id = ?', x.account);
+  assert.equal(account?.['state'], 'ok');
+  assert.match(String(account?.['config']), /more_access_needed/);
 });

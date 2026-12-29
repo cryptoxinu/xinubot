@@ -42,6 +42,8 @@ for (const name of ['linear', 'sentry'] as const) {
         if (name === 'linear') assert.doesNotMatch(String(body), /mutation/i);
         const issue = {
           id: '42',
+          createdAt: '2026-02-03T00:00:00Z',
+          firstSeen: '2026-02-03T00:00:00Z',
           title: 'Outside text',
           project: { id: '3' },
           status: 'unresolved',
@@ -50,7 +52,15 @@ for (const name of ['linear', 'sentry'] as const) {
         };
         const result =
           name === 'linear'
-            ? { data: { viewer: { id: '4', organization: { id: '2' }, assignedIssues: { nodes: [issue] } } } }
+            ? {
+                data: {
+                  viewer: {
+                    id: '4',
+                    organization: { id: '2' },
+                    assignedIssues: { nodes: [issue], pageInfo: { hasNextPage: false } },
+                  },
+                },
+              }
             : url.pathname.includes('/projects/')
               ? { id: '3', organization: { id: '2' } }
               : [issue];
@@ -58,12 +68,12 @@ for (const name of ['linear', 'sentry'] as const) {
       },
     };
     const page = await issuePage(http, name, credentials);
-    const first = newIssues(name, account, 'personal', page, null);
+    const first = newIssues(name, account, 'personal', page, null, 0);
     assert.equal(first.firings.length, 0);
-    const next = newIssues(name, account, 'personal', page, []);
+    const next = newIssues(name, account, 'personal', page, { started: 0, ids: [] }, 10);
     assert.equal(next.firings.length, 1);
     assert.equal(next.firings[0]?.labels.untrusted, true);
     assert.ok(!JSON.stringify(next.state).includes('Outside text'));
-    assert.equal(newIssues(name, account, 'personal', page, next.state).firings.length, 0);
+    assert.equal(newIssues(name, account, 'personal', page, next.state, 20).firings.length, 0);
   });
 }

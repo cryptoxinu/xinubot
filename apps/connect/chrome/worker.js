@@ -96,16 +96,35 @@ function page(nonce, expected) {
       e.form?.action,
       e.form?.target,
     ].join('\n');
+  // Keep the page's own wording, including the payee and timing around a sum.
+  function paymentLines() {
+    const lines = document.body.innerText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const relevant = new Set();
+    lines.forEach((line, i) => {
+      if (
+        /\p{Sc}|\b(?:total|amount|payee|pay to|payment|pay by|charge|due|subtotal|currency|tax|shipping)\b|\b[A-Z]{3}\s*\d|\d[\d.,]*\s*[A-Z]{3}\b/iu.test(
+          line,
+        )
+      ) {
+        for (let j = Math.max(0, i - 1); j <= Math.min(i + 1, lines.length - 1); j++) relevant.add(j);
+      }
+    });
+    return [...relevant].map((i) => lines[i]).join('\n');
+  }
   function read() {
     controls.clear();
     const items = [];
+    const money = paymentLines();
     for (const e of document.querySelectorAll('a[href],button,[role=button],input,textarea')) {
       if (!eligible(e)) continue;
       const name = label(e);
       const ref = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
         n.toString(16).padStart(2, '0'),
       ).join('');
-      controls.set(ref, { e, version: fingerprint(e) });
+      controls.set(ref, { e, version: fingerprint(e), money });
       items.push({
         ref,
         name,
@@ -117,6 +136,7 @@ function page(nonce, expected) {
     }
     return {
       site: location.origin,
+      money: money.length <= 4000 ? money : '…\n' + money.slice(-4000),
       title: document.title.slice(0, 256),
       items,
       text: document.body.innerText.slice(0, 16000),
@@ -126,6 +146,8 @@ function page(nonce, expected) {
     if (document.visibilityState !== 'visible') return { stopped: 'Bring the shared tab to the front.' };
     if (op === 'read') return read();
     const seen = controls.get(ref);
+    if (seen && op === 'click' && seen.money !== paymentLines())
+      return { stopped: 'Payment details changed. Ask for approval again with the new control.', ...read() };
     if (!seen || !eligible(seen.e) || seen.version !== fingerprint(seen.e))
       return { stopped: 'Read the page again.' };
     const e = seen.e;

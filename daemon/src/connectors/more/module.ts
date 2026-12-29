@@ -3,16 +3,17 @@ import { registerConnection } from '../../connections/registry.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import { Http } from '../../web/http.ts';
+import { masker } from '../shared/mask.ts';
 import { chromeTab, TabBridge } from './chrome.ts';
 import { notices } from './issues.ts';
-import { localApp } from './mac.ts';
+import { localApp, type Ask } from './mac.ts';
 import { MORE } from './open.ts';
 import { issueSource } from './source.ts';
 import { bring } from './tool.ts';
 import { trello } from './trello.ts';
 
-export function moreConnections(temp: string, ca?: string): DaemonModule {
-  const tab = MORE.chrome ? new TabBridge() : null;
+export function moreConnections(temp: string, ca?: string, ask?: Ask): DaemonModule {
+  let tab: TabBridge | undefined;
   return {
     name: 'more-connections',
     core: false,
@@ -25,10 +26,17 @@ export function moreConnections(temp: string, ca?: string): DaemonModule {
           registerConnection(notices(http, name));
           registerTriggerSource(`registered:${name}`, issueSource(h, http, name));
         }
-      if (MORE.trello) bring(h, trello(http));
-      if (MORE.bear) bring(h, localApp('bear'));
-      if (MORE.things) bring(h, localApp('things'));
-      if (tab) bring(h, chromeTab(tab));
+      if (MORE.trello)
+        bring(
+          h,
+          trello(http, () => h.store),
+        );
+      if (MORE.bear) bring(h, localApp('bear', ask));
+      if (MORE.things) bring(h, localApp('things', ask));
+      if (MORE.chrome) {
+        tab = new TabBridge((text) => masker(h.port('redactor'))(text).text);
+        bring(h, chromeTab(tab));
+      }
     },
     async work(h) {
       if (tab) await tab.listen(join(temp, 'chrome.sock'), h.clock);

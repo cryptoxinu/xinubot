@@ -16,7 +16,9 @@ This path needs neither the helper app below nor remote debugging.
 
 Click the pin on the page you want to share and check **Your Chrome tab** in Connections the first time.
 The red STOP badge means the page is shared. Ask the bot to read it. A click or typing uses one control
-from that read and needs approval. Click the pin again to stop, even from another tab. A new page, a closed
+from that read. The usual approval rules apply. For a purchase, check the page’s own payment lines on
+the sheet. If they change before the click, nothing is pressed. The new details need fresh approval.
+Click the pin again to stop, even from another tab. A new page, a closed
 port or ten minutes ends the handoff. The next run needs a fresh handoff. Keep the tab in front for work.
 Only the top document on an ordinary web page is available. Password fields, cross-frame controls,
 downloads and links targeting other windows are outside this interface. Websites may respond to a click
@@ -60,7 +62,9 @@ request. If an app does not answer, check it before repeating a change.
 - Enable Things URLs in Things settings and enter its authorization token in Connections.
   [AppleScript](https://culturedcode.com/things/support/articles/4562654/) reads and finds up to 50 to-dos.
   [Things URLs](https://culturedcode.com/things/support/articles/2803573/) add and update a to-do, including
-  notes, date and completion. This connector has no database access or repeating-rule editor.
+  notes up to 10,000 characters, start date, deadline and completion. Relative dates use the owner’s time
+  zone. Connecting checks the app version. The first update checks the token. This connector has no
+  database access or repeating-rule editor.
 - Use the token from Bear’s settings. [Bear callbacks](https://bear.app/faq/x-callback-url-scheme-documentation/)
   search up to 50 results, read by identifier, create notes and append, prepend or replace body text.
   Encrypted notes stay in Bear.
@@ -68,20 +72,25 @@ request. If an app does not answer, check it before repeating a change.
   Choose from [your boards](https://developer.atlassian.com/cloud/trello/rest/api-group-members/) and
   [their lists](https://developer.atlassian.com/cloud/trello/rest/api-group-boards/),
   [search](https://developer.atlassian.com/cloud/trello/rest/api-group-search/), read, add, edit or move
-  [cards](https://developer.atlassian.com/cloud/trello/rest/api-group-cards/). Board members may see edits.
+  [cards](https://developer.atlassian.com/cloud/trello/rest/api-group-cards/). A due date without a time means
+  5 pm in the owner’s time zone. List attachments or attach one file from this chat up to 10 MiB.
+  Search returns up to 40 cards per page. Board members may see changes and attachments.
 
 ## Issue notices
 
 Choose Linear notices with a read-only personal API key or Sentry notices with a token for project and
 event reads plus the organization and project slugs. These are separate from the plug-ins. Ask for a routine
 and sign its account, prompt and daily limit. The first check starts nothing. Every five minutes the daemon
-checks up to 100 issues, remembers the last 500 identifiers and confirms a new issue is still present before
-handing its title to the routine. A short-lived issue or one outside that window can be missed. An old issue
-returning after 500 others can be seen again. Five runs a day is the default, selectable from one to twenty.
+checks up to 1,000 issues and confirms a new issue is still present before handing its title to the routine.
+Short-lived issues and issues beyond that window can be missed. Sentry uses the first-seen date. Linear
+also compares assignments against the complete starting list. If there are more than 1,000, it warns once
+and tracks newly created issues only. If a service is down or asks the bot to wait, the check resumes
+automatically from its previous list. A day without an answer brings one notice. Five runs a day is the default, selectable from one to twenty.
 The routine has no tools. It runs with the app closed.
 
 [Linear GraphQL](https://linear.app/developers/graphql) uses a fixed query with
-[filters](https://linear.app/developers/filtering) for open issues assigned to the connected user.
+[filters](https://linear.app/developers/filtering) for open issues assigned to the connected user,
+[paging](https://linear.app/developers/pagination) and [rate limits](https://linear.app/developers/rate-limiting).
 Sentry’s hosted API looks up [one project](https://docs.sentry.io/api/projects/retrieve-a-project/)
-and checks [unresolved issues](https://docs.sentry.io/api/events/list-an-organizations-issues/) there.
+and [pages](https://docs.sentry.io/api/pagination/) through [unresolved issues](https://docs.sentry.io/api/events/list-an-organizations-issues/) there.
 Both use the [GitHub notices](../../docs/plan/lanes/work-from-github.md) signed polling path.
