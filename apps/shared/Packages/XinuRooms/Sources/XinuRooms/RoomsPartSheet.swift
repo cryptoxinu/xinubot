@@ -53,19 +53,51 @@ struct PartView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.bottom, Space.page)
-      controls(look)
+      if let camera = part.look {
+        CameraView(model: model, part: part, camera: camera, look: look)
+      } else {
+        controls(look)
+      }
       Text(verbatim: model.line(of: part)).font(Letters.second).foregroundStyle(Tint.text2)
         .multilineTextAlignment(.center)
         .padding(.top, Space.l)
         .accessibilityIdentifier("part.line")
+      if part.built == true {
+        Text(verbatim: HouseWords.slower).font(Letters.second).foregroundStyle(Tint.text2)
+          .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+          .padding(.top, Space.xs)
+          .accessibilityIdentifier("part.slower")
+      }
       if !part.answers {
         CheckAgain(model: model, part: part).padding(.top, Space.l)
-      } else if let safer = part.safer {
-        Pill(LocalizedStringKey(safer.words), size: .large, id: "part.safer") {
-          model.act(part.id, safer.setting)
-        }
-        .disabled(look.isWaiting).padding(.top, Space.l)
+      } else {
+        ways(look)
       }
+      if part.hasChoice { PartChoice(model: model, part: part).padding(.top, Space.page) }
+      if part.kind == .thermostat, part.moves(.target) {
+        PartLimits(model: model, part: part).padding(.top, Space.page)
+      }
+    }
+  }
+
+  /// What makes it safer first. What opens it asks for the face at once.
+  @ViewBuilder private func ways(_ look: TileLook) -> some View {
+    let isBusy = look.isWaiting || model.signing != nil
+    if part.safer != nil || part.opener != nil {
+      VStack(spacing: Space.m) {
+        if let safer = part.safer {
+          Pill(LocalizedStringKey(safer.words), size: .large, id: "part.safer") {
+            model.act(part.id, safer.setting)
+          }
+        }
+        if let opener = part.opener {
+          Pill(
+            LocalizedStringKey(opener.words), symbol: Compat.isPhone ? "faceid" : "touchid", .pale,
+            size: .large, id: "part.opener"
+          ) { model.open(part, opener) }
+        }
+      }
+      .disabled(isBusy).padding(.top, Space.l)
     }
   }
 
@@ -182,6 +214,72 @@ struct PartView: View {
   }
 }
 
+/// What bots and routines may do with a thing that only its owner opens (R-478).
+private struct PartChoice: View {
+  let model: RoomsModel
+  let part: HousePart
+  private static let choices: [HousePart.Choice] = [.always, .ask, .never]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      Text("Bots and routines").font(Letters.second.medium).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader)
+      ThreePills(
+        ["Always", "Ask me", "Never"], picked: Self.choices.firstIndex(of: part.choice) ?? 1,
+        id: "part.choice"
+      ) { model.choose(part, Self.choices[$0]) }
+      Text(verbatim: HouseWords.means(part.choice, part)).font(Letters.second)
+        .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("part.choice.means")
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// "Between 16° and 25°": what anybody may set without the owner's signature.
+private struct PartLimits: View {
+  let model: RoomsModel
+  let part: HousePart
+  /// In tenths of a degree. The server takes no others.
+  private static let least = 50
+  private static let most = 400
+  private static let step = 10
+  private var choices: [Int] { Array(stride(from: Self.least, through: Self.most, by: Self.step)) }
+
+  var body: some View {
+    let now = part.targets
+    VStack(alignment: .leading, spacing: 0) {
+      Sentence {
+        ForEach(["It", "is", "set", "to", "stay", "between"], id: \.self, content: word)
+        pill(now.lowerBound, "part.least", choices.filter { $0 < now.upperBound }) {
+          model.keep(part, between: $0...now.upperBound)
+        }
+        word("and")
+        pill(now.upperBound, "part.most", choices.filter { $0 > now.lowerBound }) {
+          model.keep(part, between: now.lowerBound...$0)
+        }
+      }
+      Text("Beyond that you sign each time.").font(Letters.second).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func word(_ word: String) -> some View {
+    Text(verbatim: word).font(Letters.message).frame(minHeight: Size.touch)
+  }
+
+  private func pill(
+    _ now: Int, _ id: String, _ choices: [Int], _ pick: @escaping (Int) -> Void
+  ) -> some View {
+    InlinePill(HouseWords.degrees(now), id: id) {
+      ForEach(choices, id: \.self) { degrees in
+        Button(HouseWords.degrees(degrees)) { pick(degrees) }
+      }
+    }
+  }
+}
+
 /// Several steps are one wish: it goes out when the finger rests.
 private struct DegreesPicker: View {
   let model: RoomsModel
@@ -193,7 +291,7 @@ private struct DegreesPicker: View {
     let asked = model.doing(part.id).flatMap { $0.ability == .target ? $0.value.whole : nil }
     let shown = wanted ?? asked ?? told
     NumberSteps(HouseWords.degrees(shown), name: Text("Set to"), id: "part.degrees") { by in
-      let limits = (part.limits.min ?? Self.least)...(part.limits.max ?? Self.most)
+      let limits = part.targets
       wanted = min(limits.upperBound, max(limits.lowerBound, shown + by * Self.step))
     }
     .sensoryFeedback(.selection, trigger: wanted)
@@ -210,9 +308,7 @@ private struct DegreesPicker: View {
     model.act(part.id, HouseSetting(ability: .target, value: .integer(Int64(wanted))))
   }
 
-  /// In tenths of a degree. Outside the limits it would need a signature, and there is none here.
+  /// In tenths of a degree. It ends at the limits, which stand below.
   private static let step = 5
-  private static let least = 160
-  private static let most = 250
   private static let rest: Duration = .milliseconds(700)
 }

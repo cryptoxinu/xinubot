@@ -3,11 +3,13 @@ import Look
 import XinuProtocol
 
 /// A file in the app group for one kind of widget. It is there only while the owner has such a widget, and nobody can
-/// read it while the phone is locked.
-public enum Surface: String, CaseIterable, Sendable {
+/// read it while the phone is locked. The one of the house can be read from the first unlocking on, for its controls work
+/// on the locked screen: it says nothing of a door, a lock or an alarm (R-673).
+public enum WidgetSurface: String, CaseIterable, Sendable {
   case needsYou = "needs-you"
   case nextTrip = "next-trip"
   case keptViews = "kept-views"
+  case house
 
   /// The kinds of the widgets that read it, as the system knows them.
   public var kinds: Set<String> {
@@ -15,7 +17,12 @@ public enum Surface: String, CaseIterable, Sendable {
     case .needsYou: ["needs.you"]
     case .nextTrip: ["trip.next"]
     case .keptViews: ["view.small", "view.medium"]
+    case .house: ["rooms.small", "rooms.medium", "house.part", "house.lock", "house.scene"]
     }
+  }
+
+  fileprivate var protection: Data.WritingOptions {
+    self == .house ? .completeFileProtectionUntilFirstUserAuthentication : .completeFileProtection
   }
 }
 
@@ -47,7 +54,11 @@ public struct NeedsYou: Codable, Sendable, Equatable {
     public init(bot: ShownBot, kind: Kind) { (self.bot, self.kind) = (bot, kind) }
   }
   public let entries: [Entry]
-  public init(entries: [Entry]) { self.entries = entries }
+  /// Somebody else waits too, who is not named outside the app.
+  public let hasOthers: Bool
+  public init(entries: [Entry], hasOthers: Bool = false) {
+    (self.entries, self.hasOthers) = (entries, hasOthers)
+  }
 }
 
 public struct NextTrip: Codable, Sendable, Equatable {
@@ -72,7 +83,8 @@ public struct TripAhead: Codable, Sendable, Equatable {
   public init(next: NextTrip?) { self.next = next }
 }
 
-/// The views that the owner kept, each by its title and its bot alone (CHANGES 297).
+/// The views that the owner gave to the widgets, each by its name and its bot alone (CHANGES 297). One widget shows one of
+/// them, and all are here so that the owner can choose which.
 public struct ShownViews: Codable, Sendable, Equatable {
   public struct Entry: Codable, Sendable, Equatable, Identifiable {
     public let id: ViewId
@@ -96,34 +108,36 @@ public struct Dated<Content: Codable & Sendable & Equatable>: Codable, Sendable,
   public init(_ content: Content, asOf: Date) { (self.content, self.asOf) = (content, asOf) }
 
   /// After this a widget says of when it is.
-  public static var fresh: TimeInterval { 6 * 60 * 60 }
+  public static var fresh: TimeInterval {
+    Content.self == ShownHouse.self ? 15 * 60 : 6 * 60 * 60
+  }
   public func isOld(at now: Date) -> Bool { now.timeIntervalSince(asOf) > Self.fresh }
 }
 
 extension SharedFolder {
-  func file(_ surface: Surface) -> URL { root.appending(path: "\(surface.rawValue).json") }
+  func file(_ surface: WidgetSurface) -> URL { root.appending(path: "\(surface.rawValue).json") }
 
   /// Which of them have something here.
-  public var written: Set<Surface> {
+  public var written: Set<WidgetSurface> {
     Set(
-      Surface.allCases.filter {
+      WidgetSurface.allCases.filter {
         FileManager.default.fileExists(atPath: file($0).path(percentEncoded: false))
       })
   }
 
-  public func write<Content>(_ content: Dated<Content>, for surface: Surface) throws {
+  public func write<Content>(_ content: Dated<Content>, for surface: WidgetSurface) throws {
     let file = file(surface)
-    try JSONEncoder().encode(content).write(to: file, options: [.atomic, .completeFileProtection])
+    try JSONEncoder().encode(content).write(to: file, options: [.atomic, surface.protection])
     try file.keptFromBackup()
   }
 
   /// Nil when the app wrote nothing yet, and while the phone is locked.
-  public func read<Content>(_ kind: Content.Type, of surface: Surface) -> Dated<Content>? {
+  public func read<Content>(_ kind: Content.Type, of surface: WidgetSurface) -> Dated<Content>? {
     guard let bytes = try? Data(contentsOf: file(surface)) else { return nil }
     return try? JSONDecoder().decode(Dated<Content>.self, from: bytes)
   }
 
-  public func remove(_ surface: Surface) throws {
+  public func remove(_ surface: WidgetSurface) throws {
     guard written.contains(surface) else { return }
     try FileManager.default.removeItem(at: file(surface))
   }

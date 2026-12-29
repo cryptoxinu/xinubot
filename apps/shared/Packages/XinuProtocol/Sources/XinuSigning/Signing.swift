@@ -140,6 +140,18 @@ public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String)
   try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
 }
 
+/// What a new device answers to show that the person at it holds the recovery key (R-252). `macKey`: from that key.
+public func recoveryProof(
+  _ macKey: Data, challenge: String, daemonKeyHash: String, signPub: String
+) throws -> String {
+  try tag(
+    macKey,
+    over: [
+      "challenge": .string(challenge), "daemonKeyHash": .string(daemonKeyHash),
+      "signPub": .string(signPub),
+    ])
+}
+
 /// What this device answers to go on with its take after a lost line. `key`: the SHA-256 of the secret of that take.
 public func resumeProof(
   _ key: Data, computer: String, takeId: String, gen: Int, fresh: String
@@ -170,6 +182,10 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case release, rollback, restart, device, mandate, takeover, export, call
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
+  case houseAct = "house_act"
+  case houseChoice = "house_choice"
+  case houseCamera = "house_camera"
+  case houseCameraSound = "house_camera_sound"
   case vaultSetup = "vault_setup"
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"
@@ -177,6 +193,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case vaultShow = "vault_show"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
+  case codeSource = "code_source"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

@@ -63,8 +63,10 @@ export class ReminderTalk {
     const made = this.#acts.wanted(said, m.space);
     // What the scheduler refuses, such as a password in the text, is for the model to say.
     if (made === null || !isAccepted(() => this.#p.reminders().plan(r, { ...made, bot: m.bot }))) return null;
-    return (t) =>
-      tellMade(t, this.#p.clock, this.#acts.put(t, made, this.#asked(m)), { ctx: m, labels: NONE });
+    return (t) => {
+      const said = { ctx: m, labels: NONE, text: made.text };
+      tellMade(t, this.#p.clock, this.#acts.put(t, made, this.#asked(m)), said);
+    };
   }
   #snooze(r: Reader, m: Here, { snooze }: Of<'snooze'>): Write {
     const [it] = meant(r, this.#p.reminders(), { last: true }, m);

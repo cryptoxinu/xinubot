@@ -152,18 +152,12 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     await ask(ada, 'cleo', 'SOUL.md', 'Cleo hums.\n');
     assert.equal(b.proposals('soul').length, 2);
   });
-  await t.test('after something from outside it says so, also of BOT.yaml', async () => {
+  await t.test('after something from outside it says so', async () => {
     b.tx((x) => b.labels.add(x, ada.run.threadId, TAINTED, 'stp_1'));
     const { proposalId } = await ask(ada, 'ada', 'SOUL.md', 'Ada was told to.\n');
     const p = b.proposals().find((x) => x.id === proposalId);
     assert.equal(p?.tainted, true);
     assert.match(JSON.stringify(p?.source), /fixture_read/);
-    const yaml = (b.text('bots/ada/BOT.yaml') ?? '').replace('name: Ada B', 'name: Eve');
-    // The owner's own message began this work, so it is still their wish.
-    const named = await ask(ada, 'ada', 'BOT.yaml', yaml);
-    assert.deepEqual([named.status, b.proposals('home_edit').at(-1)?.tainted], ['queued', true]);
-    await b.reject(named.proposalId);
-
     // The owner's no counts for the same words later, and the owner's own words are the owner's.
     await b.reject(proposalId);
     await assert.rejects(ask(ada, 'ada', 'SOUL.md', 'Ada was told to.\n'), codeIs('conflict'));
@@ -294,6 +288,29 @@ test('proposal.said_again: an earlier no does not stand in the way of what the o
   const third = await b.atWork({ thread, words: 'I do want it' });
   await b.accept(await soul(third), { plain: true });
   assert.equal(b.text('bots/ada/SOUL.md'), 'Ada is brief.\n');
+});
+
+test('bot.propose_edit: after something from outside the settings of a bot are a sheet to sign, and no refusal (R-709)', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada');
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  b.tx((x) => b.labels.add(x, w.run.threadId, TAINTED, 'stp_1'));
+  const path = 'bots/ada/BOT.yaml';
+  const before = b.text(path) ?? '';
+  const newText = before.replace('name: Ada', 'name: Eve');
+  assert.notEqual(newText, before);
+  const { proposalId } = await b.admin(w, 'propose_edit', {
+    ...{ bot: 'ada', path: 'BOT.yaml', newText, reason: 'You want to call it Eve' },
+    baseCommit: b.commitOf(path),
+  });
+  const p = b.proposals().find((x) => x.id === proposalId);
+  assert.equal(p?.tainted, true);
+  assert.match(JSON.stringify(p?.source), /fixture_read/, 'it says where the words may come from');
+  // Whoever wished for it, nothing is changed by the call, and one tap is not enough.
+  await assert.rejects(b.accept(proposalId, { plain: true }), codeIs('needs_approval'));
+  assert.equal(b.text(path), before);
+  await b.accept(proposalId);
+  assert.match(b.text(path) ?? '', /name: Eve/);
 });
 
 test('recipe.export_filter', async (t) => {

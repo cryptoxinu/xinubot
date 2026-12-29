@@ -7,47 +7,13 @@ import XinuShared
 struct NeedsYouWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(
-      kind: "needs.you", provider: FileProvider<NeedsYou>(surface: .needsYou)
+      kind: "needs.you", provider: FileProvider(surface: .needsYou, example: NeedsYou.example)
     ) { shown in
-      WidgetPage(shown: shown) { NeedsYouPage(needs: $0) }
+      WidgetFace(shown.content, now: shown.date) { NeedsYouFace($0) }
+        .containerBackground(Tint.canvas, for: .widget)
     }
     .configurationDisplayName("Needs You")
     .description("The bots that wait for you.")
     .supportedFamilies([.systemSmall])
-  }
-}
-
-private struct NeedsYouPage: View {
-  let needs: NeedsYou
-  /// So many have room.
-  private static let most = 3
-
-  var body: some View {
-    if needs.entries.isEmpty {
-      Text("Nothing needs you").font(Letters.row).foregroundStyle(Tint.ink)
-    } else {
-      VStack(alignment: .leading, spacing: Space.s) {
-        ForEach(needs.entries.prefix(Self.most), id: \.bot.slug) { entry in
-          HStack(spacing: Space.s) {
-            ShownFace(bot: entry.bot, state: .waiting).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-              Text(entry.bot.name).font(Letters.second.medium).foregroundStyle(Tint.ink)
-              Text(words(entry.kind)).font(Letters.caption).foregroundStyle(Tint.text2)
-            }
-            .lineLimit(1)
-          }
-          .accessibilityElement(children: .combine)
-        }
-      }
-    }
-  }
-
-  private func words(_ kind: NeedsYou.Kind) -> LocalizedStringKey {
-    switch kind {
-    case .approval: "Approval"
-    case .question: "Question"
-    case .draft: "Draft"
-    case .other: "Needs you"
-    }
   }
 }

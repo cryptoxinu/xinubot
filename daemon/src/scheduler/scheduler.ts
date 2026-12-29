@@ -23,6 +23,7 @@ import {
   begin,
   foldedIn,
   giveBack,
+  handOn,
   markKnown,
   move,
   setNext,
@@ -89,9 +90,11 @@ interface AtWork {
   isScript: boolean;
   ended: PromiseWithResolvers<void>;
 }
-/** A firing of which nobody could say whether it still holds. Since when stands in its row. */
+/** A firing of which nobody could say whether it still holds, or whose code has no sandbox. Since when stands in its row. */
 interface Unknown {
   until: number;
+  /** What the owner is told who starts it by hand meanwhile. */
+  why: string;
   times: number;
   /** Retiring a firing can leave the same head row, even with a different key. */
   keys: readonly string[];
@@ -468,14 +471,18 @@ export class Scheduler {
         why: 'What starts it is switched off here. It waits until that is back.',
       };
     }
+    const isManual = all.some((x) => isByHand(x.key));
+    // Nobody is asked whether a time still holds, so what has waited for that here had no sandbox.
+    if (!isManual && a.trigger.kind === 'cron' && handOn(t, s, all)) {
+      this.#unknown.delete(o.id);
+      return skip('missed');
+    }
     const unknown = this.#unknown.get(o.id);
     if (unknown !== undefined) {
       if (all.length !== unknown.keys.length || all.some((x, i) => x.key !== unknown.keys[i]))
         this.#unknown.delete(o.id);
-      else if (now < unknown.until)
-        return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
+      else if (now < unknown.until) return { go: false, again: unknown.until, why: unknown.why };
     }
-    const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
       if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
@@ -489,6 +496,10 @@ export class Scheduler {
     if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) {
       // One that a restart had cut off may have left something open.
       if (this.#cutOff(t, { s, a, all }, 'missed')) return { go: false };
+      if (a.trigger.kind === 'cron' && all.some((x) => x.unknownSince !== undefined)) {
+        this.#outcomes.withoutSandbox(t, { s, a, all });
+        return { go: false };
+      }
       const gone = skip('missed');
       if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
       return gone;
@@ -602,23 +613,40 @@ export class Scheduler {
     return { now, awakeSince: this.#since, isOffline: this.#p.isOffline() };
   }
 
-  /** Nobody could say whether it holds. It keeps its place, so what comes meanwhile is one with it. */
-  #notKnown(f: Fired, occurrence: string): void {
+  /** Nobody could say whether it holds, or its code has no sandbox. It keeps its place, so what comes meanwhile is one with it. */
+  #notYet(f: Fired, occurrence: string, noSandbox: boolean): void {
     const tried = this.#tried();
     const waits = this.#p.store().tx((t) => {
       if (readOccurrence(t, occurrence).state !== 'due') return false;
       const s = findAutomation(t, f.s);
       // Of one that somebody stopped meanwhile nothing is told.
       const isOn = s?.enabled === true && s.holds.length === 0;
-      if (isOn && !this.#outcomes.notKnown(t, { ...f, s }, tried)) return false;
+      if (isOn) {
+        const now = { ...f, s };
+        const isWaiting = noSandbox
+          ? this.#outcomes.noSandbox(t, now, tried)
+          : this.#outcomes.notKnown(t, now, tried);
+        if (!isWaiting) return false;
+      }
       giveBack(t, occurrence);
       return true;
     });
-    if (!waits) return void this.#unknown.delete(occurrence);
+    if (!waits) {
+      this.#unknown.delete(occurrence);
+      // A model may have it now.
+      const threadId = this.#p
+        .store()
+        .readTx((r) =>
+          readOccurrence(r, occurrence).state === 'running' ? findAutomation(r, f.s)?.threadId : null,
+        );
+      if (threadId != null) this.#p.notify(threadId);
+      return;
+    }
     // Less and less often.
     const { times } = this.#unknown.get(occurrence) ?? { times: 0 };
     const until = tried.now + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
-    this.#unknown.set(occurrence, { until, times: times + 1, keys: f.all.map((o) => o.key) });
+    const why = noSandbox ? NO_SANDBOX : NO_ANSWER;
+    this.#unknown.set(occurrence, { until, why, times: times + 1, keys: f.all.map((o) => o.key) });
   }
 
   async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
@@ -638,7 +666,7 @@ export class Scheduler {
         // After a pause nobody may be there who goes on with it, so what may stand open is told now.
         if (!signal.aborted || !isPaused(t) || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
       });
-    if (found.is === 'unknown') return this.#notKnown(f, occurrence);
+    if (found.is === 'unknown') return this.#notYet(f, occurrence, 'noSandbox' in found);
     this.#unknown.delete(occurrence);
     const tried = this.#tried();
     FAULT: fault('before_occ_answer');
@@ -720,6 +748,8 @@ function hasBegun(r: Reader, o: Occurrence): boolean {
   if (run !== null) return run.generation > 0;
   return o.startedAt !== undefined && o.state !== 'skipped';
 }
+const NO_ANSWER = 'Its check gave no answer. It is asked again soon.';
+const NO_SANDBOX = 'The sandbox for its code is off for now. It is tried again soon.';
 /** Something that the owner is to hear of, or that a model is to look at. */
 const hasNews = (found: WorkResult): found is Extract<WorkResult, { is: 'gate' | 'job' }> =>
   found.is === 'gate'

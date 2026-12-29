@@ -162,6 +162,8 @@ interface Way {
   isOneAsk?: boolean;
   /** An ordinary row edit from a device, without a proposal decision. */
   directEdit?: boolean;
+  /** The owner is told of it with an Undo in the same transaction, so what was read before holds nothing back (R-709). */
+  isTold?: boolean;
   /** A correction by hand stays in the conversation of the figure being reviewed. */
   reviewThread?: string;
 }
@@ -495,6 +497,10 @@ export class RecordStore {
     if (c.slug === FIGURES && keepsDrafts(c)) restoreFigure(t, this.#p.proposals(), c, id, priorRev);
   }
 
+  /** Whether something in this row is as the owner wrote it. */
+  #isTheirs(t: Tx, id: string): boolean {
+    return [...deciders(revisionsOf(t, id)).values()].some((x) => x.origin === 'owner');
+  }
   /** Rule 5: the row stays with its history, and Undo brings it back. */
   remove(
     t: Tx,
@@ -507,16 +513,17 @@ export class RecordStore {
       evidence: Evidence[];
       changeId?: string;
     } & By,
-    way: Pick<Way, 'directEdit'> = {},
+    way: Pick<Way, 'directEdit' | 'isTold'> = {},
   ): Written {
     const row = this.#byId(t, c, w.recordId);
     if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
     if (way.directEdit === true && c.slug === FIGURES && keepsDrafts(c)) requireNoPendingFigure(t, row);
-    const fromOutside = w.origin === 'untrusted' || w.labels.untrusted;
-    const isTheirs = (): boolean =>
-      [...deciders(revisionsOf(t, row.id)).values()].some((x) => x.origin === 'owner');
+    const fromOutside = way.isTold !== true && (w.origin === 'untrusted' || w.labels.untrusted);
     // Taking a row away would replace all that the owner wrote in it (rule 12).
-    if (!isOwner(w.origin) && ((fromOutside && isTheirs()) || (keepsDrafts(c) && isApproved(row.data))))
+    if (
+      !isOwner(w.origin) &&
+      ((fromOutside && this.#isTheirs(t, row.id)) || (keepsDrafts(c) && isApproved(row.data)))
+    )
       throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
         reason: 'owner_values',
       });

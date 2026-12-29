@@ -4,7 +4,7 @@ import { XinuError } from '../errors.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Tx } from '../store/index.ts';
 import type { Ledger } from './ledger.ts';
-import { spoken } from './predicates.ts';
+import { spokenToOwner } from './predicates.ts';
 import { putProposal } from './wanted.ts';
 import type { HybridRetriever } from './retrieve/retriever.ts';
 import type { Fact, NewFact, Reader, SpaceContext } from './types.ts';
@@ -22,7 +22,7 @@ export function forgetDraft(
   const lines = all.map((ref) => {
     const i = items.find((x) => x.ref === ref);
     if (i === undefined) throw new XinuError('not_found', 'no such item', { ref });
-    return `- ${i.subject === undefined ? '' : `${i.subject}, ${spoken(i.predicate ?? '')}: `}${i.value}`;
+    return `- ${i.subject === undefined ? '' : `${i.subject}, ${spokenToOwner(i.predicate ?? '')}: `}${i.value}`;
   });
   return {
     ...{ kind: 'fact', target: JSON.stringify({ forget: all }), diff: `${lines.join('\n')}\n` },

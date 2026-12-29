@@ -12,7 +12,7 @@ import { parsed } from '../../bots/import/recipe.ts';
 import { textOf } from '../../bots/import/registry.ts';
 import { COLOURS, SHAPES } from '../../bots/look.ts';
 import { isBotSlug, isSpace } from '../../bots/names.ts';
-import { wayOf } from '../../bots/needs-proposal.ts';
+import { isSignedFor, wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
 import {
@@ -375,10 +375,9 @@ export function botAdmin(o: BotAdminParts): Tool {
       const target = botHere(t, args.bot, ctx);
       const kind = requirePath(path);
       const { labels, sources } = o.labels().read(ctx.threadId);
-      // What was read before does not make their own wish anybody else's. The owner sees on the card that it was read.
       const isOwners = ownersRun(t, ctx.runId) !== null;
       const way = wayOf({
-        ...{ by: 'bot', origin: 'agent', kind, tainted: labels.untrusted && !isOwners },
+        ...{ by: 'bot', origin: 'agent', kind, tainted: labels.untrusted },
         ...{ own: args.bot === ctx.bot, forOthers: forOthers(t, ctx.bot, 'propose_edit') },
       });
       if (way !== 'proposal') blocked('a bot does not change this file');
@@ -413,9 +412,12 @@ export function botAdmin(o: BotAdminParts): Tool {
       const elsewhere =
         kind === 'memory' || kind === 'note' ? [] : target.rights.spaces.filter((s) => s !== ctx.space);
       const also = elsewhere.map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`).join(' and ');
+      const drafted = draftOfFiles(t, { home: o.repo, roster: o.roster }, files);
+      const asks = isSignedFor({ kind, tainted: labels.untrusted });
       const proposalId = o.proposals().queue(t, {
         ...{ kind: KIND_OF[kind] ?? 'home_edit', origin: 'agent', tainted: labels.untrusted, labels },
-        ...draftOfFiles(t, { home: o.repo, roster: o.roster }, files),
+        ...drafted,
+        ...(asks ? { change: { ...(drafted.change as JsonObject), asks: true } } : {}),
         source: {
           ...{ bot: target.slug, by: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, reason: args.reason },
           ...(elsewhere.length > 0 ? { alsoReadIn: elsewhere } : {}),

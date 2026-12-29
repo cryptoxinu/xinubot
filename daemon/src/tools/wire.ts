@@ -61,6 +61,7 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
     redactor: () => h.port('redactor'),
     policy: () => h.port('policy'),
     holds: () => h.optional('computerHolds'),
+    vaultUse: () => h.optional('vaultUse'),
     cite: (runId, text) => h.optional('citations')?.render(runId, text) ?? text,
     need: (module) => h.need(module),
     whyOff: (module) => h.health().find((x) => x.module === module)?.reason,

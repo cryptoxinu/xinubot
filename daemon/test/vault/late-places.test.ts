@@ -103,6 +103,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     ...{ envelope: VAULT, host_wrap: VAULT, next_owner: VAULT, blob: VAULT, hint: VAULT, plain: VAULT },
   },
   vault_takes: { said: VAULT },
+  vault_uses: { place: VAULT },
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },

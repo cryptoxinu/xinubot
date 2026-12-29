@@ -24,18 +24,25 @@ export interface Send {
   headers: readonly (readonly [string, string])[];
   /** Base64. */
   body: string | null;
+  /**
+   * Over TLS, with a device that has made its certificate itself: it calls itself `name` in it, and with a `pin` it is the
+   * certificate of this print. Until that is seen nothing of the request goes out. Without it the request is plain HTTP.
+   */
+  cert?: { name: string; pin: string | null };
   /** So long at most, from the dial to the last byte. Without it `MOST_MS`. */
   ms?: number;
   /** The end of that time by the clock of this Mac. After it nothing goes out: a Mac that slept has a timer that did too. */
   by: number;
 }
-/** Why nothing came back. The first four: the address was refused, and nothing was sent to it. */
+/** Why nothing came back. The first five: the address or its certificate was refused, and nothing was sent to it. */
 export const WHYS = [
-  ...(['ways_unknown', 'router', 'this_mac', 'not_home'] as const),
+  ...(['ways_unknown', 'router', 'this_mac', 'not_home', 'stranger'] as const),
   ...(['no_answer', 'redirect', 'too_large', 'not_http'] as const),
 ];
 export type Why = (typeof WHYS)[number];
-export type Answer = { id: number; status: number; type: string; body: string } | { id: number; failed: Why };
+/** `seal`: over TLS, the print of the certificate that it has shown. */
+export type Answer =
+  { id: number; status: number; type: string; body: string; seal?: string } | { id: number; failed: Why };
 export type FromNear = { event: 'ready' } | Answer;
 
 const NAME = /^[A-Za-z0-9-]{1,64}$/;
@@ -44,12 +51,18 @@ const ITS_OWN = /^(?:host|connection|content-length|transfer-encoding|upgrade|ex
 export const isItsOwn = (header: string): boolean => ITS_OWN.test(header);
 const VALUE = /^[\x20-\x7e]{0,4096}$/;
 const PATH = /^\/[\x21-\x7e]{0,4095}$/;
+/** The SHA-256 of a certificate. */
+const PRINT = /^[0-9a-f]{64}$/;
 const METHODS: readonly unknown[] = ['GET', 'POST', 'PUT'] satisfies Method[];
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string';
 const isUpTo = (v: unknown, most: number): boolean => isText(v) && v.length <= most;
 const isStatus = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >= 100 && Number(v) <= 599;
+const isPrint = (v: unknown): boolean => isText(v) && PRINT.test(v);
+const isCert = (v: Json | undefined): boolean =>
+  v === undefined ||
+  (isObject(v) && isText(v['name']) && NAME.test(v['name']) && (v['pin'] === null || isPrint(v['pin'])));
 const isHeader = (v: Json): boolean =>
   Array.isArray(v) &&
   v.length === 2 &&
@@ -82,6 +95,7 @@ export function toNear(line: string): Send {
     path: isText(path) && PATH.test(path),
     headers: Array.isArray(headers) && headers.every(isHeader),
     body: body === null || (isText(body) && method !== 'GET'),
+    cert: isCert(m['cert']),
     ms: typeof ms === 'number' && ms > 0 && ms <= MOST_MS,
     by: typeof by === 'number' && by > 0,
   };
@@ -100,7 +114,10 @@ export function fromNear(line: string): FromNear {
     Number.isSafeInteger(m['id']) &&
     ('failed' in m
       ? (WHYS as readonly unknown[]).includes(m['failed'])
-      : isStatus(m['status']) && isUpTo(m['type'], LONGEST_TYPE) && isUpTo(m['body'], MOST_BASE64));
+      : isStatus(m['status']) &&
+        isUpTo(m['type'], LONGEST_TYPE) &&
+        isUpTo(m['body'], MOST_BASE64) &&
+        (m['seal'] === undefined || isPrint(m['seal'])));
   if (!isAnswer) throw new TypeError('an answer with another form');
   return m as unknown as Answer;
 }
