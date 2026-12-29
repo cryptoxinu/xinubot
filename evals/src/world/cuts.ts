@@ -57,7 +57,7 @@ export const CUTS = {
   /** A send that a kill met inside its undo time goes out by itself, a while after the next start. */
   sends_after_a_kill: cuts({
     file: 'engine/recovery.ts',
-    from: 'holdAll(e, t);',
+    from: "holdAll(e, t, isPaused(t) ? 'pause' : 'restart');",
     to: 't.prepare("UPDATE actions SET undo_until = undo_until + 50000 WHERE state = \'approved\'").run();',
   }),
   /** Every frame comes to the Mac 1,100 ms late. */
