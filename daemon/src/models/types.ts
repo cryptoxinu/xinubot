@@ -228,6 +228,8 @@ export interface ModelRequest {
   effort?: Effort;
   cacheTtl: 'short' | 'long';
   output?: JSONSchema;
+  /** An answer with fields that `output` does not have is taken too. Whoever asks leaves them out (`onlyAsked`). */
+  mayHaveMore?: true;
   attempts: AttemptGate;
   /**
    * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each

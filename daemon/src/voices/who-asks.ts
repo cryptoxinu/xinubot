@@ -228,13 +228,18 @@ export function onWhoAnswer(o: WhoAsksParts): void {
       if (d !== null && answer !== TAKE_OVER && placeIn(d, kept) === null)
         throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
     },
-    act: (t, card, { answer, kept }) => {
+    act: (t, card, { answer, kept }, c) => {
       const d = draftOf(t, kept);
       if (d === null) return;
       if (answer === TAKE_OVER) return takeOver(t, d);
       const at = placeIn(d, kept);
       if (at === null) return;
-      const id = answerOf(t, d, at.people, at.askedIn, { ...kept, card: card.id, text: answer.trim() });
+      const id = answerOf(t, d, at.people, at.askedIn, {
+        ...kept,
+        card: card.id,
+        text: answer.trim(),
+        proved: c.provedAnswer,
+      });
       openOf(t).afterCommit.push(() => o.send(id));
     },
     // An answer in another way ends it at once (`askNoMore`).
@@ -281,6 +286,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
       ...(isSame && conversation !== undefined ? { conversation } : {}),
       ...(isSame && subject !== undefined ? { subject } : {}),
       ownAnswer: {
+        ...(kept['proved'] === true ? { proved: true as const } : {}),
         ...{ card, asked: String(kept['asked']), place: String(kept['place']), epoch: epochOf(t) },
       },
     };

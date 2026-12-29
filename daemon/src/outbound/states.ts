@@ -142,7 +142,7 @@ export class DraftStates {
     // Whoever was to send it has refused it. One that has waited for the owner's word is not tried a second time.
     const isLast = a.state === 'failed' && d.context.toGo?.held === true;
     const reopenedContext = {
-      ...without(d.context, ...(isLast ? (['toGo'] as const) : [])),
+      ...without(d.context, ...(isLast || d.context.toGo?.toSign !== undefined ? (['toGo'] as const) : [])),
       ...(why === null ? {} : { notSent: why }),
       ...(said?.canSend === undefined ? {} : { canSend: said.canSend }),
     };

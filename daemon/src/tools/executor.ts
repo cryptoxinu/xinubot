@@ -1,7 +1,7 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
-import { byOwner, sentByEngine } from '../engine/registry.ts';
+import { goesByItself } from '../engine/registry.ts';
 import { CARDS_OF, actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
   type Action,
@@ -16,6 +16,7 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { speaksOfItself } from '../policy/own-voice.ts';
 import { nameOfOwner } from '../policy/registries.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
@@ -421,7 +422,10 @@ export class Executor implements ToolExecutor {
 
   /** A text in the owner's name that calls its writer a bot is given back once. After that the policy asks the owner. */
   #rewritten(at: At, p: ProposedAction): Outcome | null {
-    const found = this.#p.store().readTx((r) => speaksOfItself(p, nameOfOwner(r)));
+    // With the lock on the policy reads their order before deciding whether these words need a card.
+    const found = this.#p
+      .store()
+      .readTx((r) => (requiresProof(r) ? null : speaksOfItself(p, nameOfOwner(r))));
     const key = `${at.ctx.run.id} ${p.tool}.${p.operation}`;
     if (found === null || returnedOnce.has(key)) return null;
     if (returnedOnce.size >= MOST_RETURNED) returnedOnce.clear();
@@ -553,7 +557,7 @@ export class Executor implements ToolExecutor {
       if (SENT.has(a.state)) return told(a, ran, this.#standing(a));
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
-      if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
+      if (a.state === 'approved' && goesByItself(a)) return sendsItself();
       return told(a, ran, this.#standing(a));
     }
   }

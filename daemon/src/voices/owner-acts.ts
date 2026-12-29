@@ -1,9 +1,9 @@
 import type { Reader } from '../engine/rows.ts';
-import type { ProposedAction } from '../policy/types.ts';
+import type { OrderAnswer } from '../policy/types.ts';
 import { sameHandle } from './addresses.ts';
 import { isIn } from './claims.ts';
 import { ownerWords, spokeAlone } from './relations.ts';
-import type { Draft, DraftContext, Ordered, Recipient } from './types.ts';
+import type { Draft, DraftContext, Recipient } from './types.ts';
 
 /*
  * What the owner does with one draft holds for every later one that would say it again (rule 32): in the same conversation,
@@ -30,15 +30,7 @@ export const byOwnersHand = (r: Reader, c: DraftContext): DraftContext => ({
 /** Why nothing but the owner's own Send may send a draft, whatever they have permitted. */
 export type Theirs = 'not_ordered' | 'shown' | 'edited' | 'put_away' | 'after_own';
 
-/** Whether the owner has ordered an act in words of their own: by this message, not at all, or nobody can tell. */
-export type OrderAnswer = Ordered | { answer: 'not' } | { answer: 'nobody could say' };
-export interface OwnerOrder {
-  /** Never inside a transaction, as it can take a while. */
-  of(act: ProposedAction): Promise<OrderAnswer>;
-}
 export const NOBODY = { answer: 'nobody could say' } as const;
-/** Until there is one place that can say it, nobody can, and what the owner did with a draft holds. */
-export const ownerOrder: OwnerOrder = { of: () => Promise.resolve(NOBODY) };
 
 interface Act {
   n: number;

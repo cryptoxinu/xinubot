@@ -5,6 +5,8 @@ import type { AddressFacts } from '../policy/types.ts';
 import { plainWords } from '../browser/write-words.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
+import { OWNER_PLACE } from '../tools/labels.ts';
+import { namesStreet } from './streets.ts';
 import { type StoredCall, type StoredResult, readBlob, readJson } from '../tools/stored.ts';
 
 /** An address that a source gave, and where it stood. */
@@ -22,8 +24,11 @@ export interface ReadStep {
 }
 export type LinksOf = (s: ReadStep) => Link[];
 
+/** The streets in what a tool has found, each as it stands there. */
+export type StreetsOf = (s: ReadStep) => string[];
 interface ReaderOfLinks {
   linksOf: LinksOf;
+  streetsOf?: StreetsOf | undefined;
   opens: boolean;
 }
 
@@ -37,8 +42,8 @@ const readers = new Registry<string, ReaderOfLinks>('reader of links');
 export const registerLinks = (
   tool: string,
   linksOf: LinksOf,
-  { opens = true }: { opens?: boolean } = {},
-): void => readers.add(tool, { linksOf, opens });
+  { opens = true, ...more }: { opens?: boolean; streetsOf?: StreetsOf } = {},
+): void => readers.add(tool, { linksOf, ...more, opens });
 const readerOf = (tool: string): ReaderOfLinks | undefined =>
   readers.get(tool) ??
   readers
@@ -59,6 +64,11 @@ export interface AddressRecord {
   addresses(threadId: string): Promise<ReadonlySet<string>>;
   /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
   holds(threadId: string, words: string): Promise<boolean>;
+  /**
+   * Whether these words name a street that a tool found around the owner in this thread, and that they did not write
+   * themselves. Also true while that cannot be looked through.
+   */
+  tellsPlace(threadId: string, words: string): Promise<boolean>;
 }
 
 const MAX_URL = 2048;
@@ -227,6 +237,39 @@ export class StoredAddresses implements AddressRecord {
         return true;
     }
     return false;
+  }
+
+  /** The model got the two ends of a long result. What was left out between them counts too. */
+  async #whole(s: ReadStep): Promise<ReadStep> {
+    const { full } = s.result;
+    if (full === undefined) return s;
+    const text = new TextDecoder().decode(await readBlob(this.#blobs(), full));
+    return { ...s, result: { ...s.result, content: [{ type: 'text', text }] } };
+  }
+
+  async tellsPlace(threadId: string, words: string): Promise<boolean> {
+    const { own, steps } = this.#store().readTx((r) => {
+      const threads = threadsAbove(r, threadId);
+      const said = threads.flatMap((id) => messagesIn(r, id)).filter((m) => m.own);
+      return {
+        own: said.flatMap((m) => m.blocks.flatMap(ownParts)).join(' '),
+        steps: threads
+          .flatMap((id) => stepsIn(r, id))
+          .filter((s) => readerOf(s.tool)?.streetsOf !== undefined),
+      };
+    });
+    const streets: string[] = [];
+    let isFound = false;
+    for (const s of steps) {
+      const read = await this.#stepOf(s)
+        .then((x) => (x === null ? null : this.#whole(x)))
+        .catch(() => undefined);
+      if (read === undefined) return true;
+      if (read === null || !read.result.labels.privateSources.includes(OWNER_PLACE)) continue;
+      isFound = true;
+      streets.push(...(readerOf(s.tool)?.streetsOf?.(read) ?? []));
+    }
+    return !isFound || streets.some((x) => namesStreet(words, x) && !namesStreet(own, x));
   }
 
   /** What stood in this thread since it was last emptied, and in those that gave it its task. */

@@ -50,6 +50,8 @@ export interface IdentityKey {
   publicKey(): string;
   /** ECDSA P-256 with SHA-256: `r` and `s`, 64 bytes. */
   sign(data: Uint8Array): Uint8Array;
+  /** 32 secret bytes for one use, that follow from the key. No backup holds the key, so none can work them out. */
+  derive(label: string): Uint8Array;
 }
 
 /**
@@ -258,10 +260,11 @@ export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
  * It may hear of the same device again, and after a restore before its own module has begun its work. It must not throw:
  * that would keep the device, or stop the start.
  */
-/** `isDisowned`: `onDisowned` follows in the same transaction, and says what of its work was stopped. */
 export type OnRevoked = (
   t: Tx,
   deviceId: string,
+  /** `isDisowned`: the owner says in the same moment that it was never theirs.
+   * `onDisowned` follows in this transaction and says what work stopped. */
   o: { approvalOnly: boolean; keyIds: string[]; isDisowned?: boolean },
 ) => void;
 export interface DeviceService {
@@ -317,6 +320,14 @@ export interface OwnerSignedCheck {
     kinds: readonly K[],
     callerId?: string,
   ): Extract<OwnerBody, { kind: K }>;
+  /** The same without spending the nonce, for an answer that asks for one thing more; `spend` follows once it counts. */
+  verify<K extends OwnerBody['kind']>(
+    t: Pick<Tx, 'prepare'>,
+    s: OwnerSigned,
+    kinds: readonly K[],
+    callerId?: string,
+  ): Extract<OwnerBody, { kind: K }>;
+  spend(t: Tx, s: OwnerSigned, body: OwnerBody): void;
 }
 
 /** L19a. Null: nothing is certain to come. */
