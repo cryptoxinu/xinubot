@@ -289,7 +289,9 @@ export class Answers implements AnsweredCalls {
       const space = String(at?.['space']);
       const number = ring.number === null ? null : plainNumber(ring.number);
       const maybe = number === null ? null : this.#o.personAt(t, space, number);
-      const labels: Labels = { spaces: [space], private: true, untrusted: true, privateSources: [] };
+      // The times that are offered come from a calendar, so the call goes with it when that is forgotten.
+      const privateSources = sheet.appointments === undefined ? [] : [sheet.appointments.accountId];
+      const labels: Labels = { spaces: [space], private: true, untrusted: true, privateSources };
       insertIn(
         t,
         {
@@ -358,7 +360,7 @@ export class Answers implements AnsweredCalls {
     const p = this.#p;
     p.store().tx((t) => {
       const c = findIn(t, id);
-      if (c === null) return;
+      if (c === null || c.isGone || p.forgotten.has(id)) return;
       const clean = (x: string, most: number): string => t.clean(x, c.threadId).slice(0, most);
       const now = {
         ...c.caller,
@@ -409,7 +411,7 @@ export class Answers implements AnsweredCalls {
         // After a start nobody knows how long was signed, and nobody talks in it: it ends now.
         endsAt: c.createdAt + (sheet === null ? 0 : mostSeconds * 1000 + SLACK_MS),
         // A purge ends the talk before the call is over.
-        isThere: () => p.store().readTx((r) => findTalk(r, c.id)?.endedAt === null),
+        isThere: () => !p.forgotten.has(c.id) && p.store().readTx((r) => findTalk(r, c.id)?.endedAt === null),
         connected: () => {
           p.store().tx((t) => {
             const now = p.clock.now();
@@ -478,21 +480,22 @@ export class Answers implements AnsweredCalls {
       const now = p.clock.now();
       const before = findIn(t, c.id);
       if (before === null) return;
+      const isGone = before.isGone || p.forgotten.has(c.id);
       const note = t.clean((o.note ?? '').replace(/\s+/gu, ' ').trim(), c.threadId).slice(0, 1000);
       const patch = {
-        ...{ state, costMicro: o.costMicro, note, isCut: o.isCut === true ? (1 as const) : (0 as const) },
+        ...{ state, costMicro: o.costMicro, isCut: o.isCut === true ? (1 as const) : (0 as const) },
+        ...(isGone ? {} : { note }),
         ...(o.seconds === undefined ? {} : { seconds: o.seconds }),
-        ...(o.isSpam === true ? { caller: { ...before.caller, kind: 'spam' as const } } : {}),
+        ...(o.isSpam === true && !isGone ? { caller: { ...before.caller, kind: 'spam' as const } } : {}),
       };
       const over = moveIn(t, c.id, RUNS, patch, now);
       if (over === null) return;
-      const isPurged = findTalk(t, c.id)?.endedAt !== null;
-      last = endTalk(t, c.id, { keeps: chosenOf(t).keepText, costs: o.costs ?? null, now });
+      last = endTalk(t, c.id, { keeps: !isGone && chosenOf(t).keepText, costs: o.costs ?? null, now });
       endWanted(t, c.id);
       // One that had hung up before it was taken has no card, and is no news.
       if (over.cardId === null) return;
       drawIn(p, t, over);
-      if (over.caller.kind !== 'spam' && !isPurged) tellAnswered(t, over);
+      if (over.caller.kind !== 'spam' && !isGone) tellAnswered(t, over);
     });
     this.#o.lines.over(c.id, last);
     p.followed();

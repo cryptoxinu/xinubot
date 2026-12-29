@@ -201,6 +201,22 @@ test('room.noise: a noise is no sentence, and takes no words from the next one',
   );
 });
 
+test('room.forget: of a call that is forgotten no word stays, none comes after it, and none is sent for a note', async () => {
+  const x = lab();
+  const them = await talks(x);
+  them.speaks(VOICE);
+  await x.clock.advance(0);
+  x.ears[0]?.heard('We have seven.', true);
+  assert.deepEqual(await x.lines(), ['them said: We have seven.']);
+  x.room.forget();
+  them.speaks(VOICE);
+  await x.clock.advance(0);
+  x.ears[0]?.heard('And eight.', true);
+  x.room.end('done', (lines) => `\n\n${lines}`);
+  await x.clock.advance(5000);
+  assert.deepEqual([await x.lines(), await x.room.note()], [[], null]);
+});
+
 test('room.last_words: what was said right before the end is still written down', async () => {
   const x = lab();
   const them = await talks(x);

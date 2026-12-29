@@ -112,6 +112,11 @@ export const callsOfThread = (r: Reader, threadId: string, most: number): Call[]
     .all([threadId, most])
     .map(callOf);
 
+/** What a purge takes out. Whatever was still on its way to be written then stays away too. */
+const WORDS: ReadonlySet<keyof CallPatch> = new Set(['request', 'sheet', 'authority', 'looked', 'note']);
+const setOf = (k: keyof CallPatch): string =>
+  WORDS.has(k) ? `${COLUMN[k]} = iif(request = '{}', ${COLUMN[k]}, ?)` : `${COLUMN[k]} = ?`;
+
 /**
  * Takes a call from one state to the next, with what is known by then. Null when it is in none of the states that it is
  * taken from: whoever comes second changes nothing.
@@ -125,7 +130,7 @@ export function move(
   const set = Object.entries(patch) as [keyof CallPatch, unknown][];
   const { changes } = t
     .prepare(
-      `UPDATE calls SET state = ?, updated_at = ?${set.map(([k]) => `, ${COLUMN[k]} = ?`).join('')}
+      `UPDATE calls SET state = ?, updated_at = ?${set.map(([k]) => `, ${setOf(k)}`).join('')}
        WHERE action_id = ? AND state IN (SELECT value FROM json_each(?))`,
     )
     .run([to, now, ...set.map(([, v]) => valueOf(v)), id, JSON.stringify(from)]);

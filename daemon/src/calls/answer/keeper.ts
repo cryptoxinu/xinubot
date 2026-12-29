@@ -21,6 +21,7 @@ import {
   type Kept,
   type Promised,
   dropPromise,
+  findIn,
   findPromise,
   isReserved,
   promisesOf,
@@ -151,8 +152,8 @@ export class Keeper {
     if (this.#p.store().readTx((r) => promisesOf(r, call.id)).length >= MOST)
       return not('You have promised enough in this call. Say that you will pass it on.');
     if (wish.kind === 'message' || wish.kind === 'call_back') {
-      this.#put(call, wish, { state: 'open', accountId: null, event: null });
-      return { is: 'kept' };
+      const id = this.#put(call, wish, { state: 'open', accountId: null, event: null });
+      return id === null ? not(FAILED) : { is: 'kept' };
     }
     const { times, slots, signal } = o;
     const slot = slots[(wish.slot ?? 0) - 1];
@@ -163,14 +164,21 @@ export class Keeper {
     return this.#inTurn(times.accountId, () => this.#appoint(call, wish, { times, slot, signal }));
   }
 
-  #put(call: InCall, wish: Wish, o: Pick<Promised, 'state' | 'accountId' | 'event'>): string {
+  /** Null: the owner wants nothing of this call kept. */
+  #put(
+    call: InCall,
+    wish: Pick<Wish, 'kind' | 'what'>,
+    o: Pick<Promised, 'state' | 'accountId' | 'event'>,
+  ): string | null {
     const id = this.#p.newId('itm');
-    this.#p.store().tx((t) =>
-      putPromise(t, {
-        ...{ id, callId: call.id, kind: wish.kind, what: t.clean(wish.what, call.threadId).slice(0, 300) },
-        ...{ ...o, createdAt: this.#p.clock.now() },
-      }),
-    );
+    const isPut = this.#p.store().tx((t) => {
+      if (this.#p.forgotten.has(call.id) || findIn(t, call.id)?.isGone !== false) return false;
+      const what = t.clean(wish.what, call.threadId).slice(0, 300);
+      const createdAt = this.#p.clock.now();
+      putPromise(t, { id, callId: call.id, kind: wish.kind, what, ...o, createdAt });
+      return true;
+    });
+    if (!isPut) return null;
     this.#changed(call.id);
     return id;
   }
@@ -197,6 +205,7 @@ export class Keeper {
       ...{ start: slot.start, end: slot.end },
     };
     const id = this.#put(call, wish, { state: 'making', accountId: account.id, event });
+    if (id === null) return not(FAILED);
     try {
       const made = await calendar.create(account, place.id, draftOf(event, call), id);
       this.#made(call.id, id, { ...event, eventId: ownId(made.event), version: made.event.version });
@@ -240,6 +249,7 @@ export class Keeper {
       ...{ eventId: ownId(event), version: event.version },
     };
     const id = this.#put(call, wish, { state: 'making', accountId: account.id, event: kept });
+    if (id === null) return not(NOT_MOVED);
     try {
       const made = await calendar.update(
         ...([

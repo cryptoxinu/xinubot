@@ -23,6 +23,11 @@ export interface CallParts {
   fetchPage: () => FetchPage | null;
   /** To the apps that are open now. Null: nobody looks. */
   deltas: () => { call(threadId: string, now: CallNow, o?: 'always'): void } | null;
+  /**
+   * Calls that the owner has asked to forget, from that moment on in this process: nothing more is written of them, told or
+   * sent. What is on its way out of the rows goes with the purge itself, also after a start.
+   */
+  forgotten: Set<string>;
   /** The lock screens that follow a call are brought up to date. */
   followed: () => void;
 }

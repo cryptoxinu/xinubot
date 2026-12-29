@@ -262,7 +262,7 @@ export class Dialler {
   #requireSame(r: Reader, c: Call, sheet: CallSheet, live: Running): void {
     const now = this.#p.clock.now();
     if (live.hangUp) throw new NotCallable(beforeDial(live));
-    if (!isThere(r, c.id)) throw new NotCallable('it was removed');
+    if (!isThere(this.#p, r, c.id)) throw new NotCallable('it was removed');
     if (c.epoch !== epochOf(r)) throw new NotCallable('a backup was put back after it was signed');
     requireAllowed(
       r,
@@ -282,7 +282,7 @@ export class Dialler {
 
   /** The same order goes on as a new sheet, which says what changed and needs a signature of its own. */
   async #anew(c: Call): Promise<void> {
-    if (c.request === null) return;
+    if (c.request === null || !this.#p.store().readTx((r) => isThere(this.#p, r, c.id))) return;
     const { ordered } = c.request;
     const wish = wishOf(c.request);
     const p = this.#p;
@@ -403,7 +403,7 @@ export class Dialler {
         ...{ phone, rates, id, callId: c.id, mostSeconds, mostMicro: sheet?.mostMicro ?? 0 },
         ...{ paidMicro: rates?.lookUp ?? 0, isConnected: c.state === 'connected' },
         until: (c.diallingAt ?? p.clock.now()) + longestOf(c),
-        isThere: () => p.store().readTx((r) => isThere(r, c.id)),
+        isThere: () => p.store().readTx((r) => isThere(p, r, c.id)),
         async connected() {
           c = connect(c);
           talk?.begun();
@@ -504,9 +504,13 @@ export class Dialler {
       // The wish is kept whatever has become of the call meanwhile.
       if (wantsNoCalls === true && c.sheet !== null) stopNumber(t, p.ledger(), c.sheet.number, now);
       // Nothing is written about a call whose words were purged.
-      const over = move(t, c.id, { from, to, now }, isThere(t, c.id) ? { ...patch, note } : patch);
+      const over = move(t, c.id, { from, to, now }, isThere(p, t, c.id) ? { ...patch, note } : patch);
       if (over === null) return null;
-      last = endTalk(t, c.id, { keeps: isThere(t, c.id) && chosenOf(t).keepText, costs: costs ?? null, now });
+      last = endTalk(t, c.id, {
+        keeps: isThere(p, t, c.id) && chosenOf(t).keepText,
+        costs: costs ?? null,
+        now,
+      });
       endWanted(t, c.id);
       return drawCard(p, t, over);
     });
@@ -526,8 +530,9 @@ const beforeDial = ({ why }: Running): string =>
     ? 'the bot had to stop on its Mac before anything was dialled'
     : 'you ended it before anything was dialled';
 
-/** False once a purge has taken its words. */
-const isThere = (r: Reader, id: string): boolean => (findCall(r, id)?.request ?? null) !== null;
+/** False once a purge has taken its words, or is about to. */
+const isThere = (p: CallParts, r: Reader, id: string): boolean =>
+  !p.forgotten.has(id) && (findCall(r, id)?.request ?? null) !== null;
 
 function requireService(sheet: CallSheet, { service, rates }: Connected): void {
   const { accountId, generation } = service;

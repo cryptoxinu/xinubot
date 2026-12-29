@@ -393,6 +393,7 @@ export class Exchange implements Phone {
         this.#ownerGoes(this.#known(id).room);
         return Promise.resolve();
       },
+      forget: (actionId) => Promise.try(() => this.#byCall.get(actionId)?.room.forget()),
       sound: (id) => Promise.try(() => this.#known(id).room.sound()),
       ringing: (signal) => this.#rings(signal),
       take: (id, order) => this.#take(id, order),

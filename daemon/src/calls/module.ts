@@ -4,6 +4,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import type { Reader } from '../engine/rows.ts';
+import { openOf } from '../store/index.ts';
 import { TOOL, callTool } from '../tools/call/call-tool.ts';
 import { Answers } from './answer/answers.ts';
 import { Keeper } from './answer/keeper.ts';
@@ -21,7 +22,7 @@ import { callSocket } from './sound.ts';
 import { CALL_STOP, stopAgain } from './stops.ts';
 import { followedCall } from './talk/face.ts';
 import { findTalk } from './talk/lines.ts';
-import { Live } from './talk/live.ts';
+import { Live, callsIn } from './talk/live.ts';
 import { tellWanted } from './wanted.ts';
 
 /** The calendars of the owner in which an appointment can be made. */
@@ -63,8 +64,19 @@ export function callsModule({
         ...{ budget: () => h.port('budget'), prices: () => h.port('prices') },
         ...{ ledger: () => h.port('revocationLedger'), fetchPage: () => h.optional('fetchPage') },
         ...{ deltas: () => h.optional('deltas'), followed: () => h.optional('pushStatus')?.look() },
+        forgotten: new Set(),
       };
       const lines = new Live(p);
+      const forget = (callId: string): void => {
+        p.forgotten.add(callId);
+        lines.over(callId, []);
+        void phone?.line.forget(callId).catch((e: unknown) => h.log.error('calls.forget', e));
+      };
+      h.extend('purger', (x) =>
+        x.onRecord((t, refs) => {
+          openOf(t).afterCommit.push(() => callsIn(refs).forEach(forget));
+        }),
+      );
       const wanted = (callId: string, need: Parameters<typeof tellWanted>[1]['need']): void => {
         const takes = h.store.tx((t) => {
           const threadId = findTalk(t, callId)?.threadId;

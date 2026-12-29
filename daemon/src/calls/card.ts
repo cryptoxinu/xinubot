@@ -83,7 +83,7 @@ const inWords = (c: Call, step: CallStep, q: Request): string =>
 export function drawCard(p: CallParts, t: Tx, c: Call, end?: { by: string | null }): Call {
   const now = p.clock.now();
   const q = c.request;
-  if (q === null) return c;
+  if (q === null || p.forgotten.has(c.id)) return c;
   const body = bodyOf(t, c, q, now);
   const drawn = { body, fallback: inWords(c, body.step, q) };
   if (c.cardId === undefined) {

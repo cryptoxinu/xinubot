@@ -23,6 +23,7 @@ import type { TokenUsage } from '../../../src/models/types.ts';
 export type Question =
   | ('service' | 'lookUp' | 'dial' | 'ended' | 'ofAction' | 'hangUp' | 'sendCode' | 'voice' | 'used' | 'note')
   | ('news' | 'say' | 'hush' | 'press' | 'ringOwner' | 'letOwnerGo' | 'think' | 'ringing' | 'take')
+  | 'forget'
   | ('sound' | 'soundNext' | 'soundSaid' | 'soundSpeaks' | 'soundClose');
 
 /** How a call goes once it is dialled. `stays`: until somebody hangs up or its time is over. */
@@ -173,6 +174,7 @@ export const phoneAt = (url: string): Phone => ({
     press: (id, o) => ask(url, 'press', { id, ...o }),
     ringOwner: (id, number) => ask(url, 'ringOwner', { id, number }),
     letOwnerGo: (id) => ask(url, 'letOwnerGo', id),
+    forget: (actionId) => ask(url, 'forget', actionId),
     sound: (id) => soundAt(url, id),
     ringing: (signal) => ask(url, 'ringing', null, signal),
     take: (id, { isWanted, ...order }) =>
@@ -299,6 +301,8 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
       case 'ringOwner':
         if (line.keepsOwnerOut || call === undefined) return { status: 500, body: null };
         [call.owner, call.ownerAt] = ['rings', String(o['number'])];
+        return ok();
+      case 'forget':
         return ok();
       case 'letOwnerGo':
         if (call !== undefined) call.owner = 'no';

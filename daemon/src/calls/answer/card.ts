@@ -38,6 +38,7 @@ function bodyOf(r: Reader, c: InCall): CallCard {
 
 /** Makes the one card of an answered call, or brings it in line with the rows. */
 export function drawIn(p: CallParts, t: Tx, c: InCall, end?: { by: string | null }): InCall {
+  if (c.isGone || p.forgotten.has(c.id)) return c;
   const body = bodyOf(t, c);
   const from = c.number === null ? nameOf(c) : `${nameOf(c)}, ${inWriting(c.number)}`;
   const drawn = { body, fallback: `${body.step === 'over' ? 'Called you' : 'Is calling you'}: ${from}` };

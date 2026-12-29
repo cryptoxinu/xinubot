@@ -26,9 +26,14 @@ export interface InCall {
   isCut: boolean;
   labels: Labels;
   createdAt: number;
+  /** A purge has taken its words, and nothing is written or shown of it any more. */
+  isGone: boolean;
 }
 export type InState = 'taken' | 'connected' | 'done' | 'failed' | 'unknown';
 export const RUNS: readonly InState[] = ['taken', 'connected'];
+
+/** What a purge leaves of the caller. Of a call that is there at least its kind is known. */
+const GONE = '{}';
 
 const nullable = <T extends string | number>(v: unknown): T | null => (v ?? null) as T | null;
 const inOf = (r: Row): InCall => ({
@@ -42,6 +47,7 @@ const inOf = (r: Row): InCall => ({
   ...{ costMicro: nullable<number>(r['cost_micro']), note: nullable<string>(r['note']) },
   isCut: r['is_cut'] === 1,
   ...{ labels: JSON.parse(String(r['labels'])) as Labels, createdAt: Number(r['created_at']) },
+  isGone: r['caller'] === GONE,
 });
 
 export function findIn(r: Reader, id: string): InCall | null {
@@ -56,7 +62,7 @@ export const isTaken = (r: Reader, serviceId: string): boolean =>
 
 export function insertIn(
   t: Tx,
-  c: Omit<InCall, 'cardId' | 'state' | 'seconds' | 'costMicro' | 'note' | 'isCut' | 'createdAt'>,
+  c: Omit<InCall, 'cardId' | 'state' | 'seconds' | 'costMicro' | 'note' | 'isCut' | 'createdAt' | 'isGone'>,
   now: number,
 ): void {
   t.prepare(
@@ -82,7 +88,11 @@ const COLUMN: Readonly<Record<keyof InPatch, string>> = {
   ...{ state: 'state', cardId: 'card_id', caller: 'caller', seconds: 'seconds', costMicro: 'cost_micro' },
   ...{ note: 'note', isCut: 'is_cut' },
 };
-/** Null where it is in none of these states any more. */
+const setOf = (k: keyof InPatch): string =>
+  k === 'caller' || k === 'note' || k === 'cardId'
+    ? `${COLUMN[k]} = iif(caller = '${GONE}', ${COLUMN[k]}, ?)`
+    : `${COLUMN[k]} = ?`;
+/** Null where it is in none of these states any more. What a purge has taken does not come back with it. */
 export function moveIn(
   t: Tx,
   id: string,
@@ -93,7 +103,7 @@ export function moveIn(
   const all = Object.entries(patch) as [keyof InPatch, unknown][];
   const { changes } = t
     .prepare(
-      `UPDATE call_ins SET updated_at = ?${all.map(([k]) => `, ${COLUMN[k]} = ?`).join('')}
+      `UPDATE call_ins SET updated_at = ?${all.map(([k]) => `, ${setOf(k)}`).join('')}
        WHERE call_id = ? AND state IN (SELECT value FROM json_each(?))`,
     )
     .run([

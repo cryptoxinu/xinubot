@@ -1,12 +1,16 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
-/** The rows of a call go with its sheet or its card, and with the chat that they stand in. */
+/**
+ * The rows of a call go with its sheet or its card, and with the chat that they stand in. They go with what was promised in
+ * it too: the time of an appointment stands in the text, on the card and in the note to the owner as well.
+ */
 const withCall = (table: string, key: string, ids: string): string =>
   `SELECT '${ids}' || ${key} AS ref FROM ${table} WHERE call_id IN (
      SELECT call_id FROM call_talks WHERE 'cll:' || call_id IN ${REFS} OR 'clt:' || call_id IN ${REFS}
        OR 'cli:' || call_id IN ${REFS} OR run_id IN ${REFS}
-       OR call_id IN (SELECT body ->> 'callId' FROM cards WHERE kind = 'call' AND id IN ${REFS}))`;
+       OR call_id IN (SELECT body ->> 'callId' FROM cards WHERE kind = 'call' AND id IN ${REFS})
+       OR call_id IN (SELECT call_id FROM call_promises WHERE 'clp:' || id IN ${REFS}))`;
 
 /**
  * What a purge takes out of the calls. That there was one, when and what it cost stays, and so does the wish of a number
@@ -69,7 +73,14 @@ export const callRows: RowPlace[] = [
   {
     // The appointment itself stands in the calendar. What it takes to undo it goes with the words.
     ...{ name: 'call_promises.what call_promises.event', table: 'call_promises', kind: 'call' },
-    ...{ ids: 'clp:', key: 'x.id', at: 'x.created_at', title: "'Promised in a call'", says: 'x.what' },
+    ...{
+      ids: 'clp:',
+      key: 'x.id',
+      at: 'x.created_at',
+      title:
+        "iif(x.event IS NULL, 'Promised in a call', 'Promised in a call. The calendar keeps the appointment')",
+      says: 'x.what',
+    },
     goes: withCall('call_promises', 'id', 'clp:'),
     remove: 'DELETE FROM call_promises WHERE id = :key',
   },

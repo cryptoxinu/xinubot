@@ -257,6 +257,7 @@ export class Room {
   /** The last words of those who have spoken, on their way. */
   readonly #last: Promise<void>[] = [];
   #note: Promise<string | null> | null = null;
+  #isForgotten = false;
 
   constructor(p: RoomParts, o: RoomOrder) {
     this.#p = p;
@@ -293,7 +294,18 @@ export class Room {
       if (signal.aborted) go();
     });
   }
+  /** The owner wants nothing of it kept. It only waits for its end now. */
+  forget(): void {
+    this.#isForgotten = true;
+    this.#news.length = 0;
+    this.#held = null;
+    this.#botSound = new Uint8Array();
+    this.#note &&= Promise.resolve(null);
+    for (const app of this.#apps) app.end();
+    this.#apps.clear();
+  }
   #tell(news: News): void {
+    if (this.#isForgotten) return;
     this.#n += 1;
     this.#news.push({ n: this.#n, at: this.#p.clock.now(), ...news });
     if (this.#news.length > NEWS_KEPT) this.#news.shift();
@@ -557,6 +569,7 @@ export class Room {
     for (const go of [...this.#waiters]) go();
   }
   async #writes(asks: (lines: string) => string): Promise<string | null> {
+    if (this.#isForgotten) return null;
     const lines = this.#news.flatMap((x) => {
       if (x.is === 'heard' && x.whole)
         return [

@@ -22,6 +22,7 @@ export class Live {
 
   /** After each commit that wrote a line. */
   tell(callId: string): void {
+    if (this.#p.forgotten.has(callId)) return;
     const now = this.#p.store().readTx((r) => {
       const talk = findTalk(r, callId);
       return talk === null ? null : { talk, lines: linesAfter(r, talk, this.#told.get(callId) ?? 0) };
@@ -43,8 +44,9 @@ export class Live {
    * It is over. A text that is not kept cannot be read any more, so all of it goes out once more from its beginning: whoever
    * has missed a line has it then, and nothing stands there that could still become something else.
    */
-  over(callId: string, lines: readonly CallLine[]): void {
+  over(callId: string, all: readonly CallLine[]): void {
     this.#told.delete(callId);
+    const lines = this.#p.forgotten.has(callId) ? [] : all;
     const talk = this.#p.store().readTx((r) => findTalk(r, callId));
     if (talk === null) return;
     const parts = partsOf([...lines].sort((a, b) => a.rev - b.rev));
@@ -58,6 +60,10 @@ export class Live {
     }
   }
 }
+/** The calls among all that a purge takes. */
+export const callsIn = (refs: readonly string[]): string[] => [
+  ...new Set(refs.flatMap((ref) => /^(?:cll|clt|cli):(act_[0-9A-Z]+)$/u.exec(ref)?.[1] ?? [])),
+];
 /** In their order, at least one part, and none larger than an app takes at once. */
 function partsOf(all: readonly CallLine[]): CallLine[][] {
   const parts: CallLine[][] = [[]];

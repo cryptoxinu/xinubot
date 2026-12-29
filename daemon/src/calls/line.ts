@@ -171,6 +171,8 @@ export interface PhoneLine {
   ringOwner(id: string, number: string): Promise<void>;
   /** Ends the owner's part of it. The call goes on. */
   letOwnerGo(id: string): Promise<void>;
+  /** Lets go of every word and every sound that it still has of the call with this id of ours, and keeps none from now on. */
+  forget(actionId: string): Promise<void>;
   /** For the owner in an app, to listen and to speak. */
   sound(id: string): Promise<LineSound>;
   /** The calls that ring at the number of the bot now. Answers at once when there is one, and else waits a while. */
