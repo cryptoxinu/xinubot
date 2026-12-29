@@ -139,7 +139,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L92d | The house: the helped way | todo | | | | | | | | After L92a, L92i, L16 and L36a: makers' accounts, the secure form, and the drivers `hue`, `shelly` and `hass`, each only when a house needs it |
 | E10 | File jobs by library on the locked host | open | | | | | Partial: `spike-results/E10.md` | n/a | | Measured unlocked and locked on a virtual Mac. Open: the locked run on the host itself (`spikes/E10/locked.sh`), which also settles the careful reading of scans. Until then no job runs while the host is locked |
 | L50a | File jobs: the frame and a checked new PDF | in_audit | | t3/file-jobs | | | | | | Four kinds: pages, words behind a scan, pictures, compare. They work unlocked; one constant opens them for the locked host after E10 |
-| L50b | File jobs: blacking out, drafts and the hand-off | in_progress | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
+| L50b | File jobs: blacking out, drafts and the hand-off | in_audit | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
 | L41a | Systems a bot builds | todo | | | | | | | | After L19a, L42c and L87. The auditor reads the brief first. A paper book alone needs no sheet; the two sentences of the owner are its journeys OJ74 and OJ75 (R-504, R-505) |
 | L90b | Screens that bots compose: kept and live | todo | | | | | | | | After L90a, L19a and L24. Part of the gate "Daily". The model's look ships only if its measure passes (R-408) |
 | L41b | Pages and small apps of a system | todo | | | | | | | | In Phase 3 since R-427, after L41a and L90b. Its page is a view of the kit |
@@ -154,9 +154,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L36c | Connections: cloud files, read | open | | helmline/connections-directory-cloud-files | | | | | | On one branch with L36b |
 | E20 | Editing a workbook without losing anything | done | | | | | | n/a | | Our own patch (`spike-results/E20.md`). By hand: Excel and Numbers, one workbook of the owner's, before an edit ships |
 | L45b | Workbooks and documents: edit | in_audit | | t3/workbooks-documents-edit | | | | | | No edit of an existing workbook ships before E20's check by hand |
-| L47a | Find a document: host and services | todo | | | | | | | |  |
+| L47a | Find a document: host and services | in_audit | | | | | | | |  |
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
-| L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
+| L45c | Workbooks and documents: online sheets | in_audit | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
 | L95a | Keep growing: the act and the proof | in_audit | | lane/L95a-guide | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
 | L95b | Keep growing: the bots get what is new | in_audit | | lane/L95b-bots-get-new | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
@@ -177,7 +177,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
 | L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
-| L51a | Documents: compose to PDF | in_progress | | | | | |  | | After L45b and L50a. First slice: the contract through every step, with the maker of L45b. The rest is named in CHANGES 1284 |
+| L51a | Documents: compose to PDF | in_audit | | | | | |  | | After L45b and L50a. First slice: the contract through every step, with the maker of L45b. The rest is named in CHANGES 1284 |
 | E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
 | L43a | Money: views | open | | t3/money-rows | | | | | | Rows from the owner's words and from export files (parts 1 and 2 of its brief) are built, with one row for a payment that was said and exported, lots, and dates that read two ways (CHANGES 1143); sums by code, split payments and other currencies (CHANGES 1160), and sentences without a model with L91c; the view waits for L90b, systems for L41a. After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |

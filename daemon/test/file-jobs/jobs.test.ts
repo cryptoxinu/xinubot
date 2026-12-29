@@ -678,7 +678,7 @@ test('idle.zero: with no job nothing is asked, no timer waits and no process is 
   assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timers.set], [calls, jobs, set]);
 });
 
-describe('job.goes_on: a job is no part of the run that asked for it (R-707)', () => {
+describe('job.goes_on: a job is no part of the run that asked for it', () => {
   const codes = (x: JobLab): unknown[] => x.p.cards('notice').map((c) => c.body['code']);
   /** The job at work never gets behind this point, as in a process that is gone. Settles once it is there. */
   const standsStill = (t: TestContext): Promise<void> => {

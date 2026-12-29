@@ -172,7 +172,7 @@ export class FileJobs {
     this.rows = new JobRows(p.store);
   }
 
-  /** Copies the files, writes the row and puts the job in line. Gives its id. The job goes to its end, whatever its run does (R-707). */
+  /** Copies the files, writes the row and puts the job in line. Gives its id. The job goes to its end, whatever its run does. */
   start(asked: Asked): Promise<string> {
     return this.#begun(asked, ({ id, inputs, labels, row }) => {
       this.rows.add(row, this.#p.clock.now());
@@ -392,7 +392,7 @@ export class FileJobs {
     return job.over.promise;
   }
   /**
-   * A run has ended. Its jobs go on to their own end, and the owner hears of that in the conversation (R-707). When the owner
+   * A run has ended. Its jobs go on to their own end, and the owner hears of that in the conversation. When the owner
    * has stopped the run, they end with it.
    */
   endedRun(runId: string, state: RunState): void {
