@@ -11,6 +11,7 @@ import { RuleMaker } from './maker.ts';
 import { mountRules } from './routes.ts';
 import { forgetPresence } from './presence.ts';
 import { OPENED, Runs, closeAgain } from './runner.ts';
+import { forgetSigned } from './signed.ts';
 import { AWAY, NO_ANSWER, Still } from './still.ts';
 import { Starts } from './triggers.ts';
 import { whyNotHandler } from './why-not.ts';
@@ -32,6 +33,7 @@ export function houseRulesModule(): DaemonModule {
       h.extend('devices', (d) =>
         d.onRevoked((t, id, { approvalOnly }) => (approvalOnly ? undefined : forgetPresence(t, id))),
       );
+      h.extend('automations', (a) => a.onEnded((t, id) => forgetSigned(t, id)));
       // No port is there yet while the modules are wired, and all of this works on the house itself.
       h.extend('house', (house) => {
         const talk = () => h.port('houseTalk');

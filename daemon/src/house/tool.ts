@@ -157,7 +157,8 @@ export function houseTool(p: HouseToolParts): Tool {
     if (op !== 'act' || (args as ActArgs).group !== undefined || targets.length > 1) throw no(ONE_BY_ONE);
     const [target] = targets;
     const { labels, sources } = labelsAround(r, p.labels(), ctx.runId);
-    const at = { house, runId: ctx.runId, isMarked: labels.untrusted };
+    // What a device calls itself, or what plays on it, takes nothing from the owner's order.
+    const at = { house, runId: ctx.runId, isMarked: labels.untrusted && !isOfHouse(sources) };
     const order = target === undefined ? 'not' : orderOf(r, at, target);
     if (order === 'not') throw no(notAsked(taintIn(r, labels, fromOutside(sources)).taintSource));
     if (row.kind === 'thermostat') return 'asks';

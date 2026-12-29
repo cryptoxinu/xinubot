@@ -6170,7 +6170,8 @@ in his own words (R-709). What a model says about where its words came from chan
    without asking."
 4. **What a rule may do with a lock.** A rule locks, closes and arms freely. A rule unlocks, opens or disarms only
    when all of this holds: the part does not stand on "Never"; the rule's sentence names that part and he signed it (R-709);
-   the trigger is his own arrival, told by a signed message of his phone that is at most 2 minutes old (R-480);
+   the trigger is his own arrival, told by a signed message of his phone that is at most 2 minutes old (R-480), after
+   at least ten minutes away (R-709);
    and each such run tells him at once with "Lock" as its action. With any other trigger (a time, a sensor, a
    state, the calendar, a bot's event) no rule unlocks, and none asks him to: `checkRule` refuses it when the
    rule is made, with "A routine can unlock only when you arrive." When the arrival's message is missing, old or
@@ -10597,16 +10598,24 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 2. **Names and titles are data.** They are shown as such. They give no order, they hold up none, and no card says that one of
    them led a bot to it.
 3. **One place reads the order,** `orderOf` in `daemon/src/house/orders.ts`, from what the owner typed or spoke and from nothing
-   that was pasted, quoted from a mail or written by a bot. It gives one of three answers. *Ordered:* they name the thing and say
-   to do it now. *Perhaps:* they speak of it for later, tell what somebody else says, name no thing, or say yes to a question; then
-   the sheet asks, also with "Always". *Not:* nothing of theirs asks for it. When the lock's own answer to "did the owner order
-   it" is there, it takes its place in this function.
-4. **Without an order nothing opens.** Then there is no act, no approval and no card that tempts to tap. The bot is told where it
-   read that, and tells the owner in one line what asked for what, and that nothing was done.
+   that was pasted, quoted from a mail or written by a bot. It gives one of three answers. *Ordered:* the whole message is one
+   plain sentence that names the thing and the act and nothing else, read in full by the grammar of the house, so that what they
+   chose for the thing counts. One order opens a thing once. *Perhaps:* anything less certain, and one card settles it, also with
+   "Always": more stands in the message, it is for later, it tells or quotes, it goes on with what was said before. *Not:* a text
+   from outside was read, and neither their message nor, where it goes on with that, what was said just before it speaks of
+   anything at home. A name or a title of the house is no such text. Nobody is refused because code could not read their
+   sentence. When the lock's own answer to "did the owner order it" is there, it takes its place in this function, so it is
+   taught no more words.
+4. **Without a word of theirs nothing opens.** Then there is no act, no approval and no card that tempts to tap. The bot is told
+   where it read that, and tells the owner in one line what asked for what, and that nothing was done. A yes of theirs is enough.
 5. **"Unlock the front door when I come home" is signed once,** when the rule is made. The sheet names the door and the
    condition. That signature is all that the rule needs: the door need not stand on "Always", and bots gain nothing by it. The
    program at home checks it again at each opening, against the text that was signed. "Never" on the door, a changed rule and a
-   lost key end it. It runs with the app closed (R-707), and only on a fresh word of the phone (R-478, point 4).
+   lost key end it, and it goes with the rule when that is removed. It runs with the app closed (R-707), and only on a fresh word
+   of the phone (R-478, point 4) that had been away for at least ten minutes: a phone that lies at home can say for a moment that
+   it is away, and it gives no distance. The rest of the rule is done at once. A signature on a list of routines gives no such
+   right. A rule that waits is turned on by its own card alone, and one whose signature holds no more, as after a restore, says so
+   on its page and is laid before the owner once more.
 6. **What one tap sets back never asks first.** Lights, music, blinds, fans and scenes are done on the owner's wish, named or
    not and however many: "make it cosy" does something sensible, and the bot says what. "Undo" stays. A part that they marked
    "leave alone" still wants its name. A question comes only where two readings lead to clearly different things. When the
@@ -10618,7 +10627,8 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 8. **A rule sets a speaker to a volume,** never a step louder or quieter: a rule asks again when an answer is lost, and a step
    would then be two.
 
-*Tests:* `house.order`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`, `house.tool`, `house.talk`,
+*Tests:* `house.order`, `house.guard`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`,
+`daemon.house_order`, `daemon.house_own_card`, `HoldTests`, `house.tool`, `house.talk`,
 `house.media.talk`, `house.rules.check`.
 
 **R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a

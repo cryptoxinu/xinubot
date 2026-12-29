@@ -136,11 +136,19 @@ export const isOpenedBy = (
   d: Pick<Wish, 'ability' | 'value'>,
   rule: string,
 ): string => `${thing(name, kind)} is ${wouldBe({ kind, ...d })}. ${rule} did it because you arrived.`;
+/** On the page of a rule that opens something and has no signature of its own that holds (R-709). */
+export function waitsForSignature(
+  { name, kind }: Pick<Wish, 'name' | 'kind'>,
+  { ability, value }: Pick<Wish, 'ability' | 'value'>,
+): string {
+  const what = wouldDo(thingIn(name, kind), ability, value);
+  return `Does not ${what[0]?.toLowerCase()}${what.slice(1)} yet: that waits for your signature.`;
+}
 /** Rule 60. */
 export const notSure = (rule: string): string => `${rule} did not unlock: I could not be sure it was you.`;
 /** For a model that wants to open what the owner has not asked for, after it has read something (R-709). Nobody gets a card. */
 export const notAsked = (source?: string): string =>
-  `Refused: the owner has not asked for this in their own words, and nothing was done. Tell them in one line what asked for it${source === undefined ? '' : `, which was read here from ${source}`}. When they want it, they say so.`;
+  `Refused: the owner has not asked for this in their own words, and nothing was done. Tell them in one line what asked for it${source === undefined ? '' : `, which was read here from ${source}`}. When they want it, a yes of theirs is enough: then make the same call again.`;
 /** For a run that nobody attends. */
 export const NOBODY_THERE =
   'Refused: nobody attends this run, and what opens or switches on a thing like this needs the owner. Nothing was done.';

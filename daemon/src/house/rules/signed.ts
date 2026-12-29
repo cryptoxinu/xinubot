@@ -13,14 +13,13 @@ export interface SignedRule {
 const keyOf = ({ bot, slug }: AutomationId): `house_rule:${string}` => `house_rule:${bot}/${slug}`;
 
 export function keepSigned(t: Tx, id: AutomationId, { authority, sheet }: SignedRule, now: number): void {
-  // What was signed for a rule that is gone opens nothing, and is of no more use.
-  t.prepare(
-    `DELETE FROM meta WHERE key GLOB 'house_rule:*' AND NOT EXISTS (
-       SELECT 1 FROM automations a WHERE meta.key = 'house_rule:' || a.bot || '/' || a.slug)`,
-  ).run([]);
   const { keyId, body, signature } = authority;
   writeMeta(t, keyOf(id), { authority: { keyId, body, signature }, sheet }, now);
 }
+
+/** The rule is gone, and what was signed for it goes with it. Another one of its name opens nothing by that. */
+export const forgetSigned = (t: Tx, id: AutomationId): void =>
+  void t.prepare('DELETE FROM meta WHERE key = ?').run([keyOf(id)]);
 
 /** The same as long as its key and the data are those of then, as with "Always" for a thing. */
 export function signedFor(r: Reader, id: AutomationId): SignedRule | null {

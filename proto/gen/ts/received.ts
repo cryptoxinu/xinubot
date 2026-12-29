@@ -5198,6 +5198,7 @@ export interface AutomationView {
   waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
+  proposal?: ProposalId;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
   hooks?: HookView[];

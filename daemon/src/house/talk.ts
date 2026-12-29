@@ -11,6 +11,7 @@ import { type CardParts, type Happened, houseCard, setBackLine } from './cards.t
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
 import { type Doing, Doings, type Group, setBack, spaceOf } from './doing.ts';
 import type { House } from './house.ts';
+import { isPlain } from './orders.ts';
 import { hasChoice, isEasy } from './classes.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
 import {
@@ -67,6 +68,7 @@ export class HouseTalk {
         command,
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
+        isPlain: isPlain(m.words),
         isFree: worksByMode(r, { bot: m.bot }),
       };
     });
@@ -79,7 +81,7 @@ export class HouseTalk {
     t: Tx,
     c: Command,
     at: Place,
-    { cause, age, isFree }: { cause: Cause; age: number; isFree: boolean },
+    { cause, age, isFree, isPlain }: { cause: Cause; age: number; isFree: boolean; isPlain: boolean },
   ): void {
     if (c.do === 'ask') {
       const { ability, value, words } = c;
@@ -93,7 +95,8 @@ export class HouseTalk {
       this.#put(t, at, { line, parts: [] });
       return;
     }
-    if (c.do === 'act' && c.isGuarded === true) return this.#guarded(t, at, c, { cause, isLate });
+    if (c.do === 'act' && c.isGuarded === true)
+      return this.#guarded(t, at, c, { cause, isSure: isPlain && !isLate });
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
@@ -111,7 +114,7 @@ export class HouseTalk {
   }
 
   /** One thing that needs a signature (R-478): what the owner has chosen for it says what words alone may do. */
-  #guarded(t: Tx, at: Place, c: Act, { cause, isLate }: { cause: Cause; isLate: boolean }): void {
+  #guarded(t: Tx, at: Place, c: Act, { cause, isSure }: { cause: Cause; isSure: boolean }): void {
     const part = readPart(t, c.parts[0] ?? '');
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
     if (part.built === true) return this.says(t, at, notByProgram(part.name), [part.id]);
@@ -119,7 +122,7 @@ export class HouseTalk {
     if (hasChoice(part) && part.choice === 'never')
       return this.says(t, at, isNeverOpened(part.name), [part.id]);
     const { standing } = part;
-    if (hasChoice(part) && part.choice === 'always' && standing !== undefined && !isLate)
+    if (hasChoice(part) && part.choice === 'always' && standing !== undefined && isSure)
       return void this.#do(t, at, { groups: [{ targets: [{ ...target, authority: standing }] }], cause });
     this.askToSign(t, at, target);
   }

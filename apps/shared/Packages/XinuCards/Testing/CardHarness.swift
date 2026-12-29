@@ -410,7 +410,11 @@
     public let updates = 0
     public let isInSight = true
     public func features() async throws -> [FeatureState] { throw TransportError.hostSilent }
-    public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
+    /// The suggestions that wait here.
+    public var suggestions: [ProposalRecord] = []
+    public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? {
+      suggestions.first { $0.id == id }
+    }
 
     public func browse(_ url: URL) async -> Bool {
       browsed.append(url)

@@ -76,6 +76,10 @@ export interface JobOutput {
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
+export interface Lack {
+  line: string;
+  signs: boolean;
+}
 export interface JobParts {
   /**
    * Throws `invalid_argument` for parameters it cannot work with. `at`: where it would run, when that is known, and `a`: the
@@ -98,6 +102,11 @@ export interface JobParts {
   ): ProposedRule;
   /** In the transaction in which the owner turns it on with their signature. `sheet`: all of the text that they signed. */
   signed?(t: Tx, id: AutomationId, params: JsonObject, by: { authority: OwnerSigned; sheet: string }): void;
+  /**
+   * What a version with these parameters cannot do now, in a line for the owner. Null: nothing. `signs`: a signature on its
+   * own text would allow it. One on a list of routines gives no such right, so none goes on by that.
+   */
+  lacks?(r: Reader, id: AutomationId, params: JsonObject): Lack | null;
   /** Throws when whoever wants it may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */

@@ -8,14 +8,20 @@ import { type Automation, type AutomationId, isTimed } from '../../scheduler/aut
 import { inForce } from '../../scheduler/holds.ts';
 import type { FireLater, TriggerHost } from '../../scheduler/module.ts';
 import { firstOf } from '../../scheduler/occurrences.ts';
-import { type JobInput, type JobOutput, type JobParts, isByHand } from '../../scheduler/registries.ts';
+import {
+  type JobInput,
+  type JobOutput,
+  type JobParts,
+  type Lack,
+  isByHand,
+} from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { EngineContent, Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Cause, Target } from '../acts.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
-import { classOf, needsItsWord } from '../classes.ts';
+import { classOf, hasChoice, needsItsWord } from '../classes.ts';
 import type { House } from '../house.ts';
 import { RuleSkips } from '../makers/sonos/index.ts';
 import { type Ability, LIGHT, type Value } from '../model.ts';
@@ -23,7 +29,8 @@ import { orderOf } from '../orders.ts';
 import { askedIn } from '../results.ts';
 import { readPart } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
-import { didNot, isOpenedBy, notAsked, notSure } from '../words.ts';
+import { opensOnArrival } from '../local/rule-sheet.ts';
+import { didNot, isNeverOpened, isOpenedBy, notAsked, notSure, waitsForSignature } from '../words.ts';
 import { checkRule } from './check.ts';
 import { textOf } from './pills.ts';
 import { houseOf, momentOf, zoneOfHouse } from './place.ts';
@@ -87,6 +94,23 @@ export class Runs {
       const isOpening = openings(params as unknown as HouseRule, houseOf(this.#p.house, t)).length > 0;
       if (isOpening) keepSigned(t, id, by, this.#p.clock.now());
     },
+    lacks: (r, id, params) => {
+      const kept = signedFor(r, id);
+      const found = openings(params as unknown as HouseRule, houseOf(this.#p.house, r)).flatMap(
+        (x): Lack[] => {
+          const part = readPart(r, x.part);
+          if (part === null || !hasChoice(part) || part.choice === 'always') return [];
+          if (part.choice === 'never') return [{ line: isNeverOpened(part.name), signs: false }];
+          if (kept !== null && opensOnArrival(kept.sheet, x)) return [];
+          return [{ line: waitsForSignature(part, x), signs: true }];
+        },
+      );
+      if (found.length === 0) return null;
+      return {
+        line: [...new Set(found.map((f) => f.line))].join(' '),
+        signs: found.some((f) => f.signs),
+      };
+    },
     // The owner takes and changes what lies before them. A bot puts a rule there that opens something only on their order.
     mayPropose: (params, { by, labels, runId }, r) => {
       if (by === 'owner' || !labels.untrusted) return;
@@ -109,8 +133,11 @@ export class Runs {
             { name: textOf(sentence(params as unknown as HouseRule, houseOf(this.#p.house, r))) },
           ],
     cutOff: (r, o) => {
+      const its = { bot: o.bot, automation: o.slug };
+      const opened = this.#opened(r, o.id).flatMap((x) => this.#openedNotice(r, its, x));
       const left = this.#unsaid(r, o.id).filter(isWatched);
-      return left.length === 0 ? null : report(this.#toldOf(r, { bot: o.bot, automation: o.slug }, left));
+      const told = [...opened, ...(left.length === 0 ? [] : this.#toldOf(r, its, left))];
+      return told.length === 0 ? null : report(told);
     },
     ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
@@ -151,7 +178,6 @@ export class Runs {
     // A room that finds its leader on a later try still belongs to this occurrence's Next.
     const request = skipsOf(store, clock, i.occurrenceId);
     const failed: Happened[] = [];
-    const opened: Happened[] = [];
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
@@ -194,7 +220,6 @@ export class Runs {
       const isSilent = ({ outcome }: Happened): boolean =>
         outcome?.result === 'no_answer' || outcome?.result === 'away';
       silent = ended.filter(isSilent);
-      opened.push(...ended.filter((h) => h.outcome?.result === 'confirmed' && isOpened(h)));
       failed.push(...ended.filter((h) => h.outcome?.result === 'refused' || h.outcome?.result === 'failed'));
       const left = start + n * TRY_MS - clock.now();
       const isOver = n === TRIES || clock.now() - start >= TRIES * TRY_MS;
@@ -205,6 +230,8 @@ export class Runs {
       again = new Set(silent.map((h) => keyOf({ part: h.part.id, ability: h.ability })));
       if (left > 0) await pause(clock, left, signal);
     }
+    // Read from the log, as it can have been opened before a restart that nobody was told of yet.
+    const opened = store().readTx((r) => this.#opened(r, i.occurrenceId));
     if (failed.length === 0 && opened.length === 0) return { result: 'nothing' };
     return {
       ...report(
@@ -241,6 +268,21 @@ export class Runs {
         };
         return [{ part, ability, value, outcome }];
       });
+  }
+
+  /** What this start has opened, by the word of the thing itself. */
+  #opened(r: Reader, occurrence: string): Target[] {
+    return r
+      .prepare(
+        `SELECT * FROM house_log WHERE id IN (SELECT max(id) FROM house_log WHERE cause = ? GROUP BY part_id, ability)
+           AND result = 'confirmed' ORDER BY id`,
+      )
+      .all([`rule:${occurrence}`])
+      .map((row) => {
+        const { ability, asked: value } = askedIn(row);
+        return { part: String(row['part_id']), ability, value };
+      })
+      .filter((x) => isOpening(r, x));
   }
 
   /** Whether this rule may still do something: it is on, nobody holds it, and it says what it said when this began. */
@@ -294,7 +336,7 @@ export class Runs {
       : [{ part, ability, value, outcome: { part: id, result: 'refused', at, words } }];
   }
   /** The owner hears at once that their rule has opened something, and one tap closes it again (rule 60). */
-  #openedNotice(r: Reader, i: JobInput, { part: { id }, ability, value }: Happened): Told[] {
+  #openedNotice(r: Reader, i: Named, { part: id, ability, value }: Target): Told[] {
     const part = readPart(r, id);
     if (part === null) return [];
     const back = closing(ability);

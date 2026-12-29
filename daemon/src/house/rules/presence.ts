@@ -33,8 +33,13 @@ export function meansOf(before: Phones, device: string, state: Known): Presence[
 /** So long a word of a phone that somebody came home opens a door for them. */
 const ARRIVED_MS = 120_000;
 /**
+ * A phone that lies at home can say for a moment that it is away. It gives no distance, only the time, so whoever was away
+ * for less than this is let in by nothing: the rest of the rule is done, and the door stays as it is.
+ */
+export const AWAY_MS = 10 * 60_000;
+/**
  * Whether the start of a rule is an arrival of the owner that may open this now (rule 60): a phone of theirs said it, less
- * than two minutes ago, it is still what it said last, and nothing else has opened the same thing by it.
+ * than two minutes ago and after it had been away for a while, it is still what it said last, and nothing else has opened the same thing by it.
  */
 export function isArrival(
   r: Reader,
@@ -49,7 +54,14 @@ export function isArrival(
     )
     .get([Number(id)]);
   if (row === undefined) return false;
-  const { at, receivedAt } = rowOf(row);
+  const { id: here, device, at, receivedAt } = rowOf(row);
+  const left = r
+    .prepare(
+      `SELECT min(at) AS at FROM house_presence WHERE device_id = ?1 AND id < ?2 AND state = 'away' AND id > ifnull(
+         (SELECT max(id) FROM house_presence WHERE device_id = ?1 AND id < ?2 AND state <> 'away'), 0)`,
+    )
+    .get([device, here])?.['at'];
+  if (typeof left !== 'number' || at - left < AWAY_MS) return false;
   if (o.now - Math.min(at, receivedAt) > ARRIVED_MS) return false;
   const used = `SELECT 1 FROM house_log WHERE part_id = ? AND ability = ? AND at >= ? AND cause GLOB 'rule:*' AND cause <> ?
     AND value_to NOT IN ('"locked"', '0', '"off"') AND result IN ('sent', 'confirmed')`;

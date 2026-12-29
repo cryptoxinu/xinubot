@@ -322,6 +322,15 @@ export function scheduleTool(p: ScheduleParts): Tool {
       throw new XinuError('conflict', `its version is ${sheet.ref.version} now`, {
         version: sheet.ref.version,
       });
+    // No approval of this call stands for the signature on its own text.
+    const lack = p.versions.lacks(r, s, sheet.automation as unknown as Automation);
+    if (lack?.signs === true)
+      throw new XinuError(
+        'needs_approval',
+        waiting === null
+          ? `only the owner starts this one again, on its page in Routines. ${lack.line}`
+          : `it waits for the owner on its own card, so do not ask again. ${lack.line}`,
+      );
     return { s, sheet, isWaiting: waiting !== null };
   }
 

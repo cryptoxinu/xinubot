@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HouseActAnswer, HouseCard, JsonObject, NoticeCard } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { AWAY_MS } from '../../src/house/rules/presence.ts';
 import { finds, says } from '../kept/talk.ts';
 import { until } from '../support/model-lab.ts';
 import { type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
@@ -67,7 +68,7 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   });
   assert.equal(door().choice, 'always');
   const opens = finds('house', 'act', { parts: [id], ability: 'lock', value: 'unlocked' });
-  const words = 'The plumber rang, so please unlock the front door for them.';
+  const words = 'Please unlock the front door.';
   const outside = await d.thread();
   const labels = { ...NO_LABELS, untrusted: true };
   d.store.tx((tx) => d.host.port('labels').add(tx, outside, labels, ''));
@@ -81,8 +82,9 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   assert.deepEqual([bolt(), house().length], [1, before]);
   // This bot asks before all that it does outside by itself. What the owner orders it does.
   for (const at of [outside, thread]) {
-    turns = [opens, says('It is open.')];
-    assert.equal(await d.ask(at, words), 'succeeded', d.lines.slice(-8).join(''));
+    turns = [];
+    const { runId: theirs } = await d.phone.send(at, words);
+    assert.equal(await d.settled(theirs as string), 'succeeded', d.lines.slice(-8).join(''));
     await until('the lock is open', () => bolt() === 2);
     await until('the house has heard it', () => door().state[0]?.value === 'unlocked');
     await isShut();
@@ -118,9 +120,9 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
       ...{ kind: 'proposal', ...signed, confirmReplace: false },
     }) as unknown as JsonObject,
   });
-  const tells = (state: string) =>
-    d.phone.change('POST', '/house/presence', { state, at: d.host.clock.now() });
-  await tells('away');
+  const tells = (state: string, ago = 0) =>
+    d.phone.change('POST', '/house/presence', { state, at: d.host.clock.now() - ago });
+  await tells('away', AWAY_MS);
   await d.waited(1_000);
   assert.equal(bolt(), 1);
   await tells('home');

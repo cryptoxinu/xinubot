@@ -451,8 +451,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 55. **The last hop.** `xinud` passes the signed authority with the act, and `xinu-house` checks key, epoch,
     expiry, part, ability and value before it sends anything, with the approval keys the helper gives it. A
     `guarded` act without it is refused in the process whatever `xinud` says.
-56. **A bot, on his own words.** When his own words order it, the act is one proposal card (rule 108) with the part on
-    "Ask me". With "Always" it runs. What else the run has read changes nothing (R-709). Where nothing of his asks
+56. **A bot, on his own words.** When his own words ask for it, the act is one proposal card (rule 108). With the part on
+    "Always" it runs when his message is one plain order, and once for each order; anything less certain is the card. What else the run has read changes nothing (R-709). Where nothing of his asks
     for it, rule 106 holds whatever the choice.
 57. **Never.** A part on "Never" refuses bots and rules with the words of R-488.
 58. **The choice.** `ChoiceControl` on the part's sheet. Narrowing is a tap; widening posts `house_choice`.
@@ -461,7 +461,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 60. **A rule and a lock.** As R-478, point 4. A rule unlocks, opens or disarms only on his signed arrival;
     `checkRule` refuses every other trigger when the rule is proposed, with "A routine can unlock only when you
     arrive." The runner checks the presence row itself: signed by an enrolled device, at most 120 seconds old,
-    not used by an earlier unlock. Otherwise it does nothing and says "[Rule] did not unlock: I could not be
+    after at least ten minutes away, not used by an earlier unlock. Only the signature on the rule's own card turns such
+    a rule on, and its page says so as long as that is missing (R-709). Otherwise it does nothing and says "[Rule] did not unlock: I could not be
     sure it was you.", in words with no button.
 61. **Confirmed or said.** A `guarded` act shows nothing as done before the device reports it. After 10 seconds
     the tile has the look "not known" of rule 30 and the words are "The lock did not confirm. Check the door."
@@ -471,8 +472,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 **L92c, added with the ruling on text from outside.**
 
 106. **Text from outside proposes nothing.** Before the policy asks anything, the house reads the labels the daemon
-     recorded for the run (SEC-024: `untrusted` with its sources). With that label, and with no order in his own words
-     (`orderOf`, R-709), a `guarded` act gets `house_refused`: no approval, no card, no row in Needs you, no
+     recorded for the run (SEC-024: `untrusted` with its sources). With that label, and with no word of his own about the
+     home (`orderOf`, R-709), a `guarded` act gets `house_refused`: no approval, no card, no row in Needs you, no
      notice with a button, on "Always", under `run_everything` and with full access too. The same check stands
      in `house.act`, in `house.scene`, in `Automations.propose` for a rule of the house, and in the action of a
      bot-made screen. What the model says about its input is not read.
@@ -490,7 +491,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
      "Disarm once".
 109. **The grammar.** From this slice `HouseCommands` reads "unlock", "open" and "disarm" with a part's name in
      his own typed or spoken message, resolves the part by R-470, and code makes the card of rule 108 with 0
-     model requests. A model reaches a `guarded` act only on his own order, whatever its run has read beside it (R-709).
+     model requests. With "Always" it is done at once only when nothing in the message is told or quoted. A model reaches a
+     `guarded` act only on his own words, whatever its run has read beside it (R-709).
 
 ### L92d, the helped way
 

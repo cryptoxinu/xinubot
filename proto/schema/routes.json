@@ -3635,6 +3635,10 @@
         },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
+        "proposal": {
+          "description": "The proposal of the version that waits, when only the signature on that starts it: it opens something at home, and `POST /automations/enable` does not take it.",
+          "$ref": "common.json#/$defs/ProposalId"
+        },
         "waiting": {
           "description": "A version that waits for a signature.",
           "$ref": "#/$defs/AutomationSheet"
