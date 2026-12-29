@@ -485,8 +485,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ...{ collection: c, values: {}, source: undefined, runId: ctx.runId, labels, now: ctx.clock.now() },
       });
       const recordId = textOf(a['recordId']);
-      // It goes at once: the owner reads which row it was, and one tap brings it back (R-709).
-      const isTold = labels.untrusted && o.records().isTheirs(t, recordId);
+      // It goes at once: the owner reads which row it was, whoever wrote it, and one tap brings it back (R-709).
+      const isTold = labels.untrusted;
       const changeId = o.records().newChange();
       const row = titleOf(c, findRow(t, recordId)?.data ?? {});
       o.records().remove(
