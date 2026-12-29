@@ -148,11 +148,13 @@ struct Daemon: Sendable {
     return answer.body
   }
 
-  /// The bytes go to the file as they come. They count only when this returns, which gives their digest.
+  /// The bytes go to the file as they come. They count only when this returns, which gives their digest. A file that has
+  /// some already asks for the rest, and the host signs for the whole.
   func fetch(_ path: String, to file: BodyFile, atMost limit: Int?) async throws -> Sha256 {
     var (request, nonce) = try signed(
       "GET", spoken.fit("GET", path), Data(), mutation: false)
     request.largestAnswer = limit
+    if file.size > 0 { request.headers["Range"] = "bytes=\(file.size)-" }
     let answer = try await transport.fetch(request, to: file)
     let digest = answer.isGood ? try file.finish() : sha256Hex(answer.body)
     try check(answer, digest: digest, nonce)

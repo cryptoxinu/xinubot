@@ -72,6 +72,7 @@ struct HttpStream: Sendable {
       if (100..<200).contains(head.status) { continue }
       var body = Data()
       let kept = (200..<300).contains(head.status) ? file : nil
+      kept?.begins(head.status)
       let most = request.largestAnswer ?? .max
       if let size = head.headers["content-length"].flatMap(Int.init), size > most {
         throw AnswerTooLarge(size: size)

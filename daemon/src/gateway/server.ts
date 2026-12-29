@@ -483,7 +483,7 @@ export class GatewayServer {
 
     const c: CallContext = { deviceId: device.id, kind: device.kind, epoch };
     const q: RouteInput = { params, query, body };
-    if (id === 'GET /blobs/{sha}') return this.#download(res, caller, params['sha'] ?? '');
+    if (id === 'GET /blobs/{sha}') return this.#download(req, res, caller, params['sha'] ?? '');
     if (id === 'GET /exports/{id}/file') return this.#sendExport(req, res, caller, params['id'] ?? '');
     if (HEAVY.has(id)) await this.#turn(res, device.id);
     const send = (a: OpAnswer): void => this.#send(res, a.status, a.response, claims.nonce);
@@ -749,17 +749,12 @@ export class GatewayServer {
   ): Promise<void> {
     await this.#p.owners.forRead(routes.moduleOf('GET /exports/{id}'));
     const file = this.#h.port('exportFiles').file(exportId, device.id);
-    const from = startOf(req.headers.range, file.size);
-    if (from === null)
-      throw new XinuError('invalid_argument', 'only `bytes=<n>-` within the file is a range');
+    const { from, status, headers } = restOf(req.headers.range, file.size);
     const parts = createReadStream(file.path, { start: from })[Symbol.asyncIterator]();
     // Before the first answer, so that a file that is gone is still refused with one.
     const head = (await parts.next()) as IteratorResult<Buffer, undefined>;
-    const status = req.headers.range === undefined ? 200 : 206;
     res.writeHead(status, {
-      ...{ 'content-type': 'application/octet-stream', 'content-length': file.size - from },
-      ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' },
-      ...(status === 206 ? { 'content-range': `bytes ${from}-${file.size - 1}/${file.size}` } : {}),
+      ...{ 'content-type': 'application/octet-stream', ...headers },
       [HEADERS.daemonSignature]: this.#sign(claims.nonce, status, file.sha256),
     });
     async function* all(): AsyncGenerator<Buffer> {
@@ -776,7 +771,13 @@ export class GatewayServer {
     }
   }
 
-  async #download(res: ServerResponse, { claims, device }: Caller, sha: string): Promise<void> {
+  /** A file for a device that may read it, from where it stopped the last time. */
+  async #download(
+    req: IncomingMessage,
+    res: ServerResponse,
+    { claims, device }: Caller,
+    sha: string,
+  ): Promise<void> {
     if (!/^[0-9a-f]{64}$/.test(sha)) hidden('file');
     const { store, clock } = this.#h;
     const { size, mediaType } = store.readTx((r) => {
@@ -786,21 +787,24 @@ export class GatewayServer {
       if (held === null || row === undefined) return hidden('file');
       return { size: Number(row['size']), mediaType: held.mediaType ?? String(row['media_type']) };
     });
+    const { from, status, headers } = restOf(req.headers.range, size);
     const parts = this.#h.port('blobs').open(sha)[Symbol.asyncIterator]();
     try {
       // The whole file is checked before the first part comes, so a damaged one is still refused with an answer.
       const head = await parts.next();
-      res.writeHead(200, {
-        ...{ 'content-type': mediaType, 'content-length': size },
-        ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
-        [HEADERS.daemonSignature]: this.#sign(claims.nonce, 200, sha),
+      res.writeHead(status, {
+        ...{ 'content-type': mediaType, ...headers },
+        [HEADERS.daemonSignature]: this.#sign(claims.nonce, status, sha),
       });
       const { devices } = this.#p;
       async function* all(): AsyncGenerator<Uint8Array> {
+        let known = from;
         for (let part = head; part.done !== true; part = await parts.next()) {
           // A large file takes long, and nothing goes on to a device that has ended.
           if (store.readTx((r) => devices.find(r, device.id))?.revoked !== false) return void res.destroy();
-          yield part.value;
+          const rest = part.value.subarray(known);
+          known -= part.value.length - rest.length;
+          if (rest.length > 0) yield rest;
         }
       }
       await pipeline(Readable.from(all()), res);
@@ -873,9 +877,18 @@ function rawAnswer(e: HttpError, headers: Record<string, string>): string {
   ].join('\r\n');
 }
 
-/** Of `Range: bytes=<n>-`, the only form that is served; 0 without one, and null for any other. */
-function startOf(range: string | undefined, size: number): number | null {
-  if (range === undefined) return 0;
+interface Rest {
+  readonly from: number;
+  readonly status: 200 | 206;
+  readonly headers: Record<string, string | number>;
+}
+
+/** What `Range: bytes=<n>-` asks of a file, the only form that is served. The answer is signed for as the whole file. */
+function restOf(range: string | undefined, size: number): Rest {
+  const more = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' };
+  if (range === undefined) return { from: 0, status: 200, headers: { ...more, 'content-length': size } };
   const from = Number(/^bytes=(\d{1,15})-$/.exec(range)?.[1] ?? size);
-  return from < size ? from : null;
+  if (from >= size) throw new XinuError('invalid_argument', 'only `bytes=<n>-` within the file is a range');
+  const which = { 'content-length': size - from, 'content-range': `bytes ${from}-${size - 1}/${size}` };
+  return { from, status: 206, headers: { ...more, ...which } };
 }
