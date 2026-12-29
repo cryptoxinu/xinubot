@@ -92,7 +92,8 @@ final class IrohEndpoint: LinkEndpoint {
         guard let addresses = await neighbours.find(key), first.value == nil else {
           return fail()
         }
-        await call(nil, addresses)
+        // With the relay beside it, so that the connection lives on when this device leaves the network.
+        await call(relay, addresses)
       }
     }
     guard relay != nil || neighbours != nil else { throw LinkError.noAnswer }

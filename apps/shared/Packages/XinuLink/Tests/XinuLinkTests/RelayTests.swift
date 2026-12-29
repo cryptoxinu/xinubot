@@ -167,6 +167,22 @@ struct RelayTests {
     }
   }
 
+  @Test("link.dead_in_front: a line that dies right after a look is left within five seconds")
+  func deadInFront() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 2)
+    try await ask(way)
+    way.woke()
+    func looks() -> Int { host.gateway.seen.requests.count { $0 == "GET /v1/hello" } }
+    let before = looks()
+    try await eventually("a look") { looks() > before }
+    let start = ContinuousClock.now
+    net.change { $0.silentRelays = ["free"] }
+    try await eventually("over ours") { way.way == .own }
+    #expect(start.duration(to: .now) < .seconds(5) / 2)
+  }
+
   @Test("a relay that is gone from under a connection is left, and a direct connection goes on")
   func relayGone() async throws {
     let host = try await host()

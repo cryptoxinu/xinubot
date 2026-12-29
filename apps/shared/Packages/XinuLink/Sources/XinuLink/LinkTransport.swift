@@ -273,9 +273,10 @@ final class LinkLine: Sendable {
   static let second: Duration = .seconds(2.5)
   /// How long the relay may be gone from under a connection before that counts as lost.
   static let gone: Duration = .seconds(1)
-  /// How often a line in front is asked whether it lives, and a better one is looked for.
-  static let look: Duration = .seconds(5)
-  static let looksForBetter = 60
+  /// How often a line in front is asked whether it lives. With `question` a dead one is left within five seconds.
+  static let look: Duration = .seconds(3.5)
+  /// A better one is looked for every five minutes.
+  static let looksForBetter = 86
   /// Two full packets. The question whether a way lives is so large, and so is its answer, since a sick relay can pass
   /// small packets and lose large ones (R-355, point 2).
   static let fill = ["x-xinu-fill": String(repeating: "x", count: 2400)]
