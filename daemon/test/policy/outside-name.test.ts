@@ -113,6 +113,8 @@ const SAFE = /^(?:outsideName|insideQuotes|called)\(/;
 /** What else stands between quote marks there, and why nothing in it can close them. */
 const KNOWN: Record<string, readonly string[]> = {
   'was made safe before': [
+    'connectors/more/card-file.ts file.name',
+    'connectors/more/chrome.ts label',
     'mcp/extensions/text.ts name',
     'house/describe/own.ts quoted(d.name)',
     'policy/card-words.ts one.length > MAX_WORDS ? `${one.slice(0, MAX_WORDS)}…` : one',
@@ -134,6 +136,9 @@ const KNOWN: Record<string, readonly string[]> = {
     'checkout/cart.ts clean(b)',
   ],
   'letters, digits and a few signs are all that it can hold': [
+    "connectors/more/request.ts key(c, 'key')",
+    'connectors/more/request.ts token',
+    'skills/learn/corrections.ts w',
     'house/describe/own.ts legacy ? id : outsideName(id)',
     "skills/library.ts name.replace(/[^\\w:/ -]/g, '').slice(0, 80)",
     'skills/proposing.ts title',

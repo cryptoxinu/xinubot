@@ -103,6 +103,7 @@ export interface FromCard {
   maybe: Person[];
 }
 type JoinedFn = (t: Tx, ctx: { space: string }, entityId: string, added: Handle[]) => void;
+type PartedFn = (t: Tx, ctx: { space: string }, stays: string, other: string) => void;
 
 export interface People {
   find(r: Reader, ctx: PeopleContext, query: string): Person[];
@@ -154,6 +155,8 @@ export interface People {
   pinVoice(t: Tx, entityId: string, voice: string | null): Person;
   narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints?: Hints): Person[];
   onJoined(fn: JoinedFn): void;
+  /** Told once two that were one are parted: who keeps the row, and who has one of their own now. */
+  onParted(fn: PartedFn): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -202,11 +205,15 @@ export interface PeopleParts {
 export class StoredPeople implements People {
   readonly #p: PeopleParts;
   readonly #joined: JoinedFn[] = [];
+  readonly #partedListeners: PartedFn[] = [];
   constructor(p: PeopleParts) {
     this.#p = p;
   }
   onJoined(fn: JoinedFn): void {
     this.#joined.push(fn);
+  }
+  onParted(fn: PartedFn): void {
+    this.#partedListeners.push(fn);
   }
 
   // -- Looking
@@ -636,6 +643,7 @@ export class StoredPeople implements People {
     // Each of them is another one than each of the others, also when they part again.
     const others = one.id === '' ? [otherId] : goes.all.map((x) => x.id);
     for (const x of stays.all) for (const other of others) this.apart(t, x.id, other);
+    for (const fn of this.#partedListeners) fn(t, { space }, id, otherId);
     return personOf(this.#row(t, otherId));
   }
 

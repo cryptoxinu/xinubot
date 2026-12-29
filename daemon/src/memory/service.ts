@@ -6,10 +6,12 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { dayIn } from './dates.ts';
 import type { Forgetter } from './forget.ts';
+import { staysWithOne } from './files.ts';
 import type { Ledger } from './ledger.ts';
 import { type JournalLine, journalText } from './notes.ts';
 import type { Capture, OwnerWords, Teaching } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
+import type { AnswerSink } from './pass/on-cards.ts';
 import { isTombstoned } from './tombstones.ts';
 import type { Audience, AudienceCause, Kept, Key, NewFact, OpenLoop, Reader, SpaceContext } from './types.ts';
 
@@ -26,7 +28,15 @@ export interface MemoryService {
   journal(ctx: SpaceContext, lines: Omit<JournalLine, 'time' | 'space'>[]): Promise<void>;
   /** The origin comes from the code that calls. Whatever stands against the owner's word waits as a proposal. */
   write(f: NewFact): Promise<Kept>;
+  /** The same in the transaction of the caller, so that what it goes with holds only together with it. */
+  writeIn(t: Tx, f: NewFact): Kept;
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }>;
+  /** The same in the transaction of the caller. The words leave the files once it has ended. */
+  forgetIn(t: Tx, refs: string[], reason: string): void;
+  /** Whether a text says something that stays with the bot that was told (R-292). */
+  isSensitive(r: Reader, text: string): boolean;
+  /** Whether what the owner said stays with the one bot whatever speaks for sharing it (R-291). */
+  staysWithOne(r: Reader): (said: string) => boolean;
   unforget(tombstoneId: string): Promise<void>;
   audience(refs: string[], a: Audience, cause: AudienceCause): Promise<{ auditId: string }>;
   undoAudience(auditId: string): Promise<{ auditId: string }>;
@@ -46,6 +56,8 @@ export interface MemoryService {
     elsewhere?: (r: Reader, messageId: string) => { start: number; end: number }[],
   ): void;
   onOwnerWords(sink: (t: Tx, m: OwnerWords) => void): void;
+  /** Answers on cards that are read beside the owner's words: whether the other bots may know them. */
+  onAnswers(sink: AnswerSink): void;
 }
 
 export interface Listeners {
@@ -53,6 +65,7 @@ export interface Listeners {
   teaching: ((t: Tx, m: Teaching) => void) | null;
   elsewhere: ((r: Reader, messageId: string) => { start: number; end: number }[]) | null;
   ownerWords: ((t: Tx, m: OwnerWords) => void) | null;
+  answers: AnswerSink | null;
 }
 
 export interface ServiceParts {
@@ -61,7 +74,10 @@ export interface ServiceParts {
   ledger: Ledger;
   capture: () => Capture;
   forgetter: Forgetter;
+  /** Does what is left of forgetting, once the transaction of the caller has ended. */
+  forgetSoon: () => void;
   home: () => HomeRepo;
+  isSensitive: (r: Reader, text: string) => boolean;
   kept: (threadId: string) => { text: string; labels: Labels };
   sinks: Listeners;
 }
@@ -76,10 +92,23 @@ export class Memory implements MemoryService {
     return this.#p.capture().message(messageId);
   }
   write(f: NewFact): Promise<Kept> {
-    return this.#tx((t) => this.#p.ledger.write(t, f));
+    return this.#tx((t) => this.writeIn(t, f));
+  }
+  writeIn(t: Tx, f: NewFact): Kept {
+    return this.#p.ledger.write(t, f);
   }
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }> {
     return this.#p.forgetter.forget(refs, reason);
+  }
+  forgetIn(t: Tx, refs: string[], reason: string): void {
+    this.#p.forgetter.begin(t, refs, reason);
+    this.#p.forgetSoon();
+  }
+  isSensitive(r: Reader, text: string): boolean {
+    return this.#p.isSensitive(r, text);
+  }
+  staysWithOne(r: Reader): (said: string) => boolean {
+    return staysWithOne(r);
   }
   unforget(tombstoneId: string): Promise<void> {
     return this.#p.forgetter.unforget(tombstoneId);
@@ -152,6 +181,9 @@ export class Memory implements MemoryService {
   }
   onOwnerWords(sink: (t: Tx, m: OwnerWords) => void): void {
     this.#listen('ownerWords', sink);
+  }
+  onAnswers(sink: AnswerSink): void {
+    this.#listen('answers', sink);
   }
   #listen<K extends keyof Listeners>(what: K, sink: Listeners[K]): void {
     const { sinks } = this.#p;

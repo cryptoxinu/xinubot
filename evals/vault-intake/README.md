@@ -223,3 +223,33 @@ part: a sign at the beginning or the end, and a letter that stands apart from it
 stands nowhere else and after 2.1 s when it stands in 500 other messages, of which the daemon does nothing else for 1.8 s in
 one stretch. A plain message takes 0.04 to 0.09 s. `vault.long_history` holds that all older messages lose the value and that
 no other one changes.
+
+## Where a value begins and ends (`edges/`)
+
+The builder of the repair (`CHANGES.md`, 1365) did not see the fourth hidden set, only the kinds of its faults. `edges/` has
+nine kinds, each in English, German and one more language: a full stop behind the value, words behind it, words in front of
+it, a user name with its password, codes with signs and letters, several at once, bank details, things that open nothing, and
+words that are taken along. The rules were made on `dev`. `kept` was read with the old rules, and once with the new ones when
+the last rule was written; no rule was made from it. **The same builder wrote both sets and the rules**, so the figures say what the
+repair reaches and not how it does on the words of others. `node evals/vault-intake/edges/set.ts dev` prints a set for
+`hidden.ts`. With the reader, on Linux, before and after:
+
+| Set of the edges | Missed                | Kept in part     | In the vault with more than the value | Taken along | False                               |
+| ---------------- | --------------------- | ---------------- | ------------------------------------- | ----------- | ----------------------------------- |
+| `dev`            | 26 of 331, then 2     | 9, then 0        | 26, then 0                            | 6, then 1   | 32 of 270, then 6 (2.2 in 100)      |
+| `kept`           | **16 of 156, then 0** | 10, then 0       | **19, then 5 (3.2 in 100)**           | 1, then 0   | **19 of 135, then 12 (8.9 in 100)** |
+
+The clean messages are look-alikes on purpose, with a gate, a year or the name of a network in each, so they are harder than
+those of every day. What is left of them in `kept` belongs to the kinds words behind (6 of 15), things that open nothing (4)
+and words in front (2). Four of the five values with too much stand in lists of several. With the reader the older sets
+`kept`, `hard`, `hard-kept`, `round` and `fresh` have the same misses and wrong takes as with the rules before. By code alone,
+on all thirteen, five more values are found and one less (a password behind the name of its network, which the reader finds),
+and no clean message is taken more.
+
+`XINU_READER_SAID=<file>` writes down what the reader says, by a digest of each question. `XINU_READER_KNOWN=<file>` asks
+it only what is not there yet, and `--again` runs no model at all. So a changed rule is measured in a minute.
+
+**One password in 20,000 messages, again** (`history.ts` on GitHub's Linux, the value in 500 others): the message is stored
+after 0.4 s in the place of 1.5, and all is clean after 5.8 s, behind it. The daemon does nothing else for 82 ms at most, in the
+place of 1,282; a plain message on the same machine takes 44 to 49 ms of the same kind. The first message after a start has
+0.45 s of it whatever it says, as the phrases that memory looks for are compiled then.

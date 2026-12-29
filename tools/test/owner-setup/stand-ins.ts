@@ -144,6 +144,9 @@ export class AppleStandIn {
   /** What a person ticks and saves on the page of a name. As Apple's help has it, its profiles end with that. */
   tick(ability: string): void {
     this.ticked.push(ability);
+    this.#ended();
+  }
+  #ended(): void {
     if (!this.isForgetful) for (const p of this.of('profiles')) p.attributes['profileState'] = 'INVALID';
   }
 
@@ -237,9 +240,13 @@ export class AppleStandIn {
         ...this.of('bundleIdCapabilities').map((c) => String(c.attributes['capabilityType'])),
         ...this.ticked,
       ];
-      const words = asked.includes('USERNOTIFICATIONS_TIMESENSITIVE')
-        ? 'com.apple.developer.usernotifications.time-sensitive'
-        : 'none';
+      const words =
+        [
+          ...(asked.includes('HEALTHKIT') ? ['com.apple.developer.healthkit'] : []),
+          ...(asked.includes('USERNOTIFICATIONS_TIMESENSITIVE')
+            ? ['com.apple.developer.usernotifications.time-sensitive']
+            : []),
+        ].join(' ') || 'none';
       const id = [data.relationships?.['bundleId']?.data ?? []].flat()[0]?.id ?? '';
       const group = this.grouped.has(id) ? '<string>group.io.github.someone.thebot</string> ' : '';
       data.attributes = {
@@ -248,6 +255,7 @@ export class AppleStandIn {
         profileContent: Buffer.from(`${group}${String(data.attributes['name'])} ${words}`).toString('base64'),
       };
     }
+    if (data.type === 'bundleIdCapabilities') this.#ended();
     return [201, { data: this.add(data.type, data.attributes, data.relationships) }];
   }
 }

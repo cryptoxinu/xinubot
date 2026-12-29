@@ -28,12 +28,14 @@ import {
   whyNot as whyOf,
 } from '../account-answers.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
+import type { SaveParts } from './save.ts';
 
 const USUAL = 20;
 /** Of the readers and the files of one mail. Nobody reads a list of a thousand, and it would push out the text. */
 const MOST_NAMED = 40;
 
 export interface MailToolParts {
+  save?: SaveParts;
   store: () => Store;
   mail: MailConnector;
   changes: MailChanges;

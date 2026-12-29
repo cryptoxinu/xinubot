@@ -5,7 +5,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import { FORWARDED } from '../memory/pass/own-words.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
-import { isLockOn } from '../unlock/settings.ts';
+import { requiresProof } from '../policy/closed-app.ts';
 import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
@@ -50,7 +50,7 @@ export interface OrderAt {
  */
 export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
   // An app order is read by the policy. Leave the old wording check out of that path.
-  if (isLockOn(r)) return 'perhaps';
+  if (requiresProof(r)) return 'perhaps';
   const { said, isAbove } = wordsAround(r, at.runId);
   // All that they typed: a message that also brings a mail along is no plain one.
   const all = isAbove ? '' : ownWords(r, at.runId);

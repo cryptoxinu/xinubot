@@ -2393,12 +2393,14 @@ public struct Action: Codable, Sendable, Equatable {
   public var id: ViewActionId
   public var label: String
   public var role: Role?
+  public var confirm: Bool?
   public var does: Does
 
-  public init(id: ViewActionId, label: String, role: Role? = nil, does: Does) {
+  public init(id: ViewActionId, label: String, role: Role? = nil, confirm: Bool? = nil, does: Does) {
     self.id = id
     self.label = label
     self.role = role
+    self.confirm = confirm
     self.does = does
   }
 

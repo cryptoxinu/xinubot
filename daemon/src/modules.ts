@@ -36,9 +36,11 @@ import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
 import { appleMessagesModule } from './connectors/apple-messages/module.ts';
+import { moreConnections } from './connectors/more/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
+import { healthDaysModule } from './health-days/module.ts';
 import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
@@ -97,8 +99,10 @@ import { vaultUseModule } from './vault/use/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
 import { voicesModule } from './voices/module.ts';
+import { waysModule } from './ways/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+import { wikiModule } from './wiki/module.ts';
 
 /** Pictures are found by the search of the memory, and a purge finds what is kept of them, as with files. */
 const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
@@ -299,6 +303,7 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          { module: moreConnections(o.dir.temp, o.web?.ca) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them, each after a signature.
@@ -328,6 +333,8 @@ export const modules = (o: {
     { module: triesModule(), whenPaused: true },
     // The owner opens their app, and what they order in it is theirs, also while paused.
     { module: unlockModule({ dir: o.dir }), whenPaused: true },
+    // The owner's own four numbers a day (L25e). Off and the days themselves need no run, so they count while paused too.
+    ...(o.waits === undefined ? [{ module: healthDaysModule(), whenPaused: true as const }] : []),
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },
@@ -347,6 +354,8 @@ export const modules = (o: {
           // Behind the ledger, which knows at a start what a purge that was cut off has written there.
           { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
           { module: memoryModule({ dir: o.dir }) },
+          // Pages on people, companies and projects, written at night from what the modules above read (L38).
+          { module: wikiModule() },
           // Finds a file of the owner over the places that the modules above bring (L47a), and in what memory knows of it.
           { module: findModule() },
           // An earlier assistant comes over (L15): what it brings waits for the owner, thing by thing.
@@ -371,6 +380,8 @@ export const modules = (o: {
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // How the owner decides, read from what they do (L98), above memory and the parts that hold those acts.
+          { module: waysModule() },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

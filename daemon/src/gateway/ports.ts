@@ -263,7 +263,8 @@ export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
 export type OnRevoked = (
   t: Tx,
   deviceId: string,
-  /** `isDisowned`: the owner says in the same moment that it was never theirs. */
+  /** `isDisowned`: the owner says in the same moment that it was never theirs.
+   * `onDisowned` follows in this transaction and says what work stopped. */
   o: { approvalOnly: boolean; keyIds: string[]; isDisowned?: boolean },
 ) => void;
 export interface DeviceService {

@@ -58,6 +58,17 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
   'tight.control': 'Code could not tell what this control does.',
+  'tight.place':
+    'This chat holds what lies around you, and the bot wrote this itself. You see all of it before it goes out.',
+  'look.not_asked': 'You have a second model look at this, and it thinks that you did not ask for this.',
+  'look.wrong_receiver':
+    'You have a second model look at this, and it thinks that this goes to somebody else than you meant.',
+  'look.private':
+    'You have a second model look at this, and it thinks that this tells more than the receiver needs.',
+  'look.harm':
+    'You have a second model look at this, and it thinks that this could cost you something that you did not say.',
+  'look.unsure': 'You have a second model look at this, and it was not sure.',
+  'look.nobody': 'You have a second model look at this, and none has answered.',
 };
 
 export type Rules = Action['decision']['rules'];

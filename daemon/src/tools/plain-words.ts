@@ -38,6 +38,7 @@ const WORDS = {
   picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
     'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
+  plug_in: 'plugin extension install github repository',
   schedule:
     'remind reminder ping nudge alarm timer wake hour minute every each daily weekly monthly hourly morning evening tonight tomorrow later monday tuesday wednesday thursday friday saturday sunday weekday weekend repeat recurring regularly automatic automatically routine automation schedule watch notify',
   sheet:
@@ -53,6 +54,7 @@ const WORDS = {
   vault_catch: 'password pin card number secret code save store hide safe vault credential',
   weather: 'weather rain umbrella sun sunny snow cold warm hot wind temperature forecast degrees jacket',
   wish: 'missing feature cannot unsupported wish asked',
+  x: 'twitter tweet post reply mention thread',
 } as const;
 
 export const plainWordsOf = (tool: string): string =>

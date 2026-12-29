@@ -56,9 +56,9 @@ export interface ForecastPort {
   /**
    * The next ten days there. The place is rounded to a tenth of a degree before anything leaves. `maxAgeMs`: how old an
    * answer may be before the service is asked again; when it is silent the last one is given as long as it is no older
-   * than `KEPT_MS`, so whoever acts on it looks at `readAt`.
+   * than `KEPT_MS`, so whoever acts on it looks at `readAt`. `isKept` is false for the place of the owner's phone.
    */
-  at(place: Point, o: Asker & { maxAgeMs?: number }): Promise<Forecast>;
+  at(place: Point, o: Asker & { maxAgeMs?: number; isKept?: boolean }): Promise<Forecast>;
   /** The towns of this name, or with this postcode, the best known first. */
   towns(name: string, o: Asker): Promise<Town[]>;
 }

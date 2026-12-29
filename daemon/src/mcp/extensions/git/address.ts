@@ -62,14 +62,12 @@ export function addressOf(given: Json | undefined): string {
   return `${url.origin}${path}`;
 }
 /** A name that git could give a tag or a branch, in plain letters. */
-function versionOf(v: Json | undefined): string {
-  const isName =
-    typeof v === 'string' &&
-    v.length <= MOST_OF_VERSION &&
-    /^[A-Za-z0-9_][A-Za-z0-9_.+@/-]*$/.test(v) &&
-    !/\.\.|\/\/|\/\.|@\{|\.lock$|[./]$/.test(v);
-  return isName ? v : wrong('version', 'this is no name of a version');
-}
+export const isVersion = (v: string): boolean =>
+  v.length <= MOST_OF_VERSION &&
+  /^[A-Za-z0-9_][A-Za-z0-9_.+@/-]*$/.test(v) &&
+  !/\.\.|\/\/|\/\.|@\{|\.lock$|[./]$/.test(v);
+const versionOf = (v: Json | undefined): string =>
+  typeof v === 'string' && isVersion(v) ? v : wrong('version', 'this is no name of a version');
 /**
  * Refuses an address in which something looks like a key. Whatever is kept is written without it, so the owner would read
  * another address than the one that is asked, and after a restore nobody could find it.
@@ -78,12 +76,14 @@ export function requireNoKey(
   { url, version = '', subdir = '' }: GitWish,
   clean: (text: string) => string,
 ): void {
-  for (const [field, text] of Object.entries({ url, version, subdir }))
-    if (clean(text) !== text)
-      wrong(
-        field,
-        'something in this looks like a key or a password, and Xinu Bot keeps none in an address. Use one without it',
-      );
+  for (const [field, text] of Object.entries({ url, version, subdir })) requireNoKeyIn(field, text, clean);
+}
+export function requireNoKeyIn(field: string, text: string, clean: (text: string) => string): void {
+  if (clean(text) !== text)
+    wrong(
+      field,
+      'something in this looks like a key or a password, and Xinu Bot keeps none in an address. Use one without it',
+    );
 }
 /** What the repository is called: the last part of its address. */
 export const nameOfRepository = ({ url, subdir }: Pick<GitAt, 'url' | 'subdir'>): string =>

@@ -44,7 +44,7 @@ export function triesModule(): DaemonModule {
         return 'stays';
       });
       mount<RouteInput, AttemptsAnswer>('GET /lock/attempts', {
-        handle: (t) => ({ status: 200, response: { attempts: attempts.list(t) } }),
+        handle: (t, _, { deviceId }) => ({ status: 200, response: { attempts: attempts.list(t, deviceId) } }),
       });
       mount<RouteInput<BlockRequest>, JsonObject>('POST /lock/attempts/{id}/block', {
         handle(t, { params, body: { blocked } }, { deviceId }) {
