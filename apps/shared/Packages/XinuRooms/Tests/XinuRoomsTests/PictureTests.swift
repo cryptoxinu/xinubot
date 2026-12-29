@@ -57,7 +57,7 @@ import XinuSync
   }
 
   @Test(
-    .enabled(if: Size.target == Size.touch, "only a phone goes with its owner; runs on a phone"),
+    .enabled(if: Size.target == Size.touch, "only a phone goes with its owner; runs on GitHub's Mac"),
     arguments: Self.sizes)
   func whenIAmHome(size: DynamicTypeSize) async {
     let place = HomePlace(lat: 1, lon: 2)

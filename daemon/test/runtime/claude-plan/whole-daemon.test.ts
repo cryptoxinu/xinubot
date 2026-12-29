@@ -734,17 +734,17 @@ test('BR8-7: an older turn finishing does not clear a newer lost-login card', as
 
 // audit N13: a provider signed "does not train" may receive a private result; it must not be withheld.
 test('audit N13: a private result is allowed for a provider signed as not training', async (t) => {
-  const vault = fakeTool('vault', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
-  const d = await planDaemon(t, [callsTool('vault', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
-    tools: [vault],
+  const diary = fakeTool('diary', { peek: { labels: { readsPrivate: true, returnsUntrusted: false } } });
+  const d = await planDaemon(t, [callsTool('diary', 'peek', { text: 'x' }, [say('Got it.'), resultOk()])], {
+    tools: [diary],
   });
-  const state = await d.ask(await d.thread(), 'Peek the vault.');
+  const state = await d.ask(await d.thread(), 'Peek into the diary.');
   assert.equal(
     state,
     'succeeded',
     `the provider_entry is signed trains:no, so a private read is allowed; got ${state}`,
   );
-  assert.equal(vault.ran.length, 1);
+  assert.equal(diary.ran.length, 1);
 });
 
 // N25 (LN-17): a history grown past the between-turns threshold is shortened by L05's compactor before the plan
