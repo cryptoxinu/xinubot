@@ -7902,9 +7902,11 @@ L42e builds and measures it; every lane holds it.
    long as one does; each further message, and one whose asker gets nothing from it, tells it by its own card, at any
    hour. Once the owner has answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its
    conversation is read again, and it goes once (`release`): at once after an answer through Xinu Bot, else within 5
-   minutes. One that a rule keeps, that says nothing new to what was written since, or that has waited for 24 hours stays
-   on its card, and the owner is told once (`draft_not_sent`). One that waits holds no other draft. The question is read
-   in English alone.
+   minutes. When the owner has already replied in that very thread outside the question card, the bot withdraws its
+   untouched draft and says so once. A separate message still goes. Messages waiting for room under the hourly limit
+   go in order as room returns, under the same rules and within the same 24 hours. One that another rule keeps, whose
+   thread has moved on, or that has waited for 24 hours stays on its card, and the owner is told once (`draft_not_sent`).
+   One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
